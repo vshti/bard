@@ -174,7 +174,7 @@ export class PlayerController {
   private unanswered = false;
   /** R21: a Play that looks at Drive first; cleared when it starts or is called off. */
   private starting: object | null = null;
-  /** R21: when the browser refused to start after such a look; the next Play soon after starts at once. */
+  /** R21: when the browser last refused to start, as it may after such a look; the next Play soon after starts at once. */
   private refusedAtMs = NEVER;
   /**
    * Plan 1.6 Task 0: when this book was last paused here, or opened if it has
@@ -204,6 +204,11 @@ export class PlayerController {
   private chapters: BookChapter[] = [];
   private sources: PlaySource[] = [];
   private currentBookMs = 0;
+  /**
+   * Plan 1.6 Task 0: where the player was before an auto-rewind that has not
+   * been played yet. Until sound starts that is still the place here (`placeMs`).
+   */
+  private rewoundFromMs: number | null = null;
   private chapterIndex = 0;
   private playing = false;
   private speed = 1;
@@ -379,6 +384,7 @@ export class PlayerController {
     this.timeline = new Timeline(entry.parts, entry.chapters);
     this.chapters = entry.chapters;
     this.currentBookMs = 0;
+    this.rewoundFromMs = null;
     this.chapterIndex = 0;
     this.playing = false;
     this.finished = false;
@@ -556,7 +562,7 @@ export class PlayerController {
           const { record } = result;
           /** Moved or changed here while Drive was asked. */
           const unsaved = this.positionKnown && this.saveKey() !== this.lastSavedKey;
-          if (this.positionKnown && Math.abs(record.bookPositionMs - this.currentBookMs) <= NO_MOVE_MS) {
+          if (this.positionKnown && Math.abs(record.bookPositionMs - this.placeMs()) <= NO_MOVE_MS) {
             this.takeFinished(record);
             if (!unsaved) {
               if (record.speed !== this.speed) this.setSpeed(record.speed);
@@ -677,7 +683,7 @@ export class PlayerController {
     const { finished, speed, pausedAtMs } = this;
     this.finished = record.finished;
     this.setSpeed(record.speed);
-    if (placed && record.bookPositionMs === this.currentBookMs) {
+    if (placed && record.bookPositionMs === this.placeMs()) {
       this.reopenGate(); // already there
     } else {
       const t = Date.parse(pausedAt);
@@ -843,6 +849,7 @@ export class PlayerController {
     const { partIndex, offsetMs } = this.timeline.locate(bookMs);
     await this.player.load(this.sources, partIndex, offsetMs);
     if (gen !== this.openGen) return false;
+    this.rewoundFromMs = null;
     this.noteBookMs(bookMs);
     this.positionKnown = true;
     this.pushState();
@@ -877,12 +884,12 @@ export class PlayerController {
       const pausedMs = this.now() - this.pausedAtMs;
       this.pausedAtMs = null;
       const rewind = rewindAmountMs(pausedMs);
-      if (rewind > 0) await this.skip(-rewind);
+      if (rewind > 0) await this.moveTo(this.currentBookMs - rewind, this.placeMs());
     }
     try {
       await this.player.play();
     } catch (err) {
-      if (looks) this.refusedAtMs = this.now();
+      if ((err as { name?: unknown } | null)?.name === 'NotAllowedError') this.refusedAtMs = this.now();
       throw err;
     }
   }
@@ -921,6 +928,11 @@ export class PlayerController {
 
   /** Seeks within the loaded book (bookmark jumps, scrubbers). A no-op while a decision is pending. */
   async seekBook(ms: number): Promise<void> {
+    await this.moveTo(ms, null);
+  }
+
+  /** `rewoundFrom`: for an auto-rewind, the place it leaves; null for a move the user made. */
+  private async moveTo(ms: number, rewoundFrom: number | null): Promise<void> {
     if (!this.timeline || !this.positionKnown) return;
     const target = Math.min(Math.max(ms, 0), this.timeline.totalMs);
     // Re-target an end-of-chapter sleep timer at the chapter being seeked to,
@@ -930,6 +942,7 @@ export class PlayerController {
     }
     const { partIndex, offsetMs } = this.timeline.locate(target);
     await this.player.seek(partIndex, offsetMs);
+    this.rewoundFromMs = rewoundFrom; // before `noteBookMs`: a new chapter saves
     this.noteBookMs(target);
   }
 
@@ -1048,7 +1061,8 @@ export class PlayerController {
 
   private currentPlace(): SavedPosition | null {
     if (this.bookId === null || !this.timeline) return null;
-    const { partIndex, offsetMs } = this.timeline.locate(this.currentBookMs);
+    const bookPositionMs = this.placeMs();
+    const { partIndex, offsetMs } = this.timeline.locate(bookPositionMs);
     const part = this.sources[partIndex];
     if (!part) return null;
     // C1: the time belongs to this player's place, whatever heads the local record by now.
@@ -1057,21 +1071,26 @@ export class PlayerController {
       bookId: this.bookId,
       partFileId: part.fileId,
       partOffsetMs: offsetMs,
-      bookPositionMs: this.currentBookMs,
+      bookPositionMs,
       speed: this.speed,
       finished: this.finished,
       ...(this.atRecordedPlace() ? { listenedAt } : {}),
     };
   }
 
+  /** The place to save and compare: the player's, but an auto-rewind counts only once it plays. */
+  private placeMs(): number {
+    return this.rewoundFromMs ?? this.currentBookMs;
+  }
+
   /** Whether the player is still where sync last knew it; a book without a record starts at 0. */
   private atRecordedPlace(): boolean {
-    return this.currentBookMs === (this.lastRecord?.bookPositionMs ?? 0);
+    return this.placeMs() === (this.lastRecord?.bookPositionMs ?? 0);
   }
 
   /** Everything a save records, to tell whether anything changed since. */
   private saveKey(): string {
-    return `${this.bookId}|${this.currentBookMs}|${this.speed}|${this.finished}`;
+    return `${this.bookId}|${this.placeMs()}|${this.speed}|${this.finished}`;
   }
 
   /** Saves what changed, if the gate is open, and waits for the saves on their way. */
@@ -1176,6 +1195,7 @@ export class PlayerController {
           break;
         }
         this.playing = true;
+        this.rewoundFromMs = null; // it plays: the rewound place counts from here on
         this.pausedAtMs = null; // the pause (and its rewind budget) is spent
         this.startSaveTicker();
         break;

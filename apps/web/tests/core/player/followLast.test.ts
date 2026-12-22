@@ -1846,6 +1846,134 @@ describe('Play after a long pause (Plan 1.6 Task 0)', () => {
   });
 });
 
+describe('a rewind that was never played is not listening (Plan 1.6 Task 0)', () => {
+  const noTap = () => new DOMException('no tap', 'NotAllowedError');
+
+  /**
+   * B paused at 46 min; by 15:00 A is at 55 min in Drive, or B is still the
+   * newest (`moved` false). The browser refuses B's first start.
+   */
+  async function away(moved = true) {
+    const { drive, a, b } = await aAhead();
+    await b.open();
+    await b.controller.togglePlay();
+    b.player.tick(46 * MIN);
+    at(125);
+    b.player.pause();
+    await settle();
+    b.controller.dismissMove();
+    if (moved) {
+      at(180);
+      await a.controller.recheck();
+      await a.listen(55 * MIN);
+    }
+    at(300);
+    b.player.calls.length = 0;
+    return { drive, a, b, before: structuredClone(drive.record()) };
+  }
+
+  it('refused with newer listening behind a hanging read: follows it, Drive keeps it', async () => {
+    const { drive, b, before } = await away();
+    const read = drive.hold('get');
+    vi.spyOn(b.player, 'play').mockRejectedValueOnce(noTap());
+    const refusal = expect(b.controller.togglePlay()).rejects.toThrow('no tap');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await refusal;
+    expect(b.player.calls).toEqual([`seek:${46 * MIN - 10_000}`]);
+    read.release();
+    await settle();
+    expect(drive.record()).toEqual(before);
+    expect(b.state()).toMatchObject({ playing: false, bookMs: 55 * MIN, awaitingDecision: false });
+    expect(b.moved()).toMatchObject({ toMs: 55 * MIN, previous: { bookPositionMs: 46 * MIN } });
+    // Later saves are about the followed place.
+    b.controller.setSpeed(2);
+    await b.controller.saveNow();
+    await settle();
+    expect(drive.record()).toMatchObject({ speed: 2, bookPositionMs: 55 * MIN, listenedAt: iso(180) });
+  });
+
+  it.each([true, false])('refused after the look (newer place followed: %s), then the page hides: writes nothing', async (moved) => {
+    const { drive, b, before } = await away(moved);
+    const puts = drive.puts.length;
+    vi.spyOn(b.player, 'play').mockRejectedValueOnce(noTap());
+    await expect(b.controller.togglePlay()).rejects.toThrow('no tap');
+    await b.controller.saveIfChanged();
+    await settle();
+    expect(drive.puts).toHaveLength(puts);
+    expect(drive.record()).toEqual(before);
+    // Any other save keeps the place and its time.
+    b.controller.setSpeed(2);
+    await b.controller.saveNow();
+    await settle();
+    const { bookPositionMs, listenedAt } = before;
+    expect(drive.record()).toMatchObject({ deviceId: 'b', speed: 2, bookPositionMs, listenedAt });
+    // Rewound already: the next Play does not rewind again, and what it plays counts.
+    await b.controller.togglePlay();
+    expect(b.player.calls.filter((c) => c.startsWith('seek:'))).toHaveLength(1);
+    b.player.tick(bookPositionMs - 5_000);
+    b.player.pause();
+    await settle();
+    expect(drive.record()).toMatchObject({ deviceId: 'b', bookPositionMs: bookPositionMs - 5_000, listenedAt: iso(300) });
+  });
+
+  for (const refuses of [true, false]) {
+    it(`the page hides and Drive answers while the start is pending, then ${refuses ? 'refused' : 'it starts'}: follows`, async () => {
+      const { drive, b, before } = await away();
+      const read = drive.hold('get');
+      let end!: () => void;
+      vi.spyOn(b.player, 'play').mockImplementationOnce(async () => {
+        await new Promise<void>((r) => (end = r));
+        if (refuses) throw noTap();
+        b.player.emit('playing');
+      });
+      const outcome = b.controller.togglePlay().then(() => 'started', () => 'refused');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(b.player.calls).toEqual([`seek:${46 * MIN - 10_000}`]);
+      await b.controller.saveIfChanged();
+      read.release();
+      await settle();
+      expect(b.state().bookMs).toBe(55 * MIN);
+      end();
+      expect(await outcome).toBe(refuses ? 'refused' : 'started');
+      await settle();
+      expect(drive.record()).toEqual(before);
+      expect(b.state()).toMatchObject({ playing: !refuses, bookMs: 55 * MIN });
+    });
+  }
+
+  it.each(['before the refused Play', 'after it'])('a place sought while paused, %s, is kept and saved', async (when) => {
+    const { drive, b } = await away();
+    const read = drive.hold('get');
+    if (when === 'before the refused Play') await b.controller.seekBook(20 * MIN);
+    vi.spyOn(b.player, 'play').mockRejectedValueOnce(noTap());
+    const refusal = expect(b.controller.togglePlay()).rejects.toThrow('no tap');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await refusal;
+    if (when === 'after it') await b.controller.seekBook(20 * MIN);
+    read.release();
+    await settle();
+    await b.controller.saveIfChanged();
+    await settle();
+    expect(drive.record()).toMatchObject({ deviceId: 'b', bookPositionMs: 20 * MIN });
+    expect(Math.abs(b.state().bookMs - 20 * MIN)).toBeLessThanOrEqual(10_000);
+  });
+
+  it('refused twice in a row: the third Play still starts at once', async () => {
+    const { drive, b } = await away();
+    const read = drive.hold('get');
+    const play = vi.spyOn(b.player, 'play').mockRejectedValueOnce(noTap()).mockRejectedValueOnce(noTap());
+    const refusal = expect(b.controller.togglePlay()).rejects.toThrow('no tap');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await refusal;
+    await expect(b.controller.togglePlay()).rejects.toThrow('no tap');
+    play.mockClear();
+    void b.controller.togglePlay();
+    expect(play).toHaveBeenCalledTimes(1); // inside the tap
+    read.release();
+    await settle();
+  });
+});
+
 describe('a read that never ends (R22)', () => {
   it('open gives up after 15 s at the local place, and the late reply changes nothing', async () => {
     const { drive, b } = await aAhead();
