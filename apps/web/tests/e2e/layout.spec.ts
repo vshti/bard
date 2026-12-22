@@ -105,11 +105,22 @@ test('a nested book can be opened from Library', async ({ page }) => {
 
 // Plan 1.2 Task 8: the first paint comes from the cache, before any Drive response.
 test('first library paint happens before the network finishes', async ({ page }) => {
-  await gotoDemo(page, { latency: 300, hash: '#/library' });
   // Demo mode exposes its FakeDrive; `answered` counts completed Drive responses.
+  // Read it in the page as the first tile appears: asking from here takes round
+  // trips, and on a busy machine Drive has answered by then.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __demo: { drive: { answered: number } }; answeredAtPaint?: number };
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('.tile')) return;
+      seen.disconnect();
+      w.answeredAtPaint = w.__demo.drive.answered;
+    });
+    seen.observe(document, { childList: true, subtree: true });
+  });
+  await gotoDemo(page, { latency: 300, hash: '#/library' });
   await page.reload();
   await expect(page.locator('.tile').first()).toBeVisible();
-  const answered = await page.evaluate(() => (window as unknown as { __demo: { drive: { answered: number } } }).__demo.drive.answered);
+  const answered = await page.evaluate(() => (window as unknown as { answeredAtPaint?: number }).answeredAtPaint);
   expect(answered).toBe(0);
 });
 
