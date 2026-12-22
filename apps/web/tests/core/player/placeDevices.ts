@@ -154,6 +154,10 @@ export function device(drive: Drive, id: string, { follow = true, kv = new Kv(),
     },
   });
   sync.onChange(() => void sync.flush());
+  // As the app does: places that differ are settled at once.
+  sync.onConflict((bookId) => {
+    if (follow && controller.currentBookId === bookId) void controller.recheck();
+  });
   let state!: ControllerState;
   let moved: PositionMove | null = null;
   controller.state.subscribe((s) => (state = s));

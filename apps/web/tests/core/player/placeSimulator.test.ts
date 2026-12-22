@@ -96,6 +96,7 @@ async function live(seed: number): Promise<void> {
   const listen = async (s: Sim) => {
     const { d } = s;
     if (!d.player.sources.length || d.state().awaitingDecision) return;
+    const from = { part: d.player.part, ms: d.player.ms };
     await d.controller.togglePlay();
     await settle();
     if (d.player.state !== 'playing') return;
@@ -109,6 +110,7 @@ async function live(seed: number): Promise<void> {
     now += 1 + r.int(30);
     at(now);
     const partFileId = d.player.sources[part]!.fileId;
+    if (part === from.part && Math.abs(ms - from.ms) < 1) ms += 1_000; // sound always moves on
     ms = (ms / MIN) * MIN; // as `hear` rounds it
     heard.add(`${partFileId}@${ms}`);
     last = { partFileId, partOffsetMs: ms, at: Date.now() };
