@@ -143,13 +143,24 @@ function byTitleAndIndex<T extends { title: string }>(entries: T[], index: (e: T
   });
 }
 
-function sortBooks(entries: Book[]): Book[] {
+/** A series' own books: by number (unnumbered last), then natural title. */
+export function sortBooks(entries: Book[]): Book[] {
   return byTitleAndIndex(entries, (b) => b.seriesIndex);
 }
 
 /** Series carry no seriesIndex; derive one from the title, same rule as books. */
-function sortSeries(entries: Series[]): Series[] {
+export function sortSeries(entries: Series[]): Series[] {
   return byTitleAndIndex(entries, (s) => seriesOrderKey(titleFromFileName(s.title)));
+}
+
+/** The top level: books and series together, by the same rule. */
+export function sortTop(top: Library['top'], books: Library['books'], series: Library['series']): Library['top'] {
+  const items = top.map((entry) => {
+    const item = entry.type === 'book' ? books[entry.id] : series[entry.id];
+    const index = 'parts' in item ? item.seriesIndex : seriesOrderKey(titleFromFileName(item.title));
+    return { entry, title: item.title, index };
+  });
+  return byTitleAndIndex(items, (x) => x.index).map((x) => x.entry);
 }
 
 interface Ctx {
@@ -289,17 +300,5 @@ export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
     }
   }
 
-  const entryIndex = (item: Book | Series): number | null =>
-    'parts' in item ? item.seriesIndex : seriesOrderKey(titleFromFileName(item.title));
-  const sortedTop = top
-    .map((e) => ({ entry: e, item: e.type === 'book' ? ctx.books[e.id] : ctx.series[e.id] }))
-    .sort((a, b) => {
-      const ai = entryIndex(a.item) ?? Number.POSITIVE_INFINITY;
-      const bi = entryIndex(b.item) ?? Number.POSITIVE_INFINITY;
-      if (ai !== bi) return ai - bi;
-      return naturalCompare(a.item.title, b.item.title);
-    })
-    .map((x) => x.entry);
-
-  return { rootId: root.id, rootName: root.name, books: ctx.books, series: ctx.series, top: sortedTop };
+  return { rootId: root.id, rootName: root.name, books: ctx.books, series: ctx.series, top: sortTop(top, ctx.books, ctx.series) };
 }
