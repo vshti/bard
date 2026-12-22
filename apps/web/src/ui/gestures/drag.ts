@@ -50,6 +50,13 @@ interface Press {
   restore?: () => void;
 }
 
+/**
+ * The action whose drag is running. Nested nodes all hear a press; the first to
+ * start takes it. That is the innermost: its node and window listeners were
+ * reached first.
+ */
+let owner: object | null = null;
+
 /** The elements from `target` up to `node` that scroll on the gesture's axis. */
 function scrollersOf(target: Element, node: Element, direction: DragDirection): Element[] {
   const found: Element[] = [];
@@ -100,8 +107,24 @@ function swallowClick(): void {
   const timer = setTimeout(disarm, CLICK_WAIT_MS);
 }
 
+/**
+ * For a drag cancelled with its pointer still down: the release, whenever it
+ * comes, must not click either. Stops waiting once that pointer is gone.
+ */
+function swallowClickOnRelease(id: number): void {
+  const names = ['pointerup', 'pointercancel', 'pointerdown', 'pointermove'];
+  const watch = (e: Event) => {
+    const p = e as PointerEvent;
+    if (p.pointerId !== id || (p.type === 'pointermove' && p.buttons !== 0)) return;
+    for (const name of names) window.removeEventListener(name, watch, true);
+    if (p.type === 'pointerup') swallowClick();
+  };
+  for (const name of names) window.addEventListener(name, watch, true);
+}
+
 /** Svelte action. */
 export function drag(node: HTMLElement, options: DragOptions): { update(o: DragOptions): void; destroy(): void } {
+  const self = {};
   let press: Press | null = null;
   /** A second pointer's press, which ended the first and starts nothing. */
   let spent: PointerEvent | null = null;
@@ -146,6 +169,7 @@ export function drag(node: HTMLElement, options: DragOptions): { update(o: DragO
     const p = press;
     if (!p) return null;
     press = null;
+    if (owner === self) owner = null;
     listen(false);
     p.restore?.();
     return p;
@@ -164,15 +188,16 @@ export function drag(node: HTMLElement, options: DragOptions): { update(o: DragO
     const along = p.direction === 'right' ? dx : p.direction === 'down' ? dy : -dy;
     const cross = p.direction === 'right' ? dy : dx;
     p.samples.push({ t, along });
-    // Keep one sample from before the window: the finger rested there since.
+    // Keep one sample from before the window, to know where it opened.
     while (p.samples.length > 2 && p.samples[1]!.t <= t - VELOCITY_WINDOW_MS) p.samples.shift();
 
     if (!p.started) {
       if (Math.max(Math.abs(along), Math.abs(cross)) < DRAG_SLOP_PX) return;
-      if (along <= Math.abs(cross) || !p.scrollers.every((el) => atEdge(el, p.direction))) {
+      if (owner || along <= Math.abs(cross) || !p.scrollers.every((el) => atEdge(el, p.direction))) {
         end();
         return;
       }
+      owner = self;
       p.started = true;
       p.length = options.length();
       p.restore = stopSelecting();
@@ -193,14 +218,22 @@ export function drag(node: HTMLElement, options: DragOptions): { update(o: DragO
   /** Px/ms over the last VELOCITY_WINDOW_MS. */
   function velocity({ samples }: Press): number {
     const last = samples[samples.length - 1]!;
-    const first = samples[0]!;
-    const span = Math.min(last.t - first.t, VELOCITY_WINDOW_MS);
-    return span > 0 ? (last.along - first.along) / span : 0;
+    const [a, b] = samples as [Press['samples'][number], Press['samples'][number]];
+    const from = last.t - VELOCITY_WINDOW_MS;
+    if (a.t >= from) return last.t > a.t ? (last.along - a.along) / (last.t - a.t) : 0;
+    // Where it was as the window opened: between two moves of one motion, or,
+    // after a longer silence, still resting at the earlier one.
+    const moving = b.t - a.t <= VELOCITY_WINDOW_MS;
+    const then = moving ? a.along + ((b.along - a.along) * (from - a.t)) / (b.t - a.t) : a.along;
+    return (last.along - then) / VELOCITY_WINDOW_MS;
   }
 
   function again(e: PointerEvent): void {
     // The same id again is a mouse whose release never arrived: a new press.
-    if (e.pointerId !== press?.id) spent = e;
+    if (e.pointerId !== press?.id) {
+      spent = e;
+      if (press?.started) swallowClickOnRelease(press.id);
+    }
     cancel();
   }
 

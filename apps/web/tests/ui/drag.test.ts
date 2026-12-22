@@ -467,3 +467,117 @@ describe('drag: the click and the selection', () => {
     expect(document.documentElement.style.getPropertyValue('user-select')).toBe('');
   });
 });
+
+describe('drag: nested nodes', () => {
+  function nested() {
+    const inner = add('div');
+    const outer = attach();
+    const cb = callbacks();
+    const second = drag(inner, { direction: 'down', length: () => 100, ...cb });
+    return { inner, outer, cb, second };
+  }
+
+  it.each(['pointermove', 'touchmove'])('only the inner one starts, decided by %s', (first) => {
+    const { inner, outer, cb, second } = nested();
+    const root = document.documentElement;
+    pointer(inner, 'pointerdown');
+    if (first === 'touchmove') expect(touchmove(inner, 0, 40).defaultPrevented).toBe(true);
+    pointer(inner, 'pointermove', { y: 40 });
+    pointer(inner, 'pointerup', { y: 40, t: 1000 });
+    expect(cb.onStart).toHaveBeenCalledTimes(1);
+    expect(cb.onEnd).toHaveBeenCalledTimes(1);
+    expect(outer.onStart).not.toHaveBeenCalled();
+    expect(outer.onEnd).not.toHaveBeenCalled();
+    expect(outer.onCancel).not.toHaveBeenCalled();
+    expect(root.style.getPropertyValue('user-select')).toBe('');
+    // Then the outer one drags by itself.
+    pointer(node, 'pointerdown');
+    pointer(node, 'pointermove', { y: 40 });
+    expect(outer.onStart).toHaveBeenCalledTimes(1);
+    expect(cb.onStart).toHaveBeenCalledTimes(1);
+    second.destroy();
+  });
+
+  it.each(['a cancel', 'destroy'])('the claim ends with %s', (how) => {
+    const { inner, outer, second } = nested();
+    pointer(inner, 'pointerdown');
+    pointer(inner, 'pointermove', { y: 40 });
+    if (how === 'destroy') second.destroy();
+    else pointer(inner, 'pointercancel');
+    pointer(node, 'pointerdown');
+    pointer(node, 'pointermove', { y: 40 });
+    expect(outer.onStart).toHaveBeenCalledTimes(1);
+    second.destroy();
+  });
+});
+
+describe('drag: velocity between samples', () => {
+  it.each([
+    // Steady 0.4 px/ms with events 90 ms apart is no flick.
+    ['a steady slow drag', [[36, 90], [72, 180]], false],
+    ['a steady fast drag', [[54, 90], [108, 180]], true],
+    ['a flick after a long rest', [[15, 20], [45, 530]], false],
+    ['a flick after a rest, in two moves', [[15, 500], [75, 530]], true],
+    ['a rest after a flick', [[90, 30], [90, 500]], false],
+  ] as [string, [number, number][], boolean][])('%s', (_, moves, commit) => {
+    // Too long a way to finish by distance.
+    const d = attach({ length: () => 1000 });
+    pointer(node, 'pointerdown');
+    for (const [y, t] of moves) pointer(node, 'pointermove', { y, t });
+    const [y, t] = moves[moves.length - 1]!;
+    pointer(node, 'pointerup', { y, t });
+    expect(d.onEnd.mock.calls).toEqual([[commit]]);
+  });
+});
+
+describe('drag: the release after a second pointer cancelled', () => {
+  function cancelled() {
+    const button = add('button');
+    const clicked = vi.fn();
+    button.addEventListener('click', clicked);
+    attach();
+    const live = new Set<unknown>();
+    const real = { add: window.addEventListener, remove: window.removeEventListener };
+    vi.spyOn(window, 'addEventListener').mockImplementation((...args) => {
+      live.add(args[1]);
+      real.add.apply(window, args);
+    });
+    vi.spyOn(window, 'removeEventListener').mockImplementation((...args) => {
+      live.delete(args[1]);
+      real.remove.apply(window, args);
+    });
+    pointer(button, 'pointerdown', { type: 'mouse' });
+    pointer(button, 'pointermove', { type: 'mouse', y: 40 });
+    pointer(document.body, 'pointerdown', { id: 2 });
+    pointer(document.body, 'pointerup', { id: 2 });
+    return { button, clicked, live };
+  }
+
+  it('swallows the click of the first, however late, and stops listening', () => {
+    const { button, clicked, live } = cancelled();
+    vi.advanceTimersByTime(1000);
+    pointer(button, 'pointerup', { type: 'mouse', y: 40 });
+    click(button);
+    expect(clicked).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(100);
+    expect(live.size).toBe(0);
+    click(button);
+    expect(clicked).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pointercancel', 'a move with no button', 'a new press of it'])(
+    'gives up on %s',
+    (how) => {
+      const { button, clicked, live } = cancelled();
+      if (how === 'pointercancel') pointer(button, 'pointercancel', { type: 'mouse' });
+      else if (how === 'a move with no button') pointer(button, 'pointermove', { type: 'mouse', buttons: 0 });
+      else {
+        pointer(document.body, 'pointerdown', { type: 'mouse' });
+        pointer(document.body, 'pointerup', { type: 'mouse' });
+      }
+      expect(live.size).toBe(0);
+      click(button);
+      expect(clicked).toHaveBeenCalledTimes(1);
+    },
+  );
+});
