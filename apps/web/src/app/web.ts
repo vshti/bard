@@ -1,0 +1,32 @@
+/**
+ * Web platform implementations and the production entry point (plan 1.2
+ * Task 0).
+ */
+import { WebDownloads } from '../platform/web/downloads';
+import { WebPkceAuth } from '../platform/web/auth';
+import { TokenStore } from '../platform/web/tokenStore';
+import { IdbStore } from '../platform/web/storage';
+import { WebPlayer } from '../platform/web/player';
+import { createScreenLock } from '../platform/web/wakeLock';
+import type { AppContext } from '../ui/stores/app';
+import { startAppWith, type PlatformImpl } from './compose';
+
+export const webPlatform: PlatformImpl = {
+  createStore: () => new IdbStore(),
+  createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(new TokenStore(), redirectUri, fetchFn, navigate),
+  createDownloads: (drive, fileSinks) => new WebDownloads(drive, fileSinks),
+  createPlayer: () => new WebPlayer(),
+  createScreenLock,
+};
+
+/** Production entry point: real browser deps, `?code=` read from `location`. */
+export async function startApp(): Promise<AppContext> {
+  // Plan 1.2 Task 1: `vite --mode demo` boots against an in-memory Drive.
+  // MODE is a build-time constant, so production drops this branch and the
+  // whole `src/dev` graph with it.
+  if (import.meta.env.MODE === 'demo') {
+    const demo = await import('../dev/demo');
+    return demo.startDemo(demo.demoOptionsFromLocation(location.search));
+  }
+  return startAppWith({ platform: webPlatform });
+}

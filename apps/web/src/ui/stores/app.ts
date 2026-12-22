@@ -1,0 +1,265 @@
+/**
+ * App stores and the app-context singleton (plan Task 15; plan 1.2 Task 0).
+ *
+ * The writable stores hold the live state screens read. The composition root
+ * lives in `src/app/compose.ts` (web entry: `src/app/web.ts`); lifecycle, the
+ * service-worker gate and settings sync have their own `src/app/*` modules,
+ * and the pure view helpers live in `src/ui/libraryView.ts`.
+ */
+import { writable, type Writable } from 'svelte/store';
+
+// ------------------------------------------------------------------ re-exports
+// The UI layer imports its types from here (single import surface, A15).
+
+export type { Book, BookMeta, DriveNode, Library, Overrides, Part, Series } from '../../core/types';
+export type { IndexEntry } from '../../core/library/index';
+export type { Bookmark, ConflictEntry, OpenResult, ProgressRecord } from '../../core/sync/records';
+export type { Settings } from '../../core/sync/settingsStore';
+export type { AuthState, DownloadStatus, KeyValueStore, PlaySource } from '../../platform/types';
+export type { ControllerState, PositionMove } from '../../core/player/controller';
+
+import type { Book, DriveNode, Library } from '../../core/types';
+import type { IndexEntry } from '../../core/library/index';
+import type { OpenResult, ProgressRecord } from '../../core/sync/records';
+import type { Settings } from '../../core/sync/settingsStore';
+import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
+import type { AuthState, DownloadStatus, KeyValueStore, ScreenLock } from '../../platform/types';
+import type {
+  ControllerOpenResult,
+  ControllerState,
+  PendingOpenResult,
+  PlayerController,
+  PositionMove,
+} from '../../core/player/controller';
+import type { DriveClient } from '../../core/drive/driveClient';
+import type { LibraryScanner } from '../../core/library/scan';
+import type { LibraryIndex } from '../../core/library/index';
+import type { CoverCache } from '../../core/library/covers';
+import type { WebDownloads } from '../../platform/web/downloads';
+import type { WebPkceAuth } from '../../platform/web/auth';
+import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
+import type { AppServices } from '../../app/services';
+import type { KnownTitle } from '../../app/progressView';
+/** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
+export { NEVER_LISTENED, sortEntries } from '../../core/sync/records';
+import { resetServiceWorker, StreamingUnavailableError } from '../../app/serviceWorker';
+
+export { DEFAULT_SETTINGS };
+export { applyTint, applyTintFromBlob, applyBookTint, applyBookTintFromBlob, DEFAULT_TINT, dominantColors, placeholderGradient } from '../theme/coverTint';
+
+import type { SignInError } from '../signInErrors';
+import type { DeviceIdentity } from '../../app/device';
+/** @deprecated import from `src/ui/libraryView` */
+export {
+  allSeriesBooks,
+  bookStatusText,
+  bookTotalMs,
+  continueBook,
+  filterBooks,
+  filterSeries,
+  orderedSeriesBooks,
+  recentBooks,
+  seriesCountText,
+  seriesSummary,
+  formatBytes,
+  formatClock,
+  sourcesFor,
+  unavailableIds,
+  type LibraryFilter,
+  type LibraryState,
+} from '../libraryView';
+/** @deprecated import from `src/app/device` */
+export { defaultDeviceName, loadDeviceIdentity, setDeviceName, type DeviceIdentity } from '../../app/device';
+/** @deprecated import from `src/app/lifecycle` */
+export { installLifecycle, REFRESH_INTERVAL_MS, startAutoRefresh } from '../../app/lifecycle';
+/** @deprecated import from `src/app/progressView` */
+export { loadProgressRecords } from '../../app/progressView';
+/** @deprecated import from `src/app/serviceWorker` */
+export {
+  ensureServiceWorker,
+  STREAMING_UNAVAILABLE_MESSAGE,
+  streamingAvailable,
+  StreamingUnavailableError,
+  SW_RELOAD_FLAG,
+  SW_TIMEOUT_MS,
+  waitForServiceWorker,
+  type SwEnv,
+} from '../../app/serviceWorker';
+/** @deprecated import from `src/app/compose` */
+export {
+  createAutoDelete,
+  isNetworkError,
+  startAppWith,
+  type AppDeps,
+  type AppPlayer,
+  type PlatformImpl,
+  type StartAppOptions,
+} from '../../app/compose';
+/** @deprecated import from `src/app/web` */
+export { startApp } from '../../app/web';
+
+// ------------------------------------------------------------------ stores
+
+const EMPTY_LIBRARY: Library = { rootId: '', books: {}, series: {}, top: [] };
+
+export const library: Writable<Library> = writable(EMPTY_LIBRARY);
+export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
+export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
+/** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
+export const knownTitles: Writable<Record<string, KnownTitle>> = writable({});
+export const downloadedIds: Writable<Set<string>> = writable(new Set());
+/** Plan 1.3 Task 7: bumped whenever a bookmark is added anywhere (the tool
+ * row's Mark button, a list's own add button). Lists mounted elsewhere — the
+ * chapter drawer over the tool row — watch this and reload, because
+ * the services keep no shared list of their own. */
+export const bookmarksRev: Writable<number> = writable(0);
+
+/** Plan 1.3 fix F5: bumped when the volume changes; the level itself is `controller.volume`. */
+export const volumeRev: Writable<number> = writable(0);
+export const authState: Writable<AuthState> = writable('no-credentials');
+export const controllerState: Writable<ControllerState | null> = writable(null);
+export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
+export const coverUrls: Writable<Record<string, string>> = writable({});
+/** Plan 1.2 Task 13: the last failed sign-in, shown on Setup step 2 until Sign in is pressed again. */
+export const signInError: Writable<SignInError | null> = writable(null);
+
+export const downloadStates: Writable<Record<string, DownloadStatus>> = writable({});
+/**
+ * Plan 1.1 Task 2: whether the last library refresh reached Drive. The
+ * cached library stays on screen either way; screens use this to explain
+ * why nothing new appears.
+ */
+/** Plan 1.2 Task 8: 'refreshing' while startup's network work runs. */
+export type LibraryStatus = 'ok' | 'refreshing' | 'offline' | 'error';
+export const libraryStatus: Writable<LibraryStatus> = writable('ok');
+
+/**
+ * The pending "which position?" decision (another device moved the position,
+ * or two positions conflict). Plan 1.2 Task 2: owned by
+ * `controller.decision`; this store only mirrors it (fed by the composition
+ * root, like `controllerState`), so nothing in the UI raises or clears it —
+ * `ConflictHost` answers through `controller.choose`.
+ */
+export type { PendingOpenResult };
+export const openResult: Writable<PendingOpenResult | null> = writable(null);
+
+/**
+ * Plan 1.5 Task 3: the last move Bard made by itself, for the "Moved to …"
+ * bar. Mirrors `controller.moved`, as `openResult` mirrors the decision; the
+ * bar answers through `services.undoMove` and `dismissMove`.
+ */
+export const positionMove: Writable<PositionMove | null> = writable(null);
+
+// ------------------------------------------------------------------ app context
+
+export interface AppContext {
+  local: KeyValueStore;
+  auth: WebPkceAuth;
+  drive: DriveClient;
+  remote: AppDataStore;
+  scanner: LibraryScanner;
+  index: LibraryIndex;
+  covers: CoverCache;
+  sync: SyncEngine;
+  downloads: WebDownloads;
+  controller: PlayerController;
+  /** Plan 1.5 Task 4: the player screen owns one while it is open. */
+  createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
+  /** The configured library root folder id, or null on first run. */
+  getRootId(): string | null;
+  setRootId(id: string): Promise<void>;
+  /**
+   * Applies and stores a settings change. Until a remote read has succeeded
+   * this session, the change stays local (as a pending diff) so cached or
+   * default values can never overwrite Drive (plan 1.1 Task 9, #24).
+   */
+  persistSettings(next: Settings): Promise<void>;
+  /** Reads Drive's settings, applies pending local changes over them, and writes once. */
+  syncSettings(): Promise<void>;
+  /** `localOnly` (plan 1.2 Task 8): use the cached overrides, no Drive read. */
+  buildFromTree(tree: DriveNode, opts?: { localOnly?: boolean }): Promise<Library>;
+  /** Builds the library from the locally cached tree; false when nothing is cached. */
+  loadCachedLibrary(opts?: { localOnly?: boolean }): Promise<boolean>;
+  /** Refresh the cached tree (falls back to a full scan, A4); primes covers when changed. */
+  refreshLibrary(): Promise<boolean>;
+  openBook(book: Book): Promise<ControllerOpenResult>;
+  /** A8: ensure index entries + covers, continue-book first, concurrency 2. */
+  primeCovers(): void;
+  loadProgress(): Promise<void>;
+  /**
+   * Plan 1.1 Task 4: flushes queued sync writes, serialized — one flush in
+   * flight; a request during a flush runs one more afterwards.
+   */
+  requestFlush(): Promise<void>;
+  /**
+   * Plan 1.2 Task 8: startup resolves once local state is shown; the SW
+   * wait, index/progress loads and the Drive refresh run after. This is
+   * that work (tests await it).
+   */
+  startupNetwork(): Promise<void>;
+  /** Plan 1.2 Task 4: every user action a component starts goes through these. */
+  services: AppServices;
+  /**
+   * Settles once startup has decided the service worker (final review):
+   * `openBook` waits for it, so an early tap never gets an un-served URL.
+   */
+  serviceWorkerDecided: Promise<void>;
+  /** Plan 1.2 Task 13: this device's identity (the sync engine shares the object). */
+  device: DeviceIdentity;
+}
+
+let appContext: AppContext | null = null;
+/** Release functions for the subscriptions/intervals a boot attached (test isolation). */
+const disposers = new Map<string, () => void>();
+
+export function getAppContext(): AppContext | null {
+  return appContext;
+}
+
+/** Composition root only: publishes the booted context. */
+export function setAppContext(ctx: AppContext): void {
+  appContext = ctx;
+}
+
+/**
+ * Composition root only: registers the release function for one named wiring
+ * (`conflict`, `settings`, `change`, `lifecycle`, `autoRefresh`), releasing
+ * the one a previous boot registered under the same name.
+ */
+export function replaceDisposer(key: string, dispose: () => void): void {
+  disposers.get(key)?.();
+  disposers.set(key, dispose);
+}
+
+/**
+ * Test hook (plan 1.1 Task 0): drop the singleton and release the
+ * subscriptions/intervals the previous boot attached to module-level stores,
+ * so the next `startAppWith()` rebuilds the graph from scratch.
+ */
+export function resetAppContext(): void {
+  appContext = null;
+  resetServiceWorker();
+  for (const dispose of disposers.values()) dispose();
+  disposers.clear();
+}
+
+/**
+ * Opens a book from any tile (cover grid, Continue hero) and goes to the
+ * player. Other-device / conflict results raise the modal prompt; when no
+ * service worker can serve audio the user stays put — the banner says why.
+ */
+export async function openAndShow(book: Book): Promise<void> {
+  const ctx = getAppContext();
+  if (ctx) {
+    try {
+      // The controller raises any prompt itself (plan 1.2 Task 2).
+      const result = await ctx.openBook(book);
+      // C1: a later tap overtook this open; that tap navigates.
+      if (result.kind === 'superseded') return;
+    } catch (err) {
+      if (err instanceof StreamingUnavailableError) return;
+      // Other failures: the player screen shows its empty/error state.
+    }
+  }
+  location.hash = '#/player';
+}

@@ -1,0 +1,153 @@
+<script lang="ts">
+  /**
+   * Downloads screen (plan Task 17): per-book sizes from
+   * `downloads.usage()`, the total against the storage quota, remove
+   * buttons, and the "Delete downloads when finished" toggle (the
+   * controller's finish hook then drops the download — see `createAutoDelete`).
+   */
+  import { onMount } from 'svelte';
+  import {
+    downloadStates,
+    formatBytes,
+    getAppContext,
+    library,
+    settings,
+    type Settings,
+  } from '../stores/app';
+  import { isIOSWeb } from '../../platform/web/ios';
+
+  // Plan 1.2 Task 12 (H3, L11): in-progress and failed downloads from the
+  // live status, completed ones with Remove, and an honest storage line.
+
+  const ctx = getAppContext();
+
+  interface Usage {
+    perBook: Record<string, number>;
+    totalBytes: number;
+    quotaBytes: number | null;
+  }
+
+  let usage = $state<Usage | null>(null);
+
+  async function load(): Promise<void> {
+    if (!ctx) return;
+    try {
+      usage = await ctx.downloads.usage();
+    } catch {
+      usage = { perBook: {}, totalBytes: 0, quotaBytes: null };
+    }
+  }
+
+  onMount(() => {
+    void load();
+  });
+
+  function titleOf(bookId: string): string {
+    return $library.books[bookId]?.title ?? bookId;
+  }
+
+  function totalLabel(): string {
+    if (!usage) return '…';
+    const available = usage.quotaBytes !== null ? ` of about ${formatBytes(usage.quotaBytes)} available` : '';
+    return `Using ${formatBytes(usage.totalBytes)}${available}`;
+  }
+
+  const active = $derived(
+    Object.entries($downloadStates).filter(([, s]) => s.state === 'downloading' || s.state === 'error'),
+  );
+  const activeIds = $derived(new Set(active.map(([id]) => id)));
+  const completed = $derived(usage ? Object.entries(usage.perBook).filter(([id]) => !activeIds.has(id)) : []);
+  const ios = isIOSWeb();
+
+  // A finished download moves to the completed list.
+  let lastDone = '';
+  $effect(() => {
+    const done = Object.entries($downloadStates)
+      .filter(([, s]) => s.state === 'done' || s.state === 'none')
+      .map(([id, s]) => `${id}:${s.state}`)
+      .join(',');
+    if (done !== lastDone) {
+      lastDone = done;
+      void load();
+    }
+  });
+
+  function pct(done: number, total: number): number {
+    return total > 0 ? Math.floor((done / total) * 100) : 0;
+  }
+
+  function retry(bookId: string): void {
+    const book = $library.books[bookId];
+    if (!ctx || !book) return;
+    void ctx.downloads.download(book).catch(() => {});
+  }
+
+  async function remove(bookId: string): Promise<void> {
+    if (!ctx) return;
+    try {
+      await ctx.downloads.remove(bookId);
+    } finally {
+      await load();
+    }
+  }
+
+  function persist(patch: Partial<Settings>): void {
+    if (!ctx) return;
+    void ctx.persistSettings({ ...$settings, ...patch });
+  }
+</script>
+
+<main class="downloads-screen">
+  <h1>Downloads</h1>
+
+  <p class="dl-total">{totalLabel()}</p>
+  {#if ios}
+    <p class="notice">Safari may clear downloads when storage is low.</p>
+  {/if}
+
+  {#if active.length > 0}
+    <ul class="dl-list">
+      {#each active as [bookId, s] (bookId)}
+        <li class="dl-row">
+          <span class="dl-title">{titleOf(bookId)}</span>
+          {#if s.state === 'downloading'}
+            <span class="dl-size">{formatBytes(s.bytesDone)} of {formatBytes(s.bytesTotal)} · {pct(s.bytesDone, s.bytesTotal)}%</span>
+            <button class="dl-remove" onclick={() => ctx?.downloads.cancel(bookId)}>Cancel</button>
+          {:else}
+            <span class="dl-size dl-error">Download failed</span>
+            <button class="dl-remove" onclick={() => retry(bookId)}>Retry</button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if usage && completed.length === 0 && active.length === 0}
+    <p class="notice">No downloads yet. Download a book from its menu to listen offline.</p>
+  {:else if usage}
+    <ul class="dl-list">
+      {#each completed as [bookId, bytes] (bookId)}
+        <li class="dl-row">
+          <span class="dl-title">{titleOf(bookId)}</span>
+          <span class="dl-size">{formatBytes(bytes)}</span>
+          <button
+            class="dl-remove"
+            aria-label={`Remove ${titleOf(bookId)}`}
+            onclick={() => void remove(bookId)}
+          >
+            Remove
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+
+  <label class="set-check dl-autodelete">
+    <input
+      type="checkbox"
+      checked={$settings.autoDeleteFinished}
+      onchange={(e) => persist({ autoDeleteFinished: e.currentTarget.checked })}
+    />
+    <span>Delete downloads when finished</span>
+  </label>
+</main>

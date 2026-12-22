@@ -1,0 +1,305 @@
+import {
+  audioExt,
+  type AudioExt,
+  type Book,
+  type DriveNode,
+  type Library,
+  type Overrides,
+  type Part,
+  type Series,
+} from '../types';
+import { naturalCompare, seriesOrderKey } from './naturalSort';
+
+/**
+ * Library classification: spec §8 rules 1–6, with the binding
+ * "book folder vs series" clarifications from the plan (Task 2, step 4)
+ * and Addendum A2.
+ */
+
+function titleFromFileName(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(0, i) : name;
+}
+
+function toPart(node: DriveNode): Part {
+  const ext = audioExt(node.name);
+  if (!ext) throw new Error(`not audio: ${node.name}`);
+  return {
+    fileId: node.id,
+    name: node.name,
+    ext,
+    size: node.size ? Number(node.size) : 0,
+    // Task 9: carried through so the library index can key on content.
+    md5: node.md5,
+    modifiedTime: node.modifiedTime,
+  };
+}
+
+function audioChildren(node: DriveNode): DriveNode[] {
+  return (node.children ?? []).filter((c) => !c.isFolder && audioExt(c.name) !== null);
+}
+
+function hasAudioBelow(node: DriveNode, memo: Map<string, boolean>): boolean {
+  const cached = memo.get(node.id);
+  if (cached !== undefined) return cached;
+  let result = audioChildren(node).length > 0;
+  if (!result) {
+    for (const c of node.children ?? []) {
+      if (c.isFolder && hasAudioBelow(c, memo)) {
+        result = true;
+        break;
+      }
+    }
+  }
+  memo.set(node.id, result);
+  return result;
+}
+
+/** Every audio file beneath `node`, with its path relative to `node` (e.g. `CD1/01.mp3`). */
+function collectAudioBelow(node: DriveNode, prefix: string[] = []): Array<{ file: DriveNode; path: string[] }> {
+  const out: Array<{ file: DriveNode; path: string[] }> = [];
+  for (const c of node.children ?? []) {
+    if (c.isFolder) out.push(...collectAudioBelow(c, [...prefix, c.name]));
+    else if (audioExt(c.name) !== null) out.push({ file: c, path: [...prefix, c.name] });
+  }
+  return out;
+}
+
+/** Natural comparison segment by segment, so `CD2/…` sorts before `CD10/…`. */
+function comparePaths(a: string[], b: string[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const c = naturalCompare(a[i]!, b[i]!);
+    if (c !== 0) return c;
+  }
+  return a.length - b.length;
+}
+
+/** Sidecars live in the book's folder and in direct child folders that contain no audio. */
+function findSidecars(folderNode: DriveNode, audioLessChildren: DriveNode[]): Book['sidecars'] {
+  const sidecars: Book['sidecars'] = {};
+  for (const f of [folderNode, ...audioLessChildren]) {
+    for (const c of f.children ?? []) {
+      const lower = c.name.toLowerCase();
+      if (lower === 'metadata.json' && sidecars.metadataJson === undefined) sidecars.metadataJson = c.id;
+      else if (lower === 'metadata.opf' && sidecars.opf === undefined) sidecars.opf = c.id;
+      else if (
+        (lower === 'cover.jpg' || lower === 'cover.png' || lower === 'folder.jpg') &&
+        sidecars.cover === undefined
+      )
+        sidecars.cover = c.id;
+    }
+  }
+  return sidecars;
+}
+
+function audioLessChildFolders(node: DriveNode, memo: Map<string, boolean>): DriveNode[] {
+  return (node.children ?? []).filter((c) => c.isFolder && !hasAudioBelow(c, memo));
+}
+
+function makeFileBook(node: DriveNode, sidecars: Book['sidecars']): Book {
+  const title = titleFromFileName(node.name);
+  return {
+    id: node.id,
+    kind: 'file',
+    title,
+    parts: [toPart(node)],
+    seriesId: null,
+    seriesIndex: seriesOrderKey(title),
+    sidecars,
+  };
+}
+
+function makeFolderBook(
+  folderNode: DriveNode,
+  audio: DriveNode[],
+  sidecars: Book['sidecars'],
+  sortByName = true,
+): Book {
+  const parts = audio.map(toPart);
+  if (sortByName) parts.sort((a, b) => naturalCompare(a.name, b.name));
+  return {
+    id: folderNode.id,
+    kind: 'folder',
+    title: folderNode.name,
+    parts,
+    seriesId: null,
+    seriesIndex: seriesOrderKey(titleFromFileName(folderNode.name)),
+    sidecars,
+  };
+}
+
+interface FolderOutcome {
+  kind: 'empty' | 'book' | 'series';
+  book?: Book;
+  series?: Series;
+}
+
+function byTitleAndIndex<T extends { title: string }>(entries: T[], index: (e: T) => number | null): T[] {
+  return [...entries].sort((a, b) => {
+    const ai = index(a) ?? Number.POSITIVE_INFINITY;
+    const bi = index(b) ?? Number.POSITIVE_INFINITY;
+    if (ai !== bi) return ai - bi;
+    return naturalCompare(a.title, b.title);
+  });
+}
+
+function sortBooks(entries: Book[]): Book[] {
+  return byTitleAndIndex(entries, (b) => b.seriesIndex);
+}
+
+/** Series carry no seriesIndex; derive one from the title, same rule as books. */
+function sortSeries(entries: Series[]): Series[] {
+  return byTitleAndIndex(entries, (s) => seriesOrderKey(titleFromFileName(s.title)));
+}
+
+interface Ctx {
+  overrides: Overrides;
+  books: Record<string, Book>;
+  series: Record<string, Series>;
+  memo: Map<string, boolean>;
+}
+
+function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
+  const { overrides } = ctx;
+  const audioLess = audioLessChildFolders(node, ctx.memo);
+
+  // Merge override (A2 / §8 rule 6): the folder is one book of all audio
+  // beneath it. Checked before the children are classified (finding #18),
+  // so no child books or series are registered; parts follow the relative
+  // path, naturally sorted per segment (CD1/01, CD1/02, CD2/01, …).
+  if (overrides.merge.includes(node.id)) {
+    const below = collectAudioBelow(node).sort((a, b) => comparePaths(a.path, b.path));
+    const book = makeFolderBook(node, below.map((x) => x.file), findSidecars(node, audioLess), false);
+    ctx.books[book.id] = book;
+    return { kind: 'book', book };
+  }
+
+  const childOutcomes = (node.children ?? [])
+    .filter((c) => c.isFolder)
+    .map((c) => classifyFolder(c, ctx));
+
+  // Split override (A2): each direct audio file becomes its own book; the
+  // folder becomes a series titled after the folder.
+  if (overrides.split.includes(node.id)) {
+    const direct = audioChildren(node)
+      .slice()
+      .sort((a, b) => naturalCompare(a.name, b.name))
+      .map((f) => {
+        const b = makeFileBook(f, {}); // m15: a split book isn't the folder's book
+        ctx.books[b.id] = b;
+        return b;
+      });
+    const contents: Book[] = [...direct];
+    const childSeries: Series[] = [];
+    for (const outcome of childOutcomes) {
+      if (outcome.kind === 'book' && outcome.book) contents.push(outcome.book);
+      else if (outcome.kind === 'series' && outcome.series) childSeries.push(outcome.series);
+    }
+    const sorted = sortBooks(contents);
+    const s: Series = {
+      id: node.id,
+      title: node.name,
+      parentSeriesId: null,
+      bookIds: sorted.map((b) => b.id),
+      childSeriesIds: sortSeries(childSeries).map((x) => x.id),
+    };
+    for (const b of sorted) b.seriesId = s.id;
+    for (const x of childSeries) x.parentSeriesId = s.id;
+    ctx.series[s.id] = s;
+    return { kind: 'series', series: s };
+  }
+
+  // §8 rules 1–5.
+  const direct = audioChildren(node);
+  const directBooks: Book[] = [];
+  const mp3Like = direct.filter((f) => audioExt(f.name) !== 'm4b' && audioExt(f.name) !== 'm4a');
+  for (const f of direct) {
+    const ext = audioExt(f.name) as AudioExt;
+    if (ext === 'm4b' || ext === 'm4a') {
+      // Rule 1: every m4b/m4a file is its own book, wherever it is.
+      // Plan 1.2 Task 5 (m15): no folder sidecars yet; only a book folder gets them.
+      const b = makeFileBook(f, {});
+      ctx.books[b.id] = b;
+      directBooks.push(b);
+    }
+  }
+  if (mp3Like.length > 0) {
+    // Rule 3 (and the plan's mixed-folder note): direct non-m4b/m4a audio
+    // forms one book named after the folder.
+    const b = makeFolderBook(node, mp3Like, {});
+    ctx.books[b.id] = b;
+    directBooks.push(b);
+  }
+
+  const subBooks: Book[] = [];
+  const subSeries: Series[] = [];
+  for (const outcome of childOutcomes) {
+    if (outcome.kind === 'book' && outcome.book) subBooks.push(outcome.book);
+    else if (outcome.kind === 'series' && outcome.series) subSeries.push(outcome.series);
+  }
+
+  if (directBooks.length === 0 && subBooks.length === 0 && subSeries.length === 0) {
+    return { kind: 'empty' }; // Rule 5: no audio anywhere beneath → ignored.
+  }
+
+  // Binding book-folder rule: a non-root folder whose direct content is
+  // exactly one book's audio, with no audio-bearing subfolders, is a book
+  // folder (not a series). It supplies that book's sidecars and cover.
+  if (directBooks.length === 1 && subBooks.length === 0 && subSeries.length === 0) {
+    directBooks[0]!.sidecars = findSidecars(node, audioLess);
+    return { kind: 'book', book: directBooks[0] };
+  }
+
+  // Series: two or more books, or books coming from subfolders (even one).
+  const contents = sortBooks([...directBooks, ...subBooks]);
+  const s: Series = {
+    id: node.id,
+    title: node.name,
+    parentSeriesId: null,
+    bookIds: contents.map((b) => b.id),
+    childSeriesIds: sortSeries(subSeries).map((x) => x.id),
+  };
+  for (const b of contents) b.seriesId = s.id;
+  for (const x of subSeries) x.parentSeriesId = s.id;
+  ctx.series[s.id] = s;
+  return { kind: 'series', series: s };
+}
+
+/** Build the library from a Drive tree with the given split/merge overrides. */
+export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
+  const ctx: Ctx = { overrides, books: {}, series: {}, memo: new Map() };
+  const audioLess = audioLessChildFolders(root, ctx.memo);
+
+  // Loose audio files directly in the root are each their own book (§8 rule 2).
+  const top: Library['top'] = [];
+  for (const f of audioChildren(root)) {
+    const b = makeFileBook(f, findSidecars(root, audioLess));
+    ctx.books[b.id] = b;
+    top.push({ type: 'book', id: b.id });
+  }
+  for (const c of root.children ?? []) {
+    if (!c.isFolder) continue;
+    const outcome = classifyFolder(c, ctx);
+    if (outcome.kind === 'book' && outcome.book) {
+      // A book folder directly under the root contributes its book to the top level.
+      outcome.book.seriesId = null;
+      top.push({ type: 'book', id: outcome.book.id });
+    } else if (outcome.kind === 'series' && outcome.series) {
+      top.push({ type: 'series', id: outcome.series.id });
+    }
+  }
+
+  const entryIndex = (item: Book | Series): number | null =>
+    'parts' in item ? item.seriesIndex : seriesOrderKey(titleFromFileName(item.title));
+  const sortedTop = top
+    .map((e) => ({ entry: e, item: e.type === 'book' ? ctx.books[e.id] : ctx.series[e.id] }))
+    .sort((a, b) => {
+      const ai = entryIndex(a.item) ?? Number.POSITIVE_INFINITY;
+      const bi = entryIndex(b.item) ?? Number.POSITIVE_INFINITY;
+      if (ai !== bi) return ai - bi;
+      return naturalCompare(a.item.title, b.item.title);
+    })
+    .map((x) => x.entry);
+
+  return { rootId: root.id, rootName: root.name, books: ctx.books, series: ctx.series, top: sortedTop };
+}

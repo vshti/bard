@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bard · media probe (dev only)</title>
+    <script type="module" src="/dev/probe.ts"></script>
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+      label { display: block; margin: 0.75rem 0; }
+      input { display: block; width: 100%; padding: 0.4rem; margin-top: 0.2rem; }
+      pre { background: #f4f4f5; padding: 1rem; overflow-x: auto; white-space: pre-wrap; }
+      .warn { color: #b45309; }
+    </style>
+  </head>
+  <body>
+    <h1>Media probe (dev only)</h1>
+    <p>
+      Runs the Task 6 probe against a real Drive file and prints chapters,
+      duration and bytes read (spec §11.4 spike).
+    </p>
+    <p class="warn">
+      Paste a Google access token below. It is kept in memory only and sent
+      just as an Authorization header — never in a URL (global constraint).
+      This page is not linked from the app.
+    </p>
+    <form id="form">
+      <label>
+        Google access token
+        <input id="token" type="password" autocomplete="off" required />
+      </label>
+      <label>
+        Drive file ID
+        <input id="file-id" required />
+      </label>
+      <button type="submit">Probe</button>
+    </form>
+    <pre id="output">Waiting…</pre>
+  </body>
+</html>

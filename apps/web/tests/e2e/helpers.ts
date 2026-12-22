@@ -1,0 +1,72 @@
+/** Shared helpers for the real-layout tests (plan 1.2 Task 1). */
+import { expect, type Locator, type Page } from '@playwright/test';
+
+export type Scenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'offline';
+
+/** Opens demo mode at `hash` and waits until the app has booted. */
+export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?: number; hash?: string } = {}): Promise<void> {
+  const params = new URLSearchParams({ demo: opts.scenario ?? 'library', latency: String(opts.latency ?? 0) });
+  await page.goto(`/?${params}${opts.hash ?? '#/'}`);
+  await expect(page.locator('#demo-badge')).toBeAttached();
+}
+
+/**
+ * Opens a book from its Library tile and waits for the full player. Plan 1.2
+ * Task 10: tiles are named "{title}, {status}, {downloaded|streaming}", and
+ * Home shows only recent books, so this goes through Library.
+ */
+export async function openBook(page: Page, title: string): Promise<void> {
+  await page.evaluate(() => (location.hash = '#/library'));
+  await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
+  await expect(page.locator('.player')).toBeVisible();
+  // The page takes no clicks until the opening transition is over.
+  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+}
+
+/**
+ * Wakes a phone player that opened at rest (plan 1.3 Task 8): phones open
+ * with the controls hidden, and a tap on empty space shows them. No-op on
+ * desktop viewports.
+ */
+export async function wakePhone(page: Page): Promise<void> {
+  const vp = page.viewportSize();
+  if (!vp || vp.width >= 900) return;
+  await page.mouse.click(Math.round(vp.width / 2), 120);
+  await expect(page.locator('.ctl-group')).not.toHaveClass(/ctl-hidden/);
+  await page.waitForTimeout(700); // the cover size transition is 600 ms
+}
+
+/** Samples screenshot pixels at viewport points (decoded on a canvas in the page: no image library). */
+export async function samplePixels(page: Page, points: Array<[number, number]>): Promise<number[][]> {
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(
+    async ({ png, points }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const g = canvas.getContext('2d')!;
+      g.drawImage(img, 0, 0);
+      const scale = img.width / window.innerWidth;
+      return points.map(([x, y]) => Array.from(g.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)));
+    },
+    { png, points },
+  );
+}
+
+/** WCAG contrast of two opaque colours. */
+export function contrast(a: number[], b: number[]): number {
+  const lum = (rgb: number[]): number => {
+    const f = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(rgb[0]!) + 0.7152 * f(rgb[1]!) + 0.0722 * f(rgb[2]!);
+  };
+  return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+}
+
+/** A computed colour property as [r, g, b]. */
+export async function rgbOf(l: Locator, prop: 'color' | 'backgroundColor'): Promise<number[]> {
+  const value = await l.evaluate((el, p) => getComputedStyle(el)[p], prop);
+  return value.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
+}

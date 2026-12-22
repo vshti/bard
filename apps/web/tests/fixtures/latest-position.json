@@ -1,0 +1,1047 @@
+[
+  {
+    "name": "other device, its listening is newer: go there, undo returns here",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T09:00:00.000Z",
+        "listenedAt": "2026-12-20T09:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "phone",
+    "previous": "ipad"
+  },
+  {
+    "name": "other device, this one listened later while offline: stay, nothing to undo",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "listenedAt": "2026-12-20T12:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "other device, nothing stored here: go there, nothing to undo",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": null,
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "phone",
+    "previous": null
+  },
+  {
+    "name": "other device, the copy stored here was written by a third device: undo returns to that copy",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T09:00:00.000Z",
+        "listenedAt": "2026-12-20T09:00:00.000Z",
+        "deviceId": "laptop",
+        "deviceName": "Laptop"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "phone",
+    "previous": "laptop"
+  },
+  {
+    "name": "other device, equal times: stay",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "other device, written later but listened to earlier: judged by listenedAt",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T10:00:00.000Z",
+        "listenedAt": "2026-12-20T10:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "listenedAt": "2026-12-20T09:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "other device, older records without listenedAt: judged by updatedAt",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T09:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "phone",
+    "previous": "ipad"
+  },
+  {
+    "name": "other device, its date is unreadable: stay",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T09:00:00.000Z",
+        "listenedAt": "2026-12-20T09:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "not a date",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "conflict of three devices: newest wins, undo returns here even though this is the oldest",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T10:00:00.000Z",
+        "listenedAt": "2026-12-20T10:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": "2026-12-20T08:00:00.000Z"
+          },
+          {
+            "bookPositionMs": 10800000,
+            "partFileId": "part-1",
+            "partOffsetMs": 10800000,
+            "deviceId": "laptop",
+            "deviceName": "Laptop",
+            "listenedAt": "2026-12-20T11:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T08:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 10800000,
+          "partFileId": "part-1",
+          "partOffsetMs": 10800000,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "laptop",
+    "previous": "ipad"
+  },
+  {
+    "name": "conflict, this device listened last: stay, nothing to undo",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T10:00:00.000Z",
+        "listenedAt": "2026-12-20T10:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": "2026-12-20T11:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "conflict without this device: undo skips a nearby entry for the next newest far one",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 7190000,
+            "partFileId": "part-1",
+            "partOffsetMs": 7190000,
+            "deviceId": "laptop",
+            "deviceName": "Laptop",
+            "listenedAt": "2026-12-20T10:00:00.000Z"
+          },
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "car",
+            "deviceName": "Car",
+            "listenedAt": "2026-12-20T09:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7190000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7190000,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "car",
+          "deviceName": "Car",
+          "listenedAt": "2026-12-20T09:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "phone",
+    "previous": "car"
+  },
+  {
+    "name": "conflict without this device, exactly 30000 ms apart: the same place, nothing to undo",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 7170000,
+            "partFileId": "part-1",
+            "partOffsetMs": 7170000,
+            "deviceId": "laptop",
+            "deviceName": "Laptop",
+            "listenedAt": "2026-12-20T10:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7170000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7170000,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "phone",
+    "previous": null
+  },
+  {
+    "name": "conflict without this device, 30001 ms apart: a different place, undo goes there",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 7169999,
+            "partFileId": "part-1",
+            "partOffsetMs": 7169999,
+            "deviceId": "laptop",
+            "deviceName": "Laptop",
+            "listenedAt": "2026-12-20T10:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7169999,
+          "partFileId": "part-1",
+          "partOffsetMs": 7169999,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "phone",
+    "previous": "laptop"
+  },
+  {
+    "name": "conflict, this device is within 30000 ms of the newest: undo still names this device, not a farther one",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "laptop",
+            "deviceName": "Laptop",
+            "listenedAt": "2026-12-20T10:00:00.000Z"
+          },
+          {
+            "bookPositionMs": 7195000,
+            "partFileId": "part-1",
+            "partOffsetMs": 7195000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": "2026-12-20T09:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7195000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7195000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T09:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "phone",
+    "previous": "ipad"
+  },
+  {
+    "name": "conflict, equal times: stay",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "listenedAt": "2026-12-20T11:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": "2026-12-20T11:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "conflict, an unreadable date is the oldest",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 10800000,
+        "bookPositionMs": 10800000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "not a date",
+        "listenedAt": "not a date",
+        "deviceId": "laptop",
+        "deviceName": "Laptop",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 7200000,
+            "partFileId": "part-1",
+            "partOffsetMs": 7200000,
+            "deviceId": "phone",
+            "deviceName": "Phone",
+            "listenedAt": "2026-12-20T09:00:00.000Z"
+          },
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "car",
+            "deviceName": "Car",
+            "listenedAt": "2026-12-20T10:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 10800000,
+          "partFileId": "part-1",
+          "partOffsetMs": 10800000,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "not a date"
+        },
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T09:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "car",
+          "deviceName": "Car",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "car",
+    "previous": "phone"
+  },
+  {
+    "name": "conflict, every date is unreadable: stay",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "not a date",
+        "listenedAt": "not a date",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": ""
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "not a date"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": ""
+        }
+      ]
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "conflict, times with different offsets are compared as instants",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "bookPositionMs": 7200000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000+03:00",
+        "listenedAt": "2026-12-20T12:00:00.000+03:00",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "laptop",
+            "deviceName": "Laptop",
+            "listenedAt": "2026-12-20T10:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T12:00:00.000+03:00"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "laptop",
+          "deviceName": "Laptop",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        }
+      ]
+    },
+    "latest": "laptop",
+    "previous": "phone"
+  },
+  {
+    "name": "other device, only opened at the start and never listened to: stay, although it was written later",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "other-device",
+      "local": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 3600000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T09:00:00.000Z",
+        "listenedAt": "2026-12-20T09:00:00.000Z",
+        "deviceId": "ipad",
+        "deviceName": "iPad"
+      },
+      "remote": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "part-1",
+        "partOffsetMs": 0,
+        "bookPositionMs": 0,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "listenedAt": "1970-01-01T00:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone"
+      }
+    },
+    "latest": "ipad",
+    "previous": null
+  },
+  {
+    "name": "conflict, two entries of this device: undo returns to its newer one",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T08:00:00.000Z",
+        "listenedAt": "2026-12-20T08:00:00.000Z",
+        "bookPositionMs": 3600000,
+        "partFileId": "part-1",
+        "partOffsetMs": 3600000,
+        "deviceId": "ipad",
+        "deviceName": "iPad",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 10800000,
+            "partFileId": "part-1",
+            "partOffsetMs": 10800000,
+            "deviceId": "phone",
+            "deviceName": "Phone",
+            "listenedAt": "2026-12-20T11:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T08:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 10800000,
+          "partFileId": "part-1",
+          "partOffsetMs": 10800000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T10:00:00.000Z",
+          "offline": true
+        }
+      ]
+    },
+    "latest": "phone",
+    "previous": "ipad",
+    "previousPositionMs": 7200000
+  },
+  {
+    "name": "conflict, ownLatest replaces the nearby entry of this device and is the newest: stay at ownLatest",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T09:00:05.000Z",
+        "bookPositionMs": 7200000,
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "listenedAt": "2026-12-20T09:00:05.000Z",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": "2026-12-20T09:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T09:00:05.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T09:00:00.000Z"
+        }
+      ],
+      "ownLatest": {
+        "bookPositionMs": 3620000,
+        "partFileId": "part-1",
+        "partOffsetMs": 3620000,
+        "deviceId": "ipad",
+        "deviceName": "iPad",
+        "listenedAt": "2026-12-20T09:01:00.000Z",
+        "offline": true
+      }
+    },
+    "latest": "ipad",
+    "latestPositionMs": 3620000,
+    "previous": null
+  },
+  {
+    "name": "conflict, ownLatest is not the newest: undo returns to ownLatest",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T10:00:00.000Z",
+        "bookPositionMs": 7200000,
+        "partFileId": "part-1",
+        "partOffsetMs": 7200000,
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "listenedAt": "2026-12-20T10:00:00.000Z",
+        "pendingConflict": [
+          {
+            "bookPositionMs": 3600000,
+            "partFileId": "part-1",
+            "partOffsetMs": 3600000,
+            "deviceId": "ipad",
+            "deviceName": "iPad",
+            "listenedAt": "2026-12-20T09:00:00.000Z"
+          }
+        ]
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7200000,
+          "partFileId": "part-1",
+          "partOffsetMs": 7200000,
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3600000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3600000,
+          "deviceId": "ipad",
+          "deviceName": "iPad",
+          "listenedAt": "2026-12-20T09:00:00.000Z"
+        }
+      ],
+      "ownLatest": {
+        "bookPositionMs": 3620000,
+        "partFileId": "part-1",
+        "partOffsetMs": 3620000,
+        "deviceId": "ipad",
+        "deviceName": "iPad",
+        "listenedAt": "2026-12-20T09:01:00.000Z",
+        "offline": true
+      }
+    },
+    "latest": "phone",
+    "previous": "ipad",
+    "previousPositionMs": 3620000
+  }
+]

@@ -1,0 +1,107 @@
+<script lang="ts">
+  // Plan 1.3 Task 3: book-level progress bar with chapter ticks.
+  // Accessible range input, accent knob (--book-accent), labels: elapsed · Book · N% · −left.
+  // Seeks on change (release); shows dragged value on input without seeking.
+  import { controllerState, indexEntries, formatClock, getAppContext } from '../../stores/app';
+  import { bookFraction, chapterTicks, bookMsAt } from '../../progress';
+
+  interface Props {
+    onDragStart?: () => void;
+    onDragEnd?: () => void;
+  }
+  let { onDragStart, onDragEnd }: Props = $props();
+
+  const ctx = getAppContext();
+  const st = $derived($controllerState);
+  const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
+  const chapters = $derived(entry?.chapters ?? []);
+
+  const totalMs = $derived(st?.totalMs ?? 0);
+  const bookMs = $derived(st?.bookMs ?? 0);
+
+  // Drag state: while dragging, show the dragged fraction instead of live position.
+  let dragFraction = $state<number | null>(null);
+  const shownFraction = $derived(dragFraction ?? bookFraction(bookMs, totalMs));
+  const shownBookMs = $derived(Math.round(shownFraction * totalMs));
+
+  const elapsed = $derived(formatClock(shownBookMs));
+  const percent = $derived(Math.round(shownFraction * 100));
+  const left = $derived(formatClock(Math.max(0, totalMs - shownBookMs)));
+
+  const ticks = $derived(chapterTicks(chapters, totalMs));
+
+  function handleInput(e: Event): void {
+    const v = Number((e.currentTarget as HTMLInputElement).value);
+    dragFraction = v;
+  }
+
+  function handleChange(e: Event): void {
+    const v = Number((e.currentTarget as HTMLInputElement).value);
+    dragFraction = null;
+    void ctx?.controller.seekBook(bookMsAt(v, totalMs));
+  }
+
+  function handlePointerDown(): void {
+    onDragStart?.();
+  }
+
+  function handlePointerUp(): void {
+    onDragEnd?.();
+  }
+</script>
+
+<div class="progress-block book-progress" data-progress style={`--f: ${shownFraction}`}>
+  <div class="pl-track">
+    <input
+      class="pl-slider bp-slider"
+      type="range"
+      aria-label="Book position"
+      min="0"
+      max="1"
+      step="0.001"
+      value={shownFraction}
+      oninput={handleInput}
+      onchange={handleChange}
+      onpointerdown={handlePointerDown}
+      onpointerup={handlePointerUp}
+    />
+    <div class="bp-ticks" aria-hidden="true">
+      {#each ticks as t (t)}
+        <span class="bp-tick" style={`--t: ${t}`}></span>
+      {/each}
+    </div>
+  </div>
+  <div class="pl-labels">
+    <span class="pl-label bp-elapsed">{elapsed}</span>
+    <span class="pl-label bp-mid">Book · {percent}%</span>
+    <span class="pl-label">−{left}</span>
+  </div>
+</div>
+
+<style>
+  /* Mockup .bk: thinner and quieter than the chapter bar, with an accent knob. */
+  .book-progress {
+    --track: 3px;
+    --rest: rgba(255, 255, 255, 0.14);
+    --fill: color-mix(in srgb, var(--book-accent) 65%, transparent);
+    --knob: var(--book-accent);
+    --knob-size: 10px;
+  }
+
+  .bp-ticks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  /* Chapter starts are cut out of the bar, at the spot the knob would be. */
+  .bp-tick {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--knob-size) / 2 + var(--t) * (100% - var(--knob-size)));
+    width: 1px;
+    height: 5px;
+    background: rgba(6, 15, 16, 0.8);
+    transform: translate(-50%, -50%);
+  }
+</style>

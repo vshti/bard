@@ -1,0 +1,58 @@
+/**
+ * Plan 1.1 Task 2 — first-run routing (finding #13).
+ * Pure route rules: which screen the guard sends each auth state to, and
+ * which Setup step opens.
+ */
+import { describe, expect, it } from 'vitest';
+import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
+
+describe('guardRedirect', () => {
+  it('no credentials → Setup key step', () => {
+    expect(guardRedirect('no-credentials', false, parseRoute('#/'))).toBe('#/setup/key');
+  });
+  it('signed out → Setup sign-in step', () => {
+    expect(guardRedirect('signed-out', true, parseRoute('#/library'))).toBe('#/setup/signin');
+  });
+  it('after OAuth callback with no root, route is #/setup at the folder step', () => {
+    expect(guardRedirect('signed-in', false, parseRoute('#/'))).toBe('#/setup/folder');
+  });
+  it('signed in with a root on bare Setup → home', () => {
+    expect(guardRedirect('signed-in', true, parseRoute('#/setup'))).toBe('#/');
+  });
+  it('signed in with a root may re-pick the folder explicitly', () => {
+    expect(guardRedirect('signed-in', true, parseRoute('#/setup/folder'))).toBeNull();
+  });
+  it('expired stays on the current screen (banner instead)', () => {
+    expect(guardRedirect('expired', true, parseRoute('#/library'))).toBeNull();
+  });
+  it('already on Setup is left alone', () => {
+    expect(guardRedirect('no-credentials', false, parseRoute('#/setup/key'))).toBeNull();
+    expect(guardRedirect('signed-out', false, parseRoute('#/setup'))).toBeNull();
+  });
+  it('signed in with a root elsewhere → no redirect', () => {
+    expect(guardRedirect('signed-in', true, parseRoute('#/settings'))).toBeNull();
+  });
+});
+
+describe('setupStepFor', () => {
+  it('explicit step wins', () => {
+    expect(setupStepFor('signed-in', true, 'key')).toBe(1);
+    expect(setupStepFor('signed-in', true, 'folder')).toBe(3);
+  });
+  it('derives from auth state', () => {
+    expect(setupStepFor('no-credentials', false)).toBe(1);
+    expect(setupStepFor('signed-out', false)).toBe(2);
+    expect(setupStepFor('expired', false)).toBe(2);
+    expect(setupStepFor('signed-in', false)).toBe(3);
+  });
+});
+
+describe('parseRoute', () => {
+  it('parses setup steps and series ids', () => {
+    expect(parseRoute('#/setup/folder')).toEqual({ name: 'setup', step: 'folder' });
+    expect(parseRoute('#/setup')).toEqual({ name: 'setup' });
+    expect(parseRoute('#/series/abc')).toEqual({ name: 'series', seriesId: 'abc' });
+    expect(parseRoute('')).toEqual({ name: 'home' });
+    expect(parseRoute('#/guide')).toEqual({ name: 'guide' });
+  });
+});

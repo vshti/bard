@@ -1,0 +1,224 @@
+/**
+ * Pure library-view helpers (plan 1.2 Task 0, split out of `ui/stores/app.ts`).
+ *
+ * They take an explicit `LibraryState` snapshot so they are unit-testable
+ * without DOM or stores (A15).
+ */
+import type { Book, Library } from '../core/types';
+import { naturalCompare } from '../core/library/naturalSort';
+import type { IndexEntry } from '../core/library/index';
+import type { ProgressRecord } from '../core/sync/records';
+import type { PlaySource } from '../platform/types';
+
+/** `h:mm:ss`, omitting the hour when zero: 20 s → "0:20", 75 s → "1:15". */
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+
+/** Decimal byte sizes with the trailing ".0" stripped: 800 MB, 1.5 MB. */
+export function formatBytes(bytes: number): string {
+  const units: Array<[number, string]> = [
+    [1_000_000_000, 'GB'],
+    [1_000_000, 'MB'],
+    [1_000, 'KB'],
+  ];
+  for (const [threshold, unit] of units) {
+    if (bytes >= threshold) {
+      const text = (Math.round((bytes / threshold) * 10) / 10).toFixed(1).replace(/\.0$/, '');
+      return `${text} ${unit}`;
+    }
+  }
+  return `${Math.round(bytes)} B`;
+}
+
+// ------------------------------------------------------------------ pure helpers (A15)
+
+export interface LibraryState {
+  library: Library;
+  index: Record<string, IndexEntry>;
+  progress: Record<string, ProgressRecord>;
+  downloaded: Set<string>;
+}
+
+export type LibraryFilter = 'all' | 'notStarted' | 'downloaded' | 'finished' | 'series';
+
+
+/** A series' own books: by series index (unnumbered last), then natural name. */
+export function orderedSeriesBooks(lib: Library, seriesId: string): Book[] {
+  const series = lib.series[seriesId];
+  if (!series) return [];
+  return series.bookIds
+    .map((id) => lib.books[id])
+    .filter((b): b is Book => b !== undefined)
+    .sort((a, b) => {
+      const ai = a.seriesIndex ?? Number.POSITIVE_INFINITY;
+      const bi = b.seriesIndex ?? Number.POSITIVE_INFINITY;
+      if (ai !== bi) return ai < bi ? -1 : 1;
+      return naturalCompare(a.title, b.title);
+    });
+}
+
+/**
+ * Plan 1.2 Task 10 (owner report, nested folders): every book beneath a
+ * series, at any depth — its own books in order, then each child series'.
+ * `seen` guards against a malformed cycle.
+ */
+export function allSeriesBooks(lib: Library, seriesId: string, seen: Set<string> = new Set()): Book[] {
+  if (seen.has(seriesId)) return [];
+  seen.add(seriesId);
+  const series = lib.series[seriesId];
+  if (!series) return [];
+  const out = orderedSeriesBooks(lib, seriesId);
+  for (const child of series.childSeriesIds) out.push(...allSeriesBooks(lib, child, seen));
+  return out;
+}
+
+/** A series tile's numbers: books beneath it, child series, and the cover's book. */
+export function seriesSummary(lib: Library, seriesId: string): { bookCount: number; childCount: number; coverBookId: string | undefined } {
+  const books = allSeriesBooks(lib, seriesId);
+  return {
+    bookCount: books.length,
+    childCount: lib.series[seriesId]?.childSeriesIds.filter((id) => lib.series[id]).length ?? 0,
+    coverBookId: books[0]?.id,
+  };
+}
+
+/** "N books", plus " · M series" when there are child series. */
+export function seriesCountText(summary: { bookCount: number; childCount: number }): string {
+  const books = `${summary.bookCount} ${summary.bookCount === 1 ? 'book' : 'books'}`;
+  return summary.childCount > 0 ? `${books} · ${summary.childCount} series` : books;
+}
+
+/** Titles of a series and every series enclosing it, for search. */
+function seriesTrail(lib: Library, seriesId: string | null): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let id = seriesId;
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const s = lib.series[id];
+    if (!s) break;
+    out.push(s.title);
+    id = s.parentSeriesId;
+  }
+  return out;
+}
+
+/** Searchable text for a book: title, author, its series and every series above it. */
+function haystack(state: LibraryState, book: Book): string {
+  const meta = state.index[book.id]?.meta;
+  return [book.title, meta?.author, meta?.series, ...seriesTrail(state.library, book.seriesId)]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
+/** Total duration from the index, or 0 while unknown. */
+export function bookTotalMs(state: Pick<LibraryState, 'index'>, bookId: string): number {
+  return state.index[bookId]?.parts.reduce((sum, p) => sum + p.durationMs, 0) ?? 0;
+}
+
+/** "6h 10m left", "45m left", "<1m left". */
+export function formatLeft(ms: number): string {
+  const mins = Math.floor(Math.max(0, ms) / 60_000);
+  if (mins < 1) return '<1m left';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? `${h}h ${m}m left` : `${m}m left`;
+}
+
+/**
+ * Plan 1.2 Task 10 (M1): a book's caption — time left, "Not started" or
+ * "Finished"; "Started" while the duration is still unknown.
+ */
+export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, book: Book): string {
+  const rec = state.progress[book.id];
+  if (rec?.finished) return 'Finished';
+  if (!rec || rec.bookPositionMs <= 0) return 'Not started';
+  const total = bookTotalMs(state, book.id);
+  return total > 0 ? formatLeft(total - rec.bookPositionMs) : 'Started';
+}
+
+/**
+ * Books visible under a filter + search query. In the unfiltered "all" view
+ * the caller renders `library.top` (series stack into one tile); this helper
+ * always returns a flat list in library order, at any depth (plan 1.2
+ * Task 10), series books ordered by index then natural name. The `series`
+ * filter is rendered as series tiles by the caller; here it matches as `all`.
+ */
+export function filterBooks(state: LibraryState, filter: LibraryFilter, query: string): Book[] {
+  const q = query.trim().toLowerCase();
+  const out: Book[] = [];
+  const seen = new Set<string>();
+  const consider = (book: Book | undefined): void => {
+    if (!book || seen.has(book.id)) return;
+    seen.add(book.id);
+    const rec = state.progress[book.id];
+    if (filter === 'finished' && !rec?.finished) return;
+    if (filter === 'notStarted' && rec && (rec.finished || rec.bookPositionMs > 0)) return;
+    if (filter === 'downloaded' && !state.downloaded.has(book.id)) return;
+    if (q && !haystack(state, book).includes(q)) return;
+    out.push(book);
+  };
+  for (const item of state.library.top) {
+    if (item.type === 'book') consider(state.library.books[item.id]);
+    else for (const book of allSeriesBooks(state.library, item.id)) consider(book);
+  }
+  // Books not reachable from `top` still get a chance (defensive).
+  for (const book of Object.values(state.library.books)) consider(book);
+  return out;
+}
+
+/** Series matching a search: by their own title or any book beneath them (the Series chip). */
+export function filterSeries(state: LibraryState, query: string): string[] {
+  const q = query.trim().toLowerCase();
+  return Object.values(state.library.series)
+    .filter((s) => !q || s.title.toLowerCase().includes(q) || allSeriesBooks(state.library, s.id).some((b) => haystack(state, b).includes(q)))
+    .sort((a, b) => naturalCompare(a.title, b.title))
+    .map((s) => s.id);
+}
+
+/** Plan 1.2 Task 10 (L9): Home's "Recent" — played books still in the library, newest first. */
+export function recentBooks(state: LibraryState, exclude: string | undefined, limit = 12): Book[] {
+  return Object.values(state.progress)
+    .filter((r) => r.bookId !== exclude && state.library.books[r.bookId])
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+    .slice(0, limit)
+    .map((r) => state.library.books[r.bookId]!);
+}
+
+/** The book to resume: most recently updated unfinished record still in the library (mockup §2 hero). */
+export function continueBook(state: LibraryState): Book | undefined {
+  let best: ProgressRecord | undefined;
+  for (const rec of Object.values(state.progress)) {
+    if (rec.finished) continue;
+    if (!state.library.books[rec.bookId]) continue;
+    if (!best || rec.updatedAt > best.updatedAt) best = rec;
+  }
+  return best ? state.library.books[best.bookId] : undefined;
+}
+
+/** Progress records whose book no longer exists in the library (A8 "Unavailable" section). */
+export function unavailableIds(state: LibraryState): string[] {
+  return Object.keys(state.progress).filter((id) => !state.library.books[id]);
+}
+
+/**
+ * Play sources for a book: `/stream/…` while streaming (the service worker
+ * proxies with a Bearer header, A10) or `/local/<bookId>/…` once downloaded
+ * to OPFS. `base` is the app base path; the trailing-slash form is what the
+ * SW URL contract expects (Task 11).
+ */
+export function sourcesFor(book: Book, downloaded: boolean, base: string = import.meta.env.BASE_URL): PlaySource[] {
+  return book.parts.map((part) => ({
+    fileId: part.fileId,
+    url: downloaded
+      ? `${base}local/${book.id}/${part.fileId}?ext=${part.ext}`
+      : `${base}stream/${part.fileId}?ext=${part.ext}&size=${part.size}`,
+  }));
+}

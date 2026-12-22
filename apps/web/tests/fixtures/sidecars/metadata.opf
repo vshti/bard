@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>The Alloy of Law (Unabridged)</dc:title>
+    <dc:creator>Brandon Sanderson</dc:creator>
+    <dc:description>Scadrial, 300 years after the Final Empire.</dc:description>
+  </metadata>
+  <manifest>
+    <item id="ch1" href="audio/ch1.mp3" media-type="audio/mpeg"/>
+    <item id="ch2" href="audio/ch2.mp3" media-type="audio/mpeg"/>
+    <item id="ch3" href="audio/ch3.mp3" media-type="audio/mpeg"/>
+  </manifest>
+  <spine>
+    <itemref idref="ch2"/>
+    <itemref idref="ch3"/>
+    <itemref idref="ch1"/>
+  </spine>
+</package>

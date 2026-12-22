@@ -1,0 +1,39 @@
+{
+  "name": "@bard/web",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:demo": "vite --mode demo",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "playwright test",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/vite-plugin-svelte": "^5",
+    "@testing-library/jest-dom": "6",
+    "@testing-library/svelte": "5",
+    "@types/node": "^26.6.12",
+    "fake-indexeddb": "^6.2.9",
+    "jsdom": "^31.3.0",
+    "svelte": "^5",
+    "svelte-check": "^4.8.1",
+    "typescript": "^5",
+    "vite": "^6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^3",
+    "workbox-core": "^7.4.1",
+    "workbox-precaching": "^7.4.1"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "idb": "^8.0.4",
+    "music-metadata": "^13.6.3",
+    "strtok3": "^10.10.1"
+  }
+}

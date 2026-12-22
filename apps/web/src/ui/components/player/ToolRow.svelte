@@ -1,0 +1,117 @@
+<script lang="ts">
+  // Plan 1.3 Task 7: the tool row under the transport — Sleep, Speed, Mark,
+  // Skip silence, Volume, Screen on (plan 1.5 Task 4; only where the platform
+  // can). Each opener records its anchor first (wide screens
+  // anchor the popover to it); Mark adds a bookmark at the current position
+  // and confirms with a toast. The nav keeps the "Player options" name the
+  // smoke and layout tests scope by.
+  import { bookmarksRev, controllerState, formatClock, getAppContext, settings, volumeRev } from '../../stores/app';
+  import { playerSheet, sheetAnchor } from '../../stores/layout';
+  import { keepScreenOn } from '../../stores/playerPrefs';
+  import Icon from '../../icons/Icon.svelte';
+  import Toast from './Toast.svelte';
+
+  let {
+    class: cls = '',
+    compact = false,
+    screenLock = false,
+  }: { class?: string; compact?: boolean; screenLock?: boolean } = $props();
+
+  const ctx = getAppContext();
+  const st = $derived($controllerState);
+
+  // The synced setting can lag a click (the write is a round-trip), so the
+  // row keeps its own mirror and defers to the store until it lands.
+  let silenceOverride = $state<boolean | null>(null);
+  const skipSilence = $derived(silenceOverride ?? $settings.skipSilence);
+
+  let toast = $state('');
+
+  const sleepLabel = $derived(
+    st?.sleepRemainingMs != null
+      ? formatClock(st.sleepRemainingMs)
+      : st?.sleep?.kind === 'endOfChapter'
+        ? 'Ch. end'
+        : 'Off',
+  );
+  const sleepOn = $derived(st?.sleepRemainingMs != null || st?.sleep?.kind === 'endOfChapter');
+
+  // Fix F5: highlighted when the volume isn't 100% or Boost is on (spec).
+  const canSetVolume = $derived(ctx?.controller.canSetVolume ?? false);
+  const volume = $derived.by(() => {
+    void $volumeRev;
+    return ctx?.controller.volume ?? 1;
+  });
+  const volumeOn = $derived((canSetVolume && volume !== 1) || $settings.volumeBoost);
+  const volumeLabel = $derived(canSetVolume ? `${Math.round(volume * 100)}%` : 'Volume');
+
+  function open(kind: 'speed' | 'sleep' | 'volume', el: HTMLElement): void {
+    sheetAnchor.set(el);
+    playerSheet.set(kind);
+  }
+
+  async function addBookmark(): Promise<void> {
+    if (!ctx || !st?.bookId) return;
+    await ctx.services.addBookmark(st.bookId, st.bookMs);
+    // Lists already mounted elsewhere reload on this bump.
+    bookmarksRev.update((n) => n + 1);
+    toast = 'Bookmark added';
+  }
+
+  function toggleSilence(): void {
+    const next = !skipSilence;
+    silenceOverride = next;
+    void ctx?.persistSettings({ ...$settings, skipSilence: next });
+  }
+</script>
+
+<nav class={['tool-row', cls, compact ? 'compact' : ''].join(' ')} aria-label="Player options">
+  <button
+    class={['tb', sleepOn ? 'on' : ''].join(' ')}
+    aria-label="Sleep timer"
+    onclick={(e) => open('sleep', e.currentTarget)}
+  >
+    <Icon name="moon" />
+    <span class="tb-label">{sleepLabel}</span>
+  </button>
+  <button
+    class={['tb', (st?.speed ?? 1) !== 1 ? 'on' : ''].join(' ')}
+    aria-label="Speed"
+    onclick={(e) => open('speed', e.currentTarget)}
+  >
+    <Icon name="gauge" />
+    <span class="tb-label">{st?.speed ?? 1}×</span>
+  </button>
+  <button class="tb" aria-label="Add bookmark" onclick={() => void addBookmark()}>
+    <Icon name="bookmark-plus" />
+    <span class="tb-label">Mark</span>
+  </button>
+  <button
+    class={['tb', skipSilence ? 'on' : ''].join(' ')}
+    aria-label="Skip silence"
+    onclick={toggleSilence}
+  >
+    <Icon name="scissors" />
+    <span class="tb-label">{compact ? 'Silence' : 'Skip silence'}</span>
+  </button>
+  <button
+    class={['tb', volumeOn ? 'on' : ''].join(' ')}
+    aria-label="Volume"
+    onclick={(e) => open('volume', e.currentTarget)}
+  >
+    <Icon name="volume" />
+    <span class="tb-label">{volumeLabel}</span>
+  </button>
+  {#if screenLock}
+    <button
+      class={['tb', $keepScreenOn ? 'on' : ''].join(' ')}
+      aria-label="Keep screen on"
+      aria-pressed={$keepScreenOn}
+      onclick={() => keepScreenOn.update((on) => !on)}
+    >
+      <Icon name="screen" />
+      <span class="tb-label">{compact ? 'Screen' : 'Screen on'}</span>
+    </button>
+  {/if}
+  <Toast message={toast} onClear={() => (toast = '')} />
+</nav>

@@ -1,0 +1,21 @@
+node_modules/
+dist/
+.superpowers/
+*.log
+.DS_Store
+apps/web/dev-dist/
+apps/web/test-results/
+apps/web/playwright-report/
+apps/web/.vite/
+.claude/
+
+# Working notes and agent instructions stay on the owner's computer
+AGENTS.md
+CLAUDE.md
+.agents/
+docs/*
+# The setup guide is shown in the app; the lyre files are the icon sources
+!docs/google-cloud-setup.md
+!docs/brand/
+docs/brand/*.html
+docs/brand/bard-logo-*

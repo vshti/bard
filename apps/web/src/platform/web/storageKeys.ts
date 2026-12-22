@@ -1,0 +1,47 @@
+/**
+ * Plan 1.2 Task 15: every browser-storage identifier the web app uses, in one place.
+ *
+ * The app was renamed from Earmark to Bard, but these keep the old name on
+ * purpose. They name data already on people's devices. Renaming them would
+ * sign every user out (the auth database), forget local progress, settings
+ * and the download list (the main database), and break a sign-in that is
+ * mid-redirect (the session keys). Nobody sees these names. Do not rename
+ * them, and add new ones here.
+ */
+
+/** IndexedDB: the key-value store (settings, queue, caches, download records). */
+export const KV_DB_NAME = 'earmark';
+
+/** IndexedDB: OAuth credentials and tokens, shared by the page and the service worker. */
+export const AUTH_DB_NAME = 'earmark-auth';
+
+/** BroadcastChannel the page and the SW use to re-read the auth record after a change. */
+export const AUTH_CHANNEL = 'earmark-auth';
+
+/** sessionStorage: the PKCE verifier between the sign-in redirect and its return. */
+export const PKCE_VERIFIER_KEY = 'earmark-pkce-verifier';
+
+/** sessionStorage: the OAuth `state` checked on return. */
+export const OAUTH_STATE_KEY = 'earmark-oauth-state';
+
+/** sessionStorage: "already reloaded once for the service worker" (never loops). */
+export const SW_RELOAD_KEY = 'earmark-sw-reload';
+
+/**
+ * Demo mode only (plan 1.2 final review): its own auth database and channel, so
+ * a demo on the dev origin never clears or replaces the real sign-in.
+ */
+export const DEMO_AUTH_DB_NAME = 'bard-demo-auth';
+export const DEMO_AUTH_CHANNEL = 'bard-demo-auth';
+
+/** sessionStorage: Setup step 1's unsaved Client ID and secret (plan 1.2 Task 13). */
+export const SETUP_DRAFT_KEY = 'setup-key-draft';
+
+/** Plan 1.3 Task 0: player preferences stored in localStorage. */
+export const PLAYER_CONTROLS_KEY = 'bard-player-controls';
+export const ANIMATED_PLAYER_KEY = 'bard-animated-player';
+export const TAP_HINT_KEY = 'bard-tap-hint-count';
+/** Plan 1.4 Task 5: which player background this device shows. */
+export const PLAYER_BACKGROUND_KEY = 'bard-player-background';
+/** Plan 1.5 Task 4: whether the player keeps this device's screen on. */
+export const KEEP_SCREEN_ON_KEY = 'bard-keep-screen-on';

@@ -1,0 +1,158 @@
+/**
+ * Platform interface contracts, shared by the core and every platform
+ * implementation (web today; Tauri and Capacitor in Plans 2–3).
+ *
+ * Each task adds its own interfaces here when it implements them:
+ * Task 5 `KeyValueStore`; Task 10 `Credentials`, `AuthState`, `Auth`;
+ * Task 12 `PlaySource`, `MediaMeta`, `PlayerState`, `PlatformPlayer`;
+ * Task 14 `DownloadStatus`, `Downloads`.
+ *
+ * `TokenProvider` lives in `core/drive/driveClient.ts` (Task 4); Task 10
+ * imports it from there.
+ */
+
+import type { TokenProvider } from '../core/drive/driveClient';
+import type { Book } from '../core/types';
+
+/**
+ * Local key-value cache (Task 5). IndexedDB on web; Tauri/Capacitor
+ * implementations follow in Plans 2–3. Keys are opaque strings; values are
+ * structured-cloneable (progress records, cached library trees, tokens).
+ */
+export interface KeyValueStore {
+  get<T>(key: string): Promise<T | undefined>;
+  set<T>(key: string, v: T): Promise<void>;
+  del(key: string): Promise<void>;
+  keys(prefix: string): Promise<string[]>;
+}
+
+/** Google Web client pair (Task 10). Stored in the auth database, never in a URL. */
+export interface Credentials {
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
+ * Auth lifecycle (Task 10). `expired` means a refresh came back
+ * `invalid_grant`: the UI shows a "Sign in again" banner, local data is
+ * kept, and only an explicit sign-in clears it.
+ */
+export type AuthState = 'no-credentials' | 'signed-out' | 'signed-in' | 'expired';
+
+/** Auth for the core (Task 10). `getToken` satisfies the Drive client's `TokenProvider`. */
+export interface Auth extends TokenProvider {
+  state(): AuthState;
+  subscribe(fn: (s: AuthState) => void): () => void;
+  setCredentials(c: Credentials): Promise<void>;
+  signIn(): Promise<void>;
+  completeSignIn(url: string): Promise<void>;
+  signOut(): Promise<void>;
+  /** Plan 1.2 Task 13 (M9): the last four characters of the stored Client ID, for Settings. */
+  clientIdSuffix(): Promise<string | null>;
+}
+
+/** One media part of a book, addressed by its Drive file id (Task 12). */
+export interface PlaySource {
+  fileId: string;
+  url: string;
+}
+
+/** Media Session metadata for the book being played (Task 12). */
+export interface MediaMeta {
+  title: string;
+  artist: string;
+  album: string;
+  artworkUrl?: string;
+}
+
+/** Player lifecycle states (Task 12). */
+export type PlayerState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
+
+/** OS media-key / lock-screen action handlers (Task 12). `seekTo` is book-time in ms. */
+export interface PlayerActionHandlers {
+  play(): void;
+  pause(): void;
+  seekBackward(): void;
+  seekForward(): void;
+  previousTrack(): void;
+  nextTrack(): void;
+  seekTo(ms: number): void;
+}
+
+/** Platform audio player (Task 12). Implemented by `WebPlayer` on web. */
+export interface PlatformPlayer {
+  load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void>;
+  play(): Promise<void>;
+  pause(): void;
+  seek(partIndex: number, offsetMs: number): Promise<void>;
+  setRate(rate: number): void;
+  /** No-op on iOS web, where `HTMLMediaElement.volume` is read-only (A12). */
+  setVolume(v: number): void;
+  /** False on iOS web (A12): the volume slider is hidden there. */
+  readonly canSetVolume: boolean;
+  setMetadata(m: MediaMeta): void;
+  setActionHandlers(h: PlayerActionHandlers): void;
+  on(ev: 'position', cb: (partIndex: number, offsetMs: number) => void): () => void;
+  on(ev: 'state', cb: (s: PlayerState) => void): () => void;
+  on(ev: 'partEnded', cb: (partIndex: number) => void): () => void;
+  /** Plan 1.3 Task 4: turn the visualizer on/off; no-op on platforms without Web Audio. */
+  setVisualizer?(on: boolean): void;
+  /** Plan 1.3 Task 4: fill `into` with frequency data; returns sampleRate or 0. */
+  readFrequency?(into: Uint8Array): number;
+}
+
+/** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
+export interface ScreenLock {
+  /** False where the platform cannot do it: the button is hidden there. */
+  readonly supported: boolean;
+  /** Wanted or not. Asks again by itself when the page becomes visible. */
+  set(on: boolean): void;
+  dispose(): void;
+}
+
+/** Download lifecycle states (Task 14). */
+export type DownloadStatus =
+  | { state: 'none' }
+  | { state: 'downloading'; bytesDone: number; bytesTotal: number }
+  | { state: 'done'; bytes: number }
+  | { state: 'error'; message: string };
+
+/** One downloadable file in the injected filesystem (Task 14). */
+export interface FileSink {
+  /** Bytes currently stored (0 for a new file). */
+  size(): Promise<number>;
+  /** The file's current full contents. */
+  read(): Promise<Uint8Array>;
+  /** Write bytes at byte offset `at`; durable once it resolves (plan 1.1 Task 5). */
+  write(data: Uint8Array, at: number): Promise<void>;
+  /** Cut (or zero-extend) the file to `size` bytes. */
+  truncate(size: number): Promise<void>;
+  /** Delete the file. */
+  delete(): Promise<void>;
+}
+
+/**
+ * Filesystem injected into `WebDownloads` (Task 14). The real implementation
+ * is OPFS (`navigator.storage.getDirectory()`); tests inject an in-memory
+ * fake. Paths are slash-separated and relative to the filesystem root, e.g.
+ * `books/<bookId>/<fileId>`.
+ */
+export interface FileSinkFactory {
+  /** Open a sink for `path`, creating the file and parent dirs as needed. */
+  open(path: string): Promise<FileSink>;
+  /** Delete a file or directory (recursively); a missing path is a no-op. */
+  remove(path: string): Promise<void>;
+  /** All file paths under `dir`, relative to `dir`, recursively. */
+  list(dir: string): Promise<string[]>;
+}
+
+/** Book download manager (Task 14). Implemented by `WebDownloads` on web. */
+export interface Downloads {
+  download(book: Book): Promise<void>;
+  cancel(bookId: string): void;
+  remove(bookId: string): Promise<void>;
+  status(bookId: string): DownloadStatus;
+  subscribe(fn: (bookId: string, s: DownloadStatus) => void): () => void;
+  usage(): Promise<{ perBook: Record<string, number>; totalBytes: number; quotaBytes: number | null }>;
+  isDownloaded(bookId: string): boolean;
+}

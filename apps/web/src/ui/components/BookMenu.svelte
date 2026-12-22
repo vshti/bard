@@ -1,0 +1,205 @@
+<script lang="ts">
+  // Task 16: the per-book / per-series context menu (plan Task 16, Step 1).
+  // Reached by long-press or right-click on a tile (CoverGrid) or the ⋮
+  // button on the Player screen. Split/Merge rewrite `overrides.json` and
+  // rebuild the library from the cached Drive tree — no network needed.
+  import { onMount } from 'svelte';
+  import {
+    controllerState,
+    downloadStates,
+    downloadedIds,
+    formatBytes,
+    getAppContext,
+    library,
+    progressByBook,
+    type Book,
+    type DriveNode,
+    type Series,
+  } from '../stores/app';
+  import { TREE_KEY } from '../../core/library/scan';
+  import { controlsMode } from '../stores/playerPrefs';
+  import Icon from '../icons/Icon.svelte';
+
+  let {
+    book = undefined,
+    series = undefined,
+    downloaded = false,
+    finished = false,
+    /** Plan 1.3 Task 7: open from the player — add the controls-mode rows. */
+    playerControls = false,
+    onClose = undefined,
+  }: {
+    book?: Book;
+    series?: Series;
+    downloaded?: boolean;
+    finished?: boolean;
+    playerControls?: boolean;
+    onClose?: () => void;
+  } = $props();
+
+  let drivePath = $state('—');
+
+  const splitApplies = $derived(book !== undefined && book.kind === 'folder' && book.parts.length > 1);
+  const mergeApplies = $derived(series !== undefined);
+
+  function findPath(root: DriveNode, id: string): string[] | null {
+    if (root.id === id) return [root.name];
+    for (const child of root.children ?? []) {
+      const sub = findPath(child, id);
+      if (sub) return [root.name, ...sub];
+    }
+    return null;
+  }
+
+  onMount(async () => {
+    const ctx = getAppContext();
+    if (!ctx || book === undefined) return;
+    try {
+      const tree = await ctx.local.get<DriveNode>(TREE_KEY);
+      const path = tree ? findPath(tree, book.id) : null;
+      if (path) drivePath = path.join(' / ');
+    } catch {
+      // The cached tree is best-effort; the path stays "—".
+    }
+  });
+
+  /**
+   * Plan 1.2 Task 12 (H3): start and close at once; progress and failure
+   * show on the tile, here ("Download failed · Retry") and on Downloads,
+   * from the download status — the rejection itself has nothing to add.
+   */
+  function doDownload(): void {
+    const ctx = getAppContext();
+    if (!ctx || book === undefined) return;
+    void ctx.downloads.download(book).catch(() => {});
+    onClose?.();
+  }
+
+  const bookBytes = $derived(book ? book.parts.reduce((n, p) => n + p.size, 0) : 0);
+  const dlState = $derived(book ? $downloadStates[book.id] : undefined);
+
+  async function doRemoveDownload(): Promise<void> {
+    const ctx = getAppContext();
+    if (!ctx || book === undefined) return;
+    await ctx.downloads.remove(book.id);
+    onClose?.();
+  }
+
+  async function toggleFinished(): Promise<void> {
+    const ctx = getAppContext();
+    if (!ctx || book === undefined) return;
+    // Plan 1.2 Task 4 (I2): one path; it never takes a position from the view.
+    await ctx.services.markFinished(book.id, !finished);
+    onClose?.();
+  }
+
+  // Plan 1.1 Task 9: saveOverrides rethrows when Drive can't be read; say so
+  // and change nothing rather than rebuilding from a guess.
+  let overrideError = $state('');
+
+  async function applyOverride(kind: 'split' | 'merge', id: string): Promise<void> {
+    const ctx = getAppContext();
+    if (!ctx) return;
+    overrideError = '';
+    try {
+      await ctx.services.saveOverrides((o) => {
+        if (!o[kind].includes(id)) o[kind].push(id);
+      });
+    } catch {
+      overrideError = "Couldn't reach Google Drive. Try again when you're online.";
+      return;
+    }
+    const tree = await ctx.local.get<DriveNode>(TREE_KEY);
+    if (tree) await ctx.buildFromTree(tree);
+    onClose?.();
+  }
+
+  async function doSplit(): Promise<void> {
+    if (book === undefined || !splitApplies) return;
+    await applyOverride('split', book.id);
+  }
+
+  async function doMerge(): Promise<void> {
+    if (series === undefined || !mergeApplies) return;
+    await applyOverride('merge', series.id);
+  }
+
+  // ---- derived detail lines -------------------------------------------------
+  const totalSize = $derived(book ? book.parts.reduce((sum, p) => sum + p.size, 0) : 0);
+  const fileCountText = $derived(
+    book ? `${book.parts.length} ${book.parts.length === 1 ? 'file' : 'files'}` : '',
+  );
+  const metadataSource = $derived(
+    book?.sidecars.metadataJson !== undefined
+      ? 'metadata.json'
+      : book?.sidecars.opf !== undefined
+        ? 'metadata.opf'
+        : 'filename',
+  );
+  const seriesCountText = $derived(
+    series ? `${series.bookIds.length} ${series.bookIds.length === 1 ? 'book' : 'books'}` : '',
+  );
+</script>
+
+<nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
+  <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
+  {#if book}
+    {#if downloaded}
+      <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
+    {:else}
+      {#if dlState?.state === 'error'}
+        <button class="bm-item" onclick={doDownload}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
+      {:else if dlState?.state === 'downloading'}
+        <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
+      {:else}
+        <button class="bm-item" onclick={doDownload}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
+      {/if}
+    {/if}
+    {#if finished}
+      <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
+    {:else}
+      <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
+    {/if}
+  {/if}
+  {#if series}
+    <p class="bm-sub">{seriesCountText}</p>
+  {/if}
+  {#if playerControls}
+    <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
+         controls-mode choice. Selecting keeps the menu open so the user can
+         watch the controls change behind it. -->
+    <p class="bm-sub">Player controls</p>
+    <label class="bm-radio">
+      <input type="radio" name="controls-mode" value="auto" checked={$controlsMode === 'auto'} onchange={() => controlsMode.set('auto')} />
+      Auto-hide
+    </label>
+    <label class="bm-radio">
+      <input type="radio" name="controls-mode" value="pin" checked={$controlsMode === 'pin'} onchange={() => controlsMode.set('pin')} />
+      Always show
+    </label>
+    <label class="bm-radio">
+      <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
+      Hidden
+    </label>
+  {/if}
+  <button class="bm-item" disabled={!splitApplies} onclick={() => void doSplit()}>
+    <span class="bm-icon"><Icon name="split" size={18} /></span>Split into separate books
+  </button>
+  <button class="bm-item" disabled={!mergeApplies} onclick={() => void doMerge()}>
+    <span class="bm-icon"><Icon name="merge" size={18} /></span>Merge into one book
+  </button>
+  {#if overrideError}
+    <p class="notice error" role="alert">{overrideError}</p>
+  {/if}
+  {#if book}
+    <details class="bm-more">
+      <summary><Icon name="info" size={16} /> Details</summary>
+      <dl class="bm-details">
+        <div class="bm-row"><dt>Drive path</dt><dd>{drivePath}</dd></div>
+        <div class="bm-row"><dt>Files</dt><dd>{fileCountText}</dd></div>
+        <div class="bm-row"><dt>Size</dt><dd>{formatBytes(totalSize)}</dd></div>
+        <div class="bm-row"><dt>Metadata</dt><dd>{metadataSource}</dd></div>
+      </dl>
+    </details>
+  {/if}
+</nav>

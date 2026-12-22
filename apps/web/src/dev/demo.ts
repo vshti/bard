@@ -1,0 +1,282 @@
+/**
+ * Demo mode (plan 1.2 Task 1): the real app graph against an in-memory
+ * Drive, in known states, with no Google account.
+ *
+ * Run with `pnpm -C apps/web dev:demo` and pick a scenario with
+ * `?demo=library|empty|first-run|conflict|follow|offline` (default `library`).
+ * Drive calls take 300 ms unless `?latency=0` (or another number of ms).
+ *
+ * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
+ * so production builds drop this module, FakeDrive and the demo audio.
+ */
+import { DEMO_AUTH_CHANNEL, DEMO_AUTH_DB_NAME } from '../platform/web/storageKeys';
+import type { Book, DriveNode } from '../core/types';
+import type { ProgressRecord } from '../core/sync/records';
+import { DEFAULT_SETTINGS, type Settings } from '../core/sync/settingsStore';
+import { SETTINGS_KEY } from '../app/settingsSync';
+import type { KeyValueStore, PlaySource } from '../platform/types';
+import { WebDownloads } from '../platform/web/downloads';
+import { WebPkceAuth } from '../platform/web/auth';
+import { TokenStore } from '../platform/web/tokenStore';
+import { WebPlayer } from '../platform/web/player';
+import { createScreenLock } from '../platform/web/wakeLock';
+import { BOOKS_DIR, MANIFEST_NAME } from '../platform/web/opfsPaths';
+import { TREE_KEY } from '../core/library/scan';
+import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose';
+import type { AppContext } from '../ui/stores/app';
+import { FakeDrive } from './fakeDrive';
+import { MemFs } from './memFs';
+import {
+  buildDemoTree,
+  DEMO_AUDIO,
+  DEMO_IDS,
+  DEMO_ROOT,
+  DEMO_EMPTY_ROOT,
+  emptyDemoTree,
+  type DemoAudio,
+} from './demoLibrary';
+
+export { DEMO_IDS };
+
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'offline';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'offline'];
+
+export interface DemoOptions {
+  scenario: DemoScenario;
+  /** Delay per Drive call (default 300 ms). */
+  latencyMs?: number;
+  /** Loads one static demo audio file (default: fetch `<base>demo/audio/<name>`). */
+  loadAudio?: (name: DemoAudio) => Promise<Uint8Array>;
+  /** Renders a cover PNG of the given hue (default: a canvas gradient). */
+  makeCover?: (hue: number) => Promise<Uint8Array>;
+  /** Replaces the service-worker wait (default: none — demo audio bypasses the SW). */
+  awaitReady?: () => Promise<void>;
+  /** Player (default: `WebPlayer`). */
+  player?: AppPlayer;
+}
+
+const DEVICE_OTHER = { deviceId: 'demo-other-device', deviceName: 'Android' };
+const DAY_MS = 86_400_000;
+
+/** Reads `?demo=` and `?latency=` from the page URL. */
+export function demoOptionsFromLocation(search: string): DemoOptions {
+  const params = new URLSearchParams(search);
+  const name = params.get('demo') as DemoScenario | null;
+  const latency = Number(params.get('latency'));
+  return {
+    scenario: name && SCENARIOS.includes(name) ? name : 'library',
+    latencyMs: params.has('latency') && Number.isFinite(latency) ? latency : 300,
+  };
+}
+
+/** In-memory `KeyValueStore`: every demo load starts from the scenario's state. */
+class MemoryStore implements KeyValueStore {
+  private readonly map = new Map<string, unknown>();
+  async get<T>(key: string): Promise<T | undefined> {
+    return this.map.get(key) as T | undefined;
+  }
+  async set<T>(key: string, v: T): Promise<void> {
+    this.map.set(key, v);
+  }
+  async del(key: string): Promise<void> {
+    this.map.delete(key);
+  }
+  async keys(prefix: string): Promise<string[]> {
+    return [...this.map.keys()].filter((k) => k.startsWith(prefix));
+  }
+}
+
+const demoAudioByFile = new Map<string, DemoAudio>();
+
+/** Demo play sources: the static fixture audio, never `/stream/` (no service worker involved). */
+export function demoSourcesFor(book: Book, base: string = import.meta.env.BASE_URL): PlaySource[] {
+  return book.parts.map((part) => ({
+    fileId: part.fileId,
+    url: `${base}demo/audio/${demoAudioByFile.get(part.fileId) ?? 'chapters.m4b'}`,
+  }));
+}
+
+async function defaultLoadAudio(name: DemoAudio): Promise<Uint8Array> {
+  const res = await fetch(`${import.meta.env.BASE_URL}demo/audio/${name}`);
+  if (!res.ok) throw new Error(`demo audio missing: ${name} (${res.status})`);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** A 96×96 two-stop gradient in the given hue: vivid enough to drive the cover tint. */
+async function defaultMakeCover(hue: number): Promise<Uint8Array> {
+  const canvas = document.createElement('canvas');
+  canvas.width = 96;
+  canvas.height = 96;
+  const g = canvas.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 96, 96);
+  grad.addColorStop(0, `hsl(${hue} 75% 55%)`);
+  grad.addColorStop(1, `hsl(${(hue + 25) % 360} 70% 35%)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 96, 96);
+  const blob = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas.toBlob failed'))), 'image/png'),
+  );
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+function walk(node: DriveNode, fn: (n: DriveNode) => void): void {
+  fn(node);
+  for (const c of node.children ?? []) walk(c, fn);
+}
+
+function progress(bookId: string, fileId: string, positionMs: number, extra: Partial<ProgressRecord> = {}): ProgressRecord {
+  return {
+    schemaVersion: 1,
+    bookId,
+    partFileId: fileId,
+    partOffsetMs: positionMs,
+    bookPositionMs: positionMs,
+    speed: 1,
+    finished: false,
+    updatedAt: new Date(Date.now() - DAY_MS).toISOString(),
+    ...DEVICE_OTHER,
+    ...extra,
+  };
+}
+
+/** Seeds a Drive file into appDataFolder the way the app's own uploads would. */
+function putAppData(drive: FakeDrive, name: string, value: unknown): void {
+  drive.addFile('appDataFolder', { name, text: JSON.stringify(value) });
+}
+
+/** Plan 1.2 Task 8: a returning user's progress-view cache, for the first paint. */
+async function seedView(kv: KeyValueStore, record: ProgressRecord): Promise<void> {
+  await kv.set(`progressview/progress/${record.bookId}.json`, { version: 'demo-seed', record });
+}
+
+/** Builds the scenario's Drive, local store and downloads, then boots the real app. */
+export async function startDemo(opts: DemoOptions): Promise<AppContext> {
+  const loadAudio = opts.loadAudio ?? defaultLoadAudio;
+  const makeCover = opts.makeCover ?? defaultMakeCover;
+  const kv = new MemoryStore();
+  const fileSinks = new MemFs();
+  // Final review: never the real auth record (the demo can run on the dev origin).
+  const tokens = new TokenStore(DEMO_AUTH_DB_NAME, DEMO_AUTH_CHANNEL);
+  let drive: FakeDrive;
+
+  if (opts.scenario === 'empty') {
+    const empty = emptyDemoTree();
+    drive = new FakeDrive({ tree: empty });
+    await kv.set('library-root', DEMO_EMPTY_ROOT);
+    await kv.set(TREE_KEY, structuredClone(empty));
+  } else {
+    const audio = new Map<DemoAudio, Uint8Array>();
+    for (const name of DEMO_AUDIO) audio.set(name, await loadAudio(name));
+    const sizes = Object.fromEntries([...audio].map(([n, b]) => [n, b.length])) as Record<DemoAudio, number>;
+    const { tree, audioFor, coverHues } = buildDemoTree(sizes, () => 0);
+    const bytes = new Map<string, Uint8Array>();
+    for (const [fileId, name] of audioFor) {
+      bytes.set(fileId, audio.get(name)!);
+      demoAudioByFile.set(fileId, name);
+    }
+    for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
+    walk(tree, (n) => {
+      const b = bytes.get(n.id);
+      if (b && !n.isFolder) n.size = String(b.length);
+    });
+    drive = new FakeDrive({ tree, bytes });
+    if (opts.scenario !== 'first-run') {
+      await kv.set('library-root', DEMO_ROOT);
+      // Plan 1.2 Task 8: a returning user's tree cache, so the first paint
+      // comes from it and Drive is refreshed in the background.
+      await kv.set(TREE_KEY, structuredClone(tree));
+    }
+
+    if (opts.scenario !== 'first-run') {
+      const partial = progress(DEMO_IDS.partial, DEMO_IDS.partial, 72_000);
+      if (opts.scenario === 'conflict') {
+        // Plan 1.5: this scenario shows the prompt.
+        const ask: Settings = { ...DEFAULT_SETTINGS, followLastPosition: false };
+        putAppData(drive, 'settings.json', ask);
+        await kv.set(SETTINGS_KEY, ask);
+      }
+      if (opts.scenario === 'conflict' || opts.scenario === 'follow') {
+        // `follow` keeps the default settings, and there the iPad listened last.
+        const ipadAgoMs = opts.scenario === 'follow' ? DAY_MS / 24 : 2 * DAY_MS;
+        partial.pendingConflict = [
+          {
+            bookPositionMs: 140_000,
+            partFileId: DEMO_IDS.partial,
+            partOffsetMs: 140_000,
+            deviceId: 'demo-ipad',
+            deviceName: 'iPad',
+            listenedAt: new Date(Date.now() - ipadAgoMs).toISOString(),
+          },
+        ];
+      }
+      putAppData(drive, `progress/${DEMO_IDS.partial}.json`, partial);
+      await seedView(kv, partial);
+      const saltFile = `${DEMO_IDS.finished}-audio`;
+      const salt = progress(DEMO_IDS.finished, saltFile, 1_000, { finished: true });
+      putAppData(drive, `progress/${DEMO_IDS.finished}.json`, salt);
+      await seedView(kv, salt);
+      const gone = progress(DEMO_IDS.unavailable, 'demo-gone-file', 600_000);
+      putAppData(drive, `progress/${DEMO_IDS.unavailable}.json`, gone);
+      // Plan 1.2 Task 5 (M6): the view cache remembers the title from when it was in the library.
+      await kv.set(`progressview/progress/${DEMO_IDS.unavailable}.json`, {
+        version: 'demo-seed',
+        record: gone,
+        lastTitle: 'The Vanished Atlas',
+        lastAuthor: 'R. Ferro',
+      });
+
+      // The Quiet Engine is already downloaded: manifest + bytes, as WebDownloads writes them.
+      const quietFile = `${DEMO_IDS.downloaded}-audio`;
+      const quietBytes = bytes.get(quietFile)!;
+      const dir = `${BOOKS_DIR}/${DEMO_IDS.downloaded}`;
+      const manifest = { schemaVersion: 1, parts: [{ fileId: quietFile, size: quietBytes.length }] };
+      await (await fileSinks.open(`${dir}/${MANIFEST_NAME}`)).write(new TextEncoder().encode(JSON.stringify(manifest)), 0);
+      await (await fileSinks.open(`${dir}/${quietFile}`)).write(quietBytes, 0);
+    }
+  }
+
+  if (opts.scenario === 'first-run') {
+    await tokens.clear();
+  } else {
+    await tokens.clear();
+    await tokens.setCredentials({ clientId: 'demo-client.apps.googleusercontent.com', clientSecret: 'demo-secret' });
+    await tokens.setTokens({
+      accessToken: 'demo-access',
+      expiresAt: Date.now() + 30 * DAY_MS,
+      refreshToken: 'demo-refresh',
+    });
+  }
+
+  drive.latencyMs = opts.latencyMs ?? 300;
+  // e2e hook: the tests read Drive's response counter. The badge shows at once, before boot.
+  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, scenario: opts.scenario };
+  showBadge(opts.scenario);
+  const platform: PlatformImpl = {
+    createStore: () => kv,
+    createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
+    createDownloads: (d) => new WebDownloads(d, fileSinks),
+    createPlayer: () => opts.player ?? new WebPlayer(),
+    createScreenLock,
+    sourcesFor: (book) => demoSourcesFor(book),
+  };
+  const ctx = await startAppWith({
+    platform,
+    deps: { fetchFn: drive.fetch, kv, fileSinks },
+    awaitReady: opts.awaitReady ?? (async () => {}),
+  });
+  if (opts.scenario === 'offline') drive.offline = true;
+  return ctx;
+}
+
+function showBadge(scenario: DemoScenario): void {
+  if (typeof document === 'undefined' || document.getElementById('demo-badge')) return;
+  const badge = document.createElement('div');
+  badge.id = 'demo-badge';
+  badge.textContent = 'DEMO';
+  badge.title = `Demo mode: ${scenario}`;
+  badge.setAttribute('aria-hidden', 'true');
+  badge.style.cssText =
+    'position:fixed;top:6px;right:6px;z-index:100;padding:2px 6px;border-radius:4px;' +
+    'font:600 10px/1.4 system-ui,sans-serif;letter-spacing:.08em;color:#14121f;background:#ffd166;pointer-events:none';
+  document.body.appendChild(badge);
+}

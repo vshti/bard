@@ -1,0 +1,499 @@
+/**
+ * Composition root (plan 1.2 Task 0, split out of `ui/stores/app.ts`).
+ *
+ * `bootstrap()` builds the dependency graph (auth → drive →
+ * sync/index/scanner/covers/downloads → controller) from a `PlatformImpl`
+ * and pushes results into the stores. `startAppWith()` boots once and primes
+ * what the first screen needs. Web supplies `webPlatform` (`./web`); Tauri and
+ * Capacitor pass their own.
+ */
+import { createServices, type AppServices } from './services';
+import { get } from 'svelte/store';
+import type { Book, DriveNode, Overrides } from '../core/types';
+import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
+import { buildLibrary } from '../core/library/classify';
+import { CoverCache } from '../core/library/covers';
+import { LibraryIndex } from '../core/library/index';
+import { LibraryScanner, TREE_KEY } from '../core/library/scan';
+import { DriveClient } from '../core/drive/driveClient';
+import { PlayerController } from '../core/player/controller';
+import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
+import type { WebDownloads } from '../platform/web/downloads';
+import type { WebPkceAuth } from '../platform/web/auth';
+import type { FileSinkFactory, KeyValueStore, PlatformPlayer, PlaySource, ScreenLock } from '../platform/types';
+import { continueBook, sourcesFor } from '../ui/libraryView';
+import {
+  authState,
+  signInError,
+  controllerState,
+  coverUrls,
+  downloadStates,
+  downloadedIds,
+  getAppContext,
+  indexEntries,
+  knownTitles,
+  library,
+  libraryStatus,
+  openResult,
+  positionMove,
+  progressByBook,
+  replaceDisposer,
+  setAppContext,
+  settings,
+  type AppContext,
+} from '../ui/stores/app';
+import { describeSignInError } from '../ui/signInErrors';
+import { loadDeviceIdentity } from './device';
+import { installLifecycle, startAutoRefresh } from './lifecycle';
+import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
+import { runPool } from './pool';
+import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
+import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
+import { webPlatform } from './web';
+
+/** Player surface `bootstrap()` needs: platform player + effect toggles. */
+export type AppPlayer = PlatformPlayer & {
+  setEffects?: (e: { skipSilence: boolean; volumeBoost: boolean }) => void;
+};
+
+/**
+ * The platform-specific pieces of the graph. Everything else (Drive, sync,
+ * library, controller) is shared core.
+ */
+export interface PlatformImpl {
+  createStore(): KeyValueStore;
+  createAuth(opts: { redirectUri: string; fetchFn?: typeof fetch; navigate?: (url: string) => void }): WebPkceAuth;
+  createDownloads(drive: DriveClient, fileSinks?: FileSinkFactory): WebDownloads;
+  createPlayer(): AppPlayer;
+  /** Plan 1.5 Task 4: keeps the screen on; without it the player has no such button. */
+  createScreenLock?(opts: { onRefused: () => void }): ScreenLock;
+  /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
+  sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
+}
+
+/**
+ * Optional dependency overrides for `bootstrap()` (plan 1.1 Task 0). The
+ * integration harness injects fakes here; production passes nothing and gets
+ * the platform's implementations.
+ */
+export interface AppDeps {
+  /** Network for DriveClient + auth (default: global `fetch`). */
+  fetchFn?: typeof fetch;
+  /** Local key-value store (default: `platform.createStore()`). */
+  kv?: KeyValueStore;
+  /** Filesystem for downloads (default: the platform's). */
+  fileSinks?: FileSinkFactory;
+  /** Audio engine (default: `platform.createPlayer()`). */
+  player?: AppPlayer;
+  /** Where `auth.signIn()` sends the browser (default: `location.assign`). */
+  navigate?: (url: string) => void;
+  /** Clock for sync record timestamps (default: system clock). */
+  now?: () => Date;
+}
+
+export interface StartAppOptions {
+  deps?: AppDeps;
+  /** The platform implementations (default: `webPlatform`). */
+  platform?: PlatformImpl;
+  /** OAuth callback URL to exchange during boot (default: `location`'s `?code=`). */
+  callbackUrl?: string;
+  /** Replaces `ensureServiceWorker()` (the tests have no service worker). */
+  awaitReady?: () => Promise<SwResult | void>;
+}
+
+export { runPool } from './pool';
+
+/** The books in the library now, with their best title (M6's `lastTitle`). */
+function currentTitles(): Record<string, KnownTitle> {
+  const lib = get(library);
+  const idx = get(indexEntries);
+  const current: Record<string, KnownTitle> = {};
+  for (const b of Object.values(lib.books)) {
+    const meta = idx[b.id]?.meta;
+    current[b.id] = { title: meta?.title || b.title, ...(meta?.author ? { author: meta.author } : {}) };
+  }
+  return current;
+}
+
+/**
+ * A13 glue (Task 17): when the "delete downloads when finished" setting is
+ * on, a book the controller marks finished loses its download.
+ */
+export function createAutoDelete(deps: {
+  autoDelete: () => boolean;
+  remove: (bookId: string) => Promise<unknown>;
+}): (bookId: string) => void {
+  return (bookId) => {
+    if (deps.autoDelete()) void deps.remove(bookId).catch(() => {});
+  };
+}
+
+/** `fetch` rejects with a TypeError when the network is unreachable. */
+export function isNetworkError(e: unknown): boolean {
+  return e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false);
+}
+
+async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppContext> {
+  const local = deps.kv ?? platform.createStore();
+  const auth = platform.createAuth({
+    redirectUri: `${location.origin}${import.meta.env.BASE_URL}`,
+    fetchFn: deps.fetchFn,
+    navigate: deps.navigate,
+  });
+  // Plan 1.2 Task 8: the auth state comes from the local token store before
+  // the first screen (it used to settle as a side effect of the settings read).
+  await auth.reload().catch(() => {});
+  const drive = new DriveClient(auth, deps.fetchFn);
+  const remote = driveAppDataStore(drive);
+  const device = await loadDeviceIdentity(local);
+  let rootIdCache = (await local.get<string>('library-root')) ?? null;
+  const sync = new SyncEngine(remote, local, device, deps.now);
+  const scanner = new LibraryScanner(drive, local);
+  const index = new LibraryIndex(remote, local, drive);
+  const covers = new CoverCache(drive, remote, local);
+  const downloads = platform.createDownloads(drive, deps.fileSinks);
+  const settingsSync = createSettingsSync({ remote, local, settings });
+
+  const player: AppPlayer = deps.player ?? platform.createPlayer();
+  const controller = new PlayerController({
+    player,
+    sync,
+    settings: () => get(settings),
+    sourcesFor: (bookId) => {
+      const book = get(library).books[bookId];
+      if (!book) return [];
+      return (platform.sourcesFor ?? sourcesFor)(book, get(downloadedIds).has(bookId));
+    },
+    artworkFor: (bookId) => covers.getCoverUrl(bookId),
+    now: deps.now && (() => deps.now!().getTime()),
+    onFinished: createAutoDelete({
+      // A13: remove the download when a book is marked finished.
+      autoDelete: () => get(settings).autoDeleteFinished,
+      remove: (bookId) => downloads.remove(bookId),
+    }),
+  });
+  controller.state.subscribe((s) => controllerState.set(s));
+  // Plan 1.2 Task 2: the controller owns the decision; the store mirrors it.
+  controller.decision.subscribe((d) => openResult.set(d));
+  controller.moved.subscribe((m) => positionMove.set(m));
+  // Plan 1.1 Task 3: a flush that records a conflict for the open book
+  // pauses it and raises the (modal) prompt right away.
+  replaceDisposer(
+    'conflict',
+    sync.onConflict((bookId) => {
+      if (controller.currentBookId !== bookId) return;
+      // Plan 1.5 Task 2: the controller asks Drive itself, one look at a time.
+      if (get(settings).followLastPosition) return void controller.recheck();
+      void sync
+        .open(bookId)
+        .then((result) => {
+          if (result.kind === 'conflict' || result.kind === 'other-device') void controller.requestDecision(result);
+        })
+        .catch(() => {});
+    }),
+  );
+  // Task 18: push the effect toggles to the player on every settings change
+  // (the store is loaded once at bootstrap, so this primes the initial state).
+  replaceDisposer(
+    'settings',
+    settings.subscribe((s) => player.setEffects?.({ skipSilence: s.skipSilence, volumeBoost: s.volumeBoost })),
+  );
+
+  // Plan 1.2 Task 0: `SyncEngine.flush()` is already serialized; one layer.
+  const requestFlush = (): Promise<void> => sync.flush().catch(() => {});
+
+  // Every local write updates the UI's progress map (#10) and goes to Drive (#1).
+  replaceDisposer(
+    'change',
+    sync.onChange((c) => {
+      if (c.kind === 'progress') {
+        progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
+      } else if (c.kind === 'forget') {
+        progressByBook.update((m) => {
+          if (!(c.bookId in m)) return m;
+          const next = { ...m };
+          delete next[c.bookId];
+          return next;
+        });
+      }
+      if (auth.state() === 'signed-in') void requestFlush();
+    }),
+  );
+
+  /** C1: bumped by every `openBook` call, before any await. */
+  let openTicket = 0;
+
+  const ctx: AppContext = {
+    // Plan 1.2 Task 4: filled in just below, once the context exists.
+    services: undefined as unknown as AppServices,
+    startupNetwork: () => Promise.resolve(),
+    serviceWorkerDecided: Promise.resolve(),
+    device,
+    requestFlush,
+    local,
+    auth,
+    drive,
+    remote,
+    scanner,
+    index,
+    covers,
+    sync,
+    downloads,
+    controller,
+    createScreenLock: platform.createScreenLock,
+    getRootId: () => get(settings).libraryRootId ?? rootIdCache,
+    setRootId: async (requested) => {
+      // A4: never store Drive's `root` alias; resolve it to My Drive's real id.
+      const id = requested === 'root' ? (await drive.getFile('root')).id : requested;
+      rootIdCache = id;
+      await local.set('library-root', id);
+      try {
+        await ctx.persistSettings({ ...get(settings), libraryRootId: id });
+      } catch {
+        // Offline write: kept locally; syncSettings sends it later.
+      }
+    },
+    persistSettings: settingsSync.persistSettings,
+    syncSettings: settingsSync.syncSettings,
+    buildFromTree: async (tree, opts) => {
+      // Plan 1.1 Task 9: overrides are cached locally, so an offline build
+      // keeps merges/splits; a failed read never means "no overrides".
+      let overrides: Overrides;
+      try {
+        if (opts?.localOnly) throw new Error('local only');
+        overrides = await loadOverrides(remote);
+        await local.set(OVERRIDES_KEY, overrides);
+      } catch {
+        overrides = (await local.get<Overrides>(OVERRIDES_KEY)) ?? { schemaVersion: 1, split: [], merge: [] };
+      }
+      const lib = buildLibrary(tree, overrides);
+      library.set(lib);
+      return lib;
+    },
+    loadCachedLibrary: async (opts) => {
+      const tree = await local.get<DriveNode>(TREE_KEY);
+      if (!tree) return false;
+      await ctx.buildFromTree(tree, opts);
+      return true;
+    },
+    refreshLibrary: async () => {
+      const rootId = get(settings).libraryRootId ?? rootIdCache;
+      if (!rootId) return false;
+      const { tree, changed } = await scanner.refresh(rootId);
+      // Rebuild on changes, and whenever the store doesn't hold this tree yet
+      // (first build, or a cache miss at startup): finding #4.
+      if (changed || get(library).rootId !== tree.id) {
+        await ctx.buildFromTree(tree);
+        ctx.primeCovers();
+      }
+      return changed;
+    },
+    openBook: async (book) => {
+      // Plan 1.1 Task 6: without a service worker no audio URL can load —
+      // refuse with the reason instead of failing silently.
+      // C1 (found by the plan 1.2 smoke test): the tap order is fixed here,
+      // before any await. Otherwise a book that is slow to index reaches
+      // the controller after a later tap and overtakes it.
+      const ticket = ++openTicket;
+      // Final review: since Task 8 the SW wait runs after the first paint;
+      // an early tap waits for that decision before handing out a URL.
+      await ctx.serviceWorkerDecided;
+      if (ticket !== openTicket) return { kind: 'superseded' as const };
+      if (!get(streamingAvailable)) throw new StreamingUnavailableError();
+      const entry = await index.ensure(book);
+      indexEntries.update((m) => ({ ...m, [book.id]: entry }));
+      if (ticket !== openTicket) return { kind: 'superseded' as const };
+      return controller.open(book, entry);
+    },
+    loadProgress: async () => {
+      const { records, titles } = await loadProgressView(remote, local, currentTitles());
+      progressByBook.set(records);
+      knownTitles.set(titles);
+    },
+    primeCovers: () => {
+      const lib = get(library);
+      const cont = continueBook({
+        library: lib,
+        index: get(indexEntries),
+        progress: get(progressByBook),
+        downloaded: get(downloadedIds),
+      });
+      // A8: continue-book first, then everything else, two at a time.
+      const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
+      void runPool(ids, 2, async (bookId) => {
+        const book = get(library).books[bookId];
+        if (!book) return;
+        try {
+          const entry = await index.ensure(book);
+          indexEntries.update((m) => ({ ...m, [bookId]: entry }));
+          const blob = await covers.getCover(entry);
+          if (!blob) return;
+          const url = URL.createObjectURL(blob);
+          coverUrls.update((m) => ({ ...m, [bookId]: url }));
+        } catch {
+          // No index/cover for this book — tiles fall back to placeholders.
+        }
+      });
+    },
+  };
+  ctx.services = createServices(ctx);
+
+  // Auth state → store (covers the auth ctor's initial reload()).
+  authState.set(auth.state());
+  auth.subscribe((s) => authState.set(s));
+
+  // Download status → stores.
+  downloads.subscribe((bookId, s) => {
+    downloadStates.update((m) => ({ ...m, [bookId]: s }));
+    if (s.state === 'done') {
+      downloadedIds.update((set) => (set.has(bookId) ? set : new Set(set).add(bookId)));
+    } else if (s.state === 'none') {
+      downloadedIds.update((set) => {
+        if (!set.has(bookId)) return set;
+        const next = new Set(set);
+        next.delete(bookId);
+        return next;
+      });
+    }
+  });
+
+  // Plan 1.1 Task 9: start from the local cache; a successful remote read
+  // replaces it. Offline, the cache (or defaults) is used, and nothing is
+  // written back until a read succeeds.
+  // Plan 1.2 Task 8: the remote read (`syncSettings`) runs with startup's network work.
+  settings.set({ ...DEFAULT_SETTINGS, ...((await local.get<Settings>(SETTINGS_KEY)) ?? {}) });
+  if (ctx.getRootId()) rootIdCache = ctx.getRootId();
+
+  return ctx;
+}
+
+async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>): Promise<void> {
+  try {
+    // Plan 1.2 Task 14 (m3): the page is about to reload; start nothing.
+    if ((await sw) === 'reloading') return;
+  } catch {
+    // Streaming waits on the SW at open time; nothing here depends on it.
+  }
+  await ctx.syncSettings().catch(() => {});
+  if (ctx.auth.state() !== 'signed-in') {
+    if (get(libraryStatus) === 'refreshing') libraryStatus.set('ok');
+    return;
+  }
+  libraryStatus.set('refreshing');
+  try {
+    await ctx.index.load();
+  } catch {
+    // Offline: priming will populate entries as books are opened.
+  }
+  await ctx.loadProgress().catch(() => {});
+  let changed = false;
+  let failed = false;
+  try {
+    changed = await ctx.refreshLibrary();
+  } catch (e) {
+    failed = true;
+    libraryStatus.set(isNetworkError(e) ? 'offline' : 'error');
+  }
+  if (!failed) libraryStatus.set('ok');
+  // The first paint used the cached overrides; apply Drive's if they moved.
+  if (!changed && !failed) await ctx.loadCachedLibrary().catch(() => false);
+  if (!changed) ctx.primeCovers();
+  await hydrateDownloads(ctx);
+  // Writes queued while offline or before a relaunch go up now (#1).
+  void ctx.requestFlush();
+  replaceDisposer(
+    'autoRefresh',
+    startAutoRefresh(async () => {
+      await ctx.refreshLibrary();
+    }),
+  );
+}
+
+/** Marks downloaded books after `downloads.hydrate()` restored the manifest. */
+async function hydrateDownloads(ctx: AppContext): Promise<void> {
+  try {
+    await ctx.downloads.hydrate();
+  } catch {
+    return;
+  }
+  const downloaded = new Set<string>();
+  for (const id of Object.keys(get(library).books)) {
+    if (ctx.downloads.isDownloaded(id)) downloaded.add(id);
+  }
+  downloadedIds.set(downloaded);
+}
+
+/**
+ * Bootstraps once and primes everything the first screen needs: handles the
+ * OAuth redirect (`?code=`), loads settings/index/progress, scans or refreshes
+ * the library tree, primes covers, and starts the 15-minute refresh schedule.
+ *
+ * `opts` exists for the integration harness (plan 1.1 Task 0) and other
+ * platforms: `deps` injects fakes, `platform` the platform implementations,
+ * `callbackUrl` replaces the `location` `?code=` read, and `awaitReady`
+ * replaces `ensureServiceWorker()`.
+ */
+export async function startAppWith(opts: StartAppOptions = {}): Promise<AppContext> {
+  const existing = getAppContext();
+  if (existing) return existing;
+  const ctx = await bootstrap(opts.deps ?? {}, opts.platform ?? webPlatform);
+  setAppContext(ctx);
+
+  // OAuth redirect return (plan Task 10): exchange ?code= and clean the URL.
+  const callbackUrl =
+    opts.callbackUrl ??
+    (typeof location !== 'undefined' && new URLSearchParams(location.search).has('code')
+      ? location.href
+      : undefined);
+  const awaitReady = opts.awaitReady ?? ensureServiceWorker;
+  // Plan 1.2 Task 14 (m3): with a code to exchange, settle the SW first. If
+  // it reloads the page, return before spending the code: the reloaded page
+  // exchanges it (the verifier is still in sessionStorage).
+  let swWait: Promise<SwResult | void> | null = null;
+  if (callbackUrl) {
+    swWait = awaitReady().catch(() => undefined);
+    if ((await swWait) === 'reloading') {
+      ctx.startupNetwork = () => Promise.resolve();
+      return ctx;
+    }
+  }
+  if (callbackUrl) {
+    try {
+      await ctx.auth.completeSignIn(callbackUrl);
+      signInError.set(null);
+    } catch (err) {
+      // Plan 1.2 Task 13 (owner report): stay signed out, and say why on
+      // Setup step 2 instead of swallowing it.
+      signInError.set(describeSignInError(err instanceof Error ? err.message : String(err)));
+    }
+    if (typeof location !== 'undefined') {
+      history.replaceState(null, '', `${location.pathname}${location.hash}`);
+    }
+  }
+  authState.set(ctx.auth.state());
+  libraryStatus.set('ok');
+  replaceDisposer('lifecycle', installLifecycle(ctx));
+
+  // Finding #4 / plan 1.2 Task 8: everything the first screen needs comes
+  // from local state, before any network call and whatever the auth state —
+  // offline and expired sessions still list (and play) downloaded books.
+  if (ctx.getRootId()) {
+    await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);
+    await ctx.index.loadLocal().catch(() => {});
+    indexEntries.set(ctx.index.all());
+    const cached = await loadCachedProgressView(ctx.local, currentTitles()).catch(() => null);
+    if (cached) {
+      progressByBook.set(cached.records);
+      knownTitles.set(cached.titles);
+    }
+    await hydrateDownloads(ctx);
+  }
+
+  // Plan 1.2 Task 8: the SW wait and all Drive work run after startup.
+  if (ctx.auth.state() === 'signed-in') libraryStatus.set('refreshing');
+  const sw = swWait ?? awaitReady().catch(() => undefined);
+  ctx.serviceWorkerDecided = sw.then(() => undefined);
+  const network = runStartupNetwork(ctx, sw);
+  ctx.startupNetwork = () => network;
+  return ctx;
+}

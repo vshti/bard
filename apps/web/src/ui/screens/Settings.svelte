@@ -1,0 +1,179 @@
+<script lang="ts">
+  /**
+   * Settings screen (plan Task 17): skip intervals, skip-silence / volume
+   * boost toggles, and the Advanced section (credentials, sign out, folder,
+   * cache). Every change goes through `ctx.persistSettings`, which stores
+   * the document in `settings.json` (last-write-wins across devices).
+   */
+  import { onMount } from 'svelte';
+  import { getAppContext, library, settings, type Settings } from '../stores/app';
+  import { animatedPlayer, playerBackground, type PlayerBackground } from '../stores/playerPrefs';
+  import Icon from '../icons/Icon.svelte';
+
+  const ctx = getAppContext();
+
+  // Plan 1.2 Task 13 (M9): skips from a fixed list, saved on change.
+  const SKIP_CHOICES = [5, 10, 15, 30, 45, 60];
+
+  let deviceName = $state(ctx?.device?.name ?? '');
+  let deviceSaved = $state(false);
+  async function saveDeviceName(): Promise<void> {
+    if (!ctx || !deviceName.trim()) return;
+    const next = await ctx.services.renameDevice(deviceName.trim());
+    deviceName = next.name;
+    deviceSaved = true;
+  }
+
+  let keySuffix = $state<string | null>(null);
+  onMount(() => {
+    void ctx?.auth.clientIdSuffix?.().then(
+      (s) => (keySuffix = s),
+      () => {},
+    );
+  });
+
+  function persist(patch: Partial<Settings>): void {
+    if (!ctx) return;
+    void ctx.persistSettings({ ...$settings, ...patch });
+  }
+
+  /** Sign out, then land on Setup (the sign-in step, or the key step to change credentials). */
+  async function signOutToSetup(target: '#/setup/key' | '#/setup/signin' = '#/setup/signin'): Promise<void> {
+    if (!ctx) return;
+    if (target === '#/setup/signin' && !window.confirm('Sign out of Google on this device? Your progress stays in Drive.')) return;
+    try {
+      await ctx.auth.signOut();
+    } catch {
+      // The user is heading to Setup regardless; sign-in state clears there.
+    }
+    location.hash = target;
+  }
+
+  /** An explicit step keeps the guard from bouncing a configured device home. */
+  function repickFolder(): void {
+    location.hash = '#/setup/folder';
+  }
+
+  /**
+   * Plan 1.2 Task 4 (M9): drops the rebuildable library cache (index, tree,
+   * covers, progress view); queued progress, settings and sign-in are kept.
+   */
+  async function clearCache(): Promise<void> {
+    if (!ctx) return;
+    if (!window.confirm('Clear cached library and covers? Your listening progress is kept.')) return;
+    await ctx.services.clearCache();
+    location.hash = '#/';
+  }
+</script>
+
+<main class="settings-screen">
+  <h1>Settings</h1>
+
+  <section class="card">
+    <h2>Playback</h2>
+
+    <label class="set-row">
+      <span class="set-label">Skip back</span>
+      <select
+        aria-label="Skip back"
+        value={String($settings.skipBackMs / 1000)}
+        onchange={(e) => persist({ skipBackMs: Number(e.currentTarget.value) * 1000 })}
+      >
+        {#each SKIP_CHOICES as s (s)}<option value={String(s)}>{s} s</option>{/each}
+      </select>
+    </label>
+
+    <label class="set-row">
+      <span class="set-label">Skip forward</span>
+      <select
+        aria-label="Skip forward"
+        value={String($settings.skipForwardMs / 1000)}
+        onchange={(e) => persist({ skipForwardMs: Number(e.currentTarget.value) * 1000 })}
+      >
+        {#each SKIP_CHOICES as s (s)}<option value={String(s)}>{s} s</option>{/each}
+      </select>
+    </label>
+
+    <!-- Plan 1.5 Task 3 -->
+    <label class="set-check">
+      <input
+        type="checkbox"
+        aria-describedby="follow-note"
+        checked={$settings.followLastPosition}
+        onchange={(e) => persist({ followLastPosition: e.currentTarget.checked })}
+      />
+      <span>Continue from my last position</span>
+    </label>
+    <p class="set-note" id="follow-note">Bard picks up where you last listened, on any device. Turn this off to be asked first.</p>
+
+    <label class="set-check">
+      <input
+        type="checkbox"
+        checked={$settings.skipSilence}
+        onchange={(e) => persist({ skipSilence: e.currentTarget.checked })}
+      />
+      <span>Skip silence</span>
+    </label>
+
+    <label class="set-check">
+      <input
+        type="checkbox"
+        checked={$settings.volumeBoost}
+        onchange={(e) => persist({ volumeBoost: e.currentTarget.checked })}
+      />
+      <span>Volume boost</span>
+    </label>
+
+    <!-- Plan 1.4 Task 5: kept on this device, like the toggle below -->
+    <label class="set-row">
+      <span class="set-label">Player background</span>
+      <select
+        aria-label="Player background"
+        value={$playerBackground}
+        onchange={(e) => playerBackground.set(e.currentTarget.value as PlayerBackground)}
+      >
+        <option value="cover">Cover colours</option>
+        <option value="cover-dark">Darker cover colours</option>
+        <option value="minimal">Minimal dark</option>
+      </select>
+    </label>
+
+    <!-- Plan 1.3 Task 5: animated player toggle -->
+    <label class="set-check">
+      <input
+        type="checkbox"
+        checked={$animatedPlayer}
+        onchange={(e) => animatedPlayer.set(e.currentTarget.checked)}
+      />
+      <span>Animated player</span>
+    </label>
+    <p class="set-note">Moving background and audio wave in the player</p>
+
+    <p class="set-note">Paused while the screen is locked on iPhone/iPad</p>
+  </section>
+
+  <section class="card">
+    <h2>This device</h2>
+    <label class="set-row">
+      <span class="set-label">Device name</span>
+      <input
+        type="text"
+        aria-label="Device name"
+        bind:value={deviceName}
+        oninput={() => (deviceSaved = false)}
+        onchange={() => void saveDeviceName()}
+      />
+    </label>
+    <p class="set-note">{deviceSaved ? 'Saved.' : 'Your other devices show this name when you last listened here.'}</p>
+  </section>
+
+  <section class="card set-advanced">
+    <h2>Advanced</h2>
+    <div class="set-advanced-actions">
+      <button class="set-link-row" onclick={repickFolder}>Library folder: {$library.rootName ?? 'not set'} <Icon name="chevron-right" size={14} /></button>
+      <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
+      <button onclick={() => void signOutToSetup()}>Sign out</button>
+      <button onclick={() => void clearCache()}>Clear cache</button>
+    </div>
+  </section>
+</main>

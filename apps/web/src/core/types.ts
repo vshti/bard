@@ -1,0 +1,95 @@
+export type AudioExt = 'mp3' | 'm4b' | 'm4a' | 'aac' | 'ogg' | 'opus' | 'flac';
+
+const AUDIO_EXTS: ReadonlySet<string> = new Set<AudioExt>(['mp3', 'm4b', 'm4a', 'aac', 'ogg', 'opus', 'flac']);
+
+/** Audio detection is by extension only (Global Constraints; Drive MIME types are unreliable). */
+export function audioExt(name: string): AudioExt | null {
+  const i = name.lastIndexOf('.');
+  if (i < 0) return null;
+  const ext = name.slice(i + 1).toLowerCase();
+  return AUDIO_EXTS.has(ext) ? (ext as AudioExt) : null;
+}
+
+export interface DriveNode {
+  id: string;
+  name: string;
+  mimeType: string;
+  isFolder: boolean;
+  /** Drive returns sizes as strings (A2). */
+  size?: string;
+  md5?: string;
+  modifiedTime: string;
+  parentId: string | null;
+  /** A4: a change with file.trashed === true counts as a removal. */
+  trashed?: boolean;
+  /**
+   * Plan 1.2 Task 7: set when this node is a Drive shortcut. `id`, `mimeType`
+   * and `isFolder` are the target's; this is the shortcut file's own id.
+   */
+  shortcutId?: string;
+  children?: DriveNode[];
+}
+
+export interface Part {
+  fileId: string;
+  name: string;
+  ext: AudioExt;
+  size: number;
+  durationMs?: number;
+  /**
+   * Task 9: content identity for the library index's `partsKey`. Copied
+   * from the DriveNode at classification time; optional because the plan's
+   * Part type predates the index.
+   */
+  md5?: string;
+  modifiedTime?: string;
+}
+
+export interface Book {
+  id: string;
+  kind: 'file' | 'folder';
+  title: string;
+  parts: Part[];
+  seriesId: string | null;
+  seriesIndex: number | null;
+  /** Drive file IDs of sidecar files. */
+  sidecars: { metadataJson?: string; opf?: string; cover?: string };
+}
+
+export interface Series {
+  id: string;
+  title: string;
+  parentSeriesId: string | null;
+  bookIds: string[];
+  childSeriesIds: string[];
+}
+
+export interface Library {
+  rootId: string;
+  /** Plan 1.2 Task 10 (M7): the library folder's name, for the empty-library card. */
+  rootName?: string;
+  books: Record<string, Book>;
+  series: Record<string, Series>;
+  top: Array<{ type: 'book' | 'series'; id: string }>;
+}
+
+export interface Overrides {
+  schemaVersion: 1;
+  split: string[];
+  merge: string[];
+}
+
+export interface BookChapter {
+  title: string;
+  startMs: number;
+}
+
+export interface BookMeta {
+  title: string;
+  author?: string;
+  narrator?: string;
+  series?: string;
+  seriesIndex?: number;
+  description?: string;
+  durationMs?: number;
+}

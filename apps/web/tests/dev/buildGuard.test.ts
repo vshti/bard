@@ -1,0 +1,62 @@
+/**
+ * Plan 1.2 Task 1: demo mode never ships. The GitHub Pages build must carry
+ * no FakeDrive and no demo audio.
+ */
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+/** The real CLI build in a child process: vitest's own environment changes Vite's module graph. */
+const VITE_BIN = join(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js');
+
+async function filesUnder(dir: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const p = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...(await filesUnder(p)));
+    else out.push(p);
+  }
+  return out;
+}
+
+/** Builds into a temp dir with GITHUB_PAGES=1 and hands the output files to `check`. */
+async function withBuild(mode: string, check: (files: string[]) => Promise<void>): Promise<void> {
+  const outDir = await mkdtemp(join(tmpdir(), 'bard-build-'));
+  const prev = process.env.GITHUB_PAGES;
+  process.env.GITHUB_PAGES = '1';
+  try {
+    await run(process.execPath, [VITE_BIN, 'build', '--mode', mode, '--outDir', outDir, '--emptyOutDir', '--logLevel', 'error'], {
+      cwd: process.cwd(),
+      env: { ...process.env, GITHUB_PAGES: '1', NODE_ENV: '', VITEST: '' },
+    });
+    await check(await filesUnder(outDir));
+  } finally {
+    if (prev === undefined) delete process.env.GITHUB_PAGES;
+    else process.env.GITHUB_PAGES = prev;
+    await rm(outDir, { recursive: true, force: true });
+  }
+}
+
+const textOf = async (files: string[]): Promise<Array<[string, string]>> =>
+  Promise.all(files.filter((x) => /\.(js|html|webmanifest)$/.test(x)).map(async (f) => [f, await readFile(f, 'utf8')] as [string, string]));
+
+it('the GITHUB_PAGES build contains no FakeDrive or demo/audio', async () => {
+  await withBuild('production', async (files) => {
+    expect(files.some((f) => /demo[\\/]audio/.test(f))).toBe(false);
+    for (const [f, text] of await textOf(files)) {
+      expect(text, f).not.toMatch(/FakeDrive/);
+      expect(text, f).not.toMatch(/demo\/audio/);
+    }
+  });
+}, 120_000);
+
+it('control: a demo-mode build does carry FakeDrive (so the check above can fail)', async () => {
+  await withBuild('demo', async (files) => {
+    const texts = await textOf(files);
+    expect(texts.some(([, t]) => /FakeDrive/.test(t))).toBe(true);
+  });
+}, 120_000);

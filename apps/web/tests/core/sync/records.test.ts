@@ -1,0 +1,72 @@
+/**
+ * Sync record shapes and bookmark merging (plan Task 8).
+ */
+import { expect, test } from 'vitest';
+import { mergeBookmarks, sortEntries, type Bookmark } from '../../../src/core/sync/records';
+
+const bm = (id: string, posMs: number, extra: Partial<Bookmark> = {}): Bookmark => ({
+  id,
+  bookPositionMs: posMs,
+  createdAt: '2026-12-20T10:00:00.000Z',
+  ...extra,
+});
+
+test('mergeBookmarks: unions the two lists sorted by position', () => {
+  const merged = mergeBookmarks([bm('b1', 1000)], [bm('b2', 500)]);
+  expect(merged.map((b) => b.id)).toEqual(['b2', 'b1']);
+  expect(merged.map((b) => b.bookPositionMs)).toEqual([500, 1000]);
+});
+
+test('mergeBookmarks: the deleted tombstone wins, in either order', () => {
+  const tombstoned = bm('x', 100, { deleted: true });
+  const live = bm('x', 100);
+  expect(mergeBookmarks([tombstoned], [live])).toEqual([tombstoned]);
+  expect(mergeBookmarks([live], [tombstoned])).toEqual([tombstoned]);
+});
+
+test('mergeBookmarks: duplicate live ids keep the newer createdAt', () => {
+  const older = bm('x', 100, { createdAt: '2026-12-20T09:00:00.000Z', note: 'old' });
+  const newer = bm('x', 100, { createdAt: '2026-12-20T11:00:00.000Z', note: 'new' });
+  expect(mergeBookmarks([older], [newer])).toEqual([newer]);
+  expect(mergeBookmarks([newer], [older])).toEqual([newer]);
+});
+
+test('mergeBookmarks: empty inputs', () => {
+  expect(mergeBookmarks([], [])).toEqual([]);
+  expect(mergeBookmarks([bm('a', 5)], [])).toEqual([bm('a', 5)]);
+});
+test('sortEntries: newest listening first, by parsed time (not string order)', () => {
+  const e = (listenedAt: string, deviceId: string) => ({
+    bookPositionMs: 0,
+    partFileId: 'p',
+    partOffsetMs: 0,
+    deviceId,
+    deviceName: deviceId,
+    listenedAt,
+  });
+  // Same instant in two offsets: string order would put "+02:00" first.
+  const sorted = sortEntries([
+    e('2026-12-20T10:00:00+02:00', 'a'), // 08:00Z
+    e('2026-12-20T09:00:00Z', 'b'),
+    e('2026-12-20T08:30:00Z', 'c'),
+  ]);
+  expect(sorted.map((x) => x.deviceId)).toEqual(['b', 'c', 'a']);
+});
+
+test('sortEntries: an unreadable date is the oldest and never disturbs the rest', () => {
+  const at = (listenedAt: string) => ({ listenedAt });
+  const sorted = sortEntries([
+    at('2026-12-20T08:00:00Z'),
+    at('not a date'),
+    at('2026-12-20T10:00:00Z'),
+    at(''),
+    at('2026-12-20T09:00:00Z'),
+  ]);
+  expect(sorted.map((x) => x.listenedAt)).toEqual([
+    '2026-12-20T10:00:00Z',
+    '2026-12-20T09:00:00Z',
+    '2026-12-20T08:00:00Z',
+    'not a date',
+    '',
+  ]);
+});

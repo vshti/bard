@@ -1,0 +1,10 @@
+{
+  "name": "bard",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "scripts": {
+    "test": "pnpm -C apps/web test",
+    "build": "pnpm -C apps/web build"
+  }
+}

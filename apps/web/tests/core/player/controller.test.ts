@@ -1,0 +1,742 @@
+/**
+ * PlayerController tests (plan Task 13, step 1).
+ *
+ * The controller is driven through a fake `PlatformPlayer` and a fake
+ * `SyncEngine`; time is faked so the 20 s save cadence and the sleep
+ * timer can be exercised without real waiting. Book fixtures are two
+ * 60 s parts with chapters at 0 s and 30 s.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexEntry } from '../../../src/core/library';
+import { PlayerController, type ControllerState } from '../../../src/core/player/controller';
+import { DEFAULT_SETTINGS, type Settings } from '../../../src/core/player/rules';
+import type { ConflictEntry, OpenResult, ProgressRecord } from '../../../src/core/sync/records';
+import type { SyncEngine } from '../../../src/core/sync/syncEngine';
+import type { Book } from '../../../src/core/types';
+import type {
+  MediaMeta,
+  PlatformPlayer,
+  PlayerActionHandlers,
+  PlaySource,
+  PlayerState,
+} from '../../../src/platform/types';
+
+type SaveArg = Omit<
+  ProgressRecord,
+  'schemaVersion' | 'updatedAt' | 'deviceId' | 'deviceName' | 'pendingConflict'
+>;
+
+class FakePlayer {
+  readonly loads: Array<{ sources: PlaySource[]; partIndex: number; offsetMs: number }> = [];
+  readonly seeks: Array<{ partIndex: number; offsetMs: number }> = [];
+  readonly rates: number[] = [];
+  readonly volumes: number[] = [];
+  playCalls = 0;
+  pauseCalls = 0;
+  canSetVolume = true;
+  state: PlayerState = 'idle';
+  private readonly stateCbs = new Set<(s: PlayerState) => void>();
+  private readonly positionCbs = new Set<(partIndex: number, offsetMs: number) => void>();
+
+  async load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void> {
+    this.loads.push({ sources, partIndex, offsetMs });
+  }
+  async play(): Promise<void> {
+    this.playCalls += 1;
+    this.setState('playing');
+  }
+  pause(): void {
+    this.pauseCalls += 1;
+    this.setState('paused');
+  }
+  async seek(partIndex: number, offsetMs: number): Promise<void> {
+    this.seeks.push({ partIndex, offsetMs });
+  }
+  setRate(rate: number): void {
+    this.rates.push(rate);
+  }
+  setVolume(v: number): void {
+    this.volumes.push(v);
+  }
+  readonly metadata: MediaMeta[] = [];
+  handlers: PlayerActionHandlers | null = null;
+  setMetadata(m: MediaMeta): void {
+    this.metadata.push(m);
+  }
+  setActionHandlers(h: PlayerActionHandlers): void {
+    this.handlers = h;
+  }
+  on(ev: 'position', cb: (partIndex: number, offsetMs: number) => void): () => void;
+  on(ev: 'state', cb: (s: PlayerState) => void): () => void;
+  on(ev: 'partEnded', cb: (partIndex: number) => void): () => void;
+  on(ev: 'position' | 'state' | 'partEnded', cb: (...args: any[]) => void): () => void {
+    if (ev === 'position') {
+      const c = cb as (partIndex: number, offsetMs: number) => void;
+      this.positionCbs.add(c);
+      return () => {
+        this.positionCbs.delete(c);
+      };
+    }
+    if (ev === 'state') {
+      const c = cb as (s: PlayerState) => void;
+      this.stateCbs.add(c);
+      return () => {
+        this.stateCbs.delete(c);
+      };
+    }
+    return () => {
+      /* partEnded: the controller does not subscribe to it */
+    };
+  }
+
+  // Test helpers — mimic the real player's event emission.
+  setState(s: PlayerState): void {
+    this.state = s;
+    for (const cb of [...this.stateCbs]) cb(s);
+  }
+  emitPosition(partIndex: number, offsetMs: number): void {
+    for (const cb of [...this.positionCbs]) cb(partIndex, offsetMs);
+  }
+}
+
+class FakeSync {
+  readonly saves: SaveArg[] = [];
+  openResult: OpenResult = { kind: 'none' };
+  async save(p: SaveArg): Promise<void> {
+    this.saves.push(p);
+  }
+  async open(_bookId: string): Promise<OpenResult> {
+    return this.openResult;
+  }
+  async answered(): Promise<void> {}
+  lookFailed(): boolean {
+    return false;
+  }
+}
+
+function makeBook(): Book {
+  return {
+    id: 'book-1',
+    kind: 'folder',
+    title: 'Test Book',
+    parts: [
+      { fileId: 'p1', name: 'part1.m4b', ext: 'm4b', size: 1_000 },
+      { fileId: 'p2', name: 'part2.m4b', ext: 'm4b', size: 1_000 },
+    ],
+    seriesId: null,
+    seriesIndex: null,
+    sidecars: {},
+  };
+}
+
+function makeEntry(): IndexEntry {
+  return {
+    bookId: 'book-1',
+    partsKey: 'p1|p2',
+    meta: { title: 'Test Book' },
+    parts: [
+      { fileId: 'p1', durationMs: 60_000 },
+      { fileId: 'p2', durationMs: 60_000 },
+    ],
+    chapters: [
+      { title: 'Chapter 1', startMs: 0 },
+      { title: 'Chapter 2', startMs: 30_000 },
+    ],
+    coverFileId: 'cover-1',
+  };
+}
+
+function sourcesFor(_bookId: string, entry: IndexEntry): PlaySource[] {
+  return entry.parts.map((p) => ({
+    fileId: p.fileId,
+    url: `https://app.test/stream/${p.fileId}?ext=m4b&size=1000`,
+  }));
+}
+
+function makeRecord(over: Partial<ProgressRecord> = {}): ProgressRecord {
+  return {
+    schemaVersion: 1,
+    bookId: 'book-1',
+    partFileId: 'p1',
+    partOffsetMs: 0,
+    bookPositionMs: 0,
+    speed: 1,
+    finished: false,
+    updatedAt: new Date().toISOString(),
+    deviceId: 'device-1',
+    deviceName: 'iPad',
+    ...over,
+  };
+}
+
+/** The prompt tests: the user is asked (plan 1.5). */
+const ASK = { settings: { followLastPosition: false } };
+
+function makeController(
+  opts: {
+    onFinished?: (bookId: string) => void;
+    artworkFor?: (bookId: string) => Promise<string | null>;
+    settings?: Partial<Settings>;
+  } = {},
+) {
+  const player = new FakePlayer();
+  const sync = new FakeSync();
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...opts.settings };
+  const controller = new PlayerController({
+    player: player as unknown as PlatformPlayer,
+    sync: sync as unknown as SyncEngine,
+    settings: () => settings,
+    sourcesFor,
+    onFinished: opts.onFinished,
+    artworkFor: opts.artworkFor,
+  });
+  let latest: ControllerState | undefined;
+  controller.state.subscribe((s) => {
+    latest = s;
+  });
+  return {
+    controller,
+    player,
+    sync,
+    settings,
+    state: (): ControllerState => {
+      expect(latest).toBeDefined();
+      return latest as ControllerState;
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('PlayerController.open', () => {
+  it('loads part 0 at offset 0 when there is no record', async () => {
+    const { controller, player, state } = makeController();
+    const result = await controller.open(makeBook(), makeEntry());
+    expect(result.kind).toBe('none');
+    expect(player.loads).toHaveLength(1);
+    expect(player.loads[0].partIndex).toBe(0);
+    expect(player.loads[0].offsetMs).toBe(0);
+    expect(player.loads[0].sources.map((s) => s.fileId)).toEqual(['p1', 'p2']);
+    expect(state()).toMatchObject({
+      bookId: 'book-1',
+      bookMs: 0,
+      totalMs: 120_000,
+      chapterIndex: 0,
+      playing: false,
+      speed: 1,
+      sleepRemainingMs: null,
+      awaitingDecision: false,
+    });
+  });
+
+  it('applies the synced record position and speed', async () => {
+    const { controller, player, sync, state } = makeController();
+    sync.openResult = {
+      kind: 'ok',
+      record: makeRecord({ bookPositionMs: 65_000, speed: 1.5 }),
+    };
+    await controller.open(makeBook(), makeEntry());
+    // locate(65 000) → part 1 at offset 5 000.
+    expect(player.loads[0]).toMatchObject({ partIndex: 1, offsetMs: 5_000 });
+    expect(player.rates).toContain(1.5);
+    expect(state().bookMs).toBe(65_000);
+    expect(state().chapterIndex).toBe(1);
+  });
+
+  it('passes a conflict OpenResult through without loading or seeking', async () => {
+    const { controller, player, sync } = makeController(ASK);
+    const record = makeRecord();
+    const entries: ConflictEntry[] = [
+      {
+        bookPositionMs: 50_000,
+        partFileId: 'p1',
+        partOffsetMs: 50_000,
+        deviceId: 'device-2',
+        deviceName: 'Phone',
+        listenedAt: new Date().toISOString(),
+      },
+    ];
+    sync.openResult = { kind: 'conflict', record, entries };
+    const result = await controller.open(makeBook(), makeEntry());
+    expect(result).toEqual({ kind: 'conflict', record, entries });
+    expect(player.loads).toHaveLength(0);
+    expect(player.seeks).toHaveLength(0);
+  });
+});
+
+describe('PlayerController multi-part skipping (Review Focus 3)', () => {
+  it('skip(30 000) with 10 s left in part 0 lands on part 1 at 20 000', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 50_000); // 10 s before the part boundary
+    await controller.skip(30_000);
+    expect(player.seeks).toEqual([{ partIndex: 1, offsetMs: 20_000 }]);
+  });
+
+  it('skip(-15 000) 5 s into part 1 lands on part 0 at duration0 - 10 000', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(1, 5_000); // book time 65 000
+    await controller.skip(-15_000);
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 50_000 }]);
+  });
+});
+
+describe('PlayerController finishing', () => {
+  it('saves finished: true and fires onFinished when the last part ends', async () => {
+    const onFinished = vi.fn();
+    const { controller, player, sync } = makeController({ onFinished });
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    player.setState('ended');
+    // Flush the markFinished → saveNow → sync.save microtask chain.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sync.saves).toHaveLength(1);
+    expect(sync.saves[0]).toMatchObject({ bookId: 'book-1', finished: true });
+    expect(onFinished).toHaveBeenCalledWith('book-1');
+  });
+});
+
+describe('PlayerController progress saving', () => {
+  it('saves every 20 s while playing, on pause, and on chapter change', async () => {
+    const { controller, player, sync } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay(); // play
+    vi.advanceTimersByTime(60_000);
+    expect(sync.saves).toHaveLength(3); // t = 20 s, 40 s, 60 s
+    await controller.togglePlay(); // pause → one more
+    expect(sync.saves).toHaveLength(4);
+    player.emitPosition(0, 31_000); // chapter 0 → 1 → one more
+    expect(sync.saves).toHaveLength(5);
+    expect(sync.saves[4]).toMatchObject({ bookPositionMs: 31_000, finished: false });
+  });
+
+  it('saveNow writes the current position on demand', async () => {
+    const { controller, player, sync } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 20_000); // still chapter 1, so no chapter-change save
+    await controller.saveNow();
+    expect(sync.saves).toHaveLength(1);
+    expect(sync.saves[0]).toMatchObject({
+      bookId: 'book-1',
+      partFileId: 'p1',
+      partOffsetMs: 20_000,
+      bookPositionMs: 20_000,
+      finished: false,
+    });
+  });
+});
+
+describe('PlayerController auto-rewind (A13)', () => {
+  it('seeks back 2 s when resuming after a 2 min pause', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 10_000);
+    await controller.togglePlay(); // play
+    expect(player.seeks).toHaveLength(0);
+    await controller.togglePlay(); // pause at 10 000
+    vi.advanceTimersByTime(120_000); // 2 minutes away
+    await controller.togglePlay(); // resume → rewind 2 s first
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 8_000 }]);
+    expect(player.playCalls).toBe(2);
+  });
+
+  it('uses the opened record updatedAt as the pause start on a fresh open', async () => {
+    const { controller, player, sync } = makeController();
+    sync.openResult = {
+      kind: 'ok',
+      record: makeRecord({
+        bookPositionMs: 10_000,
+        updatedAt: new Date(Date.now() - 120_000).toISOString(),
+      }),
+    };
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 8_000 }]);
+  });
+});
+
+describe('PlayerController sleep timer', () => {
+  it('pauses after a 30 min timer; extendSleep(10) adds 10 min', async () => {
+    const { controller, player, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 30 });
+    expect(state().sleepRemainingMs).toBe(30 * 60_000);
+    vi.advanceTimersByTime(29 * 60_000);
+    expect(player.pauseCalls).toBe(0);
+    controller.extendSleep(10);
+    expect(state().sleepRemainingMs).toBe(11 * 60_000); // 1 min left + 10 min added
+    vi.advanceTimersByTime(10 * 60_000); // t = 39 min total
+    expect(player.pauseCalls).toBe(0);
+    vi.advanceTimersByTime(60_000); // t = 40 min → fires
+    expect(player.pauseCalls).toBe(1);
+    expect(state().sleepRemainingMs).toBeNull();
+  });
+
+  it('extendSleep is a no-op with no active minutes timer', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.extendSleep(10);
+    expect(player.pauseCalls).toBe(0);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(60_000);
+    expect(player.pauseCalls).toBe(1); // fired
+    controller.extendSleep(10); // already fired → no-op
+    vi.advanceTimersByTime(10 * 60_000);
+    expect(player.pauseCalls).toBe(1);
+  });
+
+  it('an endOfChapter timer pauses at the chapter end', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter' });
+    player.emitPosition(0, 29_000);
+    expect(player.pauseCalls).toBe(0);
+    player.emitPosition(0, 31_000); // crossed the 30 000 chapter boundary
+    expect(player.pauseCalls).toBe(1);
+  });
+});
+
+describe('PlayerController speed', () => {
+  it('clamps to 0.5–3.0, rounds to 0.1, and stores it in the next save', async () => {
+    const { controller, player, sync, state } = makeController();
+    await controller.open(makeBook(), makeEntry()); // 'none' → rate reset to 1
+    controller.setSpeed(3.7);
+    expect(player.rates).toEqual([1, 3]);
+    controller.setSpeed(0.2);
+    expect(player.rates).toEqual([1, 3, 0.5]);
+    controller.setSpeed(1.34);
+    expect(player.rates).toEqual([1, 3, 0.5, 1.3]);
+    expect(state().speed).toBe(1.3);
+    await controller.togglePlay();
+    await controller.togglePlay(); // pause → save
+    expect(sync.saves).toHaveLength(1);
+    expect(sync.saves[0].speed).toBe(1.3);
+  });
+});
+
+describe('PlayerController chapter navigation', () => {
+  it('nextChapter seeks to the next chapter start', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 10_000);
+    await controller.nextChapter();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 30_000 }]);
+  });
+
+  it('nextChapter at the last chapter seeks to the end of the book', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 31_000); // chapter 1 (the last one)
+    await controller.nextChapter();
+    expect(player.seeks).toEqual([{ partIndex: 1, offsetMs: 60_000 }]);
+  });
+
+  it('previousChapter restarts the chapter when more than 3 s in', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 40_000);
+    await controller.previousChapter();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 30_000 }]);
+  });
+
+  it('previousChapter jumps back when 3 s or less in', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 31_000);
+    await controller.previousChapter();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 0 }]);
+  });
+
+  it('previousChapter at chapter 0 goes to the beginning', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 1_000);
+    await controller.previousChapter();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 0 }]);
+  });
+});
+
+describe('PlayerController sleep fade (A12)', () => {
+  it('volume reads the user level, also during a fade', async () => {
+    const { controller } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    expect(controller.volume).toBe(1);
+    controller.setVolume(0.8);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(55_000); // half faded
+    expect(controller.volume).toBe(0.8);
+  });
+
+  it('fades volume linearly over the last 10 s of a minutes timer and restores the user level', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.setVolume(0.8);
+    expect(player.volumes).toEqual([0.8]);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(50_000); // 10 s left → the fade starts at the user level
+    expect(player.volumes).toEqual([0.8, 0.8]);
+    vi.advanceTimersByTime(5_000); // the fade steps down once per second
+    expect(player.volumes).toEqual([0.8, 0.8, 0.72, 0.64, 0.56, 0.48, 0.4]);
+    vi.advanceTimersByTime(5_000); // the timer fires and pauses, restoring the level
+    expect(player.pauseCalls).toBe(1);
+    expect(player.volumes).toEqual([
+      0.8, 0.8, 0.72, 0.64, 0.56, 0.48, 0.4, 0.32, 0.24, 0.16, 0.08, 0.8,
+    ]);
+  });
+
+  it('restores the user volume when a fading timer is extended past the fade window', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.setVolume(0.5);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(52_000); // the 50/51/52 s ticks land in the fade window
+    expect(player.volumes).toEqual([0.5, 0.5, 0.45, 0.4]);
+    controller.extendSleep(1); // back outside the 10 s window
+    vi.advanceTimersByTime(1_000);
+    expect(player.volumes).toEqual([0.5, 0.5, 0.45, 0.4, 0.5]);
+    expect(player.pauseCalls).toBe(0);
+  });
+
+  it('follows book time for the end-of-chapter fade and restores after the pause', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.setVolume(0.6);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter' }); // chapter 1 ends at 30 s
+    player.emitPosition(0, 25_000); // 5 s to the chapter end → mid-fade
+    expect(player.volumes).toEqual([0.6, 0.3]);
+    player.emitPosition(0, 31_000); // crossed the chapter end → pause + restore
+    expect(player.pauseCalls).toBe(1);
+    expect(player.volumes).toEqual([0.6, 0.3, 0.6]);
+  });
+
+  it('makes no volume calls when the player cannot set volume, and still pauses', async () => {
+    const { controller, player } = makeController();
+    player.canSetVolume = false;
+    await controller.open(makeBook(), makeEntry());
+    controller.setVolume(0.8); // no-op on this platform
+    expect(player.volumes).toEqual([]);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(60_000);
+    expect(player.volumes).toEqual([]);
+    expect(player.pauseCalls).toBe(1);
+  });
+
+  it('clamps setVolume to the 0–1 range', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.setVolume(1.5);
+    controller.setVolume(-0.2);
+    expect(player.volumes).toEqual([1, 0]);
+  });
+});
+describe('PlayerController media session (plan 1.1 Task 7, #11)', () => {
+  function entryWithAuthor(): IndexEntry {
+    return { ...makeEntry(), meta: { title: 'Test Book', author: 'A. Writer' } };
+  }
+
+  it('publishes chapter / author / book / artwork on open and on every chapter change', async () => {
+    const { controller, player } = makeController({ artworkFor: async () => 'blob:cover-1' });
+    await controller.open(makeBook(), entryWithAuthor());
+    // Text goes up at once; the artwork follows when the cover resolves.
+    await vi.waitFor(() => expect(player.metadata.at(-1)?.artworkUrl).toBe('blob:cover-1'));
+    expect(player.metadata.at(-1)).toEqual({
+      title: 'Chapter 1',
+      artist: 'A. Writer',
+      album: 'Test Book',
+      artworkUrl: 'blob:cover-1',
+    });
+    const n = player.metadata.length;
+    player.emitPosition(0, 31_000); // into chapter 2
+    expect(player.metadata).toHaveLength(n + 1);
+    expect(player.metadata.at(-1)).toMatchObject({ title: 'Chapter 2', album: 'Test Book', artworkUrl: 'blob:cover-1' });
+    player.emitPosition(0, 32_000); // same chapter: nothing new
+    expect(player.metadata).toHaveLength(n + 1);
+  });
+
+  it('resuming into a later chapter shows that chapter on the lock screen', async () => {
+    const { controller, player, sync } = makeController();
+    sync.openResult = { kind: 'ok', record: makeRecord({ bookPositionMs: 45_000, partOffsetMs: 45_000 }) };
+    await controller.open(makeBook(), entryWithAuthor());
+    expect(player.metadata.at(-1)).toMatchObject({ title: 'Chapter 2' });
+  });
+
+  it('media session handlers map to controller actions', async () => {
+    const { controller, player, settings } = makeController();
+    settings.skipBackMs = 15_000;
+    settings.skipForwardMs = 30_000;
+    const h = player.handlers!;
+    expect(h).not.toBeNull();
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(1, 10_000); // book 70 s
+
+    h.play();
+    await vi.waitFor(() => expect(player.playCalls).toBe(1));
+    h.pause();
+    expect(player.pauseCalls).toBe(1);
+
+    const last = () => player.seeks.at(-1);
+    h.seekBackward();
+    await vi.waitFor(() => expect(last()).toEqual({ partIndex: 0, offsetMs: 55_000 }));
+    h.seekForward();
+    await vi.waitFor(() => expect(last()).toEqual({ partIndex: 1, offsetMs: 25_000 }));
+    h.previousTrack(); // skip back, per screens.html §6
+    await vi.waitFor(() => expect(last()).toEqual({ partIndex: 1, offsetMs: 10_000 }));
+    h.nextTrack(); // skip forward
+    await vi.waitFor(() => expect(last()).toEqual({ partIndex: 1, offsetMs: 40_000 }));
+    h.seekTo(5_000); // part-relative: 5 s into the current part (part 2)
+    await vi.waitFor(() => expect(last()).toEqual({ partIndex: 1, offsetMs: 5_000 }));
+    expect(controller.state).toBeDefined();
+  });
+
+  it('external pause event triggers save and stops ticker', async () => {
+    const { controller, player, sync } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    player.emitPosition(0, 12_000);
+    const before = sync.saves.length;
+    player.setState('paused'); // what WebPlayer now reports for a lock-screen pause
+    expect(sync.saves.length).toBe(before + 1);
+    expect(sync.saves.at(-1)).toMatchObject({ bookPositionMs: 12_000 });
+    vi.advanceTimersByTime(60_000);
+    expect(sync.saves.length).toBe(before + 1); // ticker stopped
+  });
+
+  it('an error saves the last good position', async () => {
+    const { controller, player, sync } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    player.emitPosition(0, 47_000);
+    const before = sync.saves.length;
+    player.setState('error'); // plan 1.2 Task 6 (m17)
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(sync.saves.length).toBe(before + 1);
+    expect(sync.saves.at(-1)).toMatchObject({ bookPositionMs: 47_000 });
+  });
+});
+
+describe('PlayerController open decision (plan 1.2 Task 2)', () => {
+  const conflictResult = (): OpenResult => ({
+    kind: 'conflict',
+    record: makeRecord({ bookPositionMs: 10_000 }),
+    entries: [
+      { bookPositionMs: 10_000, partFileId: 'p1', partOffsetMs: 10_000, deviceId: 'd1', deviceName: 'iPad', listenedAt: new Date().toISOString() },
+      { bookPositionMs: 90_000, partFileId: 'p2', partOffsetMs: 30_000, deviceId: 'd2', deviceName: 'Phone', listenedAt: new Date().toISOString() },
+    ],
+  });
+
+  it('open pauses the previous book', async () => {
+    const { controller, player, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    expect(state().playing).toBe(true);
+    const pausesBefore = player.pauseCalls;
+    await controller.open({ ...makeBook(), id: 'book-2' }, { ...makeEntry(), bookId: 'book-2' });
+    expect(player.pauseCalls).toBeGreaterThan(pausesBefore);
+    expect(state().playing).toBe(false);
+  });
+
+  it('open raises the decision itself, and choose clears it and opens the gate', async () => {
+    const { controller, player, sync, state } = makeController(ASK);
+    sync.openResult = conflictResult();
+    let decision: unknown = 'unset';
+    controller.decision.subscribe((d) => (decision = d));
+    await controller.open(makeBook(), makeEntry());
+    expect(decision).toMatchObject({ kind: 'conflict' });
+    expect(state().awaitingDecision).toBe(true);
+    await controller.choose({ bookPositionMs: 90_000, speed: 1.3 });
+    expect(decision).toBeNull();
+    expect(state().awaitingDecision).toBe(false);
+    expect(state().bookMs).toBe(90_000);
+    expect(player.loads.at(-1)).toMatchObject({ partIndex: 1, offsetMs: 30_000 });
+  });
+
+  it('requestDecision ignores a result for a book that is not open', async () => {
+    const { controller, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    let decision: unknown = 'unset';
+    controller.decision.subscribe((d) => (decision = d));
+    const other = conflictResult();
+    if (other.kind === 'conflict') other.record = makeRecord({ bookId: 'someone-else' });
+    controller.requestDecision(other as Extract<OpenResult, { kind: 'conflict' }>);
+    expect(decision).toBeNull();
+    expect(state().awaitingDecision).toBe(false);
+  });
+
+  it('media session handlers do nothing while awaiting a decision', async () => {
+    const { controller, player, sync } = makeController(ASK);
+    sync.openResult = conflictResult();
+    await controller.open(makeBook(), makeEntry());
+    const h = player.handlers!;
+    h.play();
+    h.seekForward();
+    h.seekBackward();
+    h.nextTrack();
+    h.previousTrack();
+    h.seekTo(5_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player.playCalls).toBe(0);
+    expect(player.seeks).toHaveLength(0);
+    expect(player.loads).toHaveLength(0);
+  });
+
+  it('bookmark jump keeps playing and does not bypass the gate', async () => {
+    const { controller, player, sync, state } = makeController(ASK);
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    const loads = player.loads.length;
+    await controller.seekBook(70_000); // the bookmark jump
+    expect(player.loads).toHaveLength(loads); // a seek, not a reload
+    expect(state().playing).toBe(true);
+    expect(state().bookMs).toBe(70_000);
+
+    // While a decision is pending, a jump changes nothing.
+    sync.openResult = conflictResult();
+    await controller.open({ ...makeBook(), id: 'book-2' }, { ...makeEntry(), bookId: 'book-2' });
+    const seeks = player.seeks.length;
+    await controller.seekBook(20_000);
+    expect(player.seeks).toHaveLength(seeks);
+    expect(state().awaitingDecision).toBe(true);
+  });
+});
+
+describe('PlayerController visualizer passthrough (plan 1.3 Task 4)', () => {
+  it('readFrequency returns 0 when the platform has none', async () => {
+    const { controller } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    // FakePlayer has no readFrequency method.
+    expect(controller.readFrequency(new Uint8Array(16))).toBe(0);
+  });
+
+  it('setVisualizer and readFrequency pass through when the platform has them', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    const visualizerCalls: boolean[] = [];
+    (player as unknown as Record<string, unknown>)['setVisualizer'] = (on: boolean) => {
+      visualizerCalls.push(on);
+    };
+    (player as unknown as Record<string, unknown>)['readFrequency'] = (into: Uint8Array) => {
+      into.fill(7);
+      return 44_100;
+    };
+    controller.setVisualizer(true);
+    expect(visualizerCalls).toEqual([true]);
+    const buf = new Uint8Array(4);
+    expect(controller.readFrequency(buf)).toBe(44_100);
+    expect(Array.from(buf)).toEqual([7, 7, 7, 7]);
+  });
+});

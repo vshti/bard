@@ -1,0 +1,125 @@
+<script lang="ts">
+  // Plan 1.1 Task 8 (#19): the desktop player bar (player-and-windows.html §2)
+  // in place of the mini player at ≥ 900 px. Left: cover + chapter (opens the
+  // full player). Centre: transport and a scrubber with elapsed / remaining.
+  // Right: speed, sleep, chapters (the same sheets) and volume where it can
+  // be set (A12).
+  import PlayerSheets from './PlayerSheets.svelte';
+  import {
+    controllerState,
+    coverUrls,
+    formatClock,
+    getAppContext,
+    indexEntries,
+    library,
+    placeholderGradient,
+    settings,
+  } from '../stores/app';
+  import { playerSheet } from '../stores/layout';
+  import Icon from '../icons/Icon.svelte';
+
+  const ctx = getAppContext();
+  const st = $derived($controllerState);
+  const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
+  const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
+  const url = $derived(st?.bookId ? ($coverUrls[st.bookId] as string | undefined) : undefined);
+  const chapterTitle = $derived(
+    st && entry?.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : (book?.title ?? ''),
+  );
+  const canVolume = $derived(ctx?.controller.canSetVolume ?? false);
+  const sleeping = $derived(st?.sleepRemainingMs !== null && st?.sleepRemainingMs !== undefined);
+  let vol = $state(ctx?.controller.volume ?? 1);
+
+  // Plan 1.2 Task 9 (L4): the scrubber spans the current chapter, like the
+  // full player. Dragging moves the times; the seek happens on release.
+  const chapters = $derived(entry?.chapters ?? []);
+  const chStart = $derived(chapters[st?.chapterIndex ?? 0]?.startMs ?? 0);
+  const chEnd = $derived(chapters[(st?.chapterIndex ?? 0) + 1]?.startMs ?? st?.totalMs ?? 0);
+  let dragMs = $state<number | null>(null);
+  const shownMs = $derived(dragMs ?? Math.max(0, (st?.bookMs ?? 0) - chStart));
+
+  function goPlayer(): void {
+    location.hash = '#/player';
+  }
+</script>
+
+{#if st?.bookId && book}
+  <section class="pbar" aria-label="Player bar">
+    <button class="pbar-now" aria-label={`Open player for ${book.title}`} onclick={goPlayer}>
+      <span
+        class="pbar-cover"
+        style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
+      ></span>
+      <span class="pbar-text">
+        <span class="pbar-chapter">{chapterTitle}</span>
+        <span class="pbar-book">{book.title}</span>
+      </span>
+    </button>
+
+    <div class="pbar-centre">
+      <div class="pbar-controls">
+        <button class="ctl" aria-label="Previous chapter" onclick={() => void ctx?.controller.previousChapter()}><Icon name="prev" size={20} /></button>
+        <button
+          class="ctl"
+          aria-label={`Skip back ${$settings.skipBackMs / 1000} seconds`}
+          onclick={() => void ctx?.controller.skip(-$settings.skipBackMs)}
+        ><Icon name="back" size={24} seconds={Math.round($settings.skipBackMs / 1000)} /></button>
+        <button
+          class="ctl ctl-play"
+          aria-label={st.playing ? 'Pause' : 'Play'}
+          disabled={st.awaitingDecision}
+          onclick={() => void ctx?.controller.togglePlay()}
+        ><Icon name={st.playing ? 'pause' : 'play'} size={22} /></button>
+        <button
+          class="ctl"
+          aria-label={`Skip forward ${$settings.skipForwardMs / 1000} seconds`}
+          onclick={() => void ctx?.controller.skip($settings.skipForwardMs)}
+        ><Icon name="forward" size={24} seconds={Math.round($settings.skipForwardMs / 1000)} /></button>
+        <button class="ctl" aria-label="Next chapter" onclick={() => void ctx?.controller.nextChapter()}><Icon name="next" size={20} /></button>
+      </div>
+      <div class="pbar-scrub">
+        <span class="pbar-time">{formatClock(shownMs)}</span>
+        <input
+          type="range"
+          aria-label="Seek"
+          min="0"
+          max={Math.max(1, chEnd - chStart)}
+          step="1000"
+          value={shownMs}
+          oninput={(e) => (dragMs = Number(e.currentTarget.value))}
+          onchange={(e) => {
+            const v = Number(e.currentTarget.value);
+            dragMs = null;
+            void ctx?.controller.seekBook(chStart + v);
+          }}
+        />
+        <span class="pbar-time">−{formatClock(Math.max(0, chEnd - chStart - shownMs))}</span>
+      </div>
+    </div>
+
+    <div class="pbar-right">
+      <button aria-label={`Speed ${st.speed}×`} onclick={() => playerSheet.set('speed')}>{st.speed}×</button>
+      <button
+        aria-label={sleeping ? `Sleep timer, ${formatClock(st.sleepRemainingMs ?? 0)} left` : 'Sleep timer'}
+        class={sleeping ? 'active' : ''}
+        onclick={() => playerSheet.set('sleep')}
+      ><Icon name="moon" size={18} /></button>
+      <button aria-label="Chapters" onclick={() => playerSheet.set('chapters')}><Icon name="list" size={18} /></button>
+      {#if canVolume}
+        <label class="pbar-volume">
+          <Icon name="volume" size={18} />
+          <input
+            type="range"
+            aria-label="Volume"
+            min="0"
+            max="1"
+            step="0.05"
+            bind:value={vol}
+            oninput={(e) => ctx?.controller.setVolume(Number(e.currentTarget.value))}
+          />
+        </label>
+      {/if}
+    </div>
+  </section>
+  <PlayerSheets />
+{/if}

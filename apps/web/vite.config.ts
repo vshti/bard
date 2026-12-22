@@ -1,0 +1,70 @@
+/// <reference types="vitest/config" />
+import { defineConfig, type Plugin } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { svelteTesting } from '@testing-library/svelte/vite';
+import { VitePWA } from 'vite-plugin-pwa';
+import { markdownHtml } from './build/markdown';
+
+/**
+ * The dev server knows no type for .m4b and sends an empty one, which Safari
+ * refuses to play. Dev and demo only; the build is not affected.
+ */
+function m4bType(): Plugin {
+  return {
+    name: 'bard-m4b-type',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split('?')[0]?.endsWith('.m4b')) res.setHeader('Content-Type', 'audio/mp4');
+        next();
+      });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  base: process.env.GITHUB_PAGES ? '/bard/' : '/',
+  plugins: [
+    // Plan 1.2 Task 13 (M12): the setup guide is converted to HTML at build time.
+    markdownHtml(),
+    m4bType(),
+    svelte(),
+    svelteTesting(),
+    // Plan Task 11 / Addendum A10: hand-written service worker at src/sw/sw.ts.
+    // Plan Task 17: PWA manifest — immersive dark colors, standalone display.
+    VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src/sw',
+      filename: 'sw.ts',
+      // Demo mode plays static files and has no Google behind it: no SW (plan 1.2 Task 1).
+      devOptions: { enabled: mode !== 'demo', type: 'module' },
+      manifest: {
+        name: 'Bard',
+        short_name: 'Bard',
+        description: 'Audiobooks from your own Google Drive.',
+        display: 'standalone',
+        background_color: '#0b0b0d',
+        theme_color: '#0b0b0d',
+        icons: [
+          { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+          {
+            src: 'icons/icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
+          { src: 'icons/apple-touch-icon-180.png', sizes: '180x180', type: 'image/png' },
+        ],
+      },
+    }),
+  ],
+  test: {
+    // Addendum A1: default to node; jsdom only per file via
+    // `// @vitest-environment jsdom` (tests/ui/**, player, effects).
+    environment: 'node',
+    include: ['tests/**/*.test.ts'],
+    // Playwright owns tests/e2e (*.spec.ts).
+    exclude: ['tests/e2e/**', 'node_modules/**'],
+    setupFiles: ['tests/setup-dom.ts'],
+  },
+}));

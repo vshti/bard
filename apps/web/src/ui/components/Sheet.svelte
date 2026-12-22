@@ -1,0 +1,88 @@
+<script lang="ts">
+  // A bottom sheet (plan Task 16): modal panel over a backdrop. The Player
+  // screen stacks several of these (speed / sleep / bookmarks / chapters /
+  // menu); only the open one reacts to Escape.
+  //
+  // Plan 1.2 Task 9:
+  // - H1: the panel is `position: fixed` above its backdrop (app.css), so it
+  //   never joins the page flow and never moves what is under it.
+  // - M5: opening focuses the first control, Tab stays inside, closing
+  //   returns focus to whatever opened it. Page scroll is locked meanwhile;
+  //   `scrollbar-gutter: stable` keeps the page width.
+  import { tick } from 'svelte';
+  import Icon from '../icons/Icon.svelte';
+
+  let {
+    open = false,
+    title = '',
+    onClose = undefined,
+    children,
+  }: {
+    open?: boolean;
+    title?: string;
+    onClose?: () => void;
+    children?: import('svelte').Snippet;
+  } = $props();
+
+  let panel = $state<HTMLElement | null>(null);
+  let opener: HTMLElement | null = null;
+
+  const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
+  function focusables(): HTMLElement[] {
+    return panel ? [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)] : [];
+  }
+
+  $effect(() => {
+    if (!open) return;
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.documentElement.classList.add('sheet-open');
+    void tick().then(() => {
+      // The close button is first in the DOM; start on the sheet's own content.
+      const items = focusables();
+      (items.find((el) => !el.classList.contains('sheet-close')) ?? items[0])?.focus();
+    });
+    return () => {
+      document.documentElement.classList.remove('sheet-open');
+      const back = opener;
+      opener = null;
+      if (back && document.contains(back)) back.focus();
+    };
+  });
+
+  function onKeydown(e: KeyboardEvent): void {
+    if (!open) return;
+    if (e.key === 'Escape') {
+      onClose?.();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const items = focusables();
+    if (items.length === 0) return;
+    const first = items[0]!;
+    const last = items[items.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || !panel?.contains(active))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (active === last || !panel?.contains(active))) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+{#if open}
+  <div class="sheet-backdrop" onclick={() => onClose?.()} aria-hidden="true"></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label={title} bind:this={panel}>
+    <header class="sheet-head">
+      <h2 class="sheet-title">{title}</h2>
+      <button class="sheet-close" aria-label="Close" onclick={() => onClose?.()}><Icon name="close" size={18} /></button>
+    </header>
+    <div class="sheet-body">
+      {@render children?.()}
+    </div>
+  </div>
+{/if}

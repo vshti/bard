@@ -1,0 +1,104 @@
+<script lang="ts">
+import {
+  coverUrls,
+  downloadedIds,
+  indexEntries,
+  library,
+  openAndShow,
+  placeholderGradient,
+  progressByBook,
+  type Book,
+} from '../stores/app';
+import CoverGrid from '../components/CoverGrid.svelte';
+import { goBack } from '../stores/layout';
+import { allSeriesBooks, bookStatusText, filterSeries, orderedSeriesBooks, seriesCountText, seriesSummary } from '../libraryView';
+import Icon from '../icons/Icon.svelte';
+
+// #/series lists all series as tiles; #/series/<id> shows one series
+// (plan 1.2 Task 10, M11): its child series as rows with ›, then its books
+// as rows "{title} · {status} · #{index}" in reading order.
+let { seriesId = undefined }: { seriesId?: string } = $props();
+
+const libState = $derived({ library: $library, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds });
+const allSeries = $derived(filterSeries(libState, ''));
+const series = $derived(seriesId ? $library.series[seriesId] : undefined);
+const books = $derived(seriesId ? orderedSeriesBooks($library, seriesId) : []);
+const children = $derived(
+  series
+    ? series.childSeriesIds
+        .filter((id) => $library.series[id])
+        .map((id) => ({ id, title: $library.series[id]!.title, summary: seriesSummary($library, id) }))
+    : [],
+);
+
+/** The author most of the series' books share, if the index knows any. */
+const author = $derived.by(() => {
+  if (!seriesId) return undefined;
+  const counts = new Map<string, number>();
+  for (const b of allSeriesBooks($library, seriesId)) {
+    const a = $indexEntries[b.id]?.meta?.author;
+    if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
+  }
+  let best: string | undefined;
+  for (const [a, n] of counts) if (!best || n > (counts.get(best) ?? 0)) best = a;
+  return best;
+});
+
+const header = $derived.by(() => {
+  if (!series || !seriesId) return '';
+  const count = seriesSummary($library, seriesId).bookCount;
+  return [series.title, author, `${count} ${count === 1 ? 'book' : 'books'}`].filter(Boolean).join(' · ');
+});
+
+function rowText(book: Book): string {
+  const parts = [book.title, bookStatusText(libState, book)];
+  if (book.seriesIndex !== null) parts.push(`#${book.seriesIndex}`);
+  return parts.join(' · ');
+}
+
+function coverStyle(bookId: string | undefined): string {
+  if (!bookId) return 'background: var(--glass)';
+  const url = $coverUrls[bookId];
+  return url ? `background-image: url("${url}")` : `background: ${placeholderGradient(bookId)}`;
+}
+
+function back(): void {
+  goBack(series?.parentSeriesId ? `#/series/${series.parentSeriesId}` : '#/library');
+}
+</script>
+
+<main class="series-screen">
+  {#if seriesId}
+    <button class="back" onclick={back}><Icon name="chevron-left" size={16} /> Back</button>
+    {#if series}
+      <h1>{header}</h1>
+      <ul class="series-rows">
+        {#each children as child (child.id)}
+          <li>
+            <a class="series-row" href={`#/series/${child.id}`}>
+              <span class="row-cover" style={coverStyle(child.summary.coverBookId)} aria-hidden="true"></span>
+              <span class="row-text">{child.title} · {seriesCountText(child.summary)}</span>
+              <span class="row-chev" ><Icon name="chevron-right" size={18} /></span>
+            </a>
+          </li>
+        {/each}
+        {#each books as book (book.id)}
+          <li>
+            <button class="series-row" onclick={() => void openAndShow(book)}>
+              <span class="row-cover" style={coverStyle(book.id)} aria-hidden="true"></span>
+              <span class="row-text">{rowText(book)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="notice">That series isn't in your library.</p>
+    {/if}
+  {:else}
+    <h1>Series</h1>
+    {#if allSeries.length === 0}
+      <p class="notice">No series found — books grouped by series name appear here.</p>
+    {/if}
+    <CoverGrid seriesIds={allSeries} />
+  {/if}
+</main>

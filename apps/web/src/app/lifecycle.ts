@@ -1,0 +1,132 @@
+/**
+ * Lifecycle wiring and the refresh schedule (plan 1.2 Task 0, split out of
+ * `ui/stores/app.ts`).
+ */
+import { get } from 'svelte/store';
+import { controllerState, openResult, settings, type AppContext } from '../ui/stores/app';
+
+/** Library refresh cadence while the tab is visible (plan Task 15). */
+export const REFRESH_INTERVAL_MS = 15 * 60_000;
+
+/** Final review (R21): how often a paused open book is looked up again while the page is visible. */
+export const LOOK_INTERVAL_MS = 60_000;
+
+/**
+ * Refreshes the library every `intervalMs` while the document is visible; a
+ * refresh that went stale while hidden runs immediately when it becomes
+ * visible again. Returns a stop function.
+ */
+export function startAutoRefresh(
+  refresh: () => Promise<void> | void,
+  intervalMs: number = REFRESH_INTERVAL_MS,
+): () => void {
+  let lastMs = 0; // 0 = never refreshed
+  const run = (): void => {
+    lastMs = Date.now();
+    void Promise.resolve(refresh()).catch(() => {
+      // Offline or expired token: the next tick (or visibility) retries.
+    });
+  };
+  const timer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    run();
+  }, intervalMs);
+  const onVisibility = (): void => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+    if (Date.now() - lastMs >= intervalMs) run();
+  };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    clearInterval(timer);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+  };
+}
+
+/**
+ * Plan 1.1 Task 4 (#7): lifecycle wiring. Hiding or leaving the page saves
+ * the position and flushes; coming back online flushes; coming back to the
+ * foreground re-checks the open (paused) book for moves made elsewhere.
+ *
+ * Final review (R21): with `followLastPosition` on, so do a returning
+ * connection, the window getting focus, and every minute while visible. A
+ * window left open would otherwise play on from an old place.
+ */
+export function installLifecycle(ctx: AppContext): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+  const saveAndFlush = (): void => {
+    void ctx.controller
+      .saveIfChanged()
+      .catch(() => {})
+      .then(() => ctx.requestFlush());
+  };
+  const recheck = async (): Promise<void> => {
+    const bookId = ctx.controller.currentBookId;
+    const st = get(controllerState);
+    if (!bookId || !st || st.playing || get(openResult)) return;
+    if (ctx.auth.state() !== 'signed-in') return;
+    // Plan 1.5 Task 2: no prompt, so a closed gate means an answer is on its
+    // way; the controller looks again after it.
+    if (get(settings).followLastPosition) return ctx.controller.recheck();
+    if (st.awaitingDecision) return;
+    const token = ctx.controller.decisionToken();
+    if (!token) return;
+    try {
+      const result = await ctx.sync.open(bookId);
+      // The user may have switched books or pressed play meanwhile, or a
+      // flush may have raised a decision (final review): that one stands.
+      const now = get(controllerState);
+      if (ctx.controller.currentBookId !== bookId || !now || now.playing) return;
+      if (now.awaitingDecision || get(openResult)) return;
+      if (result.kind === 'other-device' || result.kind === 'conflict') {
+        void ctx.controller.requestDecision(result);
+      } else if (result.kind === 'ok' && Math.abs(result.record.bookPositionMs - now.bookMs) > 1_000) {
+        // m2: a newer record within the 30 s rule, or from this same device
+        // (a second window), never prompts — apply it while paused.
+        await ctx.controller.choose({ ...result.record, record: result.record }, token);
+      }
+    } catch {
+      // Offline: nothing to compare against.
+    }
+  };
+  /** The re-check under way, so events that come together look once. */
+  let looking: Promise<void> | null = null;
+  let disposed = false;
+  const look = (): void => {
+    const run: Promise<void> = recheck()
+      .catch(() => {})
+      .then(() => {
+        if (looking === run) looking = null;
+      });
+    looking = run;
+  };
+  const canFollow = (): boolean => get(settings).followLastPosition && document.visibilityState !== 'hidden';
+  const lookAgain = (): void => {
+    // While the position is being settled, a look is already on its way.
+    if (!looking && canFollow() && navigator.onLine !== false && !get(controllerState)?.awaitingDecision) look();
+  };
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') saveAndFlush();
+    else look();
+  };
+  const onOnline = (): void => {
+    // The flush first: what it uploads would only make the look start over. Not
+    // `lookAgain`: a look still waiting for the lost connection doesn't count.
+    void ctx.requestFlush().then(() => {
+      if (!disposed && canFollow()) look();
+    });
+    void ctx.syncSettings().catch(() => {});
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', saveAndFlush);
+  window.addEventListener('online', onOnline);
+  window.addEventListener('focus', lookAgain);
+  const timer = setInterval(lookAgain, LOOK_INTERVAL_MS);
+  return () => {
+    disposed = true;
+    clearInterval(timer);
+    window.removeEventListener('focus', lookAgain);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', saveAndFlush);
+    window.removeEventListener('online', onOnline);
+  };
+}

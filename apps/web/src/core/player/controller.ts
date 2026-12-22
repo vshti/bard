@@ -1,0 +1,1213 @@
+/**
+ * PlayerController (plan Task 13, with Addenda A12/A13).
+ *
+ * Owns one open book at a time and mediates between the platform player
+ * (Task 12), the progress sync engine (Task 8) and the UI. All book-time
+ * ↔ (part, offset) conversion goes through `Timeline` — the controller
+ * never does part arithmetic itself.
+ *
+ * Behaviour pinned by the plan and the Global Constraints:
+ *
+ * - Progress is saved every 20 s while playing, on pause, on chapter
+ *   change, and via the public `saveNow` (wired to visibilitychange /
+ *   pagehide by Task 15).
+ * - Resuming after a pause rewinds by `rewindAmountMs` (A13: a fresh
+ *   open measures the pause from the opened record's `updatedAt`).
+ * - `state: 'ended'` (last part finished) marks the book finished, saves,
+ *   and fires the optional `onFinished` hook (A13, e.g. to drop the
+ *   download).
+ * - Sleep timers: a minute countdown pauses playback at zero; an
+ *   end-of-chapter timer pauses when the current chapter ends. In both
+ *   cases the volume fades linearly to 0 over the last 10 s before the
+ *   pause (A12) and is restored to the user level afterwards; platforms
+ *   that cannot set volume (iOS web) simply pause.
+ */
+import type { Readable } from 'svelte/store';
+import type { IndexEntry } from '../library';
+import { pickLatest, withOwn } from '../sync/latest';
+import {
+  entryOf,
+  listenedAtOf,
+  NEVER_LISTENED,
+  SAME_PLACE_MS,
+  timeOf,
+  type ConflictEntry,
+  type OpenResult,
+  type PendingOpenResult,
+  type ProgressRecord,
+} from '../sync/records';
+import { onceStored, RemoteMovedError, type SavedPosition, type SyncEngine } from '../sync/syncEngine';
+import { Timeline } from '../timeline';
+import type { Book, BookChapter } from '../types';
+import type { PlatformPlayer, PlaySource, PlayerState } from '../../platform/types';
+import {
+  previousChapterTarget,
+  rewindAmountMs,
+  type Settings,
+  type SleepTimer,
+} from './rules';
+import { MoveNotice, type PositionMove } from './moveNotice';
+
+/** Global Constraints line 50: save every 20 s while playing. */
+const SAVE_INTERVAL_MS = 20_000;
+
+/** A12: the volume fades linearly to 0 over the last 10 s before a sleep pause. */
+const SLEEP_FADE_MS = 10_000;
+
+/** Plan 1.5 Task 2 (R1): how often an answer Drive has overtaken is given anew. */
+const ANSWER_RETRIES = 2;
+
+/** m2: a re-checked position this close is where the player already is. */
+const NO_MOVE_MS = 1_000;
+
+/** Final review (R21): how long Play waits for one more look at Drive. */
+const PLAY_LOOK_MS = 2_000;
+
+/** With newer listening found by then, how much longer: a tap still counts for about 5 s. */
+const PLAY_FOLLOW_MS = 3_000;
+
+/** What the UI subscribes to (plan Task 13 interface). */
+export interface ControllerState {
+  bookId: string | null;
+  bookMs: number;
+  totalMs: number;
+  chapterIndex: number;
+  playing: boolean;
+  speed: number;
+  sleepRemainingMs: number | null;
+  /** Plan 1.2 Task 9 (M4): the active sleep timer, so the sheet can mark it. */
+  sleep?: SleepTimer;
+  /**
+   * Plan 1.1 Task 3: an other-device/conflict prompt is pending. No position
+   * is known yet, so play and saving are refused until the user chooses.
+   * Plan 1.5: also while the controller answers by itself (then `decision` is null).
+   */
+  awaitingDecision: boolean;
+}
+
+export type { PendingOpenResult, PositionMove };
+
+/**
+ * Final review: names the open a position choice belongs to. `choose` with
+ * a token that a later open (or another book) has overtaken does nothing.
+ */
+export interface DecisionToken {
+  bookId: string;
+  gen: number;
+}
+
+/**
+ * Plan 1.2 Task 2 (C1): `open()` result. `superseded` is controller-only: a
+ * later `open()` started before this one finished, so this one changed
+ * nothing and its caller must not act on it (no navigation, no prompt).
+ */
+export type ControllerOpenResult = OpenResult | { kind: 'superseded' };
+
+/** What `choose` needs from a progress record or a conflict choice. */
+export interface PositionChoice {
+  bookPositionMs: number;
+  speed?: number;
+  finished?: boolean;
+  updatedAt?: string;
+  /**
+   * What sync holds for this position, when the caller has it: its
+   * `listenedAt` goes with later saves of the place (final review, C1).
+   */
+  record?: ProgressRecord;
+}
+
+export interface ControllerDeps {
+  player: PlatformPlayer;
+  sync: SyncEngine;
+  settings: () => Settings;
+  /** Media sources for a book: `/stream/…` or `/local/…` per download state (Task 15). */
+  sourcesFor(bookId: string, entry: IndexEntry): PlaySource[];
+  now?: () => number;
+  /** A13: called after `markFinished(true)`; Task 15 uses it to remove downloads. */
+  onFinished?: (bookId: string) => void;
+  /** Plan 1.1 Task 7: lock-screen artwork (`CoverCache.getCoverUrl`). */
+  artworkFor?: (bookId: string) => Promise<string | null>;
+}
+
+/** Waits for `p`, which never rejects, but no longer than `ms`. */
+function within(p: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    void p.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+export class PlayerController {
+  /** Live playback state for the UI (hand-rolled store; compatible with svelte/store). */
+  readonly state: Readable<ControllerState>;
+  /**
+   * Plan 1.2 Task 2: the pending "which position?" decision for the open
+   * book, owned here alone. `requestDecision` raises it, `choose` ends it.
+   */
+  readonly decision: Readable<PendingOpenResult | null>;
+  /** Plan 1.5 Task 2: the last move Bard made by itself, for the "Moved to" bar. */
+  readonly moved: Readable<PositionMove | null>;
+
+  private readonly subs = new Set<(s: ControllerState) => void>();
+  private readonly decisionSubs = new Set<(d: PendingOpenResult | null) => void>();
+  private pendingDecision: PendingOpenResult | null = null;
+  /** C1: bumped by every `open()`; an open whose generation is stale stops at its next await. */
+  private openGen = 0;
+  private readonly notice: MoveNotice;
+  /**
+   * Plan 1.5 Task 2 (R5): per book, the last of the answers in progress; the
+   * next one starts after it.
+   */
+  private readonly answering = new Map<string, Promise<unknown>>();
+  /** A re-check waiting for its turn: it looks afresh, so later questions join it. */
+  private waiting: { gen: number; run: Promise<void> } | null = null;
+  /** R4: an answer failed during playback; the next pause tries again. */
+  private unanswered = false;
+  /** R21: a Play that looks at Drive first; cleared when it starts or is called off. */
+  private starting: object | null = null;
+  /** R21: the browser refused to start after such a look, so the next Play starts at once. */
+  private playAtOnce = false;
+  /** R13: the finished flag was changed here, and Drive was not yet seen to agree. */
+  private finishedHere = false;
+
+  private readonly player: PlatformPlayer;
+  private readonly sync: SyncEngine;
+  private readonly getSettings: () => Settings;
+  private readonly sourcesFor: (bookId: string, entry: IndexEntry) => PlaySource[];
+  private readonly now: () => number;
+  private readonly onFinished?: (bookId: string) => void;
+  private readonly artworkFor?: (bookId: string) => Promise<string | null>;
+  /** Media Session text for the open book (plan 1.1 Task 7). */
+  private bookTitle = '';
+  private author = '';
+  private artworkUrl: string | undefined;
+
+  private bookId: string | null = null;
+  private timeline: Timeline | null = null;
+  private chapters: BookChapter[] = [];
+  private sources: PlaySource[] = [];
+  private currentBookMs = 0;
+  private chapterIndex = 0;
+  private playing = false;
+  private speed = 1;
+  private finished = false;
+  /** Finding #6: false while a prompt decides where this book resumes. */
+  private positionKnown = true;
+  /** Plan 1.1 Task 4: skip re-saving an identical record (lifecycle saves fire often). */
+  private lastSavedKey: string | null = null;
+  /** The record sync holds for the place in the player, once saved, opened or followed. */
+  private lastRecord: ProgressRecord | null = null;
+  /** The latest save; settles without rejecting. */
+  private saving: Promise<void> = Promise.resolve();
+  private lastPlayerState: PlayerState = 'idle';
+  /** Wall-clock time playback paused at; drives the auto-rewind (A13). */
+  private pausedAtMs: number | null = null;
+  private saveTimer: ReturnType<typeof setInterval> | null = null;
+
+  private sleep: SleepTimer = null;
+  /** Minutes timers: wall-clock end time. */
+  private sleepEndsAtMs: number | null = null;
+  /** End-of-chapter timers: book-time at which the tracked chapter ends. */
+  private sleepEndMs: number | null = null;
+  private sleepTicker: ReturnType<typeof setInterval> | null = null;
+
+  /** A12: user-chosen volume; a sleep fade is a transient multiple of it. */
+  private userVolume = 1;
+  /** True while a sleep fade is driving the volume below the user level. */
+  private fadingVolume = false;
+
+  constructor(deps: ControllerDeps) {
+    this.player = deps.player;
+    this.sync = deps.sync;
+    this.getSettings = deps.settings;
+    this.sourcesFor = deps.sourcesFor;
+    this.now = deps.now ?? (() => Date.now());
+    this.onFinished = deps.onFinished;
+    this.artworkFor = deps.artworkFor;
+    this.notice = new MoveNotice(this.now);
+    this.moved = this.notice.store;
+
+    this.player.on('position', (partIndex, offsetMs) => {
+      if (!this.timeline) return;
+      this.noteBookMs(this.timeline.toBookMs(partIndex, offsetMs));
+    });
+    this.player.on('state', (s) => {
+      this.onPlayerState(s);
+    });
+    // Plan 1.1 Task 7 (#11): lock screen / headphones / car controls.
+    // Plan 1.2 Task 2 (m13): every handler is a no-op while no position is known.
+    const gated = (fn: () => void) => () => {
+      if (this.positionKnown) fn();
+    };
+    this.player.setActionHandlers({
+      play: gated(() => {
+        if (!this.playing) void this.togglePlay();
+      }),
+      pause: () => {
+        this.starting = null;
+        if (this.positionKnown && this.playing) this.player.pause();
+      },
+      seekBackward: gated(() => void this.skip(-this.getSettings().skipBackMs)),
+      seekForward: gated(() => void this.skip(this.getSettings().skipForwardMs)),
+      // screens.html §6: previous/next track buttons skip, they don't jump chapters.
+      previousTrack: gated(() => void this.skip(-this.getSettings().skipBackMs)),
+      nextTrack: gated(() => void this.skip(this.getSettings().skipForwardMs)),
+      seekTo: (partMs) => {
+        if (!this.timeline || !this.positionKnown) return;
+        const { partIndex } = this.timeline.locate(this.currentBookMs);
+        void this.seekBook(this.timeline.toBookMs(partIndex, partMs));
+      },
+    });
+
+    this.state = {
+      subscribe: (run) => {
+        this.subs.add(run);
+        run(this.snapshot());
+        return () => {
+          this.subs.delete(run);
+        };
+      },
+    };
+    this.decision = {
+      subscribe: (run) => {
+        this.decisionSubs.add(run);
+        run(this.pendingDecision);
+        return () => {
+          this.decisionSubs.delete(run);
+        };
+      },
+    };
+  }
+
+  /** A12: the UI hides the volume slider when this is false (iOS web). */
+  get canSetVolume(): boolean {
+    return this.player.canSetVolume;
+  }
+
+  // ------------------------------------------------------------- visualizer
+
+  /** Plan 1.3 Task 4: turn the visualizer on/off; no-op when the platform lacks it. */
+  setVisualizer(on: boolean): void {
+    this.player.setVisualizer?.(on);
+  }
+
+  /** Plan 1.3 Task 4: fill `into` with frequency data; returns sampleRate or 0. */
+  readFrequency(into: Uint8Array): number {
+    return this.player.readFrequency?.(into) ?? 0;
+  }
+
+  // ---------------------------------------------------------------- volume
+
+  /** The level the user chose (0–1); a sleep fade does not change it. */
+  get volume(): number {
+    return this.userVolume;
+  }
+
+  /** A12: sets the playback volume (0–1); a no-op where volume can't be set. */
+  setVolume(v: number): void {
+    if (!this.canSetVolume) return;
+    this.userVolume = Math.min(Math.max(v, 0), 1);
+    if (!this.fadingVolume) this.player.setVolume(this.userVolume);
+  }
+
+  /** A12: returns the volume to the user level after a sleep pause. */
+  restoreVolume(): void {
+    if (!this.fadingVolume) return;
+    this.fadingVolume = false;
+    if (this.canSetVolume) this.player.setVolume(this.userVolume);
+  }
+
+  /**
+   * A12: fades the volume linearly toward 0 across the last
+   * `SLEEP_FADE_MS` before a sleep pause; outside the window (e.g. after
+   * the timer was extended) the user level is restored.
+   */
+  private fadeVolume(remainingMs: number): void {
+    if (!this.canSetVolume) return;
+    if (remainingMs > SLEEP_FADE_MS) {
+      this.restoreVolume();
+      return;
+    }
+    this.fadingVolume = true;
+    this.player.setVolume((this.userVolume * Math.max(0, remainingMs)) / SLEEP_FADE_MS);
+  }
+
+  // ---------------------------------------------------------------- open
+
+  /**
+   * Opens a book: loads its position from sync and primes the player.
+   * `other-device` / `conflict` results raise the decision (no seek, no
+   * saving) until `choose` is called. With `followLastPosition` on they are
+   * answered here, and the result is `ok` unless that failed.
+   *
+   * C1: each call takes a generation; after every await, a call that a
+   * later `open()` has overtaken returns `superseded` and touches nothing.
+   */
+  async open(book: Book, entry: IndexEntry): Promise<ControllerOpenResult> {
+    const gen = ++this.openGen;
+    this.starting = null;
+    this.playAtOnce = false;
+    // m1: the previous book never plays behind a prompt, and its `ended`
+    // can't mark the new book finished. Its position is saved first.
+    if (this.bookId !== null) {
+      this.player.pause();
+      await this.saveIfChanged(); // the pause event usually saved it already
+      if (gen !== this.openGen) return { kind: 'superseded' };
+    }
+    this.stopSaveTicker();
+    this.restoreVolume(); // A12: never carry a sleep fade across books
+    this.setDecision(null);
+
+    this.bookId = book.id;
+    this.sources = this.sourcesFor(book.id, entry);
+    this.timeline = new Timeline(entry.parts, entry.chapters);
+    this.chapters = entry.chapters;
+    this.currentBookMs = 0;
+    this.chapterIndex = 0;
+    this.playing = false;
+    this.finished = false;
+    this.pausedAtMs = null;
+    this.lastPlayerState = 'idle';
+    this.positionKnown = false;
+    this.lastSavedKey = null;
+    this.lastRecord = null;
+    this.unanswered = false;
+    this.finishedHere = false;
+    if (this.notice.current?.bookId !== book.id) this.notice.set(null);
+    this.notice.setPlaying(false);
+    this.bookTitle = entry.meta.title || book.title;
+    this.author = entry.meta.author ?? '';
+    this.artworkUrl = undefined;
+    this.publishMetadata();
+    this.pushState();
+    void this.loadArtwork(book.id);
+
+    if (this.getSettings().followLastPosition || this.answering.has(book.id)) {
+      const settled = await this.inTurn(book.id, () => this.settle(book.id, null, gen));
+      if (settled.kind !== 'superseded') this.pushState();
+      return settled;
+    }
+    const result = await this.sync.open(book.id);
+    if (gen !== this.openGen) return { kind: 'superseded' };
+    if (result.kind === 'none') {
+      this.setSpeed(1);
+      if (!(await this.loadPosition(0, gen))) return { kind: 'superseded' };
+    } else if (result.kind === 'ok') {
+      this.finished = result.record.finished;
+      this.setSpeed(result.record.speed);
+      // A13: a fresh open measures the pause from the record's updatedAt,
+      // so resuming a stale position rewinds immediately.
+      const t = Date.parse(result.record.updatedAt);
+      this.pausedAtMs = Number.isNaN(t) ? null : t;
+      if (!(await this.loadPosition(result.record.bookPositionMs, gen))) return { kind: 'superseded' };
+      this.lastRecord = result.record;
+    } else {
+      // 'other-device' / 'conflict': no seek and no saving until `choose`.
+      this.ask(result);
+    }
+    if (result.kind === 'ok' || result.kind === 'none') {
+      // The opened position is already what sync holds: not a change to save.
+      this.lastSavedKey = this.saveKey();
+    }
+    this.pushState();
+    return result;
+  }
+
+  /**
+   * Plan 1.2 Task 2: the "which position?" question for the open book. A
+   * result for any other book (a late conflict, a stale re-check) is ignored.
+   *
+   * Plan 1.5 Task 2: with `followLastPosition` on, the newest listening
+   * answers it (`settle`); otherwise, or while a prompt already shows, the
+   * user does. Never rejects, so callers need not await it.
+   */
+  requestDecision(result: PendingOpenResult): Promise<void> {
+    const bookId = result.kind === 'conflict' ? result.record.bookId : result.remote.bookId;
+    if (this.bookId === null || bookId !== this.bookId) return Promise.resolve();
+    if (this.answering.has(bookId)) return this.recheck();
+    if (this.pendingDecision || !this.getSettings().followLastPosition) {
+      this.ask(result);
+      return Promise.resolve();
+    }
+    const gen = this.openGen;
+    return this.inTurn(bookId, () => this.settle(bookId, result, gen)).then(
+      () => {},
+      () => {},
+    );
+  }
+
+  /**
+   * Plan 1.5 Task 2: looks in Drive again for the open book and settles what
+   * it finds — after the answer in progress, if there is one (R5), so nothing
+   * is weighed against a position that is just changing. Never rejects.
+   */
+  recheck(): Promise<void> {
+    const bookId = this.bookId;
+    if (bookId === null) return Promise.resolve();
+    const gen = this.openGen;
+    if (this.waiting?.gen === gen) return this.waiting.run;
+    const mustWait = this.answering.has(bookId);
+    const run = this.inTurn(bookId, async () => {
+      if (this.waiting?.gen === gen) this.waiting = null;
+      if (gen === this.openGen) await this.settle(bookId, null, gen);
+    }).catch(() => {});
+    if (mustWait) this.waiting = { gen, run };
+    return run;
+  }
+
+  /** Runs `fn` after every earlier answer for this book; at once if there is none. */
+  private inTurn<T>(bookId: string, fn: () => Promise<T>): Promise<T> {
+    const before = this.answering.get(bookId);
+    const run = before ? before.then(fn) : fn();
+    const done: Promise<unknown> = run
+      .catch(() => {})
+      .then(() => {
+        if (this.answering.get(bookId) === done) this.answering.delete(bookId);
+      });
+    this.answering.set(bookId, done);
+    return run;
+  }
+
+  /**
+   * Plan 1.5 Task 2: finds where the open book resumes, and answers any
+   * question about it with the newest listening. `question` is one already in
+   * hand; without it Drive is asked first. Runs only `inTurn`.
+   *
+   * - Playing: this device is the newest. Its place is recorded; nothing pauses
+   *   or jumps, not even on failure (R4).
+   * - Not playing: the gate closes, the answer is recorded, then loaded. When
+   *   that fails, the prompt asks. Recorded means stored and queued here: the
+   *   upload may take for ever, and the book must open (N2).
+   * - Drive moved meanwhile (R1): asked again and weighed afresh.
+   */
+  private async settle(
+    bookId: string,
+    question: PendingOpenResult | null,
+    gen: number,
+  ): Promise<ControllerOpenResult> {
+    const overtaken = { kind: 'superseded' } as const;
+    let result: OpenResult | null = question;
+    let asked = question;
+    /** The gate was closed here, over a place the player still has loaded. */
+    let placed = false;
+    /** Where this device was before any move. */
+    let home: ConflictEntry | null = null;
+    for (let tries = 0; ; tries++) {
+      try {
+        if (!result) {
+          await this.savesDone();
+          result = await this.sync.open(bookId);
+          if (gen !== this.openGen) return overtaken;
+        }
+        const pending = result.kind === 'conflict' || result.kind === 'other-device' ? result : null;
+        if (this.pendingDecision || (pending && !this.getSettings().followLastPosition)) {
+          if (pending) this.ask(pending);
+          return result;
+        }
+        if (pending) asked = pending;
+
+        if (this.playing && this.positionKnown) {
+          if (pending) await this.recordPlace(bookId, gen);
+          else {
+            if (result.kind === 'ok') this.takeFinished(result.record);
+            await this.saveNow();
+          }
+          return gen === this.openGen ? result : overtaken;
+        }
+
+        if (!pending) {
+          if (result.kind !== 'ok') {
+            // 'none': a new book, or one just forgotten elsewhere.
+            if (placed) this.reopenGate();
+            else if (!this.positionKnown) {
+              this.setSpeed(1);
+              if (!(await this.loadPosition(0, gen))) return overtaken;
+              this.lastSavedKey = this.saveKey();
+            }
+            return result;
+          }
+          const { record } = result;
+          /** Moved or changed here while Drive was asked. */
+          const unsaved = this.positionKnown && this.saveKey() !== this.lastSavedKey;
+          if (this.positionKnown && Math.abs(record.bookPositionMs - this.currentBookMs) <= NO_MOVE_MS) {
+            this.takeFinished(record);
+            if (!unsaved) {
+              if (record.speed !== this.speed) this.setSpeed(record.speed);
+              // What sync holds now: nothing to save, unless a mark made here differs.
+              if (this.finished === record.finished) this.lastSavedKey = this.saveKey();
+            }
+            return result;
+          }
+          const own = this.lastRecord;
+          // C1: a new speed or finished mark is not listening; only another place is.
+          const movedHere = this.positionKnown && !this.atRecordedPlace();
+          if (movedHere || (own && timeOf(listenedAtOf(own)) > timeOf(listenedAtOf(record)))) {
+            // This device's place is newer after all: it stays, and is saved over the copy just read.
+            this.takeFinished(record);
+            if (!this.positionKnown) this.reopenGate();
+            await this.saveNow();
+            return result;
+          }
+          if (this.positionKnown) {
+            placed = true;
+            this.closeGate();
+          }
+          if (own) home ??= entryOf(own);
+          // A13: a plain open measures the pause from the record's updatedAt.
+          if (!(await this.arrive(record, asked ? listenedAtOf(record) : record.updatedAt, placed, gen))) return overtaken;
+          this.announce(bookId, record, home);
+          return result;
+        }
+
+        let weighed = pending;
+        if (this.positionKnown) {
+          // A place sought while paused is not saved yet: it counts too.
+          const saved = this.savesDone();
+          placed = true;
+          this.closeGate();
+          await saved;
+          if (gen !== this.openGen) return overtaken;
+        }
+        if (this.lastRecord) weighed = asked = withOwn(pending, this.lastRecord, this.sync.deviceId);
+
+        const { latest, previous } = pickLatest(weighed, this.sync.deviceId);
+        home ??= previous ?? latest;
+        let record: ProgressRecord;
+        if (weighed.kind === 'other-device' && (!weighed.local || previous)) {
+          const { remote } = weighed;
+          record = await onceStored((stored) => this.sync.adopt(remote, stored));
+        } else {
+          const local = weighed.kind === 'other-device' ? weighed.local : null;
+          const opts = {
+            listenedAt: latest.listenedAt,
+            // The local copy may be one adopted from another device; it is still ours to keep.
+            ...(local ? { speed: local.speed, finished: local.finished } : {}),
+          };
+          record = await onceStored((stored) => this.sync.resolve(bookId, latest, opts, stored));
+        }
+        if (gen !== this.openGen) return overtaken;
+        if (!(await this.arrive(record, listenedAtOf(record), placed, gen))) return overtaken;
+        this.announce(bookId, { ...record, deviceName: latest.deviceName }, home);
+        return { kind: 'ok', record };
+      } catch (err) {
+        if (gen !== this.openGen) return overtaken;
+        if (err instanceof RemoteMovedError && tries < ANSWER_RETRIES) {
+          result = null;
+          continue;
+        }
+        if (this.positionKnown && (this.playing || asked)) {
+          // The gate stayed open: playing, at least until a moment ago (R4).
+          // The question is still recorded in Drive; the pause asks it again.
+          if (this.playing) this.unanswered = true;
+          else void this.recheck();
+          return asked ?? overtaken;
+        }
+        if (asked) {
+          this.ask(asked);
+          return asked;
+        }
+        if (placed) this.reopenGate();
+        throw err;
+      }
+    }
+  }
+
+  /** Playing: records the place being heard as the newest listening, then what was heard meanwhile. */
+  private async recordPlace(bookId: string, gen: number): Promise<void> {
+    const here = this.currentPlace();
+    if (!here) return;
+    const chosen = { ...here, deviceId: this.sync.deviceId };
+    const opts = { listenedAt: new Date(this.now()).toISOString(), speed: here.speed, finished: here.finished };
+    const record = await onceStored((stored) => {
+      const uploaded = this.sync.resolve(bookId, chosen, opts, stored);
+      // N2: what is heard until the upload ends is saved then, not up to 20 s later.
+      void uploaded.then(() => (gen === this.openGen ? this.saveIfChanged() : undefined)).catch(() => {});
+      return uploaded;
+    });
+    // With another book open the last place was saved on the way out, and the engine kept it.
+    if (gen !== this.openGen) return;
+    // Finished elsewhere stays finished, unless it was just changed here.
+    if (this.finished === here.finished) this.finished = record.finished;
+    await this.saveNow();
+  }
+
+  /**
+   * R13: a finished mark set or removed elsewhere is taken over, unless it was
+   * changed here and Drive does not have that change yet.
+   */
+  private takeFinished(record: ProgressRecord): void {
+    if (record.finished === this.finished) this.finishedHere = false;
+    else if (!this.finishedHere) this.finished = record.finished;
+  }
+
+  /**
+   * Puts the player at a recorded position; false when a later `open()`
+   * overtook it. If the load fails, speed and finished stay those of the place
+   * the player is still at.
+   */
+  private async arrive(record: ProgressRecord, pausedAt: string, placed: boolean, gen: number): Promise<boolean> {
+    const { finished, speed, pausedAtMs } = this;
+    this.finished = record.finished;
+    this.setSpeed(record.speed);
+    if (placed && record.bookPositionMs === this.currentBookMs) {
+      this.reopenGate(); // already there
+    } else {
+      const t = Date.parse(pausedAt);
+      this.pausedAtMs = Number.isNaN(t) ? null : t;
+      try {
+        if (!(await this.loadPosition(record.bookPositionMs, gen))) return false;
+      } catch (err) {
+        if (gen === this.openGen) {
+          this.finished = finished;
+          this.pausedAtMs = pausedAtMs;
+          this.setSpeed(speed);
+        }
+        throw err;
+      }
+    }
+    this.finishedHere = false;
+    // This position is what sync holds: not a change to save.
+    this.lastSavedKey = this.saveKey();
+    this.lastRecord = record;
+    return true;
+  }
+
+  private announce(bookId: string, to: ProgressRecord, home: ConflictEntry | null): void {
+    if (!home || Math.abs(home.bookPositionMs - to.bookPositionMs) <= SAME_PLACE_MS) return;
+    this.notice.set({ bookId, toMs: to.bookPositionMs, deviceName: to.deviceName, previous: home });
+  }
+
+  /** Until it reopens nothing is saved and play is refused. */
+  private closeGate(): void {
+    this.positionKnown = false;
+    this.stopSaveTicker();
+    this.pushState();
+  }
+
+  /** Back to the place the player still has loaded. */
+  private reopenGate(): void {
+    if (this.timeline) {
+      // A failed load may have primed these for elsewhere.
+      const chapter = this.timeline.chapterAt(this.currentBookMs);
+      this.chapterIndex = chapter.index;
+      if (this.sleep?.kind === 'endOfChapter') this.sleepEndMs = chapter.endMs;
+      this.publishMetadata();
+    }
+    this.positionKnown = true;
+    this.pushState();
+  }
+
+  /** Plan 1.5 Task 2: closes the "Moved to" bar. */
+  dismissMove(): void {
+    this.notice.set(null);
+  }
+
+  /**
+   * Plan 1.5 Task 2: returns to where this device was before the last move.
+   * The user's own choice, so it counts as listening now and the other
+   * devices follow it. If it fails, the player stays usable where it is and
+   * the bar comes back.
+   */
+  async undoMove(): Promise<void> {
+    const move = this.notice.current;
+    if (!move || move.bookId !== this.bookId) return;
+    const { bookId, previous } = move;
+    const gen = this.openGen;
+    this.notice.set(null); // a second click finds nothing to undo
+    this.starting = null;
+    const resume = this.playing;
+    let placed = false;
+    // The gate first: the pause below must not save the place being left.
+    const leave = (): void => {
+      placed ||= this.positionKnown;
+      this.closeGate();
+      if (this.playing) this.player.pause();
+    };
+    leave();
+    await this.inTurn(bookId, async () => {
+      if (gen === this.openGen) leave(); // an answer that ran first may have reopened it
+      try {
+        await this.saving;
+        const record = await this.sync.resolve(bookId, previous);
+        if (gen !== this.openGen) return; // recorded, but another open has the player
+        this.setDecision(null);
+        if (!(await this.arrive(record, resume ? '' : previous.listenedAt, false, gen))) return;
+        this.notice.set(null);
+      } catch {
+        if (gen !== this.openGen || this.pendingDecision || !placed) return;
+        this.reopenGate();
+        this.notice.set(move);
+      }
+      // A browser may refuse to start again by itself; then it stays paused here.
+      if (resume) await this.player.play().catch(() => {});
+    });
+  }
+
+  /** Raises the prompt: pauses, and refuses saves and play until `choose`. */
+  private ask(result: PendingOpenResult): void {
+    // Final review: answering an other-device prompt would leave Drive's
+    // pending conflict unresolved; the conflict stays the question.
+    if (this.pendingDecision?.kind === 'conflict' && result.kind === 'other-device') return;
+    this.positionKnown = false;
+    if (this.playing) this.player.pause();
+    this.stopSaveTicker();
+    this.setDecision(result);
+    this.pushState();
+  }
+
+  /**
+   * Plan 1.2 Task 2: the one way a chosen position is applied — "Resume
+   * there", "Stay here", a conflict entry, or a foreground re-check.
+   * Speed, finished state and pause start come first, then the position;
+   * the decision ends and the gate opens (plan 1.1 #20).
+   */
+  async choose(choice: PositionChoice, token?: DecisionToken): Promise<void> {
+    if (!this.timeline) return;
+    if (token && (token.bookId !== this.bookId || token.gen !== this.openGen)) return;
+    const question = this.pendingDecision;
+    let record = choice.record ?? null;
+    this.setDecision(null);
+    const gen = this.openGen;
+    if (choice.finished !== undefined) this.finished = choice.finished;
+    if (choice.speed !== undefined) this.setSpeed(choice.speed);
+    const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
+    this.pausedAtMs = Number.isNaN(t) ? null : t;
+    if (question?.kind === 'other-device') {
+      // R12: before the gate opens, so the next save builds on Drive's version.
+      // R15: "Stay here" is stored with it; the two places are never the same.
+      const { local, remote } = question;
+      const stay = local?.bookPositionMs === choice.bookPositionMs ? local : undefined;
+      const stored = await this.sync.answered(remote.bookId, stay).catch(() => null);
+      if (gen !== this.openGen) return;
+      if (stay) record = stored;
+      else if (remote.bookPositionMs === choice.bookPositionMs) {
+        // Going back to the older of the two is a choice made now, as in `resolve`.
+        const older = local && timeOf(listenedAtOf(local)) > timeOf(listenedAtOf(remote));
+        record = older ? { ...remote, listenedAt: new Date(this.now()).toISOString() } : remote;
+      }
+    }
+    if (await this.loadPosition(choice.bookPositionMs, gen)) this.lastRecord = record;
+  }
+
+  /** Final review: the token a later `choose` for the current open must carry. */
+  decisionToken(): DecisionToken | null {
+    return this.bookId === null ? null : { bookId: this.bookId, gen: this.openGen };
+  }
+
+  /** The open book's id, or null. */
+  get currentBookId(): string | null {
+    return this.bookId;
+  }
+
+  /**
+   * Loads a book-time position into the player. The gate opens only once
+   * the position is in place, so a save in the meantime can't write 0.
+   * Returns false when a later `open()` overtook this load (C1).
+   */
+  private async loadPosition(bookMs: number, gen: number): Promise<boolean> {
+    if (!this.timeline) return false;
+    if (this.sleep?.kind === 'endOfChapter') {
+      this.sleepEndMs = this.timeline.chapterAt(bookMs).endMs;
+    }
+    // Prime the chapter index so opening does not count as a chapter change.
+    this.chapterIndex = this.timeline.chapterAt(bookMs).index;
+    this.publishMetadata();
+    const { partIndex, offsetMs } = this.timeline.locate(bookMs);
+    await this.player.load(this.sources, partIndex, offsetMs);
+    if (gen !== this.openGen) return false;
+    this.noteBookMs(bookMs);
+    this.positionKnown = true;
+    this.pushState();
+    return true;
+  }
+
+  private setDecision(d: PendingOpenResult | null): void {
+    if (this.pendingDecision === d) return;
+    this.pendingDecision = d;
+    for (const run of [...this.decisionSubs]) run(d);
+  }
+
+  // ------------------------------------------------------------ transport
+
+  async togglePlay(): Promise<void> {
+    if (this.bookId === null || !this.positionKnown) return;
+    if (this.playing) {
+      this.player.pause();
+      return;
+    }
+    if (this.starting) return; // a second tap while the first one looks
+    const looks = this.looksBeforePlay();
+    this.playAtOnce = false;
+    if (looks) {
+      const start = (this.starting = {});
+      await this.lookFirst();
+      if (this.starting !== start) return; // called off, or another book opened
+      this.starting = null;
+      if (!this.positionKnown || this.playing) return;
+    }
+    if (this.pausedAtMs !== null) {
+      const pausedMs = this.now() - this.pausedAtMs;
+      this.pausedAtMs = null;
+      const rewind = rewindAmountMs(pausedMs);
+      if (rewind > 0) await this.skip(-rewind);
+    }
+    try {
+      await this.player.play();
+    } catch (err) {
+      this.playAtOnce = looks;
+      throw err;
+    }
+  }
+
+  /**
+   * Final review: a look at Drive is still running (R24), or the last one for
+   * this book failed (R21), so newer listening may be waiting there. Not when
+   * the browser knows it is offline.
+   */
+  private looksBeforePlay(): boolean {
+    if (this.bookId === null || this.playAtOnce || !this.getSettings().followLastPosition) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    return this.answering.has(this.bookId) || this.sync.lookFailed(this.bookId);
+  }
+
+  /**
+   * The look under way, or a new one, for at most `PLAY_LOOK_MS`. When it found newer listening and is
+   * still recording that, `PLAY_FOLLOW_MS` more: the old place must not play.
+   */
+  private async lookFirst(): Promise<void> {
+    const running = this.bookId === null ? undefined : this.answering.get(this.bookId);
+    const look = running ?? this.recheck();
+    await within(look, PLAY_LOOK_MS);
+    if (!this.positionKnown) await within(look, PLAY_FOLLOW_MS);
+  }
+
+  async skip(deltaMs: number): Promise<void> {
+    if (!this.timeline || !this.positionKnown) return;
+    const target = Math.min(Math.max(this.currentBookMs + deltaMs, 0), this.timeline.totalMs);
+    await this.seekBook(target);
+  }
+
+  /** Seeks within the loaded book (bookmark jumps, scrubbers). A no-op while a decision is pending. */
+  async seekBook(ms: number): Promise<void> {
+    if (!this.timeline || !this.positionKnown) return;
+    const target = Math.min(Math.max(ms, 0), this.timeline.totalMs);
+    // Re-target an end-of-chapter sleep timer at the chapter being seeked to,
+    // so seeking never trips the fire check below.
+    if (this.sleep?.kind === 'endOfChapter') {
+      this.sleepEndMs = this.timeline.chapterAt(target).endMs;
+    }
+    const { partIndex, offsetMs } = this.timeline.locate(target);
+    await this.player.seek(partIndex, offsetMs);
+    this.noteBookMs(target);
+  }
+
+  async nextChapter(): Promise<void> {
+    if (!this.timeline || !this.positionKnown) return;
+    const { index, endMs } = this.timeline.chapterAt(this.currentBookMs);
+    const target = index + 1 < this.chapters.length ? endMs : this.timeline.totalMs;
+    await this.seekBook(target);
+  }
+
+  async previousChapter(): Promise<void> {
+    if (!this.timeline || !this.positionKnown) return;
+    const { index, startMs } = this.timeline.chapterAt(this.currentBookMs);
+    if (index === 0) {
+      await this.seekBook(0);
+      return;
+    }
+    const prevStart = this.chapters[index - 1].startMs;
+    await this.seekBook(previousChapterTarget(this.currentBookMs, startMs, prevStart));
+  }
+
+  // --------------------------------------------------------------- speed
+
+  /** Clamps to 0.5–3.0 and rounds to 0.1; the value rides along in saved records. */
+  setSpeed(rate: number): void {
+    const clamped = Math.min(Math.max(rate, 0.5), 3.0);
+    this.speed = Math.round(clamped * 10) / 10;
+    this.player.setRate(this.speed);
+    this.pushState();
+  }
+
+  // ---------------------------------------------------------- sleep timer
+
+  setSleepTimer(t: SleepTimer): void {
+    this.restoreVolume(); // A12: switching timers cancels any in-progress fade
+    this.stopSleepTicker();
+    this.sleep = t;
+    this.sleepEndsAtMs = null;
+    this.sleepEndMs = null;
+    if (t?.kind === 'minutes') {
+      this.sleepEndsAtMs = this.now() + t.minutes * 60_000;
+      this.sleepTicker = setInterval(this.sleepTick, 1_000);
+    } else if (t?.kind === 'endOfChapter' && this.timeline) {
+      this.sleepEndMs = this.timeline.chapterAt(this.currentBookMs).endMs;
+    }
+    this.pushState();
+  }
+
+  /** Adds minutes to an active minutes timer; a no-op when none is running. */
+  extendSleep(minutes: number): void {
+    if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
+    this.sleepEndsAtMs += minutes * 60_000;
+    this.pushState();
+  }
+
+  private readonly sleepTick = (): void => {
+    if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
+    const remaining = this.sleepEndsAtMs - this.now();
+    if (remaining <= 0) {
+      this.stopSleepTicker();
+      this.sleep = null;
+      this.sleepEndsAtMs = null;
+      this.player.pause();
+      this.restoreVolume(); // A12: back to the user level after the pause
+    } else {
+      this.fadeVolume(remaining);
+    }
+    this.pushState();
+  };
+
+  private stopSleepTicker(): void {
+    if (this.sleepTicker !== null) {
+      clearInterval(this.sleepTicker);
+      this.sleepTicker = null;
+    }
+  }
+
+  // -------------------------------------------------------------- finish
+
+  async markFinished(finished: boolean): Promise<void> {
+    if (this.bookId === null) return;
+    const { bookId, openGen: gen } = this;
+    const firstPart = this.sources[0]?.fileId;
+    while (!this.positionKnown && this.answering.has(bookId)) {
+      // Plan 1.5 Task 2: nothing can be saved yet, and the answer brings its own flag.
+      await this.answering.get(bookId);
+      if (gen !== this.openGen) return this.sync.setFinished(bookId, finished, firstPart);
+    }
+    this.finished = finished;
+    this.finishedHere = true;
+    await this.saveNow();
+    if (finished && this.onFinished) this.onFinished(this.bookId);
+  }
+
+  // --------------------------------------------------------------- saving
+
+  /** Writes the current position to sync immediately (also used on a timer). */
+  async saveNow(): Promise<void> {
+    // Finding #6: never save a position the user didn't reach.
+    if (!this.positionKnown) return;
+    const save = this.currentPlace();
+    if (!save) return;
+    const gen = this.openGen;
+    this.lastSavedKey = this.saveKey();
+    const run = this.sync.save(save);
+    this.saving = run.then(
+      (record) => {
+        // Another place in it: newer listening stayed; the player is not there.
+        const here = record?.bookPositionMs === save.bookPositionMs;
+        if (gen === this.openGen && here) this.lastRecord = record;
+      },
+      () => {},
+    );
+    await run;
+  }
+
+  private currentPlace(): SavedPosition | null {
+    if (this.bookId === null || !this.timeline) return null;
+    const { partIndex, offsetMs } = this.timeline.locate(this.currentBookMs);
+    const part = this.sources[partIndex];
+    if (!part) return null;
+    // C1: the time belongs to this player's place, whatever heads the local record by now.
+    const listenedAt = this.lastRecord ? listenedAtOf(this.lastRecord) : NEVER_LISTENED;
+    return {
+      bookId: this.bookId,
+      partFileId: part.fileId,
+      partOffsetMs: offsetMs,
+      bookPositionMs: this.currentBookMs,
+      speed: this.speed,
+      finished: this.finished,
+      ...(this.atRecordedPlace() ? { listenedAt } : {}),
+    };
+  }
+
+  /** Whether the player is still where sync last knew it; a book without a record starts at 0. */
+  private atRecordedPlace(): boolean {
+    return this.currentBookMs === (this.lastRecord?.bookPositionMs ?? 0);
+  }
+
+  /** Everything a save records, to tell whether anything changed since. */
+  private saveKey(): string {
+    return `${this.bookId}|${this.currentBookMs}|${this.speed}|${this.finished}`;
+  }
+
+  /** Saves what changed, if the gate is open, and waits for the saves on their way. */
+  private async savesDone(): Promise<void> {
+    await this.saveIfChanged();
+    await this.saving;
+  }
+
+  /**
+   * Plan 1.1 Task 4: lifecycle saves (page hide) fire often; skip them when
+   * nothing changed since the last save, so an idle tab doesn't rewrite its
+   * record (and race other devices) every time it is hidden.
+   */
+  async saveIfChanged(): Promise<void> {
+    if (this.bookId === null || !this.timeline || !this.positionKnown) return;
+    if (this.saveKey() === this.lastSavedKey) return;
+    await this.saveNow();
+  }
+
+  private startSaveTicker(): void {
+    if (this.saveTimer !== null || !this.positionKnown) return;
+    this.saveTimer = setInterval(() => {
+      void this.saveNow();
+    }, SAVE_INTERVAL_MS);
+  }
+
+  private stopSaveTicker(): void {
+    if (this.saveTimer !== null) {
+      clearInterval(this.saveTimer);
+      this.saveTimer = null;
+    }
+  }
+
+  // ------------------------------------------------------------- internals
+
+  /**
+   * Registers a new book-time position: fires an end-of-chapter sleep
+   * timer if its chapter just ended, saves on chapter change, and pushes
+   * state. Called from position events and after seeks.
+   */
+  private noteBookMs(bookMs: number): void {
+    this.currentBookMs = bookMs;
+    if (
+      this.sleep?.kind === 'endOfChapter' &&
+      this.sleepEndMs !== null &&
+      bookMs >= this.sleepEndMs
+    ) {
+      // Natural playback crossed the end of the tracked chapter.
+      this.sleep = null;
+      this.sleepEndMs = null;
+      this.player.pause();
+      this.restoreVolume(); // A12: back to the user level after the pause
+    } else if (this.sleep?.kind === 'endOfChapter' && this.sleepEndMs !== null) {
+      // A12: fade as the tracked chapter end approaches.
+      this.fadeVolume(this.sleepEndMs - bookMs);
+    }
+    if (this.timeline) {
+      const { index } = this.timeline.chapterAt(bookMs);
+      if (index !== this.chapterIndex) {
+        this.chapterIndex = index;
+        void this.saveNow(); // Global Constraints: save on chapter change
+        this.publishMetadata();
+      }
+    }
+    this.pushState();
+  }
+
+  /** Lock-screen metadata: chapter title, author, book title, artwork. */
+  private publishMetadata(): void {
+    if (this.bookId === null) return;
+    this.player.setMetadata({
+      title: this.chapters[this.chapterIndex]?.title || this.bookTitle,
+      artist: this.author,
+      album: this.bookTitle,
+      ...(this.artworkUrl ? { artworkUrl: this.artworkUrl } : {}),
+    });
+  }
+
+  private async loadArtwork(bookId: string): Promise<void> {
+    if (!this.artworkFor) return;
+    let url: string | null = null;
+    try {
+      url = await this.artworkFor(bookId);
+    } catch {
+      return; // artwork is best-effort
+    }
+    if (!url || this.bookId !== bookId) return;
+    this.artworkUrl = url;
+    this.publishMetadata();
+  }
+
+  private onPlayerState(s: PlayerState): void {
+    const prev = this.lastPlayerState;
+    this.lastPlayerState = s;
+    switch (s) {
+      case 'playing':
+        if (!this.positionKnown && this.bookId !== null && this.answering.has(this.bookId)) {
+          // Plan 1.5 Task 2: started from outside (headphones) while an answer
+          // is on its way; play is refused until the position is known.
+          this.player.pause();
+          break;
+        }
+        this.playing = true;
+        this.pausedAtMs = null; // the pause (and its rewind budget) is spent
+        this.startSaveTicker();
+        break;
+      case 'paused':
+        this.playing = false;
+        this.stopSaveTicker();
+        this.restoreVolume(); // A12: a manual pause cancels any sleep fade
+        if (prev === 'playing') {
+          // A real pause (not the loading→paused transition right after a
+          // load, which must keep A13's record-based pause start).
+          this.pausedAtMs = this.now();
+          void this.saveNow(); // Global Constraints: save on pause
+        }
+        break;
+      case 'ended':
+        this.playing = false;
+        this.stopSaveTicker();
+        void this.markFinished(true);
+        break;
+      case 'error':
+        this.playing = false;
+        this.stopSaveTicker();
+        // Plan 1.2 Task 6 (m17): keep what was heard. The player emits no
+        // position on error, so this is the last good tick.
+        void this.saveNow();
+        break;
+      case 'loading':
+      case 'idle':
+        // Between parts or initial load: keep the playing flag and the
+        // save ticker so part switches don't reset the 20 s cadence.
+        break;
+    }
+    this.notice.setPlaying(this.playing);
+    if (this.unanswered && !this.playing) {
+      // R4: the question an answer failed on during playback.
+      this.unanswered = false;
+      void this.recheck();
+    }
+    this.pushState();
+  }
+
+  private snapshot(): ControllerState {
+    return {
+      bookId: this.bookId,
+      bookMs: this.currentBookMs,
+      totalMs: this.timeline?.totalMs ?? 0,
+      chapterIndex: this.chapterIndex,
+      playing: this.playing,
+      speed: this.speed,
+      sleepRemainingMs: this.sleepRemainingMs(),
+      sleep: this.sleep,
+      awaitingDecision: this.bookId !== null && !this.positionKnown,
+    };
+  }
+
+  private sleepRemainingMs(): number | null {
+    if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return null;
+    return Math.max(0, this.sleepEndsAtMs - this.now());
+  }
+
+  private pushState(): void {
+    const snap = this.snapshot();
+    for (const run of [...this.subs]) run(snap);
+  }
+}
