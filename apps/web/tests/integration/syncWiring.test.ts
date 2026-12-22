@@ -19,7 +19,7 @@ import {
   streamingAvailable,
   STREAMING_UNAVAILABLE_MESSAGE,
 } from '../../src/ui/stores/app';
-import { ASK, BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs } from './devices';
+import { ASK, BOOK, bootDevice, newDevice, openPlain, remoteRecord, placeAt, totalMs } from './devices';
 import { FakeDrive } from './fakeDrive';
 
 function setVisibility(state: 'visible' | 'hidden'): void {
@@ -92,7 +92,7 @@ it('device B sees device A’s position after coming back to the foreground', as
   setVisibility('hidden');
   const theirs = {
     ...remoteRecord(drive)!,
-    bookPositionMs: Math.round(totalMs() * 0.9),
+    ...placeAt(Math.round(totalMs() * 0.9)),
     deviceId: 'dev-a',
     deviceName: 'A',
     updatedAt: new Date(Date.now() + 60_000).toISOString(),

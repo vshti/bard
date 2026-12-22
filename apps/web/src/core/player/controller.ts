@@ -29,13 +29,13 @@ import {
   entryOf,
   listenedAtOf,
   NEVER_LISTENED,
-  SAME_PLACE_MS,
   timeOf,
   type ConflictEntry,
   type OpenResult,
   type PendingOpenResult,
   type ProgressRecord,
 } from '../sync/records';
+import { SAME_PLACE_MS } from '../sync/place';
 import { onceStored, RemoteMovedError, type SavedPosition, type SyncEngine } from '../sync/syncEngine';
 import { Timeline } from '../timeline';
 import type { Book, BookChapter } from '../types';

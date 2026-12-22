@@ -6,13 +6,13 @@
 import {
   entryOf,
   listenedAtOf,
-  SAME_PLACE_MS,
   sortEntries,
   timeOf,
   type ConflictEntry,
   type PendingOpenResult,
   type ProgressRecord,
 } from './records';
+import { samePlace, type BookParts } from './place';
 
 export interface Latest {
   latest: ConflictEntry;
@@ -20,16 +20,12 @@ export interface Latest {
   previous: ConflictEntry | null;
 }
 
-function samePlace(a: ConflictEntry, b: ConflictEntry): boolean {
-  return Math.abs(a.bookPositionMs - b.bookPositionMs) <= SAME_PLACE_MS;
-}
-
 /**
  * The question with this device's latest record in it, when that was listened
  * to later than what the question knows of this device: it may have been saved
  * after Drive was asked (plan 1.5 Task 2).
  */
-export function withOwn(result: PendingOpenResult, own: ProgressRecord, deviceId: string): PendingOpenResult {
+export function withOwn(result: PendingOpenResult, own: ProgressRecord, deviceId: string, book?: BookParts): PendingOpenResult {
   const t = timeOf(listenedAtOf(own));
   if (result.kind === 'other-device') {
     const later = !result.local || t > timeOf(listenedAtOf(result.local));
@@ -40,17 +36,17 @@ export function withOwn(result: PendingOpenResult, own: ProgressRecord, deviceId
   if (known.some((e) => e.deviceId === deviceId && timeOf(e.listenedAt) >= t)) return result;
   // As `SyncEngine.open` lists it: an entry of its own, or beside the one it is near.
   const entry: ConflictEntry = { ...entryOf(own), offline: true };
-  if (result.entries.some((e) => samePlace(e, entry))) return { ...result, ownLatest: entry };
+  if (result.entries.some((e) => samePlace(e, entry, book))) return { ...result, ownLatest: entry };
   return { ...result, entries: sortEntries([...result.entries, entry]) };
 }
 
-export function pickLatest(result: PendingOpenResult, deviceId: string): Latest {
+export function pickLatest(result: PendingOpenResult, deviceId: string, book?: BookParts): Latest {
   let entries: ConflictEntry[];
   let isHere: (e: ConflictEntry) => boolean;
   if (result.kind === 'conflict') {
     isHere = (e) => e.deviceId === deviceId;
     const own = result.ownLatest;
-    entries = own ? [...result.entries.filter((e) => !isHere(e) || !samePlace(e, own)), own] : result.entries;
+    entries = own ? [...result.entries.filter((e) => !isHere(e) || !samePlace(e, own, book)), own] : result.entries;
   } else {
     // The local copy is this device's place even when another device wrote it
     // (it was adopted, or applied by `open`).
@@ -65,7 +61,7 @@ export function pickLatest(result: PendingOpenResult, deviceId: string): Latest 
   if (isHere(latest)) return { latest, previous: null }; // nothing moves
   const previous =
     sorted.find(isHere) ??
-    sorted.find((e) => !samePlace(e, latest)) ??
+    sorted.find((e) => !samePlace(e, latest, book)) ??
     null;
   return { latest, previous };
 }

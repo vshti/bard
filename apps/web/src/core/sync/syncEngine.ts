@@ -26,7 +26,6 @@ import {
   listenedAtOf,
   mergeBookmarks,
   NEVER_LISTENED,
-  SAME_PLACE_MS,
   sortEntries,
   timeOf,
   type Bookmark,
@@ -34,6 +33,7 @@ import {
   type OpenResult,
   type ProgressRecord,
 } from './records';
+import { equalPlace, samePlace, type BookParts, type Place } from './place';
 
 /**
  * The remote record store the engine talks to. A7: `driveAppDataStore`
@@ -142,8 +142,8 @@ export function onceStored(
   });
 }
 
-function farFromAll(pos: number, entries: ConflictEntry[]): boolean {
-  return entries.every((e) => Math.abs(e.bookPositionMs - pos) > SAME_PLACE_MS);
+function farFromAll(place: Place, others: Place[], book: BookParts | undefined): boolean {
+  return !others.some((o) => samePlace(o, place, book));
 }
 
 interface BookmarkFile {
@@ -165,9 +165,13 @@ function holdsPlace(local: ProgressRecord | undefined): local is ProgressRecord 
 }
 
 /** Whether both are the same place (30 s or less apart) and the local one was listened to later. */
-function isLaterHere(local: ProgressRecord | null, drive: ProgressRecord): local is ProgressRecord {
+function isLaterHere(
+  local: ProgressRecord | null,
+  drive: ProgressRecord,
+  book: BookParts | undefined,
+): local is ProgressRecord {
   if (!local || !holdsPlace(local) || local.pendingConflict?.length || drive.pendingConflict?.length) return false;
-  if (farFromAll(local.bookPositionMs, [entryOf(drive)])) return false;
+  if (farFromAll(local, [drive], book)) return false;
   return timeOf(listenedAtOf(local)) > timeOf(listenedAtOf(drive));
 }
 
@@ -239,6 +243,8 @@ export class SyncEngine {
     private readonly local: KeyValueStore,
     private readonly device: { id: string; name: string },
     private readonly now: () => Date = () => new Date(),
+    /** The files of a book as this device knows them, to compare places in two files. */
+    private readonly partsOf: (bookId: string) => BookParts | undefined = () => undefined,
   ) {
     this.deviceId = device.id;
   }
@@ -381,7 +387,7 @@ export class SyncEngine {
    * entry at that very place. Later listening at the same place counts (R3).
    */
   private placeTime(p: SavedPosition, base: ProgressRecord | undefined): string | undefined {
-    const at = (r: { bookPositionMs: number }): boolean => r.bookPositionMs === p.bookPositionMs;
+    const at = (r: Place): boolean => equalPlace(r, p);
     let time = p.listenedAt;
     if (time === undefined && base) {
       time = at(base)
@@ -389,7 +395,7 @@ export class SyncEngine {
         : base.pendingConflict?.find((e) => e.deviceId === this.device.id && at(e))?.listenedAt;
     }
     if (time === undefined) return !base && p.bookPositionMs === 0 ? NEVER_LISTENED : undefined;
-    if (base && !farFromAll(p.bookPositionMs, [entryOf(base)]) && timeOf(listenedAtOf(base)) > timeOf(time)) {
+    if (base && !farFromAll(p, [base], this.partsOf(p.bookId)) && timeOf(listenedAtOf(base)) > timeOf(time)) {
       return listenedAtOf(base);
     }
     return time;
@@ -404,7 +410,7 @@ export class SyncEngine {
    */
   private async keepNewer(base: ProgressRecord, p: SavedPosition): Promise<ProgressRecord | null> {
     if (p.listenedAt === undefined || base.pendingConflict?.length) return null;
-    if (!farFromAll(p.bookPositionMs, [entryOf(base)])) return null;
+    if (!farFromAll(p, [base], this.partsOf(p.bookId))) return null;
     if (timeOf(listenedAtOf(base)) <= timeOf(p.listenedAt)) return null;
     if (!p.finished || base.finished) return base;
     const queued = await this.flagQueued(p.bookId, true);
@@ -668,7 +674,7 @@ export class SyncEngine {
     const base = (await this.local.get<string | null>(`syncbase/progress/${r.bookId}.json`)) ?? null;
     if (base === version) return false;
     if (!local || !holdsPlace(local) || local.pendingConflict?.length || local.deviceId !== this.device.id) return true;
-    return farFromAll(r.bookPositionMs, [entryOf(local)]);
+    return farFromAll(r, [local], this.partsOf(r.bookId));
   }
 
   /**
@@ -920,7 +926,7 @@ export class SyncEngine {
     }
     if (
       !remoteRecord.pendingConflict?.length &&
-      Math.abs(remoteRecord.bookPositionMs - ourRecord.bookPositionMs) <= SAME_PLACE_MS
+      samePlace(remoteRecord, ourRecord, this.partsOf(ourRecord.bookId))
     ) {
       // Plan 1.2 Task 4: the same place (≤ 30 s) is not a conflict. The newer
       // write wins; a finished flag set on either side stays set, and so does
@@ -997,7 +1003,7 @@ export class SyncEngine {
   private buriedPlace(local: ProgressRecord, drive: ProgressRecord): ConflictEntry | undefined {
     const mine = (local.pendingConflict ?? []).filter((e) => e.deviceId === this.device.id);
     const latest = sortEntries(mine)[0];
-    if (!latest || !farFromAll(latest.bookPositionMs, [entryOf(drive)])) return undefined;
+    if (!latest || !farFromAll(latest, [drive], this.partsOf(drive.bookId))) return undefined;
     if (local.deviceId === this.device.id && timeOf(listenedAtOf(local)) >= timeOf(latest.listenedAt)) return undefined;
     return latest;
   }
@@ -1006,7 +1012,7 @@ export class SyncEngine {
   private isOwnNewer(local: ProgressRecord | undefined, drive: ProgressRecord): local is ProgressRecord {
     if (local?.deviceId !== this.device.id || drive.deviceId !== this.device.id) return false;
     if (local.pendingConflict?.length || drive.pendingConflict?.length) return false;
-    if (!farFromAll(local.bookPositionMs, [entryOf(drive)])) return false;
+    if (!farFromAll(local, [drive], this.partsOf(drive.bookId))) return false;
     return timeOf(listenedAtOf(local)) > timeOf(listenedAtOf(drive));
   }
 
@@ -1024,7 +1030,7 @@ export class SyncEngine {
   ): Promise<boolean> {
     if (result.kind !== 'ok' || !remoteRecord) return false;
     const { record } = result;
-    const later = record.deviceId === this.device.id && isLaterHere(record, remoteRecord);
+    const later = record.deviceId === this.device.id && isLaterHere(record, remoteRecord, this.partsOf(record.bookId));
     if (!later && !this.isOwnNewer(record, remoteRecord)) return false;
     const queueKey = `syncq/progress/${record.bookId}.json`;
     const queued = await this.local.get<QueueItem>(queueKey);
@@ -1102,7 +1108,7 @@ export class SyncEngine {
       // still to be asked about. It is also offered when Drive's place is the
       // newer one but would be asked about anyway.
       const buried = this.buriedPlace(localRecord, remoteRecord);
-      const asks = unseen && farFromAll(remoteRecord.bookPositionMs, [entryOf(localRecord)]);
+      const asks = unseen && farFromAll(remoteRecord, [localRecord], this.partsOf(bookId));
       if (buried && (asks || timeOf(buried.listenedAt) > timeOf(listenedAtOf(remoteRecord)))) {
         const entries = sortEntries([entryOf(remoteRecord), buried]);
         return { kind: 'conflict', record: remoteRecord, entries };
@@ -1114,7 +1120,7 @@ export class SyncEngine {
       unseen &&
       remoteRecord &&
       localRecord &&
-      Math.abs(remoteRecord.bookPositionMs - localRecord.bookPositionMs) > SAME_PLACE_MS
+      !samePlace(remoteRecord, localRecord, this.partsOf(bookId))
     ) {
       return { kind: 'other-device', local: localRecord, remote: remoteRecord };
     }
@@ -1122,7 +1128,7 @@ export class SyncEngine {
     if (remoteRecord && (!localRecord || (!onTop && remoteRecord.updatedAt >= localRecord.updatedAt))) {
       // The same place written later but listened to earlier, as by a late
       // upload: the listening here stays, or an older place could win from it.
-      const record = isLaterHere(localRecord, remoteRecord)
+      const record = isLaterHere(localRecord, remoteRecord, this.partsOf(bookId))
         ? this.withPlaceHere(remoteRecord, localRecord)
         : remoteRecord;
       await this.local.set(`progress/${bookId}`, record);
@@ -1198,7 +1204,7 @@ export class SyncEngine {
    * from every entry.
    */
   private withLocal(local: ProgressRecord, entries: ConflictEntry[]): ConflictEntry[] {
-    if (!farFromAll(local.bookPositionMs, entries)) return entries;
+    if (!farFromAll(local, entries, this.partsOf(local.bookId))) return entries;
     return [...entries, { ...entryOf(local), offline: true }];
   }
 
@@ -1208,7 +1214,7 @@ export class SyncEngine {
    * possibly older, time, and a place elsewhere would win from it.
    */
   private ownLatest(local: ProgressRecord | null, entries: ConflictEntry[]): { ownLatest?: ConflictEntry } {
-    if (!this.isUnsynced(local, entries) || farFromAll(local.bookPositionMs, entries)) return {};
+    if (!this.isUnsynced(local, entries) || farFromAll(local, entries, this.partsOf(local.bookId))) return {};
     return { ownLatest: { ...entryOf(local), offline: true } };
   }
 

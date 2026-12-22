@@ -9,7 +9,7 @@
 import { get } from 'svelte/store';
 import { expect, it, vi } from 'vitest';
 import { controllerState, library, openAndShow, openResult, streamingAvailable } from '../../src/ui/stores/app';
-import { ASK, BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs } from './devices';
+import { ASK, BOOK, bootDevice, newDevice, openPlain, remoteRecord, placeAt, totalMs } from './devices';
 import { FakeDrive } from './fakeDrive';
 
 /** B listens briefly, then A moves well ahead and syncs: B's next open must prompt. */
@@ -181,7 +181,7 @@ it('openAndShow (cover grid and Continue hero) raises the prompt for an other-de
   await openPlain(app);
   await app.ctx.controller.saveNow();
   await app.ctx.sync.flush();
-  const theirs = { ...remoteRecord(drive)!, bookPositionMs: Math.round(totalMs() * 0.7), deviceId: 'dev-a', deviceName: 'A', updatedAt: new Date(Date.now() + 60_000).toISOString() };
+  const theirs = { ...remoteRecord(drive)!, ...placeAt(Math.round(totalMs() * 0.7)), deviceId: 'dev-a', deviceName: 'A', updatedAt: new Date(Date.now() + 60_000).toISOString() };
   drive.writeAppData(`progress/${BOOK}.json`, JSON.stringify(theirs));
   openResult.set(null);
   location.hash = '#/';

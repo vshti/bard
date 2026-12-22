@@ -356,7 +356,7 @@ describe('not playing', () => {
     expect(b.state()).toMatchObject({ bookId: BOOK, bookMs: 45 * MIN, awaitingDecision: false });
 
     const other = newDevice(drive, 'b', {}, b.kv);
-    await drive.put(`progress/${BOOK}.json`, JSON.stringify({ ...drive.record(), bookPositionMs: 15 * MIN, partOffsetMs: 15 * MIN, listenedAt: iso(119), updatedAt: iso(119) }));
+    await drive.put(`progress/${BOOK}.json`, JSON.stringify({ ...drive.record(), bookPositionMs: 15 * MIN, partFileId: 'book-1-p1', partOffsetMs: 15 * MIN, listenedAt: iso(119), updatedAt: iso(119) }));
     drive.hold('get').release();
     const late = drive.hold('get');
     const stale = other.open();

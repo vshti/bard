@@ -18,6 +18,7 @@ import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
 import { PlayerController } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
+import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type { WebDownloads } from '../platform/web/downloads';
 import type { WebPkceAuth } from '../platform/web/auth';
@@ -151,7 +152,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const remote = driveAppDataStore(drive);
   const device = await loadDeviceIdentity(local);
   let rootIdCache = (await local.get<string>('library-root')) ?? null;
-  const sync = new SyncEngine(remote, local, device, deps.now);
+  const sync = new SyncEngine(remote, local, device, deps.now, (bookId) => {
+    const entry = books.rawEntry(bookId);
+    return entry && partsOfEntry(entry);
+  });
   const scanner = new LibraryScanner(drive, local);
   const index = new LibraryIndex(remote, local, drive);
   const covers = new CoverCache(drive, remote, local);

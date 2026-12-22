@@ -73,9 +73,6 @@ export type OpenResult =
 /** An open result that leaves open where the book resumes. */
 export type PendingOpenResult = Extract<OpenResult, { kind: 'other-device' | 'conflict' }>;
 
-/** Plan 1.2 Task 3: positions this close (inclusive) are the same place (spec §9). */
-export const SAME_PLACE_MS = 30_000;
-
 /** `listenedAt` of a book's first record at position 0: opened or marked, never listened to. */
 export const NEVER_LISTENED = '1970-01-01T00:00:00.000Z';
 

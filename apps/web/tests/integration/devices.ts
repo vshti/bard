@@ -10,7 +10,8 @@ import { get } from 'svelte/store';
 import { expect } from 'vitest';
 import type { ProgressRecord } from '../../src/core/sync/records';
 import { IdbStore } from '../../src/platform/web/storage';
-import { controllerState, library } from '../../src/ui/stores/app';
+import { Timeline } from '../../src/core/timeline';
+import { controllerState, indexEntries, library } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import type { FakeDrive } from './fakeDrive';
 import { bootTestApp, type BootedApp, type BootOptions } from './harness';
@@ -56,6 +57,13 @@ export async function openPlain(app: BootedApp): Promise<string> {
   const result = await app.ctx.openBook(get(library).books[BOOK]!);
   expect(['none', 'ok']).toContain(result.kind);
   return result.kind;
+}
+
+/** The test book's place at a time in the book, as a device would write it. */
+export function placeAt(bookMs: number): { partFileId: string; partOffsetMs: number; bookPositionMs: number } {
+  const { parts, chapters } = get(indexEntries)[BOOK]!;
+  const { partIndex, offsetMs } = new Timeline(parts, chapters).locate(bookMs);
+  return { partFileId: parts[partIndex]!.fileId, partOffsetMs: offsetMs, bookPositionMs: bookMs };
 }
 
 export function totalMs(): number {

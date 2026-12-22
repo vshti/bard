@@ -1043,5 +1043,300 @@
     "latest": "phone",
     "previous": "ipad",
     "previousPositionMs": 3620000
+  },
+  {
+    "name": "by file: another place at the same time in the book is where undo goes",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "bookPositionMs": 7800000,
+        "partFileId": "part-2",
+        "partOffsetMs": 600000,
+        "deviceId": "phone",
+        "deviceName": "phone",
+        "listenedAt": "2026-12-20T12:00:00.000Z"
+      },
+      "entries": [
+        {
+          "bookPositionMs": 7800000,
+          "partFileId": "part-2",
+          "partOffsetMs": 600000,
+          "deviceId": "phone",
+          "deviceName": "phone",
+          "listenedAt": "2026-12-20T12:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7800000,
+          "partFileId": "part-3",
+          "partOffsetMs": 600000,
+          "deviceId": "pc",
+          "deviceName": "pc",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "book": {
+      "parts": [
+        {
+          "fileId": "part-1",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-2",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-3",
+          "durationMs": 3600000
+        }
+      ],
+      "read": true
+    },
+    "latest": "phone",
+    "previous": "pc"
+  },
+  {
+    "name": "by file: one place, though the times in the book differ: nothing to undo",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "bookPositionMs": 4200000,
+        "partFileId": "part-2",
+        "partOffsetMs": 600000,
+        "deviceId": "phone",
+        "deviceName": "phone",
+        "listenedAt": "2026-12-20T12:00:00.000Z"
+      },
+      "entries": [
+        {
+          "bookPositionMs": 4200000,
+          "partFileId": "part-2",
+          "partOffsetMs": 600000,
+          "deviceId": "phone",
+          "deviceName": "phone",
+          "listenedAt": "2026-12-20T12:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7800000,
+          "partFileId": "part-2",
+          "partOffsetMs": 600000,
+          "deviceId": "pc",
+          "deviceName": "pc",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "book": {
+      "parts": [
+        {
+          "fileId": "part-1",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-2",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-3",
+          "durationMs": 3600000
+        }
+      ],
+      "read": true
+    },
+    "latest": "phone",
+    "previous": null
+  },
+  {
+    "name": "by file: both sides of a border are one place when the lengths were read",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "bookPositionMs": 3612000,
+        "partFileId": "part-2",
+        "partOffsetMs": 12000,
+        "deviceId": "phone",
+        "deviceName": "phone",
+        "listenedAt": "2026-12-20T12:00:00.000Z"
+      },
+      "entries": [
+        {
+          "bookPositionMs": 3612000,
+          "partFileId": "part-2",
+          "partOffsetMs": 12000,
+          "deviceId": "phone",
+          "deviceName": "phone",
+          "listenedAt": "2026-12-20T12:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3588000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3588000,
+          "deviceId": "pc",
+          "deviceName": "pc",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "book": {
+      "parts": [
+        {
+          "fileId": "part-1",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-2",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-3",
+          "durationMs": 3600000
+        }
+      ],
+      "read": true
+    },
+    "latest": "phone",
+    "previous": null
+  },
+  {
+    "name": "by file: both sides of a border are two places when a length is a guess",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T12:00:00.000Z",
+        "bookPositionMs": 3612000,
+        "partFileId": "part-2",
+        "partOffsetMs": 12000,
+        "deviceId": "phone",
+        "deviceName": "phone",
+        "listenedAt": "2026-12-20T12:00:00.000Z"
+      },
+      "entries": [
+        {
+          "bookPositionMs": 3612000,
+          "partFileId": "part-2",
+          "partOffsetMs": 12000,
+          "deviceId": "phone",
+          "deviceName": "phone",
+          "listenedAt": "2026-12-20T12:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 3588000,
+          "partFileId": "part-1",
+          "partOffsetMs": 3588000,
+          "deviceId": "pc",
+          "deviceName": "pc",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        }
+      ]
+    },
+    "book": {
+      "parts": [
+        {
+          "fileId": "part-1",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-2",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-3",
+          "durationMs": 3600000
+        }
+      ],
+      "read": false
+    },
+    "latest": "phone",
+    "previous": "pc"
+  },
+  {
+    "name": "by file: this device's later place beside its own older one, in another file: both count",
+    "deviceId": "ipad",
+    "result": {
+      "kind": "conflict",
+      "record": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-20T11:00:00.000Z",
+        "bookPositionMs": 300000,
+        "partFileId": "part-1",
+        "partOffsetMs": 300000,
+        "deviceId": "phone",
+        "deviceName": "phone",
+        "listenedAt": "2026-12-20T11:00:00.000Z"
+      },
+      "entries": [
+        {
+          "bookPositionMs": 300000,
+          "partFileId": "part-1",
+          "partOffsetMs": 300000,
+          "deviceId": "phone",
+          "deviceName": "phone",
+          "listenedAt": "2026-12-20T11:00:00.000Z"
+        },
+        {
+          "bookPositionMs": 7800000,
+          "partFileId": "part-3",
+          "partOffsetMs": 600000,
+          "deviceId": "ipad",
+          "deviceName": "ipad",
+          "listenedAt": "2026-12-20T10:00:00.000Z"
+        }
+      ],
+      "ownLatest": {
+        "bookPositionMs": 312000,
+        "partFileId": "part-1",
+        "partOffsetMs": 312000,
+        "deviceId": "ipad",
+        "deviceName": "ipad",
+        "listenedAt": "2026-12-20T12:00:00.000Z",
+        "offline": true
+      }
+    },
+    "book": {
+      "parts": [
+        {
+          "fileId": "part-1",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-2",
+          "durationMs": 3600000
+        },
+        {
+          "fileId": "part-3",
+          "durationMs": 3600000
+        }
+      ],
+      "read": true
+    },
+    "latest": "ipad",
+    "previous": null,
+    "latestPositionMs": 312000
   }
 ]

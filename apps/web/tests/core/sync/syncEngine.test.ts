@@ -98,7 +98,7 @@ function record(
     schemaVersion: 1,
     bookId: BOOK,
     partFileId: 'part-0',
-    partOffsetMs: 0,
+    partOffsetMs: overrides.bookPositionMs ?? 0, // one long file: the same as the time in the book
     bookPositionMs: 0,
     speed: 1,
     finished: false,
@@ -1191,7 +1191,7 @@ for (const [name, theirPos] of [
   test(`a save made while a flush uploads ${name} is not lost`, async () => {
     const { remote, local, engine } = await unanswered();
     const file = remote.files.get(FILE)!;
-    remote.files.set(FILE, { ...file, text: JSON.stringify({ ...JSON.parse(file.text), bookPositionMs: theirPos, finished: true }) });
+    remote.files.set(FILE, { ...file, text: JSON.stringify({ ...JSON.parse(file.text), partOffsetMs: theirPos, bookPositionMs: theirPos, finished: true }) });
     const realPut = remote.put.bind(remote);
     remote.put = async (n, text) => {
       remote.put = realPut;
@@ -1228,7 +1228,7 @@ test("open keeps another device's finished mark when the local place is the newe
 test('a finished mark removed while a flush uploads a merge stays removed', async () => {
   const { remote, engine } = await unanswered();
   const file = remote.files.get(FILE)!;
-  remote.files.set(FILE, { ...file, text: JSON.stringify({ ...JSON.parse(file.text), bookPositionMs: 2_010_000 }) });
+  remote.files.set(FILE, { ...file, text: JSON.stringify({ ...JSON.parse(file.text), partOffsetMs: 2_010_000, bookPositionMs: 2_010_000 }) });
   await engine.setFinished(BOOK, true);
   const realPut = remote.put.bind(remote);
   remote.put = async (n, text) => {
@@ -1365,7 +1365,7 @@ test('a flag changed again while the first is uploading still reaches Drive', as
 test('a settled conflict near this place leaves no question, and saves sync again', async () => {
   const { remote, local, engine } = await listeningKeptHere();
   const { pendingConflict: _settled, ...rest } = inDrive(remote);
-  remote.files.set(FILE, { text: JSON.stringify({ ...rest, bookPositionMs: 2_990_000, updatedAt: '2023-11-14T22:13:21.000Z' }), version: 'settled' });
+  remote.files.set(FILE, { text: JSON.stringify({ ...rest, partOffsetMs: 2_990_000, bookPositionMs: 2_990_000, updatedAt: '2023-11-14T22:13:21.000Z' }), version: 'settled' });
   expect(await engine.open(BOOK)).toMatchObject({ kind: 'ok', record: { bookPositionMs: 3_000_000 } });
   expect(localProgress(local).pendingConflict).toBeUndefined();
   await savePos(engine, 3_100_000);
@@ -1590,4 +1590,48 @@ test('hasProgressInDrive: whether any device has uploaded a position; rejects wh
   expect(await engine.hasProgressInDrive(BOOK)).toBe(true);
   remote.failGet = new TypeError('Failed to fetch');
   await expect(engine.hasProgressInDrive(BOOK)).rejects.toThrow('Failed to fetch');
+});
+
+// ---- place by file: devices whose lengths of the same files differ.
+
+/** A place in file `part-<n>`, `min` minutes in; `book` is the time in the book its device has for it. */
+const inFile = (n: number, min: number, book: number) => ({
+  bookId: BOOK,
+  partFileId: `part-${n}`,
+  partOffsetMs: min * 60_000,
+  bookPositionMs: book * 60_000,
+  speed: 1,
+  finished: false,
+});
+
+async function offlineAfter(there: ReturnType<typeof inFile>, here: ReturnType<typeof inFile>) {
+  const remote = new MemoryAppDataStore();
+  let clock = 0;
+  const now = () => new Date(1_700_000_000_000 + (clock += 60_000));
+  const a = makeEngine(remote, new MemoryKeyValueStore(), android, now);
+  const b = makeEngine(remote, new MemoryKeyValueStore(), windows, now);
+  await a.save(there);
+  await a.flush();
+  await b.save(here);
+  await b.flush();
+  return { a, drive: JSON.parse(remote.files.get(FILE)!.text) as ProgressRecord };
+}
+
+test('two files at the same time in the book are two places: both are kept', async () => {
+  const { drive } = await offlineAfter(inFile(2, 10, 130), inFile(1, 10, 130));
+  expect(drive).toMatchObject({ partFileId: 'part-2', pendingConflict: [{ partFileId: 'part-1', partOffsetMs: 600_000 }] });
+});
+
+test('the same place in a file is one place, though the times in the book differ', async () => {
+  const { a, drive } = await offlineAfter(inFile(1, 10, 70), inFile(1, 10.4, 130));
+  expect(drive.pendingConflict).toBeUndefined();
+  expect(drive).toMatchObject({ partFileId: 'part-1', deviceId: windows.id });
+  expect((await a.open(BOOK)).kind).toBe('ok');
+});
+
+test('a new time in the book alone is not listening', async () => {
+  const { a } = await offlineAfter(inFile(1, 10, 70), inFile(1, 10, 70));
+  const before = await a.save(inFile(1, 10, 70));
+  const after = await a.save(inFile(1, 10, 130));
+  expect(after.listenedAt).toBe(before.listenedAt);
 });
