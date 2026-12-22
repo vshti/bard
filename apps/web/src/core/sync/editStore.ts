@@ -12,6 +12,12 @@
  *
  * Whether an image still has to be uploaded is not stored: it does while the
  * folder in Drive doesn't list it. So that survives a restart by itself.
+ *
+ * Another tab may use the same local storage. So every write starts from the
+ * stored entry, read again and joined with what this tab knows (`joined`).
+ * Two tabs that write one book within the moment between that read and the
+ * write can still cover each other; the tab whose edit was lost puts it back
+ * at its next change or sync, if it is still open.
  */
 import type { KeyValueStore } from '../../platform/types';
 import { base64ToBytes, bytesToBase64 } from '../library/covers';
@@ -50,6 +56,18 @@ function coverName(edits: BookEdits | undefined): string | null {
   return edits?.cover && 'value' in edits.cover ? edits.cover.value : null;
 }
 
+/** One entry that includes both: this tab's and the stored one. */
+function joined(mine: Saved, stored: Saved): Saved {
+  const edits = mergeEdits(mine.edits, stored.edits);
+  const text = textOf(edits);
+  // Usual: the stored one has it all, and what it says of Drive is true of it.
+  if (text === textOf(stored.edits)) return stored;
+  const unsent = mine.unsent || stored.unsent;
+  if (text === textOf(mine.edits)) return { ...mine, unsent };
+  // Neither version stands for the two together: no version, so Drive's file is read and compared again.
+  return { edits, remoteVersion: null, unsent };
+}
+
 function inTime<T>(answer: Promise<T>, what: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`Drive did not answer in time: ${what}`)), READ_LIMIT_MS);
@@ -61,8 +79,10 @@ export class EditStore {
   private readonly remote: AppDataStore;
   private readonly local: KeyValueStore;
   private readonly now: () => Date;
-  /** What local storage holds, by book id. */
+  /** What local storage held when this tab last looked, by book id. */
   private readonly saved = new Map<string, Saved>();
+  /** Books whose edits changed since `tell` last ran. */
+  private readonly news = new Set<string>();
   private readonly listeners = new Set<(bookIds: string[]) => void>();
   private loading: Promise<void> | null = null;
   /** The last local write of each book. */
@@ -86,17 +106,27 @@ export class EditStore {
   }
 
   private async load(): Promise<void> {
-    const keys = await this.local.keys(LOCAL_EDITS);
-    await Promise.all(
-      keys.map(async (key) => {
-        const bookId = key.slice(LOCAL_EDITS.length);
-        const raw = await this.local.get<Partial<Saved>>(key);
-        const edits = parseEdits(JSON.stringify(raw?.edits ?? null));
-        if (!raw || !edits || edits === 'newer' || edits.bookId !== bookId) return;
-        const remoteVersion = typeof raw.remoteVersion === 'string' ? raw.remoteVersion : null;
-        this.saved.set(bookId, { edits, remoteVersion, unsent: raw.unsent === true });
-      }),
-    );
+    const ids = await this.storedIds();
+    // Filled only once every read has succeeded: a late one must not bring back an old entry.
+    const found = await Promise.all(ids.map((id) => this.read(id)));
+    ids.forEach((id, i) => {
+      const entry = found[i];
+      if (entry && entry !== 'newer') this.saved.set(id, entry);
+    });
+  }
+
+  private async storedIds(): Promise<string[]> {
+    return (await this.local.keys(LOCAL_EDITS)).map((key) => key.slice(LOCAL_EDITS.length));
+  }
+
+  /** The stored entry; null when there is none or it is damaged. */
+  private async read(bookId: string): Promise<Saved | 'newer' | null> {
+    const raw = await this.local.get<Partial<Saved>>(LOCAL_EDITS + bookId);
+    const edits = parseEdits(JSON.stringify(raw?.edits ?? null));
+    if (edits === 'newer') return 'newer';
+    if (!raw || !edits || edits.bookId !== bookId) return null;
+    const remoteVersion = typeof raw.remoteVersion === 'string' ? raw.remoteVersion : null;
+    return { edits, remoteVersion, unsent: raw.unsent === true };
   }
 
   /** The edits of every edited book, by book id. */
@@ -112,7 +142,11 @@ export class EditStore {
     };
   }
 
-  private emit(bookIds: string[]): void {
+  /** Reports the books in `news`, if any. */
+  private tell(): void {
+    if (this.news.size === 0) return;
+    const bookIds = [...this.news];
+    this.news.clear();
     for (const cb of [...this.listeners]) {
       try {
         cb(bookIds);
@@ -125,12 +159,13 @@ export class EditStore {
   /**
    * Saves on this device and marks it unsent; resolves once stored. With
    * `cover`, stores the image and sets the cover field. Rejects, with nothing
-   * changed, when it can't be stored or holds an unusable value.
+   * changed, when it can't be stored, holds an unusable value, or the stored
+   * entry is a newer Bard's.
    */
   async change(bookId: string, change: EditChange, cover?: CoverImage): Promise<void> {
     await this.loadLocal();
-    const changed = await this.locally(bookId, async () => {
-      const old = this.saved.get(bookId);
+    const write = this.locally(bookId, async () => {
+      const old = await this.current(bookId);
       const now = this.now();
       let image: string | null = null;
       if (cover) {
@@ -139,7 +174,7 @@ export class EditStore {
         image = `${bookId}-${timeOf(at)}.jpg`;
       }
       const edits = changeEdits(old?.edits, bookId, image ? { ...change, cover: { value: image } } : change, now);
-      if (textOf(edits) === textOf(old?.edits ?? { schemaVersion: 1, bookId })) return false;
+      if (textOf(edits) === textOf(old?.edits ?? { schemaVersion: 1, bookId })) return;
 
       if (cover && image) {
         await this.local.set(LOCAL_COVERS + image, new Blob([new Uint8Array(cover.data)], { type: cover.mime }));
@@ -150,9 +185,8 @@ export class EditStore {
         if (image) await this.dropImage(image);
         throw err;
       }
-      return true;
     });
-    if (changed) this.emit([bookId]);
+    await write.finally(() => this.tell());
   }
 
   /** One at a time per book, so no write works from a copy another has just replaced. Never waits for Drive. */
@@ -165,11 +199,35 @@ export class EditStore {
     return run;
   }
 
-  /** Local storage first, then what `all()` shows. Only within `locally`. */
-  private async store(bookId: string, next: Saved): Promise<void> {
-    const before = coverName(this.saved.get(bookId)?.edits);
-    await this.local.set(LOCAL_EDITS + bookId, next);
+  /**
+   * This book's entry with what other tabs stored; `all()` shows it from here
+   * on. Throws when a newer Bard stored it: that must not be overwritten. Only
+   * within `locally`, as the first step of every write.
+   */
+  private async current(bookId: string): Promise<Saved | undefined> {
+    const stored = await this.read(bookId);
+    if (stored === 'newer') throw new Error(`A newer Bard stored the edits of ${bookId}.`);
+    const mine = this.saved.get(bookId);
+    if (!stored) return mine;
+    const both = mine ? joined(mine, stored) : stored;
+    if (textOf(both.edits) === textOf(stored.edits)) this.show(bookId, both);
+    else await this.store(bookId, both, coverName(stored.edits)); // the stored one lost something
+    return both;
+  }
+
+  private show(bookId: string, next: Saved): void {
+    const before = this.saved.get(bookId);
     this.saved.set(bookId, next);
+    if (!before || textOf(before.edits) !== textOf(next.edits)) this.news.add(bookId);
+  }
+
+  /**
+   * Local storage first, then what `all()` shows; then drops the image the
+   * entry no longer names. Only within `locally`, after `current`.
+   */
+  private async store(bookId: string, next: Saved, before = coverName(this.saved.get(bookId)?.edits)): Promise<void> {
+    await this.local.set(LOCAL_EDITS + bookId, next);
+    this.show(bookId, next);
     if (before && before !== coverName(next.edits)) await this.dropImage(before);
   }
 
@@ -204,6 +262,17 @@ export class EditStore {
 
   private async run(): Promise<void> {
     await this.loadLocal();
+    const skip = new Set<string>();
+    for (const id of new Set([...(await this.storedIds()), ...this.saved.keys()])) {
+      try {
+        await this.locally(id, () => this.current(id));
+      } catch (err) {
+        skip.add(id);
+        console.warn(`bard edits: could not use the stored edits of ${id}:`, err);
+      }
+    }
+    this.tell();
+
     // One request for both folders: `edits/` and `edit-covers/`.
     const listed = await inTime(this.remote.list('edit'), 'the edits');
     const versions = new Map<string, string>();
@@ -215,17 +284,16 @@ export class EditStore {
 
     // All reads come first, so other devices' edits show without waiting for an upload.
     const differs = new Set<string>();
-    const skip = new Set<string>();
-    const changed: string[] = [];
-    const toRead = [...versions].filter(([id, version]) => this.saved.get(id)?.remoteVersion !== version).map(([id]) => id);
+    const toRead = [...versions]
+      .filter(([id, version]) => !skip.has(id) && this.saved.get(id)?.remoteVersion !== version)
+      .map(([id]) => id);
     const reader = async (): Promise<void> => {
       for (let id = toRead.shift(); id !== undefined; id = toRead.shift()) {
         try {
           const found = await this.fetch(id);
-          if (found.changed) changed.push(id);
-          if (found.is === 'differs') differs.add(id);
-          if (found.is === 'closed') skip.add(id);
-          if (found.is === 'gone') versions.delete(id);
+          if (found === 'differs') differs.add(id);
+          if (found === 'closed') skip.add(id);
+          if (found === 'gone') versions.delete(id);
         } catch (err) {
           skip.add(id);
           console.warn(`bard edits: could not read the edits of ${id}:`, err);
@@ -233,7 +301,7 @@ export class EditStore {
       }
     };
     await Promise.all(Array.from({ length: READS_AT_ONCE }, reader));
-    if (changed.length > 0) this.emit(changed);
+    this.tell();
 
     for (const [id, saved] of [...this.saved]) {
       // Only what was made here and not sent, or what this Drive already has a file for:
@@ -244,6 +312,7 @@ export class EditStore {
       } catch (err) {
         console.warn(`bard edits: could not send the edits of ${id}:`, err);
       }
+      this.tell();
     }
   }
 
@@ -251,15 +320,15 @@ export class EditStore {
    * Lays Drive's file under this device's edits. `differs`: Drive should get
    * the result. `closed`: not to be written. `gone`: deleted since the listing.
    */
-  private async fetch(bookId: string): Promise<{ is: 'same' | 'differs' | 'closed' | 'gone'; changed?: boolean }> {
+  private async fetch(bookId: string): Promise<'same' | 'differs' | 'closed' | 'gone'> {
     const file = await inTime(this.remote.get(`${EDITS}${bookId}.json`), bookId);
-    if (!file) return { is: 'gone' };
+    if (!file) return 'gone';
     const theirs = parseEdits(file.text);
-    if (theirs === 'newer') return { is: 'closed' };
-    if (!theirs || theirs.bookId !== bookId) return { is: this.saved.has(bookId) ? 'differs' : 'closed' };
+    if (theirs === 'newer') return 'closed';
+    if (!theirs || theirs.bookId !== bookId) return this.saved.has(bookId) ? 'differs' : 'closed';
 
     return this.locally(bookId, async () => {
-      const old = this.saved.get(bookId);
+      const old = await this.current(bookId);
       const edits = old ? mergeEdits(old.edits, theirs) : theirs;
       const same = textOf(edits) === textOf(theirs);
       // Until Drive has the result its version isn't noted, so a send that fails is found again.
@@ -267,14 +336,20 @@ export class EditStore {
         bookId,
         same || !old ? { edits, remoteVersion: file.version, unsent: false } : { ...old, edits },
       );
-      return { is: same ? 'same' : 'differs', changed: !old || textOf(old.edits) !== textOf(edits) };
+      return same ? 'same' : 'differs';
     });
+  }
+
+  /** The entry as it is now, with what other tabs did meanwhile. */
+  private async look(bookId: string): Promise<Saved> {
+    return (await this.locally(bookId, () => this.current(bookId)))!;
   }
 
   /** Uploads the cover if Drive lacks it, then the record if it is unsent or `differs`, then deletes older covers. */
   private async send(bookId: string, differs: boolean, covers: Set<string>): Promise<void> {
+    let entry = await this.look(bookId);
     for (;;) {
-      const name = coverName(this.saved.get(bookId)?.edits);
+      const name = coverName(entry.edits);
       if (!name || covers.has(name)) break;
       const image = await this.local.get<Blob>(LOCAL_COVERS + name);
       if (image) {
@@ -282,16 +357,17 @@ export class EditStore {
         covers.add(name);
       }
       // Replaced meanwhile: the new one has to be there first, too.
-      if (coverName(this.saved.get(bookId)?.edits) === name) break;
+      entry = await this.look(bookId);
+      if (coverName(entry.edits) === name) break;
     }
 
-    const { edits, unsent } = this.saved.get(bookId)!;
+    const { edits, unsent } = entry;
     if (!unsent && !differs) return;
     const text = textOf(edits);
     const { version } = await this.remote.put(`${EDITS}${bookId}.json`, text);
     await this.locally(bookId, async () => {
-      const current = this.saved.get(bookId)!;
-      // A change made during the upload stays unsent.
+      const current = (await this.current(bookId))!;
+      // A change made during the upload, here or in another tab, stays unsent.
       await this.store(bookId, { ...current, remoteVersion: version, unsent: textOf(current.edits) !== text });
     });
 

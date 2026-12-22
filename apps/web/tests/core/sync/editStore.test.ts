@@ -2,7 +2,7 @@
  * Book edits kept on the device and synced through Drive (plan 1.6 Task 2),
  * against an in-memory Drive that can fail and pause calls.
  */
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
 import { changeEdits, parseEdits, type BookEdits } from '../../../src/core/library/edits';
 import { bytesToBase64 } from '../../../src/core/library/covers';
 import { EditStore, type CoverImage } from '../../../src/core/sync/editStore';
@@ -102,9 +102,24 @@ function gate(): { until: Promise<void>; open: () => void } {
   return { until, open };
 }
 
+let warn: MockInstance<typeof console.warn>;
+/** The warnings so far all match, and there was one. Any other fails the test at its end. */
+function warned(text: RegExp): void {
+  expect(warn).toHaveBeenCalled();
+  for (const [message] of warn.mock.calls) expect(message).toMatch(text);
+  warn.mockClear();
+}
+
+beforeEach(() => {
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
 afterEach(() => {
   clock = START;
   vi.useRealTimers();
+  const unexpected = warn.mock.calls;
+  warn.mockRestore();
+  expect(unexpected).toEqual([]);
 });
 
 describe('on this device', () => {
@@ -115,6 +130,7 @@ describe('on this device', () => {
     await store.change('b', title('T'));
     expect(store.all().b!.title).toMatchObject({ value: 'T' });
     await store.sync();
+    warned(/sync failed/);
 
     const later = device(drive, local).store;
     await later.loadLocal();
@@ -158,6 +174,44 @@ describe('on this device', () => {
     const later = device(new MemoryDrive(), local).store;
     await later.loadLocal();
     expect(Object.keys(later.all())).toEqual(['b']);
+  });
+
+  test('a load that fails half way leaves nothing behind that a later one could bring back', async () => {
+    const { local, store: first } = device(new MemoryDrive());
+    await first.change('a', title('Old'));
+    await first.change('b', title('B'));
+    const { store } = device(new MemoryDrive(), local);
+    const slow = gate();
+    const get = local.get.bind(local);
+    const reads = vi.spyOn(local, 'get').mockImplementation(async (key: string) => {
+      if (key === 'bard-edits/b') throw new Error('cannot read');
+      const value = await get(key);
+      await slow.until;
+      return value as never;
+    });
+    await expect(store.loadLocal()).rejects.toThrow('cannot read');
+    reads.mockRestore();
+    await store.change('a', title('New'));
+    slow.open();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(store.all().a!.title).toMatchObject({ value: 'New' });
+    expect(Object.keys(store.all()).sort()).toEqual(['a', 'b']);
+  });
+
+  test('an entry of a newer Bard is not shown and never overwritten', async () => {
+    const newer = { edits: { schemaVersion: 2, bookId: 'b' }, remoteVersion: null, unsent: true };
+    const drive = new MemoryDrive();
+    drive.write('edits/b.json', JSON.stringify(changeEdits(undefined, 'b', title('T'), now())));
+    const { store, local } = device(drive);
+    local.map.set('bard-edits/b', newer);
+    await expect(store.change('b', author('A'), image(1))).rejects.toThrow(/newer/);
+    await store.change('c', title('C'));
+    await store.sync();
+    warned(/edits of b/);
+    expect(local.map.get('bard-edits/b')).toBe(newer);
+    expect(localCovers(local)).toEqual([]);
+    expect(Object.keys(store.all())).toEqual(['c']);
+    expect(drive.writes()).toEqual(['put edits/c.json']);
   });
 
   test('a change that changes nothing is not stored or sent', async () => {
@@ -233,6 +287,7 @@ describe('sync', () => {
     drive.write('edits/b.json', JSON.stringify(changeEdits(undefined, 'b', author('A'), now())));
     drive.failing.add('put ');
     await store.sync();
+    warned(/could not send the edits of b/);
     drive.failing.clear();
     await device(drive, local).store.sync();
     expect(drive.edits('b')).toMatchObject({ title: { value: 'T' }, author: { value: 'A' } });
@@ -292,6 +347,7 @@ describe('sync', () => {
     drive.write('edits/b.json', JSON.stringify(changeEdits(undefined, 'b', author('A'), now())));
     drive.failing.add('put ');
     await store.sync();
+    warned(/could not send the edits of b/);
     const other = new MemoryDrive();
     await device(other, local).store.sync();
     expect(other.writes()).toEqual([]);
@@ -335,6 +391,7 @@ describe('sync', () => {
     drive.write('edits/c.json', JSON.stringify(changeEdits(undefined, 'c', author('C'), now())));
     drive.failing.add('put edits/a.json').add('get edits/c.json');
     await store.sync();
+    warned(/could not (send the edits of a|read the edits of c)/);
     expect(drive.writes()).toEqual(['put edits/a.json', 'put edits/b.json']);
     drive.failing.clear();
     await store.sync();
@@ -348,6 +405,7 @@ describe('sync', () => {
     await store.change('b', title('T'));
     drive.failing.add('list ');
     await store.sync();
+    warned(/sync failed/);
     expect(drive.writes()).toEqual([]);
     drive.failing.clear();
     await store.sync();
@@ -360,6 +418,7 @@ describe('sync', () => {
     const { store, local } = device(drive);
     local.failing = '';
     await store.sync();
+    warned(/could not read the edits of b/);
     expect(store.all()).toEqual({});
     local.failing = null;
     await store.sync();
@@ -377,12 +436,14 @@ describe('sync', () => {
     let done = store.sync();
     await vi.advanceTimersByTimeAsync(15_000);
     await done;
+    warned(/could not read the edits of a/);
     expect(drive.writes()).toEqual(['put edits/b.json']);
 
     drive.paused.set('list ', never);
     done = store.sync();
     await vi.advanceTimersByTimeAsync(15_000);
     await done;
+    warned(/sync failed/);
   });
 });
 
@@ -410,6 +471,7 @@ describe('covers', () => {
     const name = coverOf(store.all().b);
     drive.failing.add('put edit-covers/');
     await store.sync();
+    warned(/could not send the edits of b/);
     expect(drive.writes()).toEqual([`put edit-covers/${name}`]);
     drive.failing.clear();
     await device(drive, local).store.sync();
@@ -422,6 +484,7 @@ describe('covers', () => {
     await store.change('b', {}, image(1));
     drive.failing.add('put edits/');
     await store.sync();
+    warned(/could not send the edits of b/);
     drive.writes();
     drive.failing.clear();
     await store.sync();
@@ -459,6 +522,7 @@ describe('covers', () => {
     await store.change('b', { cover: null });
     drive.failing.add('put edits/');
     await store.sync();
+    warned(/could not send the edits of b/);
     expect(drive.files.has(`edit-covers/${old}`)).toBe(true);
     drive.failing.clear();
     await store.sync();
@@ -474,6 +538,7 @@ describe('covers', () => {
     const newer = coverOf(b.all().b);
     drive.failing.add('put edits/');
     await b.sync();
+    warned(/could not send the edits of b/);
     drive.failing.clear();
     await a.sync();
     expect(drive.files.has(`edit-covers/${newer}`)).toBe(true);
@@ -561,6 +626,124 @@ describe('covers', () => {
   });
 });
 
+/** Two stores on one local storage, both started before anything was saved. */
+async function twoTabs(drive = new MemoryDrive()): Promise<{ drive: MemoryDrive; local: MemoryKv; one: EditStore; two: EditStore }> {
+  const { store: one, local } = device(drive);
+  const two = device(drive, local).store;
+  await Promise.all([one.loadLocal(), two.loadLocal()]);
+  return { drive, local, one, two };
+}
+
+describe('two tabs on one device', () => {
+  test('offline changes of one book in both tabs stay and are sent after a restart', async () => {
+    const { drive, local, one, two } = await twoTabs();
+    await one.change('b', title('T'));
+    const heard = vi.fn();
+    two.onChange(heard);
+    await two.change('b', author('A'));
+    expect(two.all().b).toMatchObject({ title: { value: 'T' }, author: { value: 'A' } });
+    expect(heard.mock.calls).toEqual([[['b']]]);
+    await device(drive, local).store.sync();
+    expect(drive.edits('b')).toMatchObject({ title: { value: 'T' }, author: { value: 'A' } });
+  });
+
+  test("a tab that fetches another device's change keeps and sends the other tab's", async () => {
+    const { drive, local, one, two } = await twoTabs();
+    await one.change('b', title('T'));
+    drive.write('edits/b.json', JSON.stringify(changeEdits(undefined, 'b', author('A'), now())));
+    drive.failing.add('put ');
+    await two.sync();
+    warned(/could not send the edits of b/);
+    expect(local.map.get('bard-edits/b')).toMatchObject({ edits: { title: { value: 'T' }, author: { value: 'A' } }, unsent: true });
+    drive.failing.clear();
+    await device(drive, local).store.sync();
+    expect(drive.edits('b')).toMatchObject({ title: { value: 'T' }, author: { value: 'A' } });
+  });
+
+  test('a change in the other tab while a file is read or written is kept and stays unsent', async () => {
+    for (const call of ['get ', 'put ']) {
+      const { drive, local, one, two } = await twoTabs();
+      drive.write('edits/b.json', JSON.stringify(changeEdits(undefined, 'b', author('A'), now())));
+      await two.change('b', { seriesIndex: { value: 3 } });
+      const { until, open } = gate();
+      drive.paused.set(call, until);
+      const run = two.sync();
+      await vi.waitFor(() => expect(drive.calls).toContain(`${call}edits/b.json`));
+      await one.change('b', title('T'));
+      if (call === 'get ') drive.failing.add('put ');
+      open();
+      await run;
+      if (call === 'get ') warned(/could not send the edits of b/);
+      expect(local.map.get('bard-edits/b')).toMatchObject({ edits: { title: { value: 'T' }, author: { value: 'A' } }, unsent: true });
+      expect(two.all().b!.title).toMatchObject({ value: 'T' });
+      drive.failing.clear();
+      await device(drive, local).store.sync();
+      expect(drive.edits('b')).toMatchObject({ title: { value: 'T' }, author: { value: 'A' }, seriesIndex: { value: 3 } });
+    }
+  });
+
+  test("a book only the other tab knows is shown, reported and sent by this tab's sync", async () => {
+    const { drive, one, two } = await twoTabs();
+    await one.change('b', title('T'));
+    const heard = vi.fn();
+    two.onChange(heard);
+    await two.sync();
+    expect(heard.mock.calls).toEqual([[['b']]]);
+    expect(two.all()).toEqual(one.all());
+    expect(drive.edits('b')).toEqual(one.all().b);
+    drive.writes();
+    await one.sync(); // sees that it was sent
+    expect(drive.writes()).toEqual([]);
+  });
+
+  test("a cover set in the other tab keeps its image, and a replaced one's goes", async () => {
+    const { drive, local, one, two } = await twoTabs();
+    await one.change('b', {}, image(1));
+    await two.sync();
+    await one.change('b', {}, image(2));
+    const name = coverOf(one.all().b);
+    await two.change('b', title('T'));
+    expect(coverOf(two.all().b)).toBe(name);
+    expect(localCovers(local)).toEqual([`bard-edit-covers/${name}`]);
+    await two.sync();
+    expect([...drive.files.keys()].sort()).toEqual([`edit-covers/${name}`, 'edits/b.json']);
+
+    await one.change('b', {}, image(3));
+    await two.change('b', {}, image(4));
+    expect(localCovers(local)).toEqual([`bard-edit-covers/${coverOf(two.all().b)}`]);
+  });
+
+  test("the other tab's change to a book this tab has sent is sent by this tab's sync", async () => {
+    const { drive, one, two } = await twoTabs();
+    await one.change('b', title('T'));
+    await two.sync();
+    await one.change('b', author('A'));
+    await two.sync();
+    expect(drive.edits('b')).toEqual(one.all().b);
+  });
+
+  test('a stored unsent edit stays unsent when it is joined with one this tab has sent', async () => {
+    const { drive, local, one } = await twoTabs();
+    await one.change('b', title('T'));
+    await one.sync();
+    drive.files.clear();
+    local.map.set('bard-edits/b', { edits: changeEdits(undefined, 'b', author('A'), now()), remoteVersion: null, unsent: true });
+    await one.sync();
+    expect(drive.edits('b')).toMatchObject({ title: { value: 'T' }, author: { value: 'A' } });
+  });
+
+  test('an edit the stored entry lost is put back from memory and compared with Drive again', async () => {
+    const { drive, local, one } = await twoTabs();
+    await one.change('b', title('T'));
+    await one.sync();
+    const version = drive.write('edits/b.json', JSON.stringify(changeEdits(undefined, 'b', author('A'), now())));
+    local.map.set('bard-edits/b', { edits: drive.edits('b'), remoteVersion: version, unsent: false });
+    await one.sync();
+    expect(drive.edits('b')).toMatchObject({ title: { value: 'T' }, author: { value: 'A' } });
+    expect(local.map.get('bard-edits/b')).toMatchObject({ edits: one.all().b, unsent: false });
+  });
+});
+
 describe('onChange', () => {
   test('reports changes from here and from Drive, and is silent when nothing changed', async () => {
     const drive = new MemoryDrive();
@@ -599,13 +782,12 @@ describe('onChange', () => {
   });
 
   test('a listener that throws does not make a saved change look failed', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { store } = device(new MemoryDrive());
     store.onChange(() => {
       throw new Error('paint');
     });
     await store.change('b', title('T'));
     expect(store.all().b!.title).toMatchObject({ value: 'T' });
-    warn.mockRestore();
+    warned(/a listener failed/);
   });
 });
