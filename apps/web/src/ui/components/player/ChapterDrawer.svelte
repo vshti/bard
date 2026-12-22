@@ -3,6 +3,7 @@
   // the scene from the right and moves nothing under it. The player opens it
   // through `playerSheet === 'chapters'`, so the "a menu is open" hold keeps
   // the controls up. Picking a chapter leaves it open.
+  // Plan 1.7 Task 4: dragged to the right it closes, by the same `onClose`.
   import { tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import {
@@ -16,6 +17,7 @@
   } from '../../stores/app';
   import { orderedSeriesBooks } from '../../libraryView';
   import { sheetAnchor } from '../../stores/layout';
+  import { panelDrag } from '../../gestures/panelDrag';
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
   import Icon from '../../icons/Icon.svelte';
@@ -24,6 +26,12 @@
 
   let tab = $state<'chapters' | 'bookmarks'>('chapters');
   let scroller = $state<HTMLElement | null>(null);
+
+  const drag = panelDrag('right', () => onClose);
+  /** Every other way to close it. */
+  function close(): void {
+    if (!drag.closing()) onClose();
+  }
 
   // Primitives, so a playback tick re-runs none of the effects below.
   const bookId = $derived($controllerState?.bookId);
@@ -89,21 +97,23 @@
   }
 
   function onKeydown(e: KeyboardEvent): void {
-    if (open && e.key === 'Escape') onClose();
+    if (!open) return;
+    if (drag.closing()) e.preventDefault(); // nor may Enter press a button in it now
+    else if (e.key === 'Escape') close();
   }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div class="drawer-backdrop" onclick={onClose} aria-hidden="true"></div>
-  <div class="drawer" role="dialog" aria-label="Chapters and bookmarks">
+  <div class="drawer-backdrop" onclick={close} aria-hidden="true"></div>
+  <div class="drawer" role="dialog" aria-label="Chapters and bookmarks" {@attach drag.panel}>
     <header class="drawer-head">
       <div class="sheet-tabs" role="tablist" aria-label="Chapter list and bookmarks">
         <button role="tab" aria-selected={tab === 'chapters'} onclick={() => (tab = 'chapters')}>Chapters</button>
         <button role="tab" aria-selected={tab === 'bookmarks'} onclick={() => (tab = 'bookmarks')}>Bookmarks</button>
       </div>
-      <button class="sheet-close" aria-label="Close" onclick={onClose}><Icon name="close" size={18} /></button>
+      <button class="sheet-close" aria-label="Close" onclick={close}><Icon name="close" size={18} /></button>
     </header>
     <div class="drawer-scroll" role="tabpanel" aria-label={tab === 'chapters' ? 'Chapters' : 'Bookmarks'} tabindex="-1" bind:this={scroller}>
       {#if tab === 'chapters'}

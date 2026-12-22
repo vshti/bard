@@ -1885,6 +1885,13 @@ input[type='range'] {
   background: var(--glass);
 }
 
+/* Plan 1.7 Task 4: to the right a finger drags it. The list is named too: a
+ * scroller does not take over its parent's limits. */
+.drawer,
+.drawer-scroll {
+  touch-action: pan-y pinch-zoom;
+}
+
 /* The bookmark list is built for the 560 px sheet; keep it inside 280 px. */
 .drawer .bm-list-item {
   flex-wrap: wrap;
@@ -2210,10 +2217,7 @@ input[type='range'] {
 
 @keyframes sheet-up {
   from {
-    transform: translate(-50%, 100%);
-  }
-  to {
-    transform: translate(-50%, 0);
+    transform: translateY(100%);
   }
 }
 
@@ -2241,15 +2245,17 @@ html.sheet-open {
 /* Plan 1.2 Task 9 (H1): the panel is its own fixed layer above the backdrop. */
 .sheet {
   position: fixed;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: 0;
-  transform: translateX(-50%);
+  margin: 0 auto; /* no transform at rest: a drag sets it (Plan 1.7 Task 4) */
   z-index: 41;
   animation: sheet-up 200ms ease-out;
   width: 100%;
   max-width: 560px;
   max-height: 72vh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--surface-solid);
   border: 1px solid var(--glass-border);
   border-bottom: none;
@@ -2258,6 +2264,7 @@ html.sheet-open {
 }
 
 .sheet-head {
+  touch-action: none; /* a finger drags the sheet by it */
   display: flex;
   align-items: center;
   justify-content: space-between;

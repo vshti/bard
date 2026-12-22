@@ -9,7 +9,10 @@
   // - M5: opening focuses the first control, Tab stays inside, closing
   //   returns focus to whatever opened it. Page scroll is locked meanwhile;
   //   `scrollbar-gutter: stable` keeps the page width.
+  //
+  // Plan 1.7 Task 4: dragged down it closes, by the same `onClose`.
   import { tick } from 'svelte';
+  import { panelDrag } from '../gestures/panelDrag';
   import Icon from '../icons/Icon.svelte';
 
   let {
@@ -29,6 +32,12 @@
 
   let panel = $state<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
+
+  const drag = panelDrag('down', () => onClose);
+  /** Every other way to close it. */
+  function close(): void {
+    if (!drag.closing()) onClose?.();
+  }
 
   const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -55,10 +64,14 @@
 
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
+    if (drag.closing()) {
+      e.preventDefault(); // nor may Enter press a button in it now
+      return;
+    }
     if (e.key === 'Escape') {
       // It only drops the character being composed. Safari marks that by 229 alone.
       if (e.isComposing || e.keyCode === 229) return;
-      onClose?.();
+      close();
       return;
     }
     if (e.key !== 'Tab') return;
@@ -80,12 +93,12 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div class="sheet-backdrop" onclick={() => onClose?.()} aria-hidden="true"></div>
-  <div class="sheet" role="dialog" aria-modal="true" aria-label={title} bind:this={panel}>
-    <header class="sheet-head">
+  <div class="sheet-backdrop" onclick={close} aria-hidden="true" {@attach drag.backdrop}></div>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label={title} bind:this={panel} {@attach drag.panel}>
+    <header class="sheet-head" {@attach drag.handle}>
       <h2 class="sheet-title">{title}</h2>
       {#if aside}<span class="sheet-aside">{aside}</span>{/if}
-      <button class="sheet-close" aria-label="Close" onclick={() => onClose?.()}><Icon name="close" size={18} /></button>
+      <button class="sheet-close" aria-label="Close" onclick={close}><Icon name="close" size={18} /></button>
     </header>
     <div class="sheet-body">
       {@render children?.()}

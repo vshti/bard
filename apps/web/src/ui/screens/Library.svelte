@@ -88,6 +88,8 @@ function onTouchStart(e: TouchEvent): void {
   if (window.scrollY <= 0) touchStartY = e.touches[0]?.clientY ?? 0;
 }
 function onTouchMove(e: TouchEvent): void {
+  // Its menus lie in it, and are dragged down to close (Plan 1.7 Task 4).
+  if ((e.target as Element).closest('.sheet, .sheet-backdrop')) return;
   pullY = Math.max(0, (e.touches[0]?.clientY ?? 0) - touchStartY);
 }
 async function onTouchEnd(): Promise<void> {
