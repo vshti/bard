@@ -1089,7 +1089,8 @@ export class PlayerController {
     if (!gone) return this.moveTo({ partIndex, offsetMs }, null);
     const spot = { partIndex, offsetMs: this.beforeEnd(partIndex, offsetMs) };
     await this.moveTo(spot, null);
-    if (this.bookId !== bookId) return;
+    // A bookmark from an older Bard has only a time: no file is missing.
+    if (!place.partFileId || this.bookId !== bookId) return;
     this.notice.set({ bookId, toMs: this.bookMsOfSpot(spot), deviceName: '', previous: null, missing: 'unknown' });
   }
 
