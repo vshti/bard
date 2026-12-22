@@ -82,13 +82,19 @@ it('an original that comes after the edited cover does not show', async () => {
   expect(seen).toEqual(['edited']);
 });
 
-it('a guess never replaces what is known of the same files', () => {
+it('an open book keeps the entry it was opened with, until a book is opened again', () => {
   const { books } = setup({ edited: 0, original: 0 });
-  const known = entry();
-  books.addEntry(known);
-  books.addEntry(entry({ unread: true }));
-  expect(books.rawEntry('b')).toBe(known);
-  expect(get(indexEntries).b!.unread).toBeUndefined();
-  books.addEntry(entry({ unread: true, partsKey: 'changed' }));
-  expect(books.rawEntry('b')!.partsKey).toBe('changed');
+  const guess = entry({ unread: true });
+  expect(books.inUse('b')).toBe(false);
+  books.opening('b');
+  expect(books.inUse('b')).toBe(true); // from the tap on
+  books.opened(guess);
+  books.addEntry(entry());
+  expect(books.rawEntry('b')).toBe(guess);
+  books.opening('c');
+  expect(books.inUse('b')).toBe(true); // "c" may still fail to open
+  books.opened(entry({ bookId: 'c' }));
+  expect(books.inUse('b')).toBe(false);
+  books.addEntry(entry());
+  expect(books.rawEntry('b')!.unread).toBeUndefined();
 });

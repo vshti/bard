@@ -16,7 +16,7 @@ export interface BookForEdit {
   /** Every series that shows now, and the book's original one. Nested ones as `Fantasy › Woodland`. */
   seriesOptions: Array<{ id: string; label: string; title: string; topLevel: boolean }>;
   /**
-   * Null when the book can't be read right now. The one chapter of a book
+   * Null when the book was never read and can't be read right now. The one chapter of a book
    * without chapters is called after the book: its `original` is the title as
    * it is saved now, edited or not. Two chapters at one time share a `key`.
    */
@@ -60,7 +60,14 @@ function seriesOptions(raw: Library, shown: Library, own: SeriesRef | null): Boo
 
 export function bookForEdit(
   bookId: string,
-  from: { raw: Library; shown: Library; entry: IndexEntry | undefined; edits: BookEdits | undefined },
+  from: {
+    raw: Library;
+    shown: Library;
+    entry: IndexEntry | undefined;
+    edits: BookEdits | undefined;
+    /** The entry is a guess that a reading will replace, so its chapters are not to be named. */
+    provisional: boolean;
+  },
 ): BookForEdit {
   const { raw, shown, edits } = from;
   const book = raw.books[bookId]!;
@@ -78,7 +85,7 @@ export function bookForEdit(
     coverEdited: editedCover(edits) !== '',
     seriesOptions: seriesOptions(raw, shown, series.original),
     chapters:
-      from.entry && !from.entry.unread
+      from.entry && !from.provisional
         ? entry.chapters.map(({ startMs }, i) => ({
             key: chapterKey(entry, i),
             startMs,

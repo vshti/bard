@@ -44,6 +44,7 @@ export function createShownBooks(deps: {
   let rawEntries: Record<string, IndexEntry> = {};
   let rawTitles: Record<string, KnownTitle> = {};
   let openBookId: string | null = null;
+  let openingId: string | null = null;
 
   /** Which cover `coverUrls` has: an edited one's file name, or '' for the original. */
   const coverShown = new Map<string, string>();
@@ -162,22 +163,25 @@ export function createShownBooks(deps: {
     },
     addEntry(raw: IndexEntry): void {
       if (raw.bookId === openBookId) return;
-      // A guess never replaces a reading.
-      const known = rawEntries[raw.bookId];
-      if (raw.unread && known && !known.unread && known.partsKey === raw.partsKey) return;
       rawEntries[raw.bookId] = raw;
       const entry = withEdits(raw, editsOf(raw.bookId));
       indexEntries.update((m) => ({ ...m, [raw.bookId]: entry }));
+    },
+    /** This book is about to be opened, with the entry the index has now. */
+    opening(bookId: string): void {
+      openingId = bookId;
     },
     /**
      * The player opens this book, with this entry. Until a book is opened
      * again it stays: the chapters on screen must fit the player's timeline.
      */
-    opening(raw: IndexEntry): void {
+    opened(raw: IndexEntry): void {
       openBookId = null;
       this.addEntry(raw);
       openBookId = raw.bookId;
     },
+    /** Open or being opened, so its entry has to stay. */
+    inUse: (bookId: string): boolean => bookId === openBookId || bookId === openingId,
     setTitles(raw: Record<string, KnownTitle>): void {
       rawTitles = raw;
       showTitles();

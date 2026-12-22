@@ -162,16 +162,27 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     async bookForEdit(bookId) {
-      const { books, edits, index } = ctx;
+      const { books, edits, index, sync } = ctx;
       const book = books.rawBook(bookId);
-      const read = book && (await index.ensure(book).catch(() => undefined));
-      if (read && !read.unread) books.addEntry(read);
+      // A position is on the timeline of the entry the book was opened with, so
+      // a guess is read again only while there is none. Ask `inUse` last: it
+      // must still hold when the entry is replaced.
+      const hasProgress = async () => !!get(progressByBook)[bookId] || (await sync.hasProgress(bookId));
+      const inUse = () => books.inUse(bookId) || get(controllerState)?.bookId === bookId;
+      let entry = book && (await index.ensure(book).catch(() => undefined));
+      if (book && entry?.unread && !(await hasProgress()) && !inUse()) {
+        const read = await index.reread(book).catch(() => null);
+        if (read && !(await hasProgress()) && !inUse()) index.replaceUnread(read);
+        entry = index.entry(book) ?? entry;
+      }
+      if (entry) books.addEntry(entry);
       // What shows, as chapter names are saved by its keys: an open book keeps
-      // the entry it was opened with, and an older reading is better than none.
-      const entry = books.rawEntry(bookId) ?? read;
+      // the entry it was opened with.
+      entry = books.rawEntry(bookId);
+      const provisional = !!entry?.unread && !(await hasProgress()) && !inUse();
       const raw = books.rawLibrary(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
-      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId] });
+      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });
     },
 
     originalCover: (bookId) => ctx.books.originalCover(bookId),

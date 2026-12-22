@@ -1567,3 +1567,17 @@ test('forget: an upload that lands at any moment while forgetting does not bring
     expect([...s.local.map.keys()], `after ${steps} steps`).toEqual([]);
   }
 });
+
+test('hasProgress: a record or an unsent write here, also one still being stored; Drive is not asked', async () => {
+  const remote = new MemoryAppDataStore();
+  const local = new MemoryKeyValueStore();
+  const engine = makeEngine(remote, local, android);
+  remote.failGet = new Error('asked');
+  expect(await engine.hasProgress(BOOK)).toBe(false);
+  void savePos(engine, 5);
+  expect(await engine.hasProgress(BOOK)).toBe(true);
+  await local.del(FILE.replace('.json', ''));
+  expect(await engine.hasProgress(BOOK)).toBe(true); // still queued
+  await local.del(`syncq/${FILE}`);
+  expect(await engine.hasProgress(BOOK)).toBe(false);
+});

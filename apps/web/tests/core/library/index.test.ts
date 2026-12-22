@@ -270,49 +270,19 @@ test('a missing probed duration is estimated from size and flagged (A6)', async 
   expect(entry.meta.durationMs).toBe(1_000);
 });
 
-test('a book whose files could not be read is not kept, so it is read later (plan 1.6 Task 3)', async () => {
+describe('a book whose files could not be read (plan 1.6 Task 3)', () => {
   const book = makeBook();
-  const local = new MemoryKeyValueStore();
-  const drive = new FakeDrive();
-  // As the real probe does: it reads, and swallows what goes wrong.
-  probeMock.mockImplementation(async (reader) => {
-    try {
-      await reader.read(0, 10);
-      return defaultProbeResult();
-    } catch {
-      return { durationMs: null, chapters: [], tags: {} };
-    }
-  });
-  const index = new LibraryIndex(new MemoryAppDataStore(), local, drive);
-  const readRange = vi.spyOn(drive, 'readRange').mockRejectedValue(new TypeError('Failed to fetch'));
-  const offline = await index.ensure(book);
-  expect(offline).toMatchObject({ unread: true, durationEstimated: true }); // enough to play a download
-  expect(index.entry(book)).toBeUndefined();
-
-  readRange.mockResolvedValue(new Uint8Array(10));
-  const entry = await index.ensure(book);
-  expect(entry.unread).toBeUndefined();
-  expect(entry.parts[0].durationMs).toBe(60_000);
-  expect(index.entry(book)).toBe(entry);
-
-  // Drive's own "no" is an answer: asking again would not help.
-  readRange.mockRejectedValue(new DriveApiError(404, 'gone'));
-  const gone = makeBook({ id: 'book-2' });
-  expect((await index.ensure(gone)).unread).toBeUndefined();
-  expect(index.entry(gone)).toBeDefined();
-});
-
-describe('a guess a book was opened with (plan 1.6 Task 3)', () => {
-  /** A device: `online` decides whether the audio can be read. */
-  function setup(remote = new MemoryAppDataStore(), local = new MemoryKeyValueStore()) {
+  /** `net.online` decides whether the audio can be read. */
+  function setup() {
+    const remote = new MemoryAppDataStore();
+    const local = new MemoryKeyValueStore();
     const drive = new FakeDrive();
-    const net = { online: false, wait: Promise.resolve() };
+    const net = { online: false, error: new TypeError('Failed to fetch') as Error };
     vi.spyOn(drive, 'readRange').mockImplementation(async () => {
-      const { online } = net;
-      await net.wait;
-      if (!online) throw new TypeError('Failed to fetch');
+      if (!net.online) throw net.error;
       return new Uint8Array(10);
     });
+    // As the real probe does: it reads, and swallows what goes wrong.
     probeMock.mockImplementation(async (reader) => {
       try {
         await reader.read(0, 10);
@@ -321,66 +291,69 @@ describe('a guess a book was opened with (plan 1.6 Task 3)', () => {
         return { durationMs: null, chapters: [], tags: {} };
       }
     });
-    const start = (): LibraryIndex => new LibraryIndex(remote, local, drive);
-    return { remote, local, net, start };
+    return { net, local, index: new LibraryIndex(remote, local, drive), next: () => new LibraryIndex(remote, local, drive) };
   }
-  const book = makeBook();
 
-  test('is an entry like any other from then on, saved with the rest', async () => {
-    const { local, net, start } = setup();
-    const index = start();
-    const kept = index.keep(await index.ensure(book));
-    expect(kept.unread).toBeUndefined();
-    net.online = true;
-    expect(await index.ensure(book)).toEqual(kept);
-    await index.save();
-    expect([...local.map.keys()]).toEqual(['library-index']);
-
-    const later = start();
-    await later.loadLocal();
-    expect(await later.ensure(book)).toEqual(kept);
-  });
-
-  test("gives way to Drive's index at the next load, as any entry does", async () => {
-    const { remote, local, net, start } = setup();
-    const index = start();
-    index.keep(await index.ensure(book));
-    await index.save();
-    const other = setup();
-    other.net.online = true;
-    const theirs = other.start();
-    const read = await theirs.ensure(book);
-    await theirs.save();
-    remote.files.set('library-index.json', other.remote.files.get('library-index.json')!);
-    net.online = true;
-
-    const next = new LibraryIndex(remote, local, new FakeDrive());
-    await next.load();
-    expect(await next.ensure(book)).toEqual(read);
-  });
-
-  test('wins over a read that was under way when it was opened', async () => {
-    const { net, start } = setup();
-    const index = start();
+  test('its guess is marked, and stored and found again like any entry', async () => {
+    const { net, index, next } = setup();
     const guess = await index.ensure(book);
+    expect(guess).toMatchObject({ unread: true, durationEstimated: true });
+    expect(index.entry(book)).toBe(guess);
+    await index.save();
     net.online = true;
-    let go!: () => void;
-    net.wait = new Promise((r) => (go = r));
-    const reading = index.ensure(book);
-    const kept = index.keep(guess);
-    go();
-    expect(await reading).toEqual(kept);
-    expect(await index.ensure(book)).toEqual(kept);
+    expect(await index.ensure(book)).toBe(guess);
+    const later = next();
+    await later.load();
+    expect(await later.ensure(book)).toEqual(guess);
   });
 
-  test('but the book opens as read when a read ended first', async () => {
-    const { net, start } = setup();
-    const index = start();
+  test("Drive's own no is an answer, so that entry is not marked", async () => {
+    const { net, index } = setup();
+    net.error = new DriveApiError(404, 'gone');
+    expect((await index.ensure(book)).unread).toBeUndefined();
+  });
+
+  test('reread changes nothing by itself, and gives null while the files cannot be read', async () => {
+    const { net, index } = setup();
     const guess = await index.ensure(book);
+    expect(await index.reread(book)).toBeNull();
     net.online = true;
-    const read = await index.ensure(book);
-    expect(index.keep(guess)).toBe(read);
-    expect(index.keep(read)).toBe(read);
+    const read = (await index.reread(book))!;
+    expect(read.unread).toBeUndefined();
+    expect(read.parts[0].durationMs).toBe(60_000);
+    expect(index.entry(book)).toBe(guess);
+  });
+
+  test('replaceUnread puts the reading in place of the guess and stores it', async () => {
+    const { net, local, index } = setup();
+    vi.useFakeTimers();
+    try {
+      await index.ensure(book);
+      await index.save();
+      net.online = true;
+      const read = (await index.reread(book))!;
+      index.replaceUnread(read);
+      expect(index.entry(book)).toBe(read);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await local.get('library-index')).toMatchObject({ entries: { [book.id]: { parts: read.parts } } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('replaceUnread leaves a read entry, and one of changed files', async () => {
+    const { net, index } = setup();
+    net.online = true;
+    const known = await index.ensure(book);
+    index.replaceUnread({ ...known });
+    expect(index.entry(book)).toBe(known);
+
+    net.online = false;
+    const changed = makeBook({ parts: book.parts.map((part) => ({ ...part, md5: 'changed' })) });
+    const guess = await index.ensure(changed);
+    expect(guess.unread).toBe(true);
+    index.replaceUnread({ ...known });
+    expect(index.entry(book)).toBe(guess);
   });
 });
 

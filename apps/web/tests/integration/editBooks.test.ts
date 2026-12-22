@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_INTERVAL_MS } from '../../src/app/lifecycle';
 import { changeEdits, chapterKey, type EditChange } from '../../src/core/library/edits';
+import { LibraryIndex } from '../../src/core/library/index';
 import { TREE_KEY } from '../../src/core/library/scan';
 import type { CoverImage } from '../../src/core/sync/editStore';
 import type { DriveNode } from '../../src/core/types';
@@ -23,9 +24,9 @@ import {
   progressByBook,
 } from '../../src/ui/stores/app';
 import { ids, ownerLibrary } from '../fixtures/library-tree';
-import { BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs } from './devices';
+import { BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs, type Device } from './devices';
 import { FakeDrive } from './fakeDrive';
-import type { BootedApp } from './harness';
+import { freshIndexedDB, type BootedApp } from './harness';
 
 const TRESS = 'Tress of the Emerald Sea';
 /** Has a cover file of its own. */
@@ -508,18 +509,26 @@ describe('syncing', () => {
 });
 
 describe('a book opened with a guess of its length', () => {
-  const unread = () => Object.values(get(indexEntries)).filter((e) => e.unread).length;
-
-  /** Offline, with only the scanned tree: no book was ever read here. */
-  async function offline() {
-    const device = newDevice('A');
-    const first = await bootDevice(drive, device);
+  /** A device that has only the scanned tree: no book was ever read, here or elsewhere. */
+  async function treeOnly() {
+    const first = await bootDevice(drive, newDevice('first'));
     await primed();
+    const read = first.ctx.index.entry(shown())!;
     await first.ctx.services.clearCache();
     drive.offline = true;
+    // A store of its own: the first app still saves its index, 5 s after reading.
+    freshIndexedDB();
+    const device = newDevice('A');
+    for (const key of await first.ctx.local.keys('')) await device.kv.set(key, await first.ctx.local.get(key));
+    await device.kv.del('library-index');
+    return { device, read };
+  }
+
+  async function offline() {
+    const { device } = await treeOnly();
     const app = await bootDevice(drive, device);
     await primed();
-    expect(unread()).toBeGreaterThan(5);
+    expect(entryOf(EMPIRE).unread).toBe(true);
     return { ...app, device };
   }
 
@@ -539,45 +548,72 @@ describe('a book opened with a guess of its length', () => {
     return JSON.stringify(entryOf(EMPIRE).chapters);
   }
 
-  /** Back online after a restart. */
-  async function restart(app: Awaited<ReturnType<typeof offline>>): Promise<BootedApp> {
-    await app.ctx.index.save(); // what happens by itself within 5 s
+  /** Online after a restart, with the book opened again. */
+  async function restart(device: Device): Promise<BootedApp> {
     drive.offline = false;
-    const next = await bootDevice(drive, app.device);
+    const next = await bootDevice(drive, device);
     await primed();
-    await vi.waitFor(() => expect(unread()).toBe(0));
     await next.ctx.openBook(shown(EMPIRE));
     return next;
   }
 
-  it('after a restart, with no index in Drive: the same place and chapters', async () => {
-    const app = await offline();
+  /** The index is stored by itself 5 s after its last change. */
+  const untilStored = () => new Promise((resolve) => setTimeout(resolve, 5_400));
+  const sheetChapters = async ({ ctx }: Pick<BootedApp, 'ctx'>) =>
+    JSON.stringify((await ctx.services.bookForEdit(EMPIRE)).chapters?.map((c) => ({ title: c.current, startMs: c.startMs })));
+
+  it('opened before the index had loaded: the same place after a restart', { timeout: 20_000 }, async () => {
+    const { device, read } = await treeOnly();
+    await device.kv.set('library-index', { schemaVersion: 1, entries: { [BOOK]: read } });
+    const slow = gate();
+    const load = LibraryIndex.prototype.load;
+    const spy = vi.spyOn(LibraryIndex.prototype, 'load').mockImplementation(async function (this: LibraryIndex) {
+      await slow.until;
+      return load.call(this);
+    });
+    const app = await bootDevice(drive, device, { awaitNetwork: false });
     const { chapters } = await listen(app);
-    expect(drive.appData('library-index.json')).toBeNull();
-    const { player } = await restart(app);
+    slow.open();
+    await app.ctx.startupNetwork;
+    spy.mockRestore();
+    await primed();
+    await untilStored();
+    const { player } = await restart(device);
+    expect(player.loaded).toMatchObject({ partIndex: 10, offsetMs: 5 });
+    expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
+  });
+
+  it('closed right after a jump: the same place after a restart', { timeout: 20_000 }, async () => {
+    const app = await offline();
+    await untilStored();
+    const { chapters } = await listen(app);
+    const { player } = await restart(app.device);
     expect(player.loaded).toMatchObject({ partIndex: 10, offsetMs: 5 });
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
   });
 
   it("after a restart, with an index in Drive: Drive's counts, so all devices agree", async () => {
-    const theirs = await readElsewhere();
     const app = await offline();
     const { chapters } = await listen(app);
+    drive.offline = false;
+    const theirs = await readElsewhere();
     expect(chapters).not.toBe(theirs);
-    await restart(app);
+    await restart(app.device);
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(theirs);
   });
 
   it("while it is open, Drive's index changes nothing; the next opening uses it", async () => {
     const theirs = await readElsewhere();
+    const saved = drive.appData('library-index.json')!.text;
+    drive.writeAppData('library-index.json', 'not yet');
     const app = await offline();
     const { chapters } = await listen(app);
     drive.offline = false;
+    drive.writeAppData('library-index.json', saved);
     await app.ctx.index.load();
     app.ctx.primeCovers();
-    await vi.waitFor(() => expect(unread()).toBe(0));
-    const sheet = await app.ctx.services.bookForEdit(EMPIRE);
-    expect(JSON.stringify(sheet.chapters!.map((c) => ({ title: c.current, startMs: c.startMs })))).toBe(chapters);
+    await vi.waitFor(() => expect(Object.values(get(indexEntries)).filter((e) => e.unread)).toHaveLength(1));
+    expect(await sheetChapters(app)).toBe(chapters);
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
     await app.ctx.controller.seekBook(entryOf(EMPIRE).chapters[7]!.startMs);
     expect(app.player.loaded).toMatchObject({ partIndex: 7, offsetMs: 0 });
@@ -588,16 +624,104 @@ describe('a book opened with a guess of its length', () => {
     expect(app.player.loaded).toMatchObject({ partIndex: 7, offsetMs: 0 });
   });
 
-  it('online while it is open: chapters still lead to their own part', async () => {
+  it('the edit sheet does not read it again while it is open, nor once it has progress', async () => {
     const app = await offline();
-    const { chapters } = await listen(app);
+    await app.ctx.openBook(shown(EMPIRE));
+    const guess = app.ctx.index.entry(shown(EMPIRE))!;
+    const chapters = JSON.stringify(entryOf(EMPIRE).chapters);
     drive.offline = false;
-    app.ctx.primeCovers();
-    await vi.waitFor(() => expect(unread()).toBe(0)); // the others are read now
-    expect((await app.ctx.services.bookForEdit(EMPIRE)).chapters).toHaveLength(21);
-    expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
-    await app.ctx.controller.seekBook(entryOf(EMPIRE).chapters[7]!.startMs);
-    expect(app.player.loaded).toMatchObject({ partIndex: 7, offsetMs: 0 });
+    const reread = vi.spyOn(app.ctx.index, 'reread');
+    expect(await sheetChapters(app)).toBe(chapters); // open, nothing saved yet
+
+    await listen(app);
+    await app.ctx.openBook(shown());
+    progressByBook.set({}); // as before it is loaded: what the device stored counts
+    expect(await sheetChapters(app)).toBe(chapters);
+    expect(reread).not.toHaveBeenCalled();
+    expect(app.ctx.index.entry(shown(EMPIRE))).toBe(guess);
+    await app.ctx.openBook(shown(EMPIRE));
+    expect(app.player.loaded).toMatchObject({ partIndex: 10, offsetMs: 5 });
+  });
+
+  it.each(['opened', 'opened, listened to and closed'])('%s while the edit sheet reads it: the guess stays', async (how) => {
+    const app = await offline();
+    const guess = app.ctx.index.entry(shown(EMPIRE))!;
+    drive.offline = false;
+    const slow = gate();
+    const reread = app.ctx.index.reread.bind(app.ctx.index);
+    const spy = vi.spyOn(app.ctx.index, 'reread').mockImplementation(async (book) => {
+      const read = await reread(book);
+      expect(read).not.toBeNull();
+      await slow.until;
+      return read;
+    });
+    const sheet = sheetChapters(app);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    if (how === 'opened') await app.ctx.openBook(shown(EMPIRE));
+    else {
+      await listen(app);
+      await app.ctx.openBook(shown());
+      progressByBook.set({});
+    }
+    slow.open();
+    expect(await sheet).toBe(JSON.stringify(guess.chapters));
+    expect(app.ctx.index.entry(shown(EMPIRE))).toBe(guess);
+    expect(entryOf(EMPIRE).unread).toBe(true);
+  });
+
+  it('tapped just before the edit sheet has read it: the guess stays', async () => {
+    const app = await offline();
+    const { index } = app.ctx;
+    const guess = index.entry(shown(EMPIRE))!;
+    drive.offline = false;
+    const [reading, opening] = [gate(), gate()];
+    const reread = index.reread.bind(index);
+    const spy = vi.spyOn(index, 'reread').mockImplementation(async (book) => {
+      const read = await reread(book);
+      await reading.until;
+      return read;
+    });
+    const sheet = sheetChapters(app);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled());
+    const ensure = vi.spyOn(index, 'ensure').mockImplementation(async () => {
+      await opening.until;
+      return guess;
+    });
+    const opened = app.ctx.openBook(shown(EMPIRE));
+    await vi.waitFor(() => expect(ensure).toHaveBeenCalled());
+    reading.open();
+    expect(await sheet).toBe(JSON.stringify(guess.chapters));
+    opening.open();
+    await opened;
+    expect(index.entry(shown(EMPIRE))).toBe(guess);
+  });
+
+  it('nor is it read again with a position from another device, or while the player still has it', async () => {
+    const app = await offline();
+    const chapters = JSON.stringify(entryOf(EMPIRE).chapters);
+    drive.offline = false;
+    const reread = vi.spyOn(app.ctx.index, 'reread');
+    await app.ctx.openBook(shown(EMPIRE));
+    app.ctx.books.opened(app.ctx.index.entry(shown())!); // the next book, before the player gets it
+    app.ctx.books.opening(BOOK);
+    expect(await sheetChapters(app)).toBe(chapters);
+
+    await app.ctx.openBook(shown());
+    progressByBook.set({ [EMPIRE]: { ...get(progressByBook)[BOOK]!, bookId: EMPIRE, bookPositionMs: 5 } });
+    expect(await sheetChapters(app)).toBe(chapters);
+    expect(reread).not.toHaveBeenCalled();
+  });
+
+  it('never opened: no chapters while offline, the real ones once online', async () => {
+    const app = await offline();
+    const guess = app.ctx.index.entry(shown(EMPIRE))!;
+    expect((await app.ctx.services.bookForEdit(EMPIRE)).chapters).toBeNull();
+    expect(app.ctx.index.entry(shown(EMPIRE))).toBe(guess);
+    drive.offline = false;
+    const real = await sheetChapters(app);
+    expect(real).not.toBe(JSON.stringify(guess.chapters));
+    expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(real);
+    expect(app.ctx.index.entry(shown(EMPIRE))!.unread).toBeUndefined();
   });
 });
 

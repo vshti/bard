@@ -36,8 +36,9 @@ export interface IndexEntry {
   coverAppDataName?: string;
   /**
    * Plan 1.6 Task 3: Drive couldn't be reached, so durations are guessed and
-   * chapters and tags unknown. Good enough to play a download. Not stored, so
-   * the book is read at the next chance, unless it is opened first: see `keep`.
+   * chapters and tags unknown. Stored and used like any entry, as positions
+   * are saved on its timeline; only `reread` reads the files again. Entries
+   * from before the mark count as read.
    */
   unread?: true;
 }
@@ -128,21 +129,6 @@ export class LibraryIndex {
     }
   }
 
-  /**
-   * To be called when a book is opened with `entry`; returns the one to open
-   * it with. A guess (`unread`) becomes an entry like any other then: positions
-   * are saved on its timeline, so the next opening has to find it again.
-   */
-  keep(entry: IndexEntry): IndexEntry {
-    if (!entry.unread) return entry;
-    const existing = this.entries[entry.bookId];
-    if (existing?.partsKey === entry.partsKey) return existing; // read meanwhile
-    const { unread: _, ...guess } = entry;
-    this.entries[entry.bookId] = guess;
-    this.scheduleSave();
-    return guess;
-  }
-
   /** Every loaded entry, by book id. */
   all(): Record<string, IndexEntry> {
     return { ...this.entries };
@@ -198,6 +184,31 @@ export class LibraryIndex {
   }
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
+    const entry = await this.readEntry(book, partsKey);
+    this.entries[book.id] = entry;
+    this.scheduleSave();
+    return entry;
+  }
+
+  /**
+   * Reads a book with an `unread` entry again; null when it still can't be
+   * read. Changes no entry: that is `replaceUnread`, and the caller decides,
+   * because a book with a position must keep the timeline that position is on.
+   */
+  async reread(book: Book): Promise<IndexEntry | null> {
+    const entry = await this.readEntry(book, partsKeyOf(book));
+    return entry.unread ? null : entry;
+  }
+
+  /** Puts what `reread` gave in place of the guess. An entry that was read, or is of other files, stays. */
+  replaceUnread(read: IndexEntry): void {
+    const now = this.entries[read.bookId];
+    if (now && !(now.unread && now.partsKey === read.partsKey)) return;
+    this.entries[read.bookId] = read;
+    this.scheduleSave();
+  }
+
+  private async readEntry(book: Book, partsKey: string): Promise<IndexEntry> {
     const { json, opf } = await this.readSidecars(book);
     let unread = false;
     const probes = await this.pool(book.parts, this.probeConcurrency, async (part) => {
@@ -248,12 +259,13 @@ export class LibraryIndex {
       ),
     };
     if (estimated) entry.durationEstimated = true;
+    if (unread) entry.unread = true;
 
     // A8: a sidecar cover wins; otherwise probe-found art is uploaded once
     // to appDataFolder so other devices skip probing.
     if (book.sidecars.cover) {
       entry.coverFileId = book.sidecars.cover;
-    } else if (!unread) {
+    } else {
       const cover = probes.find((result) => result.cover)?.cover;
       if (cover) {
         entry.embeddedCover = true;
@@ -261,12 +273,6 @@ export class LibraryIndex {
       }
     }
 
-    // Loaded, or opened with a guess, while this was reading.
-    const meanwhile = this.entries[book.id];
-    if (meanwhile?.partsKey === partsKey) return meanwhile;
-    if (unread) return { ...entry, unread };
-    this.entries[book.id] = entry;
-    this.scheduleSave();
     return entry;
   }
 
