@@ -173,6 +173,29 @@ describe('opening', () => {
     expect(screen.queryByText('Loading…')).toBeNull();
   });
 
+  it('once loaded, focus goes from the cross to the first button: no phone keyboard opens', async () => {
+    let done!: (b: BookForEdit) => void;
+    bookForEdit.mockReturnValue(new Promise<BookForEdit>((r) => (done = r)));
+    render(EditHost);
+    editingBookId.set('rbw');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    done(loaded());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change cover' })).toHaveFocus());
+  });
+
+  it('but not when it went elsewhere meanwhile', async () => {
+    let done!: (b: BookForEdit) => void;
+    bookForEdit.mockReturnValue(new Promise<BookForEdit>((r) => (done = r)));
+    render(EditHost);
+    editingBookId.set('rbw');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus());
+    (document.activeElement as HTMLElement).blur();
+    done(loaded());
+    await screen.findByLabelText('Title');
+    await new Promise((r) => setTimeout(r));
+    expect(document.body).toHaveFocus();
+  });
+
   it('focus goes to the page when what opened it is gone', async () => {
     const main = document.createElement('div');
     main.className = 'content';
@@ -364,6 +387,26 @@ describe('Save', () => {
   });
 });
 
+describe('while saving', () => {
+  it('nothing can be typed that Save would miss', async () => {
+    let fail!: (e: Error) => void;
+    saveBookEdit.mockReturnValue(new Promise<void>((_, r) => (fail = r)));
+    await open();
+    await type('Title', 'Better');
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    await press('Save');
+    for (const label of ['Title', 'Author', 'Series', 'Number in series']) expect(field(label), label).toBeDisabled();
+    for (const what of ['title', 'cover']) expect(reset(what)).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Change cover' })).toBeDisabled();
+    fail(new Error('storage is full'));
+    await screen.findByText("Couldn't save. Try again.");
+    expect(field('Title')).toBeEnabled();
+    expect(field('Title')).toHaveValue('Better');
+    await waitFor(() => expect(save).toHaveFocus());
+  });
+});
+
 describe('closing', () => {
   const ways: Array<[string, () => unknown]> = [
     ['Cancel', () => press('Cancel')],
@@ -457,6 +500,33 @@ describe('cover', () => {
     expect(cover()).toHaveAttribute('src', 'blob:preview-1');
     await choose();
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+
+  it('the same file can be chosen again after a Reset, also while it was being prepared', async () => {
+    prepareCover.mockReturnValue(new Promise(() => {}));
+    await open();
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const cleared = vi.fn();
+    Object.defineProperty(input, 'value', { configurable: true, set: cleared });
+    await choose();
+    expect(cleared).toHaveBeenCalledWith(''); // or the browser sees no change the next time
+    expect(prepareCover).toHaveBeenCalledTimes(1);
+  });
+
+  it('an image that cannot be opened leaves the original, though it was still loading', async () => {
+    bookForEdit.mockResolvedValue(loaded({ coverEdited: true }));
+    const done: Array<(b: Blob) => void> = [];
+    originalCover.mockImplementation(() => new Promise((r) => done.push(r)));
+    await open();
+    await press('Reset cover');
+    prepareCover.mockRejectedValueOnce(new Error('no'));
+    await choose('notes.jpg');
+    await screen.findByRole('alert');
+    done.forEach((d) => d(new Blob(['original'])));
+    await waitFor(() => expect(cover()).toHaveAttribute('src', expect.stringMatching(/^blob:preview-/)));
+    expect(urls.size).toBe(1);
+    await press('Save');
+    expect(sent()).toEqual([[{ cover: null }]]);
   });
 
   it('Save waits for the image, and the last one chosen wins', async () => {

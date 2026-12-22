@@ -31,7 +31,11 @@
       book = loaded;
     } catch {
       loadFailed = true;
+      return;
     }
+    // Only the cross was there to take the focus. A button, not a field: no phone keyboard.
+    await tick();
+    if (document.activeElement?.matches('.sheet-close')) formEl?.querySelector('button')?.focus();
   });
 
   // ---- cover ----------------------------------------------------------------
@@ -62,15 +66,17 @@
   async function chooseCover(input: HTMLInputElement): Promise<void> {
     const file = input.files?.[0];
     if (!file) return;
+    input.value = ''; // so that the same file can be chosen again
     const choice = ++coverChoice;
     preparing = true;
     coverFailed = false;
     const image = await ctx!.prepareCover(file).catch(() => null);
     if (choice !== coverChoice) return;
     preparing = false;
-    input.value = ''; // so that the same file can be chosen again
     if (!image) {
       coverFailed = true;
+      // It may have overtaken the original that Reset was loading.
+      if (cover === 'original' && !previewUrl) await showOriginal(choice);
       return;
     }
     cover = image;
@@ -83,7 +89,10 @@
     coverFailed = false;
     preview(null);
     cover = book?.coverEdited ? 'original' : 'kept';
-    if (cover === 'kept') return;
+    if (cover === 'original') await showOriginal(choice);
+  }
+
+  async function showOriginal(choice: number): Promise<void> {
     const image = await ctx!.services.originalCover(bookId).catch(() => null);
     if (choice === coverChoice) preview(image);
   }
@@ -126,6 +135,7 @@
       onClose();
       return;
     }
+    const focused = document.activeElement;
     saving = true;
     try {
       const { change } = read;
@@ -137,6 +147,10 @@
     } finally {
       saving = false;
     }
+    if (!saveFailed) return;
+    // Being disabled took the focus from it.
+    await tick();
+    if (document.activeElement === document.body && focused instanceof HTMLElement) focused.focus();
   }
 
   /** Every way out but Save: Cancel, the cross, Escape, the backdrop, and Back. */
@@ -172,96 +186,98 @@
       <p class="notice edit-loading" role="status">Loading…</p>
     {:else}
       <form bind:this={formEl} onsubmit={save} autocomplete="off" novalidate>
-        <div class="edit-cover-row">
-          {#if coverUrl}
-            <img class="edit-cover" src={coverUrl} alt="Current cover" />
-          {:else}
-            <div class="edit-cover" role="img" aria-label="Current cover" style={`background: ${placeholderGradient(bookId)}`}></div>
-          {/if}
-          <div class="edit-cover-actions">
-            <button type="button" onclick={() => fileInput?.click()}>Change cover</button>
-            <input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => void chooseCover(e.currentTarget)} />
-            <button type="button" aria-label="Reset cover" disabled={coverIsOriginal} onclick={() => void resetCover()}>Reset</button>
+        <fieldset disabled={saving}>
+          <div class="edit-cover-row">
+            {#if coverUrl}
+              <img class="edit-cover" src={coverUrl} alt="Current cover" />
+            {:else}
+              <div class="edit-cover" role="img" aria-label="Current cover" style={`background: ${placeholderGradient(bookId)}`}></div>
+            {/if}
+            <div class="edit-cover-actions">
+              <button type="button" onclick={() => fileInput?.click()}>Change cover</button>
+              <input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => void chooseCover(e.currentTarget)} />
+              <button type="button" aria-label="Reset cover" disabled={coverIsOriginal} onclick={() => void resetCover()}>Reset</button>
+            </div>
+            {#if coverFailed}
+              <p class="notice error" role="alert">That image can't be opened. Try a JPG or PNG.</p>
+            {/if}
           </div>
-          {#if coverFailed}
-            <p class="notice error" role="alert">That image can't be opened. Try a JPG or PNG.</p>
-          {/if}
-        </div>
 
-        <div class="edit-field">
-          <label for="edit-title">Title</label>
-          <input
-            type="text"
-            id="edit-title"
-            bind:value={form.title}
-            aria-invalid={errors.title ? 'true' : undefined}
-            aria-describedby={errors.title ? 'edit-title-error' : undefined}
-          />
-          {@render resetButton('title')}
-          {@render problem('title')}
-        </div>
-
-        <div class="edit-field">
-          <label for="edit-author">Author</label>
-          <input type="text" id="edit-author" bind:value={form.author} />
-          {@render resetButton('author')}
-        </div>
-
-        <div class="edit-field">
-          <label for="edit-series">Series</label>
-          <select id="edit-series" bind:value={form.series}>
-            <option value={NO_SERIES}>None</option>
-            {#each book.seriesOptions as s (s.id)}
-              <option value={s.id}>{s.label}</option>
-            {/each}
-            <option value={NEW_SERIES}>New series…</option>
-          </select>
-          {@render resetButton('series')}
-        </div>
-
-        {#if form.series === NEW_SERIES}
           <div class="edit-field">
-            <label for="edit-new-series">Series name</label>
+            <label for="edit-title">Title</label>
             <input
               type="text"
-              id="edit-new-series"
-              bind:value={form.newSeries}
-              aria-invalid={errors.series ? 'true' : undefined}
-              aria-describedby={errors.series ? 'edit-series-error' : undefined}
+              id="edit-title"
+              bind:value={form.title}
+              aria-invalid={errors.title ? 'true' : undefined}
+              aria-describedby={errors.title ? 'edit-title-error' : undefined}
             />
-            {@render problem('series')}
+            {@render resetButton('title')}
+            {@render problem('title')}
           </div>
-        {/if}
 
-        <div class="edit-field">
-          <label for="edit-number">Number in series</label>
-          <input
-            type="text"
-            inputmode="decimal"
-            id="edit-number"
-            bind:value={form.number}
-            aria-invalid={errors.number ? 'true' : undefined}
-            aria-describedby={errors.number ? 'edit-number-error' : undefined}
-          />
-          {@render resetButton('number')}
-          {@render problem('number')}
-        </div>
+          <div class="edit-field">
+            <label for="edit-author">Author</label>
+            <input type="text" id="edit-author" bind:value={form.author} />
+            {@render resetButton('author')}
+          </div>
 
-        <!-- Task 5 opens the chapter view from here. -->
-        <button type="button" class="edit-chapters" disabled>
-          <span>Chapter names</span>
-          <span class="edit-count">
-            {#if book.chapters}{book.chapters.length} {book.chapters.length === 1 ? 'chapter' : 'chapters'}{/if}
-            <Icon name="chevron-right" size={14} />
-          </span>
-        </button>
+          <div class="edit-field">
+            <label for="edit-series">Series</label>
+            <select id="edit-series" bind:value={form.series}>
+              <option value={NO_SERIES}>None</option>
+              {#each book.seriesOptions as s (s.id)}
+                <option value={s.id}>{s.label}</option>
+              {/each}
+              <option value={NEW_SERIES}>New series…</option>
+            </select>
+            {@render resetButton('series')}
+          </div>
 
-        <p class="edit-note">Only changes how Bard shows this book. Your files stay as they are.</p>
-        {#if saveFailed}<p class="notice error" role="alert">Couldn't save. Try again.</p>{/if}
-        <div class="edit-actions">
-          <button type="button" onclick={requestClose}>Cancel</button>
-          <button type="submit" class="edit-save" disabled={preparing}>Save</button>
-        </div>
+          {#if form.series === NEW_SERIES}
+            <div class="edit-field">
+              <label for="edit-new-series">Series name</label>
+              <input
+                type="text"
+                id="edit-new-series"
+                bind:value={form.newSeries}
+                aria-invalid={errors.series ? 'true' : undefined}
+                aria-describedby={errors.series ? 'edit-series-error' : undefined}
+              />
+              {@render problem('series')}
+            </div>
+          {/if}
+
+          <div class="edit-field">
+            <label for="edit-number">Number in series</label>
+            <input
+              type="text"
+              inputmode="decimal"
+              id="edit-number"
+              bind:value={form.number}
+              aria-invalid={errors.number ? 'true' : undefined}
+              aria-describedby={errors.number ? 'edit-number-error' : undefined}
+            />
+            {@render resetButton('number')}
+            {@render problem('number')}
+          </div>
+
+          <!-- Task 5 opens the chapter view from here. -->
+          <button type="button" class="edit-chapters" disabled>
+            <span>Chapter names</span>
+            <span class="edit-count">
+              {#if book.chapters}{book.chapters.length} {book.chapters.length === 1 ? 'chapter' : 'chapters'}{/if}
+              <Icon name="chevron-right" size={14} />
+            </span>
+          </button>
+
+          <p class="edit-note">Only changes how Bard shows this book. Your files stay as they are.</p>
+          {#if saveFailed}<p class="notice error" role="alert">Couldn't save. Try again.</p>{/if}
+          <div class="edit-actions">
+            <button type="button" onclick={requestClose}>Cancel</button>
+            <button type="submit" class="edit-save" disabled={preparing}>Save</button>
+          </div>
+        </fieldset>
       </form>
     {/if}
   </div>

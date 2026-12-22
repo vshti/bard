@@ -2488,6 +2488,14 @@ html.sheet-open {
   line-height: 1.4;
 }
 
+/* Holds the whole form, to switch it off while it saves. */
+.edit-book fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .edit-loading {
   min-height: 420px; /* about the form's, so the sheet hardly grows when it comes */
 }
