@@ -19,7 +19,10 @@ export interface PlayerLayer {
   drag(progress: number): void;
   /** Settles open or closed, then calls `navigate` if the address differs. Ignored unless dragging. */
   release(target: 'open' | 'closed'): void;
-  /** Ends a drag at the side the address says; `instant`, any movement, and at once. */
+  /**
+   * Ends a drag at the side the layer came from, or was going to when caught.
+   * `instant` ends any movement, at once, at the side the address says.
+   */
   cancel(instant?: boolean): void;
 }
 
@@ -139,7 +142,8 @@ export function createPlayerLayer(deps: {
       if (now === 'dragging') settle(target === 'open');
     },
     cancel(instant = false) {
-      if (now === 'dragging' || (instant && now === 'settling')) settle(address, instant);
+      // `heading` is still what it was before the drag: a new address would have ended the drag.
+      if (now === 'dragging' || (instant && now === 'settling')) settle(instant ? address : heading, instant);
     },
   };
 }
@@ -163,10 +167,27 @@ export function notePlayerEntry(from: string | null): void {
   if (history.state?.from === undefined) history.replaceState({ ...history.state, from }, '');
 }
 
-/** Closes the player onto the screen that lies under it: by Back when that came before, or it would lead elsewhere. */
+/** Longer than any address takes to change. */
+const LEAVE_MS = 1000;
+let leaving: ReturnType<typeof setTimeout> | undefined;
+
+function left(): void {
+  clearTimeout(leaving);
+  leaving = undefined;
+  window.removeEventListener('hashchange', left);
+}
+
+/**
+ * Closes the player onto the screen that lies under it: by Back when that came
+ * before, else in the place of the player's entry, so that no Back leads into
+ * the player again. Asked twice before the address has changed, it goes once.
+ */
 export function leavePlayer(): void {
+  if (leaving !== undefined) return;
+  leaving = setTimeout(left, LEAVE_MS);
+  window.addEventListener('hashchange', left);
   if (history.state?.from === under) history.back();
-  else location.hash = under;
+  else location.replace(under || '#'); // '' would load the page again
 }
 
 /** The app's own: opens with the player's address, closes to the screen underneath. */

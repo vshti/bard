@@ -39,6 +39,27 @@ async function smallPlayer(page: Page): Promise<void> {
   await expect(page.locator('.mini, .pbar')).toBeVisible();
 }
 
+/** Notes, one frame after each move, where the finger and the scene are. */
+async function follow(page: Page): Promise<() => Promise<{ finger: number; scene: number }[]>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __way: { finger: number; scene: number }[] };
+    w.__way = [];
+    let finger = 0;
+    let asked = false;
+    window.addEventListener('pointermove', (e) => {
+      finger = e.clientY;
+      if (asked) return;
+      asked = true;
+      requestAnimationFrame(() => {
+        asked = false;
+        const scene = document.querySelector('.player.moving .player-scene');
+        if (scene) w.__way.push({ finger, scene: scene.getBoundingClientRect().y });
+      });
+    }, true);
+  });
+  return () => page.evaluate(() => (window as unknown as { __way: { finger: number; scene: number }[] }).__way);
+}
+
 type Seen = { calls: string[]; hashes: string[]; settled: number };
 type Win = Window & { __seen: Seen; __pos: () => number; __playing: () => boolean };
 
@@ -108,9 +129,22 @@ for (const way of WAYS) {
     test('down: the scene follows, and letting go half-way collapses it', async ({ page }) => {
       await openPlayer(page);
       await watch(page);
-      const y = Math.round((await travel(page)) / 2);
-      const held = await dragBy(page, await middle(page, '.player-cover-wrap'), down(y), { with: way, ms: 400, release: false });
+      const length = await travel(page);
+      const y = Math.round(length / 2);
+      const from = await middle(page, '.player-cover-wrap');
+      const big = await boxOf(page, '.player-cover-wrap');
+      const small = await boxOf(page, '.mini-cover, .pbar-cover');
+      const samples = await follow(page);
+      const held = await dragBy(page, from, down(y), { with: way, ms: 400, release: false });
       await expect.poll(async () => Math.abs((await sceneY(page)) - (y - 10))).toBeLessThanOrEqual(2);
+      // On the way too, a frame behind the finger at most.
+      const seen = await samples();
+      expect(seen.length).toBeGreaterThan(5);
+      for (const s of seen) expect(Math.abs(s.scene - (s.finger - from.y - 10)), JSON.stringify(s)).toBeLessThanOrEqual(2);
+      // The cover is as far between its two places.
+      const p = 1 - (y - 10) / length;
+      const cover = await boxOf(page, '.player-cover-wrap');
+      for (const k of ['width', 'cx', 'cy'] as const) expect(Math.abs(cover[k] - (small[k] + (big[k] - small[k]) * p)), k).toBeLessThanOrEqual(2);
       await expect(page.locator('.tile').first()).toBeVisible();
       expect(await hash(page)).toBe('#/player');
       await held.release();
@@ -146,10 +180,15 @@ for (const way of WAYS) {
       await watch(page);
       const length = await travel(page);
       const y = Math.round(length / 2);
-      const held = await dragBy(page, await middle(page, '.mini-open, .pbar-now'), down(-y), { with: way, ms: 400, release: false });
+      const from = await middle(page, '.mini-open, .pbar-now');
+      const samples = await follow(page);
+      const held = await dragBy(page, from, down(-y), { with: way, ms: 400, release: false });
       // The grabbed node is inert by now, and the drag goes on.
       await expect(page.locator('.under-bars')).toHaveAttribute('inert');
       await expect.poll(async () => Math.abs((await sceneY(page)) - (length - y + 10))).toBeLessThanOrEqual(2);
+      const seen = await samples();
+      expect(seen.length).toBeGreaterThan(5);
+      for (const s of seen) expect(Math.abs(s.scene - (length + s.finger - from.y + 10)), JSON.stringify(s)).toBeLessThanOrEqual(2);
       await held.by(down(-50), 100);
       await expect.poll(async () => Math.abs((await sceneY(page)) - (length - y - 40))).toBeLessThanOrEqual(2);
       expect(await hash(page)).toBe('#/library');
@@ -407,14 +446,7 @@ test('caught on its way, the player goes where the finger takes it', async ({ pa
   const way = info.project.name === 'phone' ? 'touch' : 'mouse';
   await smallPlayer(page);
   await watch(page);
-  // Slowed down, or it is there before the press.
-  await page.evaluate(() => {
-    const real = performance.now.bind(performance);
-    const t0 = real();
-    performance.now = () => t0 + (real() - t0) / 12;
-    const timer = window.setTimeout.bind(window);
-    window.setTimeout = ((fn: () => void, ms = 0) => timer(fn, ms * 12)) as typeof window.setTimeout;
-  });
+  await slowly(page);
   await page.getByRole('button', { name: `Open player for ${BOOK}` }).click();
   await expect(page.locator('.player.settling')).toHaveCount(1);
   await expect.poll(() => sceneY(page)).toBeLessThan(300);
@@ -429,6 +461,106 @@ test('caught on its way, the player goes where the finger takes it', async ({ pa
   await held.release();
   await expect(page.locator('.player')).toHaveCount(0, { timeout: 15_000 });
   await expect.poll(() => hashes(page)).toEqual(['#/player', '#/library']);
+});
+
+/** Movements take 12 times as long, or they are over before the next press. */
+const slowly = (page: Page) =>
+  page.evaluate(() => {
+    const real = performance.now.bind(performance);
+    const t0 = real();
+    performance.now = () => t0 + (real() - t0) / 12;
+    const timer = window.setTimeout.bind(window);
+    window.setTimeout = ((fn: () => void, ms = 0) => timer(fn, ms * 12)) as typeof window.setTimeout;
+  });
+
+test('caught after a drag up and flicked up, it opens', async ({ page }, info) => {
+  const way = info.project.name === 'phone' ? 'touch' : 'mouse';
+  await smallPlayer(page);
+  await watch(page);
+  await slowly(page);
+  await dragBy(page, await middle(page, '.mini-open, .pbar-now'), down(-400), { with: way, ms: 300 });
+  await expect(page.locator('.player.settling')).toHaveCount(1);
+  const x = page.viewportSize()!.width / 2;
+  const held = await dragBy(page, { x, y: 500 }, down(60), { with: way, ms: 200, release: false });
+  await expect(page.locator('.player.settling')).toHaveCount(0);
+  await held.by(down(-80), 80);
+  await held.release();
+  await expect(page.locator('.app-shell.player-open')).toHaveCount(1, { timeout: 15_000 });
+  await wholeAndOpen(page);
+  expect(await hashes(page)).toEqual(['#/player']);
+});
+
+test('a prompt that comes during a drag ends it at once', async ({ page }, info) => {
+  const way = info.project.name === 'phone' ? 'touch' : 'mouse';
+  await openPlayer(page);
+  const held = await dragBy(page, { x: page.viewportSize()!.width / 2, y: 200 }, down(300), { with: way, ms: 200, release: false });
+  await expect(page.locator('.player.moving')).toHaveCount(1);
+  await page.evaluate(async () => {
+    const path = '/src/ui/stores/app.ts';
+    const m = await import(/* @vite-ignore */ path);
+    const record = { bookPositionMs: 1000, updatedAt: '2026-01-01T00:00:00Z', deviceId: 'x', deviceName: 'Other' };
+    m.openResult.set({ kind: 'other-device', local: record, remote: record });
+  });
+  await wholeAndOpen(page); // the finger is still down
+  await held.by(down(100), 60);
+  await held.release();
+  await page.waitForTimeout(300);
+  await wholeAndOpen(page);
+});
+
+test('a tap that shows the controls presses none of them, wherever it lands', async ({ page }, info) => {
+  test.slow();
+  test.skip(info.project.name !== 'phone', 'the resting view, by touch');
+  await gotoDemo(page);
+  await page.clock.install();
+  await openBook(page, BOOK);
+  await watch(page);
+  await wakePhone(page);
+  const player = page.locator('.player');
+  for (const sel of ['.cp-slider', '.bp-slider', '.player-pill', '.tool-row .tb[aria-label^="Speed"]', '.ctl-play', '.player-chapters']) {
+    // Where it stands, and where it comes in from: at rest it lies 24 px off.
+    for (const place of ['shown', 'at rest']) {
+      const spot = async () => {
+        const b = await boxOf(page, `.player ${sel}`);
+        return { x: b.cx + (sel.endsWith('slider') ? b.width * 0.2 : 0), y: b.cy };
+      };
+      const shown = await spot();
+      await page.clock.fastForward(5000);
+      await expect(player, sel).toHaveClass(/\brest\b/);
+      await page.waitForTimeout(700); // the cover's move
+      const at = place === 'shown' ? shown : await spot();
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(player, sel).not.toHaveClass(/\brest\b/);
+      await page.waitForTimeout(700);
+      expect(await calls(page), `${sel} ${place}`).toEqual([]);
+      await expect(page.getByRole('dialog'), `${sel} ${place}`).toHaveCount(0);
+    }
+  }
+  // The next one does.
+  const pill = await middle(page, '.player .player-pill');
+  await page.touchscreen.tap(pill.x, pill.y);
+  await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('with the controls set to Hidden, taps still reach the header and close a sheet', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'by touch');
+  await openPlayer(page);
+  await page.evaluate(async () => {
+    const path = '/src/ui/stores/playerPrefs.ts';
+    (await import(/* @vite-ignore */ path)).controlsMode.set('hide');
+  });
+  await expect(page.locator('.player')).toHaveClass(/\bhidemode\b/);
+  const tap = async (sel: string) => {
+    const { x, y } = await middle(page, sel);
+    await page.touchscreen.tap(x, y);
+  };
+  await tap('.player-more');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(195, 30);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await tap('.player-collapse');
+  await playerSettled(page, 'closed');
 });
 
 test('a second finger puts the player back', async ({ page }, info) => {
@@ -529,6 +661,28 @@ test.describe('collapsing lands on the screen that lies underneath', () => {
       expect(await hash(page)).toBe('#/series');
     });
 
+    test(`${how}: leaves no player behind to go back to`, async ({ page }, info) => {
+      await openPlayer(page);
+      const series = await page.evaluate(async () => {
+        const path = '/src/ui/stores/app.ts';
+        const m = await import(/* @vite-ignore */ path);
+        let id = '';
+        m.library.subscribe((l: { series: object }) => (id = Object.keys(l.series)[0]!))();
+        return `#/series/${id}`;
+      });
+      await page.evaluate((h) => (location.hash = h), series);
+      await playerSettled(page, 'closed');
+      await page.evaluate(() => history.back());
+      await playerSettled(page, 'open');
+      await collapse(page, info);
+      await expect.poll(() => hash(page)).toBe(series);
+      await page.locator('.series-screen .back').click();
+      await expect.poll(() => hash(page)).toBe('#/library');
+      await page.waitForTimeout(200);
+      await playerSettled(page, 'closed');
+      await expect(page.locator('.tile').first()).toBeVisible();
+    });
+
     test(`${how}: back in history when it came from there, also after Forward`, async ({ page }, info) => {
       await openPlayer(page);
       const length = await page.evaluate(() => history.length);
@@ -564,4 +718,15 @@ test.describe('collapsing lands on the screen that lies underneath', () => {
       await expect(page.locator('.library-screen')).toBeVisible();
     });
   }
+});
+
+test('two presses on Collapse in one go leave once', async ({ page }) => {
+  await gotoDemo(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await openBook(page, BOOK); // by way of Library
+  await watch(page);
+  await page.getByRole('button', { name: 'Collapse player' }).evaluate((el: HTMLElement) => (el.click(), el.click()));
+  await playerSettled(page, 'closed');
+  await page.waitForTimeout(300);
+  expect(await hashes(page)).toEqual(['#/library']);
 });

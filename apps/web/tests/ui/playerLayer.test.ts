@@ -205,7 +205,7 @@ describe('a drag', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it.each([['open', true, 1], ['closed', false, 0]] as const)('cancelled, it goes back to %s, where the address is', (side, address, p) => {
+  it.each([['open', true, 1], ['closed', false, 0]] as const)('cancelled, it goes back to %s, where it came from', (side, address, p) => {
     layer.routeChanged(address, true);
     layer.grab();
     layer.drag(0.5);
@@ -213,6 +213,32 @@ describe('a drag', () => {
     expect(phase()).toBe('settling');
     vi.runAllTimers();
     expect([phase(), progress()]).toEqual([side, p]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([['open', false], ['closed', true]] as const)('caught on its way to %s and cancelled, it goes on there, and navigates once', (to, address) => {
+    layer.routeChanged(address, true);
+    layer.grab();
+    layer.drag(0.5);
+    layer.release(to);
+    vi.advanceTimersByTime(50);
+    layer.grab();
+    layer.cancel();
+    vi.runAllTimers();
+    expect(phase()).toBe(to);
+    expect(navigate.mock.calls).toEqual([[to]]);
+  });
+
+  it('caught, and then the address changes: that wins over where it was going', () => {
+    layer.grab();
+    layer.drag(0.5);
+    layer.release('open');
+    vi.advanceTimersByTime(50);
+    layer.grab();
+    layer.routeChanged(false); // to another screen
+    layer.cancel();
+    vi.runAllTimers();
+    expect([phase(), progress()]).toEqual(['closed', 0]);
     expect(navigate).not.toHaveBeenCalled();
   });
 

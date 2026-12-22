@@ -312,10 +312,17 @@
   // Swallow that one click at the window, before any control sees it.
   // Plan 1.7 Task 3: the wake comes at the end of a press, and not when the
   // press became a drag or a scroll.
+  // After a touch, the browser also makes up a mousedown, up to 300 ms later,
+  // and a slider that has appeared there would seek. So that touch makes none.
   let press: { id: number; target: EventTarget | null } | null = null;
   let wokenAt = 0;
   let wakeDown: EventTarget | null = null;
+  /** The touch under way is one that can only show the controls. */
+  let onlyWakes = false;
   function pressed(e: PointerEvent): void {
+    const target = e.target as Element;
+    // Hide mode keeps the header's buttons in use at rest.
+    onlyWakes = opened && resting && !!sceneEl?.contains(target) && !target.closest('button, input');
     press = opened && e.isPrimary ? { id: e.pointerId, target: e.target } : null;
     if (!resting) activity(); // they must not fade under the finger
   }
@@ -329,6 +336,9 @@
       wakeDown = target;
     }
     idle?.activity();
+  }
+  function touchEnded(e: TouchEvent): void {
+    if (onlyWakes && e.cancelable) e.preventDefault();
   }
   $effect(() => {
     const onClick = (e: MouseEvent): void => {
@@ -399,6 +409,7 @@
   tabindex="-1"
   bind:this={playerEl}
   onpointerdown={pressed}
+  ontouchend={touchEnded}
   onclickcapture={swallowClick}
 >
   <div class={['player-scene', scrolls ? 'scrolls' : '']} bind:this={sceneEl} {@attach sceneDrag}>

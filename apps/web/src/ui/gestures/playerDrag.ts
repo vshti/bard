@@ -4,6 +4,11 @@ import { playerLayer, travelDistance } from '../playerLayer';
 import { openResult } from '../stores/app';
 import { COMMIT_FRACTION, type DragOptions } from './drag';
 
+// The question ends a running drag, wherever the finger is.
+openResult.subscribe((asked) => {
+  if (asked) playerLayer.cancel();
+});
+
 export function playerDrag(direction: 'up' | 'down'): DragOptions {
   const up = direction === 'up';
   let way = 1;
@@ -32,7 +37,7 @@ export function playerDrag(direction: 'up' | 'down'): DragOptions {
     },
     onMove: (px) => playerLayer.drag(from + ((up ? 1 : -1) * px) / way),
     onEnd: (commit) => {
-      if (commit && !get(openResult)) playerLayer.release(up ? 'open' : 'closed');
+      if (commit) playerLayer.release(up ? 'open' : 'closed');
       else playerLayer.cancel();
     },
     onCancel: () => playerLayer.cancel(),

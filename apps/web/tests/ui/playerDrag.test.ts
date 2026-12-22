@@ -70,6 +70,8 @@ describe('playerDrag', () => {
     const up = start('up');
     up.onMove(WAY / 2);
     openResult.set(asked);
+    expect(phase()).toBe('settling'); // at once, with the finger still down
+    up.onMove(WAY);
     up.onEnd(true);
     vi.runAllTimers();
     expect(phase()).toBe('closed');
@@ -90,7 +92,7 @@ describe('playerDrag', () => {
     expect(progress()).toBeCloseTo(0.25);
   });
 
-  it('undone, it goes where the address says, and nothing navigates', () => {
+  it('undone after Back, it goes on closing, and nothing navigates', () => {
     playerLayer.routeChanged(true, true);
     playerLayer.routeChanged(false); // Back
     const down = start('down');
@@ -102,6 +104,10 @@ describe('playerDrag', () => {
 });
 
 describe('closing the player', () => {
+  // A leave under way holds the next one off for a moment.
+  beforeEach(() => void vi.advanceTimersByTime(2000));
+  afterEach(() => void vi.advanceTimersByTime(2000));
+
   const back = () => vi.spyOn(history, 'back').mockImplementation(() => {});
 
   it('goes back in history to the screen that lies underneath', () => {
@@ -117,13 +123,33 @@ describe('closing the player', () => {
   it('sets the address when another screen, or none, came before', () => {
     const spy = back();
     for (const from of ['#/library', null]) {
+      vi.advanceTimersByTime(2000);
       history.pushState(null, '', '#/player');
+      const entries = history.length;
       notePlayerEntry(from);
       setUnder('#/series');
       leavePlayer();
       expect(location.hash).toBe('#/series');
+      expect(history.length).toBe(entries); // in the place of the player's own entry
+      expect(history.state?.from).toBeUndefined();
     }
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('goes back once, however often it is asked before the address changes', () => {
+    const spy = back();
+    setUnder('#/library');
+    history.pushState(null, '', '#/player');
+    notePlayerEntry('#/library');
+    leavePlayer();
+    leavePlayer();
+    expect(spy).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new HashChangeEvent('hashchange')); // it has, and the player was opened again
+    leavePlayer();
+    expect(spy).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(2000); // it never does: not stuck
+    leavePlayer();
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 
   it('an entry keeps its first note, and what else is in it', () => {
