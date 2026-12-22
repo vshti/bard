@@ -333,19 +333,6 @@ export class SyncEngine {
 
   private localChain: Promise<unknown> = Promise.resolve();
 
-  /** Whether this device has a position of the book. Waits for a save under way, never for Drive. */
-  hasProgress(bookId: string): Promise<boolean> {
-    return this.locally(
-      async () =>
-        !!(await this.local.get(`progress/${bookId}`)) || !!(await this.local.get(`syncq/progress/${bookId}.json`)),
-    );
-  }
-
-  /** Whether any device has uploaded a position of the book. Rejects when Drive can't be asked. */
-  async hasProgressInDrive(bookId: string): Promise<boolean> {
-    return (await this.readRemote(`progress/${bookId}.json`)) !== null;
-  }
-
   private async saveLocally(p: SavedPosition): Promise<ProgressRecord> {
     const fileName = `progress/${p.bookId}.json`;
     const base = await this.local.get<ProgressRecord>(`progress/${p.bookId}`);

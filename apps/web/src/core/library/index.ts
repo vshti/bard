@@ -36,16 +36,21 @@ export interface IndexEntry {
   coverAppDataName?: string;
   /**
    * Plan 1.6 Task 3: Drive couldn't be reached, so durations are guessed and
-   * chapters and tags unknown. Stored and used like any entry, as positions
-   * are saved on its timeline; only `reread` reads the files again. Entries
-   * from before the mark count as read.
+   * chapters and tags unknown. Plan 1.6.1: such a guess stays on this device,
+   * and `ensureRead` replaces it. `false`: a length is estimated, but the files
+   * did answer, so reading them again gives nothing new.
    */
-  unread?: true;
+  unread?: boolean;
 }
 
 interface IndexFile {
   schemaVersion: 1;
   entries: Record<string, IndexEntry>;
+}
+
+/** A guess, or an estimate from before guesses were marked: worth reading the files (again). */
+export function needsReading(e: IndexEntry): boolean {
+  return e.unread ?? !!e.durationEstimated;
 }
 
 /** Global Constraints: the index syncs as `library-index.json`. */
@@ -74,7 +79,12 @@ export class LibraryIndex {
   private readonly covers: CoverCache;
   private loading: Promise<void> | null = null;
   private readonly inFlight = new Map<string, Promise<IndexEntry>>();
+  private readonly rereading = new Map<string, Promise<IndexEntry>>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Books this device has read, and Drive's index doesn't have yet. */
+  private readonly unsent = new Set<string>();
+  /** One save at a time: each builds on what the one before put in Drive. */
+  private saving: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly remote: AppDataStore,
@@ -99,22 +109,29 @@ export class LibraryIndex {
   }
 
   private async loadInner(): Promise<void> {
+    let theirs: Record<string, IndexEntry> | undefined;
     try {
       const file = await this.remote.get(INDEX_FILE);
-      if (file) {
-        const parsed = parseIndexFile(file.text);
-        if (parsed) {
-          this.entries = parsed.entries;
-          return;
-        }
-      }
+      theirs = (file && parseIndexFile(file.text)?.entries) || undefined;
     } catch {
-      // Offline or unreadable — fall back to the local cache below.
+      // Offline or unreadable: what this device has.
     }
-    const cached = await this.local.get<IndexFile>(LOCAL_KEY);
-    if (cached && typeof cached === 'object' && cached.entries && typeof cached.entries === 'object') {
-      this.entries = cached.entries;
+    const ours = { ...(await this.cached()), ...this.entries };
+    this.entries = ours;
+    if (!theirs) return;
+    // Drive's count, except where it has nothing or a guess, or this device has read the book since.
+    this.entries = { ...theirs };
+    for (const [id, entry] of Object.entries(ours)) {
+      const their = theirs[id];
+      const better = !needsReading(entry) && (!their || needsReading(their));
+      if (better) this.unsent.add(id);
+      if (!their || better || this.unsent.has(id)) this.entries[id] = entry;
     }
+  }
+
+  private async cached(): Promise<Record<string, IndexEntry>> {
+    const file = await this.local.get<IndexFile>(LOCAL_KEY);
+    return file?.entries && typeof file.entries === 'object' ? file.entries : {};
   }
 
   /**
@@ -123,10 +140,7 @@ export class LibraryIndex {
    */
   async loadLocal(): Promise<void> {
     if (Object.keys(this.entries).length > 0) return;
-    const cached = await this.local.get<IndexFile>(LOCAL_KEY);
-    if (cached && typeof cached === 'object' && cached.entries && typeof cached.entries === 'object') {
-      this.entries = cached.entries;
-    }
+    this.entries = { ...(await this.cached()), ...this.entries };
   }
 
   /** Every loaded entry, by book id. */
@@ -157,22 +171,58 @@ export class LibraryIndex {
     return run;
   }
 
+  /**
+   * Plan 1.6.1: `ensure`, and a guess is read again. While the files still
+   * can't be read the guess stays. One that `ensure` makes now isn't tried twice.
+   */
+  async ensureRead(book: Book): Promise<IndexEntry> {
+    const before = this.entries[book.id];
+    const entry = await this.ensure(book);
+    if (entry !== before || !needsReading(entry)) return entry;
+    const running = this.rereading.get(book.id);
+    if (running) return running;
+    const run = this.reread(book, entry).finally(() => this.rereading.delete(book.id));
+    this.rereading.set(book.id, run);
+    return run;
+  }
+
+  private async reread(book: Book, guess: IndexEntry): Promise<IndexEntry> {
+    const read = await this.readEntry(book, guess.partsKey);
+    // Meanwhile Drive's index may have come, or the files may have changed.
+    const now = this.entries[book.id];
+    if (now && (!needsReading(now) || now.partsKey !== guess.partsKey)) return now;
+    if (read.unread) return now ?? guess;
+    this.put(read);
+    return read;
+  }
+
   /** Write the index to remote and local cache now (cancels the debounce). */
-  async save(): Promise<void> {
+  save(): Promise<void> {
     if (this.saveTimer !== null) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    const file: IndexFile = { schemaVersion: 1, entries: this.entries };
-    const text = JSON.stringify(file);
+    return (this.saving = this.saving.catch(() => {}).then(() => this.saveNow()));
+  }
+
+  private async saveNow(): Promise<void> {
+    const sent = new Map<string, IndexEntry>();
+    for (const id of this.unsent) if (this.entries[id]) sent.set(id, this.entries[id]!);
     try {
-      await this.remote.put(INDEX_FILE, text);
+      if (sent.size > 0) {
+        // Only what was read here is new; the rest of Drive's index stays as it is there.
+        const file = await this.remote.get(INDEX_FILE);
+        const theirs = file ? (parseIndexFile(file.text)?.entries ?? {}) : {};
+        const merged: IndexFile = { schemaVersion: 1, entries: { ...theirs, ...Object.fromEntries(sent) } };
+        await this.remote.put(INDEX_FILE, JSON.stringify(merged));
+        for (const [id, entry] of sent) if (this.entries[id] === entry) this.unsent.delete(id);
+      }
     } catch (e) {
       // The index is a cache: worst case another device re-probes. Keep the
       // local copy so this device stays fast.
       console.warn('library index: remote save failed, kept local copy', e);
     }
-    await this.local.set(LOCAL_KEY, file);
+    await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries } satisfies IndexFile);
   }
 
   private scheduleSave(): void {
@@ -185,26 +235,14 @@ export class LibraryIndex {
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
     const entry = await this.readEntry(book, partsKey);
-    this.entries[book.id] = entry;
-    this.scheduleSave();
+    this.put(entry);
     return entry;
   }
 
-  /**
-   * Reads a book with an `unread` entry again; null when it still can't be
-   * read. Changes no entry: that is `replaceUnread`, and the caller decides,
-   * because a book with a position must keep the timeline that position is on.
-   */
-  async reread(book: Book): Promise<IndexEntry | null> {
-    const entry = await this.readEntry(book, partsKeyOf(book));
-    return entry.unread ? null : entry;
-  }
-
-  /** Puts what `reread` gave in place of the guess. An entry that was read, or is of other files, stays. */
-  replaceUnread(read: IndexEntry): void {
-    const now = this.entries[read.bookId];
-    if (now && !(now.unread && now.partsKey === read.partsKey)) return;
-    this.entries[read.bookId] = read;
+  private put(entry: IndexEntry): void {
+    this.entries[entry.bookId] = entry;
+    if (entry.unread) this.unsent.delete(entry.bookId);
+    else this.unsent.add(entry.bookId);
     this.scheduleSave();
   }
 
@@ -258,8 +296,10 @@ export class LibraryIndex {
         meta.title,
       ),
     };
-    if (estimated) entry.durationEstimated = true;
-    if (unread) entry.unread = true;
+    if (estimated) {
+      entry.durationEstimated = true;
+      entry.unread = unread;
+    } else if (unread) entry.unread = true;
 
     // A8: a sidecar cover wins; otherwise probe-found art is uploaded once
     // to appDataFolder so other devices skip probing.

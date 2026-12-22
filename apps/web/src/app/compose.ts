@@ -13,7 +13,7 @@ import type { Book, DriveNode, Overrides } from '../core/types';
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
 import { buildLibrary } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
-import { LibraryIndex } from '../core/library/index';
+import { LibraryIndex, needsReading } from '../core/library/index';
 import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
 import { PlayerController, type FreshParts } from '../core/player/controller';
@@ -275,6 +275,20 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     return Promise.race([look(), tooLate]).finally(() => clearTimeout(timer));
   };
 
+  /** Replaces the guessed lengths of a book, if its files can be read. Never rejects. */
+  const readAgain = async (bookId: string): Promise<void> => {
+    const book = books.rawBook(bookId);
+    if (!book || auth.state() !== 'signed-in' || navigator.onLine === false) return;
+    try {
+      const entry = await index.ensureRead(book);
+      if (needsReading(entry)) return;
+      books.addEntry(entry);
+      await books.showCover(bookId, true);
+    } catch {
+      // The guess stays.
+    }
+  };
+
   /** Builds are numbered as they start: an older one that ends later is dropped. */
   let buildsStarted = 0;
   let buildShown = 0;
@@ -375,13 +389,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // Plan 1.6 Task 3: the screens hand over edited books; the index never gets one.
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
-      books.opening(book.id);
       const entry = await index.ensure(raw);
       books.addEntry(entry);
       if (ticket !== openTicket) return { kind: 'superseded' as const };
       books.opened(entry);
       // As they show now: an edit may have come meanwhile.
-      return controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
+      const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
+      // Plan 1.6.1: a guess is read again behind it, for the next opening.
+      if (needsReading(entry)) void readAgain(book.id);
+      return opened;
     },
     loadProgress: async () => {
       const { records, titles } = await loadProgressView(remote, local, currentTitles(books));
@@ -407,7 +423,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           // No index for this book — it may still have an edited cover.
         }
         await books.showCover(bookId, true); // without one, tiles fall back to placeholders
-      });
+      }).then(() =>
+        // Plan 1.6.1: then the guesses, so that no cover waits for them.
+        runPool(ids, 2, async (bookId) => {
+          const entry = index.all()[bookId];
+          if (entry && needsReading(entry)) await readAgain(bookId);
+        }),
+      );
     },
   };
   ctx.services = createServices(ctx);

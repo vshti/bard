@@ -1568,30 +1568,6 @@ test('forget: an upload that lands at any moment while forgetting does not bring
   }
 });
 
-test('hasProgress: a record or an unsent write here, also one still being stored; Drive is not asked', async () => {
-  const remote = new MemoryAppDataStore();
-  const local = new MemoryKeyValueStore();
-  const engine = makeEngine(remote, local, android);
-  remote.failGet = new Error('asked');
-  expect(await engine.hasProgress(BOOK)).toBe(false);
-  void savePos(engine, 5);
-  expect(await engine.hasProgress(BOOK)).toBe(true);
-  await local.del(FILE.replace('.json', ''));
-  expect(await engine.hasProgress(BOOK)).toBe(true); // still queued
-  await local.del(`syncq/${FILE}`);
-  expect(await engine.hasProgress(BOOK)).toBe(false);
-});
-
-test('hasProgressInDrive: whether any device has uploaded a position; rejects when Drive cannot be asked', async () => {
-  const remote = new MemoryAppDataStore();
-  const engine = makeEngine(remote, new MemoryKeyValueStore(), android);
-  expect(await engine.hasProgressInDrive(BOOK)).toBe(false);
-  await remote.put(FILE, 'unreadable');
-  expect(await engine.hasProgressInDrive(BOOK)).toBe(true);
-  remote.failGet = new TypeError('Failed to fetch');
-  await expect(engine.hasProgressInDrive(BOOK)).rejects.toThrow('Failed to fetch');
-});
-
 // ---- place by file: devices whose lengths of the same files differ.
 
 /** A place in file `part-<n>`, `min` minutes in; `book` is the time in the book its device has for it. */

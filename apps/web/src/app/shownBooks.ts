@@ -39,7 +39,8 @@ export function createShownBooks(deps: {
   let rawEntries: Record<string, IndexEntry> = {};
   let rawTitles: Record<string, KnownTitle> = {};
   let openBookId: string | null = null;
-  let openingId: string | null = null;
+  /** What came for the open book meanwhile: it shows once another book is opened. */
+  let waiting: IndexEntry | null = null;
 
   /** Which cover `coverUrls` has: an edited one's file name, or '' for the original. */
   const coverShown = new Map<string, string>();
@@ -157,14 +158,13 @@ export function createShownBooks(deps: {
       showEntries();
     },
     addEntry(raw: IndexEntry): void {
-      if (raw.bookId === openBookId) return;
+      if (raw.bookId === openBookId) {
+        waiting = raw;
+        return;
+      }
       rawEntries[raw.bookId] = raw;
       const entry = withEdits(raw, editsOf(raw.bookId));
       indexEntries.update((m) => ({ ...m, [raw.bookId]: entry }));
-    },
-    /** This book is about to be opened, with the entry the index has now. */
-    opening(bookId: string): void {
-      openingId = bookId;
     },
     /**
      * The player opens this book, with this entry. Until a book is opened
@@ -172,11 +172,11 @@ export function createShownBooks(deps: {
      */
     opened(raw: IndexEntry): void {
       openBookId = null;
+      if (waiting && waiting.bookId !== raw.bookId) this.addEntry(waiting);
+      waiting = null;
       this.addEntry(raw);
       openBookId = raw.bookId;
     },
-    /** Open or being opened, so its entry has to stay. */
-    inUse: (bookId: string): boolean => bookId === openBookId || bookId === openingId,
     /** A raw entry as it shows, with the edits laid over. */
     shown: (raw: IndexEntry): IndexEntry => withEdits(raw, editsOf(raw.bookId)),
     setTitles(raw: Record<string, KnownTitle>): void {

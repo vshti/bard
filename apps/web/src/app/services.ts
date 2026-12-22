@@ -175,34 +175,22 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     async bookForEdit(bookId) {
-      const { books, edits, index, sync } = ctx;
+      const { books, edits, index } = ctx;
       const book = books.rawBook(bookId);
-      // A position is on the timeline of the entry the book was opened with, so
-      // a guess is read again only while there is none. Ask `inUse` last: it
-      // must still hold when the entry is replaced.
-      const hasProgress = async () => !!get(progressByBook)[bookId] || (await sync.hasProgress(bookId));
-      const inUse = () => books.inUse(bookId) || get(controllerState)?.bookId === bookId;
       let found: IndexEntry | undefined;
-      let late = false;
-      let keepGuess = false;
       const look = async (): Promise<void> => {
         if (!book) return;
         found = await index.ensure(book);
-        if (late || !found.unread || (await hasProgress()) || inUse()) return;
-        const read = await index.reread(book);
-        if (!read) return;
-        // Another device may listen by this guess, and its place not be loaded here.
-        keepGuess = await sync.hasProgressInDrive(bookId).catch(() => true);
-        if (!keepGuess && !(await hasProgress()) && !late && !inUse()) index.replaceUnread(read);
-        found = index.entry(book) ?? found;
+        found = await index.ensureRead(book);
       };
       await atMost(EDIT_LOOK_MS, look().catch(() => {}));
-      late = true;
       if (found) books.addEntry(found);
-      // What shows, as chapter names are saved by its keys: an open book keeps
-      // the entry it was opened with.
-      const entry = books.rawEntry(bookId);
-      const provisional = !!entry?.unread && !keepGuess && !(await hasProgress()) && !inUse();
+      // What shows, as chapter names are saved by its keys. But the "Part N" of
+      // a guess will be replaced, and a name given to one would go with it. An
+      // open book still shows its guess when the files have been read.
+      const shows = books.rawEntry(bookId);
+      const entry = shows?.unread && found ? found : shows;
+      const provisional = !!entry?.unread;
       const raw = books.rawLibrary(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });
