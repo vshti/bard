@@ -191,6 +191,15 @@ describe('the file of the place is not in the book', () => {
     expect(b.player.where()).toBe('f1@5');
   });
 
+  it('a report from the player without any movement is not listening there', async () => {
+    const { d } = await goneFile();
+    await d.open(real(LEFT));
+    d.player.hear(1, 10); // as an element does when it has loaded
+    d.controller.setSpeed(1.5);
+    await d.controller.saveIfChanged();
+    expect(savedAt(d.local())).toBe('f2@10');
+  });
+
   /** Ten minutes into f2, which then goes. */
   const goneFile = (opts: { follow?: boolean } = {}) => heardThenStarted(real(THREE), 1, 10, opts);
   const LEFT = ['f1', 'f3'];
@@ -377,6 +386,7 @@ it('a bookmark in a file that is gone, past the end of the book: shortly before 
   await d.controller.seekPlace({ bookPositionMs: 150 * MIN, partFileId: 'f3', partOffsetMs: 30 * MIN });
   expect(d.player.part).toBe(1);
   expect(d.player.ms).toBe(60 * MIN - 10_000);
+  expect(d.moved()).toMatchObject({ bookId: BOOK, missing: 'unknown', previous: null, toMs: 120 * MIN - 10_000 });
 });
 
 it('sleep at the end of the chapter, in a file longer than guessed: sound to the end of the file, then a pause', async () => {

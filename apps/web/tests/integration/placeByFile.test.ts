@@ -125,6 +125,19 @@ describe('the folder changes', () => {
     );
   });
 
+  it('a file that has left the library while the book opens: no other file in its place', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('B'));
+    await ctx.openBook(shown());
+    const entry = get(indexEntries)[EMPIRE]!;
+    const [first, ...others] = partIds();
+    const book = shown();
+    library.update((l) => ({ ...l, books: { ...l.books, [EMPIRE]: { ...book, parts: book.parts.slice(1) } } }));
+    await ctx.controller.open(shown(), entry);
+    expect(player.loaded!.sources[0]).toEqual({ fileId: first, url: '' });
+    expect(player.loaded!.sources.slice(1).map((s) => s.fileId)).toEqual(others);
+    for (const s of player.loaded!.sources.slice(1)) expect(s.url).toContain(s.fileId);
+  });
+
   it('after a download: the new file is streamed, the others play from this device', async () => {
     const app = await bootDevice(drive, newDevice('B'));
     app.ctx.downloads.hasPart = (_book, fileId) => fileId !== 'f-foreword';

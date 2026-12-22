@@ -1077,10 +1077,20 @@ export class PlayerController {
     if (this.timeline) await this.moveTo(this.timeline.locate(ms), null);
   }
 
-  /** Plan 1.6.1: seeks to a bookmark. */
+  /**
+   * Plan 1.6.1: seeks to a bookmark. When its file isn't in the open book, to
+   * about the same time, and says so. The folder isn't looked at again, so the
+   * file can't be called gone: opening the book again finds one that is new.
+   */
   async seekPlace(place: Place): Promise<void> {
+    const { bookId } = this;
+    if (bookId === null || !this.positionKnown) return;
     const { gone, partIndex, offsetMs } = findPlace(place, this.book.parts);
-    await this.moveTo({ partIndex, offsetMs: gone ? this.beforeEnd(partIndex, offsetMs) : offsetMs }, null);
+    if (!gone) return this.moveTo({ partIndex, offsetMs }, null);
+    const spot = { partIndex, offsetMs: this.beforeEnd(partIndex, offsetMs) };
+    await this.moveTo(spot, null);
+    if (this.bookId !== bookId) return;
+    this.notice.set({ bookId, toMs: this.bookMsOfSpot(spot), deviceName: '', previous: null, missing: 'unknown' });
   }
 
   /** An offset, but never at the very end, where the book would count as finished without being heard. */

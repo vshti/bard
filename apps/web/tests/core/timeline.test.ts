@@ -5,6 +5,7 @@
  * maps that onto (part, offset) pairs and answers "which chapter am I in".
  */
 import { expect, test } from 'vitest';
+import { bookMsAt } from '../../src/core/sync/place';
 import { buildChapters, Timeline } from '../../src/core/timeline';
 
 test('buildChapters: a single part keeps its three embedded chapters unchanged', () => {
@@ -84,7 +85,7 @@ const parts = [
   { fileId: 'p1', durationMs: 2000 },
 ];
 
-test('locate and toBookMs round-trip across parts', () => {
+test('locate and bookMsAt round-trip across parts', () => {
   const timeline = new Timeline(parts, []);
   const samples: Array<[number, number]> = [
     [0, 0],
@@ -94,7 +95,7 @@ test('locate and toBookMs round-trip across parts', () => {
     [1, 2000],
   ];
   for (const [partIndex, offsetMs] of samples) {
-    const bookMs = timeline.toBookMs(partIndex, offsetMs);
+    const bookMs = bookMsAt(partIndex, offsetMs, parts);
     expect(timeline.locate(bookMs)).toEqual({ partIndex, offsetMs });
   }
 });

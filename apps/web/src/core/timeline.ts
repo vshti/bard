@@ -84,13 +84,6 @@ export class Timeline {
     return { partIndex, offsetMs: clamped - this.partStarts[partIndex] };
   }
 
-  /** Maps (part, offset) back to book time; partIndex is clamped to the last part. */
-  toBookMs(partIndex: number, offsetMs: number): number {
-    if (this.parts.length === 0) return 0;
-    const clamped = Math.min(Math.max(partIndex, 0), this.parts.length - 1);
-    return this.partStarts[clamped] + offsetMs;
-  }
-
   /**
    * The chapter containing bookMs (clamped to [0, totalMs]). Chapters must
    * be sorted by startMs with the first at 0 — buildChapters' output.
