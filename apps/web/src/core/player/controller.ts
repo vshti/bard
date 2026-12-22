@@ -66,6 +66,12 @@ const PLAY_LOOK_MS = 2_000;
 /** With newer listening found by then, how much longer: a tap still counts for about 5 s. */
 const PLAY_FOLLOW_MS = 3_000;
 
+/** Plan 1.6 Task 0: after a longer pause, Play wants a look at Drive no older than this. */
+const FRESH_MS = 60_000;
+
+/** A time longer ago than any other. */
+const NEVER = -Infinity;
+
 /** What the UI subscribes to (plan Task 13 interface). */
 export interface ControllerState {
   bookId: string | null;
@@ -168,8 +174,16 @@ export class PlayerController {
   private unanswered = false;
   /** R21: a Play that looks at Drive first; cleared when it starts or is called off. */
   private starting: object | null = null;
-  /** R21: the browser refused to start after such a look, so the next Play starts at once. */
-  private playAtOnce = false;
+  /** R21: when the browser refused to start after such a look; the next Play soon after starts at once. */
+  private refusedAtMs = NEVER;
+  /**
+   * Plan 1.6 Task 0: when this book was last paused here, or opened if it has
+   * not played since. Unlike `pausedAtMs`, never a record's time, and kept
+   * when a start is refused.
+   */
+  private idleSinceMs = NEVER;
+  /** Plan 1.6 Task 0: when the last look that Drive answered for the open book began. */
+  private lookedAtMs = NEVER;
   /** R13: the finished flag was changed here, and Drive was not yet seen to agree. */
   private finishedHere = false;
 
@@ -349,7 +363,6 @@ export class PlayerController {
   async open(book: Book, entry: IndexEntry): Promise<ControllerOpenResult> {
     const gen = ++this.openGen;
     this.starting = null;
-    this.playAtOnce = false;
     // m1: the previous book never plays behind a prompt, and its `ended`
     // can't mark the new book finished. Its position is saved first.
     if (this.bookId !== null) {
@@ -370,6 +383,9 @@ export class PlayerController {
     this.playing = false;
     this.finished = false;
     this.pausedAtMs = null;
+    this.refusedAtMs = NEVER;
+    this.idleSinceMs = this.now();
+    this.lookedAtMs = NEVER;
     this.lastPlayerState = 'idle';
     this.positionKnown = false;
     this.lastSavedKey = null;
@@ -390,7 +406,7 @@ export class PlayerController {
       if (settled.kind !== 'superseded') this.pushState();
       return settled;
     }
-    const result = await this.sync.open(book.id);
+    const result = await this.look(book.id, gen);
     if (gen !== this.openGen) return { kind: 'superseded' };
     if (result.kind === 'none') {
       this.setSpeed(1);
@@ -458,6 +474,14 @@ export class PlayerController {
     return run;
   }
 
+  /** Asks Drive where the book is, and remembers when, if Drive answered: `open` falls back to the local copy. */
+  private async look(bookId: string, gen: number): Promise<OpenResult> {
+    const began = this.now();
+    const result = await this.sync.open(bookId);
+    if (gen === this.openGen && !this.sync.lookFailed(bookId)) this.lookedAtMs = began;
+    return result;
+  }
+
   /** Runs `fn` after every earlier answer for this book; at once if there is none. */
   private inTurn<T>(bookId: string, fn: () => Promise<T>): Promise<T> {
     const before = this.answering.get(bookId);
@@ -499,7 +523,7 @@ export class PlayerController {
       try {
         if (!result) {
           await this.savesDone();
-          result = await this.sync.open(bookId);
+          result = await this.look(bookId, gen);
           if (gen !== this.openGen) return overtaken;
         }
         const pending = result.kind === 'conflict' || result.kind === 'other-device' ? result : null;
@@ -594,6 +618,7 @@ export class PlayerController {
         return { kind: 'ok', record };
       } catch (err) {
         if (gen !== this.openGen) return overtaken;
+        this.lookedAtMs = NEVER; // what it found was not taken over
         if (err instanceof RemoteMovedError && tries < ANSWER_RETRIES) {
           result = null;
           continue;
@@ -840,7 +865,7 @@ export class PlayerController {
     }
     if (this.starting) return; // a second tap while the first one looks
     const looks = this.looksBeforePlay();
-    this.playAtOnce = false;
+    this.refusedAtMs = NEVER;
     if (looks) {
       const start = (this.starting = {});
       await this.lookFirst();
@@ -857,20 +882,24 @@ export class PlayerController {
     try {
       await this.player.play();
     } catch (err) {
-      this.playAtOnce = looks;
+      if (looks) this.refusedAtMs = this.now();
       throw err;
     }
   }
 
   /**
    * Final review: a look at Drive is still running (R24), or the last one for
-   * this book failed (R21), so newer listening may be waiting there. Not when
-   * the browser knows it is offline.
+   * this book failed (R21), so newer listening may be waiting there. Plan 1.6
+   * Task 0: or the book was paused for a while and nobody looked since, as on
+   * a locked iPad. Not when the browser knows it is offline.
    */
   private looksBeforePlay(): boolean {
-    if (this.bookId === null || this.playAtOnce || !this.getSettings().followLastPosition) return false;
+    if (this.bookId === null || !this.getSettings().followLastPosition) return false;
+    const recent = (ms: number): boolean => this.now() - ms <= FRESH_MS;
+    if (recent(this.refusedAtMs)) return false;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
-    return this.answering.has(this.bookId) || this.sync.lookFailed(this.bookId);
+    if (this.answering.has(this.bookId) || this.sync.lookFailed(this.bookId)) return true;
+    return !recent(this.idleSinceMs) && !recent(this.lookedAtMs);
   }
 
   /**
@@ -1136,6 +1165,7 @@ export class PlayerController {
 
   private onPlayerState(s: PlayerState): void {
     const prev = this.lastPlayerState;
+    const wasPlaying = this.playing;
     this.lastPlayerState = s;
     switch (s) {
       case 'playing':
@@ -1178,6 +1208,7 @@ export class PlayerController {
         // save ticker so part switches don't reset the 20 s cadence.
         break;
     }
+    if (wasPlaying && !this.playing) this.idleSinceMs = this.now();
     this.notice.setPlaying(this.playing);
     if (this.unanswered && !this.playing) {
       // R4: the question an answer failed on during playback.

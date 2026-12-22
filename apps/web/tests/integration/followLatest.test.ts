@@ -606,6 +606,32 @@ describe('a window left open on a paused book (final review, R21)', () => {
     expect(remoteRecord(drive)).toMatchObject({ bookPositionMs: there, listenedAt: '2026-12-21T11:00:00.000Z' });
   });
 
+  it('Play on the lock screen after hours starts at the newer place (Plan 1.6 Task 0)', async () => {
+    const drive = new FakeDrive();
+    const app = await boot(drive, newDevice('PC'));
+    setTime('10:00');
+    await open(app);
+    app.player.emitState('playing');
+    const here = await listen(app, 0.2);
+    app.player.emitState('paused');
+    await idle();
+    setVisibility('hidden');
+    await idle();
+    const there = theyMove(drive, 0.6, '11:00');
+    const before = { file: drive.appData(FILE), reads: reads(drive) };
+    setTime('14:00');
+    app.player.calls.length = 0;
+    app.player.handlers!.play();
+    await vi.waitFor(() => expect(app.player.calls).toContain('play'));
+    expect(reads(drive)).toBeGreaterThan(before.reads);
+    expect(app.player.calls.indexOf('load')).toBeGreaterThanOrEqual(0);
+    expect(app.player.calls.indexOf('load')).toBeLessThan(app.player.calls.indexOf('play'));
+    expect(place()).toBe(there - 10_000); // the rewind after an hour
+    expect(moved(app)).toMatchObject({ toMs: there, deviceName: 'iPad', previous: { bookPositionMs: here } });
+    await idle();
+    expect(drive.appData(FILE)).toEqual(before.file);
+  });
+
   it('coming back to the window (visible and focus together) looks once', async () => {
     const { drive } = await leftOpen();
     const before = reads(drive);

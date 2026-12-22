@@ -1651,6 +1651,201 @@ describe('Play after a look at Drive that failed (R21)', () => {
   });
 });
 
+describe('Play after a long pause (Plan 1.6 Task 0)', () => {
+  /**
+   * B followed A to 45 min, played to 46 and paused at 12:05, all of it in
+   * Drive. Its last look at Drive was at 12:00.
+   */
+  async function paused(over: Partial<Settings> = {}) {
+    const { drive, a, b } = await aAhead(over);
+    if ((await b.open()).kind !== 'ok') {
+      const { remote } = b.decision() as Extract<PendingOpenResult, { kind: 'other-device' }>;
+      await b.controller.choose({ ...remote, record: remote });
+    }
+    await b.controller.togglePlay();
+    b.player.tick(46 * MIN);
+    at(125);
+    b.player.handlers!.pause();
+    await settle();
+    expect(drive.record()).toMatchObject({ deviceId: 'b', bookPositionMs: 46 * MIN });
+    b.controller.dismissMove();
+    b.player.calls.length = 0;
+    return { drive, a, b, reads: vi.spyOn(drive, 'get') };
+  }
+  /** A goes on from there to 55 min at 13:00; it is 15:00 now. */
+  async function andMoved(over: Partial<Settings> = {}) {
+    const w = await paused(over);
+    w.a.settings.followLastPosition = true; // `over` is about B
+    at(180);
+    await w.a.controller.recheck();
+    await w.a.listen(55 * MIN);
+    expect(w.drive.record()).toMatchObject({ deviceId: 'a', bookPositionMs: 55 * MIN });
+    at(300);
+    w.reads.mockClear();
+    return w;
+  }
+
+  it('from the lock screen: starts at the newer place, the old one is neither played nor saved', async () => {
+    const { drive, b } = await andMoved();
+    const puts = drive.puts.length;
+    b.player.handlers!.play();
+    await settle();
+    expect(b.player.calls.indexOf(`load:${55 * MIN}`)).toBeGreaterThanOrEqual(0);
+    expect(b.player.calls.indexOf(`load:${55 * MIN}`)).toBeLessThan(b.player.calls.indexOf('play'));
+    expect(b.state()).toMatchObject({ playing: true, bookMs: 55 * MIN - 10_000 }); // the rewind after an hour
+    expect(b.moved()).toMatchObject({ toMs: 55 * MIN, previous: { bookPositionMs: 46 * MIN } });
+    expect(drive.puts).toHaveLength(puts);
+    expect(drive.record()).toMatchObject({ deviceId: 'a', bookPositionMs: 55 * MIN, listenedAt: iso(180) });
+  });
+
+  it('nothing newer: plays from here after one read', async () => {
+    const { b, reads } = await paused();
+    at(300);
+    await b.controller.togglePlay();
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(b.player.calls).toEqual([`seek:${46 * MIN - 10_000}`, 'play']);
+  });
+
+  it('Drive hanging: plays from here after 2 s', async () => {
+    const { drive, b } = await paused();
+    at(300);
+    const read = drive.hold('get');
+    const playing = b.controller.togglePlay();
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(read.held()).toBe(true);
+    expect(b.player.calls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    await playing;
+    expect(b.player.calls).toEqual([`seek:${46 * MIN - 10_000}`, 'play']);
+    read.release();
+    await settle();
+    expect(b.state()).toMatchObject({ playing: true, bookMs: 46 * MIN - 10_000 });
+  });
+
+  it('offline: plays at once, without a read', async () => {
+    const { b, reads } = await andMoved();
+    vi.stubGlobal('navigator', { onLine: false });
+    try {
+      await b.controller.togglePlay(); // no timer runs here
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(b.player.calls).toEqual([`seek:${46 * MIN - 10_000}`, 'play']);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('paused for 60 s or less after a long listen: plays at once, without a read', async () => {
+    const { b, reads } = await paused();
+    at(126);
+    void b.controller.togglePlay();
+    expect(reads).not.toHaveBeenCalled();
+    await settle();
+    expect(b.state().playing).toBe(true);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('paused for a moment longer than 60 s: looks', async () => {
+    const { b, reads } = await paused();
+    vi.setSystemTime(START + 126 * MIN + 1);
+    await b.controller.togglePlay();
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('a look less than 60 s ago: no second read', async () => {
+    const { b, reads } = await paused();
+    at(300);
+    await b.controller.recheck();
+    expect(reads).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(START + 300 * MIN + 59_000);
+    await b.controller.togglePlay();
+    expect(b.player.calls.at(-1)).toBe('play');
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('opened and never played: opening was the look, for 60 s', async () => {
+    for (const [sec, looks] of [[59, 0], [61, 1]] as const) {
+      const { drive, b } = await aAhead();
+      await b.open();
+      const reads = vi.spyOn(drive, 'get');
+      vi.setSystemTime(START + 120 * MIN + sec * 1000);
+      await b.controller.togglePlay();
+      expect(reads).toHaveBeenCalledTimes(looks);
+      expect(b.state().playing).toBe(true);
+    }
+  });
+
+  it('opened from the local copy: Play looks, although another book was looked up just before', async () => {
+    const { drive, b, reads } = await paused();
+    at(300);
+    await b.open(OTHER);
+    b.net.offline = true;
+    await b.open();
+    b.net.offline = false;
+    reads.mockClear();
+    await b.controller.togglePlay();
+    expect(reads.mock.calls).toEqual([[`progress/${BOOK}.json`]]);
+    expect(drive.record().bookPositionMs).toBe(46 * MIN);
+  });
+
+  it('a look whose newer place could not be loaded does not count', async () => {
+    const { drive, b } = await paused();
+    // A second window of this device went further.
+    const there = { ...drive.record(), bookPositionMs: 55 * MIN, partOffsetMs: 25 * MIN, partFileId: `${BOOK}-p2`, listenedAt: iso(200), updatedAt: iso(200) };
+    await drive.put(`progress/${BOOK}.json`, JSON.stringify(there));
+    at(300);
+    b.player.failLoad = true;
+    await b.controller.recheck();
+    expect(b.state()).toMatchObject({ bookMs: 46 * MIN, awaitingDecision: false });
+    b.player.failLoad = false;
+    await b.controller.togglePlay();
+    expect(b.player.calls).toContain(`load:${55 * MIN}`);
+    expect(b.player.calls.at(-1)).toBe('play');
+  });
+
+  it('with the setting off, Play does not look', async () => {
+    const { b, reads } = await andMoved({ followLastPosition: false });
+    await b.controller.togglePlay();
+    expect(reads).not.toHaveBeenCalled();
+    expect(b.player.calls).toEqual([`seek:${46 * MIN - 10_000}`, 'play']);
+  });
+
+  /** Drive hangs, and the browser refuses to start after the 2 s. */
+  async function refused() {
+    const w = await paused();
+    at(300);
+    const read = w.drive.hold('get');
+    const play = vi.spyOn(w.b.player, 'play').mockRejectedValueOnce(new DOMException('no tap', 'NotAllowedError'));
+    const refusal = expect(w.b.controller.togglePlay()).rejects.toThrow('no tap');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await refusal;
+    play.mockClear();
+    w.reads.mockClear();
+    return { ...w, read, play };
+  }
+
+  it('refused by the browser after the look: the next Play starts at once', async () => {
+    const { b, read, play, reads } = await refused();
+    void b.controller.togglePlay();
+    expect(play).toHaveBeenCalledTimes(1); // inside the tap
+    expect(reads).not.toHaveBeenCalled();
+    read.release();
+    await settle();
+  });
+
+  it('refused, then left for hours: Play looks again', async () => {
+    const { a, b, read } = await refused();
+    read.release();
+    await settle();
+    at(360);
+    await a.controller.recheck();
+    await a.listen(55 * MIN);
+    at(600);
+    await b.controller.togglePlay();
+    expect(b.player.calls).toContain(`load:${55 * MIN}`);
+    expect(b.player.calls.at(-1)).toBe('play');
+  });
+});
+
 describe('a read that never ends (R22)', () => {
   it('open gives up after 15 s at the local place, and the late reply changes nothing', async () => {
     const { drive, b } = await aAhead();
