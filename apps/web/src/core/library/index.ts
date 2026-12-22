@@ -17,7 +17,7 @@ import {
   type OpfMeta,
   type RawMeta,
 } from './sidecars';
-import type { DriveClient } from '../drive/driveClient';
+import { DriveApiError, RangeNotHonouredError, type DriveClient } from '../drive/driveClient';
 import type { AppDataStore } from '../sync/syncEngine';
 import type { KeyValueStore } from '../../platform/types';
 import type { Book, BookChapter, BookMeta } from '../types';
@@ -34,6 +34,12 @@ export interface IndexEntry {
   durationEstimated?: boolean;
   /** A8: embedded cover art uploaded to appDataFolder, as `covers/<id>.<ext>`. */
   coverAppDataName?: string;
+  /**
+   * Plan 1.6 Task 3: Drive couldn't be reached, so durations are guessed and
+   * chapters and tags unknown. Good enough to play a download; never kept or
+   * saved, so the book is read at the next chance.
+   */
+  unread?: true;
 }
 
 interface IndexFile {
@@ -55,6 +61,11 @@ export function partsKeyOf(book: Book): string {
   return book.parts
     .map((part) => `${part.fileId}:${part.md5 ?? ''}||${part.modifiedTime ?? ''}`)
     .join(',');
+}
+
+/** Drive said no, and would again; anything else is a lost connection or sign-in. */
+function isAnswer(err: unknown): boolean {
+  return err instanceof RangeNotHonouredError || (err instanceof DriveApiError && err.status < 500);
 }
 
 export class LibraryIndex {
@@ -173,9 +184,16 @@ export class LibraryIndex {
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
     const { json, opf } = await this.readSidecars(book);
+    let unread = false;
     const probes = await this.pool(book.parts, this.probeConcurrency, async (part) => {
-      const reader = driveRangeReader(this.drive, { id: part.fileId, size: part.size });
-      return probe(reader, part.ext);
+      const { size, read } = driveRangeReader(this.drive, { id: part.fileId, size: part.size });
+      // `probe` never throws, so a failed read is noted on its way there.
+      const noted: typeof read = (offset, length) =>
+        read(offset, length).catch((err: unknown) => {
+          if (!isAnswer(err)) unread = true;
+          throw err;
+        });
+      return probe({ size, read: noted }, part.ext);
     });
 
     // A6: a part whose duration could not be probed falls back to a
@@ -215,6 +233,7 @@ export class LibraryIndex {
       ),
     };
     if (estimated) entry.durationEstimated = true;
+    if (unread) return { ...entry, unread };
 
     // A8: a sidecar cover wins; otherwise probe-found art is uploaded once
     // to appDataFolder so other devices skip probing.

@@ -38,7 +38,9 @@ import type { CoverCache } from '../../core/library/covers';
 import type { WebDownloads } from '../../platform/web/downloads';
 import type { WebPkceAuth } from '../../platform/web/auth';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
+import type { EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
+import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
 export { NEVER_LISTENED, sortEntries } from '../../core/sync/records';
@@ -176,7 +178,7 @@ export interface AppContext {
   persistSettings(next: Settings): Promise<void>;
   /** Reads Drive's settings, applies pending local changes over them, and writes once. */
   syncSettings(): Promise<void>;
-  /** `localOnly` (plan 1.2 Task 8): use the cached overrides, no Drive read. */
+  /** Resolves to the library as it shows. `localOnly` (plan 1.2 Task 8): use the cached overrides, no Drive read. */
   buildFromTree(tree: DriveNode, opts?: { localOnly?: boolean }): Promise<Library>;
   /** Builds the library from the locally cached tree; false when nothing is cached. */
   loadCachedLibrary(opts?: { localOnly?: boolean }): Promise<boolean>;
@@ -191,6 +193,16 @@ export interface AppContext {
    * flight; a request during a flush runs one more afterwards.
    */
   requestFlush(): Promise<void>;
+  /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
+  edits: EditStore;
+  books: ShownBooks;
+  /** Reads this device's edits and shows them. Rejects when storage fails. */
+  loadEdits(): Promise<void>;
+  /**
+   * Exchanges the edits with Drive, if signed in. Never rejects. Don't wait
+   * for it: it lasts as long as its uploads.
+   */
+  syncEdits(): Promise<void>;
   /**
    * Plan 1.2 Task 8: startup resolves once local state is shown; the SW
    * wait, index/progress loads and the Drive refresh run after. This is

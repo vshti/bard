@@ -14,6 +14,7 @@
     placeholderGradient,
     type Book,
   } from '../../stores/app';
+  import { orderedSeriesBooks } from '../../libraryView';
   import { sheetAnchor } from '../../stores/layout';
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
@@ -33,11 +34,9 @@
     const book = bookId ? $library.books[bookId] : undefined;
     const series = book?.seriesId ? $library.series[book.seriesId] : undefined;
     if (!book || !series) return undefined;
-    const ordered = [...series.bookIds].sort(
-      (a, b) => ($library.books[a]?.seriesIndex ?? 0) - ($library.books[b]?.seriesIndex ?? 0),
-    );
-    const idx = ordered.indexOf(book.id);
-    const next = idx >= 0 ? $library.books[ordered[idx + 1] ?? ''] : undefined;
+    const ordered = orderedSeriesBooks($library, series.id);
+    const idx = ordered.findIndex((b) => b.id === book.id);
+    const next = idx >= 0 ? ordered[idx + 1] : undefined;
     return next && { book: next, number: idx + 2 };
   })());
   const upNextCover = $derived(upNext ? ($coverUrls[upNext.book.id] as string | undefined) : undefined);

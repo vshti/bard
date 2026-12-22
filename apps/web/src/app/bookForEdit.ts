@@ -1,0 +1,90 @@
+/** Plan 1.6 Task 3: what the edit sheet needs to know of a book. Pure. */
+import { applyToEntry, chapterKey, type BookEdits, type SeriesRef } from '../core/library/edits';
+import type { IndexEntry } from '../core/library/index';
+import { naturalCompare } from '../core/library/naturalSort';
+import type { Library } from '../core/types';
+import { bareEntry, editedCover } from './shownBooks';
+
+export interface BookForEdit {
+  /** `original` is what Bard shows without the edit. */
+  title: { original: string; current: string };
+  /** '' = no author. */
+  author: { original: string; current: string };
+  series: { original: SeriesRef | null; current: SeriesRef | null };
+  seriesIndex: { original: number | null; current: number | null };
+  coverEdited: boolean;
+  /** Every series that shows now, and the book's original one. Nested ones as `Fantasy › Woodland`. */
+  seriesOptions: Array<{ id: string; label: string; title: string; topLevel: boolean }>;
+  /**
+   * Null when the book can't be read right now. The one chapter of a book
+   * without chapters is called after the book: its `original` is the title as
+   * it is saved now, edited or not. Two chapters at one time share a `key`.
+   */
+  chapters: Array<{ key: string; startMs: number; original: string; current: string }> | null;
+}
+
+function seriesOf(lib: Library, bookId: string): SeriesRef | null {
+  const s = lib.series[lib.books[bookId]?.seriesId ?? ''];
+  return s ? { id: s.id, title: s.title } : null;
+}
+
+/** The titles from the top level down to this series. */
+function pathOf(lib: Library, seriesId: string): string[] {
+  const path: string[] = [];
+  const seen = new Set<string>();
+  for (let s = lib.series[seriesId]; s && !seen.has(s.id); s = lib.series[s.parentSeriesId ?? '']) {
+    seen.add(s.id);
+    path.unshift(s.title);
+  }
+  return path;
+}
+
+/** Name by name, so a series comes right after the one around it. */
+function comparePaths(a: string[], b: string[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const c = naturalCompare(a[i]!, b[i]!);
+    if (c !== 0) return c;
+  }
+  return a.length - b.length;
+}
+
+function seriesOptions(raw: Library, shown: Library, own: SeriesRef | null): BookForEdit['seriesOptions'] {
+  const from = Object.keys(shown.series).map((id) => ({ id, lib: shown }));
+  // Emptied by the edits, it no longer shows; but it can be gone back to.
+  if (own && !shown.series[own.id]) from.push({ id: own.id, lib: raw });
+  return from
+    .map(({ id, lib }) => ({ series: lib.series[id]!, path: pathOf(lib, id) }))
+    .sort((a, b) => comparePaths(a.path, b.path))
+    .map(({ series: s, path }) => ({ id: s.id, label: path.join(' › '), title: s.title, topLevel: s.parentSeriesId === null }));
+}
+
+export function bookForEdit(
+  bookId: string,
+  from: { raw: Library; shown: Library; entry: IndexEntry | undefined; edits: BookEdits | undefined },
+): BookForEdit {
+  const { raw, shown, edits } = from;
+  const book = raw.books[bookId]!;
+  const entry = from.entry ?? bareEntry(bookId, book.title);
+  const now = applyToEntry(entry, edits);
+  const unnamed = applyToEntry(entry, edits && { ...edits, chapters: undefined });
+  const series = { original: seriesOf(raw, bookId), current: seriesOf(shown, bookId) };
+  const title = entry.meta.title || book.title;
+  return {
+    title: { original: title, current: now.meta.title || title },
+    author: { original: entry.meta.author ?? '', current: now.meta.author ?? '' },
+    series,
+    // The library's, not the metadata's: that is the number the series page shows and sorts by.
+    seriesIndex: { original: book.seriesIndex, current: shown.books[bookId]?.seriesIndex ?? null },
+    coverEdited: editedCover(edits) !== '',
+    seriesOptions: seriesOptions(raw, shown, series.original),
+    chapters:
+      from.entry && !from.entry.unread
+        ? entry.chapters.map(({ startMs }, i) => ({
+            key: chapterKey(entry, i),
+            startMs,
+            original: unnamed.chapters[i]!.title,
+            current: now.chapters[i]!.title,
+          }))
+        : null,
+  };
+}

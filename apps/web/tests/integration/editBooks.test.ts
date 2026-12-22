@@ -1,0 +1,544 @@
+// @vitest-environment jsdom
+/**
+ * Plan 1.6 Task 3: book edits show everywhere, on every device, while the
+ * index, the positions and the files in Drive stay as they were.
+ */
+import { Blob as NodeBlob } from 'node:buffer';
+import { get } from 'svelte/store';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { REFRESH_INTERVAL_MS } from '../../src/app/lifecycle';
+import { changeEdits, chapterKey, type EditChange } from '../../src/core/library/edits';
+import { TREE_KEY } from '../../src/core/library/scan';
+import type { CoverImage } from '../../src/core/sync/editStore';
+import type { DriveNode } from '../../src/core/types';
+import { filterBooks, orderedSeriesBooks } from '../../src/ui/libraryView';
+import {
+  controllerState,
+  coverUrls,
+  downloadedIds,
+  indexEntries,
+  knownTitles,
+  library,
+  openAndShow,
+  progressByBook,
+} from '../../src/ui/stores/app';
+import { ids, ownerLibrary } from '../fixtures/library-tree';
+import { BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs } from './devices';
+import { FakeDrive } from './fakeDrive';
+import type { BootedApp } from './harness';
+
+const TRESS = 'Tress of the Emerald Sea';
+/** Has a cover file of its own. */
+const ALLOY = ids.alloy;
+/** 21 parts, so 21 chapters; alone in its series. */
+const EMPIRE = ids.finalEmpire;
+
+const image = (...bytes: number[]): CoverImage => ({ mime: 'image/jpeg', data: new Uint8Array(bytes) });
+const shown = (id = BOOK) => get(library).books[id]!;
+const entryOf = (id = BOOK) => get(indexEntries)[id]!;
+const search = (text: string): string[] =>
+  filterBooks(
+    { library: get(library), index: get(indexEntries), progress: get(progressByBook), downloaded: get(downloadedIds) },
+    'all',
+    text,
+  ).map((b) => b.id);
+
+/** What every object URL stands for. */
+let blobs: Map<string, Blob>;
+async function bytesAt(url: string | undefined): Promise<number[] | null> {
+  const blob = url && blobs.get(url);
+  return blob ? [...new Uint8Array(await blob.arrayBuffer())].slice(0, 3) : null;
+}
+const coverBytes = (id: string) => bytesAt(get(coverUrls)[id]);
+const ORIGINAL = [0, 0, 0]; // the fixture's cover file is all zeros
+
+let drive: FakeDrive;
+beforeEach(() => {
+  drive = new FakeDrive();
+  blobs = new Map();
+  vi.stubGlobal('Blob', NodeBlob); // jsdom's own doesn't survive IndexedDB
+  vi.spyOn(console, 'warn').mockImplementation(() => {}); // syncs that fail offline
+  Object.assign(URL, {
+    createObjectURL: (blob: Blob) => {
+      const url = `blob:${blobs.size + 1}`;
+      blobs.set(url, blob);
+      return url;
+    },
+    revokeObjectURL: () => {},
+  });
+});
+
+/** Every test: the library's files were only read. */
+afterEach(() => {
+  const files: string[] = [];
+  const walk = (n: DriveNode): void => {
+    files.push(n.id);
+    n.children?.forEach(walk);
+  };
+  walk(ownerLibrary);
+  const writes = drive.requests.filter((r) => r.method !== 'GET').map((r) => new URL(r.url).pathname.split('/').at(-1)!);
+  expect(files.filter((id) => writes.includes(id))).toEqual([]);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** Another device's edits, straight into Drive. */
+function fromElsewhere(bookId: string, change: EditChange, at = new Date()): void {
+  const name = `edits/${bookId}.json`;
+  const text = JSON.stringify(changeEdits(undefined, bookId, change, at));
+  if (drive.appData(name)) drive.writeAppData(name, text);
+  else drive.addFile('appDataFolder', { name, text });
+}
+
+/** Until every book has been read once. */
+async function primed(): Promise<void> {
+  await vi.waitFor(() => expect(Object.keys(get(indexEntries)).length).toBe(Object.keys(get(library).books).length));
+}
+
+const refocus = (): void => void document.dispatchEvent(new Event('visibilitychange'));
+
+function gate(): { until: Promise<void>; open: () => void } {
+  let open!: () => void;
+  const until = new Promise<void>((resolve) => (open = resolve));
+  return { until, open };
+}
+
+describe('names', () => {
+  it('an edit made on A shows on B after B starts', async () => {
+    const a = await bootDevice(drive, newDevice('A'));
+    await primed();
+    const key = chapterKey(a.ctx.index.entry(shown(EMPIRE))!, 2);
+    await a.ctx.services.saveBookEdit(EMPIRE, {
+      title: { value: 'Mistborn One' },
+      author: { value: 'Writer Unique' },
+      series: { value: { id: ids.dcc, title: 'Dungeon Crawler Carl' } },
+      seriesIndex: { value: 0 },
+      chapters: { [key]: { value: 'The Third Part' } },
+    });
+    await a.ctx.syncEdits();
+
+    await bootDevice(drive, newDevice('B'));
+    await vi.waitFor(() => expect(shown(EMPIRE).title).toBe('Mistborn One'));
+    await primed();
+    expect(orderedSeriesBooks(get(library), ids.dcc)[0]!.id).toBe(EMPIRE);
+    expect(get(library).series[ids.mistborn]).toBeUndefined(); // nothing left in it
+    expect(search('writer unique')).toEqual([EMPIRE]);
+    expect(entryOf(EMPIRE).chapters.slice(1, 4).map((c) => c.title)).toEqual(['Part 2', 'The Third Part', 'Part 4']);
+  });
+
+  it('shows on the first paint offline', async () => {
+    const device = newDevice('A');
+    const first = await bootDevice(drive, device);
+    await primed();
+    await first.ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' }, author: { value: 'B. S.' } });
+    await first.ctx.index.save();
+    drive.offline = true;
+    const painted = new Set<string | undefined>();
+    const stop = library.subscribe((lib) => painted.add(lib.books[BOOK]?.title));
+    painted.clear(); // the first device's
+    const keys = device.kv.keys.bind(device.kv);
+    vi.spyOn(device.kv, 'keys').mockImplementation(async (prefix) => {
+      if (prefix.startsWith('bard-edits')) await new Promise((r) => setTimeout(r, 30));
+      return keys(prefix);
+    });
+    const app = await bootDevice(drive, device, { awaitNetwork: false });
+    stop();
+    expect([...painted]).toEqual([undefined, 'Tress!']); // the original never flashes by
+    expect(entryOf().meta).toMatchObject({ title: 'Tress!', author: 'B. S.' });
+    await app.ctx.startupNetwork();
+    expect(shown().title).toBe('Tress!');
+  });
+
+  it('starts all the same when the edits on the device cannot be read, and shows them at the next sync', async () => {
+    const device = newDevice('A');
+    const first = await bootDevice(drive, device);
+    await first.ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    await first.ctx.syncEdits();
+    const keys = device.kv.keys.bind(device.kv);
+    let broken = true;
+    vi.spyOn(device.kv, 'keys').mockImplementation(async (prefix) => {
+      if (broken && prefix.startsWith('bard-edits')) throw new Error('storage');
+      return keys(prefix);
+    });
+    const app = await bootDevice(drive, device);
+    expect(shown().title).toBe(TRESS);
+    broken = false;
+    await app.ctx.syncEdits();
+    expect(shown().title).toBe('Tress!');
+  });
+
+  it('survives a rescan and a rebuilt index, which keeps the original names (Review Focus 4)', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' }, author: { value: 'B. S.' } });
+
+    const ensure = vi.spyOn(ctx.index, 'ensure');
+
+    // The same file with new content: scanned again, read again.
+    drive.getFileRecord(BOOK)!.md5 = 'changed';
+    const before = ctx.index.entry(shown())!.partsKey;
+    await ctx.buildFromTree(await ctx.scanner.fullScan(ids.root));
+    ctx.primeCovers();
+    await vi.waitFor(() => expect(ctx.index.entry(shown())!.partsKey).not.toBe(before));
+    // The screens hand over edited books.
+    await ctx.openBook(shown());
+    await ctx.services.bookForEdit(BOOK);
+    await ctx.index.save();
+    const given = ensure.mock.calls.map(([book]) => book).filter((b) => b.id === BOOK);
+    expect(given.map((b) => b.title)).toEqual(given.map(() => TRESS));
+
+    expect(shown().title).toBe('Tress!');
+    expect(entryOf().meta).toMatchObject({ title: 'Tress!', author: 'B. S.' });
+    const saved = drive.appData('library-index.json')!.text;
+    expect(saved).toContain(TRESS);
+    expect(saved).not.toContain('Tress!');
+    expect(saved).not.toContain('B. S.');
+  });
+
+  it('a save during a rebuild, and two rebuilds at once: the latest of both shows', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    const tree = (await ctx.local.get<DriveNode>(TREE_KEY))!;
+    const newer: DriveNode = { ...tree, children: tree.children!.filter((n) => n.id !== 'f-tww') };
+    const held = gate();
+    const get0 = ctx.remote.get.bind(ctx.remote);
+    let hold = true;
+    vi.spyOn(ctx.remote, 'get').mockImplementation(async (name) => {
+      if (hold && name === 'overrides.json') {
+        hold = false;
+        await held.until;
+      }
+      return get0(name);
+    });
+    const slow = ctx.buildFromTree(tree);
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    await ctx.buildFromTree(newer);
+    held.open();
+    await slow;
+    expect(shown().title).toBe('Tress!');
+    expect(get(library).books['f-tww']).toBeUndefined();
+  });
+
+  it('a moved book is found by the name its series has now, not the one stored with the edit', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    await ctx.services.saveBookEdit(BOOK, { series: { value: { id: ids.dcc, title: 'Dungeon Crawler Carl' } } });
+    drive.renameFile(ids.dcc, 'Carl and Donut');
+    await ctx.refreshLibrary();
+    expect(entryOf().meta.series).toBe('Carl and Donut');
+    expect(search('dungeon crawler')).toEqual(['f-dcc-01']); // its own file name
+  });
+
+  it('a book that has left the library is still called by its edited name', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await openPlain({ ctx } as BootedApp);
+    await ctx.controller.seekBook(60_000);
+    await ctx.controller.saveNow();
+    await ctx.requestFlush();
+    await ctx.loadProgress();
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    drive.trashFile(BOOK);
+    await ctx.refreshLibrary();
+    expect(get(library).books[BOOK]).toBeUndefined();
+    expect(get(knownTitles)[BOOK]?.title).toBe('Tress!');
+    await ctx.loadProgress();
+    expect(get(knownTitles)[BOOK]?.title).toBe('Tress!');
+    await ctx.services.saveBookEdit(BOOK, { title: null });
+    expect(get(knownTitles)[BOOK]?.title).toBe(TRESS);
+  });
+});
+
+describe('the open book', () => {
+  it('an edit from another device reaches it while it plays, without moving it (Review Focus 2)', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('A'));
+    await openPlain({ ctx } as BootedApp);
+    await ctx.controller.seekBook(Math.round(totalMs() * 0.3));
+    player.emitState('playing');
+    await ctx.controller.saveNow();
+    await ctx.requestFlush();
+    const before = { calls: [...player.calls], state: get(controllerState), record: remoteRecord(drive) };
+
+    fromElsewhere(BOOK, { title: { value: 'Tress!' }, author: { value: 'B. S.' } });
+    await ctx.syncEdits();
+    await vi.waitFor(() => expect(player.metadata).toMatchObject({ title: 'Tress!', album: 'Tress!', artist: 'B. S.' }));
+    expect(entryOf().chapters[0]!.title).toBe('Tress!');
+    expect({ calls: player.calls, state: get(controllerState), record: remoteRecord(drive) }).toEqual(before);
+  });
+
+  it('opens with its edited names, also when the edit comes while it opens', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    const held = gate();
+    const ensure = ctx.index.ensure.bind(ctx.index);
+    vi.spyOn(ctx.index, 'ensure').mockImplementation(async (book) => {
+      await held.until;
+      return ensure(book);
+    });
+    const opening = ctx.openBook(shown());
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    held.open();
+    await opening;
+    expect(player.metadata).toMatchObject({ title: 'Tress!', album: 'Tress!' });
+  });
+});
+
+describe('covers', () => {
+  it('an edited cover shows in the app and on the lock screen; reset brings the original back', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('A'));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
+    await openAndShow(shown(ALLOY));
+    await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual(ORIGINAL));
+
+    await ctx.services.saveBookEdit(ALLOY, {}, image(7, 8, 9));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]));
+    await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual([7, 8, 9]));
+    expect((await ctx.services.bookForEdit(ALLOY)).coverEdited).toBe(true);
+    ctx.primeCovers(); // what a rescan does
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]);
+
+    await ctx.services.saveBookEdit(ALLOY, { cover: null });
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
+    await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual(ORIGINAL));
+    expect((await ctx.services.bookForEdit(ALLOY)).coverEdited).toBe(false);
+  });
+
+  it('reset leaves no cover on a book that has none of its own', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('A'));
+    await openPlain({ ctx } as BootedApp);
+    await ctx.services.saveBookEdit(BOOK, {}, image(7, 8, 9));
+    await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual([7, 8, 9]));
+    await ctx.services.saveBookEdit(BOOK, { cover: null });
+    await vi.waitFor(() => expect(get(coverUrls)[BOOK]).toBeUndefined());
+    await vi.waitFor(() => expect(player.metadata?.artworkUrl).toBeUndefined());
+  });
+
+  it('a missing image shows the original until a later sync finds it, also when nothing else changed', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
+    await openAndShow(shown(ALLOY));
+    await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual(ORIGINAL));
+    const asked = vi.spyOn(ctx.edits, 'cover');
+    const name = `${ALLOY}-1000.jpg`;
+    fromElsewhere(ALLOY, { cover: { value: name } });
+    await ctx.syncEdits();
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledWith(name));
+    await new Promise((r) => setTimeout(r, 50)); // every try is over
+    for (const { value } of asked.mock.settledResults) expect(value).toBeNull();
+    expect(await coverBytes(ALLOY)).toEqual(ORIGINAL);
+
+    drive.addFile('appDataFolder', { name: `edit-covers/${name}`, text: btoa('\x07\x08\x09') });
+    await ctx.syncEdits();
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]));
+    await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual([7, 8, 9]));
+  });
+
+  it('a slow older image never replaces a newer choice', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
+    const cover = ctx.edits.cover.bind(ctx.edits);
+    const held = gate();
+    let first = true;
+    vi.spyOn(ctx.edits, 'cover').mockImplementation(async (name) => {
+      const found = await cover(name);
+      if (first) {
+        first = false;
+        await held.until;
+      }
+      return found;
+    });
+    await ctx.services.saveBookEdit(ALLOY, {}, image(1, 1, 1)); // stays under way
+    await ctx.services.saveBookEdit(ALLOY, {}, image(2, 2, 2));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([2, 2, 2]));
+    held.open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await coverBytes(ALLOY)).toEqual([2, 2, 2]);
+  });
+
+  it('nor does it come back after Reset', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
+    const cover = ctx.edits.cover.bind(ctx.edits);
+    const held = gate();
+    vi.spyOn(ctx.edits, 'cover').mockImplementation(async (name) => {
+      const found = await cover(name);
+      await held.until;
+      return found;
+    });
+    await ctx.services.saveBookEdit(ALLOY, {}, image(1, 1, 1));
+    await ctx.services.saveBookEdit(ALLOY, { cover: null });
+    held.open();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await coverBytes(ALLOY)).toEqual(ORIGINAL);
+  });
+});
+
+describe('syncing', () => {
+  it('clearing the cache offline keeps an unsent edit and cover, and they are sent later', async () => {
+    const device = newDevice('A');
+    const { ctx } = await bootDevice(drive, device);
+    await primed();
+    drive.offline = true;
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } }, image(7, 8, 9));
+    await ctx.services.clearCache();
+    expect(shown().title).toBe('Tress!');
+    await vi.waitFor(async () => expect(await coverBytes(BOOK)).toEqual([7, 8, 9]));
+
+    drive.offline = false;
+    await bootDevice(drive, device);
+    await vi.waitFor(() => expect(drive.appData(`edits/${BOOK}.json`)?.text).toContain('Tress!'));
+    const { cover } = JSON.parse(drive.appData(`edits/${BOOK}.json`)!.text) as { cover: { value: string } };
+    expect(atob(drive.appData(`edit-covers/${cover.value}`)!.text)).toBe('\x07\x08\x09');
+    expect(shown().title).toBe('Tress!');
+    await vi.waitFor(async () => expect(await coverBytes(BOOK)).toEqual([7, 8, 9]));
+  });
+
+  it('syncs when back online, when the page is shown again, every 15 minutes, and after a save', async () => {
+    const every = vi.spyOn(globalThis, 'setInterval');
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await ctx.syncEdits();
+    fromElsewhere(BOOK, { title: { value: 'One' } }, new Date(Date.now() - 3_000));
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(shown().title).toBe('One'));
+    fromElsewhere(BOOK, { title: { value: 'Two' } }, new Date(Date.now() - 2_000));
+    refocus();
+    await vi.waitFor(() => expect(shown().title).toBe('Two'));
+    // The first look also ran the overdue refresh; this one is only a look.
+    fromElsewhere(BOOK, { title: { value: 'Two and a half' } }, new Date(Date.now() - 1_500));
+    refocus();
+    await vi.waitFor(() => expect(shown().title).toBe('Two and a half'));
+    fromElsewhere(BOOK, { title: { value: 'Refreshed' } }, new Date(Date.now() - 1_000));
+    (every.mock.calls.find(([, ms]) => ms === REFRESH_INTERVAL_MS)![0] as () => void)();
+    await vi.waitFor(() => expect(shown().title).toBe('Refreshed'));
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Three' } });
+    await vi.waitFor(() => expect(drive.appData(`edits/${BOOK}.json`)!.text).toContain('Three'));
+  });
+
+  it('does not wait for Drive to start or to save', async () => {
+    const list = drive.fetch;
+    const held = gate();
+    let hold = false;
+    Object.defineProperty(drive, 'fetch', {
+      value: (async (input, init) => {
+        const url = String(input instanceof Request ? input.url : input);
+        if (hold && (init?.method ?? 'GET') !== 'GET' && String(init?.body).includes('Tress!')) await held.until;
+        return list(input, init);
+      }) as typeof fetch,
+    });
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    hold = true;
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    expect(shown().title).toBe('Tress!');
+    await ctx.openBook(shown());
+    held.open();
+    await vi.waitFor(() => expect(drive.appData(`edits/${BOOK}.json`)).not.toBeNull());
+  });
+
+  it('signed out: edits show and are kept, and Drive is not asked', async () => {
+    const device = newDevice('A');
+    await bootDevice(drive, device);
+    const { ctx } = await bootDevice(drive, device, { credentials: undefined, tokens: undefined });
+    expect(ctx.auth.state()).not.toBe('signed-in');
+    const sync = vi.spyOn(ctx.edits, 'sync');
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    await ctx.syncEdits();
+    refocus();
+    window.dispatchEvent(new Event('online'));
+    expect(shown().title).toBe('Tress!');
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('a save that cannot be stored rejects and changes nothing', async () => {
+    const device = newDevice('A');
+    const { ctx } = await bootDevice(drive, device);
+    const set = device.kv.set.bind(device.kv);
+    vi.spyOn(device.kv, 'set').mockImplementation(async (key, v) => {
+      if (key.startsWith('bard-edits/')) throw new Error('storage is full');
+      return set(key, v);
+    });
+    await expect(ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } })).rejects.toThrow('storage is full');
+    expect(shown().title).toBe(TRESS);
+  });
+});
+
+describe('bookForEdit', () => {
+  it('gives what is shown and what it was, also after a move that emptied the series', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    const before = await ctx.services.bookForEdit(EMPIRE);
+    expect(before).toMatchObject({
+      title: { original: 'Final Empire', current: 'Final Empire' },
+      author: { original: '', current: '' },
+      series: { original: { id: ids.mistborn, title: 'Mistborn' }, current: { id: ids.mistborn, title: 'Mistborn' } },
+      seriesIndex: { original: null, current: null },
+      coverEdited: false,
+    });
+    expect(before.chapters).toHaveLength(21);
+
+    await ctx.services.saveBookEdit(EMPIRE, {
+      title: { value: 'New' },
+      author: { value: 'Someone' },
+      series: { value: { id: ids.dcc, title: 'Dungeon Crawler Carl' } },
+      seriesIndex: { value: 2.5 },
+      chapters: { [before.chapters![1]!.key]: { value: 'Second' } },
+    });
+    const after = await ctx.services.bookForEdit(EMPIRE);
+    expect(after).toMatchObject({
+      title: { original: 'Final Empire', current: 'New' },
+      author: { original: '', current: 'Someone' },
+      series: { original: { id: ids.mistborn, title: 'Mistborn' }, current: { id: ids.dcc, title: 'Dungeon Crawler Carl' } },
+      seriesIndex: { original: null, current: 2.5 },
+    });
+    expect(after.chapters![1]).toEqual({ ...before.chapters![1], original: 'Part 2', current: 'Second' });
+    expect(after.chapters![2]).toMatchObject({ original: 'Part 3', current: 'Part 3' });
+    expect(get(library).series[ids.mistborn]).toBeUndefined();
+    expect(after.seriesOptions.map((o) => o.label)).toContain('Mistborn');
+  });
+
+  it('a chapter named like the book follows the title, and is not an edit of its own', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
+    const { chapters } = await ctx.services.bookForEdit(BOOK);
+    expect(chapters).toMatchObject([{ original: 'Tress!', current: 'Tress!' }]);
+    await ctx.services.saveBookEdit(BOOK, { chapters: { [chapters![0]!.key]: { value: 'All of it' } } });
+    expect((await ctx.services.bookForEdit(BOOK)).chapters).toMatchObject([{ original: 'Tress!', current: 'All of it' }]);
+  });
+
+  it('lists nested series after the ones around them', async () => {
+    drive.moveFile(ids.era2, ids.mistborn);
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    const { seriesOptions } = await ctx.services.bookForEdit(BOOK);
+    expect(seriesOptions).toEqual([
+      { id: ids.dcc, label: 'Dungeon Crawler Carl', title: 'Dungeon Crawler Carl', topLevel: true },
+      { id: ids.mistborn, label: 'Mistborn', title: 'Mistborn', topLevel: true },
+      { id: ids.era2, label: 'Mistborn › Mistborn Era 2', title: 'Mistborn Era 2', topLevel: false },
+      { id: ids.stormlight, label: 'Stormlight Archive', title: 'Stormlight Archive', topLevel: true },
+    ]);
+  });
+
+  it('a book never read, offline: no chapters, the rest filled in', async () => {
+    const device = newDevice('A');
+    const first = await bootDevice(drive, device);
+    await first.ctx.services.saveBookEdit('f-dcc-02', { author: { value: 'M. D.' } });
+    await first.ctx.services.clearCache();
+    await device.kv.del('library-index');
+    drive.offline = true;
+    const { ctx } = await bootDevice(drive, device);
+    await primed(); // the start tried to read them all
+    expect(await ctx.services.bookForEdit('f-dcc-02')).toMatchObject({
+      title: { original: 'DCC 02 - Ice Planet Clown', current: 'DCC 02 - Ice Planet Clown' },
+      author: { original: '', current: 'M. D.' },
+      series: { current: { id: ids.dcc } },
+      seriesIndex: { original: 2, current: 2 },
+      chapters: null,
+    });
+    drive.offline = false;
+    expect((await ctx.services.bookForEdit('f-dcc-02')).chapters).toHaveLength(1);
+  });
+
+  it('rejects for a book that is not in the library', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await expect(ctx.services.bookForEdit('gone')).rejects.toThrow(/not in the library/);
+  });
+});

@@ -27,6 +27,7 @@
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount } from '../stores/playerPrefs';
   import { onDestroy } from 'svelte';
   import { get } from 'svelte/store';
+  import { orderedSeriesBooks } from '../libraryView';
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
   import {
     controllerState,
@@ -52,10 +53,7 @@
   const author = $derived(entry?.meta?.author);
   const bookNumber = $derived((() => {
     if (!series || !book) return 1;
-    const ordered = [...series.bookIds].sort(
-      (a, b) => ($library.books[a]?.seriesIndex ?? 0) - ($library.books[b]?.seriesIndex ?? 0),
-    );
-    const idx = ordered.indexOf(book.id);
+    const idx = orderedSeriesBooks($library, series.id).findIndex((b) => b.id === book.id);
     return idx >= 0 ? idx + 1 : 1;
   })());
   const chIndex = $derived(st?.chapterIndex ?? 0);

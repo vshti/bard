@@ -198,6 +198,13 @@ afterEach(() => {
 // ---------------------------------------------------------------- tests
 
 describe('Player screen', () => {
+  it('counts a book without a number after the numbered ones, as the series page does', () => {
+    const lib = fixtureLibrary();
+    library.set({ ...lib, books: { ...lib.books, wor: { ...WOR, seriesIndex: null } } });
+    render(PlayerScreen);
+    expect(screen.getByText('Stormlight Archive · Book 1')).toBeInTheDocument();
+  });
+
   it('shows the series line, title, author and progress from controller state', () => {
     // Plan 1.3 Task 7: title and author are separate lines; a cover is set so
     // the placeholder (which repeats the title) does not collide.

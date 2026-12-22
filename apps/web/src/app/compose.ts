@@ -17,6 +17,7 @@ import { LibraryIndex } from '../core/library/index';
 import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
 import { PlayerController } from '../core/player/controller';
+import { EditStore } from '../core/sync/editStore';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type { WebDownloads } from '../platform/web/downloads';
 import type { WebPkceAuth } from '../platform/web/auth';
@@ -26,12 +27,10 @@ import {
   authState,
   signInError,
   controllerState,
-  coverUrls,
   downloadStates,
   downloadedIds,
   getAppContext,
   indexEntries,
-  knownTitles,
   library,
   libraryStatus,
   openResult,
@@ -47,6 +46,7 @@ import { loadDeviceIdentity } from './device';
 import { installLifecycle, startAutoRefresh } from './lifecycle';
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
+import { createShownBooks, type ShownBooks } from './shownBooks';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
 import { webPlatform } from './web';
@@ -103,13 +103,15 @@ export interface StartAppOptions {
 
 export { runPool } from './pool';
 
-/** The books in the library now, with their best title (M6's `lastTitle`). */
-function currentTitles(): Record<string, KnownTitle> {
-  const lib = get(library);
-  const idx = get(indexEntries);
+/**
+ * The books in the library now, with their best title (M6's `lastTitle`).
+ * Without edits: `ShownBooks` lays those over what is remembered, so they can
+ * still change, or be reset, once the book has gone.
+ */
+function currentTitles(books: ShownBooks): Record<string, KnownTitle> {
   const current: Record<string, KnownTitle> = {};
-  for (const b of Object.values(lib.books)) {
-    const meta = idx[b.id]?.meta;
+  for (const b of Object.values(books.rawLibrary()?.books ?? {})) {
+    const meta = books.rawEntry(b.id)?.meta;
     current[b.id] = { title: meta?.title || b.title, ...(meta?.author ? { author: meta.author } : {}) };
   }
   return current;
@@ -152,6 +154,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const index = new LibraryIndex(remote, local, drive);
   const covers = new CoverCache(drive, remote, local);
   const downloads = platform.createDownloads(drive, deps.fileSinks);
+  const edits = new EditStore({ remote, local, now: deps.now });
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -164,7 +167,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (!book) return [];
       return (platform.sourcesFor ?? sourcesFor)(book, get(downloadedIds).has(bookId));
     },
-    artworkFor: (bookId) => covers.getCoverUrl(bookId),
+    artworkFor: (bookId) => books.coverUrl(bookId),
     now: deps.now && (() => deps.now!().getTime()),
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.
@@ -172,6 +175,20 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       remove: (bookId) => downloads.remove(bookId),
     }),
   });
+  /** The player's names and artwork, in case this is its book. */
+  const tellPlayer = (bookId: string): void => {
+    const book = get(library).books[bookId];
+    const entry = get(indexEntries)[bookId];
+    if (book && entry) void controller.updateDetails(book, entry);
+  };
+  const books = createShownBooks({ edits, covers, onEditedCover: tellPlayer });
+  replaceDisposer(
+    'edits',
+    edits.onChange((bookIds) => {
+      books.editsChanged(bookIds);
+      bookIds.forEach(tellPlayer);
+    }),
+  );
   controller.state.subscribe((s) => controllerState.set(s));
   // Plan 1.2 Task 2: the controller owns the decision; the store mirrors it.
   controller.decision.subscribe((d) => openResult.set(d));
@@ -220,6 +237,18 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     }),
   );
 
+  let editsLoaded = false;
+  const loadEdits = async (): Promise<void> => {
+    await edits.loadLocal();
+    if (editsLoaded) return;
+    editsLoaded = true;
+    books.editsChanged(Object.keys(edits.all())); // when a first try failed, the books show already
+  };
+
+  /** Builds are numbered as they start: an older one that ends later is dropped. */
+  let buildsStarted = 0;
+  let buildShown = 0;
+
   /** C1: bumped by every `openBook` call, before any await. */
   let openTicket = 0;
 
@@ -240,6 +269,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sync,
     downloads,
     controller,
+    edits,
+    books,
+    loadEdits,
+    syncEdits: async () => {
+      if (auth.state() !== 'signed-in') return;
+      await loadEdits().catch(() => {});
+      await edits.sync();
+      books.retryCovers();
+    },
     createScreenLock: platform.createScreenLock,
     getRootId: () => get(settings).libraryRootId ?? rootIdCache,
     setRootId: async (requested) => {
@@ -258,6 +296,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     buildFromTree: async (tree, opts) => {
       // Plan 1.1 Task 9: overrides are cached locally, so an offline build
       // keeps merges/splits; a failed read never means "no overrides".
+      const build = ++buildsStarted;
       let overrides: Overrides;
       try {
         if (opts?.localOnly) throw new Error('local only');
@@ -266,9 +305,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       } catch {
         overrides = (await local.get<Overrides>(OVERRIDES_KEY)) ?? { schemaVersion: 1, split: [], merge: [] };
       }
-      const lib = buildLibrary(tree, overrides);
-      library.set(lib);
-      return lib;
+      if (build > buildShown) {
+        buildShown = build;
+        books.setLibrary(buildLibrary(tree, overrides));
+      }
+      return get(library);
     },
     loadCachedLibrary: async (opts) => {
       const tree = await local.get<DriveNode>(TREE_KEY);
@@ -300,15 +341,18 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       await ctx.serviceWorkerDecided;
       if (ticket !== openTicket) return { kind: 'superseded' as const };
       if (!get(streamingAvailable)) throw new StreamingUnavailableError();
-      const entry = await index.ensure(book);
-      indexEntries.update((m) => ({ ...m, [book.id]: entry }));
+      // Plan 1.6 Task 3: the screens hand over edited books; the index never gets one.
+      const raw = books.rawBook(book.id);
+      if (!raw) throw new Error(`${book.id} is not in the library`);
+      books.addEntry(await index.ensure(raw));
       if (ticket !== openTicket) return { kind: 'superseded' as const };
-      return controller.open(book, entry);
+      // As they show now: an edit may have come meanwhile.
+      return controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
     },
     loadProgress: async () => {
-      const { records, titles } = await loadProgressView(remote, local, currentTitles());
+      const { records, titles } = await loadProgressView(remote, local, currentTitles(books));
       progressByBook.set(records);
-      knownTitles.set(titles);
+      books.setTitles(titles);
     },
     primeCovers: () => {
       const lib = get(library);
@@ -321,18 +365,14 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
       void runPool(ids, 2, async (bookId) => {
-        const book = get(library).books[bookId];
+        const book = books.rawBook(bookId);
         if (!book) return;
         try {
-          const entry = await index.ensure(book);
-          indexEntries.update((m) => ({ ...m, [bookId]: entry }));
-          const blob = await covers.getCover(entry);
-          if (!blob) return;
-          const url = URL.createObjectURL(blob);
-          coverUrls.update((m) => ({ ...m, [bookId]: url }));
+          books.addEntry(await index.ensure(book));
         } catch {
-          // No index/cover for this book — tiles fall back to placeholders.
+          // No index for this book — it may still have an edited cover.
         }
+        await books.showCover(bookId, true); // without one, tiles fall back to placeholders
       });
     },
   };
@@ -379,6 +419,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
     if (get(libraryStatus) === 'refreshing') libraryStatus.set('ok');
     return;
   }
+  void ctx.syncEdits();
   libraryStatus.set('refreshing');
   try {
     await ctx.index.load();
@@ -404,6 +445,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   replaceDisposer(
     'autoRefresh',
     startAutoRefresh(async () => {
+      void ctx.syncEdits();
       await ctx.refreshLibrary();
     }),
   );
@@ -477,14 +519,16 @@ export async function startAppWith(opts: StartAppOptions = {}): Promise<AppConte
   // Finding #4 / plan 1.2 Task 8: everything the first screen needs comes
   // from local state, before any network call and whatever the auth state —
   // offline and expired sessions still list (and play) downloaded books.
+  // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
+  await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   if (ctx.getRootId()) {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);
     await ctx.index.loadLocal().catch(() => {});
-    indexEntries.set(ctx.index.all());
-    const cached = await loadCachedProgressView(ctx.local, currentTitles()).catch(() => null);
+    ctx.books.setEntries(ctx.index.all());
+    const cached = await loadCachedProgressView(ctx.local, currentTitles(ctx.books)).catch(() => null);
     if (cached) {
       progressByBook.set(cached.records);
-      knownTitles.set(cached.titles);
+      ctx.books.setTitles(cached.titles);
     }
     await hydrateDownloads(ctx);
   }

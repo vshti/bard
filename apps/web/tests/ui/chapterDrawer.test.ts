@@ -253,6 +253,12 @@ describe('ChapterDrawer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('up next: a book without a number comes last, as on the series page', () => {
+    library.set(fixtureLibrary({ ...WOR, seriesIndex: null }));
+    open();
+    expect(screen.getByRole('button', { name: /Words of Radiance/ })).toBeInTheDocument();
+  });
+
   it('bookmarks load, add and jump through the services', async () => {
     fakeCtx().sync.loadBookmarks.mockResolvedValue([
       { id: 'bm-1', bookPositionMs: 5_000, createdAt: '2026-12-01T00:00:00Z' },

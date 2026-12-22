@@ -5,11 +5,14 @@
  */
 import { setDeviceName, type DeviceIdentity } from './device';
 import { get } from 'svelte/store';
+import type { EditChange } from '../core/library/edits';
+import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import type { Overrides } from '../core/types';
 import { TOKEN_KEY, TREE_KEY } from '../core/library/scan';
 import { COVER_KEY_PREFIX } from '../core/library/covers';
+import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
@@ -21,6 +24,7 @@ import {
 } from '../ui/stores/app';
 
 export { ForgetOfflineError } from '../core/sync/syncEngine';
+export type { BookForEdit };
 
 /** Keys `clearCache` removes: rebuildable library data only (M9). */
 const CACHE_KEYS = ['library-index', TREE_KEY, TOKEN_KEY, OVERRIDES_KEY];
@@ -44,6 +48,17 @@ export interface AppServices {
   saveOverrides(mutate: (o: Overrides) => void): Promise<void>;
   /** Plan 1.2 Task 13 (M9): renames this device; later saves carry the new name. */
   renameDevice(name: string): Promise<DeviceIdentity>;
+  /**
+   * Plan 1.6 Task 3: what the edit sheet needs. `chapters` is null when the
+   * book can't be read right now; reading one for the first time takes a while.
+   * Rejects for a book that isn't in the library.
+   */
+  bookForEdit(bookId: string): Promise<BookForEdit>;
+  /**
+   * Resolves once the change is stored on this device and shows; Drive gets it
+   * later. Rejects, with nothing changed, when it can't be stored.
+   */
+  saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
 }
 
 export function createServices(ctx: AppContext): AppServices {
@@ -137,6 +152,23 @@ export function createServices(ctx: AppContext): AppServices {
       // The sync engine holds this same object, so its next save is stamped with the new name.
       ctx.device.name = next.name;
       return next;
+    },
+
+    async bookForEdit(bookId) {
+      const { books, edits, index } = ctx;
+      const book = books.rawBook(bookId);
+      const known = books.rawEntry(bookId);
+      // An older reading is better than none.
+      const read = book && (await index.ensure(book).catch(() => undefined));
+      const entry = read?.unread && known ? known : (read ?? known);
+      const raw = books.rawLibrary(); // now: it may have changed meanwhile
+      if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
+      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId] });
+    },
+
+    async saveBookEdit(bookId, change, cover) {
+      await ctx.edits.change(bookId, change, cover);
+      void ctx.syncEdits();
     },
   };
 }

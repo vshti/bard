@@ -270,6 +270,38 @@ test('a missing probed duration is estimated from size and flagged (A6)', async 
   expect(entry.meta.durationMs).toBe(1_000);
 });
 
+test('a book whose files could not be read is not kept, so it is read later (plan 1.6 Task 3)', async () => {
+  const book = makeBook();
+  const local = new MemoryKeyValueStore();
+  const drive = new FakeDrive();
+  // As the real probe does: it reads, and swallows what goes wrong.
+  probeMock.mockImplementation(async (reader) => {
+    try {
+      await reader.read(0, 10);
+      return defaultProbeResult();
+    } catch {
+      return { durationMs: null, chapters: [], tags: {} };
+    }
+  });
+  const index = new LibraryIndex(new MemoryAppDataStore(), local, drive);
+  const readRange = vi.spyOn(drive, 'readRange').mockRejectedValue(new TypeError('Failed to fetch'));
+  const offline = await index.ensure(book);
+  expect(offline).toMatchObject({ unread: true, durationEstimated: true }); // enough to play a download
+  expect(index.entry(book)).toBeUndefined();
+
+  readRange.mockResolvedValue(new Uint8Array(10));
+  const entry = await index.ensure(book);
+  expect(entry.unread).toBeUndefined();
+  expect(entry.parts[0].durationMs).toBe(60_000);
+  expect(index.entry(book)).toBe(entry);
+
+  // Drive's own "no" is an answer: asking again would not help.
+  readRange.mockRejectedValue(new DriveApiError(404, 'gone'));
+  const gone = makeBook({ id: 'book-2' });
+  expect((await index.ensure(gone)).unread).toBeUndefined();
+  expect(index.entry(gone)).toBeDefined();
+});
+
 test('probe cover art is uploaded once and recorded on the entry (A8)', async () => {
   const coverBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
   probeMock.mockImplementation(async () => ({

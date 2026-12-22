@@ -629,6 +629,116 @@ describe('PlayerController media session (plan 1.1 Task 7, #11)', () => {
   });
 });
 
+describe('PlayerController.updateDetails (plan 1.6 Task 3)', () => {
+  /** The same book as it shows after an edit. */
+  function edited(over: Partial<IndexEntry> = {}): IndexEntry {
+    return {
+      ...makeEntry(),
+      meta: { title: 'New Title', author: 'New Author' },
+      chapters: [
+        { title: 'Opening', startMs: 0 },
+        { title: 'Ending', startMs: 30_000 },
+      ],
+      ...over,
+    };
+  }
+  const calls = (p: FakePlayer) => [p.loads.length, p.seeks.length, p.playCalls, p.pauseCalls, p.rates.length];
+
+  it('while playing: new names and artwork on the lock screen, and nothing else', async () => {
+    let cover = 'blob:old';
+    const { controller, player, sync, state } = makeController({ artworkFor: async () => cover });
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    player.emitPosition(0, 31_000);
+    await vi.waitFor(() => expect(player.metadata.at(-1)?.artworkUrl).toBe('blob:old'));
+    const before = { calls: calls(player), saves: sync.saves.length, state: state() };
+
+    cover = 'blob:new';
+    await controller.updateDetails({ ...makeBook(), title: 'New Title' }, edited());
+    expect(player.metadata.at(-1)).toEqual({ title: 'Ending', artist: 'New Author', album: 'New Title', artworkUrl: 'blob:new' });
+    expect({ calls: calls(player), saves: sync.saves.length, state: state() }).toEqual(before);
+
+    // The next chapter has its new name too, and what is saved is the same as ever.
+    await controller.seekBook(1_000);
+    expect(player.metadata.at(-1)).toMatchObject({ title: 'Opening' });
+    await controller.saveNow();
+    expect(sync.saves.at(-1)).toMatchObject({ bookPositionMs: 1_000, partFileId: 'p1', partOffsetMs: 1_000 });
+  });
+
+  it('never takes over other times, even with as many chapters', async () => {
+    const { controller, player, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.updateDetails(
+      makeBook(),
+      edited({ parts: [{ fileId: 'p1', durationMs: 5 }], chapters: [{ title: 'Opening', startMs: 0 }, { title: 'Ending', startMs: 3 }] }),
+    );
+    expect(state()).toMatchObject({ totalMs: 120_000, chapterIndex: 0 });
+    await controller.nextChapter();
+    expect(player.seeks.at(-1)).toEqual({ partIndex: 0, offsetMs: 30_000 });
+    await controller.previousChapter();
+    expect(player.seeks.at(-1)).toEqual({ partIndex: 0, offsetMs: 0 });
+  });
+
+  it('ignores another book, another chapter count, and no open book', async () => {
+    const { controller, player } = makeController({ artworkFor: async () => 'blob:x' });
+    await controller.updateDetails(makeBook(), edited());
+    expect(player.metadata).toEqual([]);
+    await controller.open(makeBook(), makeEntry());
+    await vi.waitFor(() => expect(player.metadata.at(-1)?.artworkUrl).toBe('blob:x'));
+    const before = player.metadata.length;
+    await controller.updateDetails({ ...makeBook(), id: 'book-2' }, edited({ bookId: 'book-2' }));
+    await controller.updateDetails(makeBook(), edited({ chapters: [{ title: 'Only', startMs: 0 }] }));
+    expect(player.metadata).toHaveLength(before);
+  });
+
+  it('artwork: a slow older answer loses, and none at all clears it', async () => {
+    const answers: Array<(url: string | null) => void> = [];
+    const { controller, player } = makeController({ artworkFor: () => new Promise((r) => answers.push(r)) });
+    await controller.open(makeBook(), makeEntry());
+    const second = controller.updateDetails(makeBook(), edited());
+    answers[1]('blob:second');
+    await second;
+    answers[0]('blob:first');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player.metadata.at(-1)?.artworkUrl).toBe('blob:second');
+
+    const third = controller.updateDetails(makeBook(), edited());
+    answers[2](null);
+    await third;
+    expect(player.metadata.at(-1)).not.toHaveProperty('artworkUrl');
+  });
+
+  it('reaches a book whose open still waits for the previous book to be saved', async () => {
+    const { controller, player, sync } = makeController();
+    await controller.open({ ...makeBook(), id: 'book-0' }, { ...makeEntry(), bookId: 'book-0' });
+    player.emitPosition(0, 5_000);
+    let saved!: () => void;
+    vi.spyOn(sync, 'save').mockImplementationOnce(() => new Promise<void>((r) => (saved = r)));
+    const opening = controller.open(makeBook(), makeEntry());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controller.currentBookId).toBe('book-0');
+
+    await controller.updateDetails({ ...makeBook(), title: 'New Title' }, edited());
+    expect(player.metadata.at(-1)).toMatchObject({ album: 'Test Book' }); // still the previous one
+    saved();
+    await opening;
+    expect(player.metadata.at(-1)).toMatchObject({ title: 'Opening', artist: 'New Author', album: 'New Title' });
+  });
+
+  it('reaches a book whose position is still being looked up', async () => {
+    const { controller, player, sync } = makeController();
+    let found!: (r: OpenResult) => void;
+    vi.spyOn(sync, 'open').mockImplementationOnce(() => new Promise<OpenResult>((r) => (found = r)));
+    const opening = controller.open(makeBook(), makeEntry());
+    await vi.advanceTimersByTimeAsync(0);
+    await controller.updateDetails(makeBook(), edited());
+    found({ kind: 'ok', record: makeRecord({ bookPositionMs: 45_000 }) });
+    await opening;
+    expect(player.loads).toHaveLength(1);
+    expect(player.metadata.at(-1)).toMatchObject({ title: 'Ending', album: 'New Title' });
+  });
+});
+
 describe('PlayerController open decision (plan 1.2 Task 2)', () => {
   const conflictResult = (): OpenResult => ({
     kind: 'conflict',

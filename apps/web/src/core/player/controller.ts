@@ -198,6 +198,10 @@ export class PlayerController {
   private bookTitle = '';
   private author = '';
   private artworkUrl: string | undefined;
+  /** The last question for artwork; the answer to an older one is dropped. */
+  private artworkAsked: object | null = null;
+  /** Plan 1.6 Task 3: what `open` was given, until it takes over from the previous book. */
+  private incoming: { book: Book; entry: IndexEntry } | null = null;
 
   private bookId: string | null = null;
   private timeline: Timeline | null = null;
@@ -367,6 +371,7 @@ export class PlayerController {
    */
   async open(book: Book, entry: IndexEntry): Promise<ControllerOpenResult> {
     const gen = ++this.openGen;
+    const incoming = (this.incoming = { book, entry });
     this.starting = null;
     // m1: the previous book never plays behind a prompt, and its `ended`
     // can't mark the new book finished. Its position is saved first.
@@ -375,6 +380,8 @@ export class PlayerController {
       await this.saveIfChanged(); // the pause event usually saved it already
       if (gen !== this.openGen) return { kind: 'superseded' };
     }
+    ({ book, entry } = incoming); // renamed meanwhile
+    this.incoming = null;
     this.stopSaveTicker();
     this.restoreVolume(); // A12: never carry a sleep fade across books
     this.setDecision(null);
@@ -400,8 +407,7 @@ export class PlayerController {
     this.finishedHere = false;
     if (this.notice.current?.bookId !== book.id) this.notice.set(null);
     this.notice.setPlaying(false);
-    this.bookTitle = entry.meta.title || book.title;
-    this.author = entry.meta.author ?? '';
+    this.setNames(book, entry);
     this.artworkUrl = undefined;
     this.publishMetadata();
     this.pushState();
@@ -436,6 +442,32 @@ export class PlayerController {
     }
     this.pushState();
     return result;
+  }
+
+  private setNames(book: Book, entry: IndexEntry): void {
+    this.bookTitle = entry.meta.title || book.title;
+    this.author = entry.meta.author ?? '';
+  }
+
+  /**
+   * Plan 1.6 Task 3: the open book has new names or a new cover. Takes over
+   * those and nothing else: no time, no part, no save. Ignored for any other
+   * book, and when the chapters aren't the same ones. Resolves once the
+   * artwork is in place too; never rejects.
+   */
+  async updateDetails(book: Book, entry: IndexEntry): Promise<void> {
+    const renamed = (chapters: BookChapter[]): BookChapter[] =>
+      chapters.map((c, i) => ({ ...c, title: entry.chapters[i].title }));
+    const { incoming } = this;
+    if (incoming?.book.id === book.id && incoming.entry.chapters.length === entry.chapters.length) {
+      incoming.book = { ...incoming.book, title: book.title };
+      incoming.entry = { ...incoming.entry, meta: entry.meta, chapters: renamed(incoming.entry.chapters) };
+    }
+    if (this.bookId !== book.id || this.chapters.length !== entry.chapters.length) return;
+    this.setNames(book, entry);
+    this.chapters = renamed(this.chapters);
+    this.publishMetadata();
+    await this.loadArtwork(book.id);
   }
 
   /**
@@ -1171,14 +1203,11 @@ export class PlayerController {
 
   private async loadArtwork(bookId: string): Promise<void> {
     if (!this.artworkFor) return;
-    let url: string | null = null;
-    try {
-      url = await this.artworkFor(bookId);
-    } catch {
-      return; // artwork is best-effort
-    }
-    if (!url || this.bookId !== bookId) return;
-    this.artworkUrl = url;
+    const asked = (this.artworkAsked = {});
+    const url = await this.artworkFor(bookId).catch(() => null); // artwork is best-effort
+    if (this.artworkAsked !== asked || this.bookId !== bookId) return;
+    if ((url ?? undefined) === this.artworkUrl) return;
+    this.artworkUrl = url ?? undefined;
     this.publishMetadata();
   }
 

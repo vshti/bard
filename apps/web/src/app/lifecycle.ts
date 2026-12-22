@@ -105,8 +105,9 @@ export function installLifecycle(ctx: AppContext): () => void {
     if (!looking && canFollow() && navigator.onLine !== false && !get(controllerState)?.awaitingDecision) look();
   };
   const onVisibility = (): void => {
-    if (document.visibilityState === 'hidden') saveAndFlush();
-    else look();
+    if (document.visibilityState === 'hidden') return saveAndFlush();
+    look();
+    void ctx.syncEdits();
   };
   const onOnline = (): void => {
     // The flush first: what it uploads would only make the look start over. Not
@@ -115,6 +116,7 @@ export function installLifecycle(ctx: AppContext): () => void {
       if (!disposed && canFollow()) look();
     });
     void ctx.syncSettings().catch(() => {});
+    void ctx.syncEdits();
   };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', saveAndFlush);
