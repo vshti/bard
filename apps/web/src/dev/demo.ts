@@ -19,6 +19,7 @@ import { WebDownloads } from '../platform/web/downloads';
 import { WebPkceAuth } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
 import { WebPlayer } from '../platform/web/player';
+import { prepareCover } from '../platform/web/coverImage';
 import { createScreenLock } from '../platform/web/wakeLock';
 import { BOOKS_DIR, MANIFEST_NAME } from '../platform/web/opfsPaths';
 import { TREE_KEY } from '../core/library/scan';
@@ -257,6 +258,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     createDownloads: (d) => new WebDownloads(d, fileSinks),
     createPlayer: () => opts.player ?? new WebPlayer(),
     createScreenLock,
+    prepareCover,
     sourcesFor: (book) => demoSourcesFor(book),
   };
   const ctx = await startAppWith({

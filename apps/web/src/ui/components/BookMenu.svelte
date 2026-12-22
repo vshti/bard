@@ -3,11 +3,12 @@
   // Reached by long-press or right-click on a tile (CoverGrid) or the ⋮
   // button on the Player screen. Split/Merge rewrite `overrides.json` and
   // rebuild the library from the cached Drive tree — no network needed.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import {
     controllerState,
     downloadStates,
     downloadedIds,
+    editingBookId,
     formatBytes,
     getAppContext,
     library,
@@ -96,6 +97,13 @@
     onClose?.();
   }
 
+  /** Plan 1.6 Task 4. The menu goes first: it gives focus back to its opener, where the sheet returns it later. */
+  async function edit(id: string): Promise<void> {
+    onClose?.();
+    await tick();
+    editingBookId.set(id);
+  }
+
   // Plan 1.1 Task 9: saveOverrides rethrows when Drive can't be read; say so
   // and change nothing rather than rebuilding from a guess.
   let overrideError = $state('');
@@ -163,6 +171,7 @@
     {:else}
       <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
     {/if}
+    <button class="bm-item" onclick={() => void edit(book.id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
   {/if}
   {#if series}
     <p class="bm-sub">{seriesCountText}</p>

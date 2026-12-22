@@ -11,6 +11,7 @@ import SettingsScreen from './ui/screens/Settings.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
+import EditHost from './ui/components/edit/EditHost.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -169,6 +170,6 @@ $effect(() => {
       {/if}
     {/if}
   {/if}
-  {#if !booting}<ConflictHost /><TintHost />{/if}
+  {#if !booting}<EditHost /><ConflictHost /><TintHost />{/if}
   <UpdateToast />
 </div>

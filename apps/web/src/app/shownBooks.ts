@@ -194,6 +194,8 @@ export function createShownBooks(deps: {
     rawEntry: (bookId: string): IndexEntry | undefined => rawEntries[bookId],
 
     showCover,
+    /** The cover without the edit; null when there is none, or none to be had now. */
+    originalCover,
     /** Asks again for the edited covers that couldn't be had. */
     retryCovers(): void {
       for (const id of Object.keys(edits.all())) {

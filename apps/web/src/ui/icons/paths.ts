@@ -40,7 +40,8 @@ export type IconName =
   | 'split'
   | 'merge'
   | 'info'
-  | 'folder';
+  | 'folder'
+  | 'edit';
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
@@ -79,6 +80,7 @@ export const ICON_NAMES = [
   'merge',
   'info',
   'folder',
+  'edit',
 ] as const satisfies readonly IconName[];
 
 /**
@@ -213,6 +215,8 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   merge: ['M6 20 L12 13.5 L18 20', 'M12 13.5 V4.5', 'M8 8.5 L12 4.5 L16 8.5'],
   info: ['M12 4 A8 8 0 1 1 12 20 A8 8 0 1 1 12 4 Z', 'M12 11.2 V16', 'M12 8 V8.2'],
   folder: ['M4 7 C4 6.4 4.4 6 5 6 H9.5 L11.5 8.5 H19 C19.6 8.5 20 8.9 20 9.5 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 Z'],
+  // A pencil.
+  edit: ['M5 19 L6 15 L15.6 5.4 C16.4 4.6 17.7 4.6 18.5 5.4 C19.4 6.3 19.4 7.6 18.5 8.4 L9 18 Z', 'M13.6 7.4 L16.6 10.4'],
 };
 
 /** Icons drawn as a filled shape rather than a stroke outline. */

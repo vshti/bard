@@ -303,6 +303,16 @@ describe('covers', () => {
     expect((await ctx.services.bookForEdit(ALLOY)).coverEdited).toBe(false);
   });
 
+  it('gives the original while the edited one shows (plan 1.6 Task 4)', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    await ctx.services.saveBookEdit(ALLOY, {}, image(7, 8, 9));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]));
+    const original = await ctx.services.originalCover(ALLOY);
+    expect([...new Uint8Array(await original!.arrayBuffer())].slice(0, 3)).toEqual(ORIGINAL);
+    expect(await ctx.services.originalCover(BOOK)).toBeNull();
+  });
+
   it('reset leaves no cover on a book that has none of its own', async () => {
     const { ctx, player } = await bootDevice(drive, newDevice('A'));
     await openPlain({ ctx } as BootedApp);

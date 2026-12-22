@@ -7,6 +7,7 @@ import { WebPkceAuth } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
 import { IdbStore } from '../platform/web/storage';
 import { WebPlayer } from '../platform/web/player';
+import { prepareCover } from '../platform/web/coverImage';
 import { createScreenLock } from '../platform/web/wakeLock';
 import type { AppContext } from '../ui/stores/app';
 import { startAppWith, type PlatformImpl } from './compose';
@@ -17,6 +18,7 @@ export const webPlatform: PlatformImpl = {
   createDownloads: (drive, fileSinks) => new WebDownloads(drive, fileSinks),
   createPlayer: () => new WebPlayer(),
   createScreenLock,
+  prepareCover,
 };
 
 /** Production entry point: real browser deps, `?code=` read from `location`. */

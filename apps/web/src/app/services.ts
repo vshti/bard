@@ -54,6 +54,8 @@ export interface AppServices {
    * Rejects for a book that isn't in the library.
    */
   bookForEdit(bookId: string): Promise<BookForEdit>;
+  /** Plan 1.6 Task 4: the book's cover without the edit, for the sheet's Reset. Null when there is none to show. */
+  originalCover(bookId: string): Promise<Blob | null>;
   /**
    * Whether a series can be merged into one book: only a folder can. With
    * `bookId`, from that book's menu: only the folder the book really is in.
@@ -171,6 +173,8 @@ export function createServices(ctx: AppContext): AppServices {
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId] });
     },
+
+    originalCover: (bookId) => ctx.books.originalCover(bookId),
 
     canMerge(seriesId, bookId) {
       const raw = ctx.books.rawLibrary();

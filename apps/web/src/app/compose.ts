@@ -17,7 +17,7 @@ import { LibraryIndex } from '../core/library/index';
 import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
 import { PlayerController } from '../core/player/controller';
-import { EditStore } from '../core/sync/editStore';
+import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type { WebDownloads } from '../platform/web/downloads';
 import type { WebPkceAuth } from '../platform/web/auth';
@@ -67,6 +67,8 @@ export interface PlatformImpl {
   createPlayer(): AppPlayer;
   /** Plan 1.5 Task 4: keeps the screen on; without it the player has no such button. */
   createScreenLock?(opts: { onRefused: () => void }): ScreenLock;
+  /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
+  prepareCover(file: Blob): Promise<CoverImage>;
   /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
 }
@@ -279,6 +281,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       books.retryCovers();
     },
     createScreenLock: platform.createScreenLock,
+    prepareCover: platform.prepareCover,
     getRootId: () => get(settings).libraryRootId ?? rootIdCache,
     setRootId: async (requested) => {
       // A4: never store Drive's `root` alias; resolve it to My Drive's real id.

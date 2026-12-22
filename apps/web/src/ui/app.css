@@ -2474,6 +2474,148 @@ html.sheet-open {
   overflow-wrap: anywhere;
 }
 
+/* ---------------------------------------------------------------- edit book (Plan 1.6 Task 4) */
+/* Sizes from docs/mockups/edit-book.html; colours and fields as in the rest of the app. */
+
+.sheet:has(.edit-book) {
+  max-width: 440px;
+  max-height: 94vh;
+  max-height: 94dvh; /* iPad: without the browser's own bars */
+}
+
+.edit-book {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.edit-loading {
+  min-height: 420px; /* about the form's, so the sheet hardly grows when it comes */
+}
+
+.edit-book button,
+.edit-book input,
+.edit-book select {
+  height: 40px;
+  border-color: var(--glass-border);
+}
+
+.edit-book button {
+  padding: 0 14px;
+  white-space: nowrap;
+}
+
+.edit-book input,
+.edit-book select {
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  background-color: var(--glass);
+}
+
+.edit-book select option {
+  background: var(--surface-solid);
+}
+
+.edit-book [aria-invalid='true'] {
+  border-color: #ff9d9d;
+}
+
+.edit-book .notice.error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 13px;
+}
+
+.edit-cover-row {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.edit-cover {
+  display: block;
+  width: 96px;
+  height: 96px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.edit-cover-actions {
+  display: grid;
+  grid-template-rows: 40px 40px;
+  align-content: space-between;
+}
+
+.edit-field {
+  display: grid;
+  grid-template-columns: 1fr 72px;
+  gap: 5px 8px;
+  margin-bottom: 12px;
+}
+
+.edit-field > label {
+  grid-column: 1 / -1;
+}
+
+.edit-field > label,
+.edit-count,
+.edit-note {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.edit-field > button {
+  padding: 0;
+}
+
+.edit-book .edit-chapters {
+  width: 100%;
+  height: 48px;
+  margin: 4px 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.edit-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.edit-note {
+  margin: 0;
+}
+
+.edit-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.edit-book .edit-save {
+  background: var(--accent);
+  color: var(--accent-on);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* Below 16 px, iPads and iPhones zoom in on a field that gets focus. */
+@media (any-pointer: coarse) {
+  .edit-book input,
+  .edit-book select {
+    font-size: 16px;
+  }
+}
+
+/* It gets focus when a sheet closes and what opened it is gone; that needs no ring. */
+.content:focus {
+  outline: none;
+  box-shadow: none;
+}
+
 /* ---------------------------------------------------------------- popover (Plan 1.3 Task 2) */
 
 .popover-backdrop {

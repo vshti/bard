@@ -38,7 +38,7 @@ import type { CoverCache } from '../../core/library/covers';
 import type { WebDownloads } from '../../platform/web/downloads';
 import type { WebPkceAuth } from '../../platform/web/auth';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
-import type { EditStore } from '../../core/sync/editStore';
+import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
@@ -118,6 +118,8 @@ export const bookmarksRev: Writable<number> = writable(0);
 
 /** Plan 1.3 fix F5: bumped when the volume changes; the level itself is `controller.volume`. */
 export const volumeRev: Writable<number> = writable(0);
+/** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
+export const editingBookId: Writable<string | null> = writable(null);
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
@@ -167,6 +169,8 @@ export interface AppContext {
   controller: PlayerController;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
+  /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
+  prepareCover(file: Blob): Promise<CoverImage>;
   /** The configured library root folder id, or null on first run. */
   getRootId(): string | null;
   setRootId(id: string): Promise<void>;
