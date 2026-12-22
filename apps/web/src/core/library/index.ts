@@ -121,13 +121,14 @@ export class LibraryIndex {
     const cached = await this.cached();
     const ours = { ...cached.entries, ...this.entries };
     this.entries = ours;
-    for (const id of cached.unsent ?? []) if (ours[id] && !needsReading(ours[id])) this.unsent.add(id);
+    this.restoreUnsent(cached);
     if (!theirs) return;
     // Drive's count, except where it has nothing or a guess, or this device has read the book since.
     this.entries = { ...theirs };
     for (const [id, entry] of Object.entries(ours)) {
       const their = theirs[id];
-      const better = !needsReading(entry) && (!their || needsReading(their));
+      // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
+      const better = !needsReading(entry) && !!their && needsReading(their);
       if (better) this.unsent.add(id);
       if (!their || better || this.unsent.has(id)) this.entries[id] = entry;
     }
@@ -149,7 +150,13 @@ export class LibraryIndex {
    */
   async loadLocal(): Promise<void> {
     if (Object.keys(this.entries).length > 0) return;
-    this.entries = { ...(await this.cached()).entries, ...this.entries };
+    const cached = await this.cached();
+    this.entries = { ...cached.entries, ...this.entries };
+    this.restoreUnsent(cached);
+  }
+
+  private restoreUnsent({ unsent = [] }: IndexFile): void {
+    for (const id of unsent) if (this.entries[id] && !needsReading(this.entries[id])) this.unsent.add(id);
   }
 
   /** Every loaded entry, by book id. */

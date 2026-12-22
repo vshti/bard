@@ -554,6 +554,34 @@ describe('reading, sending and restarting at the same time (plan 1.6.1)', () => 
     expect(inDrive(s.remote)[book.id]).toBeDefined();
   });
 
+  test('and is still known as such when it is saved before Drive was asked', async () => {
+    const s = setup();
+    const a = s.next();
+    await a.ensure(book);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const put = vi.spyOn(s.remote, 'put').mockRejectedValue(new TypeError('x'));
+    await a.save();
+    const b = s.next();
+    await b.loadLocal();
+    await b.save();
+    expect(await s.local.get('library-index')).toMatchObject({ unsent: [book.id] });
+    put.mockRestore();
+  });
+
+  test('books that Drive had already, and now has not, are not sent: it may be another account', async () => {
+    const s = setup();
+    const a = s.next();
+    await a.ensure(book);
+    await a.save();
+    s.remote.files.clear();
+    const b = s.next();
+    await b.load();
+    await b.ensure(makeBook({ id: 'theirs' }));
+    await b.save();
+    expect(Object.keys(inDrive(s.remote))).toEqual(['theirs']);
+    expect(b.entry(book)).toBeDefined();
+  });
+
   test('a request to Drive that hangs: what is read is kept here all the same', async () => {
     const s = setup();
     const a = s.next(1);

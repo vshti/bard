@@ -145,6 +145,8 @@ interface Spot {
   offsetMs: number;
 }
 
+/** Real lengths may be this much off; further past its length, a file's length was a guess. */
+const PAST_LENGTH_MS = 1_000;
 /** How long before the end of a file the place in one that is gone may be. */
 const BEFORE_END_MS = 10_000;
 
@@ -1325,7 +1327,10 @@ export class PlayerController {
       this.restoreVolume(); // A12: back to the user level after the pause
     } else if (this.sleep?.kind === 'endOfChapter' && this.sleepEndMs !== null) {
       // A12: fade as the tracked chapter end approaches.
-      this.fadeVolume(this.sleepEndMs - bookMs);
+      // Plan 1.6.1: a file that plays on past its guessed length keeps its
+      // sound; the timer ends with the file.
+      const over = spot.offsetMs - (this.book.parts[spot.partIndex]?.durationMs ?? 0);
+      this.fadeVolume(over > PAST_LENGTH_MS ? Infinity : this.sleepEndMs - bookMs);
     }
     if (this.timeline) {
       const { index } = this.timeline.chapterAt(bookMs);

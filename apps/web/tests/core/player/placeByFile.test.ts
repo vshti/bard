@@ -378,3 +378,21 @@ it('a bookmark in a file that is gone, past the end of the book: shortly before 
   expect(d.player.part).toBe(1);
   expect(d.player.ms).toBe(60 * MIN - 10_000);
 });
+
+it('sleep at the end of the chapter, in a file longer than guessed: sound to the end of the file, then a pause', async () => {
+  const d = device(new Drive(), 'a');
+  let volume = 1;
+  Object.assign(d.player, { setVolume: (v: number) => (volume = v) });
+  await d.open(await guess(THREE, 32)); // half an hour each, instead of an hour
+  await d.controller.togglePlay();
+  d.player.hear(0, 5);
+  d.controller.setSleepTimer({ kind: 'endOfChapter' });
+  for (const min of [31, 45, 59]) {
+    d.player.hear(0, min);
+    expect(volume).toBe(1);
+  }
+  expect(d.player.state).toBe('playing');
+  d.player.hear(1, 0);
+  expect(d.player.state).toBe('paused');
+  expect(volume).toBe(1);
+});
