@@ -35,7 +35,7 @@ export const sheetAnchor: Writable<HTMLElement | null> = writable(null);
 /**
  * Plan 1.3 Task 6: the player sets this while its controls are hidden (idle
  * or "Hidden" mode). App.svelte adds `.chrome-hidden` to the sidebar only
- * while the route is `player`, so the fade never affects other screens.
+ * while the player is open, so the fade never affects other screens.
  */
 export const playerChromeHidden: Writable<boolean> = writable(false);
 

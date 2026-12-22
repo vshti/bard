@@ -138,7 +138,7 @@ test('the open book, edited while it plays: new title, and it plays on', async (
   await openBook(page, 'The Lantern Road');
   const audio = () => page.evaluate(() => Number(document.querySelector<HTMLInputElement>('.player input[type="range"]')?.value ?? NaN));
   await wakePhone(page);
-  const play = page.locator('.ctl-play');
+  const play = page.locator('.player .ctl-play');
   if ((await play.getAttribute('aria-label')) === 'Play') await play.click();
   await expect(play).toHaveAttribute('aria-label', 'Pause');
   const menu = page.getByRole('button', { name: 'Book menu' });

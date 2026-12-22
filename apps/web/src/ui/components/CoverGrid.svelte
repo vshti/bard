@@ -13,6 +13,7 @@
   import BookMenu from './BookMenu.svelte';
   import BookTile from './BookTile.svelte';
   import { seriesCountText, seriesSummary } from '../libraryView';
+  import { playerLayer } from '../playerLayer';
 
   // A responsive grid of cover tiles (mockup §2). In the grouped "all" view a
   // series collapses into a single stacked tile (A8); filtered views stay flat.
@@ -126,6 +127,14 @@
     menuSeries = null;
     anchorEl = null;
   }
+
+  // Plan 1.7 Task 2: the grid stays under the player; its menu, or a press about to open one, does not.
+  const { phase } = playerLayer;
+  $effect(() => {
+    if ($phase === 'closed') return;
+    pressEnd();
+    closeMenu();
+  });
 
   const menuSeriesObj = $derived(menuSeries ? $library.series[menuSeries.id] : undefined);
 </script>

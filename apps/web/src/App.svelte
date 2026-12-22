@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from 'svelte';
+import { onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
 import { STREAMING_UNAVAILABLE_MESSAGE, authState, getAppContext, startApp, streamingAvailable } from './ui/stores/app';
 import LibraryScreen from './ui/screens/Library.svelte';
@@ -23,11 +23,15 @@ import type { IconName } from './ui/icons/paths';
 import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
-import { rememberScroll, withPlayerTransition } from './ui/routeTransition';
+import { playerLayer, type LayerPhase } from './ui/playerLayer';
 
 // Hash router (plan Task 15, A15 routes; plan 1.1 Task 2 guard). At ≥900px:
 // sidebar + desktop player bar; below: tab bar + mini player (plan 1.1 Task 8).
+// Plan 1.7 Task 2: the player is a layer over `under`, the last other screen,
+// which stays mounted. `playerLayer` says how far open it is.
 let route = $state<Route>({ name: 'home' });
+let under = $state<Route>({ name: 'home' });
+let underHash = '#/';
 let booting = $state(true);
 let bootError = $state('');
 
@@ -41,26 +45,85 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
   { href: '#/settings', name: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
-function parseHash(): Route {
-  return parseRoute(location.hash);
+const { phase } = playerLayer;
+
+/** Plan 1.2 Task 13 (M10): Setup and the guide stand alone, without menu or player. */
+const standsAlone = (r: Route): boolean => r.name === 'setup' || r.name === 'guide';
+const alone = $derived(standsAlone(under));
+
+/** Takes over the address, and the player with it. */
+function follow(): void {
+  const before = route;
+  route = parseRoute(location.hash);
+  const open = route.name === 'player';
+  // The page under the player keeps its place: the browser must not put it where it was the last time.
+  history.scrollRestoration = open ? 'manual' : 'auto';
+  if (!open && location.hash !== underHash) {
+    under = route;
+    underHash = location.hash;
+    if (before.name === 'player') void tick().then(() => window.scrollTo(0, 0));
+  } else if (open && standsAlone(under)) {
+    under = { name: 'home' };
+    underHash = '#/';
+  }
+  if (!booting && !bootError) playerLayer.routeChanged(open, standsAlone(before) || standsAlone(route));
+}
+
+/** The page's scrollbar goes while the player is there; its room stays, so nothing under it moves. */
+let gutter = $state(0);
+
+/** Hears of each phase before the page changes, so it still sees where the focus is. */
+function onPhase(p: LayerPhase): void {
+  if (p === 'closed') {
+    gutter = 0;
+    if (!document.querySelector('.player')?.contains(document.activeElement)) return;
+    void tick().then(() => document.querySelector<HTMLElement>('.mini-open, .pbar-now')?.focus({ preventScroll: true }));
+    return;
+  }
+  if (!document.querySelector('.player')) {
+    // Not `clientWidth`, which counts an empty gutter in.
+    gutter = window.innerWidth - document.documentElement.offsetWidth;
+  }
+  if (p === 'open') {
+    void tick().then(() => {
+      const player = document.querySelector<HTMLElement>('.player');
+      const active = document.activeElement;
+      // Not from a prompt or the edit sheet, which lie over the player.
+      if (player?.contains(active) || active?.closest('[role="dialog"], [role="alertdialog"]')) return;
+      player?.focus({ preventScroll: true });
+    });
+  }
 }
 
 onMount(() => {
-  route = parseHash();
-  let shownHash = location.hash;
-  window.addEventListener('hashchange', () => {
-    // Read the address when it is applied: a second change may have come in.
-    const apply = (): void => {
-      route = parseHash();
-      shownHash = location.hash;
-    };
-    const opening = parseHash().name === 'player';
-    if (opening && route.name !== 'player') rememberScroll(shownHash);
-    if ((route.name === 'player') !== opening) withPlayerTransition(apply);
-    else apply();
-  });
+  follow();
+  window.addEventListener('hashchange', follow);
+  const stop = phase.subscribe(onPhase);
   void boot();
+  return () => {
+    stop();
+    window.removeEventListener('hashchange', follow);
+    playerLayer.routeChanged(false, true);
+  };
 });
+
+// ---- the banners: in the page, but over the player while it is open ----------
+
+/** As tall as the banners are now: the room the player leaves for them. */
+let noticesHeight = $state(0);
+/** As tall as they were in the page, which keeps that room while they are away. */
+let keptHeight = $state(0);
+
+$effect(() => {
+  if ($phase !== 'open') keptHeight = noticesHeight;
+});
+
+function measureNotices(el: HTMLElement): (() => void) | void {
+  if (typeof ResizeObserver === 'undefined') return;
+  const observer = new ResizeObserver(() => (noticesHeight = el.offsetHeight));
+  observer.observe(el);
+  return () => observer.disconnect();
+}
 
 async function boot(): Promise<void> {
   try {
@@ -69,16 +132,17 @@ async function boot(): Promise<void> {
     bootError = e instanceof Error ? e.message : String(e);
   } finally {
     booting = false;
-    applyGuard();
+    if (!applyGuard() && !bootError) playerLayer.routeChanged(route.name === 'player', true);
   }
 }
 
-/** First-run guard (finding #13): send each auth state to the right Setup step. */
-function applyGuard(): void {
+/** First-run guard (finding #13): send each auth state to the right Setup step. True when it does. */
+function applyGuard(): boolean {
   const ctx = getAppContext();
-  if (!ctx) return;
+  if (!ctx) return false;
   const target = guardRedirect(get(authState), !!ctx.getRootId(), route);
   if (target) location.hash = target;
+  return target !== null;
 }
 
 async function resSignIn(): Promise<void> {
@@ -97,12 +161,16 @@ $effect(() => {
 });
 </script>
 
-<div class="app-shell">
-  <!-- Plan 1.2 Task 13 (M10): Setup and the guide stand alone. -->
-  {#if route.name !== 'setup' && route.name !== 'guide'}
+<div
+  class={['app-shell', $phase === 'open' ? 'player-open' : '']}
+  style:--gutter={`${gutter}px`}
+  style:--notices={`${noticesHeight}px`}
+  style:--kept={`${keptHeight}px`}
+>
+  {#if !alone}
   <!-- Plan 1.3 Task 6: fade the sidebar out on the player while its chrome is
        hidden. Opacity-only (see .chrome-hidden in app.css) — no layout shift. -->
-  <nav class={['sidebar', route.name === 'player' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
+  <nav class={['sidebar', $phase === 'open' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
     <span class="logo"><BardMark /><span class="nav-label">{APP_NAME}</span></span>
     {#each NAV_ITEMS as item (item.href)}
       <a
@@ -116,60 +184,63 @@ $effect(() => {
   </nav>
   {/if}
 
-  <!-- Plan 1.3 Task 7: the player route spans the full width (no centre column),
-       so its grid can centre the cover on the window itself. -->
-  <div class={['content', route.name === 'player' ? 'content-player' : ''].join(' ')}>
-    {#if $authState === 'expired'}
-      <div class="banner" role="alert">
-        Your Google session expired.
-        <button class="primary" onclick={resSignIn}>Sign in again</button>
-      </div>
-    {/if}
+  <div class="content">
+    <!-- Plan 1.7 Task 2: one of each, always here, so that a screen reader hears
+         only what is new. On the open player they lie over it (app.css). -->
+    <div class="notices" {@attach measureNotices}>
+      {#if $authState === 'expired'}
+        <div class="banner" role="alert">
+          Your Google session expired.
+          <button class="primary" onclick={resSignIn}>Sign in again</button>
+        </div>
+      {/if}
 
-    {#if !$streamingAvailable}
-      <div class="banner" role="alert">{STREAMING_UNAVAILABLE_MESSAGE}</div>
-    {/if}
+      {#if !$streamingAvailable}
+        <div class="banner" role="alert">{STREAMING_UNAVAILABLE_MESSAGE}</div>
+      {/if}
 
-    <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
-         under the header, whatever the banners above take. -->
-    {#if !booting && route.name !== 'setup' && route.name !== 'guide'}
-      <div class="moved-slot"><MovedBar /></div>
-    {/if}
+      <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
+           under the header, whatever the banners above take. -->
+      {#if !booting && !alone}
+        <div class="moved-slot"><MovedBar /></div>
+      {/if}
+    </div>
 
-    {#if booting}
-      <p class="notice">Loading…</p>
-    {:else if bootError}
-      <p class="notice error" role="alert">Something went wrong starting {APP_NAME}: {bootError}</p>
-    {:else if route.name === 'setup'}
-      {#key route.step}<SetupScreen />{/key}
-    {:else if route.name === 'guide'}
-      <GuideScreen />
-    {:else if route.name === 'home' || route.name === 'library'}
-      <LibraryScreen mode={route.name === 'home' ? 'home' : 'library'} />
-    {:else if route.name === 'finished'}
-      <LibraryScreen mode="finished" />
-    {:else if route.name === 'series'}
-      <SeriesScreen seriesId={route.seriesId} />
-    {:else if route.name === 'player'}
-      <PlayerScreen />
-    {:else if route.name === 'downloads'}
-      <DownloadsScreen />
-    {:else}
-      <SettingsScreen />
-    {/if}
+    <div class="under" inert={$phase !== 'closed'} style:visibility={$phase === 'open' ? 'hidden' : null}>
+      {#if booting}
+        <p class="notice">Loading…</p>
+      {:else if bootError}
+        <p class="notice error" role="alert">Something went wrong starting {APP_NAME}: {bootError}</p>
+      {:else if under.name === 'setup'}
+        {#key under.step}<SetupScreen />{/key}
+      {:else if under.name === 'guide'}
+        <GuideScreen />
+      {:else if under.name === 'home' || under.name === 'library'}
+        <LibraryScreen mode={under.name === 'home' ? 'home' : 'library'} />
+      {:else if under.name === 'finished'}
+        <LibraryScreen mode="finished" />
+      {:else if under.name === 'series'}
+        <SeriesScreen seriesId={under.seriesId} />
+      {:else if under.name === 'downloads'}
+        <DownloadsScreen />
+      {:else}
+        <SettingsScreen />
+      {/if}
+    </div>
   </div>
 
-  {#if route.name !== 'setup' && route.name !== 'guide'}
-    {#if $isWide}
-      {#if route.name !== 'player'}<PlayerBar />{/if}
-    {:else}
-      {#if route.name !== 'player'}
+  {#if !alone && !(booting && route.name === 'player')}
+    <div class="under-bars" inert={$phase !== 'closed'} style:visibility={$phase === 'open' ? 'hidden' : null}>
+      {#if $isWide}
+        <!-- It takes the app context as it is mounted, and stays. -->
+        {#if !booting}<PlayerBar />{/if}
+      {:else}
         <MiniPlayer />
-        <!-- Plan 1.2 Task 9 (L1): the full player has the whole screen. -->
-        <TabBar current={route.name} />
+        <TabBar current={under.name} />
       {/if}
-    {/if}
+    </div>
   {/if}
+  {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
   {#if !booting}<EditHost /><ConflictHost /><TintHost />{/if}
   <UpdateToast />
 </div>

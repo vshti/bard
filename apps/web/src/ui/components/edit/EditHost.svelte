@@ -14,6 +14,11 @@
     editingBookId.set(null);
     await tick();
     if (document.activeElement && document.activeElement !== document.body) return;
+    const player = document.querySelector<HTMLElement>('.player');
+    if (player) {
+      player.focus({ preventScroll: true });
+      return;
+    }
     const page = document.querySelector<HTMLElement>('.content');
     if (!page) return;
     page.tabIndex = -1;

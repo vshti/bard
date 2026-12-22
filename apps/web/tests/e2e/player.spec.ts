@@ -16,7 +16,7 @@ const DESKTOP = 'desktop player layout (plan 1.3 Task 7)';
 const PHONE = 'phone player layout (plan 1.3 Task 8)';
 const BOOK = 'The Lantern Road'; // three 60 s chapters, 180 s in all
 
-const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+const overflow = (page: Page) => page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight);
 
 /** Cover, title, controls and tool row stand below each other inside the window. */
 async function expectNoOverlap(page: Page, label: string): Promise<void> {
@@ -71,7 +71,7 @@ test('a two-line title, an author and a banner shrink the cover instead of scrol
     const title = document.querySelector('.player-title')!;
     title.textContent = 'A very long title that goes on and on '.repeat(5);
     title.insertAdjacentHTML('afterend', '<p class="player-author">An Author</p>');
-    document.querySelector('.content-player')!.insertAdjacentHTML('afterbegin', '<div class="banner">Your session expired.</div>');
+    document.querySelector('.notices')!.insertAdjacentHTML('afterbegin', '<div class="banner">Your session expired.</div>');
   });
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await expectNoOverlap(page, 'long title');
@@ -235,8 +235,8 @@ test('controls hide again after clicking play', async ({ page }, info) => {
   await gotoDemo(page);
   await page.clock.install();
   await openBook(page, BOOK);
-  await page.locator('.ctl-play').click(); // a mouse click leaves the button focused
-  await expect(page.locator('.ctl-play')).toBeFocused();
+  await page.locator('.player .ctl-play').click(); // a mouse click leaves the button focused
+  await expect(page.locator('.player .ctl-play')).toBeFocused();
   await page.clock.fastForward(3000);
   await expect(page.locator('.ctl-group')).toHaveClass(/ctl-hidden/);
 });

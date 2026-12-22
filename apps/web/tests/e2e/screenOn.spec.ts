@@ -4,7 +4,7 @@
  * the page releases every lock.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { gotoDemo, openBook, wakePhone, type Scenario } from './helpers';
+import { gotoDemo, openBook, playerSettled, wakePhone, type Scenario } from './helpers';
 
 const BOOK = 'The Lantern Road';
 const LABELS = { phone: 'Screen', desktop: 'Screen on' } as const;
@@ -71,8 +71,7 @@ async function openPlayer(page: Page, scenario: Scenario = 'library'): Promise<v
 
 async function leavePlayer(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Collapse player' }).click();
-  await expect(page.locator('.player')).toHaveCount(0);
-  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+  await playerSettled(page, 'closed');
 }
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -118,7 +117,7 @@ test('10 minutes paused lets the screen sleep; playing keeps it on again', async
   // The clock is not still: the cover's CSS transition and the app run on.
   await wakePhone(page);
   await button(page).click();
-  const play = page.locator('.ctl-play');
+  const play = page.locator('.player .ctl-play');
   await play.click();
   await expect(play).toHaveAttribute('aria-label', 'Pause');
   await play.click();
@@ -178,7 +177,7 @@ test('refused only for want of a tap: the button stays on, and the next tap gets
   // Opened without pointer events: a book that opened long after its tap.
   await page.getByRole('button', { name: new RegExp(`^${BOOK},`) }).first().dispatchEvent('click');
   await expect(page.locator('.player')).toBeVisible();
-  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+  await playerSettled(page, 'open');
   await expect.poll(() => stub(page, (s) => s.requests)).toBe(1);
   await expect(button(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(toast(page)).toHaveCount(0);

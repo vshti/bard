@@ -214,7 +214,7 @@ test('a tall window shows as many of the cover\'s colours as a wide one', async 
   await colourfulCover(page);
   // The scene alone: its layers, without the cover, the text and the wave.
   await page.addStyleTag({
-    content: '.sidebar, #demo-badge, .player > :not(.player-backdrop, .player-fade) { visibility: hidden !important }',
+    content: '.sidebar, #demo-badge, .player-scene > :not(.player-backdrop, .player-body), .player-body > :not(.player-fade) { visibility: hidden !important }',
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForTimeout(700);

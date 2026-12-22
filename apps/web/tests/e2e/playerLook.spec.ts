@@ -27,7 +27,7 @@ test.describe('phone', () => {
       if (state === 'controls') await wakePhone(page);
       expect(await box(page.locator('.player')), state).toEqual({ x: 0, y: 0, width: 390, height: 844 });
       expect(await box(page.locator('.player-backdrop')), state).toEqual({ x: 0, y: 0, width: 390, height: 844 });
-      const over = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+      const over = await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight);
       expect(over, state).toBeLessThanOrEqual(0);
     }
   });
@@ -35,7 +35,7 @@ test.describe('phone', () => {
   test('a small phone does not scroll either (F6)', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
     await openPlayer(page);
-    const over = () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    const over = () => page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight);
     expect(await over()).toBeLessThanOrEqual(0);
     await wakePhone(page);
     expect(await over()).toBeLessThanOrEqual(0);
@@ -94,7 +94,7 @@ test.describe('phone', () => {
       expect(below).toBeGreaterThanOrEqual(8);
       expect(below, 'no hole above the controls').toBeLessThanOrEqual(0.15 * height);
       expect(Math.abs(above - below), 'the spare height is shared').toBeLessThanOrEqual(40);
-      const over = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+      const over = await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight);
       expect(over).toBeLessThanOrEqual(0);
     });
   }
@@ -245,7 +245,7 @@ test('the play button keeps its accent under the pointer', async ({ page }, info
   await openPlayer(page);
   if (info.project.name === 'phone') await wakePhone(page);
   else await page.mouse.move(640, 300);
-  const play = page.locator('.ctl-play');
+  const play = page.locator('.player .ctl-play');
   const bg = () => play.evaluate((el) => getComputedStyle(el).backgroundColor);
   await page.waitForTimeout(700); // the cover tint fades in over 600 ms
   const before = await bg();

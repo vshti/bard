@@ -85,6 +85,16 @@ it('leaving the player disposes the lock and keeps the preference', () => {
   expect(get(keepScreenOn)).toBe(true);
 });
 
+it('only an open player keeps the screen on, not one on its way (plan 1.7 Task 2)', async () => {
+  keepScreenOn.set(true);
+  const { rerender } = render(PlayerScreen, { phase: 'settling' });
+  expect(lock.on).toBe(false);
+  await rerender({ phase: 'open' });
+  expect(lock.on).toBe(true);
+  await rerender({ phase: 'dragging' });
+  expect(lock.on).toBe(false);
+});
+
 it('10 minutes after a pause the screen may sleep, and playing wakes it again', async () => {
   keepScreenOn.set(true);
   render(PlayerScreen);

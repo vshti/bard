@@ -17,8 +17,10 @@
   } from '../stores/app';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
+  import { playerLayer, sceneOpacity } from '../playerLayer';
 
   const ctx = getAppContext();
+  const { phase, progress } = playerLayer;
   const st = $derived($controllerState);
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
@@ -29,6 +31,10 @@
   const canVolume = $derived(ctx?.controller.canSetVolume ?? false);
   const sleeping = $derived(st?.sleepRemainingMs !== null && st?.sleepRemainingMs !== undefined);
   let vol = $state(ctx?.controller.volume ?? 1);
+  // Plan 1.7 Task 2: the bar stays under the player, where the volume may have changed.
+  $effect(() => {
+    if ($phase === 'closed') vol = ctx?.controller.volume ?? 1;
+  });
 
   // Plan 1.2 Task 9 (L4): the scrubber spans the current chapter, like the
   // full player. Dragging moves the times; the seek happens on release.
@@ -44,7 +50,7 @@
 </script>
 
 {#if st?.bookId && book}
-  <section class="pbar" aria-label="Player bar">
+  <section class="pbar" aria-label="Player bar" style:opacity={1 - sceneOpacity($progress)}>
     <button class="pbar-now" aria-label={`Open player for ${book.title}`} onclick={goPlayer}>
       <span
         class="pbar-cover"
@@ -121,5 +127,6 @@
       {/if}
     </div>
   </section>
-  <PlayerSheets />
+  <!-- The player has its own; both read `playerSheet`. -->
+  {#if $phase === 'closed'}<PlayerSheets />{/if}
 {/if}

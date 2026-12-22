@@ -44,8 +44,8 @@ test.describe('desktop', () => {
 
   test('Escape, × and a click on the scene close it and focus goes back', async ({ page }) => {
     await openBook(page, BOOK);
-    const playing = await page.locator('.ctl-play').getAttribute('aria-label');
-    const play = (await page.locator('.ctl-play').boundingBox())!;
+    const playing = await page.locator('.player .ctl-play').getAttribute('aria-label');
+    const play = (await page.locator('.player .ctl-play').boundingBox())!;
     const closers = [
       () => page.keyboard.press('Escape'),
       () => drawer(page).getByRole('button', { name: 'Close' }).click(),
@@ -61,7 +61,7 @@ test.describe('desktop', () => {
         await expect(opener).toBeFocused();
       }
     }
-    expect(await page.locator('.ctl-play').getAttribute('aria-label')).toBe(playing);
+    expect(await page.locator('.player .ctl-play').getAttribute('aria-label')).toBe(playing);
   });
 
   test('picking a chapter jumps there and leaves it open', async ({ page }) => {
@@ -85,7 +85,7 @@ test.describe('desktop', () => {
     await drawer(page).locator('.bm-list').evaluate((ul) => {
       for (let i = 0; i < 80; i++) ul.append(ul.firstElementChild!.cloneNode(true));
     });
-    expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+    expect(await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
     const list = drawer(page).locator('.drawer-scroll');
     expect(await list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(1000);
     const next = (await drawer(page).locator('.drawer-next').boundingBox())!;

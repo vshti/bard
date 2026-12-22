@@ -141,6 +141,16 @@ it('an empty status element is there before the message, so a screen reader anno
   expect(status).toHaveTextContent('Moved to 2:20 from iPad');
 });
 
+it('the focus does not go to a play button out of reach under the player (plan 1.7 Task 2)', async () => {
+  h.services.dismissMove.mockImplementation(() => positionMove.set(null));
+  positionMove.set(MOVE);
+  document.body.insertAdjacentHTML('beforeend', '<div id="two"><div inert><button class="mini-toggle"></button></div><button class="ctl-play"></button></div>');
+  render(MovedBar);
+  await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }), { detail: 0 });
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('#two .ctl-play')));
+  document.querySelector('#two')!.remove();
+});
+
 describe('focus after the bar goes', () => {
   let play: HTMLButtonElement;
   beforeEach(() => {

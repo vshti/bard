@@ -475,6 +475,17 @@ describe('Plan 1.3 Task 8: phone player', () => {
     expect(get(tapHintCount)).toBe(4);
   });
 
+  it('a player that is only on its way is not counted, however often it stops (plan 1.7 Task 2)', async () => {
+    const { rerender } = render(PlayerScreen, { phase: 'dragging' });
+    await rerender({ phase: 'settling' });
+    expect(get(tapHintCount)).toBe(0);
+    await rerender({ phase: 'open' });
+    expect(get(tapHintCount)).toBe(1);
+    await rerender({ phase: 'dragging' }); // springs back
+    await rerender({ phase: 'open' });
+    expect(get(tapHintCount)).toBe(1);
+  });
+
   it('chapters sheet scrolls current chapter into view', async () => {
     const spy = vi.fn();
     Element.prototype.scrollIntoView = spy;
@@ -496,5 +507,36 @@ describe('Plan 1.3 Task 8: phone player', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
     expect(screen.queryByText('1. The Storm')).not.toBeInTheDocument();
     expect(await screen.findByText('No bookmarks yet.')).toBeInTheDocument();
+  });
+});
+
+describe('Plan 1.7 Task 2: a player on its way', () => {
+  it('its menus close as it leaves, and nothing on it can be pressed', async () => {
+    const { rerender } = render(PlayerScreen);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await rerender({ phase: 'settling' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+    expect(fakeCtx().controller.togglePlay).not.toHaveBeenCalled();
+    expect(get(playerSheet)).toBe('');
+  });
+
+  it('the wave runs, and the background drifts, only when it is open', async () => {
+    const { rerender } = render(PlayerScreen, { phase: 'settling' });
+    expect(fakeCtx().controller.setVisualizer).not.toHaveBeenCalledWith(true);
+    expect(document.querySelector('.player-backdrop')).toHaveClass('paused');
+    await rerender({ phase: 'open' });
+    expect(fakeCtx().controller.setVisualizer).toHaveBeenLastCalledWith(true);
+    expect(document.querySelector('.player-backdrop')).not.toHaveClass('paused');
+    await rerender({ phase: 'dragging' });
+    expect(fakeCtx().controller.setVisualizer).toHaveBeenLastCalledWith(false);
+  });
+
+  it('nothing playing offers the way back too', () => {
+    controllerState.set(null);
+    render(PlayerScreen);
+    expect(screen.getByRole('button', { name: 'Collapse player' })).toBeInTheDocument();
   });
 });

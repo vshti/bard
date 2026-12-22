@@ -52,7 +52,9 @@
     if (press.detail !== 0) return; // a pointer
     await tick();
     if (document.activeElement && document.activeElement !== document.body) return;
-    document.querySelector<HTMLElement>('.ctl-play, .mini-toggle')?.focus({ preventScroll: true });
+    // Plan 1.7 Task 2: the small player's button is still there under the player, out of reach.
+    const play = [...document.querySelectorAll<HTMLElement>('.ctl-play, .mini-toggle')].find((el) => !el.closest('[inert]'));
+    play?.focus({ preventScroll: true });
   }
 
   async function undo(e: MouseEvent): Promise<void> {

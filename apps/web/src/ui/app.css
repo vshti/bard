@@ -94,10 +94,11 @@ html {
   min-height: 100%;
 }
 
-html:has(.content-player) {
-  /* The player route is vh-capped and never scrolls, so the plan 1.2 gutter
-   * reservation buys nothing here and would offset the grid's centre column
-   * from the window's midpoint (Task 7 review: the brief pins `innerWidth/2`). */
+html:has(.player) {
+  /* The page stays where it is under the player, so its gutter buys nothing and
+   * would offset the grid's centre column from the window's midpoint (Task 7
+   * review: the brief pins `innerWidth/2`). `--gutter` keeps its room below. */
+  overflow: hidden;
   scrollbar-gutter: auto;
 }
 
@@ -113,6 +114,7 @@ body {
 .app-shell {
   display: flex;
   min-height: 100vh;
+  padding-right: var(--gutter, 0px);
 }
 
 /* Plan 1.4: a slim rail of icons. Names float beside the icon on hover and on
@@ -135,15 +137,12 @@ body {
     z-index: 12;
     height: 100vh;
     height: 100dvh;
+    transition: opacity 0.45s;
   }
 }
 
 /* Plan 1.3 fix F7: on the player the live background runs behind the rail,
  * which fades with the controls. Opacity only, so the layout never changes. */
-.app-shell:has(.player) .sidebar {
-  transition: opacity 0.45s;
-}
-
 .app-shell .sidebar.chrome-hidden {
   opacity: 0;
   pointer-events: none;
@@ -184,7 +183,7 @@ body {
 
 /* Nothing dark lies behind the rail on the player, so its names are brighter
  * there: a pale cover must not wash them out. */
-.app-shell:has(.player) .nav-item:not(.active) {
+.player-open .nav-item:not(.active) {
   color: rgba(242, 240, 250, 0.85);
 }
 
@@ -249,6 +248,35 @@ body {
   min-width: 0;
   padding: 20px 16px 180px; /* room for the mini player + tab bar */
   max-width: 1600px;
+}
+
+/* Only there to switch the bars off together; they are fixed. */
+.under-bars {
+  display: contents;
+}
+
+/* The banners' height counts with their margins. Over the open player they are
+ * out of the page, which keeps their room. */
+.notices {
+  display: flow-root;
+}
+
+.player-open .notices {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 13;
+}
+
+.player-open .under {
+  padding-top: var(--kept);
+}
+
+@media (min-width: 900px) {
+  .player-open .notices {
+    left: var(--rail);
+  }
 }
 
 /* ---------------------------------------------------------------- primitives */
@@ -782,7 +810,7 @@ select {
 .mini {
   position: fixed;
   left: 12px;
-  right: 12px;
+  right: calc(12px + var(--gutter, 0px));
   bottom: 12px;
   z-index: 10;
   display: flex;
@@ -805,7 +833,7 @@ select {
 .tabbar {
   position: fixed;
   left: 0;
-  right: 0;
+  right: var(--gutter, 0px);
   bottom: 0;
   z-index: 11;
   display: flex;
@@ -847,7 +875,7 @@ select {
 .pbar {
   position: fixed;
   left: var(--rail);
-  right: 0;
+  right: var(--gutter, 0px);
   bottom: 0;
   z-index: 10;
   display: grid;
@@ -1165,53 +1193,27 @@ button.link {
 
 /* ---------------------------------------------------------------- player screen (Task 16) */
 
+.player-nothing {
+  padding: calc(12px + env(safe-area-inset-top)) 16px 16px;
+}
+
 .player-empty {
   display: grid;
   place-items: center;
   min-height: 60vh;
+  margin: 0;
   color: var(--text-dim);
 }
 
-/* Plan 1.3 fix F6: the player route fills the screen at every width. The
- * column hands the player whatever a banner leaves over. */
-.content-player {
-  display: flex;
-  flex-direction: column;
-  max-width: none;
-  padding: 0;
-}
-
-html:has(.player) body,
-.app-shell:has(.player) {
-  min-height: 100vh;
-  min-height: 100dvh;
-}
-
 /* What an overscroll shows: the scene's own dark base, not the raw tint. */
-html:has(.player) {
+html:has(.player-open),
+.player-scene {
   background: #060f10;
 }
 
-/* Expanding and collapsing the player (src/ui/routeTransition.ts). The two
- * screens fade into each other; the cover glides between its two places. */
-::view-transition-group(*),
-::view-transition-old(*),
-::view-transition-new(*) {
-  animation-duration: 0.45s;
-}
-
-::view-transition-group(book-cover) {
-  animation-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  html.player-transition :is(.mini-cover, .pbar-cover, .player-cover-wrap) {
-    view-transition-name: book-cover;
-  }
-}
-
 /* Minimal dark: one flat colour, with nothing dimming it further. */
-html:has(.player.flat) {
+html:has(.player-open .player.flat),
+.player.flat .player-scene {
   background: var(--bg);
 }
 
@@ -1227,8 +1229,9 @@ html:has(.player.flat) {
   background: var(--glass);
 }
 
-/* No stacking context here (no z-index, no isolation): the backdrop and the
- * wave must fall behind the sidebar, which is outside this element. */
+/* Plan 1.7 Task 2: the player lies over the page, on the window (Player.svelte
+ * sets `top`). No stacking context here (no z-index, no isolation): the scene
+ * belongs under the sidebar and the menus over it, and both are in here. */
 .player {
   /* Over cover colours text stays a shade brighter than on the flat pages. */
   --text: #f2f0fa;
@@ -1236,8 +1239,52 @@ html:has(.player.flat) {
   color: var(--text);
   --accent: var(--book-accent);
   --accent-on: var(--book-accent-on);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* It gets the focus when it opens; that needs no ring. */
+.player:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+/* All that moves with the player (src/ui/playerLayer.ts): over the tab bar, and
+ * on wide screens over the player bar and under the sidebar (12). It scrolls by
+ * itself when the window is too low. The banners lie over its top. */
+.player-scene {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--notices, 0px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.player.moving :is(.player-scene, .player-cover-wrap) {
+  will-change: transform, opacity;
+}
+
+/* Nothing in a moving scene can be pressed; the scene itself can be caught. */
+.player.settling .player-scene * {
+  pointer-events: none;
+}
+
+/* While it moves, a scrolled scene would carry its fixed layers off. */
+.player-scene > :is(.player-backdrop, .audio-wave) {
+  translate: 0 var(--scrolled, 0px);
+}
+
+.player-body {
   position: relative;
-  flex: 1;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
 }
@@ -1289,7 +1336,7 @@ html:has(.player.flat) {
 
 /* The grid sits above the phone fade gradient (Task 8). It is a flex item, so
  * z-index works without `position`; the resting phone controls are anchored
- * to .player instead (fix F8). */
+ * to .player-body instead (fix F8). */
 .player-grid {
   z-index: 1;
   flex: 1;
@@ -1380,17 +1427,21 @@ input[type='range'] {
  * Mockup: docs/mockups/dark-minimal-desktop.html. The player route spans the
  * full window beside the rail, and the grid keeps an equally wide column free
  * on the right, so the centre column's midpoint is the window's midpoint.
- * The shell is exactly as tall as the window: what the text, the controls or
- * a banner need comes off the cover, never off the bottom of the page. */
+ * The body is exactly as tall as the window: what the text, the controls or
+ * a banner need comes off the cover, never off the bottom of the window. */
 
 @media (min-width: 900px) {
-  .app-shell:has(.player) {
-    height: 100vh;
-    height: 100dvh;
+  .player-scene {
+    z-index: 11;
   }
 
-  .content-player,
-  .player,
+  .player-body {
+    flex-shrink: 1;
+    flex-basis: 0;
+    margin-left: var(--rail);
+  }
+
+  .player-body,
   .player-grid,
   .player-main {
     min-height: 0;
@@ -1985,6 +2036,9 @@ input[type='range'] {
 @media (max-width: 899px) {
   .player {
     --pad-x: 16px;
+  }
+
+  .player-body {
     overflow: clip; /* the resting controls are parked 24 px lower */
     padding: calc(12px + env(safe-area-inset-top)) calc(var(--pad-x) + env(safe-area-inset-right))
       calc(18px + env(safe-area-inset-bottom)) calc(var(--pad-x) + env(safe-area-inset-left));
@@ -2921,24 +2975,24 @@ html.sheet-open {
 
 /* On the player: under the header, wherever a banner leaves it. The header is
  * 12 px of padding and 44 px of buttons. */
-.content-player .moved-slot {
+.player-open .moved-slot {
   position: relative;
 }
 
-.app-shell .content-player .moved-bar {
+.app-shell.player-open .moved-bar {
   position: absolute;
   top: 64px;
   bottom: auto;
 }
 
 @media (min-width: 900px) {
-  .content-player .moved-slot {
+  .player-open .moved-slot {
     margin-right: var(--rail); /* centred on the window, like the cover */
   }
 }
 
 @media (max-width: 899px) {
-  .app-shell .content-player .moved-bar {
+  .app-shell.player-open .moved-bar {
     top: calc(64px + env(safe-area-inset-top, 0px));
   }
 }

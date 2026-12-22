@@ -10,9 +10,11 @@
     coverUrl?: string;
     seed: string;
     animated: boolean;
+    /** Holds the copies where they are. */
+    paused?: boolean;
     background: PlayerBackground;
   }
-  let { coverUrl, seed, animated, background }: Props = $props();
+  let { coverUrl, seed, animated, paused = false, background }: Props = $props();
 
   const minimal = $derived(background === 'minimal');
   const darkLayer = $derived(background === 'cover-dark' ? 'rgba(4, 8, 9, 0.78)' : 'rgba(4, 10, 11, 0.5)');
@@ -28,7 +30,7 @@
   // All ease-in-out infinite alternate.
 </script>
 
-<div class="player-backdrop" aria-hidden="true">
+<div class={['player-backdrop', paused ? 'paused' : '']} aria-hidden="true">
   <!-- Base layer -->
   <div class="backdrop-base" style:background={minimal ? '#0b0b0d' : '#060f10'}></div>
 
@@ -82,8 +84,7 @@
 </div>
 
 <style>
-  /* F7: the whole window, behind the sidebar too (z-index −1 in the root
-     stacking context: .player deliberately creates none). */
+  /* F7: the whole window, behind the sidebar too: the lowest layer of the scene. */
   .player-backdrop {
     position: fixed;
     inset: 0;
@@ -105,6 +106,10 @@
     filter: blur(55px) saturate(1.25);
     opacity: 0.5;
     object-fit: cover;
+  }
+
+  .paused .backdrop-copy {
+    animation-play-state: paused !important; /* over the inline animation */
   }
 
   .copy-1 {

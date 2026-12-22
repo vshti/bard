@@ -18,9 +18,13 @@ export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?
 export async function openBook(page: Page, title: string): Promise<void> {
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
-  await expect(page.locator('.player')).toBeVisible();
-  // The page takes no clicks until the opening transition is over.
-  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+  await playerSettled(page, 'open');
+}
+
+/** Waits until the player has stopped moving: it takes no clicks before that. */
+export async function playerSettled(page: Page, end: 'open' | 'closed'): Promise<void> {
+  await expect(page.locator('.app-shell.player-open')).toHaveCount(end === 'open' ? 1 : 0);
+  await expect(page.locator('.player')).toHaveCount(end === 'open' ? 1 : 0);
 }
 
 /**

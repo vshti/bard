@@ -4,7 +4,7 @@
  * at 2:20 of The Lantern Road (three chapters of 60 s).
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { contrast, gotoDemo, openBook, rgbOf, wakePhone } from './helpers';
+import { contrast, gotoDemo, openBook, playerSettled, rgbOf, wakePhone } from './helpers';
 
 const BOOK = 'The Lantern Road';
 const bar = (page: Page): Locator => page.locator('.moved-bar');
@@ -152,7 +152,7 @@ test('outside the player it stays clear of the player bar and the update toast',
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);
   await page.evaluate(() => (location.hash = '#/library'));
-  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+  await playerSettled(page, 'closed');
   const mini = page.locator('.mini, .pbar');
   expect(overlaps(await boxOf(bar(page)), await boxOf(mini))).toBe(false);
   await showUpdateToast(page);
@@ -169,7 +169,7 @@ test('a double tap on Undo opens nothing underneath', async ({ page }) => {
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);
   await page.evaluate(() => (location.hash = '#/library'));
-  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+  await playerSettled(page, 'closed');
   // So low a window that Undo lies over a book.
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 400 });
   const b = await boxOf(bar(page).getByRole('button', { name: 'Undo' }));
@@ -187,7 +187,7 @@ test('an open sheet lies over the bar', async ({ page }) => {
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);
   await page.evaluate(() => (location.hash = '#/library'));
-  await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+  await playerSettled(page, 'closed');
   await page.locator('.tile').first().click({ button: 'right' });
   const sheet = page.getByRole('dialog');
   await expect(sheet).toBeVisible();
@@ -206,7 +206,7 @@ test('at 360 px a long device name keeps Undo and ✕ on the screen', async ({ p
   await openBook(page, BOOK);
   for (const where of ['#/player', '#/library']) {
     await page.evaluate((h) => (location.hash = h), where);
-    await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+    await playerSettled(page, where === '#/player' ? 'open' : 'closed');
     const box = await boxOf(bar(page));
     expect(box.x).toBeGreaterThanOrEqual(8);
     expect(box.x + box.width).toBeLessThanOrEqual(352);
@@ -226,11 +226,11 @@ for (const name of ['Undo', 'Dismiss'])
       await gotoDemo(page, { scenario: 'follow' });
       await openBook(page, BOOK);
       await page.evaluate((h) => (location.hash = h), where);
-      await expect(page.locator('html')).not.toHaveClass(/player-transition/);
+      await playerSettled(page, where === '#/player' ? 'open' : 'closed');
       await bar(page).getByRole('button', { name }).focus();
       await page.keyboard.press('Enter');
       await expect(bar(page)).toHaveCount(0);
-      await expect(page.locator('.ctl-play, .mini-toggle')).toBeFocused();
+      await expect(page.locator(where === '#/player' ? '.player .ctl-play' : '.pbar .ctl-play, .mini-toggle')).toBeFocused();
     });
 
 test('empty, it takes no space and catches no taps', async ({ page }) => {

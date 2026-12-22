@@ -35,7 +35,7 @@ test("the mockup's walkthrough, while the book plays: new names in the chapter l
   await openBook(page, BOOK);
   await wakePhone(page);
   const at = () => page.evaluate(() => Number(document.querySelector<HTMLInputElement>('.player input[type="range"]')?.value ?? NaN));
-  const play = page.locator('.ctl-play');
+  const play = page.locator('.player .ctl-play');
   if ((await play.getAttribute('aria-label')) === 'Play') await play.click();
   await expect(play).toHaveAttribute('aria-label', 'Pause');
   await page.getByRole('button', { name: 'Book menu' }).click();

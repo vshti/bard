@@ -11,6 +11,10 @@
   // Plan 1.3 Task 8: the phone assembly — the player opens in the resting
   // view (cover large and centred, controls gone, hint underneath); a tap
   // anywhere on the scene brings the controls back over a bottom gradient.
+  //
+  // Plan 1.7 Task 2: a layer over the library. All that moves is in
+  // `.player-scene`; the menus stay outside it, as a moving parent would carry
+  // and clip their fixed panels. Only phase `open` counts as an opened player.
   import PlayerMenu from '../components/PlayerMenu.svelte';
   import BookMenu from '../components/BookMenu.svelte';
   import PlayerSheets from '../components/PlayerSheets.svelte';
@@ -25,10 +29,11 @@
   import Icon from '../icons/Icon.svelte';
   import { goBack, isWide, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount } from '../stores/playerPrefs';
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { orderedSeriesBooks } from '../libraryView';
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
+  import { glide, playerLayer, reducedMotion, sceneOpacity, travelDistance, type LayerPhase } from '../playerLayer';
   import {
     controllerState,
     coverUrls,
@@ -39,6 +44,10 @@
     progressByBook,
   } from '../stores/app';
 
+  let { phase = 'open' }: { phase?: LayerPhase } = $props();
+  const { progress } = playerLayer;
+  const opened = $derived(phase === 'open');
+
   const ctx = getAppContext();
   // Plan 1.1 Task 8: sheets are shared with the desktop player bar.
   const sheet = $derived($playerSheet);
@@ -46,6 +55,7 @@
   let moreBtnEl = $state<HTMLElement | null>(null);
 
   const st = $derived($controllerState);
+  const hasBook = $derived(!!st?.bookId);
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
@@ -84,7 +94,7 @@
     };
   });
 
-  const shown = $derived(controlsShown($controlsMode, idleVis));
+  const shown = $derived(!hasBook || controlsShown($controlsMode, idleVis));
   /** Resting: wide screens use `resting`, the phone scene uses `rest` (Task 8). */
   const resting = $derived(!shown);
 
@@ -93,7 +103,10 @@
   // open (the effect below); the snapshot is taken at init so the increment
   // cannot flip the hint mid-render.
   const showHint = get(tapHintCount) < 3;
+  let counted = false;
   $effect(() => {
+    if (!opened || counted) return;
+    counted = true;
     tapHintCount.update((n) => n + 1);
   });
 
@@ -107,6 +120,19 @@
     if (dragging) idle?.hold('drag');
     else idle?.release('drag');
   });
+
+  // The two views stay as they are while the player moves. After the tracker's
+  // effect, for a new one.
+  $effect(() => {
+    void $isWide;
+    if (opened) idle?.release('move');
+    else idle?.hold('move');
+  });
+
+  /** Movement, a key or focus shows the controls, but not on a player that is still on its way. */
+  function activity(): void {
+    if (opened) idle?.activity();
+  }
 
   // The sidebar fades with the controls, but only on the player route.
   $effect(() => {
@@ -128,7 +154,6 @@
   });
   onDestroy(() => screenLock?.dispose());
 
-  const hasBook = $derived(!!st?.bookId);
   const playing = $derived(st?.playing ?? false);
   /**
    * When the current pause began: at the latest, when the player was opened.
@@ -142,7 +167,7 @@
   });
 
   $effect(() => {
-    const on = $keepScreenOn && hasBook;
+    const on = $keepScreenOn && hasBook && opened;
     const paused = !playing;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = (): void => {
@@ -167,9 +192,70 @@
     sheetAnchor.set(null);
   }
 
-  // Leaving the player closes its menus: the store is shared with the player
-  // bar, which would open the same one over the next screen.
+  // Leaving the player closes its menus, before it moves: none may hang over a
+  // moving player, and the store is shared with the player bar.
+  $effect(() => {
+    if (!opened) closeSheet();
+  });
   onDestroy(closeSheet);
+
+  // ---- Plan 1.7 Task 2: moving between the small player and the full one -----
+
+  let playerEl = $state<HTMLElement | null>(null);
+  let sceneEl = $state<HTMLElement | null>(null);
+  let coverEl = $state<HTMLElement | null>(null);
+  /** Where things are, measured once per movement: the scene's way, and the cover's two places. */
+  let distance = 0;
+  let cover: { own: DOMRect; small: DOMRect } | null = null;
+
+  // The page may be scrolled, and stays so: the player's own box is where the window is.
+  onMount(() => {
+    if (playerEl) playerEl.style.top = `${window.scrollY}px`;
+  });
+
+  function measure(): void {
+    if (!sceneEl) return;
+    sceneEl.style.setProperty('--scrolled', `${sceneEl.scrollTop}px`);
+    // The cover may be on its way between its two sizes, and must hold still.
+    for (const a of coverEl?.getAnimations?.() ?? []) a.pause();
+    sceneEl.style.transform = '';
+    if (coverEl) coverEl.style.transform = '';
+    distance = travelDistance();
+    const small = document.querySelector('.mini-cover, .pbar-cover')?.getBoundingClientRect();
+    // Inside the scene, which brings the cover down by itself.
+    cover =
+      small && coverEl && !reducedMotion()
+        ? { own: coverEl.getBoundingClientRect(), small: new DOMRect(small.x, small.y - distance, small.width, small.height) }
+        : null;
+  }
+
+  /** Transform and opacity only, once per frame. */
+  function place(p: number): void {
+    if (!sceneEl) return;
+    sceneEl.style.transform = opened ? '' : `translateY(${((1 - p) * distance).toFixed(3)}px)`;
+    sceneEl.style.opacity = opened ? '' : String(sceneOpacity(p));
+    if (coverEl) coverEl.style.transform = opened || !cover ? '' : glide(cover.own, cover.small, p);
+  }
+
+  $effect(() => {
+    void $isWide;
+    if (!opened) measure();
+    else for (const a of coverEl?.getAnimations?.() ?? []) a.play();
+  });
+  $effect(() => place($progress));
+
+  function onResize(): void {
+    if (opened) return;
+    measure();
+    place(get(progress));
+  }
+
+  /** Nothing on a moving player can be pressed, from the keyboard either. */
+  function swallowClick(e: MouseEvent): void {
+    if (opened) return;
+    e.stopPropagation();
+    e.preventDefault();
+  }
 
   /** Plan 1.2 Task 9 (L1): back to wherever the player was opened from. */
   function collapse(): void {
@@ -213,6 +299,7 @@
   let wokenAt = 0;
   let wakeDown: EventTarget | null = null;
   function wake(e: PointerEvent): void {
+    if (!opened) return;
     if (resting) {
       wokenAt = Date.now();
       wakeDown = e.target;
@@ -240,7 +327,9 @@
   // Fix F4: only *keyboard* focus holds the controls. A mouse click leaves
   // the button focused too, and holding for that would end auto-hide for good.
   function holdFocus(e: FocusEvent): void {
-    idle?.activity();
+    // Opening puts the focus on the player itself, which is none of its controls.
+    if (e.target === playerEl) return;
+    activity();
     if ((e.target as HTMLElement | null)?.matches?.(':focus-visible')) idle?.hold('focus');
   }
 
@@ -250,10 +339,11 @@
 </script>
 
 <svelte:window
-  onmousemove={() => idle?.activity()}
-  onkeydown={() => idle?.activity()}
+  onmousemove={activity}
+  onkeydown={activity}
   onfocusin={holdFocus}
   onfocusout={releaseFocus}
+  onresize={onResize}
 />
 
 <!-- Left of ⋮ on phones, at the window's edge on desktop. Distinct from the
@@ -265,94 +355,113 @@
   </button>
 {/snippet}
 
-{#if !st}
-  <main class="player-empty">
-    <p>Nothing playing. Pick a book from the library.</p>
-  </main>
-{:else}
-  <main
-    class={[
-      'player',
-      coverUrl !== undefined ? 'player-tinted' : '',
-      resting ? ($isWide ? 'resting' : 'rest') : '',
-      $controlsMode === 'hide' ? 'hidemode' : '',
-      $playerBackground === 'minimal' ? 'flat' : '',
-    ].join(' ')}
-    onpointerdown={wake}
-  >
-    <!-- Plan 1.3 Task 5: live cover background -->
-    <PlayerBackdrop coverUrl={coverUrl} seed={st.bookId ?? ''} animated={$animatedPlayer} background={$playerBackground} />
+{#snippet collapseButton()}
+  <button class="player-collapse" aria-label="Collapse player" onclick={collapse}>
+    <Icon name="chevron-down" size={22} />
+  </button>
+{/snippet}
 
-    <!-- Plan 1.3 Task 8: the phone scene fades to the cover at rest -->
-    {#if !$isWide}
-      <div class="player-fade" aria-hidden="true"></div>
-    {/if}
+<main
+  class={[
+    'player',
+    coverUrl !== undefined ? 'player-tinted' : '',
+    resting ? ($isWide ? 'resting' : 'rest') : '',
+    $controlsMode === 'hide' ? 'hidemode' : '',
+    $playerBackground === 'minimal' || !hasBook ? 'flat' : '',
+    opened ? '' : 'moving',
+    phase === 'settling' ? 'settling' : '',
+  ].join(' ')}
+  tabindex="-1"
+  bind:this={playerEl}
+  onpointerdown={wake}
+  onclickcapture={swallowClick}
+>
+  <div class="player-scene" bind:this={sceneEl}>
+    {#if !st?.bookId}
+      <div class="player-body player-nothing">
+        <header class="player-top">{@render collapseButton()}</header>
+        <p class="player-empty">Nothing playing. Pick a book from the library.</p>
+      </div>
+    {:else}
+      <!-- Plan 1.3 Task 5: live cover background -->
+      <PlayerBackdrop coverUrl={coverUrl} seed={st.bookId} animated={$animatedPlayer} paused={!opened} background={$playerBackground} />
 
-    <div class="player-grid">
-      <section class="player-main">
-        <header class={['player-top', resting ? 'ctl-hidden' : ''].join(' ')}>
-          <button class="player-collapse" aria-label="Collapse player" onclick={collapse}>
-            <Icon name="chevron-down" size={22} />
-          </button>
-          <span class="player-series">{series ? `${series.title} · Book ${bookNumber}` : (book?.title ?? '')}</span>
-          {#if book}
-            {#if !$isWide}{@render chapterListButton()}{/if}
-            <button class="player-more" aria-label="Book menu" bind:this={moreBtnEl} onclick={openBookMenu}>
-              <Icon name="more" size={22} />
-            </button>
-            {#if $isWide}{@render chapterListButton()}{/if}
-          {/if}
-        </header>
-
-        <div class="player-cover-wrap">
-          {#if coverUrl}
-            <img class="player-cover" src={coverUrl} alt={`Cover of ${book?.title ?? 'the book'}`} />
-          {:else}
-            <div class="player-cover player-cover-placeholder">
-              <span>{book?.title ?? ''}</span>
-            </div>
-          {/if}
-        </div>
-
-        <h1 class="player-title">{book?.title ?? ''}</h1>
-        {#if author}
-          <p class="player-author">{author}</p>
+      <div class="player-body">
+        <!-- Plan 1.3 Task 8: the phone scene fades to the cover at rest -->
+        {#if !$isWide}
+          <div class="player-fade" aria-hidden="true"></div>
         {/if}
 
-        <div class="player-stack">
-          <!-- Plan 1.3 Task 7/8: focus view (chapter + book percentage)
-               crossfade over the controls while they hide. -->
-          <div class="focus-info" aria-hidden="true">
-            <p class="fi-chapter">{chapterLine}</p>
-            <div class="fi-hair"><span style={`--p: ${chPct}%`}></span></div>
-            <p class="fi-pct">{bookPct}% of book</p>
-          </div>
-          <div class="player-controls">
-            <div class={['ctl-group', resting ? 'ctl-hidden' : ''].join(' ')}>
-              <BookProgress onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
-              <div class="player-pill-row">
-                <button class="player-pill" aria-label="Chapters" onclick={(e) => openChapters(e.currentTarget)}>
-                  <span class="pill-text">{pillText}</span>
-                  <Icon name="chevron-down" size={14} />
+        <div class="player-grid">
+          <section class="player-main">
+            <header class={['player-top', resting ? 'ctl-hidden' : ''].join(' ')}>
+              {@render collapseButton()}
+              <span class="player-series">{series ? `${series.title} · Book ${bookNumber}` : (book?.title ?? '')}</span>
+              {#if book}
+                {#if !$isWide}{@render chapterListButton()}{/if}
+                <button class="player-more" aria-label="Book menu" bind:this={moreBtnEl} onclick={openBookMenu}>
+                  <Icon name="more" size={22} />
                 </button>
-              </div>
-              <ChapterProgress onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
-              <Transport />
+                {#if $isWide}{@render chapterListButton()}{/if}
+              {/if}
+            </header>
+
+            <div class="player-cover-wrap" bind:this={coverEl}>
+              {#if coverUrl}
+                <img class="player-cover" src={coverUrl} alt={`Cover of ${book?.title ?? 'the book'}`} />
+              {:else}
+                <div class="player-cover player-cover-placeholder">
+                  <span>{book?.title ?? ''}</span>
+                </div>
+              {/if}
             </div>
-            <ToolRow class={resting ? 'ctl-hidden' : ''} compact={!$isWide} screenLock={screenLock?.supported ?? false} />
-          </div>
+
+            <h1 class="player-title">{book?.title ?? ''}</h1>
+            {#if author}
+              <p class="player-author">{author}</p>
+            {/if}
+
+            <div class="player-stack">
+              <!-- Plan 1.3 Task 7/8: focus view (chapter + book percentage)
+                   crossfade over the controls while they hide. -->
+              <div class="focus-info" aria-hidden="true">
+                <p class="fi-chapter">{chapterLine}</p>
+                <div class="fi-hair"><span style={`--p: ${chPct}%`}></span></div>
+                <p class="fi-pct">{bookPct}% of book</p>
+              </div>
+              <div class="player-controls">
+                <div class={['ctl-group', resting ? 'ctl-hidden' : ''].join(' ')}>
+                  <BookProgress onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
+                  <div class="player-pill-row">
+                    <button class="player-pill" aria-label="Chapters" onclick={(e) => openChapters(e.currentTarget)}>
+                      <span class="pill-text">{pillText}</span>
+                      <Icon name="chevron-down" size={14} />
+                    </button>
+                  </div>
+                  <ChapterProgress onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
+                  <Transport />
+                </div>
+                <ToolRow class={resting ? 'ctl-hidden' : ''} compact={!$isWide} screenLock={screenLock?.supported ?? false} />
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
-    </div>
 
-    <!-- Plan 1.3 Task 8: the phone hint, first three opens only -->
-    {#if !$isWide && showHint}
-      <p class="player-hint">Tap to show controls</p>
+        <!-- Plan 1.3 Task 8: the phone hint, first three opens only -->
+        {#if !$isWide && showHint}
+          <p class="player-hint">Tap to show controls</p>
+        {/if}
+
+        <!-- Not in the tool row, whose toast hides with the controls. -->
+        <Toast class="player-notice" message={notice} onClear={() => (notice = '')} />
+      </div>
+
+      <!-- Plan 1.3 Task 5: audio wave visualizer -->
+      <AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />
     {/if}
+  </div>
 
-    <!-- Not in the tool row, whose toast hides with the controls. -->
-    <Toast class="player-notice" message={notice} onClear={() => (notice = '')} />
-
+  {#if st}
     <PlayerSheets chapterSheet={!$isWide} />
     <ChapterDrawer open={$isWide && sheet === 'chapters'} onClose={closeSheet} />
 
@@ -369,8 +478,5 @@
         />
       {/if}
     </PlayerMenu>
-
-    <!-- Plan 1.3 Task 5: audio wave visualizer -->
-    <AudioWave animated={$animatedPlayer} color="var(--book-accent)" />
-  </main>
-{/if}
+  {/if}
+</main>
