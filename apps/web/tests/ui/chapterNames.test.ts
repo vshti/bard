@@ -33,6 +33,10 @@ function loaded(chapters: Chapter[] | null, title = { original: 'ribbonwood_64k'
     coverEdited: false,
     seriesOptions: [],
     chapters,
+    onlyChapter:
+      chapters?.length === 1 && chapters[0]!.original === title.current
+        ? { unedited: title.original, named: chapters[0]!.current !== title.current }
+        : null,
   };
 }
 
@@ -327,6 +331,19 @@ describe('Undo', () => {
     expect(names()).toEqual(['A 1y']);
   });
 
+  it('every press does something, also after Done has trimmed the names', async () => {
+    await openView([chapter(0, 'A'), chapter(1, 'B')]);
+    await type(1, 'A ');
+    await type(2, 'B2');
+    await type(1, 'A  ');
+    await press('Done');
+    await fireEvent.click(row());
+    expect(names()).toEqual(['A', 'B2']);
+    await press('Undo');
+    expect(names()).toEqual(['A', 'B']);
+    expect(button('Undo')).toBeDisabled();
+  });
+
   it('lasts until the sheet closes, over Done; Cancel takes back only this visit', async () => {
     await openView([chapter(0, 'A'), chapter(1, 'B')]);
     await type(1, 'A2');
@@ -399,6 +416,53 @@ describe('composed characters', () => {
     expect(names()).toEqual(['A 2ko', 'A 3ko']);
   });
 
+  describe('a tool used meanwhile, without leaving the field, puts the old name back', () => {
+    const start = async () => {
+      await setup();
+      const f = nameField(1);
+      await fireEvent.compositionStart(f);
+      await compose(f, 'A 1k');
+      return f;
+    };
+
+    it.each(['Reset selected', 'Undo'])('%s: the field shows it, and typing goes on from it', async (tool) => {
+      await start();
+      await press(tool);
+      expect(names()).toEqual(['A 1', 'A 2']);
+      await fireEvent.compositionEnd(nameField(1)); // late, from the browser
+      expect(names()).toEqual(['A 1', 'A 2']);
+      await type(1, 'A 1x');
+      expect(names()).toEqual(['A 1x', 'A 2x']);
+    });
+
+    it('Undo of an edit before it', async () => {
+      await openView([chapter(0, 'A'), chapter(1, 'B')]);
+      await type(2, 'B2');
+      const f = nameField(1);
+      await fireEvent.compositionStart(f);
+      await compose(f, 'Ak');
+      await press('Undo');
+      expect(names()).toEqual(['A', 'B2']);
+      await press('Done');
+      await fireEvent.click(row());
+      expect(names()).toEqual(['A', 'B2']);
+    });
+
+    it.each([
+      ['Apply', 'A 5', 'A 1'],
+      ['− 1', 'A 2', 'A 1'],
+      ['+ 1', 'A 0', 'A 1'],
+    ])('%s', async (tool, composed, back) => {
+      await setup();
+      await fireEvent.click(box(2));
+      const f = nameField(1);
+      await fireEvent.compositionStart(f);
+      await compose(f, composed);
+      await press(tool);
+      expect(names()).toEqual([back, 'A 2']);
+    });
+  });
+
   it('over selected text: that is replaced in the others too', async () => {
     await openView([chapter(0, 'Part 1'), chapter(1, 'Book 2')]);
     await press('Select all');
@@ -433,6 +497,9 @@ describe('composed characters', () => {
     await compose(f, 'A 1k');
     // The first Escape belongs to the keyboard.
     await fireEvent.keyDown(f, { key: 'Escape', isComposing: true });
+    expect(confirm).not.toHaveBeenCalled();
+    // Safari sends it after the end, marked only by this code.
+    await fireEvent.keyDown(f, { key: 'Escape', keyCode: 229 });
     expect(confirm).not.toHaveBeenCalled();
     await press('Close');
     expect(confirm).toHaveBeenCalledTimes(1);

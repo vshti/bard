@@ -50,6 +50,7 @@ function loaded(over: Partial<BookForEdit> = {}): BookForEdit {
       { id: 'mys', label: 'Mysteries', title: 'Mysteries', topLevel: true },
     ],
     chapters: Array.from({ length: 12 }, (_, i) => ({ key: `f@${i}`, startMs: i, original: `Part ${i}`, current: `Part ${i}` })),
+    onlyChapter: null,
     ...over,
   };
 }

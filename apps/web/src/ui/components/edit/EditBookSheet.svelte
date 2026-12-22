@@ -9,6 +9,7 @@
   import {
     formOf,
     keepNames,
+    keepSteps,
     loadedNames,
     NEW_SERIES,
     NO_SERIES,
@@ -130,8 +131,9 @@
   }
 
   function keepChapters(next: string[], undo: string[][]): void {
-    names = keepNames(next, originals);
-    namesUndo = undo.map((list) => keepNames(list, originals));
+    const before = names;
+    names = keepNames(next, originals, before);
+    namesUndo = keepSteps(undo.map((list) => keepNames(list, originals, before)), names);
     void leaveNames();
   }
 

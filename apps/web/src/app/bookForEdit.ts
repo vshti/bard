@@ -1,5 +1,5 @@
 /** Plan 1.6 Task 3: what the edit sheet needs to know of a book. Pure. */
-import { applyToEntry, chapterKey, type BookEdits, type SeriesRef } from '../core/library/edits';
+import { applyToEntry, chapterKey, chapterNamedAfterBook, editedNames, type BookEdits, type SeriesRef } from '../core/library/edits';
 import type { IndexEntry } from '../core/library/index';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { Library } from '../core/types';
@@ -16,11 +16,18 @@ export interface BookForEdit {
   /** Every series that shows now, and the book's original one. Nested ones as `Fantasy › Woodland`. */
   seriesOptions: Array<{ id: string; label: string; title: string; topLevel: boolean }>;
   /**
-   * Null when the book was never read and can't be read right now. The one chapter of a book
-   * without chapters is called after the book: its `original` is the title as
-   * it is saved now, edited or not. Two chapters at one time share a `key`.
+   * Null when the book was never read and can't be read right now. `original`
+   * is the name without a chapter edit, but with the title as it is saved now
+   * (see `onlyChapter`). Two chapters at one time share a `key`.
    */
   chapters: Array<{ key: string; startMs: number; original: string; current: string }> | null;
+  /**
+   * Set when the only chapter is called after the book: an edited title is its
+   * name too. `unedited`: its name while the title isn't edited, which is the
+   * title in the tags or the file's. `named`: it was given a name of its own,
+   * which stays whatever the title is, even one that equals `original`.
+   */
+  onlyChapter: { unedited: string; named: boolean } | null;
 }
 
 function seriesOf(lib: Library, bookId: string): SeriesRef | null {
@@ -74,6 +81,8 @@ export function bookForEdit(
   const entry = from.entry ?? bareEntry(bookId, book.title);
   const now = applyToEntry(entry, edits, book.title);
   const unnamed = applyToEntry(entry, edits && { ...edits, chapters: undefined }, book.title);
+  const known = from.entry !== undefined && !from.provisional;
+  const unedited = known ? chapterNamedAfterBook(entry, book.title) : null;
   const series = { original: seriesOf(raw, bookId), current: seriesOf(shown, bookId) };
   return {
     // The library's, not the metadata's: that is what tiles and the player show.
@@ -85,7 +94,7 @@ export function bookForEdit(
     coverEdited: editedCover(edits) !== '',
     seriesOptions: seriesOptions(raw, shown, series.original),
     chapters:
-      from.entry && !from.provisional
+      known
         ? entry.chapters.map(({ startMs }, i) => ({
             key: chapterKey(entry, i),
             startMs,
@@ -93,5 +102,6 @@ export function bookForEdit(
             current: now.chapters[i]!.title,
           }))
         : null,
+    onlyChapter: unedited === null ? null : { unedited, named: editedNames(entry, edits)[0] !== undefined },
   };
 }

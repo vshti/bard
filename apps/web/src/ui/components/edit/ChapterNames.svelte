@@ -2,7 +2,7 @@
   // Plan 1.6 Task 5: the chapter names and the tools that change many at once
   // (mockup edit-book.html, right sheet). It lives for one visit: the sheet
   // keeps the names and the steps to undo when it hears `onDone`.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { linkTwins, numberFrom, replaceInAll, selectRange, shiftNumbers, type ToolResult } from '../../chapterTools';
   import { formatClock } from '../../stores/app';
 
@@ -207,6 +207,11 @@
     composing = null;
     edit(c.i, c.field);
     show(names); // `changed` was only a guess
+    // A tool may put the old name back at once. Svelte then sees no change, and
+    // the field would keep the composed text.
+    void tick().then(() => {
+      if (c.field.value !== names[c.i]) c.field.value = names[c.i]!;
+    });
   }
 
   function done(): void {

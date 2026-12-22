@@ -128,6 +128,23 @@ test('a composed character reaches the others once, when it is finished', async 
   expect((await names(page)).slice(0, 3)).toEqual(['Prologueék', 'Part 1 - rbwék', 'Part 2 - rbwék']);
 });
 
+test('a tool pressed while composing, with the field keeping its focus: the field shows the name there is', async ({ page }) => {
+  await fromLibrary(page);
+  await button(page, 'Select all').click();
+  await button(page, 'From end').click();
+  await nameField(page, 2).focus();
+  await page.keyboard.press('End');
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'k', selectionStart: 1, selectionEnd: 1 });
+  // As a tap on an iPad: no blur first.
+  await button(page, 'Reset selected').evaluate((el: HTMLButtonElement) => el.click());
+  expect((await names(page)).slice(0, 3)).toEqual(['Prologue', 'Part 1 - rbw', 'Part 2 - rbw']);
+  await expect(nameField(page, 2)).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.type('x');
+  expect((await names(page)).slice(0, 3)).toEqual(['Prologuex', 'Part 1 - rbwx', 'Part 2 - rbwx']);
+});
+
 test('layout: everything fits, can be touched, and the buttons below stay in reach', async ({ page }, info) => {
   await fromLibrary(page);
   await expect(button(page, 'Select all')).toBeFocused();

@@ -56,7 +56,8 @@
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
     if (e.key === 'Escape') {
-      if (e.isComposing) return; // it only drops the character being composed
+      // It only drops the character being composed. Safari marks that by 229 alone.
+      if (e.isComposing || e.keyCode === 229) return;
       onClose?.();
       return;
     }

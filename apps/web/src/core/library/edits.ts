@@ -297,6 +297,22 @@ function chapterChanges(entry: IndexEntry, stored: Record<string, Stamped<string
 }
 
 /**
+ * A book without chapters has one named after it (`buildChapters`), and that
+ * one follows an edited title. Its name while the title isn't edited, or null
+ * for a book with chapters of its own. `fileTitle` as in `applyToEntry`.
+ */
+export function chapterNamedAfterBook(raw: IndexEntry, fileTitle: string): string | null {
+  const only = raw.chapters.length === 1 ? raw.chapters[0].title : null;
+  return only === raw.meta.title || only === fileTitle ? only : null;
+}
+
+/** The name an edit gives each chapter; undefined where there is none. */
+export function editedNames(raw: IndexEntry, edits: BookEdits | undefined): Array<string | undefined> {
+  const changes = edits?.chapters && chapterChanges(raw, edits.chapters);
+  return raw.chapters.map((_, i) => changes && edited(changes.get(chapterKey(raw, i)))?.value);
+}
+
+/**
  * The index entry as it should show: names only, never times, parts or ids.
  * `fileTitle` is the scanned book's title, which the metadata's may differ from.
  */
@@ -320,14 +336,12 @@ export function applyToEntry(raw: IndexEntry, edits: BookEdits | undefined, file
     else delete meta.seriesIndex;
   }
 
-  // A book without chapters has one named after it (`buildChapters`); it follows the title.
-  const only = raw.chapters.length === 1 ? raw.chapters[0].title : null;
-  const namedAfterBook = title !== undefined && (only === raw.meta.title || only === fileTitle);
-  const changes = edits?.chapters && chapterChanges(raw, edits.chapters);
-  const chapters = raw.chapters.map((chapter, i) => {
-    const name = changes && edited(changes.get(chapterKey(raw, i)));
-    return { ...chapter, title: name?.value ?? (namedAfterBook ? meta.title : chapter.title) };
-  });
+  const follows = title !== undefined && chapterNamedAfterBook(raw, fileTitle) !== null;
+  const names = editedNames(raw, edits);
+  const chapters = raw.chapters.map((chapter, i) => ({
+    ...chapter,
+    title: names[i] ?? (follows ? meta.title : chapter.title),
+  }));
   return { ...raw, meta, chapters };
 }
 

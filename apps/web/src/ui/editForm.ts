@@ -49,21 +49,31 @@ export type KeptNames = Array<string | null>;
 const oneLine = (name: string): string => name.replace(/[\r\n]+/g, ' ');
 
 /**
- * What each chapter is called when it isn't renamed. The one chapter that is
- * called after the book follows the title while that is being typed.
+ * What each chapter is called when it isn't renamed, once `title` is saved.
+ * The one chapter that is called after the book goes with the title.
  */
 export function originalNames(book: BookForEdit, title: string): string[] {
-  const chapters = book.chapters ?? [];
-  const follows = chapters.length === 1 && chapters[0]!.original === book.title.current && title.trim() !== '';
-  return follows ? [title.trim()] : chapters.map((c) => oneLine(c.original));
+  const originals = (book.chapters ?? []).map((c) => oneLine(c.original));
+  const to = titleChange(title, book);
+  if (!book.onlyChapter || to === undefined || to?.value === '') return originals;
+  return [oneLine(to === null ? book.onlyChapter.unedited : to.value)];
 }
 
-/** Names as typed, to keep: trimmed, and blank ones are the original again. */
-export function keepNames(names: string[], originals: string[]): KeptNames {
+/**
+ * Names as typed, to keep: trimmed, and blank ones are the original again.
+ * One that still reads as in `kept` stays what it was there.
+ */
+export function keepNames(names: string[], originals: string[], kept: KeptNames): KeptNames {
   return names.map((name, i) => {
     const t = name.trim();
+    if (t === (kept[i] ?? originals[i]!).trim()) return kept[i]!;
     return t === '' || t === originals[i]!.trim() ? null : t;
   });
+}
+
+/** The steps to undo, as kept: without those that would change nothing, now that the names are trimmed. */
+export function keepSteps(steps: KeptNames[], names: KeptNames): KeptNames[] {
+  return steps.filter((step, i) => step.some((name, k) => name !== (steps[i + 1] ?? names)[k]));
 }
 
 /** Kept names, to show. */
@@ -73,8 +83,11 @@ export function showNames(kept: KeptNames, originals: string[]): string[] {
 
 /** The names the book was loaded with. */
 export function loadedNames(book: BookForEdit): KeptNames {
-  const chapters = book.chapters ?? [];
-  return keepNames(chapters.map((c) => oneLine(c.current)), chapters.map((c) => oneLine(c.original)));
+  if (book.onlyChapter?.named) return [oneLine(book.chapters![0]!.current).trim()];
+  return (book.chapters ?? []).map(({ original, current }) => {
+    const name = oneLine(current).trim();
+    return name === oneLine(original).trim() ? null : name;
+  });
 }
 
 /** Only the names that changed. Chapters can share a key: one change goes for all of them, a new name before a reset. */
@@ -108,6 +121,9 @@ function changeTo<T>(next: T, now: { original: T; current: T }): { value: T } | 
   return next === now.original ? null : { value: next };
 }
 
+const titleChange = (title: string, book: BookForEdit): { value: string } | null | undefined =>
+  changeTo(title.trim(), { original: book.title.original.trim(), current: book.title.current.trim() });
+
 const nameKey = (title: string): string => title.trim().normalize('NFC').toLowerCase();
 
 /**
@@ -118,14 +134,11 @@ export function readForm(form: EditForm, names: KeptNames, book: BookForEdit, to
   const change: EditChange = {};
   const errors: ReadForm['errors'] = {};
 
-  const text = (field: 'title' | 'author'): { value: string } | null | undefined =>
-    changeTo(form[field].trim(), { original: book[field].original.trim(), current: book[field].current.trim() });
-
-  const title = text('title');
+  const title = titleChange(form.title, book);
   if (title && title.value === '') errors.title = 'Enter a title.';
   else if (title !== undefined) change.title = title;
 
-  const author = text('author');
+  const author = changeTo(form.author.trim(), { original: book.author.original.trim(), current: book.author.current.trim() });
   if (author !== undefined) change.author = author;
 
   let series: SeriesRef | null | undefined = null;
