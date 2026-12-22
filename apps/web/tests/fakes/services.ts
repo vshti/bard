@@ -3,14 +3,17 @@
  * real app services run over those fakes, so spies still see what the
  * services call. `withServices` adds them once per fake context.
  */
+import { get } from 'svelte/store';
 import { createServices } from '../../src/app/services';
-import type { AppContext } from '../../src/ui/stores/app';
+import { library, type AppContext } from '../../src/ui/stores/app';
 
 export function withServices<T>(ctx: T): T {
   if (!ctx || typeof ctx !== 'object') return ctx;
   const c = ctx as unknown as AppContext & { services?: unknown };
   if (!c.services) {
     if (!c.requestFlush) c.requestFlush = async () => {};
+    // Nothing is edited in these tests: what shows is what was scanned.
+    if (!c.books) c.books = { rawLibrary: () => get(library) } as AppContext['books'];
     c.services = createServices(c);
   }
   return ctx;

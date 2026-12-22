@@ -296,8 +296,11 @@ function chapterChanges(entry: IndexEntry, stored: Record<string, Stamped<string
   return new Map([...best].map(([key, b]) => [key, b.change]));
 }
 
-/** The index entry as it should show: names only, never times, parts or ids. */
-export function applyToEntry(raw: IndexEntry, edits: BookEdits | undefined): IndexEntry {
+/**
+ * The index entry as it should show: names only, never times, parts or ids.
+ * `fileTitle` is the scanned book's title, which the metadata's may differ from.
+ */
+export function applyToEntry(raw: IndexEntry, edits: BookEdits | undefined, fileTitle = raw.meta.title): IndexEntry {
   const meta: BookMeta = { ...raw.meta };
   const title = edited(edits?.title);
   const author = edited(edits?.author);
@@ -318,7 +321,8 @@ export function applyToEntry(raw: IndexEntry, edits: BookEdits | undefined): Ind
   }
 
   // A book without chapters has one named after it (`buildChapters`); it follows the title.
-  const namedAfterBook = raw.chapters.length === 1 && raw.chapters[0].title === raw.meta.title;
+  const only = raw.chapters.length === 1 ? raw.chapters[0].title : null;
+  const namedAfterBook = title !== undefined && (only === raw.meta.title || only === fileTitle);
   const changes = edits?.chapters && chapterChanges(raw, edits.chapters);
   const chapters = raw.chapters.map((chapter, i) => {
     const name = changes && edited(changes.get(chapterKey(raw, i)));

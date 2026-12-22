@@ -306,6 +306,9 @@ describe('applyToEntry', () => {
     const raw = { ...entry(), chapters: [{ title: 'Raw', startMs: 0 }] };
     expect(names(applyToEntry(raw, edits({ title: set('T') })))).toEqual(['T']);
     expect(names(applyToEntry(raw, edits({ title: set('T'), chapters: { 'f1@0': set('Mine') } })))).toEqual(['Mine']);
+    // Or after the file, when the metadata has another title.
+    const byFile = { ...raw, meta: { ...raw.meta, title: 'From the tags' } };
+    expect(names(applyToEntry(byFile, edits({ title: set('T') }), raw.chapters[0].title))).toEqual(['T']);
     expect(names(applyToEntry(raw, edits({ title: set('T'), chapters: { 'f1@0': reset() } })))).toEqual(['T']);
     const other = { ...entry(), chapters: [{ title: 'Intro', startMs: 0 }] };
     expect(names(applyToEntry(other, edits({ title: set('T') })))).toEqual(['Intro']);

@@ -344,7 +344,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // Plan 1.6 Task 3: the screens hand over edited books; the index never gets one.
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
-      books.addEntry(await index.ensure(raw));
+      const entry = await index.ensure(raw);
+      books.addEntry(entry);
+      if (ticket !== openTicket) return { kind: 'superseded' as const };
+      // From here on positions are saved by it.
+      books.addEntry(await index.keep(entry));
       if (ticket !== openTicket) return { kind: 'superseded' as const };
       // As they show now: an edit may have come meanwhile.
       return controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);

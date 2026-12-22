@@ -5,7 +5,7 @@
  * DriveClient is faked for sidecar reads and cover fetches. The in-memory
  * AppDataStore/KeyValueStore follow the sync engine test pattern.
  */
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { DriveApiError, DriveClient } from '../../../src/core/drive/driveClient';
 import type { Book, DriveNode } from '../../../src/core/types';
 import type { KeyValueStore } from '../../../src/platform/types';
@@ -300,6 +300,122 @@ test('a book whose files could not be read is not kept, so it is read later (pla
   const gone = makeBook({ id: 'book-2' });
   expect((await index.ensure(gone)).unread).toBeUndefined();
   expect(index.entry(gone)).toBeDefined();
+});
+
+describe('a guess a book was opened with (plan 1.6 Task 3)', () => {
+  /** A device: `online` decides whether the audio can be read. */
+  function setup(remote = new MemoryAppDataStore(), local = new MemoryKeyValueStore()) {
+    const drive = new FakeDrive();
+    const net = { online: false, wait: Promise.resolve() };
+    vi.spyOn(drive, 'readRange').mockImplementation(async () => {
+      const { online } = net;
+      await net.wait;
+      if (!online) throw new TypeError('Failed to fetch');
+      return new Uint8Array(10);
+    });
+    probeMock.mockImplementation(async (reader) => {
+      try {
+        await reader.read(0, 10);
+        return defaultProbeResult();
+      } catch {
+        return { durationMs: null, chapters: [], tags: {} };
+      }
+    });
+    const start = (): LibraryIndex => new LibraryIndex(remote, local, drive);
+    return { remote, local, net, start };
+  }
+  const book = makeBook();
+  const inDrive = (remote: MemoryAppDataStore): Record<string, IndexEntry> =>
+    (JSON.parse(remote.files.get('library-index.json')!.text) as { entries: Record<string, IndexEntry> }).entries;
+
+  test('stays from then on, also after a restart and a cleared cache', async () => {
+    const { local, net, start } = setup();
+    const index = start();
+    const kept = await index.keep(await index.ensure(book));
+    expect(kept.unread).toBeUndefined();
+    net.online = true;
+    expect(await index.ensure(book)).toEqual(kept);
+
+    await local.del('library-index');
+    const offline = start();
+    await offline.loadLocal();
+    expect(await offline.ensure(book)).toEqual(kept);
+    const online = start();
+    await online.load();
+    expect(await online.ensure(book)).toEqual(kept);
+  });
+
+  test('wins over a read that was under way when it was opened', async () => {
+    const { net, start } = setup();
+    const index = start();
+    const guess = await index.ensure(book);
+    net.online = true;
+    let go!: () => void;
+    net.wait = new Promise((r) => (go = r));
+    const reading = index.ensure(book);
+    const kept = await index.keep(guess);
+    go();
+    expect(await reading).toEqual(kept);
+    expect(await index.ensure(book)).toEqual(kept);
+  });
+
+  test('but the book opens as read when a read ended first', async () => {
+    const { net, start } = setup();
+    const index = start();
+    const guess = await index.ensure(book);
+    net.online = true;
+    const read = await index.ensure(book);
+    expect(await index.keep(guess)).toBe(read);
+    expect(await index.keep(read)).toBe(read);
+  });
+
+  test("wins here over another device's reading, which stays in Drive", async () => {
+    const { remote, net, start } = setup();
+    const other = setup(remote);
+    other.net.online = true;
+    const theirs = other.start();
+    const read = await theirs.ensure(book);
+    await theirs.save();
+
+    const index = start();
+    const kept = await index.keep(await index.ensure(book));
+    expect(kept.parts[0].durationMs).not.toBe(read.parts[0].durationMs);
+    net.online = true;
+    await index.load();
+    expect(await index.ensure(book)).toEqual(kept);
+    await index.save();
+    expect(inDrive(remote)[book.id]).toEqual(read);
+  });
+
+  test('goes to Drive when nobody has read the book', async () => {
+    const { remote, start } = setup();
+    remote.files.set('library-index.json', { text: '{"schemaVersion":1,"entries":{}}', version: 'v' });
+    const first = start();
+    const kept = await first.keep(await first.ensure(book));
+    vi.useFakeTimers();
+    try {
+      await start().load();
+      await vi.advanceTimersByTimeAsync(5_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(inDrive(remote)[book.id]).toEqual(kept);
+  });
+
+  test('gives way when the files themselves change', async () => {
+    const { local, net, start } = setup();
+    const index = start();
+    await index.keep(await index.ensure(book));
+    net.online = true;
+    const changed = makeBook({ parts: [{ ...book.parts[0], md5: 'new' }] });
+    const read = await index.ensure(changed);
+    expect(read.parts[0].durationMs).toBe(60_000);
+    await index.save();
+    expect(await local.keys('bard-kept')).toEqual([]);
+    const later = start();
+    await later.load();
+    expect(await later.ensure(changed)).toEqual(read);
+  });
 });
 
 test('probe cover art is uploaded once and recorded on the entry (A8)', async () => {

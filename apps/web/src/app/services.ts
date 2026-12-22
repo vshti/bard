@@ -55,6 +55,11 @@ export interface AppServices {
    */
   bookForEdit(bookId: string): Promise<BookForEdit>;
   /**
+   * Whether a series can be merged into one book: only a folder can. With
+   * `bookId`, from that book's menu: only the folder the book really is in.
+   */
+  canMerge(seriesId: string, bookId?: string): boolean;
+  /**
    * Resolves once the change is stored on this device and shows; Drive gets it
    * later. Rejects, with nothing changed, when it can't be stored.
    */
@@ -160,10 +165,17 @@ export function createServices(ctx: AppContext): AppServices {
       const known = books.rawEntry(bookId);
       // An older reading is better than none.
       const read = book && (await index.ensure(book).catch(() => undefined));
+      if (read && !read.unread) books.addEntry(read); // a chapter name saved by its keys has to fit what shows
       const entry = read?.unread && known ? known : (read ?? known);
       const raw = books.rawLibrary(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId] });
+    },
+
+    canMerge(seriesId, bookId) {
+      const raw = ctx.books.rawLibrary();
+      if (!raw?.series[seriesId]) return false;
+      return bookId === undefined || raw.books[bookId]?.seriesId === seriesId;
     },
 
     async saveBookEdit(bookId, change, cover) {

@@ -258,6 +258,37 @@ describe('BookMenu split offline (plan 1.1 Task 9)', () => {
   });
 });
 
+describe('BookMenu merge (plan 1.6 Task 3)', () => {
+  const inSeries = (seriesId: string | null): Book => ({ ...FILE_BOOK, seriesId });
+  const lib = (series: Series[], book: Book) => ({
+    rootId: 'root-1',
+    books: { [book.id]: book },
+    series: Object.fromEntries(series.map((s) => [s.id, s])),
+    top: [],
+  });
+  const MADE: Series = { ...SERIES, id: 'made-in-bard', title: 'Made' };
+  const scanned = lib([SERIES, { ...SERIES, id: 'other', title: 'Other' }], inSeries('stormlight'));
+  const merge = () => screen.getByRole('button', { name: 'Merge into one book' });
+  function menu(props: { book?: Book; series?: Series }): void {
+    h.ctx = { local: memStore(), books: { rawLibrary: () => scanned } } as unknown as AppContext;
+    library.set(lib([SERIES, MADE], inSeries('made-in-bard')));
+    render(BookMenu, { props });
+  }
+
+  it.each([
+    ['a scanned series', { series: SERIES }, true],
+    ['a series made in Bard', { series: MADE }, false],
+    ['a book in its own series', { book: inSeries('stormlight'), series: SERIES }, true],
+    ['a book moved to a made series', { book: inSeries('made-in-bard'), series: MADE }, false],
+    ['a book moved to a scanned series', { book: inSeries('other'), series: { ...SERIES, id: 'other' } }, false],
+    ['a book without a series', { book: inSeries(null) }, false],
+  ])('%s', (_, props, offered) => {
+    menu(props);
+    if (offered) expect(merge()).toBeEnabled();
+    else expect(merge()).toBeDisabled();
+  });
+});
+
 // ---------------------------------------------------------------- menu states
 
 describe('BookMenu applicability and details', () => {
@@ -279,6 +310,8 @@ describe('BookMenu applicability and details', () => {
   });
 
   it('enables Merge for a series and shows the metadata source from sidecars', () => {
+    h.ctx = { local: memStore() } as unknown as AppContext;
+    library.set({ rootId: 'root-1', books: { [META_BOOK.id]: { ...META_BOOK, seriesId: SERIES.id } }, series: { [SERIES.id]: SERIES }, top: [] });
     render(BookMenu, { props: { book: META_BOOK, series: SERIES } });
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();
@@ -292,6 +325,8 @@ describe('BookMenu applicability and details', () => {
   });
 
   it('a series-only menu offers Merge and describes the series', () => {
+    h.ctx = { local: memStore() } as unknown as AppContext;
+    library.set({ rootId: 'root-1', books: { [META_BOOK.id]: { ...META_BOOK, seriesId: SERIES.id } }, series: { [SERIES.id]: SERIES }, top: [] });
     render(BookMenu, { props: { series: SERIES } });
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();

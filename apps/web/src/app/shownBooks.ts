@@ -18,6 +18,9 @@ import type { Book, Library } from '../core/types';
 import { coverUrls, indexEntries, knownTitles, library } from '../ui/stores/app';
 import type { KnownTitle } from './progressView';
 
+/** How long an edited cover may take before the original shows in the meantime: longer than one kept on the device needs. */
+const MEANWHILE_MS = 150;
+
 /** The entry of a book that hasn't been read: its names, and nothing to play. */
 export function bareEntry(bookId: string, title: string, author?: string): IndexEntry {
   return { bookId, partsKey: '', meta: { title, ...(author ? { author } : {}) }, parts: [], chapters: [] };
@@ -51,7 +54,7 @@ export function createShownBooks(deps: {
 
   function withEdits(raw: IndexEntry, e: BookEdits | undefined): IndexEntry {
     if (!e) return raw;
-    const entry = applyToEntry(raw, e);
+    const entry = applyToEntry(raw, e, rawLibrary?.books[raw.bookId]?.title);
     if (e.series && 'value' in e.series && e.series.value) {
       // The edit holds the title from when it was made; the folder may have a new one.
       const lib = get(library);
@@ -81,23 +84,39 @@ export function createShownBooks(deps: {
     showEntries();
   }
 
-  async function loadCover(bookId: string, wanted: string, reload: boolean, isLast: () => boolean): Promise<void> {
+  async function originalCover(bookId: string): Promise<Blob | null> {
+    const entry = rawEntries[bookId];
+    return entry ? covers.getCover(entry).catch(() => null) : null;
+  }
+
+  function putCover(bookId: string, from: string, image: Blob): void {
+    const url = URL.createObjectURL(image);
+    coverShown.set(bookId, from);
+    coverUrls.update((m) => ({ ...m, [bookId]: url }));
+  }
+
+  /** The original, if the edited cover `isLast` stands for is slow to come and nothing shows. */
+  async function showMeanwhile(bookId: string, isLast: () => boolean): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, MEANWHILE_MS));
+    const waits = (): boolean => isLast() && !coverShown.has(bookId);
+    const image = waits() ? await originalCover(bookId) : null;
+    if (image && waits()) putCover(bookId, '', image);
+  }
+
+  async function loadCover(bookId: string, wanted: string, isLast: () => boolean): Promise<void> {
     let from = wanted;
     let image = wanted ? await edits.cover(wanted) : null;
     if (!isLast()) return;
     if (!image) {
       // Not to be had now, or no edit: the original. `retryCovers` asks again.
       from = '';
-      if (wanted && !reload && coverShown.get(bookId) === '') return;
-      const entry = rawEntries[bookId];
-      image = entry ? await covers.getCover(entry).catch(() => null) : null;
+      if (wanted && coverShown.get(bookId) === '') return;
+      image = await originalCover(bookId);
       if (!isLast()) return;
     }
     const before = coverShown.get(bookId);
     if (image) {
-      const url = URL.createObjectURL(image);
-      coverShown.set(bookId, from);
-      coverUrls.update((m) => ({ ...m, [bookId]: url }));
+      putCover(bookId, from, image);
     } else if (before) {
       // An edited cover that no longer counts. An original stays when it can't be read again.
       coverShown.delete(bookId);
@@ -110,7 +129,11 @@ export function createShownBooks(deps: {
   function showCover(bookId: string, reload = false): Promise<void> {
     const wanted = wantedCover(bookId);
     const running = coverLoading.get(bookId);
-    if (running?.wanted === wanted) return running.done;
+    if (running?.wanted === wanted) {
+      // The book may have been read since that load began, so there may be an original now.
+      if (wanted) void showMeanwhile(bookId, () => coverLoading.get(bookId) === running);
+      return running.done;
+    }
     if (coverShown.get(bookId) === wanted && (wanted || !reload)) {
       coverLoading.delete(bookId); // what is still under way is for an older edit
       return Promise.resolve();
@@ -118,7 +141,8 @@ export function createShownBooks(deps: {
     const load = { wanted, done: Promise.resolve() };
     coverLoading.set(bookId, load);
     const isLast = (): boolean => coverLoading.get(bookId) === load;
-    load.done = loadCover(bookId, wanted, reload, isLast)
+    if (wanted) void showMeanwhile(bookId, isLast);
+    load.done = loadCover(bookId, wanted, isLast)
       .catch(() => {}) // the tile keeps what it has
       .then(() => {
         if (isLast()) coverLoading.delete(bookId);
@@ -136,6 +160,9 @@ export function createShownBooks(deps: {
       showEntries();
     },
     addEntry(raw: IndexEntry): void {
+      // A guess never replaces a reading, or the guess the book was opened with.
+      const known = rawEntries[raw.bookId];
+      if (raw.unread && known && !known.unread && known.partsKey === raw.partsKey) return;
       rawEntries[raw.bookId] = raw;
       const entry = withEdits(raw, editsOf(raw.bookId));
       indexEntries.update((m) => ({ ...m, [raw.bookId]: entry }));

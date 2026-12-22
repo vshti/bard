@@ -36,8 +36,8 @@ export interface IndexEntry {
   coverAppDataName?: string;
   /**
    * Plan 1.6 Task 3: Drive couldn't be reached, so durations are guessed and
-   * chapters and tags unknown. Good enough to play a download; never kept or
-   * saved, so the book is read at the next chance.
+   * chapters and tags unknown. Good enough to play a download. Not stored, so
+   * the book is read at the next chance, unless it is opened first: see `keep`.
    */
   unread?: true;
 }
@@ -50,6 +50,8 @@ interface IndexFile {
 /** Global Constraints: the index syncs as `library-index.json`. */
 export const INDEX_FILE = 'library-index.json';
 const LOCAL_KEY = 'library-index';
+/** The guesses `keep` holds on to, by book id. Not a cache: Clear cache leaves them. */
+const KEPT_PREFIX = 'bard-kept-entries/';
 
 /**
  * Content identity of a book's parts: per part `fileId:md5||modifiedTime`,
@@ -72,6 +74,10 @@ export class LibraryIndex {
   private entries: Record<string, IndexEntry> = {};
   private readonly covers: CoverCache;
   private loading: Promise<void> | null = null;
+  /** Guesses that books were opened with; they win over any reading. */
+  private readonly kept = new Map<string, IndexEntry>();
+  /** What Drive's index has for such a book. It stays there: other devices listen by it. */
+  private readonly inDrive = new Map<string, IndexEntry>();
   private readonly inFlight = new Map<string, Promise<IndexEntry>>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -98,18 +104,32 @@ export class LibraryIndex {
   }
 
   private async loadInner(): Promise<void> {
+    await this.loadKept();
     try {
       const file = await this.remote.get(INDEX_FILE);
       if (file) {
         const parsed = parseIndexFile(file.text);
         if (parsed) {
           this.entries = parsed.entries;
+          let missing = false;
+          for (const id of this.kept.keys()) {
+            const theirs = parsed.entries[id];
+            if (theirs) this.inDrive.set(id, theirs);
+            else missing = true;
+          }
+          this.putKept();
+          if (missing) this.scheduleSave();
           return;
         }
       }
     } catch {
       // Offline or unreadable — fall back to the local cache below.
     }
+    await this.loadCached();
+    this.putKept();
+  }
+
+  private async loadCached(): Promise<void> {
     const cached = await this.local.get<IndexFile>(LOCAL_KEY);
     if (cached && typeof cached === 'object' && cached.entries && typeof cached.entries === 'object') {
       this.entries = cached.entries;
@@ -121,11 +141,49 @@ export class LibraryIndex {
    * replaces entries a network load already brought in.
    */
   async loadLocal(): Promise<void> {
-    if (Object.keys(this.entries).length > 0) return;
-    const cached = await this.local.get<IndexFile>(LOCAL_KEY);
-    if (cached && typeof cached === 'object' && cached.entries && typeof cached.entries === 'object') {
-      this.entries = cached.entries;
+    await this.loadKept();
+    if (Object.keys(this.entries).length === 0) await this.loadCached();
+    this.putKept();
+  }
+
+  private async loadKept(): Promise<void> {
+    try {
+      for (const key of await this.local.keys(KEPT_PREFIX)) {
+        const id = key.slice(KEPT_PREFIX.length);
+        const entry = await this.local.get<IndexEntry>(key);
+        if (entry && !this.kept.has(id)) this.kept.set(id, entry);
+      }
+    } catch (e) {
+      console.warn('library index: could not read the entries of opened books', e);
     }
+  }
+
+  private putKept(): void {
+    for (const [id, entry] of this.kept) this.entries[id] = entry;
+  }
+
+  /**
+   * To be called before a book is opened with `entry`; returns the one to open
+   * it with. Positions are saved on the timeline of that entry. So a guess
+   * (`unread`) stays the book's entry from here on, whatever is read later, for
+   * as long as its files are the same. Otherwise the position would move.
+   */
+  async keep(entry: IndexEntry): Promise<IndexEntry> {
+    if (!entry.unread) return entry;
+    const { unread: _, ...guess } = entry;
+    const id = entry.bookId;
+    const existing = this.entries[id];
+    if (existing?.partsKey === entry.partsKey) return existing; // read or kept meanwhile
+    this.entries[id] = guess;
+    this.kept.set(id, guess);
+    this.inDrive.delete(id);
+    this.scheduleSave();
+    try {
+      await this.local.set(KEPT_PREFIX + id, guess);
+    } catch (e) {
+      console.warn('library index: could not store the entry of an opened book', e);
+    }
+    return guess;
   }
 
   /** Every loaded entry, by book id. */
@@ -163,7 +221,8 @@ export class LibraryIndex {
       this.saveTimer = null;
     }
     const file: IndexFile = { schemaVersion: 1, entries: this.entries };
-    const text = JSON.stringify(file);
+    const shared: IndexFile = { ...file, entries: { ...this.entries, ...Object.fromEntries(this.inDrive) } };
+    const text = JSON.stringify(shared);
     try {
       await this.remote.put(INDEX_FILE, text);
     } catch (e) {
@@ -233,13 +292,12 @@ export class LibraryIndex {
       ),
     };
     if (estimated) entry.durationEstimated = true;
-    if (unread) return { ...entry, unread };
 
     // A8: a sidecar cover wins; otherwise probe-found art is uploaded once
     // to appDataFolder so other devices skip probing.
     if (book.sidecars.cover) {
       entry.coverFileId = book.sidecars.cover;
-    } else {
+    } else if (!unread) {
       const cover = probes.find((result) => result.cover)?.cover;
       if (cover) {
         entry.embeddedCover = true;
@@ -247,7 +305,16 @@ export class LibraryIndex {
       }
     }
 
+    // Loaded, or opened with a guess, while this was reading.
+    const meanwhile = this.entries[book.id];
+    if (meanwhile?.partsKey === partsKey) return meanwhile;
+    if (unread) return { ...entry, unread };
     this.entries[book.id] = entry;
+    if (this.kept.delete(book.id)) {
+      // Its files changed, so the old timeline is of no use.
+      this.inDrive.delete(book.id);
+      await this.local.del(KEPT_PREFIX + book.id).catch(() => {});
+    }
     this.scheduleSave();
     return entry;
   }

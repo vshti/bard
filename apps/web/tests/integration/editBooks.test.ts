@@ -356,6 +356,41 @@ describe('covers', () => {
     expect(await coverBytes(ALLOY)).toEqual([2, 2, 2]);
   });
 
+  it('while an edited cover comes from Drive the original shows, and then gives way', async () => {
+    const name = `${ALLOY}-1000.jpg`;
+    drive.addFile('appDataFolder', { name: `edit-covers/${name}`, text: btoa('\x07\x08\x09') });
+    fromElsewhere(ALLOY, { cover: { value: name } });
+    const held = gate();
+    const get0 = drive.fetch;
+    Object.defineProperty(drive, 'fetch', {
+      value: (async (input, init) => {
+        if (String(input).includes(`${drive.appDataId(`edit-covers/${name}`)}?alt=media`)) await held.until;
+        return get0(input, init);
+      }) as typeof fetch,
+    });
+    const b = await bootDevice(drive, newDevice('B'));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
+    await openAndShow(shown(ALLOY));
+    held.open();
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]));
+    await vi.waitFor(async () => expect(await bytesAt(b.player.metadata?.artworkUrl)).toEqual([7, 8, 9]));
+    await new Promise((r) => setTimeout(r, 250));
+    expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]);
+  });
+
+  it('an edited cover on the device shows without the original before it', async () => {
+    const device = newDevice('A');
+    const first = await bootDevice(drive, device);
+    await first.ctx.services.saveBookEdit(ALLOY, {}, image(7, 8, 9));
+    const urls: string[] = [];
+    const stop = coverUrls.subscribe((m) => m[ALLOY] && urls.push(m[ALLOY]));
+    urls.length = 0;
+    await bootDevice(drive, device);
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([7, 8, 9]));
+    stop();
+    expect(await Promise.all(urls.map(bytesAt))).toEqual(urls.map(() => [7, 8, 9]));
+  });
+
   it('nor does it come back after Reset', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
@@ -462,7 +497,109 @@ describe('syncing', () => {
   });
 });
 
+describe('a book opened with a guess of its length', () => {
+  const unread = () => Object.values(get(indexEntries)).filter((e) => e.unread).length;
+
+  /** Never read, no index anywhere, offline: only the scanned tree is here. */
+  async function offline() {
+    const device = newDevice('A');
+    const first = await bootDevice(drive, device);
+    await primed();
+    await first.ctx.services.clearCache();
+    const tree = (await device.kv.get<DriveNode>(TREE_KEY))!;
+    drive.offline = true;
+    const app = await bootDevice(drive, device);
+    await primed();
+    expect(unread()).toBeGreaterThan(5);
+    return { ...app, device, tree };
+  }
+
+  /** Listens to part 10 and stops 5 ms into it. */
+  async function listen({ ctx }: Pick<BootedApp, 'ctx'>): Promise<{ chapters: string }> {
+    await ctx.openBook(shown(EMPIRE));
+    await ctx.controller.seekBook(entryOf(EMPIRE).chapters[10]!.startMs + 5);
+    await ctx.controller.saveNow();
+    return { chapters: JSON.stringify(entryOf(EMPIRE).chapters) };
+  }
+
+  it.each(['', 'with the cache cleared', "with another device's reading in Drive"])(
+    'online after a restart: the same place and chapters %s',
+    async (how) => {
+      if (how.includes('another')) {
+        const b = await bootDevice(drive, newDevice('B'));
+        await primed();
+        await b.ctx.index.save();
+      }
+      const app = await offline();
+      const { chapters } = await listen(app);
+      if (how.includes('cleared')) await app.ctx.services.clearCache();
+      // Offline there is no new scan, so the tree has to stay for a start.
+      await app.device.kv.set(TREE_KEY, app.tree);
+      drive.offline = false;
+
+      const { ctx, player } = await bootDevice(drive, app.device);
+      await primed();
+      await vi.waitFor(() => expect(unread()).toBe(0));
+      await ctx.openBook(shown(EMPIRE));
+      expect(player.loaded).toMatchObject({ partIndex: 10, offsetMs: 5 });
+      expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
+    },
+  );
+
+  it('online while it is open: chapters still lead to their own part', async () => {
+    const app = await offline();
+    const { chapters } = await listen(app);
+    drive.offline = false;
+    app.ctx.primeCovers();
+    await vi.waitFor(() => expect(unread()).toBe(0)); // the others are read now
+    expect((await app.ctx.services.bookForEdit(EMPIRE)).chapters).toHaveLength(21);
+    expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
+    await app.ctx.controller.seekBook(entryOf(EMPIRE).chapters[7]!.startMs);
+    expect(app.player.loaded).toMatchObject({ partIndex: 7, offsetMs: 0 });
+  });
+
+  it('opens all the same when the guess cannot be stored', async () => {
+    const app = await offline();
+    vi.spyOn(app.device.kv, 'set').mockRejectedValue(new Error('storage is full'));
+    expect((await app.ctx.openBook(shown(EMPIRE)).catch((e: unknown) => e))).toMatchObject({ kind: 'none' });
+  });
+});
+
 describe('bookForEdit', () => {
+  it("the title is the one the tile shows, not the metadata's", async () => {
+    const book = drive.addFile(ids.root, { name: 'ribbonwood_64k.mp3', id: 'f-tagged', bytes: drive.getFileRecord('f-tww')!.bytes });
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    const raw = ctx.index.entry(shown(book.id))!;
+    const both = async (chapter: string) => {
+      ctx.books.addEntry({ ...raw, meta: { title: 'Ribbonwood' }, chapters: [{ title: chapter, startMs: 0 }] });
+      vi.spyOn(ctx.index, 'ensure').mockResolvedValue(ctx.books.rawEntry(book.id)!);
+      const { title, chapters } = await ctx.services.bookForEdit(book.id);
+      return { title, chapter: chapters![0]!.current, reset: chapters![0]!.original, shown: entryOf(book.id).chapters[0]!.title };
+    };
+    expect((await both('Ribbonwood')).title).toEqual({ original: 'ribbonwood_64k', current: 'ribbonwood_64k' });
+    await ctx.services.saveBookEdit(book.id, { title: { value: 'New' } });
+    const after = { title: { original: 'ribbonwood_64k', current: 'New' }, chapter: 'New', reset: 'New', shown: 'New' };
+    expect(await both('Ribbonwood')).toEqual(after);
+    expect(await both('ribbonwood_64k')).toEqual(after);
+    expect(await both('Prologue')).toMatchObject({ chapter: 'Prologue', shown: 'Prologue' });
+  });
+
+  it('a book it reads for the first time shows its chapters at once', async () => {
+    const device = newDevice('A');
+    const first = await bootDevice(drive, device);
+    await first.ctx.services.clearCache();
+    drive.offline = true;
+    const { ctx } = await bootDevice(drive, device);
+    await primed();
+    drive.offline = false;
+    const { chapters } = await ctx.services.bookForEdit(EMPIRE);
+    await ctx.services.saveBookEdit(EMPIRE, { chapters: { [chapters![3]!.key]: { value: 'Fourth' } } });
+    expect(entryOf(EMPIRE).unread).toBeUndefined();
+    expect(entryOf(EMPIRE).chapters.map((c) => c.startMs)).toEqual(chapters!.map((c) => c.startMs));
+    expect(entryOf(EMPIRE).chapters[3]!.title).toBe('Fourth');
+  });
+
   it('gives what is shown and what it was, also after a move that emptied the series', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await primed();

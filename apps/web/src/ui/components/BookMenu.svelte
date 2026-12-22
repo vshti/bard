@@ -40,7 +40,10 @@
   let drivePath = $state('—');
 
   const splitApplies = $derived(book !== undefined && book.kind === 'folder' && book.parts.length > 1);
-  const mergeApplies = $derived(series !== undefined);
+  // Plan 1.6 Task 3: an edit may show a book in a series whose folder it isn't in, or that has none.
+  const mergeApplies = $derived(
+    $library && series !== undefined && (getAppContext()?.services.canMerge(series.id, book?.id) ?? false),
+  );
 
   function findPath(root: DriveNode, id: string): string[] | null {
     if (root.id === id) return [root.name];

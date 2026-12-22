@@ -65,15 +65,15 @@ export function bookForEdit(
   const { raw, shown, edits } = from;
   const book = raw.books[bookId]!;
   const entry = from.entry ?? bareEntry(bookId, book.title);
-  const now = applyToEntry(entry, edits);
-  const unnamed = applyToEntry(entry, edits && { ...edits, chapters: undefined });
+  const now = applyToEntry(entry, edits, book.title);
+  const unnamed = applyToEntry(entry, edits && { ...edits, chapters: undefined }, book.title);
   const series = { original: seriesOf(raw, bookId), current: seriesOf(shown, bookId) };
-  const title = entry.meta.title || book.title;
   return {
-    title: { original: title, current: now.meta.title || title },
+    // The library's, not the metadata's: that is what tiles and the player show.
+    title: { original: book.title, current: shown.books[bookId]?.title ?? book.title },
     author: { original: entry.meta.author ?? '', current: now.meta.author ?? '' },
     series,
-    // The library's, not the metadata's: that is the number the series page shows and sorts by.
+    // As above: this is the number the series page shows and sorts by.
     seriesIndex: { original: book.seriesIndex, current: shown.books[bookId]?.seriesIndex ?? null },
     coverEdited: editedCover(edits) !== '',
     seriesOptions: seriesOptions(raw, shown, series.original),
