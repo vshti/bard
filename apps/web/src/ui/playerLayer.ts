@@ -4,7 +4,6 @@
  * through here, and the address changes once, when the movement has ended.
  */
 import { writable, type Readable } from 'svelte/store';
-import { goBack } from './stores/layout';
 
 export type LayerPhase = 'closed' | 'dragging' | 'settling' | 'open';
 
@@ -20,6 +19,8 @@ export interface PlayerLayer {
   drag(progress: number): void;
   /** Settles open or closed, then calls `navigate` if the address differs. Ignored unless dragging. */
   release(target: 'open' | 'closed'): void;
+  /** Ends a drag at the side the address says; `instant`, any movement, and at once. */
+  cancel(instant?: boolean): void;
 }
 
 /** A slow frame (the player being built) counts for no more, so it does not eat the movement. */
@@ -137,17 +138,42 @@ export function createPlayerLayer(deps: {
     release(target) {
       if (now === 'dragging') settle(target === 'open');
     },
+    cancel(instant = false) {
+      if (now === 'dragging' || (instant && now === 'settling')) settle(address, instant);
+    },
   };
 }
 
 export const reducedMotion = (): boolean =>
   typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** The app's own: opens with the player's address, closes to wherever it was opened from. */
+/** The address of the screen under the player. App.svelte keeps it up to date. */
+let under = '#/';
+
+export function setUnder(hash: string): void {
+  under = hash;
+}
+
+/**
+ * Notes in the player's history entry which address came before it, `null` for
+ * none of Bard's. The note is there again after Back, Forward and a reload; an
+ * entry that has one keeps it.
+ */
+export function notePlayerEntry(from: string | null): void {
+  if (history.state?.from === undefined) history.replaceState({ ...history.state, from }, '');
+}
+
+/** Closes the player onto the screen that lies under it: by Back when that came before, or it would lead elsewhere. */
+export function leavePlayer(): void {
+  if (history.state?.from === under) history.back();
+  else location.hash = under;
+}
+
+/** The app's own: opens with the player's address, closes to the screen underneath. */
 export const playerLayer: PlayerLayer = createPlayerLayer({
   navigate: (target) => {
     if (target === 'open') location.hash = '#/player';
-    else goBack('#/');
+    else leavePlayer();
   },
   reducedMotion,
 });

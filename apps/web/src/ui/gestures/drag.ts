@@ -286,3 +286,23 @@ export function drag(node: HTMLElement, options: DragOptions): { update(o: DragO
     },
   };
 }
+
+/**
+ * For `{@attach draggable(() => ({ … }))}`. The options are asked for as they
+ * are needed, never while attaching: a change of state neither ends a running
+ * drag nor goes unnoticed.
+ */
+export function draggable(options: () => DragOptions): (node: HTMLElement) => () => void {
+  return (node) =>
+    drag(node, {
+      get direction() {
+        return options().direction;
+      },
+      canStart: (e) => options().canStart?.(e) ?? true,
+      length: () => options().length(),
+      onStart: () => options().onStart(),
+      onMove: (distance) => options().onMove(distance),
+      onEnd: (commit) => options().onEnd(commit),
+      onCancel: () => options().onCancel(),
+    }).destroy;
+}

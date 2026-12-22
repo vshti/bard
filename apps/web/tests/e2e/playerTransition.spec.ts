@@ -345,20 +345,23 @@ test('too low a window scrolls the scene, whose background goes along', async ({
   await playerSettled(page, 'closed');
 });
 
-test('a held player stays where it is when the window crosses 900 px', async ({ page }, info) => {
+test('a held player is open at once, where the address is, when the window crosses 900 px', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'sets both widths itself');
   await libraryWithSmallPlayer(page);
-  await catchMidway(page);
-  await openButton(page).click();
-  const p = await caught(page);
   for (const [width, bar] of [[700, '.mini'], [1280, '.pbar']] as const) {
+    await catchMidway(page);
+    await page.evaluate(() => (location.hash = '#/player'));
+    await caught(page);
     await page.setViewportSize({ width, height: 800 });
+    await playerSettled(page, 'open');
     await expect(page.locator(bar)).toHaveCount(1);
+    expect((await boxOf(page, '.player-scene')).y).toBe(0);
+    await letGo(page, 'closed'); // the hold is over, so this does nothing
     await page.waitForTimeout(100);
-    expect((await boxOf(page, '.player-scene')).y, bar).toBeCloseTo((1 - p) * (await boxOf(page, bar)).y, 0);
+    await playerSettled(page, 'open');
+    await page.evaluate(() => (location.hash = '#/library'));
+    await playerSettled(page, 'closed');
   }
-  await letGo(page, 'open');
-  await playerSettled(page, 'open');
 });
 
 test('from the guide and to a setup screen it does not move', async ({ page }) => {

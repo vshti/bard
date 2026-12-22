@@ -27,13 +27,15 @@
   import Toast from '../components/player/Toast.svelte';
   import ChapterDrawer from '../components/player/ChapterDrawer.svelte';
   import Icon from '../icons/Icon.svelte';
-  import { goBack, isWide, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
+  import { isWide, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { orderedSeriesBooks } from '../libraryView';
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
-  import { glide, playerLayer, reducedMotion, sceneOpacity, travelDistance, type LayerPhase } from '../playerLayer';
+  import { draggable } from '../gestures/drag';
+  import { playerDrag } from '../gestures/playerDrag';
+  import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, travelDistance, type LayerPhase } from '../playerLayer';
   import {
     controllerState,
     coverUrls,
@@ -238,7 +240,6 @@
   }
 
   $effect(() => {
-    void $isWide;
     if (!opened) {
       measure();
       place(get(progress)); // measuring took the transforms off
@@ -246,22 +247,11 @@
   });
   $effect(() => place($progress));
 
-  function onResize(): void {
-    if (opened) return;
-    measure();
-    place(get(progress));
-  }
-
   /** Nothing on a moving player can be pressed, from the keyboard either. */
   function swallowClick(e: MouseEvent): void {
     if (opened) return;
     e.stopPropagation();
     e.preventDefault();
-  }
-
-  /** Plan 1.2 Task 9 (L1): back to wherever the player was opened from. */
-  function collapse(): void {
-    goBack('#/');
   }
 
   /** L2: a chapter title that already carries a number stands alone. */
@@ -293,18 +283,50 @@
     playerSheet.set('chapters');
   }
 
+  // ---- Plan 1.7 Task 3: dragging it down -------------------------------------
+
+  const dragDown = playerDrag('down');
+  const sceneDrag = draggable(() => ({
+    ...dragDown,
+    onStart: () => {
+      press = null;
+      dragDown.onStart();
+    },
+  }));
+
+  /** The scene is taller than the window, and a finger must be able to scroll it. */
+  let scrolls = $state(false);
+  $effect(() => {
+    void [$isWide, st?.bookId, author]; // they change what is in it
+    const scene = sceneEl;
+    if (!scene || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => (scrolls = scene.scrollHeight > scene.clientHeight));
+    for (const el of [scene, ...scene.querySelectorAll('.player-body, .player-main > *')]) observer.observe(el);
+    return () => observer.disconnect();
+  });
+
   // Plan 1.3 Task 8: a tap that wakes the resting scene must not also press
   // whatever control now sits under the finger — the controls become
-  // clickable the instant the wake lands, and the click that follows the
-  // wake pointerdown would hit them (and take focus, holding the controls).
+  // clickable the instant the wake lands, and the click that follows it
+  // would hit them (and take focus, holding the controls).
   // Swallow that one click at the window, before any control sees it.
+  // Plan 1.7 Task 3: the wake comes at the end of a press, and not when the
+  // press became a drag or a scroll.
+  let press: { id: number; target: EventTarget | null } | null = null;
   let wokenAt = 0;
   let wakeDown: EventTarget | null = null;
-  function wake(e: PointerEvent): void {
+  function pressed(e: PointerEvent): void {
+    press = opened && e.isPrimary ? { id: e.pointerId, target: e.target } : null;
+    if (!resting) activity(); // they must not fade under the finger
+  }
+  function released(e: PointerEvent): void {
+    if (e.pointerId !== press?.id) return;
+    const { target } = press;
+    press = null;
     if (!opened) return;
     if (resting) {
       wokenAt = Date.now();
-      wakeDown = e.target;
+      wakeDown = target;
     }
     idle?.activity();
   }
@@ -341,11 +363,12 @@
 </script>
 
 <svelte:window
-  onmousemove={activity}
+  onmousemove={(e) => e.buttons === 0 && activity()}
+  onpointerup={released}
+  onpointercancel={() => (press = null)}
   onkeydown={activity}
   onfocusin={holdFocus}
   onfocusout={releaseFocus}
-  onresize={onResize}
 />
 
 <!-- Left of ⋮ on phones, at the window's edge on desktop. Distinct from the
@@ -358,7 +381,7 @@
 {/snippet}
 
 {#snippet collapseButton()}
-  <button class="player-collapse" aria-label="Collapse player" onclick={collapse}>
+  <button class="player-collapse" aria-label="Collapse player" onclick={leavePlayer}>
     <Icon name="chevron-down" size={22} />
   </button>
 {/snippet}
@@ -375,10 +398,10 @@
   ].join(' ')}
   tabindex="-1"
   bind:this={playerEl}
-  onpointerdown={wake}
+  onpointerdown={pressed}
   onclickcapture={swallowClick}
 >
-  <div class="player-scene" bind:this={sceneEl}>
+  <div class={['player-scene', scrolls ? 'scrolls' : '']} bind:this={sceneEl} {@attach sceneDrag}>
     {#if !st?.bookId}
       <div class="player-body player-nothing">
         <header class="player-top">{@render collapseButton()}</header>
@@ -410,7 +433,7 @@
 
             <div class="player-cover-wrap" bind:this={coverEl}>
               {#if coverUrl}
-                <img class="player-cover" src={coverUrl} alt={`Cover of ${book?.title ?? 'the book'}`} />
+                <img class="player-cover" src={coverUrl} alt={`Cover of ${book?.title ?? 'the book'}`} draggable="false" />
               {:else}
                 <div class="player-cover player-cover-placeholder">
                   <span>{book?.title ?? ''}</span>

@@ -23,7 +23,7 @@ import type { IconName } from './ui/icons/paths';
 import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
-import { playerLayer, type LayerPhase } from './ui/playerLayer';
+import { notePlayerEntry, playerLayer, setUnder, type LayerPhase } from './ui/playerLayer';
 
 // Hash router (plan Task 15, A15 routes; plan 1.1 Task 2 guard). At ≥900px:
 // sidebar + desktop player bar; below: tab bar + mini player (plan 1.1 Task 8).
@@ -32,6 +32,8 @@ import { playerLayer, type LayerPhase } from './ui/playerLayer';
 let route = $state<Route>({ name: 'home' });
 let under = $state<Route>({ name: 'home' });
 let underHash = '#/';
+/** The address before the present one; `null` when Bard starts. */
+let lastHash: string | null = null;
 let booting = $state(true);
 let bootError = $state('');
 
@@ -56,6 +58,8 @@ function follow(): void {
   const before = route;
   route = parseRoute(location.hash);
   const open = route.name === 'player';
+  if (open) notePlayerEntry(lastHash);
+  lastHash = location.hash;
   // The page under the player keeps its place: the browser must not put it where it was the last time.
   history.scrollRestoration = open ? 'manual' : 'auto';
   if (!open && location.hash !== underHash) {
@@ -66,6 +70,7 @@ function follow(): void {
     under = { name: 'home' };
     underHash = '#/';
   }
+  setUnder(underHash);
   if (!booting && !bootError) playerLayer.routeChanged(open, standsAlone(before) || standsAlone(route));
 }
 
@@ -95,14 +100,19 @@ function onPhase(p: LayerPhase): void {
   }
 }
 
+/** The way has another length now, perhaps another small player: no movement goes on. */
+const onResize = (): void => playerLayer.cancel(true);
+
 onMount(() => {
   follow();
   window.addEventListener('hashchange', follow);
+  window.addEventListener('resize', onResize);
   const stop = phase.subscribe(onPhase);
   void boot();
   return () => {
     stop();
     window.removeEventListener('hashchange', follow);
+    window.removeEventListener('resize', onResize);
     playerLayer.routeChanged(false, true);
   };
 });

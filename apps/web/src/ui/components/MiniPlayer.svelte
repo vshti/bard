@@ -1,10 +1,12 @@
 <script lang="ts">
 import { controllerState, coverUrls, getAppContext, indexEntries, library, placeholderGradient } from '../stores/app';
 import Icon from '../icons/Icon.svelte';
+import { draggable } from '../gestures/drag';
+import { playerDrag } from '../gestures/playerDrag';
 import { playerLayer, sceneOpacity } from '../playerLayer';
 
 // Glass mini player pinned above the bottom edge (mockup option B). Hidden
-// until a book is open; tapping it opens the full player (Task 16).
+// until a book is open; tapping it, or dragging it up, opens the full player (Task 16).
 const { progress } = playerLayer;
 const st = $derived($controllerState);
 const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
@@ -26,6 +28,8 @@ async function toggle(): Promise<void> {
   }
 }
 
+const drag = playerDrag('up');
+
 function goPlayer(): void {
   location.hash = '#/player';
 }
@@ -34,7 +38,7 @@ function goPlayer(): void {
 <!-- Plan 1.2 Task 9 (M5): two sibling buttons, no interactive wrapper, so
      Enter/Space on play never also opens the player. -->
 {#if st?.bookId && book}
-  <div class="mini" style:opacity={1 - sceneOpacity($progress)}>
+  <div class="mini" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="mini-open" onclick={goPlayer} aria-label={`Open player for ${book.title}`}>
       <span
         class="mini-cover"

@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 
 import type { Book, IndexEntry, Library } from '../../src/ui/stores/app';
 import { get } from 'svelte/store';
-import { tapHintCount } from '../../src/ui/stores/playerPrefs';
+import { controlsMode, tapHintCount } from '../../src/ui/stores/playerPrefs';
 import {
   DEFAULT_SETTINGS,
   controllerState,
@@ -25,6 +25,7 @@ import {
   settings,
 } from '../../src/ui/stores/app';
 import PlayerScreen from '../../src/ui/screens/Player.svelte';
+import { playerLayer } from '../../src/ui/playerLayer';
 import { playerSheet, sheetAnchor } from '../../src/ui/stores/layout';
 
 // ---------------------------------------------------------------- fake context
@@ -507,6 +508,66 @@ describe('Plan 1.3 Task 8: phone player', () => {
     await fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
     expect(screen.queryByText('1. The Storm')).not.toBeInTheDocument();
     expect(await screen.findByText('No bookmarks yet.')).toBeInTheDocument();
+  });
+});
+
+describe('Plan 1.7 Task 3: a tap shows the controls, a drag does not', () => {
+  const press = (name: string, at: { x: number; y: number; isPrimary?: boolean; buttons?: number }) =>
+    fireEvent(
+      document.querySelector('.player-cover-wrap')!,
+      new PointerEvent(name, {
+        bubbles: true, cancelable: true, pointerId: 1, pointerType: 'touch', isPrimary: at.isPrimary ?? true,
+        clientX: at.x, clientY: at.y, buttons: at.buttons ?? (name === 'pointerup' ? 0 : 1),
+      }),
+    );
+  const realMatchMedia = window.matchMedia;
+  const resting = () => screen.getByRole('main').className.split(' ').some((c) => c === 'rest' || c === 'resting');
+
+  beforeEach(() => {
+    controlsMode.set('auto');
+    window.matchMedia = ((query: string) => ({
+      matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  });
+
+  afterEach(() => {
+    window.matchMedia = realMatchMedia;
+  });
+
+  it('at the end of the press, not at its start', async () => {
+    render(PlayerScreen);
+    expect(resting()).toBe(true);
+    await press('pointerdown', { x: 100, y: 100 });
+    expect(resting()).toBe(true);
+    await press('pointerup', { x: 100, y: 100 });
+    expect(resting()).toBe(false);
+  });
+
+  it('not after a drag, a scroll or a second finger', async () => {
+    playerLayer.routeChanged(true, true);
+    render(PlayerScreen);
+    await press('pointerdown', { x: 100, y: 100 });
+    await press('pointermove', { x: 100, y: 140 });
+    expect(get(playerLayer.phase)).toBe('dragging');
+    playerLayer.cancel(true); // open again before the finger leaves
+    await press('pointerup', { x: 100, y: 140 });
+    expect(resting()).toBe(true);
+    await press('pointerdown', { x: 100, y: 100 });
+    await press('pointercancel', { x: 100, y: 100 });
+    await press('pointerup', { x: 100, y: 100 });
+    expect(resting()).toBe(true);
+    await press('pointerdown', { x: 100, y: 100, isPrimary: false });
+    await press('pointerup', { x: 100, y: 100, isPrimary: false });
+    expect(resting()).toBe(true);
+    playerLayer.routeChanged(false, true);
+  });
+
+  it('nor does the mouse on its way with the button held', async () => {
+    render(PlayerScreen);
+    await fireEvent.mouseMove(window, { buttons: 1 });
+    expect(resting()).toBe(true);
+    await fireEvent.mouseMove(window, { buttons: 0 });
+    expect(resting()).toBe(false);
   });
 });
 

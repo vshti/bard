@@ -1266,6 +1266,17 @@ html:has(.player-open .player.flat),
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Plan 1.7 Task 3: a finger drags it, and scrolls it only where it can. */
+  touch-action: none;
+}
+
+.player-scene.scrolls {
+  touch-action: pan-y;
+}
+
+.mini,
+.pbar {
+  touch-action: none;
 }
 
 .player.moving :is(.player-scene, .player-cover-wrap) {

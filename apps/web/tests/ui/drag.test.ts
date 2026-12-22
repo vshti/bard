@@ -3,7 +3,7 @@
  * Plan 1.7 Task 1: recognising a drag.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drag, shouldCommit, type DragOptions } from '../../src/ui/gestures/drag';
+import { drag, draggable, shouldCommit, type DragOptions } from '../../src/ui/gestures/drag';
 
 type At = {
   x?: number;
@@ -606,5 +606,36 @@ describe('drag: a second finger and another node', () => {
     pointer(other, 'pointerup', { id: 3 });
     first.destroy();
     second.destroy();
+  });
+});
+
+describe('draggable: the same for {@attach}', () => {
+  it('asks for its options as they are needed, and never while attaching', () => {
+    let direction: DragOptions['direction'] = 'down';
+    let cb = callbacks();
+    let may = false;
+    const options = vi.fn((): DragOptions => ({ direction, canStart: () => may, length: () => 100, ...cb }));
+    const detach = draggable(options)(node);
+    expect(options).not.toHaveBeenCalled(); // or a change would attach it anew, in mid-drag
+    pointer(node, 'pointerdown');
+    pointer(node, 'pointermove', { y: 40 });
+    expect(cb.onStart).not.toHaveBeenCalled();
+    pointer(node, 'pointerup', { y: 40 });
+
+    may = true;
+    direction = 'up';
+    pointer(node, 'pointerdown', { y: 100 });
+    pointer(node, 'pointermove', { y: 80 });
+    expect(cb.onMove).toHaveBeenLastCalledWith(10);
+    const first = cb;
+    cb = callbacks();
+    pointer(node, 'pointermove', { y: 60 });
+    expect(cb.onMove).toHaveBeenLastCalledWith(30);
+    expect(first.onMove).toHaveBeenCalledTimes(1);
+    detach();
+    expect(cb.onCancel).toHaveBeenCalledTimes(1);
+    pointer(node, 'pointerdown', { y: 100 });
+    pointer(node, 'pointermove', { y: 50 });
+    expect(cb.onStart).not.toHaveBeenCalled();
   });
 });

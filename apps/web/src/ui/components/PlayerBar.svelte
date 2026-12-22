@@ -17,6 +17,8 @@
   } from '../stores/app';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
+  import { draggable } from '../gestures/drag';
+  import { playerDrag } from '../gestures/playerDrag';
   import { playerLayer, sceneOpacity } from '../playerLayer';
 
   const ctx = getAppContext();
@@ -44,13 +46,15 @@
   let dragMs = $state<number | null>(null);
   const shownMs = $derived(dragMs ?? Math.max(0, (st?.bookMs ?? 0) - chStart));
 
+  const drag = playerDrag('up');
+
   function goPlayer(): void {
     location.hash = '#/player';
   }
 </script>
 
 {#if st?.bookId && book}
-  <section class="pbar" aria-label="Player bar" style:opacity={1 - sceneOpacity($progress)}>
+  <section class="pbar" aria-label="Player bar" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="pbar-now" aria-label={`Open player for ${book.title}`} onclick={goPlayer}>
       <span
         class="pbar-cover"

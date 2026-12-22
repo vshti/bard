@@ -74,3 +74,62 @@ export async function rgbOf(l: Locator, prop: 'color' | 'backgroundColor'): Prom
   const value = await l.evaluate((el, p) => getComputedStyle(el)[p], prop);
   return value.match(/\d+(\.\d+)?/g)!.slice(0, 3).map(Number);
 }
+
+type Point = { x: number; y: number };
+
+/** A finger or mouse button that `dragBy` left down. */
+export interface Held {
+  by(delta: Point, ms: number): Promise<void>;
+  release(): Promise<void>;
+}
+
+/**
+ * Presses at `from`, moves by `delta` in `ms`, and lets go unless `release` is
+ * false. Straight to the browser's input (CDP), so native scrolling takes part.
+ * The events carry the intended times: a slow machine does not change the speed.
+ */
+export async function dragBy(
+  page: Page,
+  from: Point,
+  delta: Point,
+  opts: { with: 'touch' | 'mouse'; ms: number; release?: boolean },
+): Promise<Held> {
+  const cdp = await page.context().newCDPSession(page);
+  const at = { ...from };
+  let time = Date.now();
+  const send = async (what: 'start' | 'move' | 'end'): Promise<void> => {
+    const timestamp = time / 1000;
+    if (opts.with === 'touch') {
+      const type = ({ start: 'touchStart', move: 'touchMove', end: 'touchEnd' } as const)[what];
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: what === 'end' ? [] : [at], timestamp });
+    } else {
+      const type = ({ start: 'mousePressed', move: 'mouseMoved', end: 'mouseReleased' } as const)[what];
+      const buttons = what === 'end' ? 0 : 1;
+      await cdp.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', buttons, clickCount: 1, timestamp });
+    }
+  };
+  const held: Held = {
+    async by(d, ms) {
+      const steps = Math.max(2, Math.round(ms / 16));
+      const start = { ...at };
+      time = Math.max(time, Date.now());
+      const began = time;
+      for (let i = 1; i <= steps; i++) {
+        time = began + (ms * i) / steps;
+        await page.waitForTimeout(Math.max(0, time - Date.now()));
+        at.x = start.x + (d.x * i) / steps;
+        at.y = start.y + (d.y * i) / steps;
+        await send('move');
+      }
+    },
+    async release() {
+      time += 1;
+      await send('end');
+      await cdp.detach();
+    },
+  };
+  await send('start');
+  await held.by(delta, opts.ms);
+  if (opts.release !== false) await held.release();
+  return held;
+}

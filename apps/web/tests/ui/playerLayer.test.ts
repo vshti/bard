@@ -205,6 +205,49 @@ describe('a drag', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it.each([['open', true, 1], ['closed', false, 0]] as const)('cancelled, it goes back to %s, where the address is', (side, address, p) => {
+    layer.routeChanged(address, true);
+    layer.grab();
+    layer.drag(0.5);
+    layer.cancel();
+    expect(phase()).toBe('settling');
+    vi.runAllTimers();
+    expect([phase(), progress()]).toEqual([side, p]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('cancelled at once (a resize), a drag or a movement ends where the address is', () => {
+    opened();
+    layer.grab();
+    layer.drag(0.5);
+    layer.cancel(true);
+    expect([phase(), progress()]).toEqual(['open', 1]);
+    layer.grab();
+    layer.drag(0.5);
+    layer.release('closed'); // on its way, and the address has not changed yet
+    vi.advanceTimersByTime(50);
+    layer.cancel(true);
+    expect([phase(), progress()]).toEqual(['open', 1]);
+    layer.routeChanged(false);
+    vi.advanceTimersByTime(50);
+    layer.cancel(true);
+    expect([phase(), progress()]).toEqual(['closed', 0]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('cancel leaves a resting player and, unless at once, a movement alone', () => {
+    layer.cancel(true);
+    expect(phase()).toBe('closed');
+    layer.routeChanged(true);
+    vi.advanceTimersByTime(100);
+    const reached = progress();
+    layer.cancel();
+    expect(progress()).toBe(reached);
+    vi.runAllTimers();
+    expect(phase()).toBe('open');
+  });
+
   it('drag and release without grab do nothing', () => {
     layer.drag(0.5);
     layer.release('open');
