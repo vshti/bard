@@ -145,6 +145,9 @@ interface Spot {
   offsetMs: number;
 }
 
+/** How long before the end of a file the place in one that is gone may be. */
+const BEFORE_END_MS = 10_000;
+
 const START: FilePlace = { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 };
 
 const sameSpot = (a: Spot, b: Spot): boolean => a.partIndex === b.partIndex && a.offsetMs === b.offsetMs;
@@ -888,6 +891,10 @@ export class PlayerController {
     let record = choice.record ?? null;
     this.setDecision(null);
     const gen = this.openGen;
+    const { finished, speed, pausedAtMs } = this;
+    // Placing it may take a look at Drive: until then nothing plays, and nothing is saved.
+    const wasOpen = this.positionKnown;
+    if (wasOpen) this.closeGate();
     if (choice.finished !== undefined) this.finished = choice.finished;
     if (choice.speed !== undefined) this.setSpeed(choice.speed);
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
@@ -906,7 +913,16 @@ export class PlayerController {
         record = older ? { ...remote, listenedAt: new Date(this.now()).toISOString() } : remote;
       }
     }
-    if (await this.loadPosition(choice, gen)) this.lastRecord = record;
+    try {
+      if (await this.loadPosition(choice, gen)) this.lastRecord = record;
+    } catch (err) {
+      if (wasOpen && gen === this.openGen) {
+        this.setSpeed(speed);
+        Object.assign(this, { finished, pausedAtMs });
+        this.reopenGate();
+      }
+      throw err;
+    }
   }
 
   /** Final review: the token a later `choose` for the current open must carry. */
@@ -939,7 +955,12 @@ export class PlayerController {
     }
     const { sources, timeline, chapters, book } = this;
     if (fresh) this.useParts(bookId, fresh.entry);
-    const { partIndex, offsetMs } = findPlace(place, this.book.parts);
+    const found = findPlace(place, this.book.parts);
+    const { partIndex } = found;
+    // Never at the very end, where the book would count as finished without being heard.
+    const length = this.book.parts[partIndex]?.durationMs ?? 0;
+    const last = length - Math.min(BEFORE_END_MS, length / 2);
+    const offsetMs = missing ? Math.min(found.offsetMs, last) : found.offsetMs;
     const bookMs = bookMsAt(partIndex, offsetMs, this.book.parts);
     const chapter = this.timeline.chapterAt(bookMs);
     if (this.sleep?.kind === 'endOfChapter') this.sleepEndMs = chapter.endMs;
@@ -961,6 +982,7 @@ export class PlayerController {
     this.noteSpot({ partIndex, offsetMs });
     this.positionKnown = true;
     if (missing) this.notice.set({ bookId, toMs: bookMs, deviceName: '', previous: null, missing });
+    else if (this.notice.current?.missing) this.notice.set(null);
     this.pushState();
     return true;
   }
@@ -1040,7 +1062,10 @@ export class PlayerController {
    * before is, so it stays in this file; past its real end the player decides.
    */
   private spotAfter(deltaMs: number): Spot {
-    const { partIndex, offsetMs } = this.at;
+    const { partIndex } = this.at;
+    // The audio stands earlier when its file turned out shorter than the place.
+    const real = this.player.where?.();
+    const offsetMs = real?.partIndex === partIndex ? Math.min(this.at.offsetMs, real.offsetMs) : this.at.offsetMs;
     const target = offsetMs + deltaMs;
     const length = this.book.parts[partIndex]?.durationMs ?? 0;
     const known = this.book.read && offsetMs <= length;
@@ -1344,9 +1369,8 @@ export class PlayerController {
           break;
         }
         this.playing = true;
-        // It plays: from here on this place counts, also a rewound one or one for a lost file.
+        // It plays: from here on a rewound place counts. `lost` waits for sound: the audio may still fail.
         this.rewoundFrom = null;
-        this.lost = null;
         this.pausedAtMs = null; // the pause (and its rewind budget) is spent
         this.startSaveTicker();
         break;

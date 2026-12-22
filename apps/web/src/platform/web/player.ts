@@ -103,12 +103,19 @@ export class WebPlayer implements PlatformPlayer {
     if (partIndex === this.partIndex && this.metadataReady) {
       // A swapped-in element may still be loading: start it here instead.
       if (this.swapSeekSec !== null) this.swapSeekSec = offsetMs / 1000;
-      this.audio.currentTime = this.withinAudio(offsetMs) / 1000;
+      const at = this.withinAudio(offsetMs);
+      // Forward past the end from its last seconds: that must not go back.
+      this.audio.currentTime = (at < offsetMs ? Math.max(at, Math.min(this.where()!.offsetMs, offsetMs)) : at) / 1000;
       return;
     }
     const wasPlaying = this.state === 'playing';
     this.partIndex = partIndex;
     this.applySource(source, offsetMs, wasPlaying);
+  }
+
+  where(): { partIndex: number; offsetMs: number } | null {
+    if (!this.metadataReady || this.swapSeekSec !== null) return null;
+    return { partIndex: this.partIndex, offsetMs: this.audio.currentTime * 1000 };
   }
 
   setRate(rate: number): void {

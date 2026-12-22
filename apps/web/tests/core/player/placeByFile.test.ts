@@ -461,6 +461,81 @@ describe('the file of the place is not in the book', () => {
   });
 });
 
+describe('review of task 2', () => {
+  it('the last file is gone: not at the very end, where opening would finish the book', async () => {
+    const { d } = await heardThenStarted(real(THREE), 2, 50);
+    await d.open(real(['f1', 'f2']));
+    expect(d.player.where()).toBe(`f2@${60 - 1 / 6}`);
+  });
+
+  it.each(['error', 'paused'] as const)('Play and then %s before any sound: the recorded place stays', async (state) => {
+    const { d, drive } = await heardThenStarted(real(THREE), 1, 10);
+    await d.open(real(['f1', 'f3']));
+    await d.controller.togglePlay();
+    d.player.emit(state);
+    await settle();
+    expect(savedAt(drive.record())).toBe('f2@10');
+  });
+
+  /** Another window's newer record is chosen (`lifecycle.ts`) while Drive is asked for its file. */
+  async function choosing() {
+    const b = device(new Drive(), 'b', { follow: false });
+    await b.open(real(THREE));
+    await b.hear(0, 5);
+    at(30);
+    const when = new Date(START + 30 * MIN).toISOString();
+    const theirs = { partFileId: 'f0', partOffsetMs: 20 * MIN, bookPositionMs: 20 * MIN, listenedAt: when, updatedAt: when };
+    const record = { ...b.local(), ...theirs, speed: 2, finished: true };
+    let answer!: (f: FreshParts) => void;
+    b.controller['lookAgain' as never] = (() => new Promise((r) => (answer = r))) as never;
+    const chosen = b.controller.choose({ ...record, record }, b.controller.decisionToken()!);
+    await settle();
+    return { b, chosen, answer: () => answer({ entry: real(['f0', ...THREE]), opened: () => {} }) };
+  }
+
+  it('while Drive is asked for the file, nothing plays and nothing is saved', async () => {
+    const { b, chosen, answer } = await choosing();
+    await b.controller.togglePlay();
+    expect(b.state().playing).toBe(false);
+    await b.controller.saveIfChanged();
+    await settle();
+    expect(b.local()).toMatchObject({ partFileId: 'f1', finished: false, speed: 1 });
+    answer();
+    await chosen;
+    expect(b.player.where()).toBe('f0@20');
+    expect(b.state().awaitingDecision).toBe(false);
+  });
+
+  it('it does not load: everything as it was, and usable', async () => {
+    const { b, chosen, answer } = await choosing();
+    b.player.failLoad = true;
+    const failed = expect(chosen).rejects.toThrow('no audio');
+    answer();
+    await failed;
+    expect(b.state()).toMatchObject({ awaitingDecision: false, speed: 1 });
+    await b.controller.saveIfChanged();
+    await settle();
+    expect(b.local()).toMatchObject({ partFileId: 'f1', partOffsetMs: 5 * MIN, finished: false, speed: 1 });
+  });
+
+  it('the message goes when a place that is there is chosen', async () => {
+    const { d } = await heardThenStarted(real(THREE), 1, 10, { follow: false });
+    await d.open(real(['f1', 'f3']));
+    const record = { ...d.local(), partFileId: 'f1', partOffsetMs: 20 * MIN, bookPositionMs: 20 * MIN };
+    await d.controller.choose({ ...record, record });
+    expect(d.player.where()).toBe('f1@20');
+    expect(d.moved()).toBeNull();
+  });
+
+  it('a file that became shorter: skipping counts from where the audio stands', async () => {
+    const { d } = await heardThenStarted(real(THREE), 1, 50);
+    Object.assign(d.player, { where: () => ({ partIndex: 1, offsetMs: 29 * MIN }) });
+    await d.open(real(THREE));
+    await d.controller.skip(-60_000);
+    expect(d.player.ms).toBe(28 * MIN);
+  });
+});
+
 it('bookmarks: the place being heard, any other time, and back', async () => {
   const d = device(new Drive(), 'a');
   await d.open(await guess(THREE, 32));

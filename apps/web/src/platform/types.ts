@@ -85,6 +85,8 @@ export interface PlatformPlayer {
   play(): Promise<void>;
   pause(): void;
   seek(partIndex: number, offsetMs: number): Promise<void>;
+  /** Plan 1.6.1: where the audio really stands; null while that isn't known. */
+  where?(): { partIndex: number; offsetMs: number } | null;
   setRate(rate: number): void;
   /** No-op on iOS web, where `HTMLMediaElement.volume` is read-only (A12). */
   setVolume(v: number): void;

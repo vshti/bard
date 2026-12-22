@@ -216,6 +216,15 @@ describe('WebPlayer', () => {
       expect(stub.currentTime).toBe(expected);
     });
 
+    it('skipping forward in its last seconds does not go back', async () => {
+      stub.duration = 40;
+      await player.load(sources, 0, 35_000);
+      stub.emit('loadedmetadata');
+      await player.seek(0, 65_000);
+      expect(stub.currentTime).toBe(35);
+      expect(player.where()).toEqual({ partIndex: 0, offsetMs: 35_000 });
+    });
+
     it('a file shorter than that starts at 0', async () => {
       stub.duration = 4;
       await player.load(sources, 0, 60_000);

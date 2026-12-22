@@ -171,7 +171,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sourcesFor: (bookId) => {
       const book = get(library).books[bookId];
       if (!book) return [];
-      return (platform.sourcesFor ?? sourcesFor)(book, get(downloadedIds).has(bookId));
+      const sources = platform.sourcesFor ?? sourcesFor;
+      const streamed = sources(book, false);
+      if (!get(downloadedIds).has(bookId)) return streamed;
+      // Plan 1.6.1: a file added since the download is streamed.
+      return sources(book, true).map((s, i) => (downloads.hasPart(bookId, s.fileId) ? s : streamed[i]!));
     },
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),

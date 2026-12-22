@@ -1,7 +1,7 @@
 /** A place is an audio file and a time within it (design 2026-12-22, place by file). */
-import { describe, expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { Timeline } from '../../../src/core/timeline';
-import { bookMsAt, bookMsOf, equalPlace, findPlace, partsOfEntry, samePlace, type BookParts, type Place } from '../../../src/core/sync/place';
+import { bookMsAt, bookMsOf, equalPlace, findPlace, partsOfEntry, placeDistance, samePlace, type BookParts, type Place } from '../../../src/core/sync/place';
 
 const MIN = 60_000;
 const files = (...mins: Array<[string, number]>) => mins.map(([fileId, m]) => ({ fileId, durationMs: m * MIN }));
@@ -94,4 +94,31 @@ test('partsOfEntry: any guess makes the lengths unreliable', () => {
   expect(partsOfEntry({ parts: HOURS }).read).toBe(true);
   expect(partsOfEntry({ parts: HOURS, unread: true }).read).toBe(false);
   expect(partsOfEntry({ parts: HOURS, durationEstimated: true }).read).toBe(false);
+});
+
+describe('review of task 1', () => {
+  const H = 3_600_000;
+  const book = (...ids: string[]) => ({ parts: ids.map((fileId) => ({ fileId, durationMs: H })), read: true });
+  const place = (partFileId: string, partOffsetMs: number, bookPositionMs: number) => ({ partFileId, partOffsetMs, bookPositionMs });
+
+  it('time past the end of a file is not time in the next one', () => {
+    expect(placeDistance(place('f1', H + 30_000, H + 30_000), place('f2', 60_000, H + 60_000), book('f1', 'f2'))).toBe(60_000);
+  });
+
+  it('a file that is in the book twice makes two places', () => {
+    const [first, second] = [place('f1', 600_000, 600_000), place('f1', 600_000, 2 * H + 600_000)];
+    expect(samePlace(first, second, book('f1', 'f2', 'f1'))).toBe(false);
+    expect(samePlace(second, { ...second }, book('f1', 'f2', 'f1'))).toBe(true);
+  });
+
+  it('an incomplete record is never the same place', () => {
+    expect(samePlace(place('', 0, 600_000), place('', 0, 6_000_000), book('f1'))).toBe(false);
+    const { partOffsetMs: _, ...bare } = place('f1', 0, 600_000);
+    expect(samePlace(bare, { ...bare, bookPositionMs: 1_200_000 }, book('f1'))).toBe(false);
+  });
+
+  it('a book only marked finished stands where its first file starts', () => {
+    expect(equalPlace(place('', 0, 0), place('f1', 0, 0))).toBe(true);
+    expect(equalPlace(place('', 0, 0), place('f1', 5, 5))).toBe(false);
+  });
 });

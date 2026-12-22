@@ -233,6 +233,12 @@ export class WebDownloads implements Downloads {
     return { perBook, totalBytes, quotaBytes };
   }
 
+  /** Whether this file is here whole: a book may have got a new one since it was downloaded. */
+  hasPart(bookId: string, fileId: string): boolean {
+    const size = this.known.get(bookId)?.find((p) => p.fileId === fileId)?.size;
+    return size !== undefined && (this.written.get(bookId)?.get(fileId) ?? 0) >= size;
+  }
+
   isDownloaded(bookId: string): boolean {
     const parts = this.known.get(bookId);
     const bytes = this.written.get(bookId);

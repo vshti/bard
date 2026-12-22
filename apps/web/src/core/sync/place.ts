@@ -43,6 +43,9 @@ function startOf(parts: Parts, index: number): number {
 
 const isStart = (p: Place): boolean => p.partFileId === '' && p.bookPositionMs <= 0;
 
+/** Whether it says which file and where in it. */
+const isWhole = (p: Place): boolean => isStart(p) || (!!p.partFileId && p.partOffsetMs !== undefined);
+
 /** The file's index in the book, or -1. If it is there twice, the one nearest to the time in the book. */
 function indexOf(p: Place, parts: Parts): number {
   if (isStart(p) && parts.length > 0) return 0;
@@ -99,21 +102,24 @@ export function bookMsOf(p: Place, parts: Parts | undefined): number {
 
 /** How far apart two places are; null when that can't be told, so they count as different. */
 export function placeDistance(a: Place, b: Place, book?: BookParts): number | null {
-  if (a.partFileId === undefined || b.partFileId === undefined) return null;
+  if (!isWhole(a) || !isWhole(b)) return null;
   const parts = book?.parts ?? [];
   const fileOf = (p: Place): string => (isStart(p) ? (parts[0]?.fileId ?? '') : p.partFileId!);
   const offset = (p: Place): number => p.partOffsetMs ?? 0;
   const [fileA, fileB] = [fileOf(a), fileOf(b)];
-  if (fileA === fileB) return Math.abs(offset(a) - offset(b));
+  const [ia, ib] = [indexOf(a, parts), indexOf(b, parts)];
+  // A file that is in the book twice makes two places.
+  if (fileA === fileB && ia === ib) return Math.abs(offset(a) - offset(b));
 
   // Two files: only their border can make them one place, and only with real lengths.
   if (!book?.read) return null;
-  const [ia, ib] = [indexOf(a, parts), indexOf(b, parts)];
   if (ia < 0 || ib < 0) return null;
   // A place well past the end of its file: so that length is wrong too.
   const fits = (p: Place, i: number): boolean => offset(p) <= parts[i]!.durationMs + SAME_PLACE_MS;
   if (!fits(a, ia) || !fits(b, ib)) return null;
-  return Math.abs(startOf(parts, ia) + offset(a) - (startOf(parts, ib) + offset(b)));
+  // Up to the end of the file: what is past it is not time in the next one.
+  const at = (p: Place, i: number): number => startOf(parts, i) + Math.min(offset(p), parts[i]!.durationMs);
+  return Math.abs(at(a, ia) - at(b, ib));
 }
 
 /** Whether both are the same place, 30 s or less apart. In doubt they are not: a place is never dropped. */
@@ -122,9 +128,9 @@ export function samePlace(a: Place, b: Place, book?: BookParts): boolean {
   return d !== null && d <= SAME_PLACE_MS;
 }
 
-/** Whether both are the very same place, as saved. The time in the book counts only if a file isn't known. */
+/** Whether both are the very same place, as saved. The time in the book counts only if a file isn't known, or for a start of the book. */
 export function equalPlace(a: Place, b: Place): boolean {
-  if (a.partFileId === undefined || b.partFileId === undefined) return a.bookPositionMs === b.bookPositionMs;
+  if (!a.partFileId || !b.partFileId) return a.bookPositionMs === b.bookPositionMs;
   return a.partFileId === b.partFileId && (a.partOffsetMs ?? 0) === (b.partOffsetMs ?? 0);
 }
 
