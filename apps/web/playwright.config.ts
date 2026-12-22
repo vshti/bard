@@ -11,6 +11,8 @@ export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 30_000,
   fullyParallel: true,
+  // Each worker drives a whole Chromium that draws on the CPU; the default (50%) pins it at 100%.
+  workers: '25%',
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${PORT}/`,

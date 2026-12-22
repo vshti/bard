@@ -62,6 +62,9 @@ export default defineConfig(({ mode }) => ({
     // Addendum A1: default to node; jsdom only per file via
     // `// @vitest-environment jsdom` (tests/ui/**, player, effects).
     environment: 'node',
+    // Half the logical CPUs: the default (all but one) pins the CPU at 100% and is no faster.
+    maxWorkers: '50%',
+    minWorkers: 1,
     include: ['tests/**/*.test.ts'],
     // Playwright owns tests/e2e (*.spec.ts).
     exclude: ['tests/e2e/**', 'node_modules/**'],
