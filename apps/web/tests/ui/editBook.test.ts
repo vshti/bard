@@ -399,6 +399,7 @@ describe('while saving', () => {
     for (const label of ['Title', 'Author', 'Series', 'Number in series']) expect(field(label), label).toBeDisabled();
     for (const what of ['title', 'cover']) expect(reset(what)).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Change cover' })).toBeDisabled();
+    save.blur(); // as browsers do with a button that is switched off
     fail(new Error('storage is full'));
     await screen.findByText("Couldn't save. Try again.");
     expect(field('Title')).toBeEnabled();
@@ -559,7 +560,7 @@ describe('cover', () => {
   });
 });
 
-it('the chapter row waits for its own view; without chapters it has no count', async () => {
+it('without chapters the chapter row is off and has no count', async () => {
   bookForEdit.mockResolvedValue(loaded({ chapters: null }));
   await open();
   const row = screen.getByRole('button', { name: /Chapter names/ });

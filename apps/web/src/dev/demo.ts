@@ -3,7 +3,7 @@
  * Drive, in known states, with no Google account.
  *
  * Run with `pnpm -C apps/web dev:demo` and pick a scenario with
- * `?demo=library|empty|first-run|conflict|follow|offline` (default `library`).
+ * `?demo=library|empty|first-run|conflict|follow|offline|chapters` (default `library`).
  * Drive calls take 300 ms unless `?latency=0` (or another number of ms).
  *
  * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
@@ -29,6 +29,7 @@ import { FakeDrive } from './fakeDrive';
 import { MemFs } from './memFs';
 import {
   buildDemoTree,
+  chapterBook,
   DEMO_AUDIO,
   DEMO_IDS,
   DEMO_ROOT,
@@ -39,8 +40,8 @@ import {
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'offline';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'offline'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'offline' | 'chapters';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'offline', 'chapters'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -176,6 +177,13 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
+    if (opts.scenario === 'chapters') {
+      const cover = await makeCover(330);
+      const book = chapterBook(audio.get('vbr-xing.mp3')!, cover.length);
+      tree.children!.push(book.node);
+      bytes.set(book.audioId, book.bytes).set(book.coverId, cover);
+      demoAudioByFile.set(book.audioId, 'vbr-xing.mp3');
+    }
     walk(tree, (n) => {
       const b = bytes.get(n.id);
       if (b && !n.isFolder) n.size = String(b.length);

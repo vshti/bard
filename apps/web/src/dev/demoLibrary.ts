@@ -30,6 +30,8 @@ export const DEMO_IDS = {
   downloaded: 'demo-quiet',
   /** A progress record whose book is no longer in the library. */
   unavailable: 'demo-gone',
+  /** Only in the `chapters` scenario: 12 chapters, badly named. */
+  chapters: 'demo-ribbonwood',
 } as const;
 
 interface DemoBookSpec {
@@ -100,6 +102,40 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
     ]),
   ]);
   return { tree, audioFor, coverHues };
+}
+
+/**
+ * The `chapters` scenario's extra book, as in docs/mockups/edit-book.html:
+ * the mp3 with its ID3 tag replaced by one with 12 chapters, 15 s apart.
+ */
+export function chapterBook(mp3: Uint8Array, coverSize: number): { node: DriveNode; audioId: string; coverId: string; bytes: Uint8Array } {
+  const names = ['Prologue', ...Array.from({ length: 10 }, (_, i) => `Part ${i + 1} - rbw`), 'Epilogue'];
+  const u32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const ascii = (s: string): number[] => [...s].map((c) => c.charCodeAt(0));
+  const frame = (id: string, body: number[]): number[] => [...ascii(id), ...u32(body.length), 0, 0, ...body];
+  const frames = names.flatMap((name, i) =>
+    frame('CHAP', [
+      ...ascii(`c${i}`), 0,
+      ...u32(i * 15_000), ...u32((i + 1) * 15_000),
+      ...u32(0xffffffff), ...u32(0xffffffff),
+      ...frame('TIT2', [0, ...ascii(name)]),
+    ]),
+  );
+  const n = frames.length;
+  const tag = [...ascii('ID3'), 3, 0, 0, (n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127, ...frames];
+  const [a, b, c, d] = mp3.subarray(6, 10);
+  const sound = mp3.subarray(10 + ((a! << 21) | (b! << 14) | (c! << 7) | d!));
+  const bytes = new Uint8Array(tag.length + sound.length);
+  bytes.set(tag);
+  bytes.set(sound, tag.length);
+
+  const id = DEMO_IDS.chapters;
+  const [audioId, coverId] = [`${id}-audio`, `${id}-cover`];
+  const node = folder(id, 'Ribbonwood', DEMO_ROOT, [
+    file(audioId, 'ribbonwood_unabridged_64k.mp3', 'audio/mpeg', id, bytes.length),
+    file(coverId, 'cover.png', 'image/png', id, coverSize),
+  ]);
+  return { node, audioId, coverId, bytes };
 }
 
 /** A root folder with nothing playable in it (the `empty` scenario). */

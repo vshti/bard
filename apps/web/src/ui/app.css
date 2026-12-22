@@ -341,6 +341,7 @@ button.primary {
 }
 
 input[type='text'],
+input[type='number'],
 input[type='password'],
 input[type='search'],
 select {
@@ -2608,6 +2609,123 @@ html.sheet-open {
   color: var(--accent-on);
   border-color: transparent;
   font-weight: 600;
+}
+
+#edit-chapters-offline {
+  margin: -8px 0 10px;
+}
+
+/* ---- chapter names (Task 5) ---- */
+
+.sheet-aside {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-book button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ch-tools {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+
+.edit-book .ch-tools button {
+  padding: 0 6px;
+}
+
+.ch-select {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.ch-tool {
+  display: grid;
+  grid-template-columns: 104px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.ch-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.ch-tool > span,
+.ch-tool > label,
+.ch-message,
+.ch-time {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.ch-message {
+  min-height: 34px; /* two lines, so the list stays where it is */
+  margin: 0;
+}
+
+.ch-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ch-list li {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  gap: 6px;
+}
+
+/* The tick box is small; its time is part of what can be touched. */
+.ch-list label {
+  display: grid;
+  grid-template-columns: 28px 56px;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  cursor: pointer;
+}
+
+.edit-book .ch-list input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.ch-time {
+  padding-right: 4px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.edit-book .ch-list .selected input[type='text'] {
+  border-color: var(--accent);
+}
+
+/* A book can have hundreds of chapters: Cancel and Done stay in reach. */
+.chapter-names .edit-actions {
+  position: sticky;
+  bottom: -26px; /* over the sheet's own padding, as are the margins */
+  margin: 4px -18px -26px;
+  padding: 10px 18px 26px;
+  background: var(--surface-solid);
+}
+
+.sheet:has(.chapter-names) {
+  scroll-padding-bottom: 84px; /* a field that gets focus stops above them */
 }
 
 /* Below 16 px, iPads and iPhones zoom in on a field that gets focus. */

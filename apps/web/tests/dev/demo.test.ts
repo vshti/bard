@@ -130,3 +130,17 @@ it("demo never touches the real sign-in record (review: demo on 5173 wiped real 
   expect(await after.getCredentials()).toEqual({ clientId: 'owner-real.apps.googleusercontent.com', clientSecret: 'owner-secret' });
   expect((await after.getTokens())?.refreshToken).toBe('owner-refresh');
 });
+
+it('chapters scenario: the library, and a book with 12 badly named chapters', async () => {
+  await startDemo(opts('chapters'));
+  const { books } = get(library);
+  expect(Object.keys(books)).toHaveLength(9);
+  const entry = await getAppContext()!.index.ensure(books[DEMO_IDS.chapters]!);
+  expect(entry.chapters).toHaveLength(12);
+  expect(entry.chapters.slice(0, 3)).toEqual([
+    { title: 'Prologue', startMs: 0 },
+    { title: 'Part 1 - rbw', startMs: 15_000 },
+    { title: 'Part 2 - rbw', startMs: 30_000 },
+  ]);
+  expect(entry.parts[0]!.durationMs).toBeGreaterThan(175_000);
+});

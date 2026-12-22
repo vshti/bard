@@ -40,6 +40,56 @@ export function formOf(book: BookForEdit, which: 'current' | 'original'): EditFo
   };
 }
 
+// ------------------------------------------------------------------ chapter names
+
+/** A name per chapter as the sheet keeps it; `null` = the original, whatever that is by then. */
+export type KeptNames = Array<string | null>;
+
+/** Text fields have no line breaks. */
+const oneLine = (name: string): string => name.replace(/[\r\n]+/g, ' ');
+
+/**
+ * What each chapter is called when it isn't renamed. The one chapter that is
+ * called after the book follows the title while that is being typed.
+ */
+export function originalNames(book: BookForEdit, title: string): string[] {
+  const chapters = book.chapters ?? [];
+  const follows = chapters.length === 1 && chapters[0]!.original === book.title.current && title.trim() !== '';
+  return follows ? [title.trim()] : chapters.map((c) => oneLine(c.original));
+}
+
+/** Names as typed, to keep: trimmed, and blank ones are the original again. */
+export function keepNames(names: string[], originals: string[]): KeptNames {
+  return names.map((name, i) => {
+    const t = name.trim();
+    return t === '' || t === originals[i]!.trim() ? null : t;
+  });
+}
+
+/** Kept names, to show. */
+export function showNames(kept: KeptNames, originals: string[]): string[] {
+  return kept.map((name, i) => name ?? originals[i]!);
+}
+
+/** The names the book was loaded with. */
+export function loadedNames(book: BookForEdit): KeptNames {
+  const chapters = book.chapters ?? [];
+  return keepNames(chapters.map((c) => oneLine(c.current)), chapters.map((c) => oneLine(c.original)));
+}
+
+/** Only the names that changed. Chapters can share a key: one change goes for all of them, a new name before a reset. */
+function readNames(kept: KeptNames, book: BookForEdit): EditChange['chapters'] {
+  const loaded = loadedNames(book);
+  const changes = new Map<string, { value: string } | null>();
+  book.chapters?.forEach(({ key }, i) => {
+    const name = kept[i] ?? null;
+    if (name !== loaded[i] && !changes.get(key)) changes.set(key, name === null ? null : { value: name });
+  });
+  return changes.size > 0 ? Object.fromEntries(changes) : undefined;
+}
+
+// ------------------------------------------------------------------ the fields
+
 /** A number of 0 or more, with a point or a comma; null = blank, undefined = neither. */
 function readNumber(text: string, known: Array<number | null>): number | null | undefined {
   const t = text.trim();
@@ -64,7 +114,7 @@ const nameKey = (title: string): string => title.trim().normalize('NFC').toLower
  * `topLevel`: the top-level series there are now; those the book was loaded
  * with count too. `newId`: the id for a series that isn't there yet.
  */
-export function readForm(form: EditForm, book: BookForEdit, topLevel: SeriesRef[], newId: string): ReadForm {
+export function readForm(form: EditForm, names: KeptNames, book: BookForEdit, topLevel: SeriesRef[], newId: string): ReadForm {
   const change: EditChange = {};
   const errors: ReadForm['errors'] = {};
 
@@ -106,6 +156,9 @@ export function readForm(form: EditForm, book: BookForEdit, topLevel: SeriesRef[
     const to = changeTo(number, book.seriesIndex);
     if (to !== undefined) change.seriesIndex = to;
   }
+
+  const chapters = readNames(names, book);
+  if (chapters) change.chapters = chapters;
 
   return {
     change,

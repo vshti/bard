@@ -15,11 +15,14 @@
   let {
     open = false,
     title = '',
+    aside = '',
     onClose = undefined,
     children,
   }: {
     open?: boolean;
     title?: string;
+    /** Small text beside the title. */
+    aside?: string;
     onClose?: () => void;
     children?: import('svelte').Snippet;
   } = $props();
@@ -53,6 +56,7 @@
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
     if (e.key === 'Escape') {
+      if (e.isComposing) return; // it only drops the character being composed
       onClose?.();
       return;
     }
@@ -79,6 +83,7 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-label={title} bind:this={panel}>
     <header class="sheet-head">
       <h2 class="sheet-title">{title}</h2>
+      {#if aside}<span class="sheet-aside">{aside}</span>{/if}
       <button class="sheet-close" aria-label="Close" onclick={() => onClose?.()}><Icon name="close" size={18} /></button>
     </header>
     <div class="sheet-body">

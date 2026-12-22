@@ -1,14 +1,28 @@
 <script lang="ts">
-  // Plan 1.6 Task 4: change how a book shows in Bard (mockup edit-book.html,
-  // left sheet). Nothing is stored before Save, and Save sends only what was
-  // changed here: another device may have edited the other fields meanwhile.
+  // Plan 1.6 Tasks 4 and 5: change how a book shows in Bard (mockup
+  // edit-book.html). The chapter names are a second view of the same sheet.
+  // Nothing is stored before Save, and Save sends only what was changed here:
+  // another device may have edited the other fields meanwhile.
   import { onDestroy, onMount, tick } from 'svelte';
   import type { BookForEdit } from '../../../app/services';
   import type { CoverImage } from '../../../core/sync/editStore';
-  import { formOf, NEW_SERIES, NO_SERIES, readForm, type EditForm, type FormField } from '../../editForm';
+  import {
+    formOf,
+    keepNames,
+    loadedNames,
+    NEW_SERIES,
+    NO_SERIES,
+    originalNames,
+    readForm,
+    showNames,
+    type EditForm,
+    type FormField,
+    type KeptNames,
+  } from '../../editForm';
   import Icon from '../../icons/Icon.svelte';
   import { coverUrls, getAppContext, library, placeholderGradient } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
+  import ChapterNames from './ChapterNames.svelte';
 
   let { bookId, onClose }: { bookId: string; onClose: () => void } = $props();
 
@@ -28,6 +42,7 @@
     try {
       const loaded = await ctx!.services.bookForEdit(bookId);
       form = formOf(loaded, 'current');
+      names = loadedNames(loaded);
       book = loaded;
     } catch {
       loadFailed = true;
@@ -97,12 +112,48 @@
     if (choice === coverChoice) preview(image);
   }
 
+  // ---- chapter names --------------------------------------------------------
+
+  let names = $state.raw<KeptNames>([]);
+  /** The lists that Undo steps back to, until the sheet closes. */
+  let namesUndo = $state.raw<KeptNames[]>([]);
+  let naming = $state(false);
+  /** Of the view that is open now. */
+  let selectedCount = $state('');
+  let namesTouched = $state(false);
+
+  const originals = $derived(book ? originalNames(book, form.title) : []);
+
+  function openNames(): void {
+    namesTouched = false;
+    naming = true;
+  }
+
+  function keepChapters(next: string[], undo: string[][]): void {
+    names = keepNames(next, originals);
+    namesUndo = undo.map((list) => keepNames(list, originals));
+    void leaveNames();
+  }
+
+  /** Every way out but Done. It only goes back to the form. */
+  function dropNames(): void {
+    if (namesTouched && !window.confirm('Discard your changes?')) return;
+    void leaveNames();
+  }
+
+  async function leaveNames(): Promise<void> {
+    naming = false;
+    await tick();
+    formEl?.querySelector<HTMLElement>('.edit-chapters')?.focus();
+  }
+
   // ---- fields ---------------------------------------------------------------
 
   const read = $derived(
     book &&
       readForm(
         form,
+        names,
         book,
         Object.values($library.series).filter((s) => s.parentSeriesId === null),
         newSeriesId,
@@ -110,7 +161,10 @@
   );
   const errors = $derived(tried && read ? read.errors : {});
   const changed = $derived(
-    cover !== 'kept' || preparing || (!!read && Object.keys(read.change).length + Object.keys(read.errors).length > 0),
+    (naming && namesTouched) ||
+      cover !== 'kept' ||
+      preparing ||
+      (!!read && Object.keys(read.change).length + Object.keys(read.errors).length > 0),
   );
 
   function reset(field: FormField): void {
@@ -153,7 +207,7 @@
     if (document.activeElement === document.body && focused instanceof HTMLElement) focused.focus();
   }
 
-  /** Every way out but Save: Cancel, the cross, Escape, the backdrop, and Back. */
+  /** Every way out of the form but Save, and Back from both views. */
   function requestClose(): void {
     if (saving) return;
     if (changed && !window.confirm('Discard your changes?')) return;
@@ -178,12 +232,23 @@
   {#if errors[field]}<p class="notice error" id={`edit-${field}-error`}>{errors[field]}</p>{/if}
 {/snippet}
 
-<Sheet open title="Edit book" onClose={requestClose}>
+<Sheet open title={naming ? 'Chapter names' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={naming ? dropNames : requestClose}>
   <div class="edit-book">
     {#if loadFailed}
       <p class="notice error" role="alert">Couldn't load this book. It may no longer be in your library.</p>
     {:else if !book}
       <p class="notice edit-loading" role="status">Loading…</p>
+    {:else if naming && book.chapters}
+      <ChapterNames
+        chapters={book.chapters}
+        {originals}
+        initial={showNames(names, originals)}
+        undo={namesUndo.map((list) => showNames(list, originals))}
+        bind:count={selectedCount}
+        bind:changed={namesTouched}
+        onDone={keepChapters}
+        onCancel={dropNames}
+      />
     {:else}
       <form bind:this={formEl} onsubmit={save} autocomplete="off" novalidate>
         <fieldset disabled={saving}>
@@ -262,14 +327,22 @@
             {@render problem('number')}
           </div>
 
-          <!-- Task 5 opens the chapter view from here. -->
-          <button type="button" class="edit-chapters" disabled>
+          <button
+            type="button"
+            class="edit-chapters"
+            disabled={!book.chapters}
+            aria-describedby={book.chapters ? undefined : 'edit-chapters-offline'}
+            onclick={openNames}
+          >
             <span>Chapter names</span>
             <span class="edit-count">
               {#if book.chapters}{book.chapters.length} {book.chapters.length === 1 ? 'chapter' : 'chapters'}{/if}
               <Icon name="chevron-right" size={14} />
             </span>
           </button>
+          {#if !book.chapters}
+            <p class="edit-note" id="edit-chapters-offline">Connect to the internet to load this book's chapters.</p>
+          {/if}
 
           <p class="edit-note">Only changes how Bard shows this book. Your files stay as they are.</p>
           {#if saveFailed}<p class="notice error" role="alert">Couldn't save. Try again.</p>{/if}
