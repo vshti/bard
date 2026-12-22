@@ -379,6 +379,18 @@ it('a seek while the swapped-in element is loading wins over the old position', 
   expect(routed.currentTime).toBe(200);
 });
 
+it('a seek past the end of the file while the swapped-in element is loading: shortly before the end', async () => {
+  const { plain, routed, player } = setup();
+  await player.load(SOURCES, 0, 72_000);
+  plain.loaded();
+  await player.play();
+  player.setVisualizer(true);
+  Object.assign(routed, { duration: 100 });
+  await player.seek(0, 200_000);
+  routed.loaded();
+  expect(routed.currentTime).toBe(90);
+});
+
 it('opening the player mid-playback stays on the plain element until the context runs', async () => {
   const { plain, routed, player, ctx } = setup();
   await player.load(SOURCES, 0, 72_000);

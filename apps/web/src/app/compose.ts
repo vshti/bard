@@ -168,14 +168,19 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     player,
     sync,
     settings: () => get(settings),
-    sourcesFor: (bookId) => {
+    sourcesFor: (bookId, entry) => {
       const book = get(library).books[bookId];
       if (!book) return [];
       const sources = platform.sourcesFor ?? sourcesFor;
       const streamed = sources(book, false);
-      if (!get(downloadedIds).has(bookId)) return streamed;
-      // Plan 1.6.1: a file added since the download is streamed.
-      return sources(book, true).map((s, i) => (downloads.hasPart(bookId, s.fileId) ? s : streamed[i]!));
+      const local = get(downloadedIds).has(bookId) ? sources(book, true) : null;
+      // Plan 1.6.1: the files of `entry`, as the player's times are; the library may have changed since.
+      return entry.parts.map(({ fileId }) => {
+        const i = book.parts.findIndex((p) => p.fileId === fileId);
+        if (i < 0) return { fileId, url: '' };
+        // A file added since the download is streamed.
+        return local && downloads.hasPart(bookId, fileId) ? local[i]! : streamed[i]!;
+      });
     },
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),

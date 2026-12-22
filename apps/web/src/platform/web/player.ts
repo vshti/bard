@@ -105,7 +105,7 @@ export class WebPlayer implements PlatformPlayer {
       if (this.swapSeekSec !== null) this.swapSeekSec = offsetMs / 1000;
       const at = this.withinAudio(offsetMs);
       // Forward past the end from its last seconds: that must not go back.
-      this.audio.currentTime = (at < offsetMs ? Math.max(at, Math.min(this.where()!.offsetMs, offsetMs)) : at) / 1000;
+      this.audio.currentTime = (at < offsetMs ? Math.max(at, Math.min(this.where()?.offsetMs ?? at, offsetMs)) : at) / 1000;
       return;
     }
     const wasPlaying = this.state === 'playing';
@@ -278,7 +278,7 @@ export class WebPlayer implements PlatformPlayer {
   private applySwapSeek(): void {
     if (this.swapSeekSec === null) return;
     try {
-      this.audio.currentTime = this.swapSeekSec;
+      this.audio.currentTime = this.withinAudio(this.swapSeekSec * 1000) / 1000;
     } catch {
       // Not seekable yet; loadedmetadata retries.
       return;

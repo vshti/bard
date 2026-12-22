@@ -370,3 +370,11 @@ it('bookmarks: the place being heard, any other time, and back', async () => {
   await d.controller.seekPlace({ bookPositionMs: 35 * MIN }); // from an older Bard
   expect(d.player.where()).toBe('f2@5');
 });
+
+it('a bookmark in a file that is gone, past the end of the book: shortly before the end', async () => {
+  const d = device(new Drive(), 'a');
+  await d.open(real(['f1', 'f2']));
+  await d.controller.seekPlace({ bookPositionMs: 150 * MIN, partFileId: 'f3', partOffsetMs: 30 * MIN });
+  expect(d.player.part).toBe(1);
+  expect(d.player.ms).toBe(60 * MIN - 10_000);
+});

@@ -17,7 +17,7 @@ import {
   type OpfMeta,
   type RawMeta,
 } from './sidecars';
-import { DriveApiError, RangeNotHonouredError, type DriveClient } from '../drive/driveClient';
+import { DriveApiError, type DriveClient } from '../drive/driveClient';
 import type { AppDataStore } from '../sync/syncEngine';
 import type { KeyValueStore } from '../../platform/types';
 import type { Book, BookChapter, BookMeta } from '../types';
@@ -46,6 +46,8 @@ export interface IndexEntry {
 interface IndexFile {
   schemaVersion: 1;
   entries: Record<string, IndexEntry>;
+  /** On this device only: the books read here that Drive's index doesn't have yet. */
+  unsent?: string[];
 }
 
 /** A guess, or an estimate from before guesses were marked: worth reading the files (again). */
@@ -69,16 +71,16 @@ export function partsKeyOf(book: Book): string {
     .join(',');
 }
 
-/** Drive said no, and would again; anything else is a lost connection or sign-in. */
+/** Drive said no, and would again; anything else, an ignored byte range too, may go better later. */
 function isAnswer(err: unknown): boolean {
-  return err instanceof RangeNotHonouredError || (err instanceof DriveApiError && err.status < 500);
+  return err instanceof DriveApiError && err.status < 500;
 }
 
 export class LibraryIndex {
   private entries: Record<string, IndexEntry> = {};
   private readonly covers: CoverCache;
   private loading: Promise<void> | null = null;
-  private readonly inFlight = new Map<string, Promise<IndexEntry>>();
+  private readonly inFlight = new Map<string, { partsKey: string; run: Promise<IndexEntry> }>();
   private readonly rereading = new Map<string, Promise<IndexEntry>>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   /** Books this device has read, and Drive's index doesn't have yet. */
@@ -112,12 +114,14 @@ export class LibraryIndex {
     let theirs: Record<string, IndexEntry> | undefined;
     try {
       const file = await this.remote.get(INDEX_FILE);
-      theirs = (file && parseIndexFile(file.text)?.entries) || undefined;
+      theirs = file ? parseIndexFile(file.text)?.entries : {};
     } catch {
       // Offline or unreadable: what this device has.
     }
-    const ours = { ...(await this.cached()), ...this.entries };
+    const cached = await this.cached();
+    const ours = { ...cached.entries, ...this.entries };
     this.entries = ours;
+    for (const id of cached.unsent ?? []) if (ours[id] && !needsReading(ours[id])) this.unsent.add(id);
     if (!theirs) return;
     // Drive's count, except where it has nothing or a guess, or this device has read the book since.
     this.entries = { ...theirs };
@@ -127,11 +131,16 @@ export class LibraryIndex {
       if (better) this.unsent.add(id);
       if (!their || better || this.unsent.has(id)) this.entries[id] = entry;
     }
+    if (this.unsent.size > 0) this.scheduleSave();
   }
 
-  private async cached(): Promise<Record<string, IndexEntry>> {
+  private async cached(): Promise<IndexFile> {
     const file = await this.local.get<IndexFile>(LOCAL_KEY);
-    return file?.entries && typeof file.entries === 'object' ? file.entries : {};
+    return file?.entries && typeof file.entries === 'object' ? file : { schemaVersion: 1, entries: {} };
+  }
+
+  private async store(): Promise<void> {
+    await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries, unsent: [...this.unsent] } satisfies IndexFile);
   }
 
   /**
@@ -140,7 +149,7 @@ export class LibraryIndex {
    */
   async loadLocal(): Promise<void> {
     if (Object.keys(this.entries).length > 0) return;
-    this.entries = { ...(await this.cached()), ...this.entries };
+    this.entries = { ...(await this.cached()).entries, ...this.entries };
   }
 
   /** Every loaded entry, by book id. */
@@ -163,11 +172,16 @@ export class LibraryIndex {
     const existing = this.entries[book.id];
     if (existing && existing.partsKey === partsKey) return existing;
     const inFlight = this.inFlight.get(book.id);
-    if (inFlight) return inFlight;
+    if (inFlight?.partsKey === partsKey) return inFlight.run;
+    if (inFlight) {
+      // That one reads the files as they were before a change.
+      await inFlight.run.catch(() => {});
+      return this.ensure(book);
+    }
     const run = this.buildEntry(book, partsKey).finally(() => {
       this.inFlight.delete(book.id);
     });
-    this.inFlight.set(book.id, run);
+    this.inFlight.set(book.id, { partsKey, run });
     return run;
   }
 
@@ -197,32 +211,34 @@ export class LibraryIndex {
   }
 
   /** Write the index to remote and local cache now (cancels the debounce). */
-  save(): Promise<void> {
+  async save(): Promise<void> {
     if (this.saveTimer !== null) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    return (this.saving = this.saving.catch(() => {}).then(() => this.saveNow()));
+    // First, and not in line: a request to Drive may hang.
+    await this.store();
+    await (this.saving = this.saving.catch(() => {}).then(() => this.send()));
   }
 
-  private async saveNow(): Promise<void> {
+  private async send(): Promise<void> {
     const sent = new Map<string, IndexEntry>();
     for (const id of this.unsent) if (this.entries[id]) sent.set(id, this.entries[id]!);
+    if (sent.size === 0) return;
     try {
-      if (sent.size > 0) {
-        // Only what was read here is new; the rest of Drive's index stays as it is there.
-        const file = await this.remote.get(INDEX_FILE);
-        const theirs = file ? (parseIndexFile(file.text)?.entries ?? {}) : {};
-        const merged: IndexFile = { schemaVersion: 1, entries: { ...theirs, ...Object.fromEntries(sent) } };
-        await this.remote.put(INDEX_FILE, JSON.stringify(merged));
-        for (const [id, entry] of sent) if (this.entries[id] === entry) this.unsent.delete(id);
-      }
+      // Only what was read here is new; the rest of Drive's index stays as it is there.
+      const file = await this.remote.get(INDEX_FILE);
+      const theirs = file ? (parseIndexFile(file.text)?.entries ?? {}) : {};
+      const merged: IndexFile = { schemaVersion: 1, entries: { ...theirs, ...Object.fromEntries(sent) } };
+      await this.remote.put(INDEX_FILE, JSON.stringify(merged));
+      for (const [id, entry] of sent) if (this.entries[id] === entry) this.unsent.delete(id);
     } catch (e) {
       // The index is a cache: worst case another device re-probes. Keep the
       // local copy so this device stays fast.
       console.warn('library index: remote save failed, kept local copy', e);
+      return;
     }
-    await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries } satisfies IndexFile);
+    await this.store();
   }
 
   private scheduleSave(): void {
@@ -235,6 +251,9 @@ export class LibraryIndex {
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
     const entry = await this.readEntry(book, partsKey);
+    // Drive's index may have come meanwhile: no guess over what it has.
+    const now = this.entries[book.id];
+    if (entry.unread && now?.partsKey === partsKey && !needsReading(now)) return now;
     this.put(entry);
     return entry;
   }

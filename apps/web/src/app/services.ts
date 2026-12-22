@@ -6,7 +6,7 @@
 import { setDeviceName, type DeviceIdentity } from './device';
 import { get } from 'svelte/store';
 import type { EditChange } from '../core/library/edits';
-import type { IndexEntry } from '../core/library/index';
+import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
@@ -120,17 +120,20 @@ export function createServices(ctx: AppContext): AppServices {
 
     loadBookmarks: (bookId) => ctx.sync.loadBookmarks(bookId).then((l) => l.filter((b) => !b.deleted)),
 
-    addBookmark: (bookId, atMs, note) =>
-      editBookmarks(bookId, (list) => {
+    addBookmark: (bookId, atMs, note) => {
+      // Plan 1.6.1: with the file and the time in it, which other lengths don't
+      // move. Taken now: the list may come late, and the book plays on.
+      const place = ctx.controller.currentBookId === bookId ? ctx.controller.placeAt(atMs) : { bookPositionMs: atMs };
+      return editBookmarks(bookId, (list) => {
         const bm: Bookmark = {
           id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          // Plan 1.6.1: with the file and the time in it, which other lengths don't move.
-          ...(ctx.controller.currentBookId === bookId ? ctx.controller.placeAt(atMs) : { bookPositionMs: atMs }),
+          ...place,
           createdAt: new Date().toISOString(),
         };
         if (note?.trim()) bm.note = note.trim();
         return [...list, bm];
-      }),
+      });
+    },
 
     editBookmark: (bookId, id, note) =>
       editBookmarks(bookId, (list) =>
@@ -189,8 +192,8 @@ export function createServices(ctx: AppContext): AppServices {
       // a guess will be replaced, and a name given to one would go with it. An
       // open book still shows its guess when the files have been read.
       const shows = books.rawEntry(bookId);
-      const entry = shows?.unread && found ? found : shows;
-      const provisional = !!entry?.unread;
+      const entry = shows && needsReading(shows) && found ? found : shows;
+      const provisional = !!entry && needsReading(entry);
       const raw = books.rawLibrary(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });

@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_INTERVAL_MS } from '../../src/app/lifecycle';
 import { changeEdits, chapterKey, type EditChange } from '../../src/core/library/edits';
+import type { IndexEntry } from '../../src/core/library/index';
 import { LibraryIndex } from '../../src/core/library/index';
 import { TREE_KEY } from '../../src/core/library/scan';
 import type { CoverImage } from '../../src/core/sync/editStore';
@@ -858,6 +859,29 @@ describe('bookForEdit', () => {
     });
     drive.offline = false;
     expect((await ctx.services.bookForEdit('f-dcc-02')).chapters).toHaveLength(1);
+  });
+
+  it.each([false, true])('lengths guessed by an older Bard: no "Part N" to name (book open: %s)', async (open) => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await primed();
+    const book = get(library).books[EMPIRE]!;
+    const real = ctx.index.entry(book)!;
+    const old: IndexEntry = {
+      ...real,
+      durationEstimated: true, // and not marked `unread`, as that is newer
+      parts: real.parts.map((p) => ({ ...p, durationMs: 777_000 })),
+      chapters: real.parts.map((_, i) => ({ title: `Part ${i + 1}`, startMs: i * 777_000 })),
+    };
+    (ctx.index as unknown as { entries: Record<string, IndexEntry> }).entries[EMPIRE] = old;
+    ctx.books.addEntry(old);
+    if (open) {
+      await ctx.openBook(book);
+      await vi.waitFor(() => expect(ctx.index.entry(book)!.durationEstimated).toBeUndefined());
+    } else {
+      drive.offline = true;
+    }
+    const { chapters } = await ctx.services.bookForEdit(EMPIRE);
+    expect(chapters?.map((c) => c.startMs) ?? null).toEqual(open ? real.chapters.map((c) => c.startMs) : null);
   });
 
   it('rejects for a book that is not in the library', async () => {

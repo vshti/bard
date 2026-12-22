@@ -957,10 +957,7 @@ export class PlayerController {
     if (fresh) this.useParts(bookId, fresh.entry);
     const found = findPlace(place, this.book.parts);
     const { partIndex } = found;
-    // Never at the very end, where the book would count as finished without being heard.
-    const length = this.book.parts[partIndex]?.durationMs ?? 0;
-    const last = length - Math.min(BEFORE_END_MS, length / 2);
-    const offsetMs = missing ? Math.min(found.offsetMs, last) : found.offsetMs;
+    const offsetMs = missing ? this.beforeEnd(partIndex, found.offsetMs) : found.offsetMs;
     const bookMs = bookMsAt(partIndex, offsetMs, this.book.parts);
     const chapter = this.timeline.chapterAt(bookMs);
     if (this.sleep?.kind === 'endOfChapter') this.sleepEndMs = chapter.endMs;
@@ -1080,8 +1077,14 @@ export class PlayerController {
 
   /** Plan 1.6.1: seeks to a bookmark. */
   async seekPlace(place: Place): Promise<void> {
-    const { partIndex, offsetMs } = findPlace(place, this.book.parts);
-    await this.moveTo({ partIndex, offsetMs }, null);
+    const { gone, partIndex, offsetMs } = findPlace(place, this.book.parts);
+    await this.moveTo({ partIndex, offsetMs: gone ? this.beforeEnd(partIndex, offsetMs) : offsetMs }, null);
+  }
+
+  /** An offset, but never at the very end, where the book would count as finished without being heard. */
+  private beforeEnd(partIndex: number, offsetMs: number): number {
+    const length = this.book.parts[partIndex]?.durationMs ?? 0;
+    return Math.min(offsetMs, length - Math.min(BEFORE_END_MS, length / 2));
   }
 
   /** Plan 1.6.1: the file and offset of a time in the open book, for a bookmark. */

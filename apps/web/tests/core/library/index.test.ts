@@ -6,7 +6,7 @@
  * AppDataStore/KeyValueStore follow the sync engine test pattern.
  */
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { DriveApiError, DriveClient } from '../../../src/core/drive/driveClient';
+import { DriveApiError, DriveClient, RangeNotHonouredError } from '../../../src/core/drive/driveClient';
 import type { Book, DriveNode } from '../../../src/core/types';
 import type { KeyValueStore } from '../../../src/platform/types';
 import type { AppDataStore } from '../../../src/core/sync/syncEngine';
@@ -484,4 +484,109 @@ test('CoverCache falls back to the uploaded embedded art and exposes object URLs
 
   expect(await covers.getCoverUrl('book-9')).toBeTruthy();
   expect(await covers.getCoverUrl('missing')).toBeNull();
+});
+
+describe('reading, sending and restarting at the same time (plan 1.6.1)', () => {
+  const book = makeBook();
+  const changed = makeBook({ parts: book.parts.map((p) => ({ ...p, md5: 'changed' })) });
+  function setup() {
+    const remote = new MemoryAppDataStore();
+    const local = new MemoryKeyValueStore();
+    const drive = new FakeDrive();
+    const net = { online: true, wait: Promise.resolve() as Promise<void>, error: new TypeError('x') as Error };
+    vi.spyOn(drive, 'readRange').mockImplementation(async () => { await net.wait; if (!net.online) throw net.error; return new Uint8Array(10); });
+    probeMock.mockImplementation(async (r) => { try { await r.read(0, 10); return defaultProbeResult(); } catch { return { durationMs: null, chapters: [], tags: {} }; } });
+    return { net, remote, local, next: (d = 5000) => new LibraryIndex(remote, local, drive, 3, d) };
+  }
+  const inDrive = (r: MemoryAppDataStore) => JSON.parse(r.files.get('library-index.json')?.text ?? '{"entries":{}}').entries;
+
+  test("a read that fails after Drive's index came: the real lengths stay", async () => {
+    const s = setup();
+    const a = s.next();
+    const real = await a.ensure(book);
+    await a.save();
+    s.local.map.clear();
+    const b = s.next();
+    let go!: () => void;
+    s.net.wait = new Promise((r) => (go = r));
+    s.net.online = false;
+    const building = b.ensure(book);
+    await b.load();
+    expect(b.entry(book)).toEqual(real);
+    go();
+    await building;
+    expect(b.entry(book)).toEqual(real);
+  });
+
+  test('files that changed, read here but not sent before a restart: the lengths stay', async () => {
+    const s = setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const a = s.next();
+    await a.ensure(book);
+    await a.save();
+    const real = await a.ensure(changed);
+    const g = vi.spyOn(s.remote, 'put').mockRejectedValue(new TypeError('x'));
+    await a.save();
+    g.mockRestore();
+    const b = s.next();
+    await b.loadLocal();
+    expect(b.entry(changed)).toEqual(real);
+    await b.load();
+    s.net.online = false;
+    expect(await b.ensure(changed)).toEqual(real);
+  });
+
+  test('what was not sent before a restart is sent after it', async () => {
+    const s = setup();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const a = s.next();
+    const other = makeBook({ id: 'other' });
+    await a.ensure(other);
+    await a.save();
+    await a.ensure(book);
+    const g = vi.spyOn(s.remote, 'put').mockRejectedValue(new TypeError('x'));
+    await a.save();
+    g.mockRestore();
+    const b = s.next(1);
+    await b.load();
+    await b.ensure(book);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(inDrive(s.remote)[book.id]).toBeDefined();
+  });
+
+  test('a request to Drive that hangs: what is read is kept here all the same', async () => {
+    const s = setup();
+    const a = s.next(1);
+    await a.ensure(book);
+    vi.spyOn(s.remote, 'get').mockImplementation(() => new Promise(() => {}));
+    await new Promise((r) => setTimeout(r, 30));
+    await a.ensure(makeBook({ id: 'second' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect((await s.local.get<{ entries: object }>('library-index'))!.entries).toHaveProperty('second');
+  });
+
+  test('a byte range that Drive ignored: the files are read again later', async () => {
+    const s = setup();
+    s.net.online = false;
+    s.net.error = new RangeNotHonouredError();
+    const a = s.next();
+    await a.ensure(book);
+    await a.save();
+    s.net.online = true;
+    const b = s.next();
+    await b.load();
+    expect((await b.ensureRead(book)).durationEstimated).toBeUndefined();
+  });
+
+  test('files that change during a read: the new ones are read too', async () => {
+    const s = setup();
+    const a = s.next();
+    let go!: () => void;
+    s.net.wait = new Promise((r) => (go = r));
+    const first = a.ensure(book);
+    const second = a.ensure(changed);
+    go();
+    await first;
+    expect((await second).partsKey).toBe(partsKeyOf(changed));
+  });
 });
