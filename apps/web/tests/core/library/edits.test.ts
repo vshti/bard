@@ -25,6 +25,8 @@ const set = <T>(value: T, at = T1): Stamped<T> => ({ at, value });
 const reset = (at = T1): Stamped<never> => ({ at, reset: true });
 const edits = (fields: Partial<BookEdits>, bookId = 'b'): BookEdits => ({ schemaVersion: 1, bookId, ...fields });
 
+const BAD_COVERS = ['edit-covers/b-1.jpg', 'c-1.jpg', 'b-c-1.jpg', 'b-1.png', 'b-.jpg', 'b.jpg', '../b-1.jpg', 'b-1.jpg/x', ''];
+
 /** Freezes everything below, so a mutation throws. */
 function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
@@ -119,9 +121,32 @@ describe('changeEdits', () => {
   test('what it writes reads back the same', () => {
     const made = changeEdits(undefined, 'b', {
       title: { value: 'T' }, author: { value: '' }, series: { value: { id: 's', title: 'S' } }, seriesIndex: { value: 2.5 },
-      cover: { value: 'edit-covers/b-1.jpg' }, chapters: { 'f@10': { value: 'Ten' }, 'f@9': null },
+      cover: { value: 'b-1.jpg' }, chapters: { 'f@10': { value: 'Ten' }, 'f@9': null },
     }, now);
     expect(JSON.stringify(parseEdits(JSON.stringify(made)))).toBe(JSON.stringify(made));
+  });
+
+  test('equal series are equal text, whatever the order of their keys and with extra ones', () => {
+    const plain = changeEdits(undefined, 'b', { series: { value: { id: 's', title: 'S' } } }, now);
+    const odd = { title: 'S', parentSeriesId: null, id: 's' };
+    const made = changeEdits(undefined, 'b', { series: { value: odd } }, now);
+    expect(JSON.stringify(made)).toBe(JSON.stringify(plain));
+    expect(JSON.stringify(parseEdits(JSON.stringify(made)))).toBe(JSON.stringify(made));
+  });
+
+  test('a cover is a bare file name of this book', () => {
+    const cover = (value: string): BookEdits => changeEdits(undefined, 'b', { cover: { value } }, now);
+    expect(cover('b-12.jpg').cover).toEqual(set('b-12.jpg', T2));
+    for (const name of BAD_COVERS) expect(() => cover(name), name).toThrow(RangeError);
+  });
+
+  test('a change to the last time that is read is itself read back', () => {
+    const last = edits({ title: set('T', new Date(8e15).toISOString()) });
+    expect(parseEdits(JSON.stringify(last))).toEqual(last);
+    for (const current of [last, undefined]) {
+      const next = changeEdits(current, 'b', { title: { value: 'Mine' } }, new Date(8.64e15));
+      expect(parseEdits(JSON.stringify(next))).toMatchObject({ title: { value: 'Mine' } });
+    }
   });
 });
 
@@ -166,6 +191,15 @@ describe('parseEdits', () => {
     const next = changeEdits(far, 'b', { title: { value: 'Mine' } }, new Date(T2));
     const back = parseEdits(JSON.stringify(next)) as BookEdits;
     expect(mergeEdits(far, back).title).toMatchObject({ value: 'Mine' });
+  });
+
+  test('a time at the end of what a Date can hold is dropped', () => {
+    expect(parse({ title: set('T', new Date(8.64e15 - 1).toISOString()) })).toEqual(edits({}));
+  });
+
+  test('a cover that is not a bare file name of this book is dropped', () => {
+    expect(parse({ cover: set('b-12.jpg') })).toEqual(edits({ cover: set('b-12.jpg') }));
+    for (const name of BAD_COVERS) expect(parse({ cover: set(name) }), name).toEqual(edits({}));
   });
 
   test('keys like __proto__ do no harm', () => {
@@ -349,7 +383,7 @@ describe('applyToLibrary', () => {
   test('an unknown series is made at the top level and shared', () => {
     const lib = apply({ lantern: to('new', 'Roads'), ash: to('new', 'Roads') });
     expect(lib.series.new).toEqual({ id: 'new', title: 'Roads', parentSeriesId: null, bookIds: ['ash', 'lantern'], childSeriesIds: [] });
-    expect(topIds(lib)).toEqual(['new', 'north', 'ember'].sort((a, b) => lib.series[a]!.title.localeCompare(lib.series[b]!.title)));
+    expect(topIds(lib)).toEqual(['new', 'north', 'ember']);
   });
 
   test('when its stored titles differ, the newest is used', () => {

@@ -27,7 +27,7 @@ export interface BookEdits {
   series?: Stamped<SeriesRef | null>;
   /** null = no number. */
   seriesIndex?: Stamped<number | null>;
-  /** An `edit-covers/` file name. Shown by the cover code, not by the functions below. */
+  /** A file name in `edit-covers/`, without the folder: `<bookId>-<time>.jpg`. Shown by the cover code, not by the functions below. */
   cover?: Stamped<string>;
   /** `chapterKey` → name. */
   chapters?: Record<string, Stamped<string>>;
@@ -48,8 +48,12 @@ export interface EditChange {
 /** A chapter name applies only this close to its stored time, in the same file. */
 const CHAPTER_TOLERANCE_MS = 1000;
 
-/** The latest time a Date can hold. */
-const LATEST_MS = 8.64e15;
+/**
+ * The last time a change may carry, read or written. Well before the last one
+ * a Date can hold (8.64e15): a broken clock may write that, and nothing could
+ * be stamped later.
+ */
+const LAST_MS = 8e15;
 
 // ------------------------------------------------------------------ the record
 
@@ -62,13 +66,18 @@ function record(bookId: string, f: Fields): BookEdits {
     bookId,
     ...(f.title && { title: f.title }),
     ...(f.author && { author: f.author }),
-    ...(f.series && { series: f.series }),
+    ...(f.series && { series: plainSeries(f.series) }),
     ...(f.seriesIndex && { seriesIndex: f.seriesIndex }),
     ...(f.cover && { cover: f.cover }),
     ...(f.chapters && {
       chapters: Object.fromEntries(Object.entries(f.chapters).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     }),
   };
+}
+
+/** Without extra keys and with the rest in one order. */
+function plainSeries(s: Stamped<SeriesRef | null>): Stamped<SeriesRef | null> {
+  return 'value' in s && s.value ? { at: s.at, value: { id: s.value.id, title: s.value.title } } : s;
 }
 
 type Check<T> = (v: unknown) => v is T;
@@ -80,8 +89,20 @@ const isSeries: Check<SeriesRef | null> = (v): v is SeriesRef | null =>
   v === null || (isObject(v) && isText(v.id) && v.id !== '' && isName(v.title));
 const isNumber: Check<number | null> = (v): v is number | null =>
   v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
-/** Never a path outside `edit-covers/`: replaced covers get deleted by this name. */
-const isCover: Check<string> = (v): v is string => isText(v) && /^(edit-covers\/)?[^/\\]+$/.test(v);
+const isCoverOf =
+  (bookId: string): Check<string> =>
+  (v): v is string =>
+    isText(v) && coverTime(bookId, v) !== null;
+
+/**
+ * The time in a cover's file name, `<bookId>-<time>.jpg`. Null for anything
+ * else, also a cover of another book: replaced covers get deleted by this name.
+ */
+export function coverTime(bookId: string, name: string): number | null {
+  const start = `${bookId}-`;
+  const m = name.startsWith(start) && !/[/\\]/.test(name) && /^(\d+)\.jpg$/.exec(name.slice(start.length));
+  return m ? Number(m[1]) : null;
+}
 
 /** A chapter key's parts, or null when it isn't one. */
 function splitKey(key: string): { fileId: string; offsetMs: number } | null {
@@ -89,11 +110,11 @@ function splitKey(key: string): { fileId: string; offsetMs: number } | null {
   return m && { fileId: m[1], offsetMs: Number(m[2]) };
 }
 
-/** An ISO time with its zone, as UTC text; null when unusable or with no room for a later one. */
+/** An ISO time with its zone, as UTC text; null when unusable or later than `LAST_MS`. */
 function readTime(at: unknown): string | null {
   if (!isText(at) || !/^(\d{4}|[+-]\d{6})-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/.test(at)) return null;
   const t = Date.parse(at);
-  return t < LATEST_MS ? new Date(t).toISOString() : null; // NaN compares false
+  return t <= LAST_MS ? new Date(t).toISOString() : null; // NaN compares false
 }
 
 function readStamped<T>(raw: unknown, valid: Check<T>): Stamped<T> | undefined {
@@ -125,16 +146,12 @@ export function parseEdits(text: string): BookEdits | 'newer' | null {
     const name = splitKey(key) && readStamped(raw, isName);
     if (name) chapters.push([key, name]);
   }
-  const series = readStamped(d.series, isSeries);
-  if (series && 'value' in series && series.value) {
-    series.value = { id: series.value.id, title: series.value.title };
-  }
   return record(d.bookId, {
     title: readStamped(d.title, isName),
     author: readStamped(d.author, isText),
-    series,
+    series: readStamped(d.series, isSeries),
     seriesIndex: readStamped(d.seriesIndex, isNumber),
-    cover: readStamped(d.cover, isCover),
+    cover: readStamped(d.cover, isCoverOf(d.bookId)),
     chapters: chapters.length > 0 ? Object.fromEntries(chapters) : undefined,
   });
 }
@@ -153,7 +170,7 @@ export function changeEdits(current: BookEdits | undefined, bookId: string, chan
   ): Stamped<T> | undefined => {
     if (next === undefined) return old;
     if (next !== null && !valid(next.value)) throw new RangeError(`edit: unusable ${what}`);
-    const ms = old ? Math.min(Math.max(now.getTime(), timeOf(old.at) + 1), LATEST_MS) : now.getTime();
+    const ms = Math.min(old ? Math.max(now.getTime(), timeOf(old.at) + 1) : now.getTime(), LAST_MS);
     const at = new Date(ms).toISOString();
     return next === null ? { at, reset: true } : { at, value: next.value };
   };
@@ -174,7 +191,7 @@ export function changeEdits(current: BookEdits | undefined, bookId: string, chan
     author: stamp(current?.author, change.author, isText, 'author'),
     series: stamp(current?.series, change.series, isSeries, 'series'),
     seriesIndex: stamp(current?.seriesIndex, change.seriesIndex, isNumber, 'number'),
-    cover: stamp(current?.cover, change.cover, isCover, 'cover'),
+    cover: stamp(current?.cover, change.cover, isCoverOf(bookId), 'cover'),
     chapters,
   });
 }
