@@ -1581,3 +1581,13 @@ test('hasProgress: a record or an unsent write here, also one still being stored
   await local.del(`syncq/${FILE}`);
   expect(await engine.hasProgress(BOOK)).toBe(false);
 });
+
+test('hasProgressInDrive: whether any device has uploaded a position; rejects when Drive cannot be asked', async () => {
+  const remote = new MemoryAppDataStore();
+  const engine = makeEngine(remote, new MemoryKeyValueStore(), android);
+  expect(await engine.hasProgressInDrive(BOOK)).toBe(false);
+  await remote.put(FILE, 'unreadable');
+  expect(await engine.hasProgressInDrive(BOOK)).toBe(true);
+  remote.failGet = new TypeError('Failed to fetch');
+  await expect(engine.hasProgressInDrive(BOOK)).rejects.toThrow('Failed to fetch');
+});

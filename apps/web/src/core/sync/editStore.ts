@@ -21,7 +21,7 @@
  */
 import type { KeyValueStore } from '../../platform/types';
 import { base64ToBytes, bytesToBase64 } from '../library/covers';
-import { changeEdits, coverTime, mergeEdits, parseEdits, type BookEdits, type EditChange } from '../library/edits';
+import { changeEdits, coverTime, editedCover, mergeEdits, parseEdits, type BookEdits, type EditChange } from '../library/edits';
 import { timeOf } from './records';
 import type { AppDataStore } from './syncEngine';
 
@@ -51,10 +51,6 @@ interface Saved {
 
 /** Records are equal exactly when their text is (`edits.ts`). */
 const textOf = (edits: BookEdits): string => JSON.stringify(edits);
-
-function coverName(edits: BookEdits | undefined): string | null {
-  return edits?.cover && 'value' in edits.cover ? edits.cover.value : null;
-}
 
 /** One entry that includes both: this tab's and the stored one. */
 function joined(mine: Saved, stored: Saved): Saved {
@@ -211,7 +207,7 @@ export class EditStore {
     if (!stored) return mine;
     const both = mine ? joined(mine, stored) : stored;
     if (textOf(both.edits) === textOf(stored.edits)) this.show(bookId, both);
-    else await this.store(bookId, both, coverName(stored.edits)); // the stored one lost something
+    else await this.store(bookId, both, editedCover(stored.edits)); // the stored one lost something
     return both;
   }
 
@@ -225,10 +221,10 @@ export class EditStore {
    * Local storage first, then what `all()` shows; then drops the image the
    * entry no longer names. Only within `locally`, after `current`.
    */
-  private async store(bookId: string, next: Saved, before = coverName(this.saved.get(bookId)?.edits)): Promise<void> {
+  private async store(bookId: string, next: Saved, before = editedCover(this.saved.get(bookId)?.edits)): Promise<void> {
     await this.local.set(LOCAL_EDITS + bookId, next);
     this.show(bookId, next);
-    if (before && before !== coverName(next.edits)) await this.dropImage(before);
+    if (before && before !== editedCover(next.edits)) await this.dropImage(before);
   }
 
   private async dropImage(name: string): Promise<void> {
@@ -349,7 +345,7 @@ export class EditStore {
   private async send(bookId: string, differs: boolean, covers: Set<string>): Promise<void> {
     let entry = await this.look(bookId);
     for (;;) {
-      const name = coverName(entry.edits);
+      const name = editedCover(entry.edits);
       if (!name || covers.has(name)) break;
       const image = await this.local.get<Blob>(LOCAL_COVERS + name);
       if (image) {
@@ -358,7 +354,7 @@ export class EditStore {
       }
       // Replaced meanwhile: the new one has to be there first, too.
       entry = await this.look(bookId);
-      if (coverName(entry.edits) === name) break;
+      if (editedCover(entry.edits) === name) break;
     }
 
     const { edits, unsent } = entry;
@@ -376,7 +372,7 @@ export class EditStore {
     const since = edits.cover ? timeOf(edits.cover.at) : -Infinity;
     for (const name of [...covers]) {
       const time = coverTime(bookId, name);
-      if (time === null || time >= since || name === coverName(edits)) continue;
+      if (time === null || time >= since || name === editedCover(edits)) continue;
       covers.delete(name);
       await inTime(this.remote.del(COVERS + name), name).catch(() => {}); // only takes up space
     }

@@ -335,6 +335,11 @@ export class SyncEngine {
     );
   }
 
+  /** Whether any device has uploaded a position of the book. Rejects when Drive can't be asked. */
+  async hasProgressInDrive(bookId: string): Promise<boolean> {
+    return (await this.readRemote(`progress/${bookId}.json`)) !== null;
+  }
+
   private async saveLocally(p: SavedPosition): Promise<ProgressRecord> {
     const fileName = `progress/${p.bookId}.json`;
     const base = await this.local.get<ProgressRecord>(`progress/${p.bookId}`);

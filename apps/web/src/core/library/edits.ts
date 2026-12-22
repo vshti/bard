@@ -33,8 +33,6 @@ export interface BookEdits {
   chapters?: Record<string, Stamped<string>>;
 }
 
-export type EditField = 'title' | 'author' | 'series' | 'seriesIndex' | 'cover';
-
 /** `null` resets. A key that is absent is left alone. */
 export interface EditChange {
   title?: { value: string } | null;
@@ -54,6 +52,11 @@ const CHAPTER_TOLERANCE_MS = 1000;
  * be stamped later.
  */
 const LAST_MS = 8e15;
+
+/** The file name of the edited cover, or '' when the original counts. */
+export function editedCover(edits: BookEdits | undefined): string {
+  return edits?.cover && 'value' in edits.cover ? edits.cover.value : '';
+}
 
 // ------------------------------------------------------------------ the record
 

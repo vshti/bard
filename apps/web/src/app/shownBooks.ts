@@ -11,7 +11,7 @@
  */
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
-import { applyToEntry, applyToLibrary, type BookEdits } from '../core/library/edits';
+import { applyToEntry, applyToLibrary, editedCover, type BookEdits } from '../core/library/edits';
 import type { IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
 import type { Book, Library } from '../core/types';
@@ -24,11 +24,6 @@ const MEANWHILE_MS = 150;
 /** The entry of a book that hasn't been read: its names, and nothing to play. */
 export function bareEntry(bookId: string, title: string, author?: string): IndexEntry {
   return { bookId, partsKey: '', meta: { title, ...(author ? { author } : {}) }, parts: [], chapters: [] };
-}
-
-/** The file name of the edited cover, or '' when the original counts. */
-export function editedCover(edits: BookEdits | undefined): string {
-  return edits?.cover && 'value' in edits.cover ? edits.cover.value : '';
 }
 
 export type ShownBooks = ReturnType<typeof createShownBooks>;

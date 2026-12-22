@@ -18,7 +18,7 @@ Bard has no shared Google key. Each person creates their own free Google Cloud p
 3. **Audience / User type:** **External**.
 4. **Data access / Scopes:** add exactly these two:
    - `https://www.googleapis.com/auth/drive.readonly` ("See and download all your Google Drive files"). Bard can read but never change your files.
-   - `https://www.googleapis.com/auth/drive.appdata` ("See, create, and delete its own configuration data"). This hidden folder holds your progress and bookmarks.
+   - `https://www.googleapis.com/auth/drive.appdata` ("See, create, and delete its own configuration data"). This hidden folder holds your progress, bookmarks, settings, book edits and covers.
 5. **Publishing status: click "Publish app" to set it to "In production".** This is important. In "Testing" mode, Google signs you out every 7 days.
    - Google shows a notice that the app needs verification. You can ignore it: verification is only required for apps used by other people, and you are the only user of your project.
 

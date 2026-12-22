@@ -723,6 +723,117 @@ describe('a book opened with a guess of its length', () => {
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(real);
     expect(app.ctx.index.entry(shown(EMPIRE))!.unread).toBeUndefined();
   });
+
+  it("another device's place, not loaded here yet: the guess it listens by stays", async () => {
+    const a = await offline();
+    drive.offline = false;
+    await a.ctx.index.save(); // the guesses, for every device
+    const b = await bootDevice(drive, newDevice('B'));
+    await primed();
+    const guess = b.ctx.index.entry(shown(EMPIRE))!;
+    expect(guess.unread).toBe(true);
+
+    const { chapters } = await listen(a);
+    await a.ctx.requestFlush();
+    expect(drive.appData(`progress/${EMPIRE}.json`)).not.toBeNull();
+    // The stores are one for both apps here; B's know nothing of this.
+    progressByBook.set({});
+    controllerState.set(null);
+
+    expect(await sheetChapters(b)).toBe(chapters);
+    expect(b.ctx.index.entry(shown(EMPIRE))).toBe(guess);
+    await b.ctx.index.save();
+    const { player } = await restart(a.device);
+    expect(player.loaded).toMatchObject({ partIndex: 10, offsetMs: 5 });
+  });
+
+  it('Drive cannot say whether another device has a place: the guess stays', async () => {
+    const app = await offline();
+    const guess = app.ctx.index.entry(shown(EMPIRE))!;
+    drive.offline = false;
+    const get = app.ctx.remote.get.bind(app.ctx.remote);
+    const asked = vi.spyOn(app.ctx.remote, 'get').mockImplementation(async (name) => {
+      if (name === `progress/${EMPIRE}.json`) throw new TypeError('Failed to fetch');
+      return get(name);
+    });
+    expect(await sheetChapters(app)).toBe(JSON.stringify(guess.chapters));
+    expect(asked).toHaveBeenCalledWith(`progress/${EMPIRE}.json`);
+    expect(app.ctx.index.entry(shown(EMPIRE))).toBe(guess);
+  });
+
+  it.each(['', ', and closed again'])('listened to here while Drive is asked about other devices%s: the guess stays', async (closed) => {
+    const app = await offline();
+    const guess = app.ctx.index.entry(shown(EMPIRE))!;
+    drive.offline = false;
+    const slow = gate();
+    const asked = vi.spyOn(app.ctx.sync, 'hasProgressInDrive').mockImplementation(async () => {
+      await slow.until;
+      return false;
+    });
+    const sheet = sheetChapters(app);
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    await listen(app);
+    if (closed) {
+      await app.ctx.openBook(shown());
+      progressByBook.set({}); // what the device stored counts
+    }
+    slow.open();
+    expect(await sheet).toBe(JSON.stringify(guess.chapters));
+    expect(app.ctx.index.entry(shown(EMPIRE))).toBe(guess);
+  });
+
+  it.each(['ensure', 'reread', 'hasProgressInDrive'] as const)(
+    'Drive hangs (%s): after 15 s the sheet opens without chapters, and a late answer replaces nothing',
+    async (step) => {
+      const app = await offline();
+      const { index, sync, services } = app.ctx;
+      const guess = index.entry(shown(EMPIRE))!;
+      drive.offline = false;
+      const slow = gate();
+      let answered = false;
+      const late = <A extends unknown[], T>(real: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
+        const answer = await real(...args);
+        await slow.until;
+        answered = true;
+        return answer;
+      };
+      const replace = vi.spyOn(index, 'replaceUnread');
+      const real = { ensure: index.ensure.bind(index), reread: index.reread.bind(index), inDrive: sync.hasProgressInDrive.bind(sync) };
+      const spy =
+        step === 'ensure'
+          ? vi.spyOn(index, 'ensure').mockImplementation(late(real.ensure))
+          : step === 'reread'
+            ? vi.spyOn(index, 'reread').mockImplementation(late(real.reread))
+            : vi.spyOn(sync, 'hasProgressInDrive').mockImplementation(late(real.inDrive));
+      /** Lets everything run that waits for no timer. */
+      const settle = async () => {
+        for (let i = 0; i < 50; i++) await new Promise((resolve) => setImmediate(resolve));
+      };
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+      try {
+        const opened = vi.fn();
+        void services.bookForEdit(EMPIRE).then(opened);
+        for (let i = 0; i < 50 && !spy.mock.calls.length; i++) await settle();
+        expect(spy).toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(14_900);
+        await settle();
+        expect(opened).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+        await settle();
+        expect(opened).toHaveBeenCalledWith(
+          expect.objectContaining({ chapters: null, title: { original: 'Final Empire', current: 'Final Empire' } }),
+        );
+        slow.open();
+        await settle();
+        expect(answered).toBe(true);
+        expect(replace).not.toHaveBeenCalled();
+        expect(index.entry(shown(EMPIRE))).toBe(guess);
+        expect(entryOf(EMPIRE).unread).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe('bookForEdit', () => {

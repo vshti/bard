@@ -6,6 +6,7 @@
 import { setDeviceName, type DeviceIdentity } from './device';
 import { get } from 'svelte/store';
 import type { EditChange } from '../core/library/edits';
+import type { IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
@@ -25,6 +26,17 @@ import {
 
 export { ForgetOfflineError } from '../core/sync/syncEngine';
 export type { BookForEdit };
+
+/** How long the edit sheet waits for Drive, like the other reads that decide something. */
+const EDIT_LOOK_MS = 15_000;
+
+/** Resolves with `p`, or after `ms` without it. */
+function atMost(ms: number, p: Promise<void>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    p.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
 
 /** Keys `clearCache` removes: rebuildable library data only (M9). */
 const CACHE_KEYS = ['library-index', TREE_KEY, TOKEN_KEY, OVERRIDES_KEY];
@@ -169,17 +181,27 @@ export function createServices(ctx: AppContext): AppServices {
       // must still hold when the entry is replaced.
       const hasProgress = async () => !!get(progressByBook)[bookId] || (await sync.hasProgress(bookId));
       const inUse = () => books.inUse(bookId) || get(controllerState)?.bookId === bookId;
-      let entry = book && (await index.ensure(book).catch(() => undefined));
-      if (book && entry?.unread && !(await hasProgress()) && !inUse()) {
-        const read = await index.reread(book).catch(() => null);
-        if (read && !(await hasProgress()) && !inUse()) index.replaceUnread(read);
-        entry = index.entry(book) ?? entry;
-      }
-      if (entry) books.addEntry(entry);
+      let found: IndexEntry | undefined;
+      let late = false;
+      let keepGuess = false;
+      const look = async (): Promise<void> => {
+        if (!book) return;
+        found = await index.ensure(book);
+        if (late || !found.unread || (await hasProgress()) || inUse()) return;
+        const read = await index.reread(book);
+        if (!read) return;
+        // Another device may listen by this guess, and its place not be loaded here.
+        keepGuess = await sync.hasProgressInDrive(bookId).catch(() => true);
+        if (!keepGuess && !(await hasProgress()) && !late && !inUse()) index.replaceUnread(read);
+        found = index.entry(book) ?? found;
+      };
+      await atMost(EDIT_LOOK_MS, look().catch(() => {}));
+      late = true;
+      if (found) books.addEntry(found);
       // What shows, as chapter names are saved by its keys: an open book keeps
       // the entry it was opened with.
-      entry = books.rawEntry(bookId);
-      const provisional = !!entry?.unread && !(await hasProgress()) && !inUse();
+      const entry = books.rawEntry(bookId);
+      const provisional = !!entry?.unread && !keepGuess && !(await hasProgress()) && !inUse();
       const raw = books.rawLibrary(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });

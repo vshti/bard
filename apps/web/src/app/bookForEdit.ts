@@ -1,9 +1,9 @@
 /** Plan 1.6 Task 3: what the edit sheet needs to know of a book. Pure. */
-import { applyToEntry, chapterKey, chapterNamedAfterBook, editedNames, type BookEdits, type SeriesRef } from '../core/library/edits';
+import { applyToEntry, chapterKey, editedCover, chapterNamedAfterBook, editedNames, type BookEdits, type SeriesRef } from '../core/library/edits';
 import type { IndexEntry } from '../core/library/index';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { Library } from '../core/types';
-import { bareEntry, editedCover } from './shownBooks';
+import { bareEntry } from './shownBooks';
 
 export interface BookForEdit {
   /** `original` is what Bard shows without the edit. */
