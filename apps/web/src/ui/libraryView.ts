@@ -9,6 +9,7 @@ import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { ProgressRecord } from '../core/sync/records';
 import type { PlaySource } from '../platform/types';
+import { placeMs } from './stores/place';
 
 /** `h:mm:ss`, omitting the hour when zero: 20 s → "0:20", 75 s → "1:15". */
 export function formatClock(ms: number): string {
@@ -141,7 +142,7 @@ export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, 
   if (rec?.finished) return 'Finished';
   if (!rec || rec.bookPositionMs <= 0) return 'Not started';
   const total = bookTotalMs(state, book.id);
-  return total > 0 ? formatLeft(total - rec.bookPositionMs) : 'Started';
+  return total > 0 ? formatLeft(total - placeMs(rec, state.index[book.id]?.parts)) : 'Started';
 }
 
 /**

@@ -75,7 +75,7 @@ export function rec(bookId: string, positionMs: number, finished = false, update
     schemaVersion: 1,
     bookId,
     partFileId: `f-${bookId}`,
-    partOffsetMs: 0,
+    partOffsetMs: positionMs,
     bookPositionMs: positionMs,
     speed: 1,
     finished,

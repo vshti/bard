@@ -81,3 +81,27 @@ describe('a place in a file this device does not know yet', () => {
     expect(get(positionMove)?.missing).toBe('unknown');
   });
 });
+
+describe('bookmarks', () => {
+  it('a new one is found in its file after the folder changed; one of an older version by its time', async () => {
+    const { ctx, player } = await bootDevice(drive, newDevice('B'));
+    await ctx.openBook(shown());
+    const parts = get(indexEntries)[EMPIRE]!.parts;
+    const inThird = parts[0]!.durationMs + parts[1]!.durationMs + 7;
+    const [bm] = await ctx.services.addBookmark(EMPIRE, inThird);
+    expect(bm).toMatchObject({ bookPositionMs: inThird, partFileId: parts[2]!.fileId, partOffsetMs: 7 });
+    const old = { id: 'old', bookPositionMs: inThird, createdAt: '2026-01-01T00:00:00.000Z' };
+    await ctx.sync.saveBookmarks(EMPIRE, [old]);
+
+    addInFront();
+    await ctx.refreshLibrary();
+    await ctx.openBook(shown());
+    expect(get(indexEntries)[EMPIRE]!.parts).toHaveLength(parts.length + 1);
+    await ctx.controller.seekPlace(bm!);
+    expect(player.loaded).toMatchObject({ partIndex: 3, offsetMs: 7 });
+    const stored = (await ctx.services.loadBookmarks(EMPIRE)).find((b) => b.id === 'old')!;
+    expect(stored).toEqual(old);
+    await ctx.controller.seekPlace(stored);
+    expect(player.loaded).toMatchObject({ partIndex: 2, offsetMs: 7 });
+  });
+});

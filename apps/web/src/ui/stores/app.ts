@@ -44,6 +44,7 @@ import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
 export { NEVER_LISTENED, sortEntries } from '../../core/sync/records';
+export { placeMs } from './place';
 import { resetServiceWorker, StreamingUnavailableError } from '../../app/serviceWorker';
 
 export { DEFAULT_SETTINGS };

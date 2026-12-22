@@ -39,6 +39,7 @@ type FakeCtx = {
     togglePlay: ReturnType<typeof vi.fn>;
     skip: ReturnType<typeof vi.fn>;
     seekBook: ReturnType<typeof vi.fn>;
+    seekPlace: ReturnType<typeof vi.fn>;
     applyPosition: ReturnType<typeof vi.fn>;
     setSpeed: ReturnType<typeof vi.fn>;
     setSleepTimer: ReturnType<typeof vi.fn>;
@@ -69,6 +70,7 @@ function makeFakeCtx(): FakeCtx {
       togglePlay: vi.fn(async () => {}),
       skip: vi.fn(async () => {}),
       seekBook: vi.fn(async () => {}),
+      seekPlace: vi.fn(async () => {}),
       applyPosition: vi.fn(async () => {}),
       setSpeed: vi.fn(),
       setSleepTimer: vi.fn(),
@@ -276,7 +278,7 @@ describe('ChapterDrawer', () => {
     );
     // Jump to the existing one.
     await fireEvent.click(screen.getByRole('button', { name: /^0:05/ }));
-    expect(fakeCtx().controller.seekBook).toHaveBeenCalledWith(5_000);
+    expect(fakeCtx().controller.seekPlace).toHaveBeenCalledWith(expect.objectContaining({ bookPositionMs: 5_000 }));
   });
 
   it('bookmarks load once per book, not on every controller tick', async () => {

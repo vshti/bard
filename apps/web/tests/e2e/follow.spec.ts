@@ -54,6 +54,22 @@ test('opens at the newest position, and Undo goes back', async ({ page }) => {
   await expect(chapter(page)).toHaveText('0:12');
 });
 
+test('a place whose file is gone: about the same time, and says so', async ({ page }) => {
+  await gotoDemo(page, { scenario: 'gone' });
+  await openBook(page, BOOK);
+  await wakePhone(page);
+  await expect(bar(page)).toHaveText(/^\s*The file you were in is gone\. This is about the same place\.\s*$/);
+  await expect(chapter(page)).toHaveText('0:12');
+  await expect(bar(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);
+  const text = bar(page).locator('.moved-text');
+  expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'all of it can be read').toBe(true);
+  const box = await boxOf(bar(page));
+  for (const sel of ['.player-top', '.player-title', '.player-controls'])
+    expect(overlaps(box, await boxOf(page.locator(sel))), sel).toBe(false);
+  await bar(page).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(bar(page)).toHaveCount(0);
+});
+
 test('closing the bar keeps the position', async ({ page }) => {
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);

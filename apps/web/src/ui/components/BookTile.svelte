@@ -6,6 +6,7 @@
     downloadedIds,
     indexEntries,
     placeholderGradient,
+    placeMs,
     progressByBook,
   } from '../stores/app';
   import { bookStatusText, bookTotalMs } from '../libraryView';
@@ -33,7 +34,7 @@
   const url = $derived($coverUrls[book.id]);
   const rec = $derived($progressByBook[book.id]);
   const totalMs = $derived(bookTotalMs({ index: $indexEntries }, book.id));
-  const pct = $derived(rec && totalMs > 0 ? Math.min(1, Math.max(0, rec.bookPositionMs / totalMs)) : 0);
+  const pct = $derived(rec && totalMs > 0 ? Math.min(1, Math.max(0, placeMs(rec, $indexEntries[book.id]?.parts) / totalMs)) : 0);
   const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook }, book));
   const downloaded = $derived($downloadedIds.has(book.id));
   const dl = $derived($downloadStates[book.id]);

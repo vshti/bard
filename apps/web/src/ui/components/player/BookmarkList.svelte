@@ -8,6 +8,7 @@
     formatClock,
     getAppContext,
     indexEntries,
+    placeMs,
     type Bookmark,
   } from '../../stores/app';
 
@@ -17,6 +18,7 @@
   // that read `st` re-run per tick. The load effect below tracks only this
   // primitive (Task 7 review), so ticks never reload the list.
   const bookId = $derived($controllerState?.bookId);
+  const parts = $derived(bookId ? $indexEntries[bookId]?.parts : undefined);
   const chapters = $derived(bookId ? ($indexEntries[bookId]?.chapters ?? []) : []);
 
   let bookmarks = $state<Bookmark[]>([]);
@@ -25,7 +27,10 @@
   let noteDraft = $state('');
 
   const sortedBookmarks = $derived(
-    [...bookmarks].filter((b) => !b.deleted).sort((a, b) => a.bookPositionMs - b.bookPositionMs),
+    bookmarks
+      .filter((b) => !b.deleted)
+      .map((b) => ({ ...b, atMs: placeMs(b, parts) }))
+      .sort((a, b) => a.atMs - b.atMs),
   );
 
   $effect(() => {
@@ -75,7 +80,7 @@
 
   function jumpTo(bm: Bookmark): void {
     // m12: a seek keeps playing and respects the decision gate (never a reload).
-    void ctx?.controller.seekBook(bm.bookPositionMs);
+    void ctx?.controller.seekPlace(bm);
   }
 
   function chapterAt(ms: number): string {
@@ -95,7 +100,7 @@
     {#each sortedBookmarks as bm (bm.id)}
       <li class="bm-list-item">
         <button class="bm-jump" onclick={() => jumpTo(bm)}>
-          {formatClock(bm.bookPositionMs)} · {chapterAt(bm.bookPositionMs)}{bm.note ? ` '${bm.note}'` : ''}
+          {formatClock(bm.atMs)} · {chapterAt(bm.atMs)}{bm.note ? ` '${bm.note}'` : ''}
         </button>
         {#if editing === bm.id}
           <input type="text" aria-label="Bookmark note" bind:value={noteDraft} />

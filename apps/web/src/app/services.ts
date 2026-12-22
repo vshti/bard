@@ -124,7 +124,8 @@ export function createServices(ctx: AppContext): AppServices {
       editBookmarks(bookId, (list) => {
         const bm: Bookmark = {
           id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          bookPositionMs: atMs,
+          // Plan 1.6.1: with the file and the time in it, which other lengths don't move.
+          ...(ctx.controller.currentBookId === bookId ? ctx.controller.placeAt(atMs) : { bookPositionMs: atMs }),
           createdAt: new Date().toISOString(),
         };
         if (note?.trim()) bm.note = note.trim();

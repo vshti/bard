@@ -31,6 +31,18 @@ test('mergeBookmarks: duplicate live ids keep the newer createdAt', () => {
   expect(mergeBookmarks([newer], [older])).toEqual([newer]);
 });
 
+test('mergeBookmarks: the file and time in it stay, whichever copy has them (plan 1.6.1)', () => {
+  const place = { partFileId: 'f2', partOffsetMs: 40 };
+  const whole = bm('x', 100, place);
+  const later = '2026-12-20T11:00:00.000Z';
+  const bare = bm('x', 100, { createdAt: later, note: 'older Bard' });
+  for (const merged of [mergeBookmarks([whole], [bare]), mergeBookmarks([bare], [whole])])
+    expect(merged).toEqual([{ ...bare, ...place }]);
+  const gone = bm('x', 100, { deleted: true });
+  expect(mergeBookmarks([whole], [gone])[0]).toMatchObject({ deleted: true, ...place });
+  expect(mergeBookmarks([bare], [bare])[0]).not.toHaveProperty('partFileId');
+});
+
 test('mergeBookmarks: empty inputs', () => {
   expect(mergeBookmarks([], [])).toEqual([]);
   expect(mergeBookmarks([bm('a', 5)], [])).toEqual([bm('a', 5)]);

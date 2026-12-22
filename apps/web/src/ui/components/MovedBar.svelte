@@ -15,6 +15,15 @@
 
   let busy = false;
 
+  /** Plan 1.6.1: where it says so, the place is only about the same one, as its file isn't there. */
+  const text = $derived.by((): string => {
+    if (!$positionMove) return '';
+    const { missing, toMs, deviceName } = $positionMove;
+    if (missing === 'gone') return 'The file you were in is gone. This is about the same place.';
+    if (missing) return "Bard can't find the file you were in. This is about the same place.";
+    return `Moved to ${formatClock(toMs)} from ${deviceName?.trim() || 'another device'}`;
+  });
+
   /**
    * The bar goes as soon as a button is pressed, so the second tap of a double
    * tap would land on what was under it: a book tile, or the resting player.
@@ -72,8 +81,8 @@
      already knows. Empty it has no size; the bar in it is out of the flow. -->
 <div role="status">{#if $positionMove}
   <div class="moved-bar" role="presentation" onmousemove={quiet} onfocusin={quiet} onfocusout={quiet}>
-    <span class="moved-text">Moved to {formatClock($positionMove.toMs)} from {$positionMove.deviceName?.trim() || 'another device'}</span>
-    <button class="moved-undo" onclick={undo}>Undo</button>
+    <span class="moved-text">{text}</span>
+    {#if $positionMove.previous}<button class="moved-undo" onclick={undo}>Undo</button>{/if}
     <button class="moved-close" aria-label="Dismiss" onclick={dismiss}><Icon name="close" size={18} /></button>
   </div>
 {/if}</div>

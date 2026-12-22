@@ -65,6 +65,24 @@ it.each([
   expect(screen.getByRole('status').querySelector('.moved-text')!.textContent).toBe(text);
 });
 
+it.each([
+  ['gone', 'The file you were in is gone. This is about the same place.'],
+  ['unknown', "Bard can't find the file you were in. This is about the same place."],
+] as const)('a place whose file is %s says so, with Undo only where there is a place to go back to', async (missing, text) => {
+  positionMove.set({ ...MOVE, missing, previous: null });
+  render(MovedBar);
+  const bar = screen.getByRole('status');
+  expect(bar.querySelector('.moved-text')!.textContent).toBe(text);
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(h.services.dismissMove).toHaveBeenCalledOnce();
+
+  positionMove.set({ ...MOVE, missing });
+  await tick();
+  expect(bar.querySelector('.moved-text')!.textContent).toBe(text);
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+});
+
 it('Undo and ✕ call the services', async () => {
   positionMove.set(MOVE);
   render(MovedBar);

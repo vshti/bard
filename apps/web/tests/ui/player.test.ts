@@ -43,6 +43,7 @@ type FakeCtx = {
     togglePlay: ReturnType<typeof vi.fn>;
     skip: ReturnType<typeof vi.fn>;
     seekBook: ReturnType<typeof vi.fn>;
+    seekPlace: ReturnType<typeof vi.fn>;
     applyPosition: ReturnType<typeof vi.fn>;
     setSpeed: ReturnType<typeof vi.fn>;
     setSleepTimer: ReturnType<typeof vi.fn>;
@@ -71,6 +72,7 @@ function makeFakeCtx(): FakeCtx {
       togglePlay: vi.fn(async () => {}),
       skip: vi.fn(async () => {}),
       seekBook: vi.fn(async () => {}),
+      seekPlace: vi.fn(async () => {}),
       applyPosition: vi.fn(async () => {}),
       setSpeed: vi.fn(),
       setSleepTimer: vi.fn(),
@@ -377,7 +379,7 @@ describe('Player screen', () => {
     render(PlayerScreen);
     playerSheet.set('bookmarks');
     await fireEvent.click(await screen.findByRole('button', { name: /^0:05/ }));
-    expect(fakeCtx().controller.seekBook).toHaveBeenCalledWith(5_000);
+    expect(fakeCtx().controller.seekPlace).toHaveBeenCalledWith(expect.objectContaining({ bookPositionMs: 5_000 }));
     expect(fakeCtx().controller.applyPosition).not.toHaveBeenCalled();
   });
 

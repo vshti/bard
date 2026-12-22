@@ -7,7 +7,16 @@
   // listening that never reached Drive; this device's position is shown;
   // focus starts on the first choice.
   import { tick } from 'svelte';
-  import { formatClock, getAppContext, NEVER_LISTENED, sortEntries, type ConflictEntry, type OpenResult } from '../stores/app';
+  import {
+    formatClock,
+    getAppContext,
+    indexEntries,
+    NEVER_LISTENED,
+    placeMs,
+    sortEntries,
+    type ConflictEntry,
+    type OpenResult,
+  } from '../stores/app';
 
   let {
     result,
@@ -27,20 +36,22 @@
   // Newest listening session first, for both the sentence and the buttons.
   const entries = $derived(result.kind === 'conflict' ? sortEntries(result.entries) : []);
 
+  // Plan 1.6.1: times by this device's file lengths, so each says where its choice lands.
+  const parts = $derived($indexEntries[(result.kind === 'conflict' ? result.record : result.remote).bookId]?.parts);
+  const clock = (place: Parameters<typeof placeMs>[0]): string => formatClock(placeMs(place, parts));
+
   const heading = $derived(
     result.kind === 'other-device'
-      ? `Resume from ${formatClock(result.remote.bookPositionMs)}?`
+      ? `Resume from ${clock(result.remote)}?`
       : entries.length === 1
-        ? `Resume from ${formatClock(entries[0]!.bookPositionMs)}?`
+        ? `Resume from ${clock(entries[0]!)}?`
         : 'Which position?',
   );
 
   /** This device's position: its own record, or its newest entry. */
-  const localMs = $derived.by((): number | null => {
-    if (result.kind === 'other-device') return result.local?.bookPositionMs ?? null;
-    const mine = entries.find((e) => e.deviceId === deviceId);
-    return mine ? mine.bookPositionMs : null;
-  });
+  const local = $derived(
+    result.kind === 'other-device' ? result.local : (entries.find((e) => e.deviceId === deviceId) ?? null),
+  );
 
   function ago(iso: string): string {
     const mins = Math.round((Date.now() - Date.parse(iso)) / 60_000);
@@ -87,10 +98,10 @@
   <div class="conflict-card" bind:this={card}>
     <h2 class="conflict-heading" id={headingId}>{heading}</h2>
     {#if result.kind === 'other-device'}
-      <p class="conflict-text">Resume from {formatClock(result.remote.bookPositionMs)} on {result.remote.deviceName}?</p>
+      <p class="conflict-text">Resume from {clock(result.remote)} on {result.remote.deviceName}?</p>
       <p class="conflict-sub">{@render when(result.remote.updatedAt, false)}</p>
       <p class="conflict-local">
-        {localMs !== null ? `On this device: ${formatClock(localMs)}` : 'Not played on this device yet.'}
+        {local ? `On this device: ${clock(local)}` : 'Not played on this device yet.'}
       </p>
       <div class="conflict-actions">
         <button class="conflict-primary" onclick={() => onResume?.()}>Resume there</button>
@@ -98,20 +109,20 @@
       </div>
     {:else if entries.length === 1}
       <!-- Plan 1.2 Task 3 (M2 guard): one recorded position is a one-choice prompt. -->
-      <p class="conflict-text">Resume from {formatClock(entries[0]!.bookPositionMs)} on {entries[0]!.deviceName}?</p>
+      <p class="conflict-text">Resume from {clock(entries[0]!)} on {entries[0]!.deviceName}?</p>
       <p class="conflict-sub">{@render when(entries[0]!.listenedAt, entries[0]!.offline)}</p>
       <div class="conflict-actions">
         <button class="conflict-primary" onclick={() => onResolve?.(entries[0]!)}>Resume</button>
       </div>
     {:else}
-      <p class="conflict-text">You were at {formatClock(entries[0]!.bookPositionMs)} on {entries[0]!.deviceName} and {formatClock(entries[1]!.bookPositionMs)} on {entries[1]!.deviceName}. Which one?</p>
-      {#if localMs !== null}
-        <p class="conflict-local">On this device: {formatClock(localMs)}</p>
+      <p class="conflict-text">You were at {clock(entries[0]!)} on {entries[0]!.deviceName} and {clock(entries[1]!)} on {entries[1]!.deviceName}. Which one?</p>
+      {#if local}
+        <p class="conflict-local">On this device: {clock(local)}</p>
       {/if}
       <div class="conflict-actions conflict-choices">
         {#each entries as entry (entry.deviceId + entry.listenedAt)}
           <button onclick={() => onResolve?.(entry)}>
-            <span class="conflict-where">{formatClock(entry.bookPositionMs)} on {entry.deviceName}</span>
+            <span class="conflict-where">{clock(entry)} on {entry.deviceName}</span>
             {@render when(entry.listenedAt, entry.offline)}
           </button>
         {/each}

@@ -40,8 +40,8 @@ import {
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'offline' | 'chapters';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'offline', 'chapters'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -197,7 +197,8 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     }
 
     if (opts.scenario !== 'first-run') {
-      const partial = progress(DEMO_IDS.partial, DEMO_IDS.partial, 72_000);
+      // `gone` (plan 1.6.1): it was heard in a file that is no longer there.
+      const partial = progress(DEMO_IDS.partial, opts.scenario === 'gone' ? 'demo-gone-part' : DEMO_IDS.partial, 72_000);
       if (opts.scenario === 'conflict') {
         // Plan 1.5: this scenario shows the prompt.
         const ask: Settings = { ...DEFAULT_SETTINGS, followLastPosition: false };

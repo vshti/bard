@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { coverUrls, openAndShow, placeholderGradient } from '../stores/app';
+import { coverUrls, openAndShow, placeholderGradient, placeMs } from '../stores/app';
 import Icon from '../icons/Icon.svelte';
 
 // The "continue listening" hero (mockup §2): cover, title, chapter, time left.
@@ -16,8 +16,9 @@ let {
 
 const url = $derived($coverUrls[book.id] as string | undefined);
 const totalMs = $derived(entry?.parts.reduce((sum, p) => sum + (p.durationMs ?? 0), 0) ?? 0);
-const remainingMs = $derived(record ? Math.max(0, totalMs - record.bookPositionMs) : 0);
-const chapterTitle = $derived(chapterTitleOf(entry, record?.bookPositionMs));
+const positionMs = $derived(record && placeMs(record, entry?.parts));
+const remainingMs = $derived(positionMs === undefined ? 0 : Math.max(0, totalMs - positionMs));
+const chapterTitle = $derived(chapterTitleOf(entry, positionMs));
 
 function chapterTitleOf(entry: IndexEntry | undefined, positionMs: number | undefined): string {
   if (!entry || positionMs === undefined || entry.chapters.length === 0) return '';

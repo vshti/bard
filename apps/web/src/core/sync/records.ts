@@ -48,6 +48,9 @@ export interface ProgressRecord {
 export interface Bookmark {
   id: string;
   bookPositionMs: number;
+  /** Plan 1.6.1: absent in bookmarks of older versions, which are found by their time in the book. */
+  partFileId?: string;
+  partOffsetMs?: number;
   note?: string;
   createdAt: string;
   deleted?: boolean;
@@ -102,6 +105,14 @@ export function entryOf(r: ProgressRecord): ConflictEntry {
   };
 }
 
+/** The one that counts, with the file and time in it that an older version may have dropped. */
+function mergeBookmark(x: Bookmark, y: Bookmark): Bookmark {
+  const [kept, other] = wins(x, y) === x ? [x, y] : [y, x];
+  if (kept.partFileId !== undefined || other.partFileId === undefined) return kept;
+  const { bookPositionMs, partFileId, partOffsetMs } = other;
+  return { ...kept, bookPositionMs, partFileId, partOffsetMs };
+}
+
 function wins(x: Bookmark, y: Bookmark): Bookmark {
   if (x.deleted && !y.deleted) return x;
   if (y.deleted && !x.deleted) return y;
@@ -117,7 +128,7 @@ export function mergeBookmarks(a: Bookmark[], b: Bookmark[]): Bookmark[] {
   const byId = new Map<string, Bookmark>();
   for (const bookmark of [...a, ...b]) {
     const existing = byId.get(bookmark.id);
-    byId.set(bookmark.id, existing ? wins(existing, bookmark) : { ...bookmark });
+    byId.set(bookmark.id, existing ? mergeBookmark(existing, bookmark) : { ...bookmark });
   }
   return [...byId.values()].sort((x, y) => x.bookPositionMs - y.bookPositionMs);
 }
