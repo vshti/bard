@@ -106,7 +106,12 @@ export function createPlayerLayer(deps: {
     // A page in the background gets no frames, but the book plays on and the movement must end.
     const arm = (): void => {
       clearTimeout(timer);
-      timer = setTimeout(finish, ms - elapsed);
+      const due = performance.now() + ms - elapsed;
+      timer = setTimeout(() => {
+        // Late: the page was busy (building the player), and a frame may be waiting behind this.
+        if (performance.now() > due) timer = setTimeout(finish, MAX_FRAME_MS);
+        else finish();
+      }, ms - elapsed);
     };
     frame = requestAnimationFrame(step);
     arm();

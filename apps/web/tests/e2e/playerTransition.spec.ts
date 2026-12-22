@@ -329,8 +329,36 @@ test('too low a window scrolls the scene, whose background goes along', async ({
   await caught(page);
   expect(await scene.evaluate((el) => el.scrollTop)).toBe(y);
   expect((await boxOf(page, '.player-backdrop')).y).toBeCloseTo((await scene.boundingBox())!.y, 0);
+
+  // Forward again: open, still scrolled, and both layers fill the window.
+  await page.evaluate(() => history.forward());
+  await playerSettled(page, 'open');
+  expect(await scene.evaluate((el) => el.scrollTop)).toBe(y);
+  expect((await boxOf(page, '.player-backdrop')).y).toBeCloseTo(0, 1);
+  const wave = await boxOf(page, '.audio-wave');
+  expect(wave.y + wave.height).toBeCloseTo(380, 1);
+
+  await catchMidway(page);
+  await page.evaluate(() => history.back());
+  await caught(page);
   await letGo(page, 'closed');
   await playerSettled(page, 'closed');
+});
+
+test('a held player stays where it is when the window crosses 900 px', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'sets both widths itself');
+  await libraryWithSmallPlayer(page);
+  await catchMidway(page);
+  await openButton(page).click();
+  const p = await caught(page);
+  for (const [width, bar] of [[700, '.mini'], [1280, '.pbar']] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect(page.locator(bar)).toHaveCount(1);
+    await page.waitForTimeout(100);
+    expect((await boxOf(page, '.player-scene')).y, bar).toBeCloseTo((1 - p) * (await boxOf(page, bar)).y, 0);
+  }
+  await letGo(page, 'open');
+  await playerSettled(page, 'open');
 });
 
 test('from the guide and to a setup screen it does not move', async ({ page }) => {

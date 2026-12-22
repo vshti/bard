@@ -1278,7 +1278,7 @@ html:has(.player-open .player.flat),
 }
 
 /* While it moves, a scrolled scene would carry its fixed layers off. */
-.player-scene > :is(.player-backdrop, .audio-wave) {
+.player.moving .player-scene > :is(.player-backdrop, .audio-wave) {
   translate: 0 var(--scrolled, 0px);
 }
 

@@ -239,8 +239,10 @@
 
   $effect(() => {
     void $isWide;
-    if (!opened) measure();
-    else for (const a of coverEl?.getAnimations?.() ?? []) a.play();
+    if (!opened) {
+      measure();
+      place(get(progress)); // measuring took the transforms off
+    } else for (const a of coverEl?.getAnimations?.() ?? []) a.play();
   });
   $effect(() => place($progress));
 

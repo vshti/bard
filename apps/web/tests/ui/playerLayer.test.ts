@@ -94,6 +94,36 @@ describe('the address changes', () => {
     vi.unstubAllGlobals();
     expect([phase(), progress()]).toEqual(['open', 1]);
   });
+
+  it('still moves when building the player takes longer than the movement', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => frames.push(fn));
+    layer.routeChanged(true);
+    const clock = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => clock() + 500); // blocked for 500 ms
+    vi.advanceTimersByTime(450); // the overdue timer comes before the first frame
+    expect(phase()).toBe('settling');
+    frames.shift()!(0);
+    expect(phase()).toBe('settling');
+    expect(progress()).toBeGreaterThan(0);
+    expect(progress()).toBeLessThan(0.5);
+    // And if no more frames come, it still ends.
+    vi.advanceTimersByTime(1000);
+    expect([phase(), progress()]).toEqual(['open', 1]);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('gets there when a hidden tab has no frames and late timers', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    layer.routeChanged(true);
+    const clock = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => clock() + 550);
+    vi.advanceTimersByTime(1000);
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    expect([phase(), progress()]).toEqual(['open', 1]);
+  });
 });
 
 describe('a drag', () => {
