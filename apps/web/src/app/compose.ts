@@ -347,9 +347,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const entry = await index.ensure(raw);
       books.addEntry(entry);
       if (ticket !== openTicket) return { kind: 'superseded' as const };
-      // From here on positions are saved by it.
-      books.addEntry(await index.keep(entry));
-      if (ticket !== openTicket) return { kind: 'superseded' as const };
+      books.opening(index.keep(entry));
       // As they show now: an edit may have come meanwhile.
       return controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
     },

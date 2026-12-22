@@ -325,24 +325,38 @@ describe('a guess a book was opened with (plan 1.6 Task 3)', () => {
     return { remote, local, net, start };
   }
   const book = makeBook();
-  const inDrive = (remote: MemoryAppDataStore): Record<string, IndexEntry> =>
-    (JSON.parse(remote.files.get('library-index.json')!.text) as { entries: Record<string, IndexEntry> }).entries;
 
-  test('stays from then on, also after a restart and a cleared cache', async () => {
+  test('is an entry like any other from then on, saved with the rest', async () => {
     const { local, net, start } = setup();
     const index = start();
-    const kept = await index.keep(await index.ensure(book));
+    const kept = index.keep(await index.ensure(book));
     expect(kept.unread).toBeUndefined();
     net.online = true;
     expect(await index.ensure(book)).toEqual(kept);
+    await index.save();
+    expect([...local.map.keys()]).toEqual(['library-index']);
 
-    await local.del('library-index');
-    const offline = start();
-    await offline.loadLocal();
-    expect(await offline.ensure(book)).toEqual(kept);
-    const online = start();
-    await online.load();
-    expect(await online.ensure(book)).toEqual(kept);
+    const later = start();
+    await later.loadLocal();
+    expect(await later.ensure(book)).toEqual(kept);
+  });
+
+  test("gives way to Drive's index at the next load, as any entry does", async () => {
+    const { remote, local, net, start } = setup();
+    const index = start();
+    index.keep(await index.ensure(book));
+    await index.save();
+    const other = setup();
+    other.net.online = true;
+    const theirs = other.start();
+    const read = await theirs.ensure(book);
+    await theirs.save();
+    remote.files.set('library-index.json', other.remote.files.get('library-index.json')!);
+    net.online = true;
+
+    const next = new LibraryIndex(remote, local, new FakeDrive());
+    await next.load();
+    expect(await next.ensure(book)).toEqual(read);
   });
 
   test('wins over a read that was under way when it was opened', async () => {
@@ -353,7 +367,7 @@ describe('a guess a book was opened with (plan 1.6 Task 3)', () => {
     let go!: () => void;
     net.wait = new Promise((r) => (go = r));
     const reading = index.ensure(book);
-    const kept = await index.keep(guess);
+    const kept = index.keep(guess);
     go();
     expect(await reading).toEqual(kept);
     expect(await index.ensure(book)).toEqual(kept);
@@ -365,56 +379,8 @@ describe('a guess a book was opened with (plan 1.6 Task 3)', () => {
     const guess = await index.ensure(book);
     net.online = true;
     const read = await index.ensure(book);
-    expect(await index.keep(guess)).toBe(read);
-    expect(await index.keep(read)).toBe(read);
-  });
-
-  test("wins here over another device's reading, which stays in Drive", async () => {
-    const { remote, net, start } = setup();
-    const other = setup(remote);
-    other.net.online = true;
-    const theirs = other.start();
-    const read = await theirs.ensure(book);
-    await theirs.save();
-
-    const index = start();
-    const kept = await index.keep(await index.ensure(book));
-    expect(kept.parts[0].durationMs).not.toBe(read.parts[0].durationMs);
-    net.online = true;
-    await index.load();
-    expect(await index.ensure(book)).toEqual(kept);
-    await index.save();
-    expect(inDrive(remote)[book.id]).toEqual(read);
-  });
-
-  test('goes to Drive when nobody has read the book', async () => {
-    const { remote, start } = setup();
-    remote.files.set('library-index.json', { text: '{"schemaVersion":1,"entries":{}}', version: 'v' });
-    const first = start();
-    const kept = await first.keep(await first.ensure(book));
-    vi.useFakeTimers();
-    try {
-      await start().load();
-      await vi.advanceTimersByTimeAsync(5_000);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(inDrive(remote)[book.id]).toEqual(kept);
-  });
-
-  test('gives way when the files themselves change', async () => {
-    const { local, net, start } = setup();
-    const index = start();
-    await index.keep(await index.ensure(book));
-    net.online = true;
-    const changed = makeBook({ parts: [{ ...book.parts[0], md5: 'new' }] });
-    const read = await index.ensure(changed);
-    expect(read.parts[0].durationMs).toBe(60_000);
-    await index.save();
-    expect(await local.keys('bard-kept')).toEqual([]);
-    const later = start();
-    await later.load();
-    expect(await later.ensure(changed)).toEqual(read);
+    expect(index.keep(guess)).toBe(read);
+    expect(index.keep(read)).toBe(read);
   });
 });
 

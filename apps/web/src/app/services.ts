@@ -162,11 +162,11 @@ export function createServices(ctx: AppContext): AppServices {
     async bookForEdit(bookId) {
       const { books, edits, index } = ctx;
       const book = books.rawBook(bookId);
-      const known = books.rawEntry(bookId);
-      // An older reading is better than none.
       const read = book && (await index.ensure(book).catch(() => undefined));
-      if (read && !read.unread) books.addEntry(read); // a chapter name saved by its keys has to fit what shows
-      const entry = read?.unread && known ? known : (read ?? known);
+      if (read && !read.unread) books.addEntry(read);
+      // What shows, as chapter names are saved by its keys: an open book keeps
+      // the entry it was opened with, and an older reading is better than none.
+      const entry = books.rawEntry(bookId) ?? read;
       const raw = books.rawLibrary(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId] });
