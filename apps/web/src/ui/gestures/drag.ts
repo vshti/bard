@@ -56,6 +56,8 @@ interface Press {
  * reached first.
  */
 let owner: object | null = null;
+/** A second pointer's press, which ended another and starts nothing on any node. */
+let spent: PointerEvent | null = null;
 
 /** The elements from `target` up to `node` that scroll on the gesture's axis. */
 function scrollersOf(target: Element, node: Element, direction: DragDirection): Element[] {
@@ -126,8 +128,6 @@ function swallowClickOnRelease(id: number): void {
 export function drag(node: HTMLElement, options: DragOptions): { update(o: DragOptions): void; destroy(): void } {
   const self = {};
   let press: Press | null = null;
-  /** A second pointer's press, which ended the first and starts nothing. */
-  let spent: PointerEvent | null = null;
 
   function down(e: PointerEvent): void {
     if (e === spent || press) return;

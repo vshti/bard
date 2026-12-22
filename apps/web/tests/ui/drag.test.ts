@@ -581,3 +581,30 @@ describe('drag: the release after a second pointer cancelled', () => {
     },
   );
 });
+
+describe('drag: a second finger and another node', () => {
+  it.each(['the node around it', 'a node beside it'])('starts nothing on %s', (where) => {
+    const dragged = add('div');
+    // The shared node is the outer one; beside it, its own element takes the second finger.
+    const other = where === 'a node beside it' ? add('div') : node;
+    const d = callbacks();
+    const o = callbacks();
+    const length = () => 100;
+    const first = drag(dragged, { direction: 'down', length, ...d });
+    const second = drag(other, { direction: 'down', length, ...o });
+    pointer(dragged, 'pointerdown');
+    pointer(dragged, 'pointermove', { y: 40 });
+    pointer(other, 'pointerdown', { id: 2 });
+    pointer(other, 'pointermove', { id: 2, y: 60 });
+    expect(d.onCancel).toHaveBeenCalledTimes(1);
+    expect(o.onStart).not.toHaveBeenCalled();
+    pointer(other, 'pointerup', { id: 2 });
+    pointer(dragged, 'pointerup');
+    pointer(other, 'pointerdown', { id: 3 });
+    pointer(other, 'pointermove', { id: 3, y: 60 });
+    expect(o.onStart).toHaveBeenCalledTimes(1);
+    pointer(other, 'pointerup', { id: 3 });
+    first.destroy();
+    second.destroy();
+  });
+});
