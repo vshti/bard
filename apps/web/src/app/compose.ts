@@ -16,7 +16,7 @@ import { CoverCache } from '../core/library/covers';
 import { LibraryIndex } from '../core/library/index';
 import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
-import { PlayerController } from '../core/player/controller';
+import { PlayerController, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
@@ -174,6 +174,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       return (platform.sourcesFor ?? sourcesFor)(book, get(downloadedIds).has(bookId));
     },
     artworkFor: (bookId) => books.coverUrl(bookId),
+    lookAgain: (bookId) => lookAgain(bookId),
     now: deps.now && (() => deps.now!().getTime()),
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.
@@ -249,6 +250,25 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     if (editsLoaded) return;
     editsLoaded = true;
     books.editsChanged(Object.keys(edits.all())); // when a first try failed, the books show already
+  };
+
+  /**
+   * Plan 1.6.1: the book's files as they are in Drive now. Null when that can't
+   * be told: offline, signed out, too slow, or the book isn't there any more.
+   */
+  const lookAgain = async (bookId: string): Promise<FreshParts | null> => {
+    if (auth.state() !== 'signed-in' || navigator.onLine === false) return null;
+    const look = async (): Promise<FreshParts | null> => {
+      // Another refresh may have taken the change in and not shown it yet.
+      if (!(await ctx.refreshLibrary())) await ctx.loadCachedLibrary();
+      const raw = books.rawBook(bookId);
+      if (!raw) return null;
+      const entry = await index.ensure(raw);
+      return { entry: books.shown(entry), opened: () => books.opened(entry) };
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), LOOK_AGAIN_MS)));
+    return Promise.race([look(), tooLate]).finally(() => clearTimeout(timer));
   };
 
   /** Builds are numbered as they start: an older one that ends later is dropped. */
@@ -474,6 +494,9 @@ async function hydrateDownloads(ctx: AppContext): Promise<void> {
   }
   downloadedIds.set(downloaded);
 }
+
+/** How long opening a book may wait for its files to be listed again, like the reads that decide a position. */
+const LOOK_AGAIN_MS = 15_000;
 
 /**
  * Bootstraps once and primes everything the first screen needs: handles the

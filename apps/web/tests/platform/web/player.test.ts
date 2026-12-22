@@ -200,6 +200,30 @@ describe('WebPlayer', () => {
     expect(states).toEqual(['loading', 'paused']); // no reload
   });
 
+  describe('a place past the end of its file (plan 1.6.1)', () => {
+    it.each([
+      ['well past it: shortly before the end', 60_000, 30],
+      ['within a second of it: as asked, lengths may differ a little', 40_500, 40.5],
+      ['before it: as asked', 39_000, 39],
+    ])('%s', async (_name, offsetMs, expected) => {
+      stub.duration = 40;
+      await player.load(sources, 0, offsetMs);
+      stub.emit('loadedmetadata');
+      expect(stub.currentTime).toBe(expected);
+
+      await player.seek(0, 0);
+      await player.seek(0, offsetMs);
+      expect(stub.currentTime).toBe(expected);
+    });
+
+    it('a file shorter than that starts at 0', async () => {
+      stub.duration = 4;
+      await player.load(sources, 0, 60_000);
+      stub.emit('loadedmetadata');
+      expect(stub.currentTime).toBe(0);
+    });
+  });
+
   it('emits position every second while playing and stops on pause', async () => {
     vi.useFakeTimers();
     const positions: Array<[number, number]> = [];

@@ -2475,7 +2475,7 @@ describe('a late upload buries a place', () => {
   it('an old window that saved over the pending place does not hide it', async () => {
     const drive = new Drive();
     const b = newDevice(drive, 'b');
-    const place = (ms: number, min: number, id: string) => ({ bookPositionMs: ms, partFileId: `${BOOK}-p1`, partOffsetMs: ms, deviceId: id, deviceName: id, listenedAt: iso(min) });
+    const place = (ms: number, min: number, id: string) => ({ bookPositionMs: ms, partFileId: `${BOOK}-p${ms < 30 * MIN ? 1 : 2}`, partOffsetMs: ms % (30 * MIN), deviceId: id, deviceName: id, listenedAt: iso(min) });
     const rec = (ms: number, min: number, id: string) => ({ ...place(ms, min, id), schemaVersion: 1 as const, bookId: BOOK, speed: 1, finished: false, updatedAt: iso(min) });
     b.kv.map.set(`progress/${BOOK}`, { ...rec(20 * MIN, 1, 'b'), pendingConflict: [place(50 * MIN, 9, 'b'), place(8 * MIN, 2, 'a')] });
     b.kv.map.set(`syncbase/progress/${BOOK}.json`, 'conflict');

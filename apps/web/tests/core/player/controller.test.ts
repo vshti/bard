@@ -12,6 +12,7 @@ import { PlayerController, type ControllerState } from '../../../src/core/player
 import { DEFAULT_SETTINGS, type Settings } from '../../../src/core/player/rules';
 import type { ConflictEntry, OpenResult, ProgressRecord } from '../../../src/core/sync/records';
 import type { SyncEngine } from '../../../src/core/sync/syncEngine';
+import { Timeline } from '../../../src/core/timeline';
 import type { Book } from '../../../src/core/types';
 import type {
   MediaMeta,
@@ -154,11 +155,14 @@ function sourcesFor(_bookId: string, entry: IndexEntry): PlaySource[] {
 }
 
 function makeRecord(over: Partial<ProgressRecord> = {}): ProgressRecord {
+  // The file and offset belong to the time in the book, as in a real record.
+  const { parts, chapters } = makeEntry();
+  const { partIndex, offsetMs } = new Timeline(parts, chapters).locate(over.bookPositionMs ?? 0);
   return {
     schemaVersion: 1,
     bookId: 'book-1',
-    partFileId: 'p1',
-    partOffsetMs: 0,
+    partFileId: parts[partIndex]!.fileId,
+    partOffsetMs: offsetMs,
     bookPositionMs: 0,
     speed: 1,
     finished: false,

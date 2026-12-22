@@ -659,7 +659,7 @@ describe("a book marked finished offline, over another device's unseen place (R1
       await open(app);
       if (follow) {
         expect(place()).toBe(ahead);
-        expect(moved(app)?.previous.bookPositionMs).toBe(early);
+        expect(moved(app)?.previous!.bookPositionMs).toBe(early);
       } else {
         expect(get(openResult)).toMatchObject({
           kind: 'other-device',

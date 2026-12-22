@@ -177,6 +177,8 @@ export function createShownBooks(deps: {
     },
     /** Open or being opened, so its entry has to stay. */
     inUse: (bookId: string): boolean => bookId === openBookId || bookId === openingId,
+    /** A raw entry as it shows, with the edits laid over. */
+    shown: (raw: IndexEntry): IndexEntry => withEdits(raw, editsOf(raw.bookId)),
     setTitles(raw: Record<string, KnownTitle>): void {
       rawTitles = raw;
       showTitles();

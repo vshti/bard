@@ -24,6 +24,12 @@ const PRELOAD_WINDOW_MS = 30_000;
 
 // iOS web keeps `HTMLMediaElement.volume` read-only (A12): see `isIOSWeb`.
 
+/** Read lengths and the audio's own may differ by less than this. */
+const PAST_END_MS = 1_000;
+
+/** Where a place past the end of its file goes: this long before the end. */
+const BEFORE_END_MS = 10_000;
+
 export class WebPlayer implements PlatformPlayer {
   readonly canSetVolume: boolean;
 
@@ -97,7 +103,7 @@ export class WebPlayer implements PlatformPlayer {
     if (partIndex === this.partIndex && this.metadataReady) {
       // A swapped-in element may still be loading: start it here instead.
       if (this.swapSeekSec !== null) this.swapSeekSec = offsetMs / 1000;
-      this.audio.currentTime = offsetMs / 1000;
+      this.audio.currentTime = this.withinAudio(offsetMs) / 1000;
       return;
     }
     const wasPlaying = this.state === 'playing';
@@ -251,6 +257,17 @@ export class WebPlayer implements PlatformPlayer {
     void this.audio.play().catch(() => this.setState('error'));
   }
 
+  /**
+   * Plan 1.6.1: a place past the end of its file, as the file was replaced by
+   * a shorter one or its length was a guess: shortly before the end. At the end
+   * it would go on to the next file, or finish the book, without being heard.
+   */
+  private withinAudio(offsetMs: number): number {
+    const lengthMs = this.audio.duration * 1000;
+    if (!(lengthMs > 0 && Number.isFinite(lengthMs)) || offsetMs <= lengthMs + PAST_END_MS) return offsetMs;
+    return Math.max(0, lengthMs - BEFORE_END_MS);
+  }
+
   private applySwapSeek(): void {
     if (this.swapSeekSec === null) return;
     try {
@@ -302,7 +319,7 @@ export class WebPlayer implements PlatformPlayer {
     this.pendingOffsetMs = 0;
     if (offsetMs > 0) {
       try {
-        this.audio.currentTime = offsetMs / 1000;
+        this.audio.currentTime = this.withinAudio(offsetMs) / 1000;
       } catch {
         // Seek before metadata is a no-op in some UAs; drop it.
       }

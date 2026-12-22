@@ -13,7 +13,13 @@ export interface PositionMove {
   bookId: string;
   toMs: number;
   deviceName: string;
-  previous: ConflictEntry;
+  /** Null when there is nothing to undo. */
+  previous: ConflictEntry | null;
+  /**
+   * Plan 1.6.1: the file of the place isn't in the book, so `toMs` is only
+   * about the same place. 'unknown': Drive could not be asked for the files.
+   */
+  missing?: 'gone' | 'unknown';
 }
 
 export class MoveNotice {
