@@ -3,6 +3,11 @@ import { registerPlugin } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
 
+/** A place to go to, chosen at `chosenAt`: the user's tap, or when Bard began the look that led to an automatic move. */
+export interface ChosenPlace extends FilePlace {
+  chosenAt: string;
+}
+
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
 export interface Handoff {
   v: 1;
@@ -30,8 +35,13 @@ export interface Handoff {
    * player. The native part goes there before it plays, and saves nothing for
    * the place it leaves. It is void once the player was loaded or sought after
    * this hand-off. Until then `live` still says where the player really is.
+   *
+   * It is followed once (ruling R14): the native part ignores it unless
+   * `chosenAt` is later than the last place it saved as the owner for this
+   * book. It keeps that time on disk per book, also past `returned` and a new
+   * hand-off, so one that comes twice or late takes nobody back.
    */
-  goTo: FilePlace | null;
+  goTo: ChosenPlace | null;
   speed: number;
   sleep: { kind: 'minutes'; endsAtMs: number } | { kind: 'endOfChapter' } | null;
   settings: {

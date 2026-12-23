@@ -58,6 +58,8 @@ export class FakeNative implements BardNative {
   known: NativeReturn['known'] = null;
   /** Per book, a place that was not sent and not acknowledged yet. A new hand-off leaves it. */
   private readonly keptOf = new Map<string, KeptPlace>();
+  /** Per book, when the last place it saved was heard: on disk, whatever is acknowledged or handed over. */
+  private readonly heardAtMs = new Map<string, number>();
   /** Commands of the screens that came when the player was not theirs. */
   readonly trespasses: string[] = [];
   moved: NativeReturn['moved'] = null;
@@ -73,6 +75,8 @@ export class FakeNative implements BardNative {
   written: string[] = [];
   /** How often each call fails from now on. */
   readonly fails: Partial<Record<Call, number>> = {};
+  /** How long the bridge takes for an answer. */
+  latencyMs = 0;
   /** Holds each answer back until the promise resolves. */
   readonly waits: Partial<Record<Call, Promise<void>>> = {};
 
@@ -169,7 +173,9 @@ export class FakeNative implements BardNative {
   }
   play(): void {
     const { goTo, book } = this.handoff!;
-    if (this.mustGo && goTo) {
+    // Ruling R14: heard natively since it was chosen, so it was followed, or is out of date.
+    const old = !!goTo && Date.parse(goTo.chosenAt) <= (this.heardAtMs.get(book.id) ?? 0);
+    if (this.mustGo && goTo && !old) {
       const partIndex = book.parts.findIndex((p) => p.fileId === goTo.partFileId);
       Object.assign(this.player.loaded!, { partIndex, offsetMs: goTo.partOffsetMs });
       this.mustGo = false;
@@ -191,6 +197,7 @@ export class FakeNative implements BardNative {
     const fileId = sources[partIndex]!.fileId;
     const parts = this.handoff?.book.parts ?? [];
     if (parts[partIndex]?.fileId !== fileId) return; // not the book it was handed
+    this.heardAtMs.set(this.handoff!.book.id, Date.now());
     this.kept = {
       partFileId: fileId,
       partOffsetMs: offsetMs,
@@ -222,6 +229,7 @@ export class FakeNative implements BardNative {
     if (call !== 'mayWrite') this.calls.push(entry);
     const failing = this.fails[call] ?? 0;
     if (failing > 0) this.fails[call] = failing - 1;
+    if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
     await this.waits[call];
     await this.waking?.promise;
     if (failing > 0) throw new Error(`${call} failed`);

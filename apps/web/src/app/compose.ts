@@ -413,17 +413,23 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const entry = await index.ensure(raw);
       books.addEntry(entry);
       if (ticket !== openTicket) return { kind: 'superseded' as const };
-      if (ctx.handover) {
-        // Bard may have left the screen meanwhile, and the place with it.
-        await ctx.handover.ready();
-        if (ticket !== openTicket) return { kind: 'superseded' as const };
+      for (let tries = 1; ; tries++) {
+        if (ctx.handover) {
+          // Bard may have left the screen meanwhile, and the place with it.
+          await ctx.handover.ready();
+          if (ticket !== openTicket) return { kind: 'superseded' as const };
+        }
+        books.opened(entry);
+        // As they show now: an edit may have come meanwhile.
+        const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
+        // Plan 1.6.1: a guess is read again behind it, for the next opening.
+        if (tries === 1 && needsReading(entry)) void readAgain(book.id);
+        if (!ctx.handover) return opened;
+        // Plan 3.1: without another tap, the place was taken away meanwhile. The tap counts once it is back.
+        const result = await opened;
+        if (result.kind !== 'superseded' || ticket !== openTicket) return result;
+        if (tries === OPEN_TRIES) throw new Error('The player does not say who has it.');
       }
-      books.opened(entry);
-      // As they show now: an edit may have come meanwhile.
-      const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
-      // Plan 1.6.1: a guess is read again behind it, for the next opening.
-      if (needsReading(entry)) void readAgain(book.id);
-      return opened;
     },
     loadProgress: async () => {
       const { records, titles } = await loadProgressView(remote, local, currentTitles(books));
@@ -550,6 +556,8 @@ async function hydrateDownloads(ctx: AppContext): Promise<void> {
 
 /** How long opening a book may wait for its files to be listed again, like the reads that decide a position. */
 const LOOK_AGAIN_MS = 15_000;
+/** Plan 3.1: how often a tapped book is opened anew when the native part gave no answer. */
+const OPEN_TRIES = 3;
 
 /**
  * Bootstraps once and primes everything the first screen needs: handles the

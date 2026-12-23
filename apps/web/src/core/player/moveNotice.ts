@@ -6,7 +6,7 @@ import type { Readable } from 'svelte/store';
 import type { ConflictEntry } from '../sync/records';
 
 /** How much playing time (not waiting time) the notice stays for. */
-const SHOW_WHILE_PLAYING_MS = 15_000;
+export const SHOW_WHILE_PLAYING_MS = 15_000;
 
 /** What the bar shows, and where Undo goes. */
 export interface PositionMove {
@@ -29,11 +29,16 @@ export class MoveNotice {
   private readonly subs = new Set<(m: PositionMove | null) => void>();
   private move: PositionMove | null = null;
   private playing = false;
+  private visible = true;
   private leftMs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private startedAtMs = 0;
 
-  constructor(private readonly now: () => number) {
+  /** `stepMs`: count in steps, none for more than that, so a page that was stopped does not count that time. */
+  constructor(
+    private readonly now: () => number,
+    private readonly stepMs = Infinity,
+  ) {
     this.store = {
       subscribe: (run) => {
         this.subs.add(run);
@@ -49,11 +54,17 @@ export class MoveNotice {
     return this.move;
   }
 
-  set(move: PositionMove | null): void {
+  /** How long the bar was shown while playing, up to the last step. */
+  get shownMs(): number {
+    return SHOW_WHILE_PLAYING_MS - this.leftMs;
+  }
+
+  /** `shownMs`: how long it was shown before, in a page that ended. */
+  set(move: PositionMove | null, shownMs = 0): void {
     if (this.move === move) return;
     this.stop();
     this.move = move;
-    this.leftMs = SHOW_WHILE_PLAYING_MS;
+    this.leftMs = Math.max(0, SHOW_WHILE_PLAYING_MS - shownMs);
     this.start();
     for (const run of [...this.subs]) run(move);
   }
@@ -66,19 +77,31 @@ export class MoveNotice {
     else this.stop();
   }
 
+  /** Plan 3.1: nor off the screen. */
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    if (visible) this.start();
+    else this.stop();
+  }
+
   private start(): void {
-    if (!this.move || !this.playing || this.timer !== null) return;
+    if (!this.move || !this.playing || !this.visible || this.timer !== null) return;
     this.startedAtMs = this.now();
+    const step = Math.min(this.leftMs, this.stepMs);
     this.timer = setTimeout(() => {
       this.timer = null;
-      this.set(null);
-    }, this.leftMs);
+      this.leftMs -= step;
+      if (this.leftMs > 0) this.start();
+      else this.set(null);
+    }, step);
   }
 
   private stop(): void {
     if (this.timer === null) return;
     clearTimeout(this.timer);
     this.timer = null;
-    this.leftMs = Math.max(0, this.leftMs - Math.max(0, this.now() - this.startedAtMs));
+    const elapsed = Math.min(this.stepMs, Math.max(0, this.now() - this.startedAtMs));
+    this.leftMs = Math.max(0, this.leftMs - elapsed);
   }
 }
