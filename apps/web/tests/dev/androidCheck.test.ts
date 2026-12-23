@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { checkA, checkB, signIn, type CheckAudio } from '../../dev/androidCheck';
+import { checkA, checkB, signIn, whileBusy, type CheckAudio } from '../../dev/androidCheck';
 
 const TOKEN = 'secret-token';
 const ID = 'secret-id';
@@ -140,6 +140,44 @@ describe('check B', () => {
     });
     expect(text).toContain('Could not open the file. token: needs-ui');
     expect(last).toBe('CHECK B: FAIL');
+  });
+});
+
+describe('closing the player', () => {
+  it('shows a failure to close after the result, and ends normally', async () => {
+    const lines: string[] = [];
+    await checkB(
+      {
+        open: async () => ({ bytes: 1_500_000_000, seconds: 1 }),
+        jump: async () => ({ seconds: 1 }),
+        close: async () => Promise.reject(new Error('IllegalStateException')),
+      },
+      (l) => lines.push(l),
+      0,
+    );
+    expect(lines.slice(-2)).toEqual(['CHECK B: PASS', 'Could not close the player. IllegalStateException']);
+  });
+});
+
+describe('the buttons', () => {
+  const button = () => ({ disabled: false });
+
+  it('are off during a check and on again after it', async () => {
+    const buttons = [button(), button()];
+    const during: boolean[] = [];
+    await whileBusy(buttons, () => {}, async () => {
+      during.push(...buttons.map((b) => b.disabled));
+    });
+    expect(during).toEqual([true, true]);
+    expect(buttons.some((b) => b.disabled)).toBe(false);
+  });
+
+  it('are on again after an unexpected failure, which is shown without its text', async () => {
+    const buttons = [button(), button()];
+    const lines: string[] = [];
+    await whileBusy(buttons, (l) => lines.push(l), async () => Promise.reject(new TypeError('Secret Book.m4b')));
+    expect(buttons.some((b) => b.disabled)).toBe(false);
+    expect(lines).toEqual(['The check stopped: TypeError']);
   });
 });
 

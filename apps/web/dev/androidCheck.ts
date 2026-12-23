@@ -35,6 +35,19 @@ export async function signIn(bard: BardPlugin, say: Say): Promise<void> {
   }
 }
 
+/** Runs one check with the buttons off. They come on again however it ends. */
+export async function whileBusy(buttons: { disabled: boolean }[], say: Say, run: () => Promise<void>): Promise<void> {
+  for (const button of buttons) button.disabled = true;
+  try {
+    await run();
+  } catch (e) {
+    // Unexpected, so its text may hold anything: the name only.
+    say(`The check stopped: ${e instanceof Error ? e.name : 'unknown error'}`);
+  } finally {
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
 /** Can the screens call Drive from inside the app with a native token? */
 export async function checkA(bard: BardPlugin, fetchFn: typeof fetch, say: Say): Promise<void> {
   let token = '';
@@ -118,7 +131,7 @@ export async function checkB(audio: CheckAudio, say: Say, listenMs = 2000): Prom
     say(`Could not open the file. ${messageOf(e)}`);
     say('CHECK B: FAIL');
   } finally {
-    await audio.close();
+    await audio.close().catch((e: unknown) => say(`Could not close the player. ${messageOf(e)}`));
   }
 }
 

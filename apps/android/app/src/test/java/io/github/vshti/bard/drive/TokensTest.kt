@@ -202,6 +202,18 @@ class TokensTest {
         assertEquals(TokenResult.NeedsUi, tokens.get(false))
     }
 
+    @Test fun aRequestWithoutAnAnswerEndsAfter30Seconds() = runTest {
+        val failure = runCatching { withLimit { awaitCancellation() } }.exceptionOrNull()
+        assertEquals("timeout", (failure as GoogleFailure).reason)
+        assertEquals(30_000, currentTime)
+        assertEquals("answer", withLimit { "answer" })
+    }
+
+    @Test fun anUnexpectedFailureIsNamedWithoutItsText() {
+        assertEquals("api 10", reasonOf(GoogleFailure("api 10")))
+        assertEquals("SecurityException", reasonOf(SecurityException("owner@example.com")))
+    }
+
     @Test fun printingAResultDoesNotShowTheToken() = runTest {
         assertFalse(tokens().get(false).toString().contains("t1"))
         assertFalse(google.authorize().toString().contains("t1"))

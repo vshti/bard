@@ -26,6 +26,13 @@ class Grant(val token: String?, val scopes: Set<String>, val needsUi: Boolean)
 
 class GoogleFailure(val reason: String) : Exception(reason)
 
+/** Safe to show and log. The text of an exception that is not ours may name the account. */
+fun reasonOf(e: Exception): String = if (e is GoogleFailure) e.reason else e.javaClass.simpleName
+
+/** One call to Google that hangs must not block everything after it. */
+suspend fun <R : Any> withLimit(call: suspend () -> R): R =
+    withTimeoutOrNull(TIMEOUT_MS) { call() } ?: throw GoogleFailure("timeout")
+
 /** The two calls to Google; a failed one throws, [GoogleFailure] when the reason is known. */
 interface Google {
     suspend fun authorize(): Grant
@@ -107,12 +114,10 @@ class Tokens(
     }
 
     private suspend fun attempt(work: suspend () -> TokenResult): TokenResult = try {
-        withTimeoutOrNull(TIMEOUT_MS) { work() } ?: TokenResult.Failed("timeout")
+        withLimit(work)
     } catch (e: CancellationException) {
         throw e
-    } catch (e: GoogleFailure) {
-        TokenResult.Failed(e.reason)
-    } catch (e: Exception) { // its text may name the account
-        TokenResult.Failed(e.javaClass.simpleName)
+    } catch (e: Exception) {
+        TokenResult.Failed(reasonOf(e))
     }
 }

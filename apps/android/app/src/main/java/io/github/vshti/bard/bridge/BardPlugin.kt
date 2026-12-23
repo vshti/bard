@@ -13,14 +13,16 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
-import io.github.vshti.bard.drive.GoogleFailure
 import io.github.vshti.bard.drive.PlayServices
 import io.github.vshti.bard.drive.SCOPES
 import io.github.vshti.bard.drive.TokenResult
 import io.github.vshti.bard.drive.Tokens
+import io.github.vshti.bard.drive.reasonOf
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.drive.toFailure
 import io.github.vshti.bard.drive.toGrant
+import io.github.vshti.bard.drive.withLimit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -57,18 +59,20 @@ class BardPlugin : Plugin() {
     fun signIn(call: PluginCall) {
         scope.launch {
             try {
-                val result = PlayServices(context).request()
+                val result = withLimit { PlayServices(context).request() }
                 val screen = result.pendingIntent
                 if (result.hasResolution() && screen != null) {
+                    googleScreen.launch(IntentSenderRequest.Builder(screen.intentSender).build())
                     // A second tap takes over; the first one ends without access.
                     signingIn?.finish(granted = false)
                     signingIn = call
-                    googleScreen.launch(IntentSenderRequest.Builder(screen.intentSender).build())
                 } else {
                     call.finish(result)
                 }
-            } catch (e: GoogleFailure) {
-                call.reject(e.reason, "network")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                call.reject(reasonOf(e), "network")
             }
         }
     }
@@ -90,6 +94,8 @@ class BardPlugin : Plugin() {
         } catch (e: ApiException) {
             if (e.statusCode == CommonStatusCodes.CANCELED) call.finish(granted = false)
             else call.reject(e.toFailure().reason, "network")
+        } catch (e: Exception) {
+            call.reject(reasonOf(e), "network")
         }
     }
 

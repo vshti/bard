@@ -1,6 +1,6 @@
 /** The buttons of the Android check screen; the checks themselves are in `androidCheck.ts`. */
 import { Bard, registerPlugin } from '../src/platform/capacitor/bridge';
-import { checkA, checkB, signIn, type CheckAudio, type Say } from './androidCheck';
+import { checkA, checkB, signIn, whileBusy, type CheckAudio, type Say } from './androidCheck';
 
 const audio = registerPlugin<CheckAudio>('BardCheck');
 const lines = document.getElementById('lines')!;
@@ -13,12 +13,10 @@ const say: Say = (text) => {
   line.scrollIntoView();
 };
 
-function on(id: string, run: () => Promise<unknown>): void {
-  document.getElementById(id)!.addEventListener('click', async () => {
-    for (const button of buttons) button.disabled = true;
+function on(id: string, run: () => Promise<void>): void {
+  document.getElementById(id)!.addEventListener('click', () => {
     lines.replaceChildren();
-    await run();
-    for (const button of buttons) button.disabled = false;
+    void whileBusy(buttons, say, run);
   });
 }
 
