@@ -268,6 +268,14 @@ export function resetAppContext(): void {
 export async function openAndShow(book: Book): Promise<void> {
   const ctx = getAppContext();
   if (ctx) {
+    // Whoever goes to another screen while the book loads stays there.
+    const from = location.hash;
+    let left = false;
+    const onHashChange = (e: HashChangeEvent): void => {
+      // The late notice of a change made before this names the same address.
+      if (new URL(e.newURL).hash !== from) left = true;
+    };
+    window.addEventListener('hashchange', onHashChange);
     try {
       // The controller raises any prompt itself (plan 1.2 Task 2).
       const result = await ctx.openBook(book);
@@ -276,7 +284,10 @@ export async function openAndShow(book: Book): Promise<void> {
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
       // Other failures: the player screen shows its empty/error state.
+    } finally {
+      window.removeEventListener('hashchange', onHashChange);
     }
+    if (left || location.hash !== from) return;
   }
   location.hash = '#/player';
 }

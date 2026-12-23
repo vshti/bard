@@ -4,7 +4,7 @@
  * same steps against real Drive; see docs/spikes/2026-12-20-local-smoke.md.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, openBook, wakePhone } from './helpers';
+import { gotoDemo, playerSettled, openBook, wakePhone } from './helpers';
 
 async function settled(page: Page, name: string) {
   const sheet = page.getByRole('dialog', { name });
@@ -104,4 +104,32 @@ test('an offline relaunch still shows the Continue hero', async ({ page }) => {
   const hero = page.getByRole('region', { name: 'Continue listening' });
   await expect(hero).toBeVisible();
   await expect(hero).toContainText('The Lantern Road');
+});
+
+test('a book that loads slowly does not pull the player over the screen gone to meanwhile', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library', latency: 1000 });
+  await page.getByRole('button', { name: /^The Lantern Road,/ }).click();
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await expect(page.getByRole('button', { name: 'Open player for The Lantern Road' })).toBeVisible();
+  // The small player is there one Drive answer before the book is open.
+  await page.waitForTimeout(2_000);
+  expect(await page.evaluate(() => location.hash)).toBe('#/settings');
+  await expect(page.locator('.player')).toHaveCount(0);
+});
+
+test('a player collapsed while the next book loads stays closed', async ({ page }) => {
+  test.skip(page.viewportSize()!.width < 900, 'Up next is in the wide drawer');
+  await gotoDemo(page, { hash: '#/library', latency: 1000 });
+  await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
+  await page.getByRole('button', { name: /^Book 1 - Kindling/ }).click();
+  await playerSettled(page, 'open');
+  await page.locator('.player').getByRole('button', { name: 'Chapter list' }).click();
+  const next = page.locator('.drawer-next button');
+  const title = (await next.locator('.drawer-next-title').innerText()).trim();
+  await next.click();
+  await page.locator('.player').getByRole('button', { name: 'Collapse player' }).click();
+  await playerSettled(page, 'closed');
+  await expect(page.getByRole('button', { name: `Open player for ${title}` })).toBeVisible();
+  await page.waitForTimeout(2_000); // as above
+  await expect(page.locator('.player')).toHaveCount(0);
 });
