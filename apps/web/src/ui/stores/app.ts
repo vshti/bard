@@ -23,7 +23,7 @@ import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
 import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
-import type { AuthState, DownloadStatus, KeyValueStore, ScreenLock } from '../../platform/types';
+import type { Auth, AuthState, DownloadStatus, Downloads, KeyValueStore, ScreenLock } from '../../platform/types';
 import type {
   ControllerOpenResult,
   ControllerState,
@@ -35,8 +35,6 @@ import type { DriveClient } from '../../core/drive/driveClient';
 import type { LibraryScanner } from '../../core/library/scan';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
-import type { WebDownloads } from '../../platform/web/downloads';
-import type { WebPkceAuth } from '../../platform/web/auth';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
@@ -159,14 +157,14 @@ export const positionMove: Writable<PositionMove | null> = writable(null);
 
 export interface AppContext {
   local: KeyValueStore;
-  auth: WebPkceAuth;
+  auth: Auth;
   drive: DriveClient;
   remote: AppDataStore;
   scanner: LibraryScanner;
   index: LibraryIndex;
   covers: CoverCache;
   sync: SyncEngine;
-  downloads: WebDownloads;
+  downloads: Downloads;
   controller: PlayerController;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;

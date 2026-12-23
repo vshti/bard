@@ -4,8 +4,8 @@
  * `bootstrap()` builds the dependency graph (auth → drive →
  * sync/index/scanner/covers/downloads → controller) from a `PlatformImpl`
  * and pushes results into the stores. `startAppWith()` boots once and primes
- * what the first screen needs. Web supplies `webPlatform` (`./web`); Tauri and
- * Capacitor pass their own.
+ * what the first screen needs. Every platform passes its own implementations:
+ * the web's are `webPlatform` (`./web`).
  */
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -20,9 +20,15 @@ import { PlayerController, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
-import type { WebDownloads } from '../platform/web/downloads';
-import type { WebPkceAuth } from '../platform/web/auth';
-import type { FileSinkFactory, KeyValueStore, PlatformPlayer, PlaySource, ScreenLock } from '../platform/types';
+import type {
+  Auth,
+  Downloads,
+  FileSinkFactory,
+  KeyValueStore,
+  PlatformPlayer,
+  PlaySource,
+  ScreenLock,
+} from '../platform/types';
 import { continueBook, sourcesFor } from '../ui/libraryView';
 import {
   authState,
@@ -50,7 +56,6 @@ import { runPool } from './pool';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
-import { webPlatform } from './web';
 
 /** Player surface `bootstrap()` needs: platform player + effect toggles. */
 export type AppPlayer = PlatformPlayer & {
@@ -63,9 +68,11 @@ export type AppPlayer = PlatformPlayer & {
  */
 export interface PlatformImpl {
   createStore(): KeyValueStore;
-  createAuth(opts: { redirectUri: string; fetchFn?: typeof fetch; navigate?: (url: string) => void }): WebPkceAuth;
-  createDownloads(drive: DriveClient, fileSinks?: FileSinkFactory): WebDownloads;
+  createAuth(opts: { redirectUri: string; fetchFn?: typeof fetch; navigate?: (url: string) => void }): Auth;
+  createDownloads(drive: DriveClient, fileSinks?: FileSinkFactory): Downloads;
   createPlayer(): AppPlayer;
+  /** True where audio URLs are served by a service worker, which a book then waits for. */
+  usesServiceWorker: boolean;
   /** Plan 1.5 Task 4: keeps the screen on; without it the player has no such button. */
   createScreenLock?(opts: { onRefused: () => void }): ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
@@ -96,8 +103,7 @@ export interface AppDeps {
 
 export interface StartAppOptions {
   deps?: AppDeps;
-  /** The platform implementations (default: `webPlatform`). */
-  platform?: PlatformImpl;
+  platform: PlatformImpl;
   /** OAuth callback URL to exchange during boot (default: `location`'s `?code=`). */
   callbackUrl?: string;
   /** Replaces `ensureServiceWorker()` (the tests have no service worker). */
@@ -390,7 +396,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // an early tap waits for that decision before handing out a URL.
       await ctx.serviceWorkerDecided;
       if (ticket !== openTicket) return { kind: 'superseded' as const };
-      if (!get(streamingAvailable)) throw new StreamingUnavailableError();
+      if (platform.usesServiceWorker && !get(streamingAvailable)) throw new StreamingUnavailableError();
       // Plan 1.6 Task 3: the screens hand over edited books; the index never gets one.
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
@@ -537,12 +543,12 @@ const LOOK_AGAIN_MS = 15_000;
  * `opts` exists for the integration harness (plan 1.1 Task 0) and other
  * platforms: `deps` injects fakes, `platform` the platform implementations,
  * `callbackUrl` replaces the `location` `?code=` read, and `awaitReady`
- * replaces `ensureServiceWorker()`.
+ * replaces `ensureServiceWorker()` where the platform uses a service worker.
  */
-export async function startAppWith(opts: StartAppOptions = {}): Promise<AppContext> {
+export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   const existing = getAppContext();
   if (existing) return existing;
-  const ctx = await bootstrap(opts.deps ?? {}, opts.platform ?? webPlatform);
+  const ctx = await bootstrap(opts.deps ?? {}, opts.platform);
   setAppContext(ctx);
 
   // OAuth redirect return (plan Task 10): exchange ?code= and clean the URL.
@@ -551,7 +557,9 @@ export async function startAppWith(opts: StartAppOptions = {}): Promise<AppConte
     (typeof location !== 'undefined' && new URLSearchParams(location.search).has('code')
       ? location.href
       : undefined);
-  const awaitReady = opts.awaitReady ?? ensureServiceWorker;
+  const awaitReady = opts.platform.usesServiceWorker
+    ? (opts.awaitReady ?? ensureServiceWorker)
+    : async (): Promise<void> => {};
   // Plan 1.2 Task 14 (m3): with a code to exchange, settle the SW first. If
   // it reloads the page, return before spending the code: the reloaded page
   // exchanges it (the verifier is still in sessionStorage).

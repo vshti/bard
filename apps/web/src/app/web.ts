@@ -17,6 +17,7 @@ export const webPlatform: PlatformImpl = {
   createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(new TokenStore(), redirectUri, fetchFn, navigate),
   createDownloads: (drive, fileSinks) => new WebDownloads(drive, fileSinks),
   createPlayer: () => new WebPlayer(),
+  usesServiceWorker: true,
   createScreenLock,
   prepareCover,
 };

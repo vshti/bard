@@ -266,6 +266,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
     createDownloads: (d) => new WebDownloads(d, fileSinks),
     createPlayer: () => opts.player ?? new WebPlayer(),
+    usesServiceWorker: true,
     createScreenLock,
     prepareCover,
     sourcesFor: (book) => demoSourcesFor(book),

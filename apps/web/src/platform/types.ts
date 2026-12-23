@@ -49,6 +49,10 @@ export interface Auth extends TokenProvider {
   signOut(): Promise<void>;
   /** Plan 1.2 Task 13 (M9): the last four characters of the stored Client ID, for Settings. */
   clientIdSuffix(): Promise<string | null>;
+  /** Reads the stored sign-in again; subscribers hear of a change. */
+  reload(): Promise<void>;
+  /** True where the user brings their own OAuth client, entered in Setup. */
+  readonly needsCredentials: boolean;
 }
 
 /** One media part of a book, addressed by its Drive file id (Task 12). */
@@ -92,6 +96,10 @@ export interface PlatformPlayer {
   setVolume(v: number): void;
   /** False on iOS web (A12): the volume slider is hidden there. */
   readonly canSetVolume: boolean;
+  /** Whether the sleep timer can fade the sound out; `canSetVolume` when not said. */
+  readonly canFade?: boolean;
+  /** Whether `readFrequency` can give the player screen something to draw. */
+  readonly canVisualize?: boolean;
   setMetadata(m: MediaMeta): void;
   setActionHandlers(h: PlayerActionHandlers): void;
   on(ev: 'position', cb: (partIndex: number, offsetMs: number) => void): () => void;
@@ -157,4 +165,10 @@ export interface Downloads {
   subscribe(fn: (bookId: string, s: DownloadStatus) => void): () => void;
   usage(): Promise<{ perBook: Record<string, number>; totalBytes: number; quotaBytes: number | null }>;
   isDownloaded(bookId: string): boolean;
+  /** Reads what is already stored; `isDownloaded` and `hasPart` answer from it. */
+  hydrate(): Promise<void>;
+  /** Whether this file is here whole: a book may have got a new one since it was downloaded. */
+  hasPart(bookId: string, fileId: string): boolean;
+  /** False where the platform cannot keep books. */
+  readonly available: boolean;
 }

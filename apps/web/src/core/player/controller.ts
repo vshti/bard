@@ -360,6 +360,11 @@ export class PlayerController {
     return this.player.canSetVolume;
   }
 
+  /** A player with no volume slider may still fade out for the sleep timer. */
+  private get canFade(): boolean {
+    return this.player.canFade ?? this.player.canSetVolume;
+  }
+
   // ------------------------------------------------------------- visualizer
 
   /** Plan 1.3 Task 4: turn the visualizer on/off; no-op when the platform lacks it. */
@@ -390,7 +395,7 @@ export class PlayerController {
   restoreVolume(): void {
     if (!this.fadingVolume) return;
     this.fadingVolume = false;
-    if (this.canSetVolume) this.player.setVolume(this.userVolume);
+    if (this.canFade) this.player.setVolume(this.userVolume);
   }
 
   /**
@@ -399,7 +404,7 @@ export class PlayerController {
    * the timer was extended) the user level is restored.
    */
   private fadeVolume(remainingMs: number): void {
-    if (!this.canSetVolume) return;
+    if (!this.canFade) return;
     if (remainingMs > SLEEP_FADE_MS) {
       this.restoreVolume();
       return;

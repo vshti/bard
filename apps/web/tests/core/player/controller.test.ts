@@ -35,6 +35,7 @@ class FakePlayer {
   playCalls = 0;
   pauseCalls = 0;
   canSetVolume = true;
+  canFade?: boolean;
   state: PlayerState = 'idle';
   private readonly stateCbs = new Set<(s: PlayerState) => void>();
   private readonly positionCbs = new Set<(partIndex: number, offsetMs: number) => void>();
@@ -533,6 +534,34 @@ describe('PlayerController sleep fade (A12)', () => {
     await controller.open(makeBook(), makeEntry());
     controller.setVolume(0.8); // no-op on this platform
     expect(player.volumes).toEqual([]);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(60_000);
+    expect(player.volumes).toEqual([]);
+    expect(player.pauseCalls).toBe(1);
+  });
+
+  it('fades and restores where the volume can fade but has no slider', async () => {
+    const { controller, player } = makeController();
+    player.canSetVolume = false;
+    player.canFade = true;
+    await controller.open(makeBook(), makeEntry());
+    controller.setVolume(0.5); // still no slider
+    expect(controller.canSetVolume).toBe(false);
+    expect(player.volumes).toEqual([]);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(55_000); // the 50–55 s ticks land in the fade window
+    expect(player.volumes).toEqual([1, 0.9, 0.8, 0.7, 0.6, 0.5]);
+    vi.advanceTimersByTime(5_000);
+    expect(player.pauseCalls).toBe(1);
+    expect(player.volumes.at(-1)).toBe(1); // back to full for the next play
+  });
+
+  it('does not fade where the platform says it cannot', async () => {
+    const { controller, player } = makeController();
+    player.canFade = false;
+    await controller.open(makeBook(), makeEntry());
     await controller.togglePlay();
     controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
     vi.advanceTimersByTime(60_000);

@@ -130,6 +130,8 @@ export function opfsFileSinkFactory(): FileSinkFactory {
 // ---------------------------------------------------------- WebDownloads
 
 export class WebDownloads implements Downloads {
+  readonly available = true;
+
   private readonly drive: DriveClient;
   private readonly fs: FileSinkFactory;
 
@@ -233,7 +235,6 @@ export class WebDownloads implements Downloads {
     return { perBook, totalBytes, quotaBytes };
   }
 
-  /** Whether this file is here whole: a book may have got a new one since it was downloaded. */
   hasPart(bookId: string, fileId: string): boolean {
     const size = this.known.get(bookId)?.find((p) => p.fileId === fileId)?.size;
     return size !== undefined && (this.written.get(bookId)?.get(fileId) ?? 0) >= size;
@@ -247,10 +248,9 @@ export class WebDownloads implements Downloads {
   }
 
   /**
-   * Repopulates the in-memory part sizes from the persisted manifests.
-   * Extra beyond the `Downloads` interface: Task 15 calls this on startup so
-   * `isDownloaded` is correct immediately after a page reload (the sync
-   * `boolean` signature cannot probe OPFS on demand).
+   * Repopulates the in-memory part sizes from the persisted manifests. Startup
+   * calls this so `isDownloaded` is correct immediately after a page reload
+   * (the sync `boolean` signature cannot probe OPFS on demand).
    */
   async hydrate(): Promise<void> {
     let files: string[] = [];

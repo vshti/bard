@@ -50,6 +50,8 @@ import {
   startAppWith,
   type AppContext,
 } from '../../src/ui/stores/app';
+import type { PlatformImpl } from '../../src/app/compose';
+import { webPlatform } from '../../src/app/web';
 import { SETTINGS_KEY } from '../../src/app/settingsSync';
 import type { Settings } from '../../src/core/sync/settingsStore';
 import { IdbStore } from '../../src/platform/web/storage';
@@ -80,7 +82,12 @@ export interface BootOptions {
   callbackUrl?: string;
   /** Install fake timers minus `setImmediate` (default: real timers). */
   fakeTimers?: boolean;
-  /** Replaces the service-worker wait (default: resolves at once, as 'ready'). */
+  /** Laid over the web platform (default: the web platform as it is). */
+  platform?: Partial<PlatformImpl>;
+  /**
+   * Replaces the service-worker wait (default: resolves at once, as 'ready').
+   * Passing `undefined` leaves the production wait in place.
+   */
   awaitReady?: () => Promise<'ready' | 'reloading' | 'unavailable' | void>;
 }
 
@@ -146,6 +153,7 @@ export async function bootTestApp(opts: BootOptions): Promise<BootedApp> {
   const navUrls: string[] = [];
 
   const ctx = await startAppWith({
+    platform: { ...webPlatform, ...opts.platform },
     deps: {
       fetchFn: opts.drive.fetch,
       kv: opts.kv,
@@ -156,7 +164,7 @@ export async function bootTestApp(opts: BootOptions): Promise<BootedApp> {
     },
     callbackUrl: opts.callbackUrl,
     // No service worker in tests; `ensureServiceWorker` is replaced.
-    awaitReady: opts.awaitReady ?? (async () => {}),
+    awaitReady: 'awaitReady' in opts ? opts.awaitReady : async () => {},
   });
   // Plan 1.2 Task 8: startup resolves from cache; most tests want the
   // network work done too, as before. `awaitNetwork: false` skips the wait.
