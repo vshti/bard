@@ -158,9 +158,10 @@ export interface GivenBack {
  */
 export interface BardNative {
   /**
-   * Replaces what it goes on from. Resolves once that is on disk. While the
-   * native part owns the place it is ignored: it resolves too, but changes
-   * nothing, also not `done`.
+   * Replaces what it goes on from. Resolves once that is on disk. Rejects when
+   * it can't be stored; the native part goes on from it all the same, as long
+   * as its process lives. While the native part owns the place it is ignored:
+   * it resolves too, but changes nothing, also not `done`.
    */
   putHandoff(handoff: Handoff): Promise<void>;
   /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
@@ -173,7 +174,10 @@ export interface BardNative {
   /**
    * Stops sending until Bard has left the screen, and gives what it has;
    * `place` is null without a hand-off. It stays the owner and goes on saving
-   * on the phone until `returned` accepts. Rejects while Bard is not on screen.
+   * on the phone until `returned` accepts. Rejects while Bard is not on screen,
+   * and while what it would give can't be stored or read, as on a full disk: a
+   * place given only from memory could be followed by an older one after a
+   * restart.
    *
    * `id` names exactly this state of `known`, `kept` and `moved`. An id is never
    * given twice, also not after a restart of the service: the last one is on
@@ -189,16 +193,16 @@ export interface BardNative {
    *   the old `record`) with the place, `speed`, `finished` and `listenedAt` of
    *   `kept` as this device's, or without a `kept`, `known.record`. `base`
    *   becomes `kept.base`, else `known.version`, and `unsent` false, as the
-   *   screens have it queued. With a `kept` and no record at all, it makes one:
-   *   `schemaVersion` 1, `bookId` of the hand-off, `updatedAt` now; one there is
-   *   keeps its `pendingConflict`. Without either, all three stay. `kept`,
+   *   screens have it queued. With a `kept`, `updatedAt` is now; a record that is
+   *   there keeps its `pendingConflict`, and without one it makes one, with
+   *   `schemaVersion` 1 and `bookId` of the hand-off. Without either, all three stay. `kept`,
    *   `known` and `moved` are gone, and the screens own the place.
    * - Otherwise, so also for an id it doesn't know, as after a restart, it is
    *   the owner, still or again, and answers as `takeBack` does: all it has now, and a new id. The screens
    *   store that and confirm again.
    * - The id it accepted last is accepted again, and changes nothing, as long
    *   as the screens still own the place: the first answer may have got lost.
-   * - While Bard is not on screen it rejects. It drops nothing and stays the
+   * - While Bard is not on screen, or when it can't store that, it rejects. It drops nothing and stays the
    *   owner, or takes over as after any leaving; a later `takeBack` gives all
    *   of it again, and the screens recognise what they have stored.
    */

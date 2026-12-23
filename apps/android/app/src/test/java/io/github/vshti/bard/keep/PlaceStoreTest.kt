@@ -2,6 +2,7 @@ package io.github.vshti.bard.keep
 
 import io.github.vshti.bard.place.ProgressRecord
 import io.github.vshti.bard.place.isoOf
+import io.github.vshti.bard.place.timesIn
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -19,7 +20,8 @@ class PlaceStoreTest {
     private val clock = TestClock()
 
     /** What the process after this one finds. */
-    private fun store() = PlaceStore(disk.open(), clock)
+    private fun store() = PlaceStore(disk.open(), clock).also { it.read() }
+    private fun heard(file: String, ms: Long, finished: Boolean = false) = heard(file, ms, clock.nowMs(), finished)
     private fun with(record: ProgressRecord? = record(), base: String? = "v1", change: JSONObject.() -> Unit = {}) =
         store().also { assertTrue(it.handOff(handoff(record, base, change))) }
 
@@ -52,9 +54,9 @@ class PlaceStoreTest {
 
     @Test fun savesOnlyTheBookThatWasHandedOver() {
         val store = with()
-        assertEquals(Saving.OtherBook, store.save(HeardPlace(listOf("x1"), 0, 5, 1.0)))
-        assertEquals(Saving.OtherBook, store.save(HeardPlace(listOf("f1", "f2"), 0, 5, 1.0)))
-        assertEquals(Saving.OtherBook, store.save(HeardPlace(PARTS, 3, 5, 1.0)))
+        assertEquals(Saving.OtherBook, store.save(HeardPlace(listOf("x1"), 0, 5, 1.0, NOON)))
+        assertEquals(Saving.OtherBook, store.save(HeardPlace(listOf("f1", "f2"), 0, 5, 1.0, NOON)))
+        assertEquals(Saving.OtherBook, store.save(HeardPlace(PARTS, 3, 5, 1.0, NOON)))
         assertNull(store.state.kept)
     }
 
@@ -108,7 +110,7 @@ class PlaceStoreTest {
         clock.dateMs -= 24 * HOUR
         store.save(heard("f1", 12 * MIN))
         assertEquals(isoOf(ahead + 2), store.state.kept!!.listenedAt)
-        store.saw(record(listenedAt = isoOf(ahead + MIN), device = "ipad"))
+        store.saw(listOf(ahead + MIN))
         val again = store()
         again.save(heard("f1", 13 * MIN))
         assertEquals(isoOf(ahead + MIN + 1), again.state.kept!!.listenedAt)
@@ -162,13 +164,31 @@ class PlaceStoreTest {
         assertEquals(4, store.state.done)
     }
 
+    @Test fun aChosenPlaceIsNotLeftForAnother() {
+        val store = with { put("goTo", goTo(4)) }
+        assertEquals(Saving.GoToFirst, store.move(record("f2", device = "ipad"), "v2", record("f2"), "iPad"))
+        assertNotNull(store.state.goTo)
+        assertNull(store.state.moved)
+        store.settleGoTo()
+        disk.full = true
+        assertEquals(Saving.InMemory, store.move(record("f2", device = "ipad"), "v2", record("f2"), "iPad"))
+    }
+
+    @Test fun theTimeIsWhenItWasHeardNotWhenItIsSaved() {
+        val store = with()
+        val place = heard("f1", 11 * MIN)
+        clock.moreMs += MIN
+        store.save(place)
+        assertEquals(isoOf(NOON), store.state.kept!!.listenedAt)
+    }
+
     // ---- moves
 
     @Test fun aMoveKeepsWhatWasLeft() {
         val store = with()
         store.save(heard("f1", 11 * MIN))
         val left = store.state.kept
-        assertTrue(store.move(record("f3", device = "ipad"), "v2", record("f3", 7 * MIN), "iPad"))
+        assertEquals(Saving.OnDisk, store.move(record("f3", device = "ipad"), "v2", record("f3", 7 * MIN), "iPad"))
         val state = store.state
         assertNull(state.kept)
         assertEquals(Known(record("f3", device = "ipad"), "v2", heard = false), state.known)
@@ -270,8 +290,103 @@ class PlaceStoreTest {
         val store = store()
         store.handOff(handoff(record().copy(speed = 0.0, bookPositionMs = -1), "v1"))
         val odd = record("f2", device = "ipad").copy(speed = 40.0, partOffsetMs = -5, bookPositionMs = -5)
-        assertTrue(store.move(odd, "v2", odd, "iPad"))
+        assertEquals(Saving.OnDisk, store.move(odd, "v2", odd, "iPad"))
         assertEquals(store.state, store().state)
+    }
+
+    /** They would be stored as numbers this Bard refuses to read. */
+    @Test fun aTimeThatNoDateCanHoldDoesNotCount() {
+        val store = with()
+        store.saw(timesIn(record(listenedAt = "+400000-01-01T00:00:00.000Z", device = "ipad")))
+        store.save(heard("f1", 11 * MIN))
+        assertEquals(isoOf(NOON), store.state.kept!!.listenedAt)
+        assertEquals(store.state, store().state)
+    }
+
+    @Test fun aRecordOfAnotherBookIsNotFollowed() {
+        val store = with()
+        val before = store.state
+        assertEquals(Saving.OtherBook, store.move(record("f3").copy(bookId = "b2"), "v2", record("f3"), "iPad"))
+        assertEquals(before, store.state)
+    }
+
+    // ---- a disk that can't be read
+
+    private fun names() = disk.dir.list()!!.toSet()
+    private fun text() = File(disk.dir, "place.json").readText()
+
+    @Test fun aReadThatFailsOnceHidesNothing() {
+        with().save(heard("f1", 11 * MIN))
+        disk.unreadable = 1
+        assertEquals(11 * MIN, store().state.kept!!.partOffsetMs)
+        assertEquals(setOf("place.json"), names())
+    }
+
+    @Test fun whileTheFileCannotBeReadItIsLeftAlone() {
+        with().save(heard("f1", 11 * MIN))
+        val before = text()
+        disk.unreadable = 1000
+        val store = store()
+        assertFalse(store.loaded)
+        assertEquals(Saving.InMemory, store.save(heard("f1", 12 * MIN)))
+        assertEquals(Saving.OtherBook, store.move(record("f3"), "v2", record("f3"), "iPad"))
+        assertFalse(store.settleGoTo())
+        assertFalse(store.flush())
+        assertFalse(store.handOff(handoff(record("f2"), "v9")))
+        for (step in listOf<() -> Unit>({ store.nextId() }, { store.accept(1) })) {
+            assertTrue(runCatching(step).exceptionOrNull() is java.io.IOException)
+        }
+        disk.unreadable = 0
+        assertEquals(before, text())
+        assertEquals(setOf("place.json"), names())
+        assertEquals(11 * MIN, store().state.kept!!.partOffsetMs)
+    }
+
+    @Test fun whatWasHeardMeanwhileComesAfterWhatIsOnDisk() {
+        val ahead = NOON + 5 * HOUR
+        with { put("latestAt", isoOf(ahead)) }.save(heard("f1", 11 * MIN))
+        disk.unreadable = 1000
+        val store = store()
+        store.save(heard("f1", 12 * MIN, finished = true))
+        store.save(heard("f1", 13 * MIN))
+        disk.unreadable = 0
+        assertTrue(store.flush())
+        val kept = store.state.kept!!
+        assertEquals(13 * MIN, kept.partOffsetMs)
+        assertTrue(kept.finished)
+        assertEquals("v1", kept.base)
+        assertEquals(isoOf(ahead + 2), kept.listenedAt)
+        assertEquals(store.state, store().state)
+    }
+
+    /** It was heard after something else than the chosen place was loaded, so that one is void. */
+    @Test fun whatWasHeardMeanwhileCountsAlsoWithAChosenPlaceOnDisk() {
+        with { put("goTo", goTo(4)) }
+        disk.unreadable = 1000
+        val store = store()
+        store.save(heard("f1", 12 * MIN))
+        disk.unreadable = 0
+        assertTrue(store.read())
+        assertEquals(12 * MIN, store.state.kept!!.partOffsetMs)
+        assertNull(store.state.goTo)
+    }
+
+    @Test fun whatWasHeardOfAnotherBookMeanwhileChangesNothing() {
+        with().save(heard("f1", 11 * MIN))
+        disk.unreadable = 1000
+        val store = store()
+        store.save(HeardPlace(listOf("x1"), 0, 5, 1.0, NOON))
+        disk.unreadable = 0
+        assertTrue(store.read())
+        assertEquals(11 * MIN, store.state.kept!!.partOffsetMs)
+    }
+
+    /** A folder in its place can't be read as a file, but something is there. */
+    @Test fun onlyAMissingFileMeansThereIsNone() {
+        File(disk.dir, "place.json").mkdirs()
+        assertFalse(store().loaded)
+        File(disk.dir, "place.json").delete()
+        assertTrue(store().loaded)
     }
 
     @Test fun idsStayNewWhenTheirFileCouldNotBeRead() {

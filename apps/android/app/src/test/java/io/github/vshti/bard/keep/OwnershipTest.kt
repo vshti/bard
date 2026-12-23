@@ -58,21 +58,44 @@ class OwnershipTest {
     @Test fun takesOverFifteenSecondsAfterBardLeftOrWhenTheScreensAreDone() = runTest {
         val phone = phone()
         phone.toScreens()
-        phone.ownership.left()
+        phone.leaves()
         delay(14_999)
         assertTrue(phone.ownership.mayWebWrite())
         delay(1)
         assertFalse(phone.ownership.mayWebWrite())
         phone.toScreens()
-        phone.ownership.left()
+        phone.leaves()
         phone.ownership.leaveDone()
         assertEquals(Owner.Native, phone.ownership.owner)
+    }
+
+    @Test fun theFifteenSecondsCountFromWhenBardLeft() = runTest {
+        val phone = phone()
+        phone.toScreens()
+        val leftAt = phone.clock.elapsedMs()
+        delay(10_000)
+        phone.ownership.left(leftAt)
+        delay(4_999)
+        assertTrue(phone.ownership.mayWebWrite())
+        delay(1)
+        assertFalse(phone.ownership.mayWebWrite())
+    }
+
+    @Test fun nothingIsGivenWhileTheDiskCannotBeRead() = runTest {
+        away().let { it.ownership.save(it.heard("f2", 7)) }
+        disk.unreadable = 1000
+        val phone = phone()
+        phone.ownership.shown()
+        assertTrue(runCatching { phone.ownership.takeBack(nothingLoaded) }.exceptionOrNull() is java.io.IOException)
+        assertFalse(phone.ownership.mayWebWrite())
+        disk.unreadable = 0
+        assertEquals(7L, phone.ownership.takeBack(nothingLoaded).place!!.kept!!.partOffsetMs)
     }
 
     @Test fun aLateLeaveMeansNothing() = runTest {
         val phone = phone()
         phone.toScreens()
-        phone.ownership.left()
+        phone.leaves()
         phone.toScreens()
         phone.ownership.leaveDone()
         delay(20_000)
@@ -91,15 +114,15 @@ class OwnershipTest {
         val phone = phone()
         phone.toScreens()
         phone.ownership.putHandoff(handoff(record(), "v1"))
-        assertEquals(Saving.NotOurs, phone.ownership.save(heard("f2", 1)))
-        phone.ownership.left()
-        assertEquals(Saving.NotOurs, phone.ownership.save(heard("f2", 1)))
+        assertEquals(Saving.NotOurs, phone.ownership.save(phone.heard("f2", 1)))
+        phone.leaves()
+        assertEquals(Saving.NotOurs, phone.ownership.save(phone.heard("f2", 1)))
         assertNull(phone.store.state.kept)
         delay(15_000)
-        assertEquals(Saving.OnDisk, phone.ownership.save(heard("f2", 1)))
+        assertEquals(Saving.OnDisk, phone.ownership.save(phone.heard("f2", 1)))
         phone.ownership.shown()
         phone.ownership.takeBack(nothingLoaded)
-        assertEquals(Saving.OnDisk, phone.ownership.save(heard("f2", 2)))
+        assertEquals(Saving.OnDisk, phone.ownership.save(phone.heard("f2", 2)))
     }
 
     @Test fun theScreensMayCommandThePlayerOnceTheyWereAnswered() = runTest {
@@ -110,7 +133,7 @@ class OwnershipTest {
         assertTrue(phone.ownership.screensMayCommand)
         phone.ownership.returned(back.id, nothingLoaded)
         assertTrue(phone.ownership.screensMayCommand)
-        phone.ownership.left()
+        phone.leaves()
         phone.ownership.leaveDone()
         assertFalse(phone.ownership.screensMayCommand)
     }
@@ -118,9 +141,9 @@ class OwnershipTest {
     @Test fun movesOnlyAsTheOwner() = runTest {
         val phone = away()
         val theirs = record("f3", device = "ipad")
-        assertTrue(phone.ownership.move(theirs, "v2", theirs, "iPad"))
+        assertEquals(Saving.OnDisk, phone.ownership.move(theirs, "v2", theirs, "iPad"))
         phone.toScreens()
-        assertFalse(phone.ownership.move(theirs, "v3", theirs, "iPad"))
+        assertEquals(Saving.NotOurs, phone.ownership.move(theirs, "v3", theirs, "iPad"))
         assertNull(phone.store.state.known)
     }
 
@@ -159,10 +182,10 @@ class OwnershipTest {
 
     @Test fun givesAllItHasWithoutWhatOnlyNativeNeeds() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val theirs = record("f3", device = "ipad")
         phone.ownership.move(theirs, "v2", theirs, "iPad")
-        phone.ownership.save(heard("f3", 11 * MIN))
+        phone.ownership.save(phone.heard("f3", 11 * MIN))
         phone.ownership.shown()
         val live = Live(PARTS, 2, 11 * MIN, true, 1.0, false, Sleep.EndOfChapter, null, NOON)
         val place = phone.ownership.takeBack { live }.toJson().getJSONObject("place")
@@ -176,7 +199,7 @@ class OwnershipTest {
 
     @Test fun waitsForAWriteOnItsWay() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         drive.takesMs = 1_000
         val sending = async { phone.sender.sendNow() }
         delay(3_500) // list, text, version; now the write
@@ -191,7 +214,7 @@ class OwnershipTest {
 
     @Test fun cutsOffAWriteThatTakesLongerThanFiveSecondsAndReportsItsPlace() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         drive.after = { if (it.isWrite) awaitCancellation() } // it lands, but the answer never comes
         val sending = async { phone.sender.sendNow() }
         delay(100)
@@ -203,7 +226,7 @@ class OwnershipTest {
         assertEquals(Sent.Nothing, sending.await())
         // The screens do not confirm it, and Bard leaves again: it was written after all.
         drive.after = {}
-        phone.ownership.left()
+        phone.leaves()
         assertEquals(Sent.Written, phone.sender.sendNow())
         assertEquals(1, drive.writes.size)
         assertEquals(7L, phone.store.state.known!!.record.partOffsetMs)
@@ -214,14 +237,14 @@ class OwnershipTest {
             drive.entries.clear()
             drive.after = {}
             val phone = away()
-            phone.ownership.save(heard("f2", 7))
+            phone.ownership.save(phone.heard("f2", 7))
             drive.after = { if (it.isWrite) awaitCancellation() }
             async { phone.sender.sendNow() }
             delay(100)
             phone.ownership.shown()
             val taking = async { runCatching { phone.ownership.takeBack(nothingLoaded) } }
             delay(100)
-            phone.ownership.left()
+            phone.leaves()
             if (comesBack) phone.ownership.shown()
             refusal(taking.await())
             assertEquals(Owner.Native, phone.ownership.owner)
@@ -245,7 +268,7 @@ class OwnershipTest {
         val phone = phone()
         phone.handOver(handoffOf(handoffJson(old, "v1") { put("unsent", true).put("question", true) }))
         phone.clock.moreMs += HOUR
-        phone.ownership.save(heard("f2", 7).copy(speed = 1.5))
+        phone.ownership.save(phone.heard("f2", 7).copy(speed = 1.5))
         val back = phone.givesBack()
         phone.clock.moreMs += HOUR
         assertNull(phone.ownership.returned(back.id, nothingLoaded))
@@ -271,7 +294,7 @@ class OwnershipTest {
         val phone = phone()
         phone.handOver(handoff())
         phone.clock.moreMs += HOUR
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val back = phone.givesBack()
         phone.clock.moreMs += HOUR
         phone.ownership.returned(back.id, nothingLoaded)
@@ -284,7 +307,7 @@ class OwnershipTest {
 
     @Test fun acceptingWhatWasSentTakesItsRecordAndVersion() = runTest {
         val phone = away { put("unsent", true) }
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         phone.sender.sendNow()
         val known = phone.store.state.known!!
         phone.ownership.returned(phone.givesBack().id, nothingLoaded)
@@ -304,9 +327,9 @@ class OwnershipTest {
 
     @Test fun somethingNewerIsGivenInsteadOfAccepting() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val first = phone.givesBack()
-        phone.ownership.save(heard("f2", 8))
+        phone.ownership.save(phone.heard("f2", 8))
         val newer = phone.ownership.returned(first.id, nothingLoaded)!!
         assertNotEquals(first.id, newer.id)
         assertEquals(8L, newer.place!!.kept!!.partOffsetMs)
@@ -317,22 +340,22 @@ class OwnershipTest {
 
     @Test fun theAcceptedIdIsAcceptedAgainOnlyWhileTheScreensOwnThePlace() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val id = phone.givesBack().id
         assertNull(phone.ownership.returned(id, nothingLoaded))
         val after = phone.store.state
         assertNull(phone.ownership.returned(id, nothingLoaded))
         assertEquals(after, phone.store.state)
-        phone.ownership.left()
+        phone.leaves()
         phone.ownership.leaveDone()
-        phone.ownership.save(heard("f2", 9))
+        phone.ownership.save(phone.heard("f2", 9))
         phone.ownership.shown()
         assertEquals(9L, phone.ownership.returned(id, nothingLoaded)!!.place!!.kept!!.partOffsetMs)
     }
 
     @Test fun anIdFromBeforeARestartIsNotAccepted() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val id = phone.givesBack().id
         val next = phone()
         next.ownership.shown()
@@ -345,9 +368,9 @@ class OwnershipTest {
 
     @Test fun offScreenNothingIsAcceptedOrDropped() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val id = phone.givesBack().id
-        phone.ownership.left()
+        phone.leaves()
         refusal(runCatching { phone.ownership.returned(id, nothingLoaded) })
         assertEquals(7L, phone.store.state.kept!!.partOffsetMs)
         assertEquals(Owner.Native, phone.ownership.owner)
@@ -356,7 +379,7 @@ class OwnershipTest {
 
     @Test fun whatIsNotOnDiskIsNotAccepted() = runTest {
         val phone = away()
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         val id = phone.givesBack().id
         disk.full = true
         assertTrue(runCatching { phone.ownership.returned(id, nothingLoaded) }.exceptionOrNull() is java.io.IOException)
@@ -371,7 +394,7 @@ class OwnershipTest {
     @Test fun whatIsNotOnDiskIsNotGiven() = runTest {
         val phone = away()
         disk.full = true
-        phone.ownership.save(heard("f2", 7))
+        phone.ownership.save(phone.heard("f2", 7))
         assertTrue(runCatching { phone.givesBack() }.exceptionOrNull() is java.io.IOException)
         disk.full = false
         assertEquals(7L, phone.givesBack().place!!.kept!!.partOffsetMs)
@@ -388,7 +411,7 @@ class OwnershipTest {
         val stop = AtomicBoolean()
         val player = thread {
             var ms = 0L
-            while (!stop.get()) if (phone.ownership.save(heard("f2", ++ms)) == Saving.OnDisk) saved.set(ms)
+            while (!stop.get()) if (phone.ownership.save(phone.heard("f2", ++ms)) == Saving.OnDisk) saved.set(ms)
         }
         try {
             repeat(60) {
@@ -403,7 +426,7 @@ class OwnershipTest {
                 assertNull(state.kept)
                 assertEquals(given ?: state.place!!.partOffsetMs, state.place!!.partOffsetMs)
                 assertTrue("${saved.get()}", saved.get() <= state.place!!.partOffsetMs!!)
-                phone.ownership.left()
+                phone.leaves()
                 phone.ownership.leaveDone()
             }
         } finally {
@@ -422,12 +445,12 @@ class OwnershipTest {
         phone.handOver(handoff(record(), "v"))
         repeat(150) { round ->
             phone.toScreens()
-            phone.ownership.left()
+            phone.leaves()
             val before = phone.store.state.handoff
             val next = handoff(record("f1", round * 10L), "v$round")
             var took = false
             val web = thread { Thread.sleep(0, random.nextInt(900_000)); took = phone.ownership.putHandoff(next) }
-            val service = thread { Thread.sleep(0, random.nextInt(900_000)); clock.moreMs += TAKEOVER_MS; phone.ownership.save(heard("f2", round + 1L)) }
+            val service = thread { Thread.sleep(0, random.nextInt(900_000)); clock.moreMs += TAKEOVER_MS; phone.ownership.save(phone.heard("f2", round + 1L)) }
             web.join()
             service.join()
             if (took) taken++

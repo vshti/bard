@@ -1,6 +1,7 @@
 package io.github.vshti.bard.keep
 
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
@@ -15,7 +16,14 @@ import org.junit.runners.Parameterized
 /** A folder where every step of a write is a step of [fate]; a file is half written when the process ends in between. */
 class FatedFolder(private val dir: File, private val fate: Fate) : Phones {
     override var onWritten: () -> Unit = {}
+    override var failed = false
+        private set
+    var full = false
     override fun open(): Disk = FolderDisk(dir) { step ->
+        if (step == "write") {
+            failed = full
+            if (full) throw IOException("full")
+        }
         if (step == "folder") onWritten()
         try {
             fate.step()
@@ -46,20 +54,22 @@ class KillTest(private val name: String, private val operation: suspend World.()
                 step++
                 val fate = Fate()
                 val drive = MemoryDrive()
-                val world = World(FatedFolder(folder.newFolder(), fate), drive, TestClock { currentTime }, fate)
+                val disk = FatedFolder(folder.newFolder(), fate)
+                val world = World(disk, drive, TestClock { currentTime }, fate)
                 val about = "$name, ended at step $step, then $then"
                 val killed = try {
                     world.start(name)
+                    disk.full = "full disk" in name
                     fate.left = step
                     world.survives(operation).also {
                         fate.left = -1
+                        disk.full = false
                         world.goOn()
                         world.comeBack()
                         assertEquals(world.last, world.screens.record!!.number)
                         val written = drive.writes.map { it.text }.map { org.json.JSONObject(it).getLong("partOffsetMs") }
                         assertEquals("written twice", written.distinct(), written)
-                        world.flushHere()
-                        assertEquals(world.last, drive.record!!.number)
+                        world.allArrives()
                     }
                 } catch (e: Throwable) {
                     throw AssertionError("$about: ${e.message}", e)
@@ -86,7 +96,7 @@ class KillTest(private val name: String, private val operation: suspend World.()
         send()
         hear()
         clock.moreMs += MIN
-        if ("move" in name) otherDevice()
+        if ("move" in name || "collision" in name) otherDevice()
     }
 
     companion object {
@@ -98,6 +108,10 @@ class KillTest(private val name: String, private val operation: suspend World.()
                 row("save", 4) { hear() },
                 // Two requests to read; what will be written is stored; the write; that it is written is stored.
                 row("send", 2 * 2 + 4 + 2 + 4) { send() },
+                // The version is another one, so it reads twice; the time it found is stored, then the stop.
+                row("send into a collision", 2 * 4 + 4 + 4) { send() },
+                // No step of the disk gets past the first; one request more reads what was written, and is told so.
+                row("save, send, full disk", 2 * 2 + 2) { hear(); send() },
                 row("take back", 4) { comeBack(rounds = 1) },
                 row("take back and accept", 4 + 4) { comeBack() },
                 row("hand-off", 4) { handOver() },

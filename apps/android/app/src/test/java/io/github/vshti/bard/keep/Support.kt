@@ -66,7 +66,8 @@ fun handoff(record: ProgressRecord? = null, base: String? = null, change: JSONOb
 fun goTo(n: Long, file: String = "f3", ms: Long = 5 * MIN): JSONObject = JSONObject()
     .put("partFileId", file).put("partOffsetMs", ms).put("bookPositionMs", PARTS.indexOf(file) * HOUR + ms).put("n", n)
 
-fun heard(file: String, ms: Long, finished: Boolean = false) = HeardPlace(PARTS, PARTS.indexOf(file), ms, 1.0, finished)
+fun heard(file: String, ms: Long, atMs: Long, finished: Boolean = false) =
+    HeardPlace(PARTS, PARTS.indexOf(file), ms, 1.0, atMs, finished)
 
 /** The process ends here. An Error, so that nothing takes it for a failing disk. */
 class Killed : Error()
@@ -75,16 +76,41 @@ interface Phones {
     /** Told when the file has been replaced. */
     var onWritten: () -> Unit
 
+    /** The last write did not succeed, so less is on disk than in memory. */
+    val failed: Boolean
+
     fun open(): Disk
 }
 
 /** A folder that can be full, or see the process end, at a named step. */
 class TestDisk(val dir: File) : Phones {
     override var onWritten: () -> Unit = {}
+    override var failed = false
+        private set
     var full = false
+
+    /** How many times reading fails from now on. */
+    var unreadable = 0
     var killAt: String? = null
     val steps = mutableListOf<String>()
-    override fun open(): Disk = FolderDisk(dir) { step ->
+    override fun open(): Disk = object : Disk {
+        private val folder = folder()
+        override fun read(): String? {
+            if (unreadable > 0) {
+                unreadable--
+                throw IOException("the storage does not answer")
+            }
+            return folder.read()
+        }
+        override fun setAside() = folder.setAside()
+        override fun write(text: String) {
+            failed = true
+            folder.write(text)
+            failed = false
+        }
+    }
+
+    private fun folder() = FolderDisk(dir) { step ->
         steps += step
         if (step == killAt) {
             killAt = null
@@ -207,20 +233,23 @@ private object SignedIn : SignOutMark {
     override var signedOut = false
 }
 
-/** The native part as one process has it; another one on the same [disk] is the process after it. */
+/** The parts of [Keep] as one process has them; another one on the same [disk] is the process after it. */
 class Phone(disk: Phones, val clock: TestClock, drive: MemoryDrive, val retry: FakeRetry = FakeRetry()) {
     val google = TestGoogle(drive)
     val files = AppFiles(Tokens(google, SignedIn, clock::elapsedMs), drive)
-    val keep = Keep(disk.open(), files, clock, retry)
-    val store get() = keep.store
-    val ownership get() = keep.ownership
-    val sender get() = keep.sender
+    val store = PlaceStore(disk.open(), clock).also { it.read() }
+    val ownership = Ownership(store, clock, retry)
+    val sender = Sender(store, files, ownership, clock, retry)
+
+    /** The player is there now. */
+    fun heard(file: String, ms: Long, finished: Boolean = false) = heard(file, ms, clock.nowMs(), finished)
+    fun leaves() = ownership.left(clock.elapsedMs())
 
     /** Bard is opened, the screens take the place and hand [h] over, and Bard leaves. */
     suspend fun handOver(h: Handoff) {
         toScreens()
         ownership.putHandoff(h)
-        ownership.left()
+        leaves()
         ownership.leaveDone()
     }
 

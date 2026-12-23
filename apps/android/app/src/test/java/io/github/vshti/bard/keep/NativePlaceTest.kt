@@ -73,7 +73,7 @@ class NativePlaceTest(private val name: String, private val case: JSONObject) {
             assertEquals(before.kept, phone.store.state.kept)
             assertEquals(before.known, phone.store.state.known)
         }
-        assertEquals(phone.store.state, PlaceStore(FolderDisk(folder.root), clock).state)
+        assertEquals(phone.store.state, PlaceStore(FolderDisk(folder.root), clock).also { it.read() }.state)
     }
 
     companion object {

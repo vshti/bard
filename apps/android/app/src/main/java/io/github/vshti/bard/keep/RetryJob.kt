@@ -12,8 +12,8 @@ import io.github.vshti.bard.drive.DriveHttp
 import io.github.vshti.bard.drive.sharedTokens
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val JOB_ID = 1
@@ -23,13 +23,11 @@ private const val FIRST_WAIT_MS = 30_000L
 
 /** Sends the place once there is a connection, also when Android has closed Bard. */
 class RetryJob : JobService() {
-    private var sending: Job? = null
+    private var sending: Deferred<Sent>? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        sending = CoroutineScope(Dispatchers.IO).launch {
-            val sent = sharedKeep(this@RetryJob).sender.sendNow()
-            jobFinished(params, sent == Sent.Later)
-        }
+        val sending = sharedKeep(this).sendNow().also { this.sending = it }
+        CoroutineScope(Dispatchers.Default).launch { jobFinished(params, sending.await() == Sent.Later) }
         return true
     }
 
@@ -63,7 +61,7 @@ private object PhoneClock : Clock {
 
 private var shared: Keep? = null
 
-/** The one [Keep] of the process, for the service, the plugin and [RetryJob]. The first call reads the disk. */
+/** The one [Keep] of the process, for the service, the plugin and [RetryJob]. It waits for nothing. */
 @Synchronized
 fun sharedKeep(context: Context): Keep = shared ?: context.applicationContext.let { app ->
     val disk = FolderDisk(File(app.noBackupFilesDir, "keep"))

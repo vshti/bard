@@ -1,13 +1,66 @@
 package io.github.vshti.bard.keep
 
 import io.github.vshti.bard.drive.AppFiles
+import io.github.vshti.bard.place.Place
+import io.github.vshti.bard.place.ProgressRecord
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 /**
- * Everything that keeps and sends the place. There must be only one in the process, as two would write
- * over each other's file and race for Drive: get it from `sharedKeep`, and make no part of it yourself.
+ * All there is to keeping and sending the place, for the service, the plugin and [RetryJob]. There must be
+ * only one in the process, as two would write over each other's file and race for Drive: get it from
+ * `sharedKeep`, and make no part of it yourself.
+ *
+ * What changes something takes effect in the order of the calls, one after the other in the background, so
+ * it can be called from any thread, the main one too. A wait for Drive lets the next one go first. What
+ * fails is in the result, so look at it. The rest can be asked at any moment, and waits for nothing.
  */
-class Keep(disk: Disk, val files: AppFiles, clock: Clock, retry: Retry) {
-    val store = PlaceStore(disk, clock)
-    val ownership = Ownership(store, clock, retry)
-    val sender = Sender(store, files, ownership, clock, retry)
+class Keep(
+    disk: Disk,
+    val files: AppFiles,
+    clock: Clock,
+    retry: Retry,
+    background: CoroutineDispatcher = Dispatchers.IO,
+) {
+    private val store = PlaceStore(disk, clock)
+    private val ownership = Ownership(store, clock, retry)
+    private val sender = Sender(store, files, ownership, clock, retry)
+
+    private val turns = CoroutineScope(SupervisorJob() + background.limitedParallelism(1))
+    private fun <T> inTurn(step: suspend () -> T): Deferred<T> = turns.async { step() }
+
+    init {
+        turns.launch { store.read() }
+    }
+
+    /** What native has; null until the disk has been read. See [read]. */
+    val state: Stored? get() = if (store.loaded) store.state else null
+    val owner: Owner get() = ownership.owner
+    fun mayWebWrite(): Boolean = ownership.mayWebWrite()
+    val screensMayCommand: Boolean get() = ownership.screensMayCommand
+
+    /** Once this says true there is a [state]. False: the disk can't be read now; the next call tries again. */
+    fun read(): Deferred<Boolean> = inTurn { store.read() }
+
+    fun save(place: HeardPlace): Deferred<Saving> = inTurn { ownership.save(place) }
+    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Deferred<Saving> =
+        inTurn { ownership.move(record, version, to, deviceName) }
+    fun settleGoTo(): Deferred<Boolean> = inTurn { store.settleGoTo() }
+
+    fun shown(): Deferred<Unit> = inTurn { ownership.shown() }
+    fun left(atMs: Long): Deferred<Unit> = inTurn { ownership.left(atMs) }
+    fun leaveDone(): Deferred<Unit> = inTurn { ownership.leaveDone() }
+    fun pageGone(): Deferred<Unit> = inTurn { ownership.pageGone() }
+
+    fun putHandoff(handoff: Handoff): Deferred<Boolean> = inTurn { ownership.putHandoff(handoff) }
+    fun takeBack(live: suspend () -> Live?): Deferred<GivenBack> = inTurn { ownership.takeBack(live) }
+    fun returned(id: Long, live: suspend () -> Live?): Deferred<GivenBack?> = inTurn { ownership.returned(id, live) }
+
+    fun sendNow(): Deferred<Sent> = inTurn { sender.sendNow() }
+    fun onPlayingTick(): Deferred<Sent?> = inTurn { sender.onPlayingTick() }
 }

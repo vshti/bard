@@ -94,7 +94,7 @@ class SenderTest {
         phone.toScreens()
         phone.ownership.putHandoff(handoff(record()) { put("unsent", true) })
         assertEquals(Sent.Nothing, phone.sender.sendNow())
-        phone.ownership.left()
+        phone.leaves()
         delay(TAKEOVER_MS - 1)
         assertEquals(Sent.Nothing, phone.sender.sendNow())
         assertTrue(drive.requests.isEmpty())
@@ -244,7 +244,7 @@ class SenderTest {
     /** Native goes to the iPad's place, and plays on from there. */
     private fun Phone.follows() {
         val theirs = record("f3", device = "ipad", listenedAt = isoOf(NOON + HOUR))
-        assertTrue(ownership.move(theirs, drive.put(theirs), theirs, "iPad"))
+        assertEquals(Saving.OnDisk, ownership.move(theirs, drive.put(theirs), theirs, "iPad"))
         hears(7 * MIN)
     }
 
@@ -313,12 +313,128 @@ class SenderTest {
         val sentAt = mutableListOf<Long>()
         var ms = 0L
         repeat(33) {
-            phone.ownership.save(heard("f2", ++ms))
+            phone.ownership.save(phone.heard("f2", ++ms))
             if (phone.sender.onPlayingTick() == Sent.Written) sentAt += currentTime / 1000
             delay(15_000)
         }
         assertEquals(5, sentAt.size)
         assertTrue("$sentAt", sentAt.zipWithNext().all { (a, b) -> b - a >= 120 })
+    }
+
+    /** The process can end at any moment, and then only [Retry] sends. */
+    @Test fun theRetryIsThereFromBeforeTheFirstRequestUntilNothingIsUnsent() = runTest {
+        val phone = away()
+        phone.sender.sendNow()
+        assertFalse(phone.retry.isSet)
+        phone.hears(5 * MIN)
+        var asked = 0
+        drive.onItsWay = { asked++; assertTrue(phone.retry.isSet) }
+        drive.after = { if (it.isWrite && drive.writes.size == 1) phone.hears(6 * MIN) }
+        phone.sender.sendNow()
+        assertTrue(asked > 0)
+        assertTrue(phone.retry.isSet) // for what was heard meanwhile
+        phone.sender.sendNow()
+        assertFalse(phone.retry.isSet)
+    }
+
+    @Test fun aLookAtBardDoesNotEndTheRetryForGood() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.refuse = { 503 }
+        phone.sender.sendNow()
+        phone.ownership.shown()
+        phone.ownership.takeBack { null }
+        assertFalse(phone.retry.isSet)
+        phone.leaves()
+        assertTrue(phone.retry.isSet)
+    }
+
+    @Test fun whatIsHandedOverUnsentIsRetriedInWhateverOrderBardLeaves() = runTest {
+        for (leavesFirst in listOf(true, false)) {
+            val phone = phone()
+            phone.toScreens()
+            if (leavesFirst) phone.leaves()
+            phone.ownership.putHandoff(handoff(record()) { put("unsent", true) })
+            assertEquals(leavesFirst, phone.retry.isSet)
+            if (!leavesFirst) phone.leaves()
+            assertTrue(phone.retry.isSet)
+        }
+        val asked = phone()
+        asked.toScreens()
+        asked.ownership.putHandoff(handoff(record()) { put("unsent", true).put("question", true) })
+        asked.leaves()
+        assertFalse(asked.retry.isSet)
+    }
+
+    @Test fun whatWaitsIsRetriedWhenThePageIsGone() = runTest {
+        val phone = phone()
+        phone.toScreens()
+        phone.ownership.putHandoff(handoff(record()) { put("unsent", true) })
+        phone.ownership.pageGone()
+        assertTrue(phone.retry.isSet)
+    }
+
+    @Test fun sendsNothingWhileTheDiskCannotBeRead() = runTest {
+        away().hears(5 * MIN)
+        disk.unreadable = 1000
+        val next = phone()
+        assertEquals(Sent.Later, next.sender.sendNow())
+        assertTrue(next.retry.isSet)
+        assertTrue(drive.requests.isEmpty())
+        disk.unreadable = 0
+        assertEquals(Sent.Written, next.sender.sendNow())
+        assertEquals(5 * MIN, drive.record!!.partOffsetMs)
+    }
+
+    /** What was being sent could not be stored, but the place itself was. */
+    @Test fun aLostAnswerIsNoticedAlsoWhenOnlyThePlaceIsOnDisk() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        disk.full = true
+        drive.after = { if (it.isWrite) throw NoAnswer() }
+        phone.sender.sendNow()
+        disk.full = false
+        drive.after = {}
+        val next = phone()
+        assertNull(next.store.state.sending)
+        assertEquals(Sent.Written, next.sender.sendNow())
+        assertEquals(1, drive.writes.size)
+    }
+
+    /** The screens took it back before the answer, and handed it over as unsent. */
+    @Test fun aLostAnswerIsNoticedAlsoOnceItIsInTheHandOff() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = { if (it.isWrite) throw NoAnswer() }
+        phone.sender.sendNow()
+        drive.after = {}
+        phone.toScreens()
+        val handed = phone.store.state.handoff!!
+        phone.ownership.putHandoff(handed.copy(unsent = true))
+        phone.leaves()
+        phone.ownership.leaveDone()
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(1, drive.writes.size)
+    }
+
+    @Test fun timesInARecordThisBardDoesNotKnowAllOfCountToo() = runTest {
+        val phone = away()
+        val theirs = record("f3", device = "ipad", listenedAt = isoOf(NOON + HOUR))
+        val other = JSONObject().put("bookPositionMs", 1).put("listenedAt", isoOf(NOON + 2 * HOUR))
+        drive.put(JSONObject(theirs.toJson()).put("mood", "happy").put("pendingConflict", org.json.JSONArray().put(other)).toString())
+        phone.hears(5 * MIN)
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        phone.hears(6 * MIN)
+        assertEquals(isoOf(NOON + 2 * HOUR + 1), phone.store.state.kept!!.listenedAt)
+    }
+
+    @Test fun aRecordOfAnotherBookIsLeftAlone() = runTest {
+        val phone = phone()
+        phone.handOver(handoff(record(), drive.put(record().copy(bookId = "b2"))))
+        phone.hears(5 * MIN)
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        assertTrue(drive.writes.isEmpty())
+        assertEquals(phone.store.state, phone().store.state)
     }
 
     @Test fun triesLaterUntilItSucceeds() = runTest {
@@ -343,7 +459,7 @@ class SenderTest {
         val phone = away()
         disk.full = true
         phone.clock.moreMs += MIN
-        assertEquals(Saving.InMemory, phone.ownership.save(heard("f2", MIN)))
+        assertEquals(Saving.InMemory, phone.ownership.save(phone.heard("f2", MIN)))
         assertEquals(Sent.Later, phone.sender.sendNow())
         assertEquals(MIN, drive.record!!.partOffsetMs) // in Drive it is safe already
         assertTrue(phone.retry.isSet)

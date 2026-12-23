@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption
 import org.json.JSONException
@@ -58,6 +59,12 @@ data class Stored(
             else -> record
         }
 
+    /** Whether Drive lacks something that native may send. */
+    val hasToSend: Boolean
+        get() = handoff != null && !handoff.question && !stopped && hasUnsent
+
+    val hasUnsent: Boolean get() = kept != null || (known == null && handoff != null && handoff.unsent && handoff.record != null)
+
     /** What is known of the record in Drive. */
     val record: ProgressRecord? get() = if (known != null) known.record else handoff?.record?.record
 
@@ -102,19 +109,26 @@ data class Stored(
     }
 }
 
-/** Where the player is. Give it only after sound or a seek: a place that was only loaded wasn't listened to. */
+/**
+ * Where the player was, by [Clock.nowMs] at [atMs]. Give it only after sound or a seek: a place that was
+ * only loaded wasn't listened to.
+ */
 data class HeardPlace(
     val fileIds: List<String>,
     val partIndex: Int,
     val offsetMs: Long,
     val speed: Double,
+    val atMs: Long,
     val finished: Boolean = false,
-)
+) {
+    internal fun isOf(handoff: Handoff?) =
+        handoff != null && fileIds == handoff.book.files.parts.map { it.fileId } && partIndex in fileIds.indices
+}
 
 enum class Saving {
     OnDisk,
 
-    /** Only in memory: the disk is full or fails. Everything after it tries again. */
+    /** Only in memory: the disk is full or fails, or can't be read yet. Everything after it tries again. */
     InMemory,
 
     /** The screens own the place, and save it. */
@@ -127,29 +141,72 @@ enum class Saving {
     GoToFirst,
 }
 
+/** How often a file that is there is tried, when the phone's storage doesn't answer well at first. */
+private const val READS = 3
+private const val READ_AGAIN_MS = 30L
+
 /**
  * What native has, in memory and on disk, and each change to it as one step.
  *
  * Its own monitor guards it. [Ownership] takes the same one, so that who owns the place can't change in
- * the middle of a step. A step writes to the disk, so call it from a background thread; reading [state]
- * waits for nothing. When the disk fails, the state in memory goes on, and every later step and
- * [flush] write all of it again.
+ * the middle of a step. A step uses the disk, so it can take long: [Keep] runs them all in the background.
+ * Reading [state] waits for nothing. When the disk fails, the state in memory goes on, and every later
+ * step and [flush] write all of it again.
+ *
+ * Until the file has been [read], nothing is known and nothing is written: it may hold the only copy of a
+ * place. Every step tries to read it first.
  */
 class PlaceStore(private val disk: Disk, private val clock: Clock) {
     /** [state] is on disk. */
     private var onDisk = true
 
+    /** Whether [state] is what the last process left, and all since. */
     @Volatile
-    var state: Stored = load()
+    var loaded = false
         private set
 
-    private fun load(): Stored {
-        try {
-            return disk.read()?.let(Stored::of) ?: Stored()
+    @Volatile
+    var state: Stored = Stored()
+        private set
+
+    /** The last place heard before the file could be read. */
+    private var early: HeardPlace? = null
+
+    /** False while the file is there but can't be read. One that is read but makes no sense is set aside. */
+    @Synchronized
+    fun read(): Boolean {
+        if (loaded) return true
+        state = try {
+            readAgain()?.let(Stored::of) ?: Stored()
         } catch (_: IOException) {
+            return false
         } catch (_: JSONException) {
+            setAside()
         } catch (_: Unusable) {
+            setAside()
         }
+        loaded = true
+        early?.let { place ->
+            early = null
+            // Something else was loaded since the hand-off, or this would not have been heard.
+            if (place.isOf(state.handoff)) settleGoTo()
+            save(place)
+        }
+        return true
+    }
+
+    private fun readAgain(): String? {
+        repeat(READS - 1) {
+            try {
+                return disk.read()
+            } catch (_: IOException) {
+                Thread.sleep(READ_AGAIN_MS)
+            }
+        }
+        return disk.read()
+    }
+
+    private fun setAside(): Stored {
         try {
             disk.setAside()
         } catch (_: IOException) {
@@ -162,6 +219,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     /** False when the last steps are only in memory. */
     @Synchronized
     fun flush(): Boolean {
+        if (!read()) return false
         if (onDisk) return true
         return try {
             disk.write(state.toText())
@@ -183,6 +241,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     /** Replaces what native goes on from. Only while it holds no places of its own. */
     @Synchronized
     fun handOff(h: Handoff): Boolean {
+        if (!read()) return false
         val before = state.handoff?.goTo?.n
         val times = listOfNotNull(h.latestAt?.let(::timeOf)) + h.record?.record?.let(::timesIn).orEmpty()
         return change(
@@ -203,11 +262,15 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     @Synchronized
     fun save(p: HeardPlace): Saving {
-        val book = state.handoff?.book ?: return Saving.OtherBook
-        val parts = book.files.parts
-        if (p.fileIds != parts.map { it.fileId } || p.partIndex !in parts.indices) return Saving.OtherBook
+        if (!read()) {
+            early = p.copy(finished = p.finished || (early?.finished == true && early?.fileIds == p.fileIds))
+            return Saving.InMemory
+        }
+        if (!p.isOf(state.handoff)) return Saving.OtherBook
         if (state.goTo != null) return Saving.GoToFirst
 
+        val book = state.handoff!!.book
+        val parts = book.files.parts
         val file = parts[p.partIndex].fileId
         val offsetMs = maxOf(0, p.offsetMs)
         val last = state.place
@@ -220,7 +283,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
             return saved(change(state.copy(kept = kept?.copy(speed = p.speed))))
         }
         // Later than all that is known, as the date can be set back (R17).
-        val listenedMs = maxOf(clock.nowMs(), (state.latest[book.id] ?: 0) + 1)
+        val listenedMs = maxOf(p.atMs, (state.latest[book.id] ?: 0) + 1)
         val place = KeptPlace(
             file, offsetMs, bookMsAt(p.partIndex, offsetMs, parts), p.speed, p.finished || finished,
             isoOf(listenedMs), state.base,
@@ -235,20 +298,24 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
      * That is no reason to wait with the sound, as no later place gets to the disk without this.
      */
     @Synchronized
-    fun settleGoTo(): Boolean = change(state.copy(done = maxOf(state.done, state.handoff?.goTo?.n ?: 0)))
+    fun settleGoTo(): Boolean = read() && change(state.copy(done = maxOf(state.done, state.handoff?.goTo?.n ?: 0)))
 
     /**
      * Native goes to [to], a place in [record], which Drive has as [version]. What it leaves is what Undo
      * goes back to; after an earlier move that the screens don't know yet, the place before that one stays.
+     * Not while there is a chosen place to go to first: the user's choice is newer than any look.
      */
     @Synchronized
-    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Boolean {
-        val handoff = state.handoff ?: return false
+    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Saving {
+        if (!read()) return Saving.OtherBook
+        val handoff = state.handoff
+        if (handoff == null || record.bookId != handoff.book.id) return Saving.OtherBook
+        if (state.goTo != null) return Saving.GoToFirst
         val parts = handoff.book.files.parts
         val at = findPlace(to, parts)
         val place = MovedTo(to.partFileId.orEmpty(), to.partOffsetMs ?: 0, to.bookPositionMs)
         val from = if (state.moved != null) state.moved!!.from else state.kept ?: state.record?.let { asKept(it, state.base) }
-        return change(
+        val onDisk = change(
             state.copy(
                 known = Known(record, version, heard = false),
                 kept = null,
@@ -257,6 +324,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
                 latest = state.latest.knowing(handoff.book.id, timesIn(record)),
             ),
         )
+        return saved(onDisk)
     }
 
     /** Null for a book that was only marked, never listened to. */
@@ -269,11 +337,11 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     // ---- for [Sender]
 
-    /** This record is in Drive: what is heard from now on is later. */
+    /** Drive has listening from these [times]: what is heard from now on is later. */
     @Synchronized
-    fun saw(record: ProgressRecord) {
+    fun saw(times: List<Long>) {
         val id = state.handoff?.book?.id ?: return
-        change(state.copy(latest = state.latest.knowing(id, timesIn(record))))
+        change(state.copy(latest = state.latest.knowing(id, times)))
     }
 
     /** Before the write: its answer may get lost, or the process may end first. */
@@ -289,13 +357,19 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     @Synchronized
     fun written(what: Sending, record: ProgressRecord, version: String): Boolean {
         if (state.sending != what) return false
+        landed(what, record, version)
+        return true
+    }
+
+    /** [what] was found in Drive: an earlier write got there, though its answer did not get here. */
+    @Synchronized
+    fun landed(what: Sending, record: ProgressRecord, version: String) {
         val sent = what.record
         val kept = state.kept?.takeUnless {
             it.partFileId == sent.partFileId && it.partOffsetMs == sent.partOffsetMs &&
                 it.listenedAt == sent.listenedAt && it.speed == sent.speed && (sent.finished || !it.finished)
         }
         change(state.copy(known = Known(record, version, what.heard), kept = kept?.copy(base = version), sending = null))
-        return true
     }
 
     /** Drive has something that is the engine's to settle. */
@@ -312,7 +386,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
      */
     @Synchronized
     fun nextId(): Long {
-        if (!change(state.copy(lastId = state.lastId + 1))) throw IOException("not on disk")
+        if (!read() || !change(state.copy(lastId = state.lastId + 1))) throw IOException("not on disk")
         return state.lastId
     }
 
@@ -322,6 +396,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
      */
     @Synchronized
     fun accept(id: Long) {
+        if (!read()) throw IOException("not read yet")
         val next = state.copy(
             handoff = state.handoff?.let { accepted(it) },
             known = null, kept = null, moved = null, sending = null,
@@ -376,11 +451,16 @@ class FolderDisk(private val dir: File, private val step: (String) -> Unit = {})
     /** The file can't be used, but could not be moved away yet. */
     private var inTheWay = false
 
-    override fun read(): String? = if (file.exists()) file.readText() else null
+    /** `exists()` says no as well when the storage fails, and then the next write would replace a good file. */
+    override fun read(): String? = try {
+        String(Files.readAllBytes(file.toPath()))
+    } catch (_: NoSuchFileException) {
+        null
+    }
 
     override fun setAside() {
         inTheWay = true
-        val free = generateSequence(1) { it + 1 }.map { File(dir, "unreadable-$it.json") }.first { !it.exists() }
+        val free = generateSequence(1) { it + 1 }.map { File(dir, "unreadable-$it.json") }.first { Files.notExists(it.toPath()) }
         Files.move(file.toPath(), free.toPath(), ATOMIC_MOVE)
         inTheWay = false
     }

@@ -9,18 +9,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
 import org.junit.Test
 
 private class MemoryDisk(private val fate: Fate) : Phones {
     var full = false
     override var onWritten: () -> Unit = {}
+    override var failed = false
+        private set
     private var text: String? = null
     override fun open() = object : Disk {
         override fun read() = text
         override fun setAside() = throw AssertionError("nothing here is unreadable")
         override fun write(text: String) {
             fate.step()
+            failed = full
             if (full) throw IOException("full")
             this@MemoryDisk.text = text
             onWritten()
@@ -56,10 +58,12 @@ class RandomPlaceTest {
         val world = World(disk, drive, clock, fate)
         fun chance(percent: Int) = random.nextInt(100) < percent
 
+        val diskPercent = if (random.nextBoolean()) 4 else 15
+        world.aheadMs = random.nextInt(4) * HOUR
         repeat(50) {
             clock.moreMs += random.nextInt(600_000)
             if (chance(5)) clock.dateMs += random.nextInt(8 * HOUR.toInt()) - 4 * HOUR
-            if (chance(4)) disk.full = !disk.full
+            if (chance(diskPercent)) disk.full = !disk.full
             world.loseAnswers = chance(15)
             drive.refuse = if (chance(8)) ({ 503 }) else ({ null })
             if (chance(10)) world.phone.google.cached = "old"
@@ -75,8 +79,9 @@ class RandomPlaceTest {
         disk.full = false
         drive.refuse = { null }
         world.loseAnswers = false
-        world.comeBack()
-        assertEquals(world.last, world.screens.record?.number ?: 0)
+        world.phone.google.cached = drive.token
+        if (random.nextBoolean()) world.comeBack()
+        world.allArrives()
     }
 
     private fun onScreen(random: Random, chance: (Int) -> Boolean): Pair<String, suspend World.() -> Unit> {
@@ -117,7 +122,7 @@ class RandomPlaceTest {
     }
 
     private suspend fun World.during(afterMs: Long, act: suspend World.() -> Unit) = coroutineScope {
-        val sending = async { phone.sender.sendNow() }
+        val sending = async { send() }
         delay(afterMs)
         act()
         sending.await()

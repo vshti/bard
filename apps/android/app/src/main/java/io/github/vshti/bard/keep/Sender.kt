@@ -8,6 +8,7 @@ import io.github.vshti.bard.place.ProgressRecord
 import io.github.vshti.bard.place.isoOf
 import io.github.vshti.bard.place.listenedAtOf
 import io.github.vshti.bard.place.parseRecord
+import io.github.vshti.bard.place.timesIn
 
 enum class Sent {
     Written,
@@ -36,15 +37,18 @@ class Sender(
     @Volatile
     private var lastTryMs: Long? = null
 
-    /** On pause and stop, when native has taken over, and from [RetryJob]. */
+    /**
+     * On pause and stop, when native has taken over, and from [RetryJob].
+     *
+     * [retry] is set before anything is asked, as the process can end at any moment, and cancelled only once
+     * there is nothing left to send. Both in the same turn, so that it follows the latest attempt.
+     */
     suspend fun sendNow(): Sent {
         lastTryMs = clock.elapsedMs()
-        // [retry] in the same turn, so that it follows the latest attempt. When native may not send, it stays
-        // as [Ownership.takeBack] left it.
         return ownership.sending {
             val sent = attempt()
             val result = if (store.flush()) sent else Sent.Later
-            if (result == Sent.Later) retry.set() else retry.cancel()
+            if (result == Sent.Later || store.state.hasToSend) retry.set() else retry.cancel()
             result
         } ?: Sent.Nothing
     }
@@ -55,14 +59,17 @@ class Sender(
         return if (last == null || clock.elapsedMs() - last >= PLAYING_EVERY_MS) sendNow() else null
     }
 
-    private val Stored.hasUnsent: Boolean
-        get() = kept != null || (known == null && handoff != null && handoff.unsent && handoff.record != null)
+    /** Null also for the record of another book: that is not what belongs in this file. */
+    private fun recordIn(text: String, bookId: String) =
+        (parseRecord(text) as? Parsed.Known)?.record?.takeIf { it.bookId == bookId }
 
     private suspend fun attempt(): Sent {
+        if (!store.read()) return Sent.Later
         val before = store.state
         if (!before.hasUnsent) return Sent.Nothing
         val book = before.handoff!!.book
         if (before.handoff.question || before.stopped) return Sent.Kept
+        retry.set()
 
         // Always read first: also after a write whose answer got lost.
         val found = files.read(book.fileName)
@@ -70,12 +77,13 @@ class Sender(
         val what = synchronized(store) {
             // Native has moved meanwhile, so this answer is about another version.
             if (store.state.base != before.base) return Sent.Later
-            if (found is Remote.Found) (parseRecord(found.text) as? Parsed.Known)?.record?.let {
-                store.saw(it)
-                notice(it, found.version)
+            val inDrive = (found as? Remote.Found)?.let { recordIn(it.text, book.id) }
+            if (found is Remote.Found) {
+                store.saw(timesIn(found.text))
+                inDrive?.let { notice(it, found.version) }
             }
             if (!store.state.hasUnsent) return Sent.Written
-            next(store.state, found)?.also(store::sending) ?: run {
+            next(store.state, found, inDrive)?.also(store::sending) ?: run {
                 store.stop()
                 return Sent.Kept
             }
@@ -90,43 +98,53 @@ class Sender(
         }
     }
 
-    /** A write whose answer got lost is in Drive after all, when its place and time are there. */
+    /**
+     * An earlier write is in Drive after all when a place and its time are there: the one that was being
+     * sent, the one still to be sent when that could not be stored, or the one handed over, as a write that
+     * [Ownership.takeBack] cut off can arrive later.
+     */
     private fun notice(inDrive: ProgressRecord, version: String) {
-        val lost = store.state.sending ?: return
-        if (version == store.state.base || !inDrive.pendingConflict.isNullOrEmpty()) return
-        val sent = lost.record
-        val ours = inDrive.deviceId == sent.deviceId && inDrive.listenedAt == sent.listenedAt &&
-            inDrive.partFileId == sent.partFileId && inDrive.partOffsetMs == sent.partOffsetMs &&
-            (inDrive.finished || !sent.finished)
-        if (ours) store.written(lost, inDrive, version)
+        val state = store.state
+        if (version == state.base || !inDrive.pendingConflict.isNullOrEmpty()) return
+        val handed = state.handoff?.record?.record.takeIf { state.known == null && state.handoff!!.unsent }
+        val written = listOfNotNull(
+            state.sending,
+            state.kept?.let { Sending(recordOf(state, it), heard = true) },
+            handed?.let { Sending(it, heard = false) },
+        ).find { (sent) ->
+            inDrive.deviceId == state.handoff?.device?.id && inDrive.listenedAt == sent.listenedAt &&
+                inDrive.partFileId == sent.partFileId && inDrive.partOffsetMs == sent.partOffsetMs &&
+                (inDrive.finished || !sent.finished)
+        }
+        if (written != null) store.landed(written, inDrive, version)
+    }
+
+    /** The kept place as a record, still without this device's name and the time of writing. */
+    private fun recordOf(state: Stored, kept: KeptPlace): ProgressRecord {
+        val record = state.record
+        return ProgressRecord(
+            state.handoff!!.book.id, kept.partFileId, kept.partOffsetMs, kept.bookPositionMs, kept.speed,
+            // A mark made elsewhere stays.
+            finished = kept.finished || record?.finished == true,
+            updatedAt = kept.listenedAt, listenedAt = kept.listenedAt, deviceId = "", deviceName = "",
+            pendingConflict = record?.pendingConflict, parId = record?.parId,
+        )
     }
 
     /** What to write, or null when that is not native's to decide. */
-    private fun next(state: Stored, found: Remote): Sending? {
+    private fun next(state: Stored, found: Remote, inDrive: ProgressRecord?): Sending? {
         val handoff = state.handoff!!
-        val version = (found as? Remote.Found)?.version
-        if (version != state.base) return null
-        val inDrive = (found as? Remote.Found)?.let { (parseRecord(it.text) as? Parsed.Known)?.record ?: return null }
+        if ((found as? Remote.Found)?.version != state.base) return null
+        if (found is Remote.Found && inDrive == null) return null
         if (state.known == null && handoff.record?.clear == false) return null
         val record = state.record
         if (!inDrive?.pendingConflict.isNullOrEmpty() || !record?.pendingConflict.isNullOrEmpty()) return null
 
-        val now = isoOf(clock.nowMs())
         val kept = state.kept
-        val next = if (kept == null) {
-            record!!.copy(listenedAt = listenedAtOf(record))
-        } else {
-            ProgressRecord(
-                handoff.book.id, kept.partFileId, kept.partOffsetMs, kept.bookPositionMs, kept.speed,
-                // A mark made elsewhere stays.
-                finished = kept.finished || record?.finished == true,
-                updatedAt = now, listenedAt = kept.listenedAt, deviceId = "", deviceName = "",
-                pendingConflict = record?.pendingConflict, parId = record?.parId,
-            )
-        }
+        val next = if (kept == null) record!!.copy(listenedAt = listenedAtOf(record)) else recordOf(state, kept)
         return Sending(
             next.copy(
-                updatedAt = now, deviceId = handoff.device.id, deviceName = handoff.device.name, markedBy = null,
+                updatedAt = isoOf(clock.nowMs()), deviceId = handoff.device.id, deviceName = handoff.device.name, markedBy = null,
                 parId = next.parId ?: inDrive?.parId,
             ),
             heard = kept != null,

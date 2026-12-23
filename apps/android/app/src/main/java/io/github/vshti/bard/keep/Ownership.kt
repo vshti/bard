@@ -37,7 +37,8 @@ interface Retry {
  * Who owns the place: only the owner saves it, and only native as the owner sends it. `BardNative` in
  * `bridge.ts` says how it passes on.
  *
- * Every change happens under the monitor of [store], together with the step on disk that belongs to it.
+ * Every change happens under the monitor of [store], together with the step on disk that belongs to it,
+ * and in the order of the calls to [Keep].
  * [owner], [mayWebWrite] and [screensMayCommand] take no lock and wait for nothing.
  */
 class Ownership(private val store: PlaceStore, private val clock: Clock, private val retry: Retry) {
@@ -80,11 +81,17 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         standing = standing.copy(onScreen = true)
     }
 
-    /** Android no longer shows Bard. */
-    fun left() = synchronized(store) {
+    /** Android no longer shows Bard, since [atMs] by [Clock.elapsedMs]: the event can come late. */
+    fun left(atMs: Long) = synchronized(store) {
         if (!standing.onScreen) return
-        val next = if (owner == Owner.Native) Owner.Native else Owner.Leaving(clock.elapsedMs() + TAKEOVER_MS)
+        val next = if (owner == Owner.Native) Owner.Native else Owner.Leaving(atMs + TAKEOVER_MS)
         standing = Standing(next, onScreen = false, given = false, visit = standing.visit + 1)
+        retryIfUnsent()
+    }
+
+    /** [takeBack] stopped it, and off screen the process can end before anything else sends. */
+    private fun retryIfUnsent() {
+        if (store.state.hasToSend) retry.set()
     }
 
     /** The screens are done, so native needn't wait. Late, with Bard on screen again, it means nothing. */
@@ -95,14 +102,20 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
     /** The page ended or starts anew, while the service lives on. */
     fun pageGone() = synchronized(store) {
         standing = standing.copy(owner = Owner.Native, given = false)
+        retryIfUnsent()
     }
 
     // ---- the place
 
-    /** False when it is ignored, as native owns the place. Throws IOException when it is not on disk. */
+    /**
+     * False when it is ignored, as native owns the place. Throws IOException when it is not on disk; it is
+     * what native goes on from all the same.
+     */
     fun putHandoff(h: Handoff): Boolean = synchronized(store) {
         if (owner == Owner.Native) return false
-        if (!store.handOff(h)) throw IOException("not on disk")
+        val onDisk = store.handOff(h)
+        if (!standing.onScreen) retryIfUnsent()
+        if (!onDisk) throw IOException("not on disk")
         true
     }
 
@@ -110,17 +123,16 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         if (owner == Owner.Native) store.save(p) else Saving.NotOurs
     }
 
-    /** False when the screens own the place, or nothing was handed over. */
-    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Boolean = synchronized(store) {
-        if (owner != Owner.Native || store.state.handoff == null) return false
-        store.move(record, version, to, deviceName)
-        true
+    /** Native goes to [to], in this [record] that Drive has as [version]. It has moved when this says OnDisk or InMemory. */
+    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Saving = synchronized(store) {
+        if (owner == Owner.Native) store.move(record, version, to, deviceName) else Saving.NotOurs
     }
 
     /**
      * Stops sending until Bard has left the screen, and gives what native has. It stays the owner until
-     * [returned] accepts. [live] is asked last. Throws [NotOnScreen], also when Bard leaves meanwhile, and
-     * IOException while what it would give is not on disk.
+     * [returned] accepts. [live] is asked in the background, after the last write and before the places are
+     * read: they are never older than it. Throws [NotOnScreen], also when Bard leaves meanwhile, and IOException while what it
+     * would give is not on disk.
      */
     suspend fun takeBack(live: suspend () -> Live?): GivenBack {
         val (visit, writing) = synchronized(store) {

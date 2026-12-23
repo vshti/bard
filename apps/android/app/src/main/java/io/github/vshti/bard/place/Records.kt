@@ -85,6 +85,23 @@ private fun JSONObject.putPlace(place: Place, fractions: Fractions) {
 /** When the place was last listened to. */
 fun listenedAtOf(r: ProgressRecord): String = r.listenedAt ?: r.updatedAt
 
+/**
+ * The same of a record's text, also when this Bard doesn't know all of it: a later place must be later than
+ * these too. None when it can't be read at all.
+ */
+fun timesIn(text: String): List<Long> {
+    if (!StrictJson(text).isValid()) return emptyList()
+    val json = try {
+        JSONObject(text)
+    } catch (e: JSONException) {
+        return emptyList()
+    }
+    val others = json.opt("pendingConflict") as? JSONArray ?: JSONArray()
+    val times = (0 until others.length()).map { (others.opt(it) as? JSONObject)?.opt("listenedAt") } +
+        (json.opt("listenedAt") ?: json.opt("updatedAt"))
+    return times.filterIsInstance<String>().map(::timeOf)
+}
+
 /** Every time of listening in a record, also those of the places it is in conflict with. */
 fun timesIn(r: ProgressRecord): List<Long> =
     (r.pendingConflict.orEmpty().map { it.listenedAt } + listenedAtOf(r)).map(::timeOf)
@@ -269,12 +286,12 @@ private class StrictJson(private val text: String) {
     }
 }
 
-/** The earliest time the web app's dates can hold. */
+/** The earliest time the web app's dates can hold; the latest is as far from 1970. */
 private const val OLDEST_MS = -8_640_000_000_000_000L
 
-/** An ISO date with its offset as a comparable number; an unreadable date is the oldest. */
+/** An ISO date with its offset as a comparable number; one that the web app can't read is the oldest. */
 fun timeOf(iso: String): Long = try {
-    OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+    OffsetDateTime.parse(iso).toInstant().toEpochMilli().takeIf { it in OLDEST_MS..-OLDEST_MS } ?: OLDEST_MS
 } catch (e: DateTimeException) {
     OLDEST_MS
 } catch (e: ArithmeticException) {

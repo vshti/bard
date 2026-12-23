@@ -8,6 +8,7 @@ import io.github.vshti.bard.place.timeOf
 import java.io.IOException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 
@@ -29,7 +30,10 @@ class Fate {
     }
 }
 
-/** What the web app's engine does with the place, as far as it matters here; its storage outlives the process. */
+/**
+ * What the web app's engine does with the place, as far as it matters here; its storage outlives the process.
+ * Where the engine would ask the user about another device's place, they take what was heard last.
+ */
 class Screens(private val drive: MemoryDrive) {
     var record: ProgressRecord? = null
     var base: String? = null
@@ -42,7 +46,24 @@ class Screens(private val drive: MemoryDrive) {
 
     /** Versions in Drive whose place this phone has seen. */
     val seen = mutableSetOf<String?>(null)
+
+    /** Those that the screens wrote. */
+    val wrote = mutableSetOf<String>()
+
+    /** What native wrote and may no longer know of, as the disk was full when its process ended. */
+    val forgotten = mutableSetOf<String>()
+
+    /**
+     * Whether the times contradict what really happened. It takes three things: the disk was full, the process
+     * ended, and the date was set back. Then nothing on the phone knows better, and Bard goes by the times.
+     */
+    fun datesMislead(inDrive: ProgressRecord?, mine: ProgressRecord?): Boolean =
+        inDrive != null && mine != null && inDrive.deviceId == "phone" && drive.entry!!.version in forgotten &&
+            (inDrive.number > mine.number) != (timeOf(inDrive.listenedAt!!) > timeOf(mine.listenedAt!!))
     private var acceptedNumber = 0L
+
+    /** What native heard since it last gave the place away. */
+    val heardNatively = mutableSetOf<Long>()
 
     private fun later(nowMs: Long) = maxOf(nowMs, latestMs + 1).also { latestMs = it }.let(::isoOf)
 
@@ -58,15 +79,14 @@ class Screens(private val drive: MemoryDrive) {
         n++
     }
 
-    /** Sends what waits; what another device wrote meanwhile is weighed first. */
+    /** Opens the book and sends what waits; what was written there meanwhile is weighed first. */
     fun flush() {
         val inDrive = drive.record
         if (drive.entry?.version != base && inDrive != null) {
             seen += drive.entry!!.version
             latestMs = maxOf(latestMs, timeOf(inDrive.listenedAt!!))
             base = drive.entry!!.version
-            val mine = record
-            if (mine == null || inDrive.number >= mine.number) {
+            if (staysThere(inDrive, record)) {
                 record = inDrive
                 unsent = false
                 chosen = null
@@ -74,8 +94,21 @@ class Screens(private val drive: MemoryDrive) {
                 unsent = true
             }
         }
-        if (unsent) base = drive.put(record!!).also(seen::add)
+        if (unsent) {
+            // Native can't know this either: a number says when it really was.
+            val older = (inDrive?.number ?: 0) > record!!.number && !datesMislead(inDrive, record)
+            assertFalse("the engine wrote an older place over a newer one", older)
+            base = drive.put(record!!).also(seen::add).also(wrote::add)
+        }
         unsent = false
+    }
+
+    /** Of this same device the one that was listened to later stays, by its time (R21). */
+    private fun staysThere(inDrive: ProgressRecord, mine: ProgressRecord?): Boolean = when {
+        mine == null -> true
+        inDrive.deviceId == mine.deviceId && inDrive.deviceId == "phone" ->
+            timeOf(inDrive.listenedAt!!) > timeOf(mine.listenedAt!!)
+        else -> inDrive.number >= mine.number
     }
 
     fun handoff(): Handoff = handoff(record, base) {
@@ -91,9 +124,13 @@ class Screens(private val drive: MemoryDrive) {
     fun store(place: NativeReturn): Boolean {
         var stays = false
         val (_, known, kept) = place
+        if (known != null && kept != null) assertEquals("what it goes on from", known.version, kept.base)
         for (time in listOfNotNull(known?.record?.listenedAt, kept?.listenedAt)) latestMs = maxOf(latestMs, timeOf(time))
         if (known != null && known.version != takenVersion) {
             seen += known.version
+            if (known.record.deviceId == "phone") {
+                assertEquals("heard natively", known.record.number in heardNatively, known.heard)
+            }
             if (known.heard) assertTrue("given again after it was accepted", known.record.number > acceptedNumber)
             if (known.heard || record == null || timeOf(known.record.listenedAt!!) >= timeOf(record!!.listenedAt!!)) {
                 record = known.record
@@ -107,7 +144,10 @@ class Screens(private val drive: MemoryDrive) {
         }
         if (kept != null && kept != takenKept) {
             assertTrue("given again after it was accepted", kept.number > acceptedNumber)
-            record = placeRecord(kept.number, kept.listenedAt)
+            // As `takeKept`: it was heard after the place here, and native may not have known that one's time.
+            val after = record?.takeIf { it.deviceId == "phone" }?.let { timeOf(it.listenedAt!!) + 1 } ?: 0
+            record = placeRecord(kept.number, isoOf(maxOf(timeOf(kept.listenedAt), after)))
+            latestMs = maxOf(latestMs, after)
             base = kept.base
             unsent = true
             chosen = null
@@ -119,14 +159,27 @@ class Screens(private val drive: MemoryDrive) {
     fun accepted(place: NativeReturn) {
         val heard = place.kept?.number ?: place.known?.takeIf { it.heard }?.record?.number
         acceptedNumber = maxOf(acceptedNumber, heard ?: 0)
+        heardNatively.clear()
     }
 }
 
 /** The phone, its screens, Drive and another device, and which place must not get lost. */
 class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClock, private val fate: Fate) {
     val screens = Screens(drive)
-    var phone = Phone(disk, clock, drive)
+    /** Android keeps it when the process ends. */
+    private val retry = FakeRetry()
+    var phone = Phone(disk, clock, drive, retry)
         private set
+
+    /** The versions that native wrote, and those from before the place last went over, either way. */
+    private val wrote = mutableSetOf<String>()
+    private val settled = mutableSetOf<String>()
+
+    /** The latest time in what native has read. */
+    private var readMs = 0L
+
+    /** How far the clock of the other device is ahead. */
+    var aheadMs = 0L
 
     /** The last number that was given out. */
     private var number = 0L
@@ -137,6 +190,9 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
 
     /** What an operation that may be cut short is about to make of it. */
     private var next: Long? = null
+
+    /** What native had when it was about to move. */
+    private var left: Long? = null
 
     /** Where Undo must lead, once native moved by itself. */
     private var undo: Long? = null
@@ -150,14 +206,21 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     /** The screens have the place. */
     var here = false
         private set
+
+    /** Those to a write: it is in Drive, and native is not told. */
     var loseAnswers = false
 
     init {
         disk.onWritten = ::noteDurable
-        drive.onItsWay = { if (it.isWrite) assertTrue("written while the screens may write", phone.ownership.maySend()) }
+        drive.onItsWay = {
+            assertTrue("nothing would send it if the process ended now", retry.isSet)
+            if (it.isWrite) assertTrue("written while the screens may write", phone.ownership.maySend())
+        }
         drive.before = { fate.step() }
         drive.after = {
+            if ("alt=media" in it.url) readMs = timeOf(drive.record!!.listenedAt!!)
             if (it.isWrite) {
+                wrote += drive.entry!!.version
                 val write = drive.writes.last()
                 assertTrue("written over a place nobody here has seen", write.over in screens.seen)
                 screens.seen += drive.entry!!.version
@@ -165,7 +228,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
                 assertTrue("an older place was written over a newer one", before <= drive.record!!.number)
             }
             fate.step()
-            if (loseAnswers) throw NoAnswer()
+            if (loseAnswers && it.isWrite) throw NoAnswer()
         }
     }
 
@@ -196,11 +259,13 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
 
     fun restart() {
         fate.left = -1
-        phone = Phone(disk, clock, drive)
+        if (disk.failed) screens.forgotten += wrote
+        val before = phone.store.state
+        phone = Phone(disk, clock, drive, retry)
         here = false
         val there = phone.store.state
+        if (there.handoff != before.handoff) settled += wrote // it went over, and the process ended right after
         val arrived = next != null && there.place?.number == next
-        val left = durable
         last = if (arrived) next!! else durable
         undo = if (there.moved == null) null else if (arrived && durableUndo == null) left else durableUndo
         next = null
@@ -212,7 +277,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     // ---- what happens
 
     fun otherDevice() {
-        drive.put(placeRecord(++number, isoOf(clock.nowMs()), "ipad"))
+        drive.put(placeRecord(++number, isoOf(clock.nowMs() + aheadMs), "ipad"))
     }
 
     /** Sound while the screens own the place; they have loaded the player, also at a place they chose. */
@@ -223,11 +288,40 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         durable = number
     }
 
-    /** The screens send; what another device heard later counts then. */
+    /** The screens send; what another device, or this one, heard later counts then. */
     fun flushHere() {
+        val mine = screens.record
+        val there = drive.record
+        val misled = screens.datesMislead(there, mine)
         screens.flush()
-        last = screens.record?.number ?: 0
+        val stays = screens.record?.number ?: 0
+        if (!misled) assertEquals("the place on screen", maxOf(mine?.number ?: 0, there?.number ?: 0), stays)
+        last = stays
         durable = last
+    }
+
+    /** Everything works again: what native may send gets there without the screens, and the rest with them. */
+    suspend fun allArrives() {
+        clock.moreMs += TAKEOVER_MS
+        if (!here && phone.store.state.handoff != null) {
+            // Not always [last]: a hand-off that found the disk full is gone with its process, and only the screens have it.
+            val had = phone.store.state.place?.number
+            repeat(2) { send() } // the first may only find out that a lost answer was a yes
+            val state = phone.store.state
+            if (!state.stopped) {
+                assertFalse("still unsent", state.hasUnsent)
+                assertFalse(retry.isSet)
+                // The other device may have gone on from it since.
+                state.known?.let {
+                    assertEquals("sent", had, it.record.number)
+                    val wrote = drive.writes.any { write -> JSONObject(write.text).getLong("partOffsetMs") == had!! * 1000 }
+                    assertTrue("never written", wrote || it.version in screens.wrote || it.record.deviceId == "ipad")
+                }
+            }
+        }
+        if (!here) comeBack()
+        flushHere()
+        assertEquals("in Drive", last, drive.record?.number ?: 0)
     }
 
     fun chooseHere() {
@@ -247,7 +341,8 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
             phone.store.settleGoTo()
         }
         next = ++number
-        val saving = ownership.save(heard("f1", number * 1000))
+        screens.heardNatively += number
+        val saving = ownership.save(phone.heard("f1", number * 1000))
         assertTrue("$saving", saving == Saving.OnDisk || saving == Saving.InMemory)
         val ms = timeOf(phone.store.state.kept!!.listenedAt)
         assertTrue("not later than what was known", ms > latestMs)
@@ -260,8 +355,17 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     suspend fun send() {
         val stopped = phone.store.state.stopped
         val asked = drive.requests.size
-        phone.sender.sendNow()
+        readMs = 0
+        val sent = phone.sender.sendNow()
         if (stopped) assertEquals("asked after a collision", asked, drive.requests.size)
+        val stops = phone.store.state.stopped
+        if (sent == Sent.Kept) assertTrue("goes on after a collision", stops)
+        if (stops && !stopped) {
+            val causes = screens.wrote + screens.forgotten + settled
+            val cause = drive.record!!.deviceId == "ipad" || drive.entry!!.version in causes
+            assertTrue("stopped by its own write", cause)
+        }
+        if (sent == Sent.Kept || sent == Sent.Written) latestMs = maxOf(latestMs, readMs)
     }
 
     /** As the look before Play (Task 9). */
@@ -275,9 +379,10 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         if (found.deviceId != "ipad" || (mine != null && timeOf(found.listenedAt!!) <= timeOf(mine))) return
         next = found.number
         val had = state.moved != null
+        left = state.place?.number
         screens.seen += version // also when the process ends in the middle of it
-        if (!phone.ownership.move(found, version, found, "iPad")) return
-        if (!had) undo = state.place?.number
+        if (phone.ownership.move(found, version, found, "iPad") !in setOf(Saving.OnDisk, Saving.InMemory)) return
+        if (!had) undo = left
         last = found.number
     }
 
@@ -289,12 +394,14 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
             phone.ownership.putHandoff(handoff)
         } catch (_: IOException) {
         }
+        settled += wrote
         latestMs = maxOf(latestMs, screens.latestMs)
         undo = null
     }
 
     fun leave(done: Boolean) {
-        phone.ownership.left()
+        phone.leaves()
+        if (phone.store.state.hasToSend) assertTrue("no retry for what is unsent", retry.isSet)
         if (done) phone.ownership.leaveDone()
         here = false
     }
@@ -317,6 +424,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
                 val newer = phone.ownership.returned(back.id) { null }
                 if (newer == null) {
                     back.place?.let(screens::accepted)
+                    settled += wrote
                     phone.store.state.run {
                         assertNull(kept)
                         assertNull(known)
