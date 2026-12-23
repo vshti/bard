@@ -130,19 +130,19 @@ afterEach(() => vi.useRealTimers());
 
 describe('handOver', () => {
   test('nothing known of the book', async () => {
-    expect(await phone(drive).sync.handOver(BOOK)).toEqual({ record: null, base: null, unsent: false, question: false });
+    expect(await phone(drive).sync.handOver(BOOK)).toEqual({ record: null, base: null, unsent: false, question: false, latestAt: null });
   });
 
   test('everything sent: the version last written', async () => {
     const { handed, local } = await handedOver(drive);
-    expect(handed).toEqual({ record: local(), base: 'v1', unsent: false, question: false });
+    expect(handed).toEqual({ record: local(), base: 'v1', unsent: false, question: false, latestAt: local().listenedAt });
   });
 
   test('a queued place goes with the version it is based on', async () => {
     const p = await handedOver(drive);
     await p.save('f1', 20);
     p.kv.map.set(BASE, 'later'); // moved on without weighing the queued place
-    expect(await p.sync.handOver(BOOK)).toEqual({ record: p.local(), base: 'v1', unsent: true, question: false });
+    expect(await p.sync.handOver(BOOK)).toEqual({ record: p.local(), base: 'v1', unsent: true, question: false, latestAt: p.local().listenedAt });
   });
 
   test('an upload on its way still counts as unsent, on the version it goes over', async () => {

@@ -1186,13 +1186,9 @@ describe('Undo', () => {
     const checking = b.controller.recheck();
     await settle();
     expect(adopting.held()).toBe(true);
+    // Stored at the tap already (plan 3.1), so its read of Drive is the next one.
+    const reading = drive.hold('get');
     const undoing = b.controller.undoMove();
-    const { resolve } = b.sync;
-    let reading!: ReturnType<Drive['hold']>;
-    vi.spyOn(b.sync, 'resolve').mockImplementationOnce((...args) => {
-      reading = drive.hold('get');
-      return resolve.apply(b.sync, args);
-    });
     adopting.release();
     await checking;
     await settle();

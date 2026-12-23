@@ -196,6 +196,8 @@ function hereSince(r: ProgressRecord): number {
   return Math.min(timeOf(listenedAtOf(r)), timeOf(r.updatedAt));
 }
 
+const NEVER_MS = timeOf(NEVER_LISTENED);
+
 /** Whether a copy holds a place at all: opened or marked at the start is not listening (R7). */
 function holdsPlace(local: ProgressRecord | undefined): local is ProgressRecord {
   return !!local && (!!local.pendingConflict?.length || listenedAtOf(local) !== NEVER_LISTENED);
@@ -242,6 +244,8 @@ export interface ChosenPosition {
   partFileId: string;
   partOffsetMs: number;
   deviceId?: string;
+  /** When it was listened to, if known: a choice of it is later than that. */
+  listenedAt?: string;
 }
 
 /**
@@ -278,6 +282,10 @@ export class SyncEngine {
   private readonly comparedReturns = new Map<string, number>();
   /** Final review (R21): the books whose last `open()` got no answer from Drive. */
   private readonly unread = new Set<string>();
+  /** Plan 3.1 (R17): per book, the latest listening this device knows of, whoever's and by whatever clock. */
+  private readonly latest = new Map<string, number>();
+  /** Plan 3.1: per file, how often the user chose a place: an automatic answer from before a choice is dropped. */
+  private readonly choices = new Map<string, number>();
   private readonly conflictListeners = new Set<(bookId: string) => void>();
   private readonly changeListeners = new Set<(c: SyncChange) => void>();
   private readonly driveListeners = new Set<() => void>();
@@ -327,6 +335,32 @@ export class SyncEngine {
     for (const cb of [...this.driveListeners]) cb();
   }
 
+  /**
+   * Plan 3.1 (R17): when something heard or chosen at `ms` by the clock here
+   * counts as listened to: later than all listening known for the book, as the
+   * clock can have been set back, or another device's be ahead.
+   */
+  later(bookId: string, ms: number): string {
+    return new Date(Math.max(ms, (this.latest.get(bookId) ?? NEVER_MS) + 1)).toISOString();
+  }
+
+  private know(bookId: string, r: ProgressRecord | null | undefined): void {
+    if (!r) return;
+    this.knowTime(bookId, listenedAtOf(r));
+    if (Array.isArray(r.pendingConflict)) for (const e of r.pendingConflict) this.knowTime(bookId, e?.listenedAt);
+  }
+
+  private knowTime(bookId: string, listenedAt: string | undefined): void {
+    if (listenedAt !== undefined) this.latest.set(bookId, Math.max(timeOf(listenedAt), this.latest.get(bookId) ?? NEVER_MS));
+  }
+
+  /** The copy here; what it says of listening is known from then on. */
+  private async localRecord(bookId: string): Promise<ProgressRecord | undefined> {
+    const record = await this.local.get<ProgressRecord>(`progress/${bookId}`);
+    this.know(bookId, record);
+    return record;
+  }
+
   /** Whether the last `open()` of this book could not read Drive. */
   lookFailed(bookId: string): boolean {
     return this.unread.has(bookId);
@@ -349,7 +383,12 @@ export class SyncEngine {
       const timer = setTimeout(() => reject(new Error(`Drive did not answer in time: ${fileName}`)), READ_LIMIT_MS);
       this.remote
         .get(fileName)
-        .then(resolve, reject)
+        .then((file) => {
+          const record = file && fileName.startsWith('progress/') ? safeParse<ProgressRecord>(file.text) : null;
+          if (record) this.know(record.bookId, record);
+          resolve(file);
+        })
+        .catch(reject)
         .finally(() => clearTimeout(timer));
     });
   }
@@ -401,7 +440,7 @@ export class SyncEngine {
   /** `native`: a place `takeBack` has weighed already, and the version it goes on top of. */
   private async saveLocally(p: SavedPosition, native?: { base: string | null }): Promise<ProgressRecord> {
     const fileName = `progress/${p.bookId}.json`;
-    const base = await this.local.get<ProgressRecord>(`progress/${p.bookId}`);
+    const base = await this.localRecord(p.bookId);
     const kept = base && !native && (await this.keepNewer(base, p));
     if (kept) return kept;
     // Plan 1.2 Task 3 (I1): a merged conflict's head is the other device's
@@ -409,7 +448,8 @@ export class SyncEngine {
     // the pending entries first.
     const pendingConflict = base && this.pendingUnderOwn(base);
     const updatedAt = this.now().toISOString();
-    const listenedAt = (native ? p.listenedAt : this.placeTime(p, base)) ?? updatedAt;
+    const listenedAt = (native ? p.listenedAt : this.placeTime(p, base)) ?? this.later(p.bookId, this.now().getTime());
+    this.knowTime(p.bookId, listenedAt);
     const record: ProgressRecord = {
       ...p,
       schemaVersion: 1,
@@ -1211,7 +1251,7 @@ export class SyncEngine {
     },
   ): Promise<OpenResult> {
     const fileName = `progress/${bookId}.json`;
-    let localRecord = (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null;
+    let localRecord = (await this.localRecord(bookId)) ?? null;
 
     // A position queued on top of this very version is newer, whatever the clocks say.
     const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
@@ -1320,7 +1360,7 @@ export class SyncEngine {
     question?: Weighed,
     { at, there }: { at?: string; there?: ProgressRecord } = {},
   ): Promise<ProgressRecord | null> {
-    const tapped = at ?? this.now().toISOString();
+    const tappedMs = at !== undefined ? timeOf(at) : this.now().getTime();
     const compared = question?.version !== undefined ? question.version : this.compared.get(bookId);
     if (compared === undefined) return null;
     const returns = question ? (question.returns ?? 0) : this.returnsCompared(bookId);
@@ -1330,16 +1370,19 @@ export class SyncEngine {
       let record: ProgressRecord | null = null;
       if (stay) {
         const { markedBy: _mark, ...place } = withoutConflict(stay);
+        await this.localRecord(bookId);
+        this.know(bookId, stay);
         record = {
           ...place,
           updatedAt: this.now().toISOString(),
-          listenedAt: await this.chosenAt(bookId, tapped),
+          listenedAt: this.later(bookId, tappedMs),
           deviceId: this.device.id,
           deviceName: this.device.name,
         };
         await this.local.set(chosenKey(fileName), true);
         await this.local.set<QueueItem>(`syncq/${fileName}`, { text: JSON.stringify(record), baseVersion: compared });
         await this.local.set(`progress/${bookId}`, record);
+        this.know(bookId, record);
       } else {
         await this.local.del(chosenKey(fileName));
         const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
@@ -1405,6 +1448,15 @@ export class SyncEngine {
     if (returns !== this.returnsOf(fileName)) throw new RemoteMovedError();
   }
 
+  private choicesOf(fileName: string): number {
+    return this.choices.get(fileName) ?? 0;
+  }
+
+  /** Nor does an automatic answer over the user's own, given while Drive was read for it. In a `locally` turn. */
+  private nothingChosen(fileName: string, choices: number): void {
+    if (choices !== this.choicesOf(fileName)) throw new RemoteMovedError();
+  }
+
   /**
    * Applies the user's conflict choice: writes the chosen position with
    * `pendingConflict` cleared, everywhere — remote directly when online, or
@@ -1445,20 +1497,23 @@ export class SyncEngine {
     stored?: (record: ProgressRecord) => void,
   ): Promise<ProgressRecord> {
     const returns = opts?.asked ? (opts.asked.returns ?? 0) : this.returnsCompared(bookId);
-    const at = opts?.at ?? this.now().toISOString();
+    const tappedMs = opts?.at !== undefined ? timeOf(opts.at) : this.now().getTime();
+    const fileName = `progress/${bookId}.json`;
+    if (opts?.listenedAt === undefined) this.choices.set(fileName, this.choicesOf(fileName) + 1);
+    const choices = this.choicesOf(fileName);
     const taking = this.takeTurn();
     let choice: StoredChoice | undefined;
     try {
       // The user's own choice is not weighed again, so closing the app while
       // Drive is slow must not lose it.
-      if (opts?.listenedAt === undefined) choice = await this.storeChoice(bookId, chosen, opts, returns, at);
+      if (opts?.listenedAt === undefined) choice = await this.storeChoice(bookId, chosen, opts, returns, tappedMs);
     } catch (err) {
       void taking.then((release) => release());
       throw err;
     }
     const release = await taking;
     try {
-      return await this.resolveOnce(bookId, chosen, opts, { choice, stored, returns, release });
+      return await this.resolveOnce(bookId, chosen, opts, { choice, stored, returns, choices, release });
     } finally {
       release();
     }
@@ -1473,7 +1528,7 @@ export class SyncEngine {
     chosen: ChosenPosition,
     opts: ResolveOptions | undefined,
     returns: number,
-    tapped: string,
+    tappedMs: number,
   ): Promise<StoredChoice> {
     const fileName = `progress/${bookId}.json`;
     return this.locally(async () => {
@@ -1481,7 +1536,10 @@ export class SyncEngine {
       const baseVersion = await this.seenVersion(bookId, opts);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
       const mark = queued?.mode === 'finished' ? queued.finished : undefined;
-      const at = await this.chosenAt(bookId, tapped);
+      await this.localRecord(bookId);
+      this.knowTime(bookId, chosen.listenedAt);
+      const at = this.later(bookId, tappedMs);
+      this.knowTime(bookId, at);
       const record = await this.resolvedRecord(bookId, chosen, { ...opts, at }, null, mark);
       const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve' };
       await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
@@ -1490,13 +1548,6 @@ export class SyncEngine {
       await this.local.set(`syncbase/${fileName}`, baseVersion);
       return { mark, finished: record.finished, at };
     });
-  }
-
-  /** The time of a choice; after what this device last stored, as a save made before the tap may have ended after it. */
-  private async chosenAt(bookId: string, tapped: string): Promise<string> {
-    const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
-    if (local?.deviceId !== this.device.id || timeOf(listenedAtOf(local)) < timeOf(tapped)) return tapped;
-    return new Date(timeOf(listenedAtOf(local)) + 1).toISOString();
   }
 
   /** R10: whether what is being stored answers a question, so that only the user may answer what follows from it. */
@@ -1517,10 +1568,11 @@ export class SyncEngine {
     bookId: string,
     chosen: ChosenPosition,
     opts: ResolveOptions | undefined,
-    { choice, stored, returns, release }: {
+    { choice, stored, returns, choices, release }: {
       choice: StoredChoice | undefined;
       stored: ((record: ProgressRecord) => void) | undefined;
       returns: number;
+      choices: number;
       release: () => void;
     },
   ): Promise<ProgressRecord> {
@@ -1548,6 +1600,7 @@ export class SyncEngine {
     }
     const { resolved, item } = await this.locally(async () => {
       this.nothingCameBack(fileName, returns);
+      if (automatic) this.nothingChosen(fileName, choices);
       const mark = await this.markOn(choice, fileName);
       const resolved = await this.resolvedRecord(bookId, chosen, choice ? { ...opts, at: choice.at } : opts, base, mark);
       const landed = this.coverUpload(uploading, { seen: baseVersion, read: reachable, automatic });
@@ -1648,9 +1701,10 @@ export class SyncEngine {
    */
   async adopt(record: ProgressRecord, stored?: (record: ProgressRecord) => void): Promise<ProgressRecord> {
     const returns = this.returnsCompared(record.bookId);
+    const choices = this.choicesOf(`progress/${record.bookId}.json`);
     const release = await this.takeTurn();
     try {
-      return await this.adoptOnce(record, stored, returns, release);
+      return await this.adoptOnce(record, stored, { returns, choices, release });
     } finally {
       release();
     }
@@ -1659,8 +1713,7 @@ export class SyncEngine {
   private async adoptOnce(
     record: ProgressRecord,
     stored: ((record: ProgressRecord) => void) | undefined,
-    returns: number,
-    release: () => void,
+    { returns, choices, release }: { returns: number; choices: number; release: () => void },
   ): Promise<ProgressRecord> {
     const fileName = `progress/${record.bookId}.json`;
     const seenVersion = await this.comparedVersion(record.bookId);
@@ -1677,6 +1730,7 @@ export class SyncEngine {
 
     const adopted = await this.locally(async () => {
       this.nothingCameBack(fileName, returns);
+      this.nothingChosen(fileName, choices);
       this.coverUpload(uploading, { seen: seenVersion, read: reachable, automatic: true });
       return this.adoptLocally(record, seenVersion, uploading !== null);
     });
@@ -1769,10 +1823,10 @@ export class SyncEngine {
    */
   handOver(
     bookId: string,
-  ): Promise<{ record: ProgressRecord | null; base: string | null; unsent: boolean; question: boolean }> {
+  ): Promise<{ record: ProgressRecord | null; base: string | null; unsent: boolean; question: boolean; latestAt: string | null }> {
     const queueKey = `syncq/progress/${bookId}.json`;
     return this.locally(async () => {
-      let record = (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null;
+      let record = (await this.localRecord(bookId)) ?? null;
       let base = (await this.local.get<string | null>(`syncbase/progress/${bookId}.json`)) ?? null;
       const queued = await this.local.get<QueueItem>(queueKey);
       if (queued?.mode === 'finished') {
@@ -1786,14 +1840,15 @@ export class SyncEngine {
       if (record && finished !== undefined) record = { ...record, finished };
       const chosen = await this.local.get<boolean>(chosenKey(`progress/${bookId}.json`));
       const question = !!record?.pendingConflict?.length || !!chosen;
-      return { record, base, unsent: queued !== undefined, question };
+      const latest = this.latest.get(bookId);
+      return { record, base, unsent: queued !== undefined, question, latestAt: latest === undefined ? null : new Date(latest).toISOString() };
     });
   }
 
   /** The place here, for a player that stands on it already; `returns` as in an `OpenResult`. */
   standing(bookId: string): Promise<{ record: ProgressRecord | null; returns: number }> {
     return this.locally(async () => ({
-      record: (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null,
+      record: (await this.localRecord(bookId)) ?? null,
       returns: this.returnsOf(`progress/${bookId}.json`),
     }));
   }
@@ -1825,6 +1880,8 @@ export class SyncEngine {
   async takeBack({ bookId, known, kept }: Pick<NativeReturn, 'bookId' | 'known' | 'kept'>): Promise<void> {
     const fileName = `progress/${bookId}.json`;
     const takenKey = `taken/${bookId}`;
+    this.know(bookId, known?.record);
+    this.knowTime(bookId, kept?.listenedAt);
     const record = await this.locally(async () => {
       const taken = (await this.local.get<Taken>(takenKey)) ?? { version: null, kept: null };
       const keptText =

@@ -52,6 +52,14 @@ class Phone {
     const { kv } = this;
     // What a page that was killed still tries reaches nothing.
     const while_ = <A extends unknown[], T>(fn: (...a: A) => Promise<T>) => (...a: A) => (alive.yes ? fn(...a) : never);
+    // Nor does an answer that comes after its end.
+    const within = async (answer: Promise<unknown>) => (await answer, alive.yes ? answer : never);
+    const ofPage = new Proxy(this.native, {
+      get: (n, k) => {
+        const value: unknown = Reflect.get(n, k, n);
+        return typeof value !== 'function' ? value : k === 'onScreen' ? value.bind(n) : while_(async (...a) => within((value as (...a: unknown[]) => Promise<unknown>).apply(n, a)));
+      },
+    });
     const store = { get: while_(async <T>(k: string) => (await this.slowStore, kv.get<T>(k))), set: while_(kv.set), del: while_(kv.del), keys: while_(kv.keys) } as KeyValueStore;
     const fetch = while_(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -68,7 +76,7 @@ class Phone {
     this.app = await bootDevice(online, { kv: store, name: 'phone' } as unknown as Device, {
       player: this.player,
       settings: { followLastPosition: this.follow },
-      platform: { usesServiceWorker: false, createHandover: (ctx) => createHandover({ ctx, native: this.native }) },
+      platform: { usesServiceWorker: false, createHandover: (ctx) => createHandover({ ctx, native: ofPage }) },
       ...over,
     });
     await rest();
@@ -1703,24 +1711,6 @@ describe('a place that was chosen is followed only once', () => {
     expect(phone.player.loaded!.offsetMs).toBe(10 * MIN);
   });
 
-  test('an automatic move counts from when Bard began to look, not from when Drive answered', async () => {
-    await started();
-    await wait(MIN);
-    ipad(90);
-    const gate = deferred();
-    phone.slowReads = gate.promise;
-    const began = Date.now();
-    void phone.ctx.controller.recheck();
-    await wait(5_000);
-    vi.spyOn(phone.player, 'load').mockReturnValue(never);
-    phone.native.handoffs = [];
-    gate.resolve();
-    await rest();
-    const goTo = phone.native.handoffs.at(-1)!.goTo!;
-    expect(goTo.partOffsetMs).toBe(90 * MIN);
-    expect(Date.parse(goTo.chosenAt) - began).toBeLessThan(1_000);
-  });
-
   test('chosen again later, it is followed again', async () => {
     await followed();
     await returned();
@@ -1799,5 +1789,271 @@ describe('an Undo nobody had time to use', () => {
     await restart();
     expect(state().bookMs).toBe(150 * MIN);
     expect(get(positionMove)).toMatchObject({ previous: { partOffsetMs: 10 * MIN } });
+  });
+});
+
+// ------------------------------------------------------------ fix round 3
+
+const HOUR = 60 * MIN;
+const setBack = (): void => void vi.setSystemTime(Date.now() - HOUR);
+
+describe('a book whose opening was cut short', () => {
+  test('is not opened again over the sound native plays of it', async () => {
+    await started();
+    phone.slowReads = never;
+    const opened = phone.ctx.openBook(get(library).books[BOOK]!);
+    await wait(100);
+    await phone.leave();
+    await wait(14_000);
+    phone.native.play();
+    phone.native.hear(41 * MIN);
+    phone.slowReads = null;
+    phone.player.calls.length = 0;
+    await phone.comeBack();
+    await wait(5_000);
+    expect(phone.player.calls).toEqual([]);
+    expect([state().bookMs / MIN, state().playing, phone.player.state]).toEqual([41, true, 'playing']);
+    expect((await opened).kind).toBe('ok');
+  });
+
+  test('nor over another book that the listener started since', async () => {
+    await started();
+    phone.native.fails.putHandoff = 99;
+    phone.slowReads = never;
+    const opened = phone.ctx.openBook(get(library).books[OTHER]!);
+    await wait(100);
+    await phone.leave();
+    await wait(16_000);
+    phone.native.play();
+    phone.native.hear(41 * MIN);
+    phone.slowReads = null;
+    phone.native.fails.putHandoff = 0;
+    phone.player.calls.length = 0;
+    await phone.comeBack();
+    await wait(5_000);
+    expect(phone.player.calls).toEqual([]);
+    expect([state().bookId, state().bookMs / MIN, phone.player.state]).toEqual([BOOK, 41, 'playing']);
+    expect((await opened).kind).toBe('superseded');
+  });
+});
+
+test('an Undo tapped while a look hangs is stored at once, and a glance does not take it away', async () => {
+  const [, { before, tap }] = TAPS[0]!;
+  await before();
+  phone.slowReads = never;
+  void phone.ctx.controller.recheck();
+  await rest();
+  void tap().catch(() => {});
+  await rest();
+  expect(minOf(phone.local())).toBe(10);
+  await phone.leave();
+  await wait(6_000);
+  await phone.comeBack();
+  await phone.leave();
+  await wait(16_000);
+  phone.native.play();
+  expect(phone.player.loaded!.offsetMs).toBe(10 * MIN);
+  phone.native.hear(15 * MIN);
+  phone.native.stop();
+  phone.slowReads = null;
+  await phone.comeBack();
+  await wait(20_000); // the reads that hang have a limit
+  expect([state().bookMs / MIN, minOf(phone.local()), drivePlace(), get(positionMove)]).toEqual([15, 15, 15, null]);
+});
+
+test('a choice that could not be stored is not taken for one that native has', async () => {
+  const [, { before, tap }] = TAPS[0]!;
+  await before();
+  const full = deferred();
+  const resolve = vi.spyOn(phone.ctx.sync, 'resolve').mockReturnValue(full.promise.then(() => Promise.reject(new Error('disk full'))));
+  void tap().catch(() => {});
+  await phone.leave();
+  await wait(14_000);
+  full.resolve();
+  resolve.mockRestore();
+  await phone.comeBack();
+  await wait(3_000);
+  await rest();
+  expect([state().bookMs, get(positionMove)?.previous?.partOffsetMs]).toEqual([90 * MIN, 10 * MIN]);
+});
+
+test('a choice native never heard of does not lead back from what it played on to', async () => {
+  const [, { before, tap }] = TAPS[0]!;
+  await before();
+  phone.native.fails.putHandoff = 99;
+  phone.slowReads = never;
+  void tap().catch(() => {});
+  await phone.leave();
+  await wait(16_000);
+  phone.native.play();
+  phone.native.hear(100 * MIN);
+  phone.native.stop();
+  phone.native.fails.putHandoff = 0;
+  await phone.comeBack();
+  await phone.leave();
+  await wait(16_000);
+  phone.native.play();
+  expect(phone.player.loaded!.offsetMs).toBe(100 * MIN);
+});
+
+test('an Undo tapped while an automatic move is being loaded is still where native starts', async () => {
+  const [, { before, tap }] = TAPS[0]!;
+  await before();
+  ipad(95);
+  const loading = deferred();
+  const load = phone.player.load.bind(phone.player);
+  vi.spyOn(phone.player, 'load').mockImplementationOnce(async (...args) => (await loading.promise, load(...args)));
+  void phone.ctx.controller.recheck();
+  await rest();
+  phone.slowReads = never;
+  void tap().catch(() => {});
+  await rest();
+  loading.resolve();
+  await rest();
+  await phone.leave();
+  await wait(16_000);
+  phone.native.play();
+  expect(phone.player.loaded!.offsetMs).toBe(10 * MIN);
+});
+
+describe('the clock of the phone is set back', () => {
+  /** Moved from 10 to the iPad's 90, with the bar up. */
+  const before = () => TAPS[0]![1].before();
+  /** Undo with a slow Drive, and off the screen. */
+  async function undoAndLock(): Promise<void> {
+    phone.slowReads = never;
+    void phone.ctx.services.undoMove().catch(() => {});
+    await phone.leave();
+    await wait(13_500);
+  }
+  async function hears(from: number, to: number): Promise<void> {
+    phone.native.play();
+    expect(phone.player.loaded!.offsetMs / MIN).toBe(from);
+    phone.native.hear(to * MIN);
+    phone.native.stop();
+  }
+  async function shows(min: number): Promise<void> {
+    phone.slowReads = null;
+    await phone.comeBack();
+    await wait(3_000);
+    await rest();
+    expect([state().bookMs / MIN, minOf(phone.local()), drivePlace()]).toEqual([min, min, min]);
+  }
+
+  test('between the tap and native listening', async () => {
+    await before();
+    await undoAndLock();
+    setBack();
+    await hears(10, 100);
+    await shows(100);
+    await phone.leave();
+    await wait(1_000);
+    await hears(100, 101);
+    await shows(101);
+  });
+
+  test('between native listening and the tap', async () => {
+    await before();
+    await phone.leave();
+    await wait(1_000);
+    await hears(90, 95);
+    await shows(95);
+    expect(get(positionMove)).toMatchObject({ previous: { partOffsetMs: 10 * MIN } });
+    setBack();
+    await undoAndLock();
+    await hears(10, 15);
+    await shows(15);
+  });
+
+  test('and the page is ended right after the tap: the choice stands', async () => {
+    await before();
+    await phone.leave();
+    await wait(1_000);
+    await hears(90, 95);
+    await shows(95);
+    setBack();
+    phone.slowReads = never;
+    void phone.ctx.services.undoMove().catch(() => {});
+    await rest();
+    phone.kill();
+    phone.slowReads = null;
+    phone.player.loaded = null;
+    await phone.boot();
+    await phone.open();
+    await wait(3_000);
+    expect([state().bookMs / MIN, drivePlace()]).toEqual([10, 10]);
+  });
+
+  test('then listened to on screen, and natively, and on screen', async () => {
+    await started();
+    setBack();
+    await phone.hear(12);
+    expect([minOf(phone.local()), drivePlace()]).toEqual([12, 12]);
+    await phone.leave();
+    await wait(1_000);
+    setBack();
+    await hears(12, 40);
+    await shows(40);
+    setBack();
+    await phone.hear(42);
+    expect([state().bookMs / MIN, minOf(phone.local()), drivePlace()]).toEqual([42, 42, 42]);
+    phone.kill();
+    phone.player.loaded = null;
+    await phone.boot();
+    await phone.open();
+    expect(state().bookMs / MIN).toBe(42);
+  });
+
+  test('a second Undo, after the first was followed', async () => {
+    await before();
+    await undoAndLock();
+    await hears(10, 100);
+    await shows(100);
+    ipad(120);
+    await phone.ctx.controller.recheck();
+    await rest();
+    expect(state().bookMs / MIN).toBe(120);
+    vi.setSystemTime(Date.now() - 6 * HOUR);
+    await undoAndLock();
+    await hears(100, 103);
+    await shows(103);
+  });
+
+  test('an old hand-off once more, after the clock went back', async () => {
+    await before();
+    await undoAndLock();
+    const old = structuredClone(phone.native.handoff!);
+    await hears(10, 100);
+    await shows(100);
+    setBack();
+    await phone.native.putHandoff(old);
+    phone.kill();
+    await hears(100, 101);
+  });
+
+  test('sound that goes on while nobody has taken hold of it still counts', async () => {
+    await started();
+    await phone.ctx.controller.togglePlay();
+    await phone.leave();
+    phone.player.loaded!.sources = phone.player.loaded!.sources.map((s) => ({ ...s, fileId: `new-${s.fileId}` }));
+    phone.native.handoff!.book.parts.forEach((p) => (p.fileId = `new-${p.fileId}`));
+    phone.native.hear(40 * MIN);
+    setBack();
+    phone.slowReads = never;
+    await phone.comeBack();
+    phone.player.reach(41 * MIN);
+    void phone.ctx.openBook(get(library).books[OTHER]!);
+    await rest();
+    expect(minOf(phone.local())).toBe(41);
+  });
+
+  test('the service starts anew after it went there', async () => {
+    await before();
+    await undoAndLock();
+    await hears(10, 100);
+    setBack();
+    phone.native.restart();
+    await hears(100, 101);
+    await shows(101);
   });
 });

@@ -3,9 +3,9 @@ import { registerPlugin } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
 
-/** A place to go to, chosen at `chosenAt`: the user's tap, or when Bard began the look that led to an automatic move. */
+/** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
 export interface ChosenPlace extends FilePlace {
-  chosenAt: string;
+  n: number;
 }
 
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
@@ -32,16 +32,40 @@ export interface Handoff {
   /**
    * A place that is stored, or just chosen by the user, and that the player was
    * not moved to yet; null at any other time, also when `record` is behind the
-   * player. The native part goes there before it plays, and saves nothing for
-   * the place it leaves. It is void once the player was loaded or sought after
-   * this hand-off. Until then `live` still says where the player really is.
+   * player. Until it is followed, `live` still says where the player really is.
    *
-   * It is followed once (ruling R14): the native part ignores it unless
-   * `chosenAt` is later than the last place it saved as the owner for this
-   * book. It keeps that time on disk per book, also past `returned` and a new
-   * hand-off, so one that comes twice or late takes nobody back.
+   * The native part follows it once (ruling R16). It keeps one number on disk
+   * for all books, `done`: the highest `n` it followed or that became void.
+   * That stays past `returned`, a new hand-off and a restart; without a stored
+   * number it is 0. No clock is asked.
+   *
+   * - `n > done`: before it plays, or at once if sound plays when it takes the
+   *   place over, it loads that place and sets `done = n`, on disk before the
+   *   sound. It saves nothing for the place it leaves. This comes before its
+   *   own look in Drive on Play.
+   * - `n <= done`: it does as if `goTo` were null. So a hand-off that comes
+   *   twice, or late, takes nobody back.
+   * - Void, so `done = n` without going there: the player is loaded or sought
+   *   by anyone else after this hand-off (the screens, a headset), or a
+   *   hand-off with another `n` or none takes its place.
+   *
+   * With no `goTo` to follow, and nothing loaded, or paused in files that are
+   * not those of `book` (Bard was opening it), Play loads `book` at the last
+   * place it saved of it (`kept`, else `known`), else at `record`, else at the
+   * start.
    */
   goTo: ChosenPlace | null;
+  /**
+   * The latest time of listening known for this book, whoever's; null when
+   * there is none. Every `listenedAt` this phone writes is later than every
+   * time it knows for the book, on either side (ruling R17), as its clock can
+   * be set back. So the native part writes the latest of: now, this + 1 ms, the
+   * `listenedAt` of every record it read in Drive since + 1 ms, and its own
+   * last one + 1 ms. It keeps that latest time on disk, per book, until a new
+   * hand-off of the book brings one that is as late or later. The screens do
+   * the same, and count what `takeBack` gave them.
+   */
+  latestAt: string | null;
   speed: number;
   sleep: { kind: 'minutes'; endsAtMs: number } | { kind: 'endOfChapter' } | null;
   settings: {

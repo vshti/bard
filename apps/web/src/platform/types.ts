@@ -118,8 +118,11 @@ export interface PlatformPlayer {
 export interface Handover {
   /** Takes the place back for the first time. Resolves when that is done, or has failed once: it goes on trying. */
   start(): Promise<void>;
-  /** Resolves once the place is back, so a book may be opened. Rejects when that keeps failing. */
-  ready(): Promise<void>;
+  /**
+   * Resolves once the place is back, so a book may be opened, with how often
+   * Bard has left the screen so far. Rejects when that keeps failing.
+   */
+  ready(): Promise<number>;
   /** Whether the screens own the place right now. Asks the other part, as what was true earlier may not be. */
   owns(): Promise<boolean>;
   /**

@@ -11,7 +11,7 @@ import { get } from 'svelte/store';
 import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
-import { filePlaceOf } from '../../core/sync/place';
+import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
 import { indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import type { Handover } from '../types';
 import type { BardNative, Handoff, NativeReturn } from './bridge';
@@ -52,9 +52,11 @@ interface KeptMove {
   atMs: number;
   /** How long its bar was on screen while playing, in all pages together. */
   shownMs?: number;
-  /** The native part has the chosen place as `goTo`: it needs no Undo. */
+  /** The choice is stored, and the native part has it as `goTo`: it needs no Undo. */
   handed?: true;
 }
+/** The last `goTo.n` that was given out. */
+const CHOICE_KEY = 'handover/choice';
 /** Where a part of a native return goes that can't be read: nothing is thrown away. */
 const UNREADABLE = 'unreadable/';
 const unreadableKey = (atMs: number): string => `${UNREADABLE}${atMs}`;
@@ -98,7 +100,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   let given = 0;
   /** What `attach` left to do, for when the native part has heard that all is stored. */
   let rest: (() => Promise<void>) | null = null;
-  let waiters: Array<{ resolve: () => void; reject: (e: Error) => void }> = [];
+  let waiters: Array<{ resolve: (visits: number) => void; reject: (e: Error) => void }> = [];
 
   /** Resolves when Bard comes, goes, or the place changes hands. */
   let changed: Promise<void>;
@@ -207,7 +209,9 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         const text = JSON.stringify(handoff);
         if (handoff && text !== last && (await owns())) {
           await within(native.putHandoff(handoff), CALL_MS);
-          const arrived = !!handoff.goTo && (await ask(OWNER_MS)) === true;
+          const { goTo, record } = handoff;
+          // Only when it is the stored place too: else a goTo that is withdrawn would take the choice with it.
+          const arrived = !!goTo && !!record && equalPlace(goTo, record) && (await ask(OWNER_MS)) === true;
           headed = arrived ? handoff.book.id : null;
           if (arrived) markHanded(handoff.book.id);
           if (visit === visits) last = text;
@@ -221,13 +225,25 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     delivering = null;
   }
 
+  /** The choice that got the last number: the controller keeps the object as long as it is the same one. */
+  let numbered: { place: FilePlace; n: number } | null = null;
+  async function numberOf(place: FilePlace): Promise<number> {
+    if (numbered?.place !== place) {
+      const n = ((await local.get<number>(CHOICE_KEY)) ?? 0) + 1;
+      await local.set(CHOICE_KEY, n); // first: a number is never given out twice
+      numbered = { place, n };
+    }
+    return numbered.n;
+  }
+
   async function makeHandoff(): Promise<Handoff | null> {
     const session = controller.session;
     if (!session) return null;
-    const { record, base, unsent, question } = await sync.handOver(session.bookId);
+    const { record, base, unsent, question, latestAt } = await sync.handOver(session.bookId);
     const now = controller.session;
     if (now?.bookId !== session.bookId) return makeHandoff();
-    const { goTo } = now; // it may have been reached since
+    const place = now.goTo; // it may have been reached since
+    const goTo = place && { ...place, n: await numberOf(place) };
     const { bookId: id, title, author, book, speed, sleep, undecided } = session;
     const { skipBackMs, skipForwardMs, skipSilence, volumeBoost, followLastPosition } = get(settings);
     const totalMs = book.parts.reduce((sum, p) => sum + p.durationMs, 0);
@@ -251,6 +267,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       unsent,
       question: question || undecided,
       goTo,
+      latestAt,
       speed,
       sleep,
       settings: {
@@ -412,7 +429,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         usable = true;
         const ready = waiters;
         waiters = [];
-        for (const w of ready) w.resolve();
+        for (const w of ready) w.resolve(visits);
         showKeptMove();
       }
       await answer(native.returned(given));
@@ -635,7 +652,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       kick();
       await Promise.race([first, pause(START_MS)]);
     },
-    ready: () => (usable ? Promise.resolve() : new Promise((resolve, reject) => waiters.push({ resolve, reject }))),
+    ready: () => (usable ? Promise.resolve(visits) : new Promise((resolve, reject) => waiters.push({ resolve, reject }))),
     owns,
     mayCommand,
     dispose() {

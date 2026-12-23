@@ -96,3 +96,21 @@ test('playing while Drive is asked: the place is recorded at the time it was hea
   for (const [, , opts] of recorded.mock.calls) expect(Date.parse(opts!.listenedAt!)).toBeLessThanOrEqual(START + 21 * MIN);
   expect(recorded).toHaveBeenCalled();
 });
+
+test('a choice made while an automatic answer reads Drive is not covered by that', async () => {
+  const d = await heardTo10({ follow: false });
+  const theirs = ipad();
+  at(20);
+  await d.sync.open(BOOK);
+  let answer!: () => void;
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  const get = drive.get;
+  drive.get = async (n) => (await slow, get(n));
+  const adopting = d.sync.adopt(theirs).then(() => 'adopted', (e: Error) => e.name);
+  await settle();
+  const choosing = d.sync.resolve(BOOK, place(3), { asked: {} });
+  answer();
+  expect(await adopting).toBe('RemoteMovedError');
+  await choosing;
+  expect([savedAt(d.local()), savedAt(drive.record())]).toEqual(['f1@3', 'f1@3']);
+});

@@ -5,6 +5,7 @@
  */
 import type { BardNative, Handoff, KeptPlace, NativeReturn } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
+import { listenedAtOf } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
 import type { FakeDrive } from '../integration/fakeDrive';
 import { FakePlayer } from '../integration/harness';
@@ -58,8 +59,10 @@ export class FakeNative implements BardNative {
   known: NativeReturn['known'] = null;
   /** Per book, a place that was not sent and not acknowledged yet. A new hand-off leaves it. */
   private readonly keptOf = new Map<string, KeptPlace>();
-  /** Per book, when the last place it saved was heard: on disk, whatever is acknowledged or handed over. */
-  private readonly heardAtMs = new Map<string, number>();
+  /** On disk: the highest `goTo.n` it followed, or that is void. */
+  private done = 0;
+  /** On disk, per book: the latest time of listening it knows of. */
+  private readonly latestMs = new Map<string, number>();
   /** Commands of the screens that came when the player was not theirs. */
   readonly trespasses: string[] = [];
   moved: NativeReturn['moved'] = null;
@@ -85,8 +88,6 @@ export class FakeNative implements BardNative {
   private lastId = 0;
   /** `takeBack` was answered since Bard came on screen: its player is on screen too. */
   private given = false;
-  /** The player still has to go to `handoff.goTo`. */
-  private mustGo = false;
   private givenAt = new Map<number, { kept: KeptPlace | null; known: NativeReturn['known']; moved: NativeReturn['moved'] }>();
   private listener: ((e: { shown: boolean; atMs: number }) => void) | null = null;
   /** Events the web code has not run yet, while it is frozen. */
@@ -100,7 +101,7 @@ export class FakeNative implements BardNative {
   ) {
     player.onCommand = (command) => {
       if (this.ownsPlace && !(this.onScreenNow && this.given)) this.trespasses.push(command);
-      if (command === 'load' || command === 'seek') this.mustGo = false;
+      if (command === 'load' || command === 'seek') this.settle();
     };
   }
 
@@ -113,8 +114,31 @@ export class FakeNative implements BardNative {
   }
 
   get ownsPlace(): boolean {
-    if (this.owner === 'leaving' && Date.now() - this.leftAtMs >= 15_000) this.owner = 'native';
+    if (this.owner === 'leaving' && Date.now() - this.leftAtMs >= 15_000) this.takeOver();
     return this.owner === 'native';
+  }
+  private takeOver(): void {
+    this.owner = 'native';
+    if (this.player.state === 'playing') this.follow();
+  }
+
+  /** `handoff.goTo` was followed, or is void. */
+  private settle(): void {
+    this.done = Math.max(this.done, this.handoff?.goTo?.n ?? 0);
+  }
+  private follow(): void {
+    const { goTo } = this.handoff ?? {};
+    if (!goTo || goTo.n <= this.done) return;
+    this.settle();
+    this.put(goTo);
+  }
+  /** Loads the book of the hand-off at this place. */
+  private put({ partFileId, partOffsetMs }: { partFileId: string; partOffsetMs: number }): void {
+    const { parts } = this.handoff!.book;
+    const partIndex = Math.max(0, parts.findIndex((p) => p.fileId === partFileId));
+    const loaded = this.player.loaded?.sources[partIndex]?.fileId === parts[partIndex]!.fileId ? this.player.loaded : null;
+    if (loaded) Object.assign(loaded, { partIndex, offsetMs: partOffsetMs });
+    else this.player.loaded = { sources: parts.map((p) => ({ fileId: p.fileId, url: '', durationMs: p.durationMs })) as PlaySource[], partIndex, offsetMs: partOffsetMs };
   }
 
   // ---- the phone
@@ -172,13 +196,11 @@ export class FakeNative implements BardNative {
     this.save();
   }
   play(): void {
-    const { goTo, book } = this.handoff!;
-    // Ruling R14: heard natively since it was chosen, so it was followed, or is out of date.
-    const old = !!goTo && Date.parse(goTo.chosenAt) <= (this.heardAtMs.get(book.id) ?? 0);
-    if (this.mustGo && goTo && !old) {
-      const partIndex = book.parts.findIndex((p) => p.fileId === goTo.partFileId);
-      Object.assign(this.player.loaded!, { partIndex, offsetMs: goTo.partOffsetMs });
-      this.mustGo = false;
+    this.follow();
+    const { book, record } = this.handoff!;
+    const loaded = this.player.loaded?.sources ?? [];
+    if (loaded.length !== book.parts.length || loaded.some((s, i) => s.fileId !== book.parts[i]!.fileId)) {
+      this.put(this.kept ?? this.known?.record ?? record ?? { partFileId: '', partOffsetMs: 0 });
     }
     this.state('playing');
     this.pausedAtMs = null;
@@ -197,16 +219,24 @@ export class FakeNative implements BardNative {
     const fileId = sources[partIndex]!.fileId;
     const parts = this.handoff?.book.parts ?? [];
     if (parts[partIndex]?.fileId !== fileId) return; // not the book it was handed
-    this.heardAtMs.set(this.handoff!.book.id, Date.now());
+    const listenedAt = this.later();
     this.kept = {
       partFileId: fileId,
       partOffsetMs: offsetMs,
       bookPositionMs: parts.slice(0, partIndex).reduce((sum, p) => sum + p.durationMs, 0) + offsetMs,
       speed: this.player.rate,
       finished,
-      listenedAt: new Date().toISOString(),
+      listenedAt,
       base: this.known?.version ?? this.handoff!.base,
     };
+  }
+  /** Now, but later than every time it knows for the book. */
+  private later(): string {
+    const { id } = this.handoff!.book;
+    const drive = this.known ? Date.parse(listenedAtOf(this.known.record)) : 0;
+    const ms = Math.max(Date.now(), (this.latestMs.get(id) ?? 0) + 1, drive + 1);
+    this.latestMs.set(id, ms);
+    return new Date(ms).toISOString();
   }
   /** One attempt to send, as on pause. */
   send(): string {
@@ -240,13 +270,15 @@ export class FakeNative implements BardNative {
       this.ignored++;
       return;
     }
+    if (this.handoff?.goTo?.n !== handoff.goTo?.n) this.settle();
     this.handoff = structuredClone(handoff);
+    const { id } = handoff.book;
+    this.latestMs.set(id, Math.max(this.latestMs.get(id) ?? 0, handoff.latestAt ? Date.parse(handoff.latestAt) : 0));
     this.handoffs.push(this.handoff);
     this.known = null;
-    this.mustGo = !!handoff.goTo;
   }
   async leave(): Promise<void> {
-    if (!this.onScreenNow) this.owner = 'native';
+    if (!this.onScreenNow) this.takeOver();
     await this.answer('leave');
   }
   async mayWrite(): Promise<boolean> {

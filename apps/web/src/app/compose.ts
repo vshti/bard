@@ -413,11 +413,22 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const entry = await index.ensure(raw);
       books.addEntry(entry);
       if (ticket !== openTicket) return { kind: 'superseded' as const };
+      let visit: number | undefined;
       for (let tries = 1; ; tries++) {
         if (ctx.handover) {
           // Bard may have left the screen meanwhile, and the place with it.
-          await ctx.handover.ready();
+          const now = await ctx.handover.ready();
           if (ticket !== openTicket) return { kind: 'superseded' as const };
+          if (tries > 1) {
+            // The controller took hold of it, or is opening it: again would stop what plays.
+            if (controller.currentBookId === book.id) {
+              const { record } = await ctx.sync.standing(book.id);
+              return record ? { kind: 'ok' as const, record } : { kind: 'none' as const };
+            }
+            // Bard was away: what the listener did there came after this tap.
+            if (now !== visit) return { kind: 'superseded' as const };
+          }
+          visit = now;
         }
         books.opened(entry);
         // As they show now: an edit may have come meanwhile.
@@ -425,7 +436,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Plan 1.6.1: a guess is read again behind it, for the next opening.
         if (tries === 1 && needsReading(entry)) void readAgain(book.id);
         if (!ctx.handover) return opened;
-        // Plan 3.1: without another tap, the place was taken away meanwhile. The tap counts once it is back.
+        // Plan 3.1: without another tap, the place was taken away meanwhile. See above, once it is back.
         const result = await opened;
         if (result.kind !== 'superseded' || ticket !== openTicket) return result;
         if (tries === OPEN_TRIES) throw new Error('The player does not say who has it.');
