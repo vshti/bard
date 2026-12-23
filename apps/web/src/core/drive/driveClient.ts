@@ -62,6 +62,14 @@ export class RangeNotHonouredError extends Error {
   }
 }
 
+/** Plan 3.1: something else may write now (the native part of the Android app). Nothing was sent; try later. */
+export class WriteHeldBackError extends Error {
+  constructor() {
+    super('Writing is held back');
+    this.name = 'WriteHeldBackError';
+  }
+}
+
 export class SyncTokenGoneError extends Error {
   constructor(message = 'Drive sync token is no longer valid; a full rescan is required') {
     super(message);
@@ -271,18 +279,27 @@ export class DriveClient {
     });
   }
 
-  /** Creates (POST multipart into appDataFolder) or updates (PATCH) an app file. */
-  async appDataPut(name: string, text: string): Promise<{ version: string }> {
-    return this.withRelist(name, (entry) => this.putEntry(name, text, entry));
+  /**
+   * Creates (POST multipart into appDataFolder) or updates (PATCH) an app file.
+   * `mayWrite` is asked before every attempt, as they can be a minute apart; a
+   * no throws `WriteHeldBackError`.
+   */
+  async appDataPut(name: string, text: string, mayWrite?: () => Promise<boolean>): Promise<{ version: string }> {
+    return this.withRelist(name, (entry) => this.putEntry(name, text, entry, mayWrite));
   }
 
-  private async putEntry(name: string, text: string, entry: AppFileEntry | undefined): Promise<{ version: string }> {
+  private async putEntry(
+    name: string,
+    text: string,
+    entry: AppFileEntry | undefined,
+    mayWrite: (() => Promise<boolean>) | undefined,
+  ): Promise<{ version: string }> {
     if (entry) {
       const res = await this.request(`${UPLOAD_URL}/${entry.fileId}?uploadType=media&fields=id,modifiedTime`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: text,
-      });
+      }, mayWrite);
       const meta = (await res.json()) as { id: string; modifiedTime: string };
       this.appFiles.set(name, { fileId: meta.id ?? entry.fileId, modifiedTime: meta.modifiedTime });
       return { version: meta.modifiedTime };
@@ -293,11 +310,11 @@ export class DriveClient {
       `--${boundary}\r\nContent-Type: application/json\r\n\r\n${metadata}\r\n` +
       `--${boundary}\r\nContent-Type: application/json\r\n\r\n${text}\r\n` +
       `--${boundary}--`;
-    const res = await this.request(`${UPLOAD_URL}?uploadType=multipart`, {
+    const res = await this.request(`${UPLOAD_URL}?uploadType=multipart&fields=id,modifiedTime`, {
       method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
       body,
-    });
+    }, mayWrite);
     const meta = (await res.json()) as { id: string; modifiedTime: string };
     this.appFiles.set(name, { fileId: meta.id, modifiedTime: meta.modifiedTime });
     return { version: meta.modifiedTime };
@@ -369,8 +386,9 @@ export class DriveClient {
     return this.appFiles.get(name);
   }
 
-  private async send(url: string, init: RequestInit | undefined): Promise<Response> {
+  private async send(url: string, init: RequestInit | undefined, mayWrite?: () => Promise<boolean>): Promise<Response> {
     const token = await this.tokens.getToken();
+    if (mayWrite && !(await mayWrite())) throw new WriteHeldBackError();
     const headers = new Headers(init?.headers);
     headers.set('Authorization', `Bearer ${token}`);
     return this.fetchFn(url, { ...init, headers });
@@ -400,13 +418,13 @@ export class DriveClient {
     return false;
   }
 
-  private async request(url: string, init?: RequestInit): Promise<Response> {
+  private async request(url: string, init?: RequestInit, mayWrite?: () => Promise<boolean>): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
-      let res = await this.send(url, init);
+      let res = await this.send(url, init, mayWrite);
       if (res.status === 401) {
         // Review Focus 1: one silent refresh and one retry; a second 401 is fatal.
         await this.tokens.getToken(true);
-        res = await this.send(url, init);
+        res = await this.send(url, init, mayWrite);
         if (res.status === 401) throw new AuthExpiredError();
       }
       if (res.status === 410) throw new SyncTokenGoneError();

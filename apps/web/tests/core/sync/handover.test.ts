@@ -1,0 +1,726 @@
+/**
+ * Plan 3.1: the engine hands a book to the native part of the Android app and
+ * takes it back. The shared cases are in `nativePlace.test.ts`; here is what
+ * can go wrong between the two: repeats, late uploads, marks, and the gate.
+ */
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { DriveClient } from '../../../src/core/drive/driveClient';
+import type { Bookmark, OpenResult, ProgressRecord } from '../../../src/core/sync/records';
+import { RemoteMovedError, SyncEngine, driveAppDataStore, type AppDataStore } from '../../../src/core/sync/syncEngine';
+import { FakeDrive } from '../../../src/dev/fakeDrive';
+import type { KeptPlace, NativeReturn } from '../../../src/platform/capacitor/bridge';
+import { BOOK, Drive, Kv, MIN, PROGRESS, THREE, at, real, savedAt, START } from '../player/placeDevices';
+
+type Return = Pick<NativeReturn, 'bookId' | 'known' | 'kept'>;
+const LOCAL = `progress/${BOOK}`;
+const QUEUE = `syncq/${PROGRESS}`;
+const BASE = `syncbase/${PROGRESS}`;
+const iso = (min: number) => new Date(START + min * MIN).toISOString();
+const place = (partFileId: string, min: number) => ({
+  partFileId,
+  partOffsetMs: min * MIN,
+  bookPositionMs: (THREE.indexOf(partFileId) * 60 + min) * MIN,
+});
+
+/** A record as `device` writes it after listening at `heard` (minutes). */
+const record = (device: string, file: string, min: number, heard: number, over: Partial<ProgressRecord> = {}): ProgressRecord => ({
+  schemaVersion: 1,
+  bookId: BOOK,
+  ...place(file, min),
+  speed: 1,
+  finished: false,
+  updatedAt: iso(heard),
+  listenedAt: iso(heard),
+  deviceId: device,
+  deviceName: device,
+  ...over,
+});
+const keptAt = (file: string, min: number, heard: number, base: string | null, over: Partial<KeptPlace> = {}): KeptPlace => ({
+  ...place(file, min),
+  speed: 1,
+  finished: false,
+  listenedAt: iso(heard),
+  base,
+  ...over,
+});
+
+/** A Drive whose uploads can be held; `land` lets the oldest one through. */
+class SlowDrive extends Drive {
+  hold = false;
+  private held: Array<() => void> = [];
+  readonly asked: string[] = [];
+  constructor() {
+    super();
+    const { get, put } = this;
+    this.get = async (name) => {
+      this.asked.push(`get ${name}`);
+      return get(name);
+    };
+    this.put = async (name, text) => {
+      this.asked.push(`put ${name}`);
+      if (this.hold) await new Promise<void>((resolve) => this.held.push(resolve));
+      return put(name, text);
+    };
+  }
+  /** The next read sees the file as it is, and answers only when told. */
+  holdRead(): () => void {
+    const { get } = this;
+    let answer!: () => void;
+    this.get = async (name) => {
+      this.get = get;
+      const file = await get(name);
+      await new Promise<void>((resolve) => (answer = resolve));
+      return file;
+    };
+    return () => answer();
+  }
+  /** Written by something else than the engine under test. */
+  write(r: ProgressRecord): string {
+    const version = `v${100 + this.files.size + ++this.others}`;
+    this.files.set(PROGRESS, { text: JSON.stringify(r), version });
+    return version;
+  }
+  private others = 0;
+  async land() {
+    this.held.shift()!();
+    await tick();
+  }
+}
+
+const tick = () => vi.advanceTimersByTimeAsync(0);
+
+function phone(drive: AppDataStore, kv: Kv = new Kv()) {
+  const book = { parts: real(THREE).parts, read: true };
+  const sync = new SyncEngine(drive, kv, { id: 'phone', name: 'phone' }, undefined, () => book);
+  return {
+    kv,
+    sync,
+    save: (file: string, min: number, over = {}) => sync.save({ bookId: BOOK, ...place(file, min), speed: 1, finished: false, ...over }),
+    local: () => kv.map.get(LOCAL) as ProgressRecord,
+    queue: () => kv.map.get(QUEUE) as { text: string; baseVersion: string | null; mode?: string } | undefined,
+    base: () => kv.map.get(BASE) as string | null,
+  };
+}
+
+/** A phone that listened at f1@10 at minute 0, uploaded, and handed over. */
+async function handedOver(drive: SlowDrive) {
+  const p = phone(drive);
+  at(0);
+  await p.save('f1', 10);
+  await p.sync.flush();
+  const handed = await p.sync.handOver(BOOK);
+  return { ...p, handed };
+}
+
+const inDrive = (drive: Drive) => savedAt(drive.record());
+const placeOf = (r: OpenResult) => (r.kind === 'ok' ? savedAt(r.record) : r.kind);
+const snapshot = (kv: Kv) => structuredClone([...kv.map].sort(([a], [b]) => a.localeCompare(b)));
+
+let drive: SlowDrive;
+beforeEach(() => {
+  vi.useFakeTimers();
+  drive = new SlowDrive();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('handOver', () => {
+  test('nothing known of the book', async () => {
+    expect(await phone(drive).sync.handOver(BOOK)).toEqual({ record: null, base: null, unsent: false });
+  });
+
+  test('everything sent: the version last written', async () => {
+    const { handed, local } = await handedOver(drive);
+    expect(handed).toEqual({ record: local(), base: 'v1', unsent: false });
+  });
+
+  test('a queued place goes with the version it is based on', async () => {
+    const p = await handedOver(drive);
+    await p.save('f1', 20);
+    p.kv.map.set(BASE, 'later'); // moved on without weighing the queued place
+    expect(await p.sync.handOver(BOOK)).toEqual({ record: p.local(), base: 'v1', unsent: true });
+  });
+
+  test('an upload on its way still counts as unsent, on the version it goes over', async () => {
+    const p = await handedOver(drive);
+    await p.save('f1', 20);
+    drive.hold = true;
+    void p.sync.flush();
+    await tick();
+    expect(await p.sync.handOver(BOOK)).toMatchObject({ base: 'v1', unsent: true });
+    await drive.land();
+    expect(await p.sync.handOver(BOOK)).toMatchObject({ base: 'v2', unsent: false });
+  });
+
+  test('a finished mark goes along, also when only the queue has it', async () => {
+    const p = await handedOver(drive);
+    await p.sync.setFinished(BOOK, true);
+    p.kv.map.set(LOCAL, { ...p.local(), finished: false });
+    expect(await p.sync.handOver(BOOK)).toMatchObject({ record: { finished: true }, base: 'v1', unsent: true });
+  });
+
+  test("a mark on another device's unseen place never gives that version away", async () => {
+    const p = await handedOver(drive);
+    const unseen = drive.write(record('ipad', 'f3', 30, 5));
+    await p.sync.setFinished(BOOK, true);
+    expect(p.queue()).toMatchObject({ mode: 'finished', baseVersion: unseen });
+    // On `unseen`, the native part would write the phone's old place over the iPad's.
+    expect(await p.sync.handOver(BOOK)).toMatchObject({ record: { partFileId: 'f1', finished: true }, base: 'v1', unsent: true });
+  });
+});
+
+describe('takeBack', () => {
+  /** What the native part wrote over what was handed over. */
+  const wrote = (file: string, min: number, heard: number, over = {}): NonNullable<Return['known']> => {
+    const r = record('phone', file, min, heard, over);
+    return { record: r, version: drive.write(r) };
+  };
+  const back = (known: Return['known'], kept: Return['kept'] = null): Return => ({ bookId: BOOK, known, kept });
+
+  test('what was written natively is what the engine knows', async () => {
+    const p = await handedOver(drive);
+    const changes: unknown[] = [];
+    p.sync.onChange((c) => changes.push(c));
+    const known = wrote('f2', 20, 60);
+    await p.sync.takeBack(back(known));
+    expect([p.local(), p.base(), p.queue()]).toEqual([known.record, known.version, undefined]);
+    expect(changes).toEqual([{ kind: 'progress', record: known.record }]);
+    expect(drive.asked.filter((a) => a.startsWith('put'))).toHaveLength(1); // the first save only
+  });
+
+  test('an old queued write next to a newer one written natively: the newer stays', async () => {
+    const p = await handedOver(drive);
+    at(1);
+    await p.save('f1', 11);
+    await p.sync.takeBack(back(wrote('f2', 20, 60)));
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe('f2@20');
+    expect(placeOf(await p.sync.open(BOOK))).toBe('f2@20');
+  });
+
+  test('a place saved here after the hand-over that arrived is not lost to an older native write', async () => {
+    const p = await handedOver(drive);
+    at(5);
+    await p.save('f2', 5);
+    await p.sync.takeBack(back(wrote('f1', 10, 0)));
+    expect(savedAt(p.local())).toBe('f2@5');
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe('f2@5');
+    expect(drive.record().pendingConflict).toBeUndefined();
+  });
+
+  test('a kept place is queued on its own version, and compared with what Drive has', async () => {
+    const p = await handedOver(drive);
+    drive.write(record('ipad', 'f3', 30, 50));
+    await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+    expect(p.queue()).toMatchObject({ baseVersion: 'v1' });
+    expect(p.local()).toMatchObject({ ...place('f2', 20), listenedAt: iso(60), deviceId: 'phone' });
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe('f3@30');
+    expect(drive.record().pendingConflict).toMatchObject([{ ...place('f2', 20), listenedAt: iso(60) }]);
+  });
+
+  test('kept.base counts, not what the engine or `known` holds', async () => {
+    const p = await handedOver(drive);
+    const known = wrote('f2', 20, 60);
+    await p.sync.takeBack(back(known, keptAt('f2', 40, 80, 'v1')));
+    expect(p.queue()).toMatchObject({ baseVersion: 'v1' });
+    expect(p.base()).toBe(known.version);
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe('f2@40');
+    expect(drive.record().pendingConflict).toBeUndefined();
+  });
+
+  test.each([
+    ['newer than', 'f2', 40, 80, 'f2@40', true],
+    ['older than', 'f2', 5, 50, 'f2@20', false],
+    ['the same place as', 'f2', 20, 60, 'f2@20', false],
+  ])('kept %s known', async (_name, file, min, heard, ends, queued) => {
+    const p = await handedOver(drive);
+    const known = wrote('f2', 20, 60);
+    await p.sync.takeBack(back(known, keptAt(file, min, heard, known.version)));
+    expect(savedAt(p.local())).toBe(ends);
+    expect(p.queue() !== undefined).toBe(queued);
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe(ends);
+  });
+
+  test("a place moved to keeps its device; listening after it is this phone's, also with that device's clock ahead", async () => {
+    const p = await handedOver(drive);
+    const theirs = record('ipad', 'f3', 10, 500);
+    const known = { record: theirs, version: drive.write(theirs) };
+    await p.sync.takeBack(back(known));
+    expect([p.local(), p.queue()]).toEqual([theirs, undefined]);
+    await p.sync.takeBack(back(known, keptAt('f3', 25, 60, known.version)));
+    expect(p.local()).toMatchObject({ ...place('f3', 25), deviceId: 'phone' });
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe('f3@25');
+  });
+
+  test('a place from before the move is not written: it is offered as Undo', async () => {
+    const p = await handedOver(drive);
+    const theirs = record('ipad', 'f3', 10, 70);
+    await p.sync.takeBack(back({ record: theirs, version: drive.write(theirs) }, keptAt('f2', 20, 60, 'v1')));
+    expect([p.local(), p.queue()]).toEqual([theirs, undefined]);
+  });
+
+  test("the time of a place taken over from a clock that is ahead doesn't make it newer than later listening", async () => {
+    const p = await handedOver(drive);
+    const theirs = record('ipad', 'f3', 10, 500);
+    drive.write(theirs);
+    await p.sync.open(BOOK);
+    await p.sync.adopt(theirs);
+    at(20);
+    await p.sync.setFinished(BOOK, true); // now stamped as the phone's, with the iPad's time
+    await p.sync.takeBack(back(wrote('f1', 40, 60, { finished: true })));
+    expect(savedAt(p.local())).toBe('f1@40');
+    expect(placeOf(await p.sync.open(BOOK))).toBe('f1@40');
+  });
+
+  describe('the same return again', () => {
+    const both = () => {
+      const known = wrote('f2', 20, 60);
+      return back(known, keptAt('f2', 40, 80, known.version));
+    };
+
+    test('at once: nothing changes, nothing is told', async () => {
+      const p = await handedOver(drive);
+      const given = both();
+      at(90);
+      await p.sync.takeBack(given);
+      const before = snapshot(p.kv);
+      const changes: unknown[] = [];
+      p.sync.onChange((c) => changes.push(c));
+      at(91);
+      await p.sync.takeBack(given);
+      expect(snapshot(p.kv)).toEqual(before);
+      expect(changes).toEqual([]);
+    });
+
+    const later: Array<[string, (p: Awaited<ReturnType<typeof handedOver>>) => Promise<unknown>]> = [
+      ['the kept place was uploaded', (p) => p.sync.flush()],
+      ['listening went on, not uploaded', (p) => p.save('f3', 5)],
+      ['listening went on by less than 30 s', (p) => p.save('f2', 40.2)],
+      ['a newer record was uploaded', async (p) => (await p.save('f3', 5), await p.sync.flush())],
+      ['only the speed changed', async (p) => (await p.sync.flush(), await p.save('f2', 40, { speed: 2 }), await p.sync.flush())],
+      ['the book was marked', async (p) => (await p.sync.flush(), await p.sync.setFinished(BOOK, true))],
+      [
+        "another device's place was followed, though its clock is behind",
+        async (p) => {
+          await p.sync.flush();
+          const theirs = record('ipad', 'f1', 50, 30);
+          drive.write(theirs);
+          await p.sync.open(BOOK);
+          await p.sync.adopt(theirs);
+        },
+      ],
+      ['the book was forgotten', (p) => p.sync.forget(BOOK)],
+    ];
+    test.each(later)('after a restart, when %s', async (_name, meanwhile) => {
+      const p = await handedOver(drive);
+      const given = both();
+      at(90);
+      await p.sync.takeBack(given);
+      at(100);
+      await meanwhile(p);
+      const before = snapshot(p.kv);
+      const again = phone(drive, p.kv);
+      await again.sync.takeBack(given);
+      expect(snapshot(p.kv)).toEqual(before);
+      await again.sync.flush();
+      const held = drive.files.get(PROGRESS);
+      if (held) expect(JSON.parse(held.text)).not.toHaveProperty('pendingConflict');
+    });
+
+    test('with a newer kept place: only that is taken', async () => {
+      const p = await handedOver(drive);
+      const given = both();
+      await p.sync.takeBack(given);
+      await p.sync.flush();
+      const version = p.base();
+      await p.sync.takeBack({ ...given, kept: keptAt('f3', 5, 100, given.known!.version) });
+      expect(p.base()).toBe(version);
+      await p.sync.flush();
+      expect(inDrive(drive)).toBe('f3@5');
+      expect(drive.record().pendingConflict).toBeUndefined();
+    });
+
+    // Killed after each local write in turn: the native part still has it all.
+    test.each([1, 2, 3, 4, 5, 6])('after being killed at local write %i', async (n) => {
+      const p = await handedOver(drive);
+      at(1);
+      await p.save('f1', 11);
+      const given = both();
+      const dying = new Kv();
+      for (const [k, v] of p.kv.map) dying.map.set(k, v);
+      let writes = 0;
+      const { set, del } = dying;
+      const die = <A extends unknown[]>(fn: (...a: A) => Promise<unknown>) => async (...a: A) => {
+        if (++writes >= n) throw new Error('killed');
+        await fn(...a);
+      };
+      dying.set = die(set) as typeof set;
+      dying.del = die(del) as typeof del;
+      await phone(drive, dying).sync.takeBack(given).catch(() => {});
+      Object.assign(dying, { set, del });
+      const again = phone(drive, dying);
+      await again.sync.takeBack(given);
+      expect(savedAt(again.local())).toBe('f2@40');
+      expect(again.queue()).toMatchObject({ baseVersion: given.known!.version });
+      await again.sync.flush();
+      expect(inDrive(drive)).toBe('f2@40');
+    });
+  });
+
+  describe('marks', () => {
+    test('a mark the native part had is done with; one it did not have stays', async () => {
+      const p = await handedOver(drive);
+      await p.sync.setFinished(BOOK, true);
+      await p.sync.takeBack(back(wrote('f2', 20, 60, { finished: true })));
+      expect(p.queue()).toBeUndefined();
+
+      await p.sync.setFinished(BOOK, false);
+      await p.sync.handOver(BOOK);
+      await p.sync.flush();
+      await p.sync.setFinished(BOOK, true);
+      const known = wrote('f2', 30, 70);
+      await p.sync.takeBack(back(known));
+      expect(p.local()).toMatchObject({ ...place('f2', 30), finished: true, listenedAt: iso(70) });
+      expect(p.queue()).toMatchObject({ mode: 'finished', baseVersion: known.version });
+      await p.sync.flush();
+      expect(drive.record()).toMatchObject({ ...place('f2', 30), finished: true });
+    });
+
+    test('a mark on a place still queued stays too, and with a kept place', async () => {
+      const p = await handedOver(drive);
+      at(1);
+      await p.save('f1', 11);
+      await p.sync.handOver(BOOK);
+      await p.sync.setFinished(BOOK, true);
+      const known = wrote('f2', 20, 60);
+      await p.sync.takeBack(back(known, keptAt('f2', 40, 80, known.version)));
+      await p.sync.flush();
+      expect(drive.record()).toMatchObject({ ...place('f2', 40), finished: true });
+    });
+
+    test.each([
+      ['made after the hand-over, stays', false, false],
+      ['handed over: the end was reached since', true, true],
+    ])('not finished, %s', async (_name, handed, finished) => {
+      const p = await handedOver(drive);
+      await p.sync.setFinished(BOOK, true);
+      await p.sync.flush();
+      await p.sync.setFinished(BOOK, false);
+      if (handed) await p.sync.handOver(BOOK);
+      const known = wrote('f3', 50, 60, { finished: true });
+      await p.sync.takeBack(back(known, keptAt('f3', 60, 80, known.version, { finished: true })));
+      await p.sync.flush();
+      expect(drive.record()).toMatchObject({ ...place('f3', 60), finished });
+    });
+
+    test('the end was reached, but this device listened later: only the mark is taken', async () => {
+      const p = await handedOver(drive);
+      at(100);
+      await p.save('f1', 30);
+      await p.sync.takeBack(back(null, keptAt('f3', 60, 80, 'v1', { finished: true })));
+      await p.sync.flush();
+      expect(drive.record()).toMatchObject({ ...place('f1', 30), finished: true });
+    });
+  });
+
+  test('an answered question, still queued: a kept place goes on top of the answer', async () => {
+    const p = await handedOver(drive);
+    const version = drive.write(record('ipad', 'f3', 30, 5, { pendingConflict: [{ ...place('f1', 10), deviceId: 'phone', deviceName: 'phone', listenedAt: iso(0) }] }));
+    await p.sync.open(BOOK);
+    p.sync.setUploadGate(async () => false);
+    at(10);
+    await p.sync.resolve(BOOK, place('f1', 10));
+    const handed = await p.sync.handOver(BOOK);
+    expect(handed).toMatchObject({ base: version, unsent: true, record: place('f1', 10) });
+    await p.sync.takeBack(back(null, keptAt('f1', 40, 60, handed.base)));
+    p.sync.setUploadGate(null);
+    await p.sync.flush();
+    expect(drive.record()).toMatchObject(place('f1', 40));
+    expect(drive.record().pendingConflict).toBeUndefined();
+  });
+
+  test('an open question stays open, with the native place in it', async () => {
+    const p = await handedOver(drive);
+    drive.write(record('ipad', 'f3', 30, 50));
+    at(55);
+    await p.save('f1', 20);
+    await p.sync.flush(); // records the conflict
+    await p.sync.takeBack(back(null, keptAt('f1', 40, 60, 'v1')));
+    expect(p.queue()).toBeUndefined();
+    const asked = await p.sync.open(BOOK);
+    expect(asked.kind === 'conflict' && asked.entries.map((e) => savedAt(e as never))).toEqual(['f1@40', 'f1@20', 'f3@30']);
+  });
+
+  describe('an upload on its way when the book was handed over', () => {
+    async function uploading(over: (p: Awaited<ReturnType<typeof handedOver>>) => Promise<unknown>) {
+      const p = await handedOver(drive);
+      at(1);
+      await over(p);
+      drive.hold = true;
+      void p.sync.flush();
+      await tick();
+      expect(drive.asked.at(-1)).toBe(`put ${PROGRESS}`);
+      await p.sync.handOver(BOOK);
+      return p;
+    }
+
+    test('lands after the native write and before the return: open sends the newer place again', async () => {
+      const p = await uploading((p) => p.save('f1', 11));
+      const known = wrote('f2', 20, 60);
+      await drive.land();
+      expect(inDrive(drive)).toBe('f1@11');
+      drive.hold = false;
+      at(70);
+      await p.sync.takeBack(back(known));
+      expect(placeOf(await p.sync.open(BOOK))).toBe('f2@20');
+      await p.sync.flush();
+      expect(inDrive(drive)).toBe('f2@20');
+    });
+
+    test.each([
+      ['a place', (p: Awaited<ReturnType<typeof handedOver>>) => p.save('f1', 11)],
+      [
+        // Drive's version has moved on, so this upload is a merge, and becomes the local copy when it lands.
+        'a mark',
+        async (p: Awaited<ReturnType<typeof handedOver>>) => {
+          await p.sync.setFinished(BOOK, true);
+          p.kv.map.set(BASE, drive.write(record('phone', 'f1', 10, 0)));
+        },
+      ],
+    ])('%s lands after the return: the newer place stays here and goes again', async (_name, write) => {
+      const p = await uploading(write);
+      const known = wrote('f2', 20, 60);
+      at(70);
+      await p.sync.takeBack(back(known));
+      drive.hold = false;
+      await drive.land();
+      await p.sync.flush();
+      expect(savedAt(p.local())).toBe('f2@20');
+      expect(inDrive(drive)).toBe('f2@20');
+      expect(p.queue()).toBeUndefined();
+      expect(p.base()).toBe(drive.files.get(PROGRESS)!.version);
+    });
+
+    test('lands before the native part looks: that keeps its place, and the engine sends it', async () => {
+      const p = await uploading((p) => p.save('f1', 11));
+      await drive.land();
+      drive.hold = false;
+      await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+      await p.sync.flush();
+      expect(inDrive(drive)).toBe('f2@20');
+      expect(drive.record().pendingConflict).toBeUndefined();
+    });
+
+    test('a merge that lands over a conflict the native part moved into keeps the place heard there', async () => {
+      const p = await handedOver(drive);
+      at(1);
+      await p.save('f1', 11);
+      drive.write(record('ipad', 'f3', 30, 5));
+      drive.hold = true;
+      void p.sync.flush();
+      await tick();
+      const theirs = record('ipad', 'f3', 30, 5, { pendingConflict: [{ ...place('f2', 50), deviceId: 'mac', deviceName: 'mac', listenedAt: iso(40) }] });
+      const known = { record: theirs, version: drive.write(theirs) };
+      await p.sync.takeBack(back(known, keptAt('f2', 55, 60, known.version)));
+      await drive.land();
+      const asked = await p.sync.open(BOOK);
+      expect(asked.kind === 'conflict' && savedAt(asked.entries[0] as never)).toBe('f2@55');
+    });
+  });
+
+  test('a flush that read Drive before the return uploads nothing from then', async () => {
+    const p = await handedOver(drive);
+    at(1);
+    await p.save('f1', 11);
+    const known = wrote('f2', 20, 60);
+    const answer = drive.holdRead();
+    const flushing = p.sync.flush();
+    await tick();
+    await p.sync.takeBack(back(known));
+    answer();
+    await flushing;
+    expect(inDrive(drive)).toBe('f2@20');
+    expect(savedAt(p.local())).toBe('f2@20');
+  });
+
+  test('an open that read Drive before the return looks again', async () => {
+    const p = await handedOver(drive);
+    const answer = drive.holdRead();
+    const opening = p.sync.open(BOOK);
+    await tick();
+    const known = wrote('f2', 20, 60);
+    await p.sync.takeBack(back(known));
+    answer();
+    expect(placeOf(await opening)).toBe('f2@20');
+    expect(p.base()).toBe(known.version);
+  });
+
+  test('a mark that read Drive before the return goes on what was taken back', async () => {
+    const p = await handedOver(drive);
+    const answer = drive.holdRead();
+    const marking = p.sync.setFinished(BOOK, true);
+    await tick();
+    const known = wrote('f2', 20, 60);
+    await p.sync.takeBack(back(known));
+    answer();
+    await marking;
+    expect(p.local()).toMatchObject({ ...place('f2', 20), finished: true });
+    expect(p.base()).toBe(known.version);
+  });
+
+  test.each([
+    ['resolve', (p: Awaited<ReturnType<typeof handedOver>>, r: ProgressRecord) => p.sync.resolve(BOOK, { ...place('f3', 30), deviceId: 'ipad' }, { listenedAt: r.listenedAt! })],
+    ['adopt', (p: Awaited<ReturnType<typeof handedOver>>, r: ProgressRecord) => p.sync.adopt(r)],
+  ])('an automatic answer (%s) weighed before the return is weighed again', async (_name, start) => {
+    const p = await handedOver(drive);
+    const theirs = record('ipad', 'f3', 30, 50);
+    drive.write(theirs);
+    await p.sync.open(BOOK);
+    const answer = drive.holdRead();
+    const answering = expect(start(p, theirs)).rejects.toThrow(RemoteMovedError);
+    await tick();
+    await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+    answer();
+    await answering;
+    expect(savedAt(p.local())).toBe('f2@20');
+    expect(p.queue()).toMatchObject({ baseVersion: 'v1' });
+  });
+
+  test('a conflict moved into stays a question, also over a save here that was never handed over', async () => {
+    const p = await handedOver(drive);
+    at(55);
+    await p.save('f1', 20);
+    const theirs = record('ipad', 'f3', 30, 5, { pendingConflict: [{ ...place('f2', 50), deviceId: 'mac', deviceName: 'mac', listenedAt: iso(40) }] });
+    const known = { record: theirs, version: drive.write(theirs) };
+    await p.sync.takeBack(back(known, keptAt('f2', 55, 60, known.version)));
+    await p.sync.flush();
+    const asked = await p.sync.open(BOOK);
+    expect(asked.kind === 'conflict' && asked.entries.map((e) => savedAt(e as never))).toEqual(['f2@55', 'f2@50', 'f3@30']);
+  });
+});
+
+describe('the upload gate', () => {
+  const bookmark = { id: 'b', bookPositionMs: 0, createdAt: iso(0) } as Bookmark;
+
+  test('no: the queue and its base stay, no request is made, and bookmarks still go', async () => {
+    const p = await handedOver(drive);
+    at(1);
+    await p.save('f1', 11);
+    await p.sync.saveBookmarks(BOOK, [bookmark]);
+    const before = structuredClone([p.queue(), p.base()]);
+    drive.asked.length = 0;
+    let open = false;
+    p.sync.setUploadGate(async () => open);
+    await p.sync.flush();
+    expect(drive.asked).toEqual([`get bookmarks/${BOOK}.json`, `put bookmarks/${BOOK}.json`]);
+    expect([p.queue(), p.base()]).toEqual(before);
+    open = true;
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe('f1@11');
+  });
+
+  test('is asked again after Drive was read; a no then holds up nothing else', async () => {
+    const p = await handedOver(drive);
+    await p.save('f1', 11);
+    await p.sync.saveBookmarks(BOOK, [bookmark]);
+    const answers = [true, false];
+    p.sync.setUploadGate(async () => answers.shift() ?? false);
+    drive.asked.length = 0;
+    await p.sync.flush();
+    expect(drive.asked).toEqual([`get ${PROGRESS}`, `get bookmarks/${BOOK}.json`, `put bookmarks/${BOOK}.json`]);
+    expect(p.queue()).toBeDefined();
+  });
+
+  test.each([
+    ['an answer', (p: ReturnType<typeof phone>) => p.sync.resolve(BOOK, place('f3', 30))],
+    ['an automatic answer', (p: ReturnType<typeof phone>) => p.sync.resolve(BOOK, { ...place('f1', 10), deviceId: 'phone' }, { listenedAt: iso(0) })],
+  ])('holds back %s too: stored and queued, sent later', async (_name, answer) => {
+    const p = await handedOver(drive);
+    const version = drive.write(record('ipad', 'f3', 30, 5, { pendingConflict: [{ ...place('f1', 10), deviceId: 'phone', deviceName: 'phone', listenedAt: iso(0) }] }));
+    await p.sync.open(BOOK);
+    p.sync.setUploadGate(async () => false);
+    const chosen = await answer(p);
+    expect(drive.files.get(PROGRESS)!.version).toBe(version);
+    expect(p.queue()).toMatchObject({ baseVersion: version, mode: 'resolve' });
+    p.sync.setUploadGate(null);
+    await p.sync.flush();
+    expect(inDrive(drive)).toBe(savedAt(chosen));
+    expect(drive.record().pendingConflict).toBeUndefined();
+  });
+
+  test('no answer, or an error, is a no', async () => {
+    const p = await handedOver(drive);
+    await p.save('f1', 11);
+    p.sync.setUploadGate(async () => Promise.reject(new Error('bridge')));
+    await p.sync.flush();
+    p.sync.setUploadGate(() => new Promise(() => {}));
+    const flushing = p.sync.flush();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await flushing;
+    expect(inDrive(drive)).toBe('f1@10');
+    expect(p.queue()).toBeDefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('is asked before every attempt of one upload', async () => {
+    const fake = new FakeDrive();
+    let owner = 'screens';
+    let refused = 0;
+    const answer: typeof fetch = async (input, init) => {
+      if (init?.method !== 'POST' && init?.method !== 'PATCH') return fake.fetch(input, init);
+      refused++;
+      return new Response(null, { status: 503 });
+    };
+    const client = new DriveClient({ getToken: async () => 't' }, answer, async () => void (owner = 'native'));
+    const p = phone(driveAppDataStore(client));
+    p.sync.setUploadGate(async () => owner === 'screens');
+    await p.save('f1', 11);
+    await p.sync.flush();
+    expect(refused).toBe(1);
+    expect(p.queue()).toMatchObject({ baseVersion: null });
+  });
+});
+
+describe('settled', () => {
+  test('nothing on its way: at once', async () => {
+    const p = await handedOver(drive);
+    await p.sync.settled(12_000);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('an upload that hangs: at the limit', async () => {
+    const p = await handedOver(drive);
+    await p.save('f1', 11);
+    drive.hold = true;
+    void p.sync.flush();
+    await tick();
+    let done = false;
+    void p.sync.settled(12_000).then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(11_999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('an upload that starts while waiting is waited for too', async () => {
+    const p = await handedOver(drive);
+    await p.save('f1', 11);
+    drive.hold = true;
+    void p.sync.flush();
+    await tick();
+    let done = false;
+    void p.sync.settled(12_000).then(() => (done = true));
+    await p.save('f1', 12);
+    void p.sync.flush();
+    await drive.land();
+    expect([done, inDrive(drive)]).toEqual([false, 'f1@11']);
+    await drive.land();
+    expect([done, inDrive(drive)]).toEqual([true, 'f1@12']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

@@ -7,6 +7,7 @@ import {
   SyncTokenGoneError,
   type TokenProvider,
 } from '../../../src/core/drive/driveClient';
+import { FakeDrive } from '../../../src/dev/fakeDrive';
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -452,4 +453,13 @@ test('a shortcut to a folder lists as that folder', async () => {
   const [node] = await drive.listChildren('root');
   expect(node).toMatchObject({ id: 'real', isFolder: true, shortcutId: 'sc1', name: 'Series link' });
   expect(decodeURIComponent(calls[0]!.url)).toContain('shortcutDetails(targetId,targetMimeType)');
+});
+
+test('a file that is created has a version, as Drive sends modifiedTime only when asked', async () => {
+  const fake = new FakeDrive();
+  const drive = new DriveClient(noTokens, fake.fetch);
+  const { version } = await drive.appDataPut('progress/b.json', '{}');
+  expect(version).toBe(fake.appData('progress/b.json')!.version);
+  expect(await drive.appDataGet('progress/b.json')).toEqual({ text: '{}', version });
+  expect((await drive.appDataPut('progress/b.json', '{"a":1}')).version).toBe(fake.appData('progress/b.json')!.version);
 });

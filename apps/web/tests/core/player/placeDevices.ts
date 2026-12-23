@@ -128,12 +128,12 @@ export async function guess(ids: string[], kbps = 128): Promise<IndexEntry> {
 
 export const THREE = ['f1', 'f2', 'f3'];
 
-export function device(drive: Drive, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, code = { SyncEngine, PlayerController } } = {}) {
+export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, code = { SyncEngine, PlayerController } } = {}) {
   const net = { offline: false };
   const online = <T>(fn: () => Promise<T>) => (net.offline ? Promise.reject<T>(new TypeError('Failed to fetch')) : fn());
   const remote: AppDataStore = {
     get: (n) => online(() => drive.get(n)),
-    put: (n, t) => online(() => drive.put(n, t)),
+    put: (n, t, may) => online(() => drive.put(n, t, may)),
     del: (n) => online(() => drive.del(n)),
     list: drive.list,
   };

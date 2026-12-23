@@ -349,14 +349,16 @@ export class FakeDrive {
   private fileEndpoint(id: string, parsed: URL, method: string, init: RequestInit | undefined): Response {
     if (id === 'root' && method === 'GET') {
       // Drive resolves the `root` alias to the real My Drive folder id.
-      return this.jsonResponse({
+      const root = {
         id: MY_DRIVE_ID,
         name: 'My Drive',
-        mimeType: 'application/vnd.google-apps.folder',
+        mimeType: FOLDER_MIME,
+        size: '',
         parents: [],
         modifiedTime: new Date(BASE_TIME_MS).toISOString(),
         trashed: false,
-      });
+      };
+      return this.resource(root, parsed);
     }
     const file = this.files.get(id);
     if (!file) return this.jsonResponse({ error: { code: 404, message: `File not found: ${id}` } }, 404);
@@ -369,7 +371,7 @@ export class FakeDrive {
       return this.jsonResponse({ error: { code: 405, message: 'method not allowed' } }, 405);
     }
     if (parsed.searchParams.get('alt') === 'media') return this.mediaEndpoint(file, init);
-    return this.jsonResponse(this.raw(file));
+    return this.resource(file, parsed);
   }
 
   private mediaEndpoint(file: FakeFile, init: RequestInit | undefined): Response {
@@ -447,7 +449,7 @@ export class FakeDrive {
       file.bytes = bytes;
       file.size = String(bytes.length);
       file.modifiedTime = this.stamp();
-      return this.jsonResponse({ id: file.id, modifiedTime: file.modifiedTime });
+      return this.resource(file, parsed);
     }
     if (method === 'POST' && uploadType === 'multipart') {
       const contentType = getHeader(init, 'content-type') ?? '';
@@ -480,7 +482,7 @@ export class FakeDrive {
         bytes,
       };
       this.files.set(file.id, file);
-      return this.jsonResponse({ id: file.id, modifiedTime: file.modifiedTime });
+      return this.resource(file, parsed);
     }
     return this.jsonResponse({ error: { code: 400, message: 'unsupported upload' } }, 400);
   }
@@ -521,7 +523,17 @@ export class FakeDrive {
 
   // ------------------------------------------------------------ plumbing
 
-  /** Drive's file resource shape (all fields; `fields` filtering is the client's business). */
+  /**
+   * One file, as `get`, `create` and `update` answer it: only the `fields`
+   * asked for. Without them Drive sends four, and `modifiedTime` is not one.
+   */
+  private resource(file: FakeFile, parsed: URL): Response {
+    const raw: Record<string, unknown> = { kind: 'drive#file', ...this.raw(file) };
+    const names = (parsed.searchParams.get('fields') ?? 'kind,id,name,mimeType').replace(/\([^)]*\)/g, '').split(',');
+    return this.jsonResponse(Object.fromEntries(names.filter((n) => n in raw).map((n) => [n, raw[n]])));
+  }
+
+  /** Drive's file resource shape, all fields. */
   private raw(file: FakeFile): Record<string, unknown> {
     const out: Record<string, unknown> = {
       id: file.id,
