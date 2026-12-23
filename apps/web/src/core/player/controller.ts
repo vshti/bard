@@ -213,8 +213,8 @@ export class PlayerController {
   private readonly answering = new Map<string, Promise<unknown>>();
   /** A re-check waiting for its turn: it looks afresh, so later questions join it. */
   private waiting: { gen: number; run: Promise<void> } | null = null;
-  /** The user's answer being applied; looks wait for it. Never rejects. */
-  private choosing: Promise<void> | null = null;
+  /** The user's answer being applied; looks and Undo of the same open wait for it. `run` never rejects. */
+  private choosing: { gen: number; run: Promise<void> } | null = null;
   /** Counts the user's answers: what was found before one is not applied after it. */
   private answers = 0;
   /** Counts loads: a seek that ends after one was in the place before it. */
@@ -563,8 +563,8 @@ export class PlayerController {
     const bookId = result.kind === 'conflict' ? result.record.bookId : result.remote.bookId;
     if (this.bookId === null || bookId !== this.bookId) return Promise.resolve();
     const answered = token !== undefined && token.answers !== this.answers;
-    if (answered || this.choosing || this.answering.has(bookId)) return this.recheck();
-    if (this.pendingDecision || !this.getSettings().followLastPosition) {
+    if (answered || this.choosing?.gen === this.openGen || this.answering.has(bookId)) return this.recheck();
+    if (this.pendingDecision || this.isUsers(result)) {
       this.ask(result);
       return Promise.resolve();
     }
@@ -573,6 +573,11 @@ export class PlayerController {
       () => {},
       () => {},
     );
+  }
+
+  /** Whether only the user may answer: following is off, or this follows from an answer of theirs (R10). */
+  private isUsers(question: PendingOpenResult): boolean {
+    return !!question.chosen || !this.getSettings().followLastPosition;
   }
 
   /**
@@ -654,7 +659,7 @@ export class PlayerController {
     let home: ConflictEntry | null = null;
     for (let tries = 0; ; tries++) {
       try {
-        await this.choosing;
+        if (this.choosing?.gen === gen) await this.choosing.run;
         if (gen !== this.openGen) return overtaken;
         const { answers } = this;
         if (!result) {
@@ -682,7 +687,7 @@ export class PlayerController {
           closed = old;
           this.setDecision(null);
         }
-        if (this.pendingDecision || (pending && !this.getSettings().followLastPosition)) {
+        if (this.pendingDecision || (pending && this.isUsers(pending))) {
           if (pending) this.ask(pending, result !== question);
           return result;
         }
@@ -921,7 +926,7 @@ export class PlayerController {
     };
     leave();
     await this.inTurn(bookId, async () => {
-      await this.choosing;
+      if (this.choosing?.gen === gen) await this.choosing.run;
       if (gen === this.openGen) leave(); // an answer that ran first may have reopened it
       try {
         await this.saving;
@@ -1004,11 +1009,13 @@ export class PlayerController {
   private async answer(choice: PositionChoice, conflict?: ConflictQuestion): Promise<void> {
     if (!this.timeline) return;
     this.answers++;
+    const gen = this.openGen;
     const applying = this.applyAnswer(choice, conflict);
-    const choosing = (this.choosing = applying.then(
+    const run = applying.then(
       () => {},
       () => {},
-    ));
+    );
+    const choosing = (this.choosing = { gen, run });
     let refused = false;
     try {
       refused = await applying;
@@ -1054,10 +1061,12 @@ export class PlayerController {
       // R12: before the gate opens, so the next save builds on Drive's version.
       // R15: "Stay here" is stored with it; the two places are never the same.
       const { local, remote } = question;
-      const stay = local && equalPlace(local, choice) ? local : undefined;
+      // R10: so is going back to the older of the two, a choice made now as in `resolve`.
+      const older = local && timeOf(listenedAtOf(local)) > timeOf(listenedAtOf(remote)) ? remote : undefined;
+      const own = [local, older].find((r) => r && equalPlace(r, choice)) ?? undefined;
       let stored: ProgressRecord | null = null;
       try {
-        stored = await this.sync.answered(remote.bookId, stay, question);
+        stored = await this.sync.answered(remote.bookId, own, question);
       } catch (err) {
         if (err instanceof RemoteMovedError && gen === this.openGen) {
           reask();
@@ -1065,12 +1074,8 @@ export class PlayerController {
         }
       }
       if (gen !== this.openGen) return false;
-      if (stay) record = stored;
-      else if (equalPlace(remote, choice)) {
-        // Going back to the older of the two is a choice made now, as in `resolve`.
-        const older = local && timeOf(listenedAtOf(local)) > timeOf(listenedAtOf(remote));
-        record = older ? { ...remote, listenedAt: new Date(this.now()).toISOString() } : remote;
-      }
+      if (own) record = stored;
+      else if (equalPlace(remote, choice)) record = remote;
     }
     try {
       if (await this.loadPosition(choice, gen)) {

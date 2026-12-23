@@ -486,6 +486,21 @@ describe('takeBack', () => {
       expect(drive.record()).toMatchObject({ ...place('f2', 20), finished: false });
     });
 
+    test('not finished, on a place still queued, but the copy here says finished again', async () => {
+      const p = await handedOver(drive);
+      at(1);
+      await p.save('f1', 11, { finished: true });
+      await p.sync.handOver(BOOK);
+      await p.sync.setFinished(BOOK, false);
+      expect(p.queue()?.mode).toBeUndefined();
+      drive.write(record('phone', 'f1', 11, 1, { finished: true, updatedAt: iso(5) })); // sent natively, which is not told
+      await p.sync.open(BOOK);
+      expect(p.local().finished).toBe(true);
+      await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+      await p.sync.flush();
+      expect(drive.record()).toMatchObject({ ...place('f2', 20), finished: false });
+    });
+
     test('the end was reached, but this device listened later: only the mark is taken', async () => {
       const p = await handedOver(drive);
       at(100);

@@ -3,7 +3,7 @@
  * is slow, a look, a seek. What was listened to meanwhile must stay. Web parts
  * only.
  */
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { entryOf, type ProgressRecord } from '../../../src/core/sync/records';
 import { BOOK, Drive, MIN, PROGRESS, START, THREE, at, device, real, savedAt, settle } from './placeDevices';
 
@@ -216,4 +216,233 @@ test('a slow seek that ends after the book moved to later listening: it stays th
   await settle();
   await d.controller.saveNow();
   expect([d.state().bookMs, savedAt(d.local())]).toEqual([150 * MIN, 'f3@30']);
+});
+
+/** The places Drive holds, the head first. */
+const inDrive = () => [entryOf(drive.record()), ...(drive.record().pendingConflict ?? [])].map((e) => `${e.partFileId}@${e.partOffsetMs / MIN}`);
+type Device = Awaited<ReturnType<typeof pc>>;
+const shown = (d: Device) => {
+  const q = d.asked();
+  return !q ? null : q.kind === 'conflict' ? q.entries : [q.remote, ...(q.local ? [q.local] : [])];
+};
+const names = (d: Device) => shown(d)?.map((e) => `${e.partFileId}@${e.partOffsetMs / MIN}`).sort() ?? null;
+const tap = async (d: Device, name: string) => {
+  const q = d.asked()!;
+  await d.answer((q.kind === 'conflict' ? q.entries : [q.remote, q.local!]).find((e) => `${e.partFileId}@${e.partOffsetMs / MIN}` === name)!);
+  await settle();
+};
+
+for (const follow of [true, false]) {
+  for (const conflict of [true, false]) {
+    /** The question is up; then the iPad, following, plays on from f3@30 to f3@50. */
+    const askedBefore = async () => {
+      const d = await pc(follow, conflict);
+      d.player.failLoad = true; // or following on answers by itself
+      await d.controller.recheck();
+      d.player.failLoad = false;
+      expect(names(d)).toEqual(['f1@10', 'f3@30']);
+      const ipad = device(drive, 'ipad');
+      await ipad.open(real(THREE));
+      at(70);
+      await ipad.hear(2, 50);
+      expect(inDrive()).toEqual(['f3@50']);
+      at(80);
+      return { d, ipad };
+    };
+    const place = conflict ? 'f3@30' : 'f1@10';
+    const label = `${conflict ? 'a conflict choice' : '"Stay here"'}, following ${follow ? 'on' : 'off'}, after the iPad listened on`;
+    const both = [place, 'f3@50'].sort();
+
+    for (const how of ['online', 'offline', 'offline, and closed before the connection is back', 'offline, and playing on'] as const) {
+      for (const next of [place, 'f3@50']) {
+        test(`${label}, ${how}: asked again with both places, then ${next}`, async () => {
+          const before = await askedBefore();
+          let { d } = before;
+          const { ipad } = before;
+          d.net.offline = how !== 'online';
+          await tap(d, place);
+          let mine = place;
+          if (how !== 'online') {
+            expect([d.player.where(), savedAt(d.local()), d.asked(), inDrive()]).toEqual([place, place, null, ['f3@50']]);
+            expect(d.kv.map.has(`syncq/${PROGRESS}`)).toBe(true);
+            if (how === 'offline, and playing on') {
+              at(85);
+              await d.hear(conflict ? 2 : 0, 35);
+              mine = conflict ? 'f3@35' : 'f1@35';
+            }
+            if (how.startsWith('offline, and closed')) {
+              const kv = d.kv;
+              d = device(drive, 'pc', { follow, kv });
+              await d.open(real(THREE));
+            }
+            d.net.offline = false;
+            await d.sync.flush();
+          }
+          await settle();
+          expect(names(d)).toEqual(mine === place ? both : [mine, 'f3@50'].sort());
+          expect(inDrive().sort()).toEqual(expect.arrayContaining([mine, 'f3@50']));
+
+          at(90);
+          const end = next === place ? mine : next;
+          await tap(d, end);
+          await d.controller.recheck();
+          await ipad.controller.recheck();
+          await settle();
+          expect([d.asked(), d.player.where(), savedAt(d.local()), inDrive()]).toEqual([null, end, end, [end]]);
+          expect([ipad.asked(), ipad.player.where()]).toEqual([null, end]);
+          if (end !== 'f3@50') expect(savedAt(ipad.moved()!.previous as ProgressRecord)).toBe('f3@50'); // Undo there
+          // Once it is answered, following on follows again.
+          at(100);
+          await ipad.hear(2, 55);
+          await d.controller.recheck();
+          expect([names(d), d.player.where()]).toEqual(follow ? [null, 'f3@55'] : [[end, 'f3@55'].sort(), end]);
+        });
+      }
+    }
+  }
+}
+
+describe('following on, after a conflict choice', () => {
+  /** The question is up, and closes only with an answer. */
+  const asked = async () => {
+    const d = await pc(true, true);
+    d.player.failLoad = true;
+    await d.controller.recheck();
+    d.player.failLoad = false;
+    return d;
+  };
+  /** The iPad was heard at this place in f3. */
+  const ipadAt = (min: number, heard: number) => {
+    const { pendingConflict: _pending, ...head } = drive.record();
+    const place = { partFileId: 'f3', partOffsetMs: min * MIN, bookPositionMs: (120 + min) * MIN };
+    const r = { ...head, ...place, listenedAt: iso(heard), updatedAt: iso(heard), deviceId: 'ipad', deviceName: 'ipad' };
+    drive.files.set(PROGRESS, { text: JSON.stringify(r), version: `ipad ${heard}` });
+  };
+
+  test('the iPad had moved by seconds only: nothing is asked, now or later', async () => {
+    const d = await asked();
+    ipadAt(30.2, 70);
+    at(80);
+    await tap(d, 'f3@30');
+    expect([d.asked(), inDrive()]).toEqual([null, ['f3@30']]);
+    ipadAt(55, 100);
+    await d.controller.recheck();
+    expect([d.asked(), d.player.where()]).toEqual([null, 'f3@55']);
+  });
+
+  test('asked again, but the iPad settles it: following goes on', async () => {
+    const d = await asked();
+    ipadAt(50, 70);
+    at(80);
+    await tap(d, 'f3@30');
+    expect(names(d)).toEqual(['f3@30', 'f3@50']);
+    ipadAt(30, 90);
+    await d.controller.recheck();
+    expect(d.asked()).toBe(null);
+    ipadAt(55, 100);
+    await d.controller.recheck();
+    expect([d.asked(), d.player.where()]).toEqual([null, 'f3@55']);
+  });
+
+  test('the upload fails, and a look finds nothing new: the iPad moves only then, and it is asked', async () => {
+    const d = await asked();
+    const { put } = drive;
+    drive.put = () => Promise.reject(new TypeError('Failed to fetch'));
+    at(80);
+    await tap(d, 'f3@30');
+    await d.controller.recheck();
+    drive.put = put;
+    expect([d.asked(), d.kv.map.has(`syncq/${PROGRESS}`)]).toEqual([null, true]);
+    ipadAt(50, 85);
+    await d.sync.flush();
+    await settle();
+    expect(names(d)).toEqual(['f3@30', 'f3@50']);
+  });
+
+  test('asked again, marked as finished in the library, and closed: the question is still there', async () => {
+    const d = await asked();
+    ipadAt(50, 70);
+    at(80);
+    await tap(d, 'f3@30');
+    await d.sync.setFinished(BOOK, true);
+    await d.sync.flush();
+    await settle();
+    const again = device(drive, 'pc', { kv: d.kv });
+    await again.open(real(THREE));
+    expect(names(again)).toEqual(['f3@30', 'f3@50']);
+  });
+});
+
+test('"Resume there" for the older of the two, following on, after the iPad listened on: asked again', async () => {
+  const before = await pc(true, false);
+  before.net.offline = true;
+  await before.hear(0, 20); // later than the iPad's f3@30
+  const d = device(drive, 'pc', { kv: before.kv });
+  d.player.failLoad = true; // or following on answers by itself
+  await d.open(real(THREE));
+  d.player.failLoad = false;
+  expect([d.asked()?.kind, names(d)]).toEqual(['other-device', ['f1@20', 'f3@30']]);
+  const later = { ...drive.record(), partFileId: 'f3', partOffsetMs: 50 * MIN, bookPositionMs: 170 * MIN, listenedAt: iso(70), updatedAt: iso(70), deviceId: 'ipad', deviceName: 'ipad' };
+  drive.files.set(PROGRESS, { text: JSON.stringify(later), version: 'later' });
+  at(80);
+  await tap(d, 'f3@30');
+  await d.sync.flush();
+  await settle();
+  expect(names(d)).toEqual(['f3@30', 'f3@50']);
+  expect(inDrive()).toEqual(expect.arrayContaining(['f3@30', 'f3@50']));
+});
+
+test('a conflict choice while Drive is as the question showed it goes up at once, and following on follows again', async () => {
+  const d = await pc(true, true);
+  d.player.failLoad = true;
+  await d.controller.recheck();
+  d.player.failLoad = false;
+  await tap(d, 'f1@10');
+  expect([d.asked(), inDrive()]).toEqual([null, ['f1@10']]);
+  const later = { ...drive.record(), partFileId: 'f3', partOffsetMs: 50 * MIN, bookPositionMs: 170 * MIN, listenedAt: iso(70), updatedAt: iso(70), deviceId: 'ipad', deviceName: 'ipad' };
+  drive.files.set(PROGRESS, { text: JSON.stringify(later), version: 'later' });
+  await d.controller.recheck();
+  expect([d.asked(), d.player.where()]).toEqual([null, 'f3@50']);
+});
+
+describe("another book doesn't wait for the answer of the one before", () => {
+  const OTHER = 'book-2';
+  const openOther = (d: Device) =>
+    void d.controller.open({ id: OTHER, title: OTHER } as never, { ...real(['g1', 'g2', 'g3']), bookId: OTHER });
+  /** The answer hangs: Drive doesn't reply, or the audio never finishes loading. */
+  const hanging = async (what: 'Drive' | 'the audio') => {
+    const d = await pc(true, true);
+    d.player.failLoad = true; // or following on answers by itself
+    await d.controller.recheck();
+    d.player.failLoad = false;
+    const { get } = drive;
+    const { load } = d.player;
+    if (what === 'Drive') drive.get = (name) => (name === PROGRESS ? new Promise(() => {}) : get(name));
+    else d.player.load = () => new Promise(() => {});
+    void d.answer((d.asked() as { entries: Array<{ partFileId: string }> }).entries.find((e) => e.partFileId === 'f3') as never);
+    await settle();
+    d.player.load = load;
+    return d;
+  };
+
+  test.each(['Drive', 'the audio'] as const)('%s hangs: the other book opens', async (what) => {
+    const d = await hanging(what);
+    openOther(d);
+    await settle();
+    expect([d.controller.currentBookId, d.player.where(), d.state().awaitingDecision]).toEqual([OTHER, 'g1@0', false]);
+  });
+
+  test('the audio hangs: Undo in the other book', async () => {
+    const d = await hanging('the audio');
+    const record = { ...d.local(), bookId: OTHER, partFileId: 'g1', partOffsetMs: 10 * MIN, bookPositionMs: 10 * MIN, listenedAt: iso(1), updatedAt: iso(1) };
+    d.kv.map.set(`progress/${OTHER}`, record);
+    const theirs = { ...record, partFileId: 'g3', partOffsetMs: 30 * MIN, bookPositionMs: 150 * MIN, listenedAt: iso(55), updatedAt: iso(55), deviceId: 'ipad', deviceName: 'ipad' };
+    drive.files.set(`progress/${OTHER}.json`, { text: JSON.stringify(theirs), version: 'other' });
+    openOther(d);
+    await settle();
+    expect(d.player.where()).toBe('g3@30');
+    void d.controller.undoMove();
+    await settle();
+    expect([d.player.where(), d.state().awaitingDecision]).toEqual(['g1@10', false]);
+  });
 });

@@ -86,6 +86,8 @@ async function live(seed: number, withPhone = false): Promise<void> {
   let flag: boolean | null = false;
   /** Whether every device must show the mark Drive has. A question can hold one back; so can a late upload, see below. */
   let flagsAgree = follow;
+  /** Per device: when its last answer was given, and the places it was asked about. */
+  const answers = new Map<string, { at: number; shown: Entry[] }>();
   /** An upload of a process that is gone landed: a later one can't know of it, nor delete it after Forget. */
   let orphan = false;
 
@@ -114,6 +116,12 @@ async function live(seed: number, withPhone = false): Promise<void> {
     }
     // Another device that had it before its eyes, and answered.
     const { deviceId } = JSON.parse(text) as ProgressRecord;
+    // An answer never goes over a place it was not asked about, whatever is newer.
+    const answered = answers.get(deviceId);
+    if (before && !late && answered?.at === recordsIn(text)[0]!.at && drive.record().deviceId !== deviceId) {
+      const lost = recordsIn(before.text).find((e) => ![...answered.shown, ...recordsIn(text)].some((x) => same(x, e)));
+      if (lost) wrong.push(`the answer of ${deviceId} went over ${lost.partFileId}@${lost.partOffsetMs / MIN}, which it was not asked about`);
+    }
     const held = (t: string) => recordsIn(t).some((e) => ours && same(e, ours));
     if (before && deviceId !== 'd0' && held(before.text) && !held(text)) ours = null;
     for (const e of recordsIn(text))
@@ -260,8 +268,10 @@ async function live(seed: number, withPhone = false): Promise<void> {
     choosing.catch((err: unknown) => (failed = err));
     await settle();
     if (failed) throw failed;
+    // Among the other places, if Drive had moved on.
     const local = s.d.local();
-    if (local?.deviceId === s.id && local.listenedAt === new Date().toISOString()) stopped(s.id, local.partFileId, local.partOffsetMs);
+    const mine = local && [{ ...local, listenedAt: listenedAtOf(local) }, ...(local.pendingConflict ?? [])].find((e) => e.deviceId === s.id && Date.parse(e.listenedAt) === Date.now());
+    if (mine) stopped(s.id, mine.partFileId, mine.partOffsetMs);
     stands = false;
   };
 
@@ -288,6 +298,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
     const q = asked()!;
     const places = q.kind === 'conflict' ? [...q.entries, ...(q.ownLatest ? [q.ownLatest] : [])] : [q.remote, ...(q.local ? [q.local] : [])];
     const hidden = withPhone && s.id === 'd0' && ours && !places.some((e) => same({ ...e, at: 0 }, ours!)) ? ours : null;
+    answers.set(s.id, { at: Date.now(), shown: places.map((e) => ({ ...e, at: 0 })) });
     await s.d.answer(q.kind === 'conflict' ? r.of(q.entries) : r.chance(0.5) ? q.local : q.remote);
     const now = s.d.local();
     if (hidden && !asked() && !same({ ...now, at: 0 }, hidden)) wrong.push(`an answer was taken, though ${hidden.partFileId}@${hidden.partOffsetMs / MIN} was not among the places shown`);
@@ -314,7 +325,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
     if (undo && r.chance(0.2)) {
       now += 1;
       at(now);
-      flag = null; // back from the end of the book, it may go back to not finished too
+      if (flag) flag = null; // back from the end of the book, it may go back to not finished too
       await chosen(s, d.controller.undoMove());
       log.push(`${s.id} goes back to ${undo.partFileId}@${undo.partOffsetMs / MIN}`);
       if (d.state().awaitingDecision) return;
@@ -473,6 +484,11 @@ async function live(seed: number, withPhone = false): Promise<void> {
           if (answersIn) await vi.advanceTimersByTimeAsync(r.int(answersIn));
           for (let i = r.int(80); i > 0; i--) await Promise.resolve();
         }
+        // A look that ran first moved on to later listening elsewhere, under this phone's name. It wins; Undo
+        // can't offer the place that comes only now: nobody may look before the return.
+        const local = s.d.local();
+        const elsewhere = local && theirs.some((e) => same(e, { ...local, at: 0 }) && e.at === Date.parse(listenedAtOf(local)));
+        const movedOn = looking && ours && elsewhere && Date.parse(listenedAtOf(local)) > ours.at;
         if (given) await s.d.sync.takeBack(given);
         if (looking) {
           owner = 'screens'; // it hears that all was taken
@@ -481,11 +497,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
           answersIn = 0;
           await settle();
         }
-        // A look that ran first moved on to later listening elsewhere, under this phone's name. It wins; Undo
-        // can't offer the place that comes only now: nobody may look before the return.
-        const local = s.d.local();
-        const elsewhere = local && theirs.some((e) => same(e, { ...local, at: 0 }) && e.at === Date.parse(listenedAtOf(local)));
-        if (looking && ours && elsewhere && Date.parse(listenedAtOf(local)) > ours.at && !holds().some((e) => same(e, ours!))) ours = null;
+        if (movedOn && ours && !holds().some((e) => same(e, ours!))) ours = null;
         log.push(`${s.id} takes back${s.d.net.offline ? ' offline' : ''}${looking ? ' during a look' : ''}`);
         await settle();
         check('taken back');

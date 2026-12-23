@@ -65,6 +65,11 @@ export interface Weighed {
   version?: string | null;
   /** Plan 3.1: how often a place had come back from the native part; left out when never, as always on the web. */
   returns?: number;
+  /**
+   * R10: the user has answered a question about this book, and Drive had moved
+   * on by then, or may have. This one is theirs too, also when following is on.
+   */
+  chosen?: boolean;
 }
 
 /** What `SyncEngine.open` hands back to the caller. */

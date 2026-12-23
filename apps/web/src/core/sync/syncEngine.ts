@@ -13,6 +13,7 @@
  * - `bookmarks/<bookId>`  local copy of the bookmark list
  * - `syncbase/<fileName>` last remote `version` seen for that file
  * - `syncq/<fileName>`    queued write plus its `baseVersion`
+ * - `chosen/<fileName>`   the user answered a question, and Drive has not taken that answer yet (R10)
  * - `taken/<bookId>`      what `takeBack` stored last (plan 3.1)
  */
 import type { KeptPlace, NativeReturn } from '../../platform/capacitor/bridge';
@@ -151,6 +152,9 @@ const READ_LIMIT_MS = 15_000;
 
 /** Before the name of a file that an upload may have put back after Forget: the text it sent. */
 const LEFT_BEHIND = 'forgotten/';
+
+/** Of a progress file: set while an answer of the user's has yet to be in Drive (R10). */
+const chosenKey = (fileName: string): string => `chosen/${fileName}`;
 
 /**
  * N2: an answer (`resolve`, `adopt`) as soon as it is stored here, without
@@ -308,18 +312,18 @@ export class SyncEngine {
     return this.unread.has(bookId);
   }
 
-  /**
-   * Final review (R22): Drive's copy of a file; rejects after `READ_LIMIT_MS`,
-   * so a read that hangs counts as unreachable instead of blocking everything
-   * behind it. A later reply is ignored. Uploads have no limit: one given up
-   * on could still land.
-   */
   /** The file as others left it: one put back by an upload after Forget, and to be deleted yet, isn't there. */
   private async readProgress(fileName: string): ReturnType<AppDataStore['get']> {
     const file = await this.readRemote(fileName);
     return file && file.text === (await this.local.get<string>(LEFT_BEHIND + fileName)) ? null : file;
   }
 
+  /**
+   * Final review (R22): Drive's copy of a file; rejects after `READ_LIMIT_MS`,
+   * so a read that hangs counts as unreachable instead of blocking everything
+   * behind it. A later reply is ignored. Uploads have no limit: one given up
+   * on could still land.
+   */
   private readRemote(fileName: string): ReturnType<AppDataStore['get']> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`Drive did not answer in time: ${fileName}`)), READ_LIMIT_MS);
@@ -917,7 +921,10 @@ export class SyncEngine {
       if (!drive || !this.keptHere(local, drive, drive.finished)) await this.local.set(`syncbase/${fileName}`, version);
       const queued = sent && (await this.local.get<QueueItem>(queueKey));
       if (queued && queued.text !== sent.text) await this.local.set(queueKey, { ...queued, baseVersion: version });
-      else await this.local.del(queueKey);
+      else {
+        await this.local.del(queueKey);
+        if (sent?.mode !== 'finished') await this.local.del(chosenKey(fileName));
+      }
     });
     return version;
   }
@@ -972,6 +979,7 @@ export class SyncEngine {
         await this.local.set<QueueItem>(queueKey, { ...queued, text: JSON.stringify(kept), baseVersion: version });
       } else {
         await this.local.del(queueKey);
+        if (item.mode !== 'finished' && !kept.pendingConflict?.length) await this.local.del(chosenKey(fileName));
       }
       await this.local.set(`syncbase/${fileName}`, version);
       return kept;
@@ -1092,15 +1100,20 @@ export class SyncEngine {
       // Plan 3.1: Drive may have been read before the native part wrote what was taken back since.
       if (returns !== this.returnsOf(fileName)) return null;
       const result = await this.weigh(bookId, { remoteRecord, remoteVersion, online, prevBase });
-      return { result, resend: online && (await this.requeueOwn(result, remoteRecord, remoteVersion)) };
+      const resend = online && (await this.requeueOwn(result, remoteRecord, remoteVersion));
+      const asks = result.kind === 'conflict' || result.kind === 'other-device';
+      const chosen = await this.local.get<boolean>(chosenKey(fileName));
+      // Settled, here or on another device, unless the answer is still to be sent.
+      if (chosen && online && !asks && !(await this.local.get(`syncq/${fileName}`))) await this.local.del(chosenKey(fileName));
+      return { result, resend, asks, chosen: asks && chosen };
     });
     if (!weighed) return this.open(bookId);
-    const { result, resend } = weighed;
+    const { result, resend, asks, chosen } = weighed;
     if (resend && result.kind === 'ok') this.emit({ kind: 'progress', record: result.record });
-    const asks = result.kind === 'conflict' || result.kind === 'other-device';
     return {
       ...result,
       ...(asks ? { version: online ? remoteVersion : prevBase } : {}),
+      ...(chosen ? { chosen } : {}),
       ...(returns ? { returns } : {}),
     };
   }
@@ -1269,7 +1282,8 @@ export class SyncEngine {
    * version `open()` compared is the base of later writes, and is not asked
    * about again.
    *
-   * R15: `stay` is this device's place, if the user chose it. It is stored and
+   * R15: `stay` is this device's place, if the user chose it, or the other one
+   * if that is the older of the two. It is stored and
    * queued before the base moves, so closing the app or a failed load can't
    * lose it. As in a `resolve` without opts, the choice counts as listening now.
    * Returns the record stored for it. Throws `RemoteMovedError`, changing
@@ -1289,16 +1303,19 @@ export class SyncEngine {
       let record: ProgressRecord | null = null;
       if (stay) {
         const now = this.now().toISOString();
+        const { markedBy: _mark, ...place } = withoutConflict(stay);
         record = {
-          ...withoutConflict(stay),
+          ...place,
           updatedAt: now,
           listenedAt: now,
           deviceId: this.device.id,
           deviceName: this.device.name,
         };
+        await this.local.set(chosenKey(fileName), true);
         await this.local.set<QueueItem>(`syncq/${fileName}`, { text: JSON.stringify(record), baseVersion: compared });
         await this.local.set(`progress/${bookId}`, record);
       } else {
+        await this.local.del(chosenKey(fileName));
         const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
         if (local?.pendingConflict) await this.local.set(`progress/${bookId}`, withoutConflict(local));
       }
@@ -1372,8 +1389,12 @@ export class SyncEngine {
    * Plan 1.5 Task 1: `opts.listenedAt` marks an automatic answer and says
    * when the chosen position was listened to. It never covers a Drive version
    * newer than the one `open()` compared: that throws `RemoteMovedError` and
-   * changes nothing. The user's own choice (no opts) counts as listening now;
-   * only a place taken back since that `open()` refuses it (plan 3.1).
+   * changes nothing. The user's own choice (no `listenedAt`) counts as
+   * listening now; only a place taken back since that `open()` refuses it
+   * (plan 3.1). R10: the answer to a question (`opts.asked.version`) goes over
+   * that version only. If Drive has moved on, the answer stays queued on it, so
+   * `flush` finds the difference and the user is asked again. Undo knows no
+   * version: it wins.
    *
    * Speed and finished come from Drive's record, except that an automatic
    * answer keeps this device's own where the position is its own, and never
@@ -1431,11 +1452,18 @@ export class SyncEngine {
       const mark = queued?.mode === 'finished' ? queued.finished : undefined;
       const record = await this.resolvedRecord(bookId, chosen, opts, null, mark);
       const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve' };
+      await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
       await this.local.set(`syncq/${fileName}`, item);
       await this.local.set(`progress/${bookId}`, record);
       await this.local.set(`syncbase/${fileName}`, baseVersion);
       return { mark, finished: record.finished };
     });
+  }
+
+  /** R10: whether what is being stored answers a question, so that only the user may answer what follows from it. */
+  private markChosen(fileName: string, opts: ResolveOptions | undefined): Promise<void> {
+    const key = chosenKey(fileName);
+    return opts?.asked?.version === undefined ? this.local.del(key) : this.local.set(key, true);
   }
 
   /** The finished flag a stored choice must end up with, if Drive's is not to decide: set before it, or since. */
@@ -1473,6 +1501,12 @@ export class SyncEngine {
       // Offline: fall back to the local copy and the last version seen.
     }
     if (automatic && baseVersion !== seenVersion) throw new RemoteMovedError();
+    // R10: there may be something in it that nobody was asked about.
+    const moved = opts?.asked?.version !== undefined && baseVersion !== seenVersion;
+    if (moved) {
+      baseVersion = seenVersion;
+      base = null;
+    }
     const { resolved, item } = await this.locally(async () => {
       this.nothingCameBack(fileName, returns);
       const mark = await this.markOn(choice, fileName);
@@ -1481,6 +1515,7 @@ export class SyncEngine {
       // Queued before the upload, and the base last: if the app is closed
       // anywhere in between, flush or the next open finishes the answer.
       const item: QueueItem = { text: JSON.stringify(resolved), baseVersion: landed ?? baseVersion, mode: 'resolve' };
+      await this.markChosen(fileName, opts);
       await this.local.set(`syncq/${fileName}`, item); // supersedes any queued write
       await this.local.set(`progress/${bookId}`, resolved);
       // The base may have moved past the compared version while Drive is
@@ -1491,10 +1526,10 @@ export class SyncEngine {
     this.emit({ kind: 'progress', record: resolved });
     stored?.(resolved);
 
-    // An answer is never written over a version it could not read; flush
-    // compares first.
+    // An answer is never written over a version it could not read, or whose
+    // place the question did not show; flush compares first.
     if (!reachable) return resolved;
-    if (this.upload) {
+    if (moved || this.upload) {
       release();
       await this.flush();
       return resolved;
@@ -1752,8 +1787,8 @@ export class SyncEngine {
       // Marked as not finished after the hand-over: the native part went on with the old flag.
       const unmarked = queued?.mode === 'finished' && !queued.finished && !queued.handed;
       if (newKnown) await this.takeKnown(known, kept, queued, unmarked);
-      // A mark still to be sent counts, not the copy here: `open()` can have put Drive's old one in that.
-      const marked = queued?.mode === 'finished' ? queued.finished : undefined;
+      // What is still to be sent counts, not the copy here: `open()` can have put Drive's old mark in that.
+      const marked = queued && safeParse<ProgressRecord>(queued.text)?.finished;
       if (newKept) await this.takeKept(bookId, kept, known, { unmarked, marked });
       // Last: closed before this, the whole return is taken again.
       await this.local.set<Taken>(takenKey, {
@@ -1912,6 +1947,7 @@ export class SyncEngine {
           await this.local.del(`syncbase/${fileName}`);
           await this.local.del(`syncq/${fileName}`);
         }
+        await this.local.del(chosenKey(files[0]!));
       });
       // One that ended meanwhile may have landed after the delete, and may not
       // have seen the flag. No new upload can start during this turn.
