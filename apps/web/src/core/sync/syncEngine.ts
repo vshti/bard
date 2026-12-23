@@ -1061,7 +1061,8 @@ export class SyncEngine {
    * The remote file changed under a queued write. Bookmarks merge (union of
    * both sides); progress records keep the remote position and append ours to
    * `pendingConflict` — unless the change is from this device or the remote
-   * record is unparseable, in which case ours wins.
+   * record is unparseable, in which case ours wins. Of two places of this
+   * device the later one does (R21).
    */
   private async mergeOrCreateConflict(
     fileName: string,
@@ -1081,6 +1082,10 @@ export class SyncEngine {
     const ourRecord = safeParse<ProgressRecord>(item.text);
     if (!remoteRecord || !ourRecord) {
       await this.putAndTrack(fileName, queueKey, item.text, turn);
+      return;
+    }
+    if (this.isOwnLater(remoteRecord, ourRecord)) {
+      await this.leaveLater(fileName, queueKey, item, ourRecord, remoteRecord, turn);
       return;
     }
     if (remoteRecord.deviceId === this.device.id) {
@@ -1130,10 +1135,42 @@ export class SyncEngine {
   }
 
   /**
+   * Plan 3.1 (R21): Drive holds later listening of this device than `ours`,
+   * which is queued. That stays. Somewhere else, `ours` stays queued until
+   * `open()` has shown it, or it would be gone without a word. A finished mark
+   * that rides on it goes on Drive's record at once.
+   */
+  private async leaveLater(
+    fileName: string,
+    queueKey: string,
+    item: QueueItem,
+    ours: ProgressRecord,
+    drive: ProgressRecord,
+    turn: Turn,
+  ): Promise<void> {
+    const finished = ours.finished || drive.finished;
+    const book = this.partsOf(ours.bookId);
+    if (drive.pendingConflict?.length) {
+      const places = [entryOf(drive), ...drive.pendingConflict];
+      const pendingConflict = farFromAll(ours, places, book) ? [...drive.pendingConflict, entryOf(ours)] : drive.pendingConflict;
+      await this.putMerged(fileName, queueKey, item, { ...drive, finished, pendingConflict }, turn);
+    } else if (!farFromAll(ours, [drive], book)) {
+      await this.putMerged(fileName, queueKey, item, this.withFinished(drive, finished), turn);
+      return;
+    } else if (finished !== drive.finished) {
+      await this.send(fileName, JSON.stringify(this.withFinished(drive, finished)), turn, async () => {});
+    }
+    for (const cb of [...this.conflictListeners]) cb(ours.bookId);
+  }
+
+  /**
    * Fetches the remote record and decides what to play (A7):
    * (2) a remote `pendingConflict` → `conflict`;
    * (3) another device's unseen version more than 30 s away → `other-device`;
-   * (4) otherwise the newer of local and remote by `updatedAt` → `ok`;
+   *     so too later listening of this very device, when what is queued here
+   *     would be lost by it (R21);
+   * (4) otherwise the newer of local and remote by `updatedAt`, or by
+   *     `listenedAt` if both are this device's → `ok`;
    * (5) offline → `ok` with the local record, or `none` — unless the local
    *     copy carries an unresolved conflict, which is `conflict` (I1).
    *
@@ -1200,6 +1237,12 @@ export class SyncEngine {
     if (!latest || !farFromAll(latest, [drive], this.partsOf(drive.bookId))) return undefined;
     if (local.deviceId === this.device.id && timeOf(listenedAtOf(local)) >= timeOf(latest.listenedAt)) return undefined;
     return latest;
+  }
+
+  /** R21: whether both are this device's places, and Drive's was listened to later. */
+  private isOwnLater(drive: ProgressRecord, local: ProgressRecord): boolean {
+    if (local.deviceId !== this.device.id || drive.deviceId !== this.device.id) return false;
+    return timeOf(listenedAtOf(drive)) > timeOf(listenedAtOf(local));
   }
 
   /** Whether both are this device's places, and the local one is newer listening somewhere else. */
@@ -1319,15 +1362,24 @@ export class SyncEngine {
       return { kind: 'other-device', local: localRecord, remote: remoteRecord };
     }
 
+    const laterThere = !onTop && remoteRecord && localRecord && this.isOwnLater(remoteRecord, localRecord) ? remoteRecord : null;
+    const waiting = queued && queued.mode !== 'finished';
+    if (laterThere && localRecord && waiting && farFromAll(laterThere, [localRecord], this.partsOf(bookId))) {
+      return { kind: 'other-device', local: localRecord, remote: laterThere };
+    }
+
     // Written later, but listened to earlier: the native part sent what it was
     // last handed, and never got the place here (plan 3.1).
     const older = remoteRecord !== null && this.isOwnNewer(localRecord ?? undefined, remoteRecord);
-    if (remoteRecord && (!localRecord || (!onTop && !older && remoteRecord.updatedAt >= localRecord.updatedAt))) {
+    if (remoteRecord && (!localRecord || (!onTop && !older && (laterThere || remoteRecord.updatedAt >= localRecord.updatedAt)))) {
       // The same place written later but listened to earlier, as by a late
       // upload: the listening here stays, or an older place could win from it.
+      const markWaits = laterThere && queued && localRecord?.finished;
       const record = isLaterHere(localRecord, remoteRecord, this.partsOf(bookId))
         ? this.withPlaceHere(remoteRecord, localRecord)
-        : remoteRecord;
+        : markWaits
+          ? { ...remoteRecord, finished: true }
+          : remoteRecord;
       await this.local.set(`progress/${bookId}`, record);
       await this.local.set(`syncbase/${fileName}`, remoteVersion);
       return { kind: 'ok', record };
@@ -1395,7 +1447,9 @@ export class SyncEngine {
       } else {
         await this.local.del(chosenKey(fileName));
         const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
-        if (there) await this.local.set(`progress/${bookId}`, there);
+        // Its own later place: what was queued here was shown, and not chosen (R21).
+        if (there?.deviceId === this.device.id) await this.adoptLocally(there, compared, this.uploadOf(fileName) !== null);
+        else if (there) await this.local.set(`progress/${bookId}`, there);
         else if (local?.pendingConflict) await this.local.set(`progress/${bookId}`, withoutConflict(local));
       }
       await this.local.set(`syncbase/${fileName}`, compared);
@@ -1763,15 +1817,20 @@ export class SyncEngine {
     await this.local.set(`progress/${record.bookId}`, record);
     const queued = await this.local.get<QueueItem>(queueKey);
     let adopted = record;
-    const mark = queued?.mode === 'finished' ? queued.finished : undefined;
-    if (queued?.mode === 'finished' && !uploading) {
+    // A mark that rode on a place here still counts for this device's own later place (R21).
+    const rode =
+      record.deviceId === this.device.id && !record.finished && !!queued && !!safeParse<ProgressRecord>(queued.text)?.finished;
+    const mark = queued?.mode === 'finished' ? queued.finished : rode ? true : undefined;
+    if ((queued?.mode === 'finished' || rode) && !uploading) {
       // Its text still holds this device's old position, which flush writes
       // as-is while Drive is unchanged: put the flag on the adopted record.
-      const flagged = this.withFinished(record, queued.finished ?? record.finished);
+      const flagged = this.withFinished(record, mark ?? record.finished);
       await this.local.set<QueueItem>(queueKey, {
         ...queued,
         text: JSON.stringify(flagged),
         baseVersion: seenVersion,
+        mode: 'finished',
+        finished: flagged.finished,
       });
       adopted = flagged;
     } else if (uploading) {

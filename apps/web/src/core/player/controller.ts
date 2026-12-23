@@ -1531,8 +1531,9 @@ export class PlayerController {
       const own = [local, older].find((r) => r && equalPlace(r, choice)) ?? undefined;
       let stored: ProgressRecord | null = null;
       try {
-        // Only with a hand-over: elsewhere the next save does this.
-        const there = this.ownsPlace && !own && equalPlace(remote, choice) ? remote : undefined;
+        // Only with a hand-over, or for this device's own place: elsewhere the next save does this.
+        const now = this.ownsPlace || remote.deviceId === this.sync.deviceId;
+        const there = now && !own && equalPlace(remote, choice) ? remote : undefined;
         stored = await this.sync.answered(remote.bookId, own, question, { at, there });
       } catch (err) {
         if (err instanceof RemoteMovedError && gen === this.openGen) {
