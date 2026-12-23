@@ -19,6 +19,7 @@ import { filterSeries, recentBooks } from '../libraryView';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
+import PullToRefresh from '../components/PullToRefresh.svelte';
 import Icon from '../icons/Icon.svelte';
 
 // Home / Library / Finished screens (mockup §2). Plan 1.2 Task 10 (L9): Home
@@ -58,6 +59,7 @@ const unavailable = $derived($library.rootId ? unavailableIds(libState) : []);
 const recent = $derived(isHome ? recentBooks(libState, cont?.id) : []);
 const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
 const isOffline = $derived(offline || $libraryStatus === 'offline');
+const busy = $derived(refreshing || $libraryStatus === 'refreshing');
 /** M7: a scanned folder with no books at all (not a filter with no match). */
 const emptyLibrary = $derived(
   !!$library.rootId && Object.keys($library.books).length === 0 && !isOffline && $libraryStatus !== 'error' && $libraryStatus !== 'refreshing',
@@ -80,23 +82,7 @@ onMount(() => {
   };
 });
 
-// ------------------------------------------------------------------ pull to refresh
-
-let touchStartY = 0;
-let pullY = 0;
-function onTouchStart(e: TouchEvent): void {
-  if (window.scrollY <= 0) touchStartY = e.touches[0]?.clientY ?? 0;
-}
-function onTouchMove(e: TouchEvent): void {
-  // Its menus lie in it, and are dragged down to close (Plan 1.7 Task 4).
-  if ((e.target as Element).closest('.sheet, .sheet-backdrop')) return;
-  pullY = Math.max(0, (e.touches[0]?.clientY ?? 0) - touchStartY);
-}
-async function onTouchEnd(): Promise<void> {
-  const dist = pullY;
-  pullY = 0;
-  if (dist > 80) await refresh();
-}
+// ------------------------------------------------------------------ refresh
 
 async function refresh(): Promise<void> {
   const ctx = getAppContext();
@@ -144,98 +130,95 @@ async function forget(id: string): Promise<void> {
 }
 </script>
 
-<main
-  class="library-screen"
-  ontouchstart={onTouchStart}
-  ontouchmove={onTouchMove}
-  ontouchend={onTouchEnd}
-  ontouchcancel={onTouchEnd}
->
-  {#if isOffline}
-    <p class="notice" role="status">You're offline — showing your cached library.</p>
-  {:else if $libraryStatus === 'error'}
-    <div class="banner" role="alert">
-      Couldn't reach Google Drive.
-      <button class="primary" onclick={refresh} disabled={refreshing}>Retry</button>
-    </div>
-  {/if}
-  {#if refreshing || $libraryStatus === 'refreshing'}
-    <!-- Plan 1.2 Task 8: out of the flow, so the refresh finishing never shifts the page. -->
-    <p class="refresh-pill" role="status">Refreshing…</p>
-  {/if}
-
-  {#if showHero && cont}
-    <Hero book={cont} entry={contEntry} record={contRecord} />
-  {/if}
-
-  {#if !$library.rootId}
-    <p class="notice">
-      Your library is empty. <a href="#/setup/folder">Choose a library folder</a> in Setup.
-    </p>
-  {:else if emptyLibrary}
-    <section class="welcome" aria-label="Welcome">
-      <h2>Welcome</h2>
-      <p>
-        No tales found in <strong>{$library.rootName ?? 'your library folder'}</strong> yet. {APP_NAME} looks for
-        .m4b, .m4a and .mp3 files, one book per file or per folder, with series as folders of books.
-      </p>
-      <div class="welcome-actions">
-        <a class="button" href="#/setup/folder">Choose a different folder</a>
-        <button class="primary" onclick={refresh} disabled={refreshing}>Scan again</button>
+<main class="library-screen">
+  <PullToRefresh onRefresh={refresh} {busy}>
+    {#if isOffline}
+      <p class="notice" role="status">You're offline — showing your cached library.</p>
+    {:else if $libraryStatus === 'error'}
+      <div class="banner" role="alert">
+        Couldn't reach Google Drive.
+        <button class="primary" onclick={refresh} disabled={refreshing}>Retry</button>
       </div>
-    </section>
-  {:else if isHome && recent.length > 0}
-    <h2 class="section-head">Recent</h2>
-    <CoverGrid books={recent} />
-    <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
-  {:else}
-    <div class="search-row">
-      <label class="visually-hidden" for="library-search">Search books</label>
-      <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
-      <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
-    </div>
-    <div class="chips">
-      {#each FILTERS as f (f.id)}
-        <button
-          class={['chip', filter === f.id ? 'active' : '']}
-          aria-pressed={filter === f.id}
-          onclick={() => (filterOverride = f.id)}
-        >{f.label}</button>
-      {/each}
-    </div>
+    {/if}
+    {#if busy}
+      <!-- Plan 1.2 Task 8: out of the flow, so the refresh finishing never shifts the page. -->
+      <p class="refresh-pill" role="status">Refreshing…</p>
+    {/if}
 
-    {#if nothingMatches}
+    {#if showHero && cont}
+      <Hero book={cont} entry={contEntry} record={contRecord} />
+    {/if}
+
+    {#if !$library.rootId}
       <p class="notice">
-        {isOffline ? 'No cached books yet — connect and pull down to refresh.' : 'No books match. Try a different filter or search.'}
+        Your library is empty. <a href="#/setup/folder">Choose a library folder</a> in Setup.
       </p>
-    {/if}
-
-    {#if seriesIds}
-      <CoverGrid {seriesIds} />
+    {:else if emptyLibrary}
+      <section class="welcome" aria-label="Welcome">
+        <h2>Welcome</h2>
+        <p>
+          No tales found in <strong>{$library.rootName ?? 'your library folder'}</strong> yet. {APP_NAME} looks for
+          .m4b, .m4a and .mp3 files, one book per file or per folder, with series as folders of books.
+        </p>
+        <div class="welcome-actions">
+          <a class="button" href="#/setup/folder">Choose a different folder</a>
+          <button class="primary" onclick={refresh} disabled={refreshing}>Scan again</button>
+        </div>
+      </section>
+    {:else if isHome && recent.length > 0}
+      <h2 class="section-head">Recent</h2>
+      <CoverGrid books={recent} />
+      <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
-      <CoverGrid books={visible} grouped={filter === 'all' && query.trim() === ''} />
-    {/if}
-  {/if}
+      <div class="search-row">
+        <label class="visually-hidden" for="library-search">Search books</label>
+        <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
+        <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
+      </div>
+      <div class="chips">
+        {#each FILTERS as f (f.id)}
+          <button
+            class={['chip', filter === f.id ? 'active' : '']}
+            aria-pressed={filter === f.id}
+            onclick={() => (filterOverride = f.id)}
+          >{f.label}</button>
+        {/each}
+      </div>
 
-  {#if unavailable.length > 0}
-    <h2 class="unavailable-head">Unavailable</h2>
-    {#if forgetError}<p class="forget-error" role="alert">{forgetError}</p>{/if}
-    <p class="notice">These books have progress but are no longer in your library.</p>
-    <ul class="unavailable">
-      {#each unavailable as id (id)}
-        <li
-          oncontextmenu={(e) => {
-            e.preventDefault();
-            void forget(id);
-          }}
-          ontouchstart={() => onHoldStart(id)}
-          ontouchend={onHoldEnd}
-          ontouchcancel={onHoldEnd}
-        >
-          <span class="unavailable-id">{$knownTitles[id]?.title ?? 'Unknown book'} · Files moved or deleted in Drive</span>
-          <button class="forget" onclick={() => void forget(id)}>Forget</button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+      {#if nothingMatches}
+        <p class="notice">
+          {isOffline ? 'No cached books yet — connect and pull down to refresh.' : 'No books match. Try a different filter or search.'}
+        </p>
+      {/if}
+
+      {#if seriesIds}
+        <CoverGrid {seriesIds} />
+      {:else}
+        <CoverGrid books={visible} grouped={filter === 'all' && query.trim() === ''} />
+      {/if}
+    {/if}
+
+    {#if unavailable.length > 0}
+      <h2 class="unavailable-head">Unavailable</h2>
+      {#if forgetError}<p class="forget-error" role="alert">{forgetError}</p>{/if}
+      <p class="notice">These books have progress but are no longer in your library.</p>
+      <ul class="unavailable">
+        {#each unavailable as id (id)}
+          <li
+            oncontextmenu={(e) => {
+              e.preventDefault();
+              void forget(id);
+            }}
+            ontouchstart={() => onHoldStart(id)}
+            ontouchmove={onHoldEnd}
+            ontouchend={onHoldEnd}
+            ontouchcancel={onHoldEnd}
+          >
+            <span class="unavailable-id">{$knownTitles[id]?.title ?? 'Unknown book'} · Files moved or deleted in Drive</span>
+            <button class="forget" onclick={() => void forget(id)}>Forget</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </PullToRefresh>
 </main>

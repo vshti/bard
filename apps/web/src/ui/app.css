@@ -88,6 +88,8 @@ body {
 /* Plan 1.2 Task 9 (owner report): the scrollbar's space is always kept, so
  * locking scroll under a sheet never changes the page width. */
 html {
+  /* Plan 1.7 Task 5: the browser's own pull-to-refresh would reload Bard. */
+  overscroll-behavior-y: contain;
   scrollbar-gutter: stable;
   scrollbar-color: #3a3a40 transparent;
   background: var(--bg);
@@ -302,6 +304,35 @@ body {
   color: var(--text-dim);
   background: rgba(0, 0, 0, 0.35);
   pointer-events: none;
+}
+
+/* Plan 1.7 Task 5: comes down from above the screen; takes no layout space. */
+.pull-indicator {
+  position: absolute;
+  top: -36px;
+  left: calc(50% - 18px);
+  z-index: 14;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--text-dim);
+  background: var(--surface-solid) linear-gradient(var(--glass-strong), var(--glass-strong));
+  border: 1px solid var(--glass-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+
+/* Letting go refreshes: another icon and a ring, not the colour alone. */
+.pull-indicator.ready {
+  color: var(--text);
+  border: 2px solid var(--accent);
+}
+
+.pull-indicator.back {
+  transition-property: transform, opacity;
+  transition-timing-function: cubic-bezier(0.3, 0.7, 0.2, 1);
 }
 
 .notice.error {

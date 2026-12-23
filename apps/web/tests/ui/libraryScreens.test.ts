@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import '@testing-library/jest-dom/vitest';
 import {
   DEFAULT_SETTINGS,
@@ -31,7 +32,11 @@ vi.mock('../../src/ui/stores/app', async (importOriginal) => {
 });
 
 function makeCtx() {
-  return { refreshLibrary: vi.fn(async () => {}), services: { forget: vi.fn() } };
+  return {
+    refreshLibrary: vi.fn(async () => {}),
+    services: { forget: vi.fn(), canMerge: () => false },
+    scanner: { cachedTree: async () => null },
+  };
 }
 
 beforeEach(() => {
@@ -222,5 +227,163 @@ describe('Series screen', () => {
     render(SeriesScreen, {});
     const tile = screen.getByRole('button', { name: /Open series The Ember Trilogy/ });
     expect((tile.querySelector('.stack-front') as HTMLElement).style.backgroundImage).toContain('blob:kindling');
+  });
+});
+
+function fire(el: Element, type: string, y: number): void {
+  el.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      pointerType: 'touch',
+      button: 0,
+      buttons: type === 'pointerup' ? 0 : 1,
+      clientX: 100,
+      clientY: y,
+    }),
+  );
+}
+
+/** A finger on `el` from y to y, as a browser tells it: pointer and touch events both. */
+async function swipe(el: Element, ys: number[], lift = true): Promise<void> {
+  const send = (name: string, type: string, y: number): void => {
+    fire(el, type, y);
+    const touch = new Event(name, { bubbles: true, cancelable: true });
+    const points = [{ clientX: 100, clientY: y }];
+    Object.defineProperty(touch, 'touches', { value: name === 'touchend' ? [] : points });
+    el.dispatchEvent(touch);
+  };
+  send('touchstart', 'pointerdown', ys[0]!);
+  for (const y of ys.slice(1)) send('touchmove', 'pointermove', y);
+  if (lift) send('touchend', 'pointerup', ys.at(-1)!);
+  await tick();
+}
+
+describe('pull to refresh', () => {
+  const scrolledTo = (y: number): void => void Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+  const refreshes = () => (h.ctx as ReturnType<typeof makeCtx>).refreshLibrary;
+
+  afterEach(() => {
+    scrolledTo(0);
+    vi.unstubAllGlobals();
+  });
+
+  const indicator = () => document.querySelector<HTMLElement>('.pull-indicator');
+  /** Where the pull listens: all that the screen holds. */
+  const area = (): Element => screen.getByRole('main').firstElementChild!;
+  const reduceMotion = (): void => void vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('reduced-motion') }));
+
+  /** A finger that goes to the ys and stays down. */
+  const hold = (el: Element, ...ys: number[]): Promise<void> => swipe(el, ys, false);
+
+  it('at the top, 100 px refreshes once; the indicator comes half as far', async () => {
+    reduceMotion();
+    render(LibraryScreen, { mode: 'library' });
+    const main = area();
+    await hold(main, 200, 260);
+    expect(indicator()!.style.transform).toBe('translateY(30px)');
+    expect(indicator()).not.toHaveClass('ready');
+    expect(indicator()).toHaveAttribute('aria-hidden', 'true');
+    fire(main, 'pointermove', 280);
+    await tick();
+    expect(indicator()).toHaveClass('ready');
+    expect(indicator()!.querySelector('[data-icon]')).toHaveAttribute('data-icon', 'refresh');
+    expect(refreshes()).not.toHaveBeenCalled();
+    fire(main, 'pointerup', 300);
+    await tick();
+    expect(refreshes()).toHaveBeenCalledTimes(1);
+    expect(indicator()).toBeNull();
+  });
+
+  it('just under 80 px, or 100 px and back to 20 px, does not refresh and leaves nothing', async () => {
+    reduceMotion();
+    render(LibraryScreen, { mode: 'library' });
+    for (const ys of [[200, 260], [200, 279], [200, 300, 220]]) {
+      await swipe(area(), ys);
+      expect(indicator()).toBeNull();
+    }
+    expect(refreshes()).not.toHaveBeenCalled();
+  });
+
+  it('goes back in settleMs, and at once with reduced motion', async () => {
+    vi.useFakeTimers();
+    try {
+      render(LibraryScreen, { mode: 'library' });
+      const main = area();
+      await swipe(main, [200, 240]); // half of the 80: 150 + 300 × 0.5
+      expect(indicator()).toHaveClass('back');
+      expect(indicator()!.style.transitionDuration).toBe('300ms');
+      expect(indicator()!.style.transform).toBe('translateY(0px)');
+      await vi.advanceTimersByTimeAsync(300);
+      expect(indicator()).toBeNull();
+      reduceMotion();
+      await swipe(main, [200, 240]);
+      expect(indicator()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does nothing while refreshing', async () => {
+    libraryStatus.set('refreshing');
+    render(LibraryScreen, { mode: 'library' });
+    await hold(area(), 200, 300);
+    expect(indicator()).toBeNull();
+    fire(area(), 'pointerup', 300);
+    expect(refreshes()).not.toHaveBeenCalled();
+  });
+
+  it('a failed refresh leaves the next pull working', async () => {
+    refreshes().mockRejectedValueOnce(new Error('offline'));
+    render(LibraryScreen, { mode: 'library' });
+    await swipe(area(), [200, 300]);
+    await vi.waitFor(() => expect(screen.queryByText('Refreshing…')).toBeNull());
+    await swipe(area(), [200, 300]);
+    expect(refreshes()).toHaveBeenCalledTimes(2);
+  });
+
+  it('a long-press still opens the menu, and a pull from there on does not refresh', async () => {
+    vi.useFakeTimers();
+    try {
+      render(LibraryScreen, { mode: 'library' });
+      await search('winter');
+      const tile = screen.getByRole('button', { name: /^Book 1 - Frost,/ });
+      fire(tile, 'pointerdown', 200);
+      await fireEvent.touchStart(tile);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(screen.getByRole('dialog', { name: 'Book 1 - Frost' })).toBeInTheDocument();
+      fire(tile, 'pointermove', 300);
+      fire(tile, 'pointerup', 300);
+      await tick();
+      expect(indicator()).toBeNull();
+      expect(refreshes()).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a slow swipe from an unavailable book does not ask to forget it', async () => {
+    vi.useFakeTimers();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    try {
+      progressByBook.set({ gone: rec('gone', 60_000) });
+      render(LibraryScreen, { mode: 'library' });
+      const row = screen.getByRole('listitem');
+      await fireEvent.touchStart(row);
+      await fireEvent.touchMove(row);
+      await vi.advanceTimersByTimeAsync(700);
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      confirm.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('a swipe on a scrolled page does not refresh', async () => {
+    render(LibraryScreen, { mode: 'library' });
+    scrolledTo(300);
+    await swipe(area(), [200, 300, 400]);
+    expect(refreshes()).not.toHaveBeenCalled();
   });
 });
