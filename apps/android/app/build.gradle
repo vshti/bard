@@ -31,4 +31,11 @@ dependencies {
     testImplementation 'org.json:json:20250517'
 }
 
+// The place rules are tested on the cases the web app runs; a changed case runs the tests again.
+tasks.withType(Test).configureEach {
+    def cases = rootProject.file('../web/tests/fixtures/latest-position.json')
+    inputs.file(cases).withPropertyName('latestPosition').withPathSensitivity(PathSensitivity.NONE)
+    systemProperty 'bard.latestPosition', cases.absolutePath
+}
+
 apply from: '../signing.gradle'
