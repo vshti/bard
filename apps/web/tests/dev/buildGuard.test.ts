@@ -44,12 +44,13 @@ async function withBuild(mode: string, check: (files: string[]) => Promise<void>
 const textOf = async (files: string[]): Promise<Array<[string, string]>> =>
   Promise.all(files.filter((x) => /\.(js|html|webmanifest)$/.test(x)).map(async (f) => [f, await readFile(f, 'utf8')] as [string, string]));
 
-it('the GITHUB_PAGES build contains no FakeDrive or demo/audio', async () => {
+it('the GITHUB_PAGES build contains no FakeDrive, demo/audio or Capacitor', async () => {
   await withBuild('production', async (files) => {
     expect(files.some((f) => /demo[\\/]audio/.test(f))).toBe(false);
     for (const [f, text] of await textOf(files)) {
       expect(text, f).not.toMatch(/FakeDrive/);
       expect(text, f).not.toMatch(/demo\/audio/);
+      expect(text, f).not.toMatch(/capacitor/i);
     }
   });
 }, 120_000);

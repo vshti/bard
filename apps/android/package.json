@@ -1,0 +1,21 @@
+{
+  "name": "@bard/android",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "sync": "pnpm -C ../web build:android && pnpm -C ../web build:android-check && node scripts/sync.mjs",
+    "test": "node scripts/gradle.mjs testDebugUnitTest",
+    "apk": "pnpm run sync && node scripts/gradle.mjs assembleDebug",
+    "phone": "pnpm run sync && node scripts/gradle.mjs installDebug",
+    "gradle": "node scripts/gradle.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "9.2.1"
+  }
+}

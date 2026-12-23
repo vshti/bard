@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bard check</title>
+    <style>
+      body { margin: 0; padding: 20px; background: #0b0b0d; color: #fff; font: 20px/1.45 system-ui, sans-serif; }
+      h1 { margin: 0 0 16px; font-size: 26px; }
+      button { display: block; width: 100%; margin: 0 0 12px; padding: 16px; border: 0; border-radius: 12px; background: #e8b04a; color: #0b0b0d; font: inherit; font-weight: 700; }
+      button:disabled { opacity: 0.4; }
+      p { margin: 0 0 10px; overflow-wrap: anywhere; }
+    </style>
+  </head>
+  <body>
+    <h1>Bard check</h1>
+    <button id="sign-in">Sign in</button>
+    <button id="a">Check A</button>
+    <button id="b">Check B</button>
+    <div id="lines" aria-live="polite"></div>
+    <script type="module" src="./check.ts"></script>
+  </body>
+</html>

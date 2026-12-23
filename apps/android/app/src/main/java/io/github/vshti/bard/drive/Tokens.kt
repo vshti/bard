@@ -1,0 +1,118 @@
+package io.github.vshti.bard.drive
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+val SCOPES = setOf(
+    "https://www.googleapis.com/auth/drive.readonly",
+    "https://www.googleapis.com/auth/drive.appdata",
+)
+
+// Not data classes: those would print the token.
+sealed interface TokenResult {
+    class Ok(val token: String) : TokenResult
+
+    /** Only Google's own screen can help: sign in (again). */
+    data object NeedsUi : TokenResult
+
+    /** Try again later. [reason] is safe to show. */
+    class Failed(val reason: String) : TokenResult
+}
+
+/** Google's answer to a request for [SCOPES]. */
+class Grant(val token: String?, val scopes: Set<String>, val needsUi: Boolean)
+
+class GoogleFailure(val reason: String) : Exception(reason)
+
+/** The two calls to Google; a failed one throws, [GoogleFailure] when the reason is known. */
+interface Google {
+    suspend fun authorize(): Grant
+
+    /** Makes Google forget [token], so that the next [authorize] brings a new one. */
+    suspend fun clear(token: String)
+}
+
+/** Remembers across restarts that the listener signed out. */
+interface SignOutMark {
+    var signedOut: Boolean
+}
+
+private const val TIMEOUT_MS = 30_000L
+
+/** A refusal this soon after a refresh is about the old token, not the new one. */
+private const val FRESH_MS = 10_000L
+
+/** The only source of access tokens, one request at a time. Tokens stay in memory. */
+class Tokens(
+    private val google: Google,
+    private val mark: SignOutMark,
+    private val nowMs: () -> Long,
+) {
+    private val oneAtATime = Mutex()
+    private var current: String? = null
+    private var refreshedAtMs: Long? = null
+
+    /** [force] when Drive refused the last token. */
+    suspend fun get(force: Boolean): TokenResult = oneAtATime.withLock {
+        val result = when {
+            mark.signedOut -> TokenResult.NeedsUi
+            force -> freshToken()?.let(TokenResult::Ok) ?: attempt { refresh() }
+            else -> attempt { ask() }
+        }
+        // Signing out does not wait for a request on its way; that request then has nothing to give.
+        if (mark.signedOut) TokenResult.NeedsUi else result
+    }
+
+    /** Call when the listener has given access on Google's screen. */
+    fun signedIn() {
+        mark.signedOut = false
+    }
+
+    /**
+     * Keeps Google's own record of the access: taking it back would sign out
+     * the listener's other devices, which use the same Google project.
+     */
+    suspend fun signOut() {
+        mark.signedOut = true
+        oneAtATime.withLock {
+            current?.let { attempt { google.clear(it); TokenResult.NeedsUi } }
+            current = null
+            refreshedAtMs = null
+        }
+    }
+
+    private fun freshToken(): String? =
+        current.takeIf { refreshedAtMs?.let { nowMs() - it < FRESH_MS } == true }
+
+    private suspend fun refresh(): TokenResult {
+        // After a restart the refused token is still in Google's memory, but not in Bard's.
+        val refused = current ?: when (val cached = ask()) {
+            is TokenResult.Ok -> cached.token
+            else -> return cached
+        }
+        google.clear(refused)
+        current = null
+        return ask().also { if (it is TokenResult.Ok) refreshedAtMs = nowMs() }
+    }
+
+    private suspend fun ask(): TokenResult {
+        val grant = google.authorize()
+        return when {
+            grant.needsUi || !grant.scopes.containsAll(SCOPES) -> TokenResult.NeedsUi
+            grant.token == null -> TokenResult.Failed("no token")
+            else -> TokenResult.Ok(grant.token).also { current = it.token }
+        }
+    }
+
+    private suspend fun attempt(work: suspend () -> TokenResult): TokenResult = try {
+        withTimeoutOrNull(TIMEOUT_MS) { work() } ?: TokenResult.Failed("timeout")
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: GoogleFailure) {
+        TokenResult.Failed(e.reason)
+    } catch (e: Exception) { // its text may name the account
+        TokenResult.Failed(e.javaClass.simpleName)
+    }
+}

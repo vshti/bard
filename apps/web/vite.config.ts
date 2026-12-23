@@ -22,7 +22,7 @@ function m4bType(): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  base: process.env.GITHUB_PAGES ? '/bard/' : '/',
+  base: process.env.GITHUB_PAGES && mode !== 'android' ? '/bard/' : '/',
   plugins: [
     // Plan 1.2 Task 13 (M12): the setup guide is converted to HTML at build time.
     markdownHtml(),
@@ -32,6 +32,8 @@ export default defineConfig(({ mode }) => ({
     // Plan Task 11 / Addendum A10: hand-written service worker at src/sw/sw.ts.
     // Plan Task 17: PWA manifest — immersive dark colors, standalone display.
     VitePWA({
+      // The Android app carries its own files and reads Drive natively: no service worker.
+      disable: mode === 'android',
       strategies: 'injectManifest',
       srcDir: 'src/sw',
       filename: 'sw.ts',

@@ -1,0 +1,23 @@
+// Bard's own key, for debug and release alike: an update installs over the old version, and Google
+// knows the app by this key. The key and its password stay outside the project.
+def secrets = new File(System.getProperty('user.home'), '.bard/signing.properties')
+if (secrets.exists()) {
+    def values = new Properties()
+    // Windows may put a byte order mark in front of the first name.
+    values.load(new StringReader(secrets.getText('UTF-8').replace('\uFEFF', '')))
+    ['storeFile', 'keyAlias', 'password'].each { name ->
+        if (!values[name]) throw new GradleException("$secrets has no $name")
+    }
+    android.signingConfigs {
+        bard {
+            storeFile = new File(secrets.parentFile, values.storeFile)
+            storePassword = values.password
+            keyAlias = values.keyAlias
+            keyPassword = values.password
+        }
+    }
+    android.buildTypes.configureEach { signingConfig = android.signingConfigs.bard }
+} else {
+    println "Signing: no $secrets, so this build uses the PC's debug key. Google sign-in will not know it."
+    android.buildTypes.configureEach { signingConfig = android.signingConfigs.debug }
+}

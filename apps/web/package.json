@@ -8,6 +8,8 @@
     "dev": "vite",
     "dev:demo": "vite --mode demo",
     "build": "vite build",
+    "build:android": "vite build --mode android --outDir ../android/dist --emptyOutDir",
+    "build:android-check": "vite build --config dev/check.config.ts",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "e2e": "playwright test",
@@ -31,6 +33,7 @@
     "workbox-precaching": "^7.4.1"
   },
   "dependencies": {
+    "@capacitor/core": "9.2.1",
     "fast-xml-parser": "^5.12.1",
     "idb": "^8.0.4",
     "music-metadata": "^13.6.3",
