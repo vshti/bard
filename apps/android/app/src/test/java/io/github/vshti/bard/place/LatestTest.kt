@@ -12,8 +12,12 @@ import org.junit.runners.Parameterized
 /** The cases the web app must pass too; Gradle says where they are. */
 private fun cases(): List<JSONObject> {
     val all = JSONArray(File(System.getProperty("bard.latestPosition")!!).readText())
+    check(all.length() > 0) { "no cases" }
     return (0 until all.length()).map(all::getJSONObject)
 }
+
+/** Null only when it is left out: of another type it is a mistake in the case. */
+private fun JSONObject.find(name: String): JSONObject? = if (has(name)) getJSONObject(name) else null
 
 /** A key this test doesn't know may change what a case means. */
 private fun JSONObject.only(vararg names: String): JSONObject {
@@ -47,7 +51,7 @@ private fun question(result: JSONObject): PendingOpenResult = when (val kind = r
         val entries = result.getJSONArray("entries")
         PendingOpenResult.Conflict(
             (0 until entries.length()).map { entry(entries.getJSONObject(it), head) },
-            result.optJSONObject("ownLatest")?.let { entry(it, head) },
+            result.find("ownLatest")?.let { entry(it, head) },
         )
     }
     else -> throw AssertionError("unknown kind $kind")
@@ -83,7 +87,7 @@ class LatestTest(private val name: String, private val case: JSONObject) {
         val previous = if (case.isNull("previous")) null else case.getString("previous")
         assertTrue("previous is missing", case.has("previous"))
 
-        val picked = pickLatest(result, case.getString("deviceId"), case.optJSONObject("book")?.let(::book))
+        val picked = pickLatest(result, case.getString("deviceId"), case.find("book")?.let(::book))
 
         assertEquals(latest, picked.latest.deviceId)
         val latestMs =

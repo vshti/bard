@@ -1,0 +1,89 @@
+package io.github.vshti.bard.keep
+
+import io.github.vshti.bard.place.isoOf
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HandoffTest {
+    private fun refused(change: JSONObject.() -> Unit): String {
+        val failure = runCatching { handoffOf(handoffJson(change = change)) }.exceptionOrNull()
+        assertTrue("$failure", failure is Unusable)
+        return failure!!.message!!
+    }
+
+    @Test fun readsWhatTheScreensWriteAndWritesTheSame() {
+        val json = handoffJson(JSONObject(record().toJson()), "v1") {
+            put("goTo", goTo(7)).put("latestAt", isoOf(NOON)).put("unsent", true).put("question", true)
+            put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON))
+        }
+        val handoff = handoffOf(json)
+        assertTrue(sameJson(json, handoff.toJson()))
+        assertEquals(handoff, handoffOf(handoff.toJson()))
+        assertEquals("progress/b1.json", handoff.book.fileName)
+        assertEquals(7, handoff.goTo!!.n)
+        assertTrue(handoff.record!!.clear)
+    }
+
+    @Test fun everyFieldIsNeededWithItsOwnType() {
+        val whole = handoffJson(JSONObject(record().toJson()), "v1") { put("goTo", goTo(1)) }
+        val nullable = setOf("record", "base", "goTo", "latestAt", "sleep")
+        fun check(at: (JSONObject) -> JSONObject) {
+            for (name in at(whole).fieldNames()) {
+                val json = JSONObject(whole.toString())
+                at(json).put(name, JSONObject().put("no", "such"))
+                assertTrue(name, runCatching { handoffOf(json) }.exceptionOrNull() is Unusable)
+                at(json).remove(name)
+                val left = runCatching { handoffOf(json) }.exceptionOrNull()
+                if (name in nullable) assertNull(left) else assertTrue(name, left is Unusable)
+            }
+        }
+        check { it }
+        check { it.getJSONObject("device") }
+        check { it.getJSONObject("book") }
+        check { it.getJSONObject("book").getJSONArray("parts").getJSONObject(1) }
+        check { it.getJSONObject("book").getJSONArray("chapters").getJSONObject(0) }
+        check { it.getJSONObject("goTo") }
+        check { it.getJSONObject("settings") }
+    }
+
+    @Test fun refusesValuesThatCannotBeTrue() {
+        refused { put("v", 2) }
+        refused { put("speed", 0) }
+        refused { put("base", "") }
+        refused { put("goTo", goTo(-1)) }
+        refused { put("sleep", JSONObject().put("kind", "never")) }
+        refused { getJSONObject("book").put("parts", org.json.JSONArray()) }
+        refused { getJSONObject("book").getJSONArray("parts").getJSONObject(0).put("durationMs", -1) }
+    }
+
+    @Test fun refusesTheRecordOfAnotherBook() {
+        refused { put("record", JSONObject(record().toJson()).put("bookId", "b2")) }
+    }
+
+    @Test fun theRefusalSaysNothingAboutTheBook() {
+        assertEquals("not usable: parts", refused { getJSONObject("book").put("parts", "A title") })
+    }
+
+    /** Refusing it would leave native with the book before, and nothing of this one would be saved. */
+    @Test fun takesARecordOfANewerBardWhole() {
+        val newer = JSONObject(record().toJson()).put("schemaVersion", 2).put("mood", "happy")
+        val handed = handoffOf(handoffJson(newer)).record!!
+        assertFalse(handed.clear)
+        assertEquals(10 * MIN, handed.record.partOffsetMs)
+        assertTrue(sameJson(newer, handed.json))
+    }
+
+    /** The web app's time for never; so a book that was only marked. */
+    @Test fun takesABookThatWasNeverListenedTo() {
+        assertEquals(isoOf(0), handoff { put("latestAt", isoOf(0)) }.latestAt)
+    }
+
+    @Test fun aLengthMayHaveAFraction() {
+        val parts = handoff { getJSONObject("book").getJSONArray("parts").getJSONObject(0).put("durationMs", 1000.6) }
+        assertEquals(1001, parts.book.files.parts[0].durationMs)
+    }
+}

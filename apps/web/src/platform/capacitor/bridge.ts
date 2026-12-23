@@ -189,7 +189,10 @@ export interface BardNative {
    *   the old `record`) with the place, `speed`, `finished` and `listenedAt` of
    *   `kept` as this device's, or without a `kept`, `known.record`. `base`
    *   becomes `kept.base`, else `known.version`, and `unsent` false, as the
-   *   screens have it queued. Without either, all three stay. `kept`, `known` and `moved` are gone, and the screens own the place.
+   *   screens have it queued. With a `kept` and no record at all, it makes one:
+   *   `schemaVersion` 1, `bookId` of the hand-off, `updatedAt` now; one there is
+   *   keeps its `pendingConflict`. Without either, all three stay. `kept`,
+   *   `known` and `moved` are gone, and the screens own the place.
    * - Otherwise, so also for an id it doesn't know, as after a restart, it is
    *   the owner, still or again, and answers as `takeBack` does: all it has now, and a new id. The screens
    *   store that and confirm again.

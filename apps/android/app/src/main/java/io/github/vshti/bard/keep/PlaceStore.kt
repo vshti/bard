@@ -1,0 +1,416 @@
+package io.github.vshti.bard.keep
+
+import io.github.vshti.bard.place.Place
+import io.github.vshti.bard.place.ProgressRecord
+import io.github.vshti.bard.place.bookMsAt
+import io.github.vshti.bard.place.findPlace
+import io.github.vshti.bard.place.isoOf
+import io.github.vshti.bard.place.listenedAtOf
+import io.github.vshti.bard.place.timeOf
+import io.github.vshti.bard.place.timesIn
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardOpenOption
+import org.json.JSONException
+import org.json.JSONObject
+
+interface Clock {
+    /** The date and time as the phone shows it. It can be set back. */
+    fun nowMs(): Long
+
+    /** Counts on, whatever happens to the date; for waiting. */
+    fun elapsedMs(): Long
+}
+
+/** What a write to Drive is about to say, so that it is known again when its answer got lost. */
+data class Sending(val record: ProgressRecord, val heard: Boolean)
+
+/** All that must change together; it is one file. `bridge.ts` says what the fields mean. */
+data class Stored(
+    val handoff: Handoff? = null,
+    val known: Known? = null,
+    val kept: KeptPlace? = null,
+    val moved: Moved? = null,
+    val sending: Sending? = null,
+    /** Drive had something that is the engine's to settle: nothing is sent until the next hand-off. */
+    val stopped: Boolean = false,
+    val done: Long = 0,
+    /** Per book, the latest time of listening known. */
+    val latest: Map<String, Long> = emptyMap(),
+    val lastId: Long = 0,
+    val acceptedId: Long = 0,
+) {
+    /** The Drive version the next write builds on. */
+    val base: String? get() = if (known != null) known.version else handoff?.base
+
+    /** A chosen place to go to before anything plays, and before anything is saved. */
+    val goTo: ChosenPlace? get() = handoff?.goTo?.takeIf { it.n > done }
+
+    /** The last place, where Play starts when there is no [goTo]; null is the start of the book. */
+    val place: Place?
+        get() = when {
+            kept != null -> kept
+            moved != null && known?.heard == false -> moved.to
+            else -> record
+        }
+
+    /** What is known of the record in Drive. */
+    val record: ProgressRecord? get() = if (known != null) known.record else handoff?.record?.record
+
+    internal fun toText(): String = JSONObject()
+        .put("v", 1)
+        .put("handoff", handoff?.toJson().orNull())
+        .put("known", known?.toJson().orNull())
+        .put("kept", kept?.toJson().orNull())
+        .put("moved", moved?.run { toJson().put("to", JSONObject().putPlace(to)) }.orNull())
+        .put("sending", sending?.run { JSONObject().put("record", JSONObject(record.toJson())).put("heard", heard) }.orNull())
+        .put("stopped", stopped)
+        .put("done", done)
+        .put("latest", JSONObject().also { for ((book, ms) in latest) it.put(book, ms) })
+        .put("lastId", lastId)
+        .put("acceptedId", acceptedId)
+        .toString()
+
+    internal companion object {
+        /** Throws [Unusable] or JSONException. What is left out has its first value. */
+        fun of(text: String): Stored = Reader(JSONObject(text)).run {
+            if (number("v") != 1.0) bad("v")
+            Stored(
+                handoff = orNull("handoff") { handoffOf(inner(it).json) },
+                known = orNull("known") { inner(it).run { Known(clearRecord("record"), id("version"), flag("heard")) } },
+                kept = orNull("kept") { keptOf(inner(it)) },
+                moved = orNull("moved") { name ->
+                    inner(name).run {
+                        val to = inner("to").run { MovedTo(text("partFileId"), rounded("partOffsetMs"), rounded("bookPositionMs")) }
+                        Moved(orNull("from") { keptOf(inner(it)) }, rounded("toMs"), text("deviceName"), to)
+                    }
+                },
+                sending = orNull("sending") { inner(it).run { Sending(clearRecord("record"), flag("heard")) } },
+                stopped = orNull("stopped") { flag(it) } ?: false,
+                done = orNull("done") { count(it) } ?: 0,
+                latest = orNull("latest") { name ->
+                    inner(name).run { json.keys().asSequence().associateWith { count(it) } }
+                }.orEmpty(),
+                lastId = orNull("lastId") { count(it) } ?: 0,
+                acceptedId = orNull("acceptedId") { count(it) } ?: 0,
+            )
+        }
+    }
+}
+
+/** Where the player is. Give it only after sound or a seek: a place that was only loaded wasn't listened to. */
+data class HeardPlace(
+    val fileIds: List<String>,
+    val partIndex: Int,
+    val offsetMs: Long,
+    val speed: Double,
+    val finished: Boolean = false,
+)
+
+enum class Saving {
+    OnDisk,
+
+    /** Only in memory: the disk is full or fails. Everything after it tries again. */
+    InMemory,
+
+    /** The screens own the place, and save it. */
+    NotOurs,
+
+    /** The loaded files aren't those of the book in the hand-off. */
+    OtherBook,
+
+    /** There is a chosen place to go to first; the one that is left isn't saved. */
+    GoToFirst,
+}
+
+/**
+ * What native has, in memory and on disk, and each change to it as one step.
+ *
+ * Its own monitor guards it. [Ownership] takes the same one, so that who owns the place can't change in
+ * the middle of a step. A step writes to the disk, so call it from a background thread; reading [state]
+ * waits for nothing. When the disk fails, the state in memory goes on, and every later step and
+ * [flush] write all of it again.
+ */
+class PlaceStore(private val disk: Disk, private val clock: Clock) {
+    /** [state] is on disk. */
+    private var onDisk = true
+
+    @Volatile
+    var state: Stored = load()
+        private set
+
+    private fun load(): Stored {
+        try {
+            return disk.read()?.let(Stored::of) ?: Stored()
+        } catch (_: IOException) {
+        } catch (_: JSONException) {
+        } catch (_: Unusable) {
+        }
+        try {
+            disk.setAside()
+        } catch (_: IOException) {
+            // Then the next write tries that first, and fails with it.
+        }
+        // The last id is gone too, and one may never be given twice.
+        return Stored(lastId = clock.nowMs())
+    }
+
+    /** False when the last steps are only in memory. */
+    @Synchronized
+    fun flush(): Boolean {
+        if (onDisk) return true
+        return try {
+            disk.write(state.toText())
+            onDisk = true
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun change(next: Stored): Boolean {
+        if (next != state) {
+            state = next
+            onDisk = false
+        }
+        return flush()
+    }
+
+    /** Replaces what native goes on from. Only while it holds no places of its own. */
+    @Synchronized
+    fun handOff(h: Handoff): Boolean {
+        val before = state.handoff?.goTo?.n
+        val times = listOfNotNull(h.latestAt?.let(::timeOf)) + h.record?.record?.let(::timesIn).orEmpty()
+        return change(
+            state.copy(
+                handoff = h,
+                known = null, kept = null, moved = null, sending = null, stopped = false,
+                done = if (before != null && before != h.goTo?.n) maxOf(state.done, before) else state.done,
+                latest = state.latest.knowing(h.book.id, times),
+            ),
+        )
+    }
+
+    /** Only times after 1970 count: a book that was never listened to has that one. */
+    private fun Map<String, Long>.knowing(bookId: String, times: List<Long>): Map<String, Long> {
+        val latest = maxOf(times.maxOrNull() ?: 0, this[bookId] ?: 0)
+        return if (latest > 0) this + (bookId to latest) else this
+    }
+
+    @Synchronized
+    fun save(p: HeardPlace): Saving {
+        val book = state.handoff?.book ?: return Saving.OtherBook
+        val parts = book.files.parts
+        if (p.fileIds != parts.map { it.fileId } || p.partIndex !in parts.indices) return Saving.OtherBook
+        if (state.goTo != null) return Saving.GoToFirst
+
+        val file = parts[p.partIndex].fileId
+        val offsetMs = maxOf(0, p.offsetMs)
+        val last = state.place
+        val finished = state.kept?.finished ?: state.record?.finished ?: false
+        val moved = if (last == null || last.partFileId == "") p.partIndex > 0 || offsetMs > 0
+        else last.partFileId != file || last.partOffsetMs != offsetMs
+        val kept = state.kept
+        if (!moved && (finished || !p.finished)) {
+            // Nobody listened since, so its time stays: a stop hours after the pause is no listening.
+            return saved(change(state.copy(kept = kept?.copy(speed = p.speed))))
+        }
+        // Later than all that is known, as the date can be set back (R17).
+        val listenedMs = maxOf(clock.nowMs(), (state.latest[book.id] ?: 0) + 1)
+        val place = KeptPlace(
+            file, offsetMs, bookMsAt(p.partIndex, offsetMs, parts), p.speed, p.finished || finished,
+            isoOf(listenedMs), state.base,
+        )
+        return saved(change(state.copy(kept = place, latest = state.latest + (book.id to listenedMs))))
+    }
+
+    private fun saved(onDisk: Boolean) = if (onDisk) Saving.OnDisk else Saving.InMemory
+
+    /**
+     * The chosen place is followed now, or void as somebody else loads or seeks. False: only in memory.
+     * That is no reason to wait with the sound, as no later place gets to the disk without this.
+     */
+    @Synchronized
+    fun settleGoTo(): Boolean = change(state.copy(done = maxOf(state.done, state.handoff?.goTo?.n ?: 0)))
+
+    /**
+     * Native goes to [to], a place in [record], which Drive has as [version]. What it leaves is what Undo
+     * goes back to; after an earlier move that the screens don't know yet, the place before that one stays.
+     */
+    @Synchronized
+    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Boolean {
+        val handoff = state.handoff ?: return false
+        val parts = handoff.book.files.parts
+        val at = findPlace(to, parts)
+        val place = MovedTo(to.partFileId.orEmpty(), to.partOffsetMs ?: 0, to.bookPositionMs)
+        val from = if (state.moved != null) state.moved!!.from else state.kept ?: state.record?.let { asKept(it, state.base) }
+        return change(
+            state.copy(
+                known = Known(record, version, heard = false),
+                kept = null,
+                moved = Moved(from, bookMsAt(at.partIndex, at.offsetMs, parts), deviceName, place),
+                sending = null,
+                latest = state.latest.knowing(handoff.book.id, timesIn(record)),
+            ),
+        )
+    }
+
+    /** Null for a book that was only marked, never listened to. */
+    private fun asKept(r: ProgressRecord, base: String?): KeptPlace? {
+        val file = r.partFileId?.ifEmpty { null } ?: return null
+        val offsetMs = r.partOffsetMs ?: return null
+        if (timeOf(listenedAtOf(r)) <= 0) return null
+        return KeptPlace(file, offsetMs, r.bookPositionMs, r.speed, r.finished, listenedAtOf(r), base)
+    }
+
+    // ---- for [Sender]
+
+    /** This record is in Drive: what is heard from now on is later. */
+    @Synchronized
+    fun saw(record: ProgressRecord) {
+        val id = state.handoff?.book?.id ?: return
+        change(state.copy(latest = state.latest.knowing(id, timesIn(record))))
+    }
+
+    /** Before the write: its answer may get lost, or the process may end first. */
+    @Synchronized
+    fun sending(what: Sending) {
+        change(state.copy(sending = what))
+    }
+
+    /**
+     * [what] is in Drive, as [record] with that [version]. What was heard since stays, on top of it. False
+     * when it no longer matters: the screens have taken the place back, or native has moved.
+     */
+    @Synchronized
+    fun written(what: Sending, record: ProgressRecord, version: String): Boolean {
+        if (state.sending != what) return false
+        val sent = what.record
+        val kept = state.kept?.takeUnless {
+            it.partFileId == sent.partFileId && it.partOffsetMs == sent.partOffsetMs &&
+                it.listenedAt == sent.listenedAt && it.speed == sent.speed && (sent.finished || !it.finished)
+        }
+        change(state.copy(known = Known(record, version, what.heard), kept = kept?.copy(base = version), sending = null))
+        return true
+    }
+
+    /** Drive has something that is the engine's to settle. */
+    @Synchronized
+    fun stop() {
+        change(state.copy(stopped = true))
+    }
+
+    // ---- for [Ownership]
+
+    /**
+     * Throws IOException when it is not on disk, and the places with it. Given all the same, a place could be
+     * taken by the screens, and after a restart the older one from the disk would look like newer listening.
+     */
+    @Synchronized
+    fun nextId(): Long {
+        if (!change(state.copy(lastId = state.lastId + 1))) throw IOException("not on disk")
+        return state.lastId
+    }
+
+    /**
+     * The screens have stored all that was given. It becomes the record of the hand-off, so that this is
+     * never older than the last place given back (R18a). Throws IOException, and then has changed nothing.
+     */
+    @Synchronized
+    fun accept(id: Long) {
+        val next = state.copy(
+            handoff = state.handoff?.let { accepted(it) },
+            known = null, kept = null, moved = null, sending = null,
+            acceptedId = id,
+        )
+        onDisk = false
+        disk.write(next.toText())
+        state = next
+        onDisk = true
+    }
+
+    private fun accepted(h: Handoff): Handoff {
+        val (_, known, kept) = state
+        if (known == null && kept == null) return h
+        val json = when {
+            known != null -> JSONObject(known.record.toJson())
+            h.record != null -> h.record.json
+            else -> JSONObject().put("schemaVersion", 1).put("bookId", h.book.id)
+        }
+        if (kept != null) {
+            json.putPlace(kept).put("speed", kept.speed).put("finished", kept.finished)
+                .put("listenedAt", kept.listenedAt).put("updatedAt", isoOf(clock.nowMs()))
+                .put("deviceId", h.device.id).put("deviceName", h.device.name)
+        }
+        return h.copy(record = HandedRecord.of(json), base = kept?.base ?: known?.version, unsent = false)
+    }
+}
+
+/** One small file that is replaced as a whole. All three throw IOException, and then changed nothing that was good. */
+interface Disk {
+    /** Null when there is none yet. */
+    fun read(): String?
+
+    /** Keeps a file that can't be used out of the way of the next one. */
+    fun setAside()
+
+    /** Returns once [text] is there to stay. */
+    fun write(text: String)
+}
+
+/**
+ * The new file is written beside the old one, synced, and takes its name in one step. So when the process
+ * or the phone ends at any moment, one of the two is there whole. Syncing the folder is what makes the
+ * new name outlast the power going off; for the process ending the rename is enough.
+ *
+ * [step] is told of each step before it is taken.
+ */
+class FolderDisk(private val dir: File, private val step: (String) -> Unit = {}) : Disk {
+    private val file = File(dir, "place.json")
+    private val next = File(dir, "place.new")
+
+    /** The file can't be used, but could not be moved away yet. */
+    private var inTheWay = false
+
+    override fun read(): String? = if (file.exists()) file.readText() else null
+
+    override fun setAside() {
+        inTheWay = true
+        val free = generateSequence(1) { it + 1 }.map { File(dir, "unreadable-$it.json") }.first { !it.exists() }
+        Files.move(file.toPath(), free.toPath(), ATOMIC_MOVE)
+        inTheWay = false
+    }
+
+    override fun write(text: String) {
+        if (inTheWay) setAside()
+        dir.mkdirs()
+        step("write")
+        try {
+            FileOutputStream(next).use {
+                it.write(text.toByteArray())
+                step("sync")
+                it.fd.sync()
+            }
+        } catch (e: IOException) {
+            next.delete() // it may be what fills the disk
+            throw e
+        }
+        step("rename")
+        Files.move(next.toPath(), file.toPath(), ATOMIC_MOVE)
+        step("folder")
+        syncFolder()
+    }
+
+    private fun syncFolder() {
+        val folder = try {
+            FileChannel.open(dir.toPath(), StandardOpenOption.READ)
+        } catch (_: IOException) {
+            return // Windows, where the tests run, doesn't open folders
+        }
+        folder.use { it.force(true) }
+    }
+}

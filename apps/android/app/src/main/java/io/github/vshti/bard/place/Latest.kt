@@ -16,7 +16,7 @@ data class Latest(val latest: ConflictEntry, val previous: ConflictEntry?)
 
 /** A record's position as a conflict entry. */
 private fun entryOf(r: ProgressRecord) = ConflictEntry(
-    r.bookPositionMs, r.partFileId, r.partOffsetMs, r.deviceId, r.deviceName, r.listenedAt ?: r.updatedAt,
+    r.bookPositionMs, r.partFileId, r.partOffsetMs, r.deviceId, r.deviceName, listenedAtOf(r),
     fractions = r.fractions,
 )
 

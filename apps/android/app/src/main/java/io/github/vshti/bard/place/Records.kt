@@ -82,6 +82,13 @@ private fun JSONObject.putPlace(place: Place, fractions: Fractions) {
     place.partOffsetMs?.let { putMs("partOffsetMs", it) }
 }
 
+/** When the place was last listened to. */
+fun listenedAtOf(r: ProgressRecord): String = r.listenedAt ?: r.updatedAt
+
+/** Every time of listening in a record, also those of the places it is in conflict with. */
+fun timesIn(r: ProgressRecord): List<Long> =
+    (r.pendingConflict.orEmpty().map { it.listenedAt } + listenedAtOf(r)).map(::timeOf)
+
 sealed interface Parsed {
     data class Known(val record: ProgressRecord) : Parsed
 
@@ -129,7 +136,7 @@ private class Fields(private val json: JSONObject) {
     }
 }
 
-private fun entry(json: JSONObject): ConflictEntry {
+private fun entry(json: JSONObject, whole: Boolean): ConflictEntry {
     val fields = Fields(json)
     return ConflictEntry(
         bookPositionMs = fields.ms("bookPositionMs"),
@@ -141,12 +148,13 @@ private fun entry(json: JSONObject): ConflictEntry {
         // Present only as true.
         offline = fields.find<Boolean>("offline")?.also { if (!it) throw NotKnown() } ?: false,
         fractions = fields.fractions,
-    ).also { fields.done() }
+    ).also { if (whole) fields.done() }
 }
 
-private fun record(json: JSONObject): ProgressRecord {
+/** [whole]: only a record of which every field is known. */
+private fun record(json: JSONObject, whole: Boolean): ProgressRecord {
     val fields = Fields(json)
-    if (fields.number("schemaVersion") != 1.0) throw NotKnown()
+    if (whole && fields.number("schemaVersion") != 1.0) throw NotKnown()
     return ProgressRecord(
         bookId = fields.get("bookId"),
         partFileId = fields.find("partFileId"),
@@ -159,23 +167,33 @@ private fun record(json: JSONObject): ProgressRecord {
         deviceId = fields.get("deviceId"),
         deviceName = fields.get("deviceName"),
         pendingConflict = fields.find<JSONArray>("pendingConflict")?.let { entries ->
-            (0 until entries.length()).map { entry(entries.opt(it) as? JSONObject ?: throw NotKnown()) }
+            (0 until entries.length()).map { entry(entries.opt(it) as? JSONObject ?: throw NotKnown(), whole) }
         },
         markedBy = fields.find("markedBy"),
         parId = fields.find("parId"),
         fractions = fields.fractions,
-    ).also { fields.done() }
+    ).also { if (whole) fields.done() }
 }
 
 fun parseRecord(text: String): Parsed {
     if (!StrictJson(text).isValid()) return Parsed.Unclear
     return try {
-        Parsed.Known(record(JSONObject(text)))
+        Parsed.Known(record(JSONObject(text), whole = true))
     } catch (e: NotKnown) {
         Parsed.Unclear
     } catch (e: JSONException) {
         Parsed.Unclear // JSON, but no object
     }
+}
+
+/**
+ * What can be read of a record that a newer Bard may have written: enough to play from its place,
+ * never to write over it. Null when even the place can't be read.
+ */
+fun readLoosely(json: JSONObject): ProgressRecord? = try {
+    record(json, whole = false)
+} catch (e: NotKnown) {
+    null
 }
 
 /** A record nests three deep; this stops a broken file from filling the stack. */

@@ -1,0 +1,355 @@
+package io.github.vshti.bard.keep
+
+import io.github.vshti.bard.drive.NoAnswer
+import io.github.vshti.bard.place.ConflictEntry
+import io.github.vshti.bard.place.ProgressRecord
+import io.github.vshti.bard.place.isoOf
+import java.io.File
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SenderTest {
+    @get:Rule val folder = TemporaryFolder()
+    private val drive = MemoryDrive()
+    private val disk by lazy { TestDisk(File(folder.root, "keep")) }
+
+    private fun TestScope.phone() = Phone(disk, TestClock { currentTime }, drive)
+
+    /** Drive has `record()`, the phone was handed that, and Bard is off screen. */
+    private suspend fun TestScope.away(change: JSONObject.() -> Unit = {}): Phone {
+        val version = drive.put(record())
+        return phone().also { it.handOver(handoff(record(), version, change)) }
+    }
+
+    private fun Phone.hears(ms: Long) {
+        clock.moreMs += MIN
+        assertEquals(Saving.OnDisk, ownership.save(heard("f2", ms)))
+    }
+
+    @Test fun sendsWhatWasHeardOnTheVersionItKnows() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        val place = phone.store.state.kept!!
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(5 * MIN, drive.record!!.partOffsetMs)
+        assertEquals(place.listenedAt, drive.record!!.listenedAt)
+        assertEquals(Known(drive.record!!, drive.entry!!.version, heard = true), phone.store.state.known)
+        assertNull(phone.store.state.kept)
+        assertNull(phone.store.state.sending)
+        assertEquals(Sent.Nothing, phone.sender.sendNow())
+        phone.hears(6 * MIN)
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(2, drive.writes.size)
+    }
+
+    @Test fun aPlaceOnlyHandedOnWasNotHeard() = runTest {
+        val phone = away { put("unsent", true) }
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertFalse(phone.store.state.known!!.heard)
+        phone.hears(5 * MIN)
+        phone.sender.sendNow()
+        assertTrue(phone.store.state.known!!.heard)
+    }
+
+    @Test fun anUnsentPlaceIsSentWithoutAnEarlierMark() = runTest {
+        val phone = phone()
+        phone.handOver(handoff(record().copy(markedBy = "ipad"), null) { put("unsent", true) })
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertNull(drive.record!!.markedBy)
+    }
+
+    @Test fun asksDriveNothingWithoutAReason() = runTest {
+        val phone = phone()
+        assertEquals(Sent.Nothing, phone.sender.sendNow())
+        val away = away()
+        assertEquals(Sent.Nothing, away.sender.sendNow())
+        assertTrue(drive.requests.isEmpty())
+    }
+
+    @Test fun aQuestionIsNotAnsweredByListening() = runTest {
+        val phone = away { put("question", true) }
+        phone.hears(5 * MIN)
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        assertTrue(drive.requests.isEmpty())
+        assertNotNull(phone.store.state.kept)
+    }
+
+    @Test fun sendsNothingWhileTheScreensOwnThePlace() = runTest {
+        val phone = phone()
+        phone.toScreens()
+        phone.ownership.putHandoff(handoff(record()) { put("unsent", true) })
+        assertEquals(Sent.Nothing, phone.sender.sendNow())
+        phone.ownership.left()
+        delay(TAKEOVER_MS - 1)
+        assertEquals(Sent.Nothing, phone.sender.sendNow())
+        assertTrue(drive.requests.isEmpty())
+        delay(1)
+        assertEquals(Sent.Written, phone.sender.sendNow())
+    }
+
+    // ---- what Drive has
+
+    @Test fun afterACollisionNothingIsSentUntilTheNextHandOffButSavingGoesOn() = runTest {
+        val phone = away()
+        val theirs = drive.put(record("f3", device = "ipad", listenedAt = isoOf(NOON + HOUR)))
+        phone.hears(5 * MIN)
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        val asked = drive.requests.size
+        phone.hears(6 * MIN)
+        assertEquals(isoOf(NOON + HOUR + 1), phone.store.state.kept!!.listenedAt) // later than what it read there
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        val later = phone() // also after a restart
+        assertEquals(Sent.Kept, later.sender.sendNow())
+        assertEquals(asked, drive.requests.size)
+        assertTrue(drive.writes.isEmpty())
+        later.handOver(handoff(record("f3", device = "ipad"), theirs))
+        later.hears(7 * MIN)
+        assertEquals(Sent.Written, later.sender.sendNow())
+    }
+
+    @Test fun neverSendsOnTopOfARecordThisBardDoesNotKnowAllOf() = runTest {
+        val newer = JSONObject(record().toJson()).put("mood", "happy")
+        val phone = phone()
+        phone.handOver(handoffOf(handoffJson(newer, drive.put(record()))))
+        phone.hears(5 * MIN)
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        assertTrue(drive.writes.isEmpty())
+    }
+
+    @Test fun keepsWhatElseTheRecordInDriveSays() = runTest {
+        val version = drive.put(record().copy(parId = "p1", markedBy = "ipad"))
+        val phone = phone()
+        phone.handOver(handoff(record(), version))
+        phone.hears(5 * MIN)
+        phone.sender.sendNow()
+        assertEquals("p1", drive.record!!.parId)
+        assertNull(drive.record!!.markedBy)
+    }
+
+    // ---- answers that get lost
+
+    @Test fun aWriteWhoseAnswerIsLostIsNotRepeated() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = { if (it.isWrite) throw NoAnswer() }
+        assertEquals(Sent.Later, phone.sender.sendNow())
+        assertNotNull(phone.store.state.kept)
+        drive.after = {}
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(1, drive.writes.size)
+        assertNull(phone.store.state.kept)
+        assertEquals(Known(drive.record!!, drive.entry!!.version, heard = true), phone.store.state.known)
+    }
+
+    @Test fun whatWasHeardSinceALostAnswerGoesOnTopOfIt() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = { if (it.isWrite) throw NoAnswer() }
+        phone.sender.sendNow()
+        drive.after = {}
+        phone.hears(6 * MIN)
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(6 * MIN, drive.record!!.partOffsetMs)
+        assertEquals(2, drive.writes.size)
+    }
+
+    @Test fun aWriteThatNeverArrivedIsMadeAgain() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.before = { if (it.isWrite) throw NoAnswer() }
+        assertEquals(Sent.Later, phone.sender.sendNow())
+        drive.before = {}
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(1, drive.writes.size)
+    }
+
+    @Test fun afterALostAnswerAnotherDevicesPlaceIsStillACollision() = runTest {
+        for (theirs in listOf<(ProgressRecord) -> ProgressRecord>(
+            { record("f3", device = "ipad") },
+            { it.copy(partOffsetMs = 1) },
+            { it.copy(listenedAt = isoOf(NOON - HOUR)) },
+            { it.copy(deviceId = "ipad") },
+            { it.copy(pendingConflict = listOf(ConflictEntry(1, "f1", 1, "ipad", "iPad", isoOf(NOON)))) },
+        )) {
+            drive.entries.clear()
+            val phone = away()
+            phone.hears(5 * MIN)
+            drive.after = { if (it.isWrite) throw NoAnswer() }
+            phone.sender.sendNow()
+            drive.after = {}
+            drive.put(theirs(drive.record!!))
+            val writes = drive.writes.size
+            assertEquals(Sent.Kept, phone.sender.sendNow())
+            assertEquals(writes, drive.writes.size)
+            assertNotNull(phone.store.state.kept)
+        }
+    }
+
+    @Test fun aMarkMadeElsewhereOnOurLostWriteStays() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = { if (it.isWrite) throw NoAnswer() }
+        phone.sender.sendNow()
+        drive.after = {}
+        drive.put(drive.record!!.copy(finished = true, markedBy = "ipad"))
+        phone.hears(6 * MIN)
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertTrue(drive.record!!.finished)
+    }
+
+    // ---- while a request is under way
+
+    @Test fun whatIsHeardDuringAWriteStaysAndGoesNext() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = { if (it.isWrite && drive.writes.size == 1) phone.hears(6 * MIN) }
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(6 * MIN, phone.store.state.kept!!.partOffsetMs)
+        assertEquals(drive.entry!!.version, phone.store.state.kept!!.base)
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(6 * MIN, drive.record!!.partOffsetMs)
+    }
+
+    /** The same spot, but later: the time in Drive is the older one. */
+    @Test fun whatIsHeardAgainDuringAWriteIsStillToBeSent() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = {
+            if (it.isWrite && drive.writes.size == 1) {
+                phone.hears(6 * MIN)
+                phone.hears(5 * MIN)
+            }
+        }
+        phone.sender.sendNow()
+        val later = phone.store.state.kept!!.listenedAt
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(later, drive.record!!.listenedAt)
+    }
+
+    /** Native goes to the iPad's place, and plays on from there. */
+    private fun Phone.follows() {
+        val theirs = record("f3", device = "ipad", listenedAt = isoOf(NOON + HOUR))
+        assertTrue(ownership.move(theirs, drive.put(theirs), theirs, "iPad"))
+        hears(7 * MIN)
+    }
+
+    @Test fun aMoveDuringAWriteStands() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.after = { if (it.isWrite) phone.follows() }
+        phone.sender.sendNow()
+        val moved = phone.store.state
+        assertEquals("ipad", moved.known!!.record.deviceId)
+        assertEquals(drive.entry!!.version, moved.known!!.version)
+        assertEquals(7 * MIN, moved.kept!!.partOffsetMs)
+    }
+
+    @Test fun aMoveDuringAReadIsNoCollision() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        var moves = 0
+        drive.after = { if ("alt=media" !in it.url && "spaces" !in it.url && moves++ == 0) phone.follows() }
+        assertEquals(Sent.Later, phone.sender.sendNow())
+        assertEquals(Sent.Written, phone.sender.sendNow())
+        assertEquals(7 * MIN, drive.record!!.partOffsetMs)
+    }
+
+    @Test fun writesNothingOnceTheScreensAsk() = runTest {
+        // Between the read and the write, and between a refused token and the next try.
+        for (expired in listOf(false, true)) {
+            drive.entries.clear()
+            drive.token = "t1"
+            val phone = away()
+            phone.google.cached = "t1"
+            phone.hears(5 * MIN)
+            phone.sender.sendNow()
+            phone.hears(6 * MIN)
+            val writes = drive.writes.size
+            var back: GivenBack? = null
+            drive.before = { request ->
+                val now = if (expired) request.isWrite else "alt=media" in request.url
+                if (now && back == null) {
+                    if (expired) drive.token = "t2"
+                    phone.ownership.shown()
+                    backgroundScope.async { back = phone.ownership.takeBack { null } }
+                    delay(1)
+                }
+            }
+            assertEquals(Sent.Nothing, phone.sender.sendNow())
+            delay(10)
+            drive.before = {}
+            assertEquals(writes, drive.writes.size)
+            assertEquals(6 * MIN, back!!.place!!.kept!!.partOffsetMs)
+        }
+    }
+
+    @Test fun twoAtOnceWriteOnce() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        val sent = List(3) { async { phone.sender.sendNow() } }.awaitAll()
+        assertEquals(listOf(Sent.Written, Sent.Nothing, Sent.Nothing), sent)
+        assertEquals(1, drive.writes.size)
+    }
+
+    // ---- when
+
+    @Test fun whilePlayingAtMostEveryTwoMinutes() = runTest {
+        val phone = away()
+        val sentAt = mutableListOf<Long>()
+        var ms = 0L
+        repeat(33) {
+            phone.ownership.save(heard("f2", ++ms))
+            if (phone.sender.onPlayingTick() == Sent.Written) sentAt += currentTime / 1000
+            delay(15_000)
+        }
+        assertEquals(5, sentAt.size)
+        assertTrue("$sentAt", sentAt.zipWithNext().all { (a, b) -> b - a >= 120 })
+    }
+
+    @Test fun triesLaterUntilItSucceeds() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        drive.refuse = { 503 }
+        phone.sender.sendNow()
+        assertTrue(phone.retry.isSet)
+        drive.refuse = { null }
+        phone.sender.sendNow()
+        assertFalse(phone.retry.isSet)
+        phone.hears(6 * MIN)
+        drive.refuse = { 503 }
+        phone.sender.sendNow()
+        assertTrue(phone.retry.isSet)
+        phone.ownership.shown()
+        phone.ownership.takeBack { null }
+        assertFalse(phone.retry.isSet)
+    }
+
+    @Test fun aPlaceThatIsNotOnDiskIsTriedAgainLater() = runTest {
+        val phone = away()
+        disk.full = true
+        phone.clock.moreMs += MIN
+        assertEquals(Saving.InMemory, phone.ownership.save(heard("f2", MIN)))
+        assertEquals(Sent.Later, phone.sender.sendNow())
+        assertEquals(MIN, drive.record!!.partOffsetMs) // in Drive it is safe already
+        assertTrue(phone.retry.isSet)
+        disk.full = false
+        assertEquals(Sent.Nothing, phone.sender.sendNow())
+        assertFalse(phone.retry.isSet)
+        assertEquals(phone.store.state, phone().store.state)
+    }
+}

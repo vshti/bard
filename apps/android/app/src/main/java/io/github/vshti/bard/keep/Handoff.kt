@@ -1,0 +1,290 @@
+package io.github.vshti.bard.keep
+
+import io.github.vshti.bard.place.BookParts
+import io.github.vshti.bard.place.Parsed
+import io.github.vshti.bard.place.Part
+import io.github.vshti.bard.place.Place
+import io.github.vshti.bard.place.ProgressRecord
+import io.github.vshti.bard.place.parseRecord
+import io.github.vshti.bard.place.readLoosely
+import kotlin.math.abs
+import kotlin.math.roundToLong
+import org.json.JSONArray
+import org.json.JSONObject
+
+// What the screens and the native part give each other. `bridge.ts` has the same names, and says what they mean.
+
+data class Device(val id: String, val name: String)
+
+data class Chapter(val title: String, val startMs: Long, val endMs: Long)
+
+data class HandedBook(
+    val id: String,
+    val title: String,
+    val author: String,
+    val files: BookParts,
+    val chapters: List<Chapter>,
+) {
+    /** Bard's own file in Drive with the place in this book. */
+    val fileName get() = "progress/$id.json"
+}
+
+/** [n] counts the choices made on this phone. */
+data class ChosenPlace(
+    override val partFileId: String,
+    override val partOffsetMs: Long,
+    override val bookPositionMs: Long,
+    val n: Long,
+) : Place
+
+sealed interface Sleep {
+    data class Minutes(val endsAtMs: Long) : Sleep
+    data object EndOfChapter : Sleep
+}
+
+data class HandedSettings(
+    val skipBackMs: Long,
+    val skipForwardMs: Long,
+    val skipSilence: Boolean,
+    val volumeBoost: Boolean,
+    val followLastPosition: Boolean,
+    val resumeAfterCall: Boolean,
+    val pauseOnUnplug: Boolean,
+)
+
+/**
+ * The engine's local copy, as it came. A newer Bard may have put something in it that this one doesn't
+ * know: then it is kept whole and played from, but nothing is sent on top of it.
+ */
+class HandedRecord private constructor(private val text: String, val record: ProgressRecord, val clear: Boolean) {
+    val json get() = JSONObject(text)
+
+    override fun equals(other: Any?) = other is HandedRecord && other.text == text
+    override fun hashCode() = text.hashCode()
+
+    companion object {
+        /** Null when its place can't be read. */
+        fun of(json: JSONObject): HandedRecord? {
+            val text = json.toString()
+            return when (val parsed = parseRecord(text)) {
+                is Parsed.Known -> HandedRecord(text, parsed.record, clear = true)
+                Parsed.Unclear -> readLoosely(json)?.let { HandedRecord(text, it, clear = false) }
+            }
+        }
+    }
+}
+
+data class Handoff(
+    val device: Device,
+    val book: HandedBook,
+    val record: HandedRecord?,
+    val base: String?,
+    val unsent: Boolean,
+    val question: Boolean,
+    val goTo: ChosenPlace?,
+    val latestAt: String?,
+    val speed: Double,
+    val sleep: Sleep?,
+    val settings: HandedSettings,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("v", 1)
+        .put("device", JSONObject().put("id", device.id).put("name", device.name))
+        .put(
+            "book",
+            JSONObject().put("id", book.id).put("title", book.title).put("author", book.author)
+                .put("read", book.files.read)
+                .put("parts", JSONArray(book.files.parts.map {
+                    JSONObject().put("fileId", it.fileId).put("durationMs", it.durationMs)
+                }))
+                .put("chapters", JSONArray(book.chapters.map {
+                    JSONObject().put("title", it.title).put("startMs", it.startMs).put("endMs", it.endMs)
+                })),
+        )
+        .put("record", record?.json.orNull())
+        .put("base", base.orNull())
+        .put("unsent", unsent)
+        .put("question", question)
+        .put("goTo", goTo?.let { JSONObject().putPlace(it).put("n", it.n) }.orNull())
+        .put("latestAt", latestAt.orNull())
+        .put("speed", speed)
+        .put("sleep", sleep.toJson())
+        .put(
+            "settings",
+            JSONObject().put("skipBackMs", settings.skipBackMs).put("skipForwardMs", settings.skipForwardMs)
+                .put("skipSilence", settings.skipSilence).put("volumeBoost", settings.volumeBoost)
+                .put("followLastPosition", settings.followLastPosition)
+                .put("resumeAfterCall", settings.resumeAfterCall).put("pauseOnUnplug", settings.pauseOnUnplug),
+        )
+}
+
+/** A place listened to natively; [base] is the Drive version it was listened on top of. */
+data class KeptPlace(
+    override val partFileId: String,
+    override val partOffsetMs: Long,
+    override val bookPositionMs: Long,
+    val speed: Double,
+    val finished: Boolean,
+    val listenedAt: String,
+    val base: String?,
+) : Place {
+    fun toJson(): JSONObject = JSONObject().putPlace(this)
+        .put("speed", speed).put("finished", finished).put("listenedAt", listenedAt).put("base", base.orNull())
+}
+
+/** What native last wrote to Drive, or moved to there. [heard]: its place was listened to natively. */
+data class Known(val record: ProgressRecord, val version: String, val heard: Boolean) {
+    fun toJson(): JSONObject =
+        JSONObject().put("record", JSONObject(record.toJson())).put("version", version).put("heard", heard)
+}
+
+/** Where a move went: a record in Drive can hold several places. */
+data class MovedTo(
+    override val partFileId: String,
+    override val partOffsetMs: Long,
+    override val bookPositionMs: Long,
+) : Place
+
+/** A move native made by itself. The screens don't get [to]: it is for a start before anything is heard there. */
+data class Moved(val from: KeptPlace?, val toMs: Long, val deviceName: String, val to: MovedTo) {
+    fun toJson(): JSONObject =
+        JSONObject().put("from", from?.toJson().orNull()).put("toMs", toMs).put("deviceName", deviceName)
+}
+
+/** The player as it is now. */
+data class Live(
+    val fileIds: List<String>,
+    val partIndex: Int,
+    val offsetMs: Long,
+    val playing: Boolean,
+    val speed: Double,
+    val finished: Boolean,
+    val sleep: Sleep?,
+    val pausedAtMs: Long?,
+    val lookedAtMs: Long?,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("fileIds", JSONArray(fileIds)).put("partIndex", partIndex).put("offsetMs", offsetMs)
+        .put("playing", playing).put("speed", speed).put("finished", finished).put("sleep", sleep.toJson())
+        .put("pausedAtMs", pausedAtMs.orNull()).put("lookedAtMs", lookedAtMs.orNull())
+}
+
+data class NativeReturn(
+    val bookId: String,
+    val known: Known?,
+    val kept: KeptPlace?,
+    val moved: Moved?,
+    val live: Live?,
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("bookId", bookId).put("known", known?.toJson().orNull()).put("kept", kept?.toJson().orNull())
+        .put("moved", moved?.toJson().orNull()).put("live", live?.toJson().orNull())
+}
+
+data class GivenBack(val id: Long, val place: NativeReturn?) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("place", place?.toJson().orNull())
+}
+
+/** It can't be used. The message names a field, never what is in it. */
+class Unusable(field: String) : Exception("not usable: $field")
+
+internal fun Any?.orNull(): Any = this ?: JSONObject.NULL
+
+internal fun JSONObject.putPlace(p: Place): JSONObject =
+    put("partFileId", p.partFileId).put("partOffsetMs", p.partOffsetMs).put("bookPositionMs", p.bookPositionMs)
+
+private fun Sleep?.toJson(): Any = when (this) {
+    null -> JSONObject.NULL
+    is Sleep.Minutes -> JSONObject().put("kind", "minutes").put("endsAtMs", endsAtMs)
+    Sleep.EndOfChapter -> JSONObject().put("kind", "endOfChapter")
+}
+
+/** The largest whole number that JavaScript holds exactly. */
+private const val LARGEST = 9_007_199_254_740_991.0
+
+/** Reads fields by their type; the getters of org.json would turn one type into another. */
+internal class Reader(val json: JSONObject) {
+    fun <T> orNull(name: String, read: Reader.(String) -> T): T? = if (json.isNull(name)) null else read(name)
+
+    fun bad(name: String): Nothing = throw Unusable(name)
+
+    fun text(name: String): String = json.opt(name) as? String ?: bad(name)
+    fun id(name: String): String = text(name).ifEmpty { bad(name) }
+    fun flag(name: String): Boolean = json.opt(name) as? Boolean ?: bad(name)
+    fun number(name: String): Double =
+        (json.opt(name) as? Number)?.toDouble()?.takeIf { abs(it) <= LARGEST } ?: bad(name)
+
+    /** The web player can report fractions. */
+    fun rounded(name: String): Long = number(name).roundToLong()
+
+    /** A length or a moment. */
+    fun ms(name: String): Long = rounded(name).also { if (it < 0) bad(name) }
+    fun count(name: String): Long = number(name).let { n -> n.toLong().also { if (n < 0 || it.toDouble() != n) bad(name) } }
+
+    /** What the screens take back as a speed. */
+    fun speed(name: String): Double = number(name).also { if (it <= 0 || it >= 10) bad(name) }
+
+    fun inner(name: String): Reader = Reader(json.opt(name) as? JSONObject ?: bad(name))
+    fun <T> list(name: String, read: Reader.() -> T): List<T> {
+        val all = json.opt(name) as? JSONArray ?: bad(name)
+        return (0 until all.length()).map { Reader(all.opt(it) as? JSONObject ?: bad(name)).read() }
+    }
+}
+
+private fun Reader.sleep(name: String): Sleep = inner(name).run {
+    when (text("kind")) {
+        "minutes" -> Sleep.Minutes(ms("endsAtMs"))
+        "endOfChapter" -> Sleep.EndOfChapter
+        else -> bad("kind")
+    }
+}
+
+/** Throws [Unusable]. A field that isn't known is left out: it can't matter to this version. */
+fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
+    if (number("v") != 1.0) bad("v")
+    val book = inner("book").run {
+        HandedBook(
+            id = id("id"),
+            title = text("title"),
+            author = text("author"),
+            files = BookParts(list("parts") { Part(id("fileId"), ms("durationMs")) }.ifEmpty { bad("parts") }, flag("read")),
+            chapters = list("chapters") { Chapter(text("title"), ms("startMs"), ms("endMs")) },
+        )
+    }
+    Handoff(
+        device = inner("device").run { Device(id("id"), text("name")) },
+        book = book,
+        record = orNull("record") { name ->
+            // A place of another book would be written into this one's file.
+            HandedRecord.of(inner(name).json)?.takeIf { it.record.bookId == book.id } ?: bad(name)
+        },
+        base = orNull("base") { id(it) },
+        unsent = flag("unsent"),
+        question = flag("question"),
+        goTo = orNull("goTo") { name ->
+            inner(name).run { ChosenPlace(text("partFileId"), ms("partOffsetMs"), ms("bookPositionMs"), count("n")) }
+        },
+        latestAt = orNull("latestAt") { text(it) },
+        speed = speed("speed"),
+        sleep = orNull("sleep") { sleep(it) },
+        settings = inner("settings").run {
+            HandedSettings(
+                ms("skipBackMs"), ms("skipForwardMs"), flag("skipSilence"), flag("volumeBoost"),
+                flag("followLastPosition"), flag("resumeAfterCall"), flag("pauseOnUnplug"),
+            )
+        },
+    )
+}
+
+// These throw [Unusable] too. They read what [PlaceStore] wrote, so they refuse nothing for its value: odd
+// ones can come from a record in Drive.
+
+internal fun keptOf(from: Reader): KeptPlace = from.run {
+    KeptPlace(
+        text("partFileId"), rounded("partOffsetMs"), rounded("bookPositionMs"), number("speed"), flag("finished"),
+        text("listenedAt"), orNull("base") { id(it) },
+    )
+}
+
+internal fun Reader.clearRecord(name: String): ProgressRecord =
+    (parseRecord(inner(name).json.toString()) as? Parsed.Known)?.record ?: bad(name)

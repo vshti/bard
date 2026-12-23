@@ -1,6 +1,7 @@
 package io.github.vshti.bard.drive
 
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketException
 import java.net.URL
 import java.net.URLConnection
@@ -8,12 +9,25 @@ import java.net.URLStreamHandler
 import java.util.Collections
 import kotlin.concurrent.thread
 
-class Request(val host: String, val method: String, val target: String, val headers: List<String>) {
+class Request(
+    val host: String,
+    val method: String,
+    val target: String,
+    val headers: List<String>,
+    val body: String = "",
+) {
     fun header(name: String) = headers.firstOrNull { it.startsWith("$name: ", ignoreCase = true) }?.substringAfter(": ")
 }
 
 /** [declared] is the Content-Length sent, so a body can be cut off early. */
-class Reply(val status: Int, val body: ByteArray, val declared: Int = body.size) {
+class Reply(
+    val status: Int,
+    val body: ByteArray,
+    val declared: Int = body.size,
+    val headers: List<String> = emptyList(),
+    /** How long the answer takes to begin. */
+    val afterMs: Long = 0,
+) {
     constructor(status: Int, body: String) : this(status, body.toByteArray())
 }
 
@@ -31,7 +45,7 @@ object FakeDrive {
 
     init {
         URL.setURLStreamHandlerFactory { protocol -> if (protocol == "https") Redirect else null }
-        thread(isDaemon = true) { while (true) serve() }
+        thread(isDaemon = true) { while (true) server.accept().let { thread(isDaemon = true) { serve(it) } } }
     }
 
     fun start(answer: (Request) -> Reply) {
@@ -45,17 +59,24 @@ object FakeDrive {
                 .apply { setRequestProperty("X-Real-Host", url.host) }
     }
 
-    private fun serve(): Unit = server.accept().use { socket ->
+    private fun java.io.InputStream.line(): String =
+        generateSequence { read().takeIf { it >= 0 && it != '\n'.code } }.map { it.toChar() }.joinToString("").trimEnd('\r')
+
+    private fun serve(connection: Socket): Unit = connection.use { socket ->
         if (dropConnections) return
-        val input = socket.getInputStream().bufferedReader()
-        val (method, target) = input.readLine().split(" ")
-        val headers = generateSequence { input.readLine()?.ifEmpty { null } }.toList()
+        val input = socket.getInputStream().buffered()
+        val (method, target) = input.line().split(" ")
+        val headers = generateSequence { input.line().ifEmpty { null } }.toList()
         val host = headers.first { it.startsWith("X-Real-Host") }.substringAfter(": ")
-        val request = Request(host, method, target, headers).also(requests::add)
+        val length = headers.firstOrNull { it.startsWith("Content-Length: ", ignoreCase = true) }
+        val body = String(input.readNBytes(length?.substringAfter(": ")?.toInt() ?: 0))
+        val request = Request(host, method, target, headers, body).also(requests::add)
         val reply = reply(request)
+        Thread.sleep(reply.afterMs)
         try {
             socket.getOutputStream().apply {
-                write("HTTP/1.1 ${reply.status} X\r\nContent-Length: ${reply.declared}\r\nConnection: close\r\n\r\n".toByteArray())
+                write(("HTTP/1.1 ${reply.status} X\r\nContent-Length: ${reply.declared}\r\nConnection: close\r\n" +
+                    reply.headers.joinToString("") { "$it\r\n" } + "\r\n").toByteArray())
                 write(reply.body)
                 flush()
             }
