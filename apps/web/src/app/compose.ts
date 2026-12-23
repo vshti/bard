@@ -193,7 +193,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
-    ...(platform.createHandover ? { ownsPlace: async () => (await ctx.handover?.owns()) ?? false } : {}),
+    ...(platform.createHandover
+      ? {
+          ownsPlace: async () => (await ctx.handover?.owns()) ?? false,
+          mayCommand: async () => (await ctx.handover?.mayCommand()) ?? false,
+        }
+      : {}),
     now: deps.now && (() => deps.now!().getTime()),
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.

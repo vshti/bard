@@ -122,6 +122,11 @@ export interface Handover {
   ready(): Promise<void>;
   /** Whether the screens own the place right now. Asks the other part, as what was true earlier may not be. */
   owns(): Promise<boolean>;
+  /**
+   * Whether the screens may command the player, or look for a place to put it
+   * at. Unlike `owns`, no answer is a no: then the place is taken back again.
+   */
+  mayCommand(): Promise<boolean>;
   dispose(): void;
 }
 

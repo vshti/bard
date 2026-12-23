@@ -24,6 +24,14 @@ export interface Handoff {
   unsent: boolean;
   /** A question about the place is unanswered: nothing is sent. */
   question: boolean;
+  /**
+   * A place that is stored, or just chosen by the user, and that the player was
+   * not moved to yet; null at any other time, also when `record` is behind the
+   * player. The native part goes there before it plays, and saves nothing for
+   * the place it leaves. It is void once the player was loaded or sought after
+   * this hand-off. Until then `live` still says where the player really is.
+   */
+  goTo: FilePlace | null;
   speed: number;
   sleep: { kind: 'minutes'; endsAtMs: number } | { kind: 'endOfChapter' } | null;
   settings: {
@@ -82,11 +90,18 @@ export interface NativeReturn {
  * it saves must be of the book in the last hand-off, so it compares the loaded files.
  */
 export interface BardNative {
-  /** Replaces what it goes on from. Resolves once that is on disk. Ignored while the native part owns the place. */
+  /**
+   * Replaces what it goes on from. Resolves once that is on disk. Ignored while
+   * the native part owns the place. A place kept earlier and not yet
+   * acknowledged by `returned` stays, for its own book.
+   */
   putHandoff(handoff: Handoff): Promise<void>;
   /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
   leave(): Promise<void>;
-  /** Whether the screens own the place, so may save and send it. */
+  /**
+   * Whether the screens own the place, so may save and send it. Asked before
+   * every player command too, so it must be quick and wait for nothing.
+   */
   mayWrite(): Promise<boolean>;
   /**
    * Stops sending, and gives what it has; `place` is null without a book. It

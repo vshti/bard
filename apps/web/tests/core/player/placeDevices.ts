@@ -130,7 +130,7 @@ export async function guess(ids: string[], kbps = 128): Promise<IndexEntry> {
 
 export const THREE = ['f1', 'f2', 'f3'];
 
-export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, code = { SyncEngine, PlayerController } } = {}) {
+export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, owns = undefined as (() => boolean) | undefined, code = { SyncEngine, PlayerController } } = {}) {
   const net = { offline: false };
   const online = <T>(fn: () => Promise<T>) => (net.offline ? Promise.reject<T>(new TypeError('Failed to fetch')) : fn());
   const remote: AppDataStore = {
@@ -149,6 +149,7 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     sync,
     settings: () => ({ ...DEFAULT_SETTINGS, followLastPosition: follow }),
     sourcesFor: (_b, e) => e.parts.map((p) => ({ fileId: p.fileId, url: p.fileId })),
+    ...(owns ? { ownsPlace: async () => owns(), mayCommand: async () => owns() } : {}),
     lookAgain: async (): Promise<FreshParts | null> => {
       folder.looks++;
       const now = lookAgain ? await lookAgain() : folder.now;

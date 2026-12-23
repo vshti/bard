@@ -160,7 +160,7 @@ describe('attach', () => {
   async function back(d: Pick<Phone, 'sync' | 'controller'>, place: ReturnType<typeof heard> | null, l: Live | null) {
     d.controller.listen();
     if (place) await d.sync.takeBack(place);
-    await d.controller.attach(TITLED, real(THREE), l);
+    await (await d.controller.attach(TITLED, real(THREE), l))?.();
     await settle();
   }
 
@@ -313,7 +313,7 @@ describe('attach', () => {
     await d.controller.detach();
     d.calls.length = 0;
     await d.sync.takeBack(heard('f2', 20, 60));
-    await d.controller.attach(TITLED, real(['f0', ...THREE]), live({ playing: true, pausedAtMs: null }));
+    await (await d.controller.attach(TITLED, real(['f0', ...THREE]), live({ playing: true, pausedAtMs: null })))?.();
     expect([d.calls, d.folder.looks]).toEqual([[], 0]);
     d.player.hear(1, 21);
     d.player.pause();
@@ -464,12 +464,8 @@ describe('attach', () => {
 
 describe('another part of Bard has taken the place over without a word', () => {
   async function overtaken(follow = true) {
-    const d = await phone({ follow });
-    const owner = { web: true, answers: true };
-    Object.assign(d.controller, {
-      ownsPlace: async () => owner.web,
-    });
-    return { ...d, owner };
+    const owner = { web: true };
+    return { ...(await phone({ follow, owns: () => owner.web })), owner };
   }
 
   test('a save that fires late stores nothing, and the controller lets go', async () => {

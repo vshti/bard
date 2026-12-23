@@ -20,6 +20,8 @@ export interface PositionMove {
    * about the same place. 'unknown': Drive could not be asked for the files.
    */
   missing?: 'gone' | 'unknown';
+  /** Plan 3.1: the user chose `previous`, but Bard left the screen before the player went there. */
+  cut?: true;
 }
 
 export class MoveNotice {

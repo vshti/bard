@@ -145,6 +145,8 @@ interface StoredChoice {
   mark: boolean | undefined;
   /** The flag it was stored with. */
   finished: boolean;
+  /** When the user chose: it goes with the record however long Drive takes. */
+  at: string;
 }
 
 /** Final review (R22): how long a read that decides a position, or the upload gate, may take. */
@@ -253,6 +255,8 @@ export interface ResolveOptions {
   finished?: boolean;
   /** For the user's own choice: the question it answers. Without it, what the last `open()` weighed counts. */
   asked?: Weighed;
+  /** When the user made their choice; now, when not said. */
+  at?: string;
 }
 
 /** Plan 1.1 Task 4: what changed locally (drives flushing and the UI's progress map). */
@@ -1303,7 +1307,10 @@ export class SyncEngine {
    * R15: `stay` is this device's place, if the user chose it, or the other one
    * if that is the older of the two. It is stored and
    * queued before the base moves, so closing the app or a failed load can't
-   * lose it. As in a `resolve` without opts, the choice counts as listening now.
+   * lose it. As in a `resolve` without opts, the choice counts as listening at
+   * the moment it was made: `at`. `there` is the other device's record, if the
+   * user chose that: it becomes the copy here, or a book closed before the
+   * player got there would open at the place they left.
    * Returns the record stored for it. Throws `RemoteMovedError`, changing
    * nothing, when a place was taken back since `question` (plan 3.1).
    */
@@ -1311,7 +1318,9 @@ export class SyncEngine {
     bookId: string,
     stay?: ProgressRecord,
     question?: Weighed,
+    { at, there }: { at?: string; there?: ProgressRecord } = {},
   ): Promise<ProgressRecord | null> {
+    const tapped = at ?? this.now().toISOString();
     const compared = question?.version !== undefined ? question.version : this.compared.get(bookId);
     if (compared === undefined) return null;
     const returns = question ? (question.returns ?? 0) : this.returnsCompared(bookId);
@@ -1320,12 +1329,11 @@ export class SyncEngine {
       this.nothingCameBack(fileName, returns);
       let record: ProgressRecord | null = null;
       if (stay) {
-        const now = this.now().toISOString();
         const { markedBy: _mark, ...place } = withoutConflict(stay);
         record = {
           ...place,
-          updatedAt: now,
-          listenedAt: now,
+          updatedAt: this.now().toISOString(),
+          listenedAt: await this.chosenAt(bookId, tapped),
           deviceId: this.device.id,
           deviceName: this.device.name,
         };
@@ -1335,7 +1343,8 @@ export class SyncEngine {
       } else {
         await this.local.del(chosenKey(fileName));
         const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
-        if (local?.pendingConflict) await this.local.set(`progress/${bookId}`, withoutConflict(local));
+        if (there) await this.local.set(`progress/${bookId}`, there);
+        else if (local?.pendingConflict) await this.local.set(`progress/${bookId}`, withoutConflict(local));
       }
       await this.local.set(`syncbase/${fileName}`, compared);
       return record;
@@ -1409,7 +1418,8 @@ export class SyncEngine {
    * when the chosen position was listened to. It never covers a Drive version
    * newer than the one `open()` compared: that throws `RemoteMovedError` and
    * changes nothing. The user's own choice (no `listenedAt`) counts as
-   * listening now; only a place taken back since that `open()` refuses it
+   * listening at the moment they made it (`opts.at`), not when Drive answered:
+   * what was heard natively meanwhile is later (plan 3.1); only a place taken back since that `open()` refuses it
    * (plan 3.1). R10: the answer to a question (`opts.asked.version`) goes over
    * that version only. If Drive has moved on, the answer stays queued on it, so
    * `flush` finds the difference and the user is asked again. Undo knows no
@@ -1435,12 +1445,13 @@ export class SyncEngine {
     stored?: (record: ProgressRecord) => void,
   ): Promise<ProgressRecord> {
     const returns = opts?.asked ? (opts.asked.returns ?? 0) : this.returnsCompared(bookId);
+    const at = opts?.at ?? this.now().toISOString();
     const taking = this.takeTurn();
     let choice: StoredChoice | undefined;
     try {
       // The user's own choice is not weighed again, so closing the app while
       // Drive is slow must not lose it.
-      if (opts?.listenedAt === undefined) choice = await this.storeChoice(bookId, chosen, opts, returns);
+      if (opts?.listenedAt === undefined) choice = await this.storeChoice(bookId, chosen, opts, returns, at);
     } catch (err) {
       void taking.then((release) => release());
       throw err;
@@ -1462,6 +1473,7 @@ export class SyncEngine {
     chosen: ChosenPosition,
     opts: ResolveOptions | undefined,
     returns: number,
+    tapped: string,
   ): Promise<StoredChoice> {
     const fileName = `progress/${bookId}.json`;
     return this.locally(async () => {
@@ -1469,14 +1481,22 @@ export class SyncEngine {
       const baseVersion = await this.seenVersion(bookId, opts);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
       const mark = queued?.mode === 'finished' ? queued.finished : undefined;
-      const record = await this.resolvedRecord(bookId, chosen, opts, null, mark);
+      const at = await this.chosenAt(bookId, tapped);
+      const record = await this.resolvedRecord(bookId, chosen, { ...opts, at }, null, mark);
       const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve' };
       await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
       await this.local.set(`syncq/${fileName}`, item);
       await this.local.set(`progress/${bookId}`, record);
       await this.local.set(`syncbase/${fileName}`, baseVersion);
-      return { mark, finished: record.finished };
+      return { mark, finished: record.finished, at };
     });
+  }
+
+  /** The time of a choice; after what this device last stored, as a save made before the tap may have ended after it. */
+  private async chosenAt(bookId: string, tapped: string): Promise<string> {
+    const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
+    if (local?.deviceId !== this.device.id || timeOf(listenedAtOf(local)) < timeOf(tapped)) return tapped;
+    return new Date(timeOf(listenedAtOf(local)) + 1).toISOString();
   }
 
   /** R10: whether what is being stored answers a question, so that only the user may answer what follows from it. */
@@ -1529,7 +1549,7 @@ export class SyncEngine {
     const { resolved, item } = await this.locally(async () => {
       this.nothingCameBack(fileName, returns);
       const mark = await this.markOn(choice, fileName);
-      const resolved = await this.resolvedRecord(bookId, chosen, opts, base, mark);
+      const resolved = await this.resolvedRecord(bookId, chosen, choice ? { ...opts, at: choice.at } : opts, base, mark);
       const landed = this.coverUpload(uploading, { seen: baseVersion, read: reachable, automatic });
       // Queued before the upload, and the base last: if the app is closed
       // anywhere in between, flush or the next open finishes the answer.
@@ -1606,7 +1626,7 @@ export class SyncEngine {
       speed,
       finished,
       updatedAt,
-      listenedAt: listenedAt ?? updatedAt,
+      listenedAt: listenedAt ?? opts?.at ?? updatedAt,
       deviceId: this.device.id,
       deviceName: this.device.name,
       ...(base?.parId ? { parId: base.parId } : {}),

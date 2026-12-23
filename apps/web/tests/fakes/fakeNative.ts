@@ -11,18 +11,36 @@ import { FakePlayer } from '../integration/harness';
 
 /** A player that goes on whether or not a page is there to hear of it. */
 export class SharedPlayer extends FakePlayer {
+  /** Told of every command of the screens before it is carried out. */
+  onCommand: (command: string) => void = () => {};
+
   override async load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void> {
+    this.onCommand('load');
     await super.load(sources, partIndex, offsetMs);
     this.emitState('loading');
     this.emitState('paused');
   }
   override async play(): Promise<void> {
+    this.onCommand('play');
     await super.play();
     this.emitState('playing');
   }
   override pause(): void {
+    this.onCommand('pause');
     super.pause();
     if (this.state === 'playing') this.emitState('paused');
+  }
+  override async seek(partIndex: number, offsetMs: number): Promise<void> {
+    this.onCommand('seek');
+    await super.seek(partIndex, offsetMs);
+  }
+  override setRate(rate: number): void {
+    this.onCommand('rate');
+    super.setRate(rate);
+  }
+  override setVolume(v: number): void {
+    this.onCommand('volume');
+    super.setVolume(v);
   }
   /** Sound reaches this offset. */
   reach(offsetMs: number, partIndex = 0): void {
@@ -38,7 +56,10 @@ export class FakeNative implements BardNative {
   /** What it has on disk. */
   handoff: Handoff | null = null;
   known: NativeReturn['known'] = null;
-  kept: KeptPlace | null = null;
+  /** Per book, a place that was not sent and not acknowledged yet. A new hand-off leaves it. */
+  private readonly keptOf = new Map<string, KeptPlace>();
+  /** Commands of the screens that came when the player was not theirs. */
+  readonly trespasses: string[] = [];
   moved: NativeReturn['moved'] = null;
   sleep: Handoff['sleep'] = null;
   pausedAtMs: number | null = null;
@@ -58,15 +79,34 @@ export class FakeNative implements BardNative {
   private owner: 'screens' | 'leaving' | 'native' = 'native';
   private leftAtMs = 0;
   private lastId = 0;
+  /** `takeBack` was answered since Bard came on screen: its player is on screen too. */
+  private given = false;
+  /** The player still has to go to `handoff.goTo`. */
+  private mustGo = false;
   private givenAt = new Map<number, { kept: KeptPlace | null; known: NativeReturn['known']; moved: NativeReturn['moved'] }>();
   private listener: ((e: { shown: boolean; atMs: number }) => void) | null = null;
   /** Events the web code has not run yet, while it is frozen. */
   private frozen: Array<{ shown: boolean; atMs: number }> | null = null;
+  /** Answers it does not get either until it wakes; they were given long before. */
+  private waking: { promise: Promise<void>; resolve: () => void } | null = null;
 
   constructor(
     readonly player: SharedPlayer,
     readonly drive: FakeDrive,
-  ) {}
+  ) {
+    player.onCommand = (command) => {
+      if (this.ownsPlace && !(this.onScreenNow && this.given)) this.trespasses.push(command);
+      if (command === 'load' || command === 'seek') this.mustGo = false;
+    };
+  }
+
+  get kept(): KeptPlace | null {
+    return (this.handoff && this.keptOf.get(this.handoff.book.id)) ?? null;
+  }
+  set kept(kept: KeptPlace | null) {
+    if (kept) this.keptOf.set(this.handoff!.book.id, kept);
+    else if (this.handoff) this.keptOf.delete(this.handoff.book.id);
+  }
 
   get ownsPlace(): boolean {
     if (this.owner === 'leaving' && Date.now() - this.leftAtMs >= 15_000) this.owner = 'native';
@@ -77,6 +117,7 @@ export class FakeNative implements BardNative {
 
   leaveScreen(): void {
     this.onScreenNow = false;
+    this.given = false;
     this.leftAtMs = Date.now();
     if (!this.ownsPlace) this.owner = 'leaving';
     this.tell({ shown: false, atMs: this.leftAtMs });
@@ -85,10 +126,17 @@ export class FakeNative implements BardNative {
     this.onScreenNow = true;
     this.tell({ shown: true, atMs: Date.now() });
   }
-  freeze(): void {
+  /** Stops the web code: `answers` too, or only the events, as when timers that are due run first. */
+  freeze({ answers = false } = {}): void {
     this.frozen = [];
+    if (!answers) return;
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    this.waking = { promise, resolve };
   }
   thaw(): void {
+    this.waking?.resolve();
+    this.waking = null;
     const events = this.frozen ?? [];
     this.frozen = null;
     for (const e of events) this.tell(e);
@@ -101,6 +149,8 @@ export class FakeNative implements BardNative {
   pageDied(): void {
     this.listener = null;
     this.frozen = null;
+    this.waking = null;
+    this.given = false;
     this.owner = 'native';
   }
 
@@ -118,6 +168,12 @@ export class FakeNative implements BardNative {
     this.save();
   }
   play(): void {
+    const { goTo, book } = this.handoff!;
+    if (this.mustGo && goTo) {
+      const partIndex = book.parts.findIndex((p) => p.fileId === goTo.partFileId);
+      Object.assign(this.player.loaded!, { partIndex, offsetMs: goTo.partOffsetMs });
+      this.mustGo = false;
+    }
     this.state('playing');
     this.pausedAtMs = null;
   }
@@ -167,6 +223,7 @@ export class FakeNative implements BardNative {
     const failing = this.fails[call] ?? 0;
     if (failing > 0) this.fails[call] = failing - 1;
     await this.waits[call];
+    await this.waking?.promise;
     if (failing > 0) throw new Error(`${call} failed`);
   }
   async putHandoff(handoff: Handoff): Promise<void> {
@@ -178,14 +235,16 @@ export class FakeNative implements BardNative {
     this.handoff = structuredClone(handoff);
     this.handoffs.push(this.handoff);
     this.known = null;
+    this.mustGo = !!handoff.goTo;
   }
   async leave(): Promise<void> {
     if (!this.onScreenNow) this.owner = 'native';
     await this.answer('leave');
   }
   async mayWrite(): Promise<boolean> {
+    const screens = !this.ownsPlace; // as it is now, whenever the answer arrives
     await this.answer('mayWrite');
-    return !this.ownsPlace;
+    return screens;
   }
   async takeBack(): Promise<{ id: number; place: NativeReturn | null }> {
     if (!this.onScreenNow) {
@@ -193,6 +252,7 @@ export class FakeNative implements BardNative {
       throw new Error('not on screen');
     }
     this.owner = 'native';
+    this.given = true;
     const id = ++this.lastId;
     const { handoff, known, kept, moved, player } = this;
     this.givenAt.set(id, { kept, known, moved });
@@ -228,7 +288,7 @@ export class FakeNative implements BardNative {
   }
   async pause(): Promise<void> {
     await this.answer('pause');
-    this.player.pause();
+    this.state('paused');
     this.pausedAtMs = Date.now();
     this.save();
   }
