@@ -9,7 +9,7 @@ import { LibraryIndex, type IndexEntry } from '../../../src/core/library/index';
 import { PlayerController, type ControllerState, type FreshParts, type PositionMove } from '../../../src/core/player/controller';
 import { DEFAULT_SETTINGS } from '../../../src/core/player/rules';
 import { partsOfEntry } from '../../../src/core/sync/place';
-import type { ProgressRecord } from '../../../src/core/sync/records';
+import type { PendingOpenResult, ProgressRecord } from '../../../src/core/sync/records';
 import { SyncEngine, type AppDataStore } from '../../../src/core/sync/syncEngine';
 import type { Book } from '../../../src/core/types';
 import type { KeyValueStore, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource } from '../../../src/platform/types';
@@ -154,14 +154,20 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     },
   });
   sync.onChange(() => void sync.flush());
-  // As the app does: places that differ are settled at once.
+  // As the app does: places that differ are settled, or asked about, at once.
   sync.onConflict((bookId) => {
-    if (follow && controller.currentBookId === bookId) void controller.recheck();
+    if (controller.currentBookId !== bookId) return;
+    if (follow) return void controller.recheck();
+    void sync.open(bookId).then((r) => {
+      if (r.kind === 'conflict' || r.kind === 'other-device') void controller.requestDecision(r);
+    });
   });
   let state!: ControllerState;
   let moved: PositionMove | null = null;
   controller.state.subscribe((s) => (state = s));
   controller.moved.subscribe((m) => (moved = m));
+  let asked: PendingOpenResult | null = null;
+  controller.decision.subscribe((d) => (asked = d));
   return {
     kv,
     net,
@@ -171,6 +177,8 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     folder,
     state: () => state,
     moved: () => moved,
+    /** The question on screen. */
+    asked: () => asked,
     local: () => kv.map.get(PROGRESS.replace('.json', '')) as ProgressRecord,
     open(e: IndexEntry) {
       entry = e;

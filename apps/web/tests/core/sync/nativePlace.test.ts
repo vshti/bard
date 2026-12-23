@@ -14,7 +14,7 @@ import { BOOK, Kv, PROGRESS, device, real, THREE } from '../player/placeDevices'
 import { attempt, type InDrive } from './nativePart';
 
 type Spot = { partFileId: string; partOffsetMs: number };
-type Resumes = Record<'phone' | 'other', Spot | { ask: Spot[] }>;
+type Resumes = Record<'phone' | 'other', Spot | { ask: Spot[] }> & { finished?: { flushFirst: boolean; openFirst: boolean } };
 interface Case {
   name: string;
   handoff: Handoff;
@@ -51,9 +51,15 @@ test.each(cases)('$name: the native part', (c) => {
   expect(result.action === 'write' ? result.record : null).toEqual(c.written);
 });
 
-test.each(cases.flatMap((c) => [true, false].map((follow) => ({ c, follow, name: c.name }))))(
-  '$name: where both devices end, following: $follow',
-  async ({ c, follow }) => {
+/** Whether any record or place in it is marked as finished. */
+const hasMark = ({ after: _after, ...c }: Case) => /"finished":true/.test(JSON.stringify(c));
+
+const runs = cases.flatMap((c) =>
+  [true, false].flatMap((follow) => (['flushFirst', 'openFirst'] as const).map((order) => ({ c, follow, order, name: c.name }))),
+);
+test.each(runs)(
+  '$name: where both devices end, following: $follow, $order',
+  async ({ c, follow, order }) => {
     vi.setSystemTime(file.now);
     const fake = new FakeDrive();
     const { handoff } = c;
@@ -88,22 +94,32 @@ test.each(cases.flatMap((c) => [true, false].map((follow) => ({ c, follow, name:
       [known, kept] = [{ record: c.written, version }, null];
     }
     const phone = start('phone', phoneKv);
+    // As in the app: nothing is sent before the native part has heard that all was taken.
+    phone.sync.setUploadGate(async () => false);
     await phone.sync.takeBack({ bookId: BOOK, known, kept });
     await phone.sync.flush();
+    phone.sync.setUploadGate(null);
+    if (order === 'flushFirst') await phone.sync.flush();
 
     const resumes = async (id: 'phone' | 'ipad', kv: Kv) => {
       const d = start(id, kv);
       const result = (await d.open(real(THREE))) as OpenResult;
-      await d.sync.settled(5_000);
+      await d.sync.flush();
       if (!d.state().awaitingDecision) return spot({ partFileId: d.player.sources[d.player.part]!.fileId, partOffsetMs: d.player.ms });
       if (result.kind === 'conflict') return { ask: result.entries.map(spot) };
       if (result.kind !== 'other-device') throw new Error(`waits after ${result.kind}`);
       return { ask: sortEntries([entryOf(result.local!), entryOf(result.remote)]).map(spot) };
     };
-    const { phone: here, other } = follow ? c.after.followOn : c.after.followOff;
+    const { phone: here, other, finished } = follow ? c.after.followOn : c.after.followOff;
     expect(await resumes('phone', phoneKv)).toEqual(here);
     expect(await resumes('ipad', otherKv)).toEqual(other);
     // The other device's look changed nothing here.
     expect(await resumes('phone', phoneKv)).toEqual(here);
+
+    // The mark is what Drive holds, and both devices with it.
+    expect(finished !== undefined).toBe(hasMark(c));
+    if (finished === undefined) return;
+    const saved = [JSON.parse(fake.appData(PROGRESS)!.text), phoneKv.map.get(local), otherKv.map.get(local)] as ProgressRecord[];
+    expect(saved.map((r) => r.finished)).toEqual(Array(3).fill(finished[order]));
   },
 );

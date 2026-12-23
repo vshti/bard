@@ -231,6 +231,29 @@ it('a conflict choice whose resolve is slow does not move a book opened meanwhil
   expect(get(controllerState)!.bookMs).toBe(otherMs);
 });
 
+it('a conflict choice made before a native place came back is asked again, with that place in it', async () => {
+  const drive = new FakeDrive();
+  const { b, at } = await diverge(drive);
+  const app = await bootDevice(drive, b, ASK);
+  const opened = await app.ctx.openBook(get(library).books[BOOK]!);
+  if (opened.kind !== 'conflict') throw new Error(opened.kind);
+  const listenedAt = new Date(Date.now() + 1_000).toISOString();
+  const kept = { partFileId: BOOK, partOffsetMs: at(0.6), bookPositionMs: at(0.6), speed: 1, finished: false, listenedAt, base: null };
+  await app.ctx.sync.takeBack({ bookId: BOOK, known: null, kept });
+
+  await app.ctx.services.chooseConflict(opened.entries.find((e) => e.bookPositionMs === at(0.8))!);
+  const asked = get(openResultStore);
+  if (asked?.kind !== 'conflict') throw new Error(`${asked?.kind}`);
+  expect(asked.entries.map((e) => e.bookPositionMs)).toEqual([at(0.6), at(0.8), at(0.5)]);
+  expect(get(controllerState)!.awaitingDecision).toBe(true);
+  expect(remoteRecord(drive)!.pendingConflict?.length).toBe(1);
+
+  await app.ctx.services.chooseConflict(asked.entries[0]!);
+  expect(get(openResultStore)).toBeNull();
+  expect(get(controllerState)!.bookMs).toBe(at(0.6));
+  expect(remoteRecord(drive)!.bookPositionMs).toBe(at(0.6));
+});
+
 it('an other-device result never replaces a pending conflict', async () => {
   const drive = new FakeDrive();
   const { b } = await diverge(drive);

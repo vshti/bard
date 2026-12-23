@@ -627,8 +627,11 @@ export class PlayerController {
           if (gen !== this.openGen) return overtaken;
         }
         const pending = result.kind === 'conflict' || result.kind === 'other-device' ? result : null;
+        // Asked about before, but Drive has it settled: that question goes, or it could be
+        // answered without a place that came back since (plan 3.1).
+        if (!pending && !this.sync.lookFailed(bookId)) this.setDecision(null);
         if (this.pendingDecision || (pending && !this.getSettings().followLastPosition)) {
-          if (pending) this.ask(pending);
+          if (pending) this.ask(pending, result !== question);
           return result;
         }
         if (pending) asked = pending;
@@ -698,11 +701,14 @@ export class PlayerController {
         if (this.lastRecord) weighed = asked = withOwn(pending, this.lastRecord, this.sync.deviceId, this.book);
 
         const { latest, previous } = pickLatest(weighed, this.sync.deviceId, this.book);
-        home ??= previous ?? latest;
+        // Asked again: a place of this device that came back since is where it was (plan 3.1).
+        if (!home || previous?.deviceId === this.sync.deviceId) home = previous ?? home ?? latest;
         let record: ProgressRecord;
         if (weighed.kind === 'other-device' && (!weighed.local || previous)) {
           const { remote } = weighed;
-          record = await onceStored((stored) => this.sync.adopt(remote, stored));
+          const { deviceId, deviceName } = remote;
+          // Still that device's listening, also when a mark of ours went on it.
+          record = { ...(await onceStored((stored) => this.sync.adopt(remote, stored))), deviceId, deviceName };
         } else {
           const local = weighed.kind === 'other-device' ? weighed.local : null;
           const opts = {
@@ -863,21 +869,43 @@ export class PlayerController {
         this.setDecision(null);
         if (!(await this.arrive(record, resume ? '' : previous.listenedAt, false, gen))) return;
         if (!this.lost) this.notice.set(null);
-      } catch {
+      } catch (err) {
         if (gen !== this.openGen || this.pendingDecision || !placed) return;
         this.reopenGate();
         this.notice.set(move);
+        if (err instanceof RemoteMovedError) {
+          // Plan 3.1: listening came back that this bar knew nothing of. It decides.
+          void this.recheck();
+          return;
+        }
       }
       // A browser may refuse to start again by itself; then it stays paused here.
       if (resume) await this.player.play().catch(() => {});
     });
   }
 
-  /** Raises the prompt: pauses, and refuses saves and play until `choose`. */
-  private ask(result: PendingOpenResult): void {
+  /**
+   * Plan 3.1: the answer was refused, as a place came back that its question
+   * did not have. Looks again, and asks with that place in it, whatever the
+   * setting: the user was choosing. The old question stays up until then.
+   */
+  async askAgain(token = this.decisionToken()): Promise<void> {
+    if (!token) return;
+    const { bookId, gen } = token;
+    await this.inTurn(bookId, async () => {
+      if (gen === this.openGen && this.pendingDecision) await this.settle(bookId, null, gen);
+    });
+  }
+
+  /**
+   * Raises the prompt: pauses, and refuses saves and play until `choose`.
+   * `fresh`: Drive was asked after the question on screen came up.
+   */
+  private ask(result: PendingOpenResult, fresh = false): void {
     // Final review: answering an other-device prompt would leave Drive's
-    // pending conflict unresolved; the conflict stays the question.
-    if (this.pendingDecision?.kind === 'conflict' && result.kind === 'other-device') return;
+    // pending conflict unresolved; the conflict stays the question. Unless
+    // Drive has none any more: then only the new question knows every place.
+    if (!fresh && this.pendingDecision?.kind === 'conflict' && result.kind === 'other-device') return;
     this.positionKnown = false;
     if (this.playing) this.player.pause();
     this.stopSaveTicker();
@@ -911,7 +939,17 @@ export class PlayerController {
       // R15: "Stay here" is stored with it; the two places are never the same.
       const { local, remote } = question;
       const stay = local && equalPlace(local, choice) ? local : undefined;
-      const stored = await this.sync.answered(remote.bookId, stay).catch(() => null);
+      let stored: ProgressRecord | null = null;
+      try {
+        stored = await this.sync.answered(remote.bookId, stay);
+      } catch (err) {
+        if (err instanceof RemoteMovedError && gen === this.openGen) {
+          this.setSpeed(speed);
+          Object.assign(this, { finished, pausedAtMs });
+          this.setDecision(question);
+          return this.askAgain();
+        }
+      }
       if (gen !== this.openGen) return;
       if (stay) record = stored;
       else if (equalPlace(remote, choice)) {

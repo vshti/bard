@@ -98,6 +98,9 @@ export class ForgetOfflineError extends Error {
  * Plan 1.5 Task 1: Drive's record changed after `open()` compared it, so an
  * automatic answer would cover listening nobody weighed. Nothing was changed;
  * the caller asks `open()` again.
+ *
+ * Plan 3.1: also when `takeBack` stored something since, and then for the
+ * user's own answers too: that place was not among those they chose from.
  */
 export class RemoteMovedError extends Error {
   constructor() {
@@ -112,6 +115,7 @@ export class RemoteMovedError extends Error {
  */
 interface Upload {
   fileName: string;
+  text: string;
   /** The Drive version it was written over. */
   from: string | null;
   /** An answer stored meanwhile covers what is being written: it goes on top. */
@@ -143,6 +147,9 @@ interface StoredChoice {
 
 /** Final review (R22): how long a read that decides a position, or the upload gate, may take. */
 const READ_LIMIT_MS = 15_000;
+
+/** Before the name of a file that an upload may have put back after Forget: the text it sent. */
+const LEFT_BEHIND = 'forgotten/';
 
 /**
  * N2: an answer (`resolve`, `adopt`) as soon as it is stored here, without
@@ -256,6 +263,8 @@ export class SyncEngine {
    * or `setFinished` moves along without anyone weighing the new position.
    */
   private readonly compared = new Map<string, string | null>();
+  /** Plan 3.1: per book, `returnsOf` its file at that `open()`: what came back since, nobody weighed. */
+  private readonly comparedReturns = new Map<string, number>();
   /** Final review (R21): the books whose last `open()` got no answer from Drive. */
   private readonly unread = new Set<string>();
   private readonly conflictListeners = new Set<(bookId: string) => void>();
@@ -389,6 +398,8 @@ export class SyncEngine {
         text: JSON.stringify(record),
         baseVersion,
       });
+      // What Drive got after that version was not weighed against this place, so it is asked about.
+      if (native) await this.local.set(`syncbase/${fileName}`, baseVersion);
     }
     return record;
   }
@@ -486,6 +497,16 @@ export class SyncEngine {
 
   private async flushOnce(first?: Promise<() => void>): Promise<void> {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    for (const key of await this.local.keys(LEFT_BEHIND)) {
+      const release = await this.takeTurnToWrite(first);
+      first = undefined;
+      try {
+        const text = await this.local.get<string>(key);
+        if (text !== undefined) await this.removeForgotten(key.slice(LEFT_BEHIND.length), text);
+      } finally {
+        release();
+      }
+    }
     const queueKeys = await this.local.keys('syncq/');
     for (const queueKey of queueKeys) {
       if (!(await this.flushItem(queueKey, first))) return;
@@ -581,7 +602,7 @@ export class SyncEngine {
     if (!(await mayWrite())) throw new WriteHeldBackError();
     let end!: () => void;
     const ended = new Promise<void>((resolve) => (end = resolve));
-    const upload: Upload = { fileName, from, answered: false, ended };
+    const upload: Upload = { fileName, text, from, answered: false, ended };
     this.upload = upload;
     try {
       const sending = this.remote.put(fileName, text, mayWrite);
@@ -603,16 +624,44 @@ export class SyncEngine {
     } finally {
       // Before the next upload may start: that can be new listening. After a
       // lost reply too, as the file may have landed.
-      if (upload.forgotten) {
-        try {
-          await this.deleteRemote(fileName);
-        } catch (err) {
-          console.warn(`bard sync: ${fileName} may be back after Forget:`, err);
-        }
-      }
+      if (upload.forgotten) await this.removeForgotten(fileName, text);
       this.upload = null;
       end();
     }
+  }
+
+  /**
+   * Deletes what an upload put back after Forget. Only that very text: anything
+   * else was written since. Plan 3.1: and only while the gate is open, or it
+   * could delete what the native part writes just then. If it can't be done
+   * now, a later flush does it. Runs in a turn, or before an upload has ended.
+   */
+  private async removeForgotten(fileName: string, text: string): Promise<void> {
+    const leftKey = LEFT_BEHIND + fileName;
+    const returns = this.returnsOf(fileName);
+    try {
+      if (!(await this.gateOpen(fileName))) throw new WriteHeldBackError();
+      if ((await this.readRemote(fileName))?.text === text) {
+        await this.requeueOver(fileName);
+        if (!(await this.gateOpen(fileName)) || returns !== this.returnsOf(fileName)) throw new WriteHeldBackError();
+        await this.deleteRemote(fileName);
+      }
+      await this.local.del(leftKey);
+    } catch (err) {
+      await this.local.set(leftKey, text);
+      if (!(err instanceof WriteHeldBackError)) console.warn(`bard sync: ${fileName} may be back after Forget:`, err);
+    }
+  }
+
+  /** The book was played again since, and what Drive had of that may be gone with the file: it goes again. */
+  private async requeueOver(fileName: string): Promise<void> {
+    if (!fileName.startsWith('progress/')) return;
+    await this.locally(async () => {
+      const local = await this.local.get<ProgressRecord>(fileName.slice(0, -'.json'.length));
+      if (!local || (await this.local.get<QueueItem>(`syncq/${fileName}`))) return;
+      const text = JSON.stringify(this.withFinished(local, local.finished));
+      await this.local.set<QueueItem>(`syncq/${fileName}`, { text, baseVersion: null });
+    });
   }
 
   /** The upload of this file on its way, for an answer that has its turn now. */
@@ -1013,14 +1062,17 @@ export class SyncEngine {
     let remoteVersion: string | null = null;
     let online = false;
     try {
-      const remoteFile = await this.readRemote(fileName);
+      let remoteFile = await this.readRemote(fileName);
       online = true;
+      // Put back by an upload after Forget, and to be deleted yet: it isn't there.
+      if (remoteFile && remoteFile.text === (await this.local.get<string>(LEFT_BEHIND + fileName))) remoteFile = null;
       remoteVersion = remoteFile?.version ?? null;
       if (remoteFile) remoteRecord = safeParse<ProgressRecord>(remoteFile.text);
     } catch {
       // Offline → fall through to the local record.
     }
     this.compared.set(bookId, online ? remoteVersion : prevBase);
+    this.comparedReturns.set(bookId, returns);
     if (online) this.unread.delete(bookId);
     else this.unread.add(bookId);
 
@@ -1167,7 +1219,10 @@ export class SyncEngine {
       return { kind: 'other-device', local: localRecord, remote: remoteRecord };
     }
 
-    if (remoteRecord && (!localRecord || (!onTop && remoteRecord.updatedAt >= localRecord.updatedAt))) {
+    // Written later, but listened to earlier: the native part sent what it was
+    // last handed, and never got the place here (plan 3.1).
+    const older = remoteRecord !== null && this.isOwnNewer(localRecord ?? undefined, remoteRecord);
+    if (remoteRecord && (!localRecord || (!onTop && !older && remoteRecord.updatedAt >= localRecord.updatedAt))) {
       // The same place written later but listened to earlier, as by a late
       // upload: the listening here stays, or an older place could win from it.
       const record = isLaterHere(localRecord, remoteRecord, this.partsOf(bookId))
@@ -1201,13 +1256,16 @@ export class SyncEngine {
    * R15: `stay` is this device's place, if the user chose it. It is stored and
    * queued before the base moves, so closing the app or a failed load can't
    * lose it. As in a `resolve` without opts, the choice counts as listening now.
-   * Returns the record stored for it.
+   * Returns the record stored for it. Throws `RemoteMovedError`, changing
+   * nothing, when a place was taken back since (plan 3.1).
    */
   async answered(bookId: string, stay?: ProgressRecord): Promise<ProgressRecord | null> {
     const compared = this.compared.get(bookId);
     if (compared === undefined) return null;
     const fileName = `progress/${bookId}.json`;
+    const returns = this.returnsCompared(bookId);
     const stored = await this.locally(async () => {
+      this.nothingCameBack(fileName, returns);
       let record: ProgressRecord | null = null;
       if (stay) {
         const now = this.now().toISOString();
@@ -1267,6 +1325,16 @@ export class SyncEngine {
     return (await this.local.get<string | null>(`syncbase/progress/${bookId}.json`)) ?? null;
   }
 
+  /** Read as an answer is given, not when its turn comes: another `open()` may have weighed more by then. */
+  private returnsCompared(bookId: string): number {
+    return this.comparedReturns.get(bookId) ?? 0;
+  }
+
+  /** Plan 3.1: an answer stores nothing over a place taken back since `open()` weighed. In a `locally` turn. */
+  private nothingCameBack(fileName: string, returns: number): void {
+    if (returns !== this.returnsOf(fileName)) throw new RemoteMovedError();
+  }
+
   /**
    * Applies the user's conflict choice: writes the chosen position with
    * `pendingConflict` cleared, everywhere — remote directly when online, or
@@ -1279,7 +1347,8 @@ export class SyncEngine {
    * Plan 1.5 Task 1: `opts.listenedAt` marks an automatic answer and says
    * when the chosen position was listened to. It never covers a Drive version
    * newer than the one `open()` compared: that throws `RemoteMovedError` and
-   * changes nothing. The user's own choice (no opts) counts as listening now.
+   * changes nothing. The user's own choice (no opts) counts as listening now;
+   * only a place taken back since that `open()` refuses it (plan 3.1).
    *
    * Speed and finished come from Drive's record, except that an automatic
    * answer keeps this device's own where the position is its own, and never
@@ -1300,19 +1369,20 @@ export class SyncEngine {
     opts?: ResolveOptions,
     stored?: (record: ProgressRecord) => void,
   ): Promise<ProgressRecord> {
+    const returns = this.returnsCompared(bookId);
     const taking = this.takeTurn();
     let choice: StoredChoice | undefined;
     try {
       // The user's own choice is not weighed again, so closing the app while
       // Drive is slow must not lose it.
-      if (opts?.listenedAt === undefined) choice = await this.storeChoice(bookId, chosen, opts);
+      if (opts?.listenedAt === undefined) choice = await this.storeChoice(bookId, chosen, opts, returns);
     } catch (err) {
       void taking.then((release) => release());
       throw err;
     }
     const release = await taking;
     try {
-      return await this.resolveOnce(bookId, chosen, opts, { choice, stored, release });
+      return await this.resolveOnce(bookId, chosen, opts, { choice, stored, returns, release });
     } finally {
       release();
     }
@@ -1326,9 +1396,11 @@ export class SyncEngine {
     bookId: string,
     chosen: ChosenPosition,
     opts: ResolveOptions | undefined,
+    returns: number,
   ): Promise<StoredChoice> {
     const fileName = `progress/${bookId}.json`;
     return this.locally(async () => {
+      this.nothingCameBack(fileName, returns);
       const baseVersion = await this.comparedVersion(bookId);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
       const mark = queued?.mode === 'finished' ? queued.finished : undefined;
@@ -1353,9 +1425,10 @@ export class SyncEngine {
     bookId: string,
     chosen: ChosenPosition,
     opts: ResolveOptions | undefined,
-    { choice, stored, release }: {
+    { choice, stored, returns, release }: {
       choice: StoredChoice | undefined;
       stored: ((record: ProgressRecord) => void) | undefined;
+      returns: number;
       release: () => void;
     },
   ): Promise<ProgressRecord> {
@@ -1363,7 +1436,6 @@ export class SyncEngine {
     const fileName = `progress/${bookId}.json`;
     const uploading = this.uploadOf(fileName);
     let base: ProgressRecord | null = null;
-    const returns = this.returnsOf(fileName);
     const seenVersion = await this.comparedVersion(bookId);
     let baseVersion = seenVersion;
     let reachable = false;
@@ -1377,7 +1449,7 @@ export class SyncEngine {
     }
     if (automatic && baseVersion !== seenVersion) throw new RemoteMovedError();
     const { resolved, item } = await this.locally(async () => {
-      if (automatic && returns !== this.returnsOf(fileName)) throw new RemoteMovedError();
+      this.nothingCameBack(fileName, returns);
       const mark = await this.markOn(choice, fileName);
       const resolved = await this.resolvedRecord(bookId, chosen, opts, base, mark);
       const landed = this.coverUpload(uploading, { seen: baseVersion, read: reachable, automatic });
@@ -1470,14 +1542,16 @@ export class SyncEngine {
    * change stays. Takes turns with `flush()`, not with `save()`: keep saves
    * stopped while awaiting this. If an upload of this file is on its way (N2),
    * the record is queued after all, to go back on top of what that leaves. Throws `RemoteMovedError`, changing nothing,
-   * when Drive no longer holds the version `open()` saw. Returns the record,
+   * when Drive no longer holds the version `open()` saw, or a place was taken
+   * back since. Returns the record,
    * with a queued finished change applied, once that upload has ended; `stored`
    * gets it before.
    */
   async adopt(record: ProgressRecord, stored?: (record: ProgressRecord) => void): Promise<ProgressRecord> {
+    const returns = this.returnsCompared(record.bookId);
     const release = await this.takeTurn();
     try {
-      return await this.adoptOnce(record, stored, release);
+      return await this.adoptOnce(record, stored, returns, release);
     } finally {
       release();
     }
@@ -1486,10 +1560,10 @@ export class SyncEngine {
   private async adoptOnce(
     record: ProgressRecord,
     stored: ((record: ProgressRecord) => void) | undefined,
+    returns: number,
     release: () => void,
   ): Promise<ProgressRecord> {
     const fileName = `progress/${record.bookId}.json`;
-    const returns = this.returnsOf(fileName);
     const seenVersion = await this.comparedVersion(record.bookId);
     const uploading = this.uploadOf(fileName);
     let remoteVersion = seenVersion;
@@ -1503,7 +1577,7 @@ export class SyncEngine {
     if (remoteVersion !== seenVersion) throw new RemoteMovedError();
 
     const adopted = await this.locally(async () => {
-      if (returns !== this.returnsOf(fileName)) throw new RemoteMovedError();
+      this.nothingCameBack(fileName, returns);
       this.coverUpload(uploading, { seen: seenVersion, read: reachable, automatic: true });
       return this.adoptLocally(record, seenVersion, uploading !== null);
     });
@@ -1653,7 +1727,9 @@ export class SyncEngine {
       // Marked as not finished after the hand-over: the native part went on with the old flag.
       const unmarked = queued?.mode === 'finished' && !queued.finished && !queued.handed;
       if (newKnown) await this.takeKnown(known, kept, queued, unmarked);
-      if (newKept) await this.takeKept(bookId, kept, known, unmarked);
+      // A mark still to be sent counts, not the copy here: `open()` can have put Drive's old one in that.
+      const marked = queued?.mode === 'finished' ? queued.finished : undefined;
+      if (newKept) await this.takeKept(bookId, kept, known, { unmarked, marked });
       // Last: closed before this, the whole return is taken again.
       await this.local.set<Taken>(takenKey, {
         version: known?.version ?? taken.version,
@@ -1717,7 +1793,7 @@ export class SyncEngine {
     bookId: string,
     kept: KeptPlace,
     known: NativeReturn['known'],
-    unmarked: boolean,
+    { unmarked, marked }: { unmarked: boolean; marked: boolean | undefined },
   ): Promise<void> {
     const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
     const time = timeOf(kept.listenedAt);
@@ -1742,7 +1818,7 @@ export class SyncEngine {
         ...filePlaceOf(kept),
         bookId,
         speed: kept.speed,
-        finished: !unmarked && (kept.finished || !!local?.finished),
+        finished: !unmarked && (kept.finished || (marked ?? !!local?.finished)),
         listenedAt: kept.listenedAt,
       },
       kept,
@@ -1815,9 +1891,7 @@ export class SyncEngine {
       // One that ended meanwhile may have landed after the delete, and may not
       // have seen the flag. No new upload can start during this turn.
       if (uploading && (uploading.landed !== undefined || this.upload !== uploading)) {
-        await this.deleteRemote(uploading.fileName).catch((err: unknown) => {
-          console.warn(`bard sync: ${uploading.fileName} may be back after Forget:`, err);
-        });
+        await this.removeForgotten(uploading.fileName, uploading.text);
       }
     } finally {
       release();

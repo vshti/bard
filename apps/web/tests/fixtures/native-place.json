@@ -5,7 +5,7 @@
     "handoff: what the engine handed over last. known: the record and version the native part has written, or moved to, since; null: handoff.record and handoff.base still hold. listened: the last place listened to natively and not in Drive yet, or null; its base is the version the write must find.",
     "drive: {record, version}; {text, version} for a file whose text is not such a record; null: no such file; \"unreachable\": no answer; \"unauthorized\": 401, also after asking for a new token. Later, for `after`, Drive still holds what it held before the hand-over.",
     "expect: write; keep (send nothing more for this book until the next hand-over); retry (keep the place, try again later); nothing. written: the exact record to upload when expect is write, else null.",
-    "after: where the book is once the engine has taken everything back, on the phone and on another device, with followLastPosition on and off: a file and a time in it, or the places the question lists, newest first. It is the engine's work, not the native part's. handoff.settings is not varied for it."
+    "after: where the book is once the engine has taken everything back, on the phone and on another device, with followLastPosition on and off: a file and a time in it, or the places the question lists, newest first. finished, in every case with a finished mark: whether the book is marked in the end, when the engine sends what it took back before it opens the book, or after. It is the engine's work, not the native part's. handoff.settings is not varied for it."
   ],
   "now": "2026-12-22T12:30:00.000Z",
   "cases": [
@@ -392,8 +392,16 @@
         "deviceName": "Phone"
       },
       "after": {
-        "followOn": {"phone": {"partFileId": "f1", "partOffsetMs": 600000}, "other": {"partFileId": "f1", "partOffsetMs": 600000}},
-        "followOff": {"phone": {"partFileId": "f1", "partOffsetMs": 600000}, "other": {"partFileId": "f1", "partOffsetMs": 600000}}
+        "followOn": {
+          "phone": {"partFileId": "f1", "partOffsetMs": 600000},
+          "other": {"partFileId": "f1", "partOffsetMs": 600000},
+          "finished": {"flushFirst": true, "openFirst": true}
+        },
+        "followOff": {
+          "phone": {"partFileId": "f1", "partOffsetMs": 600000},
+          "other": {"partFileId": "f1", "partOffsetMs": 600000},
+          "finished": {"flushFirst": true, "openFirst": true}
+        }
       }
     },
     {
@@ -555,6 +563,75 @@
         "followOff": {
           "phone": {"ask": [{"partFileId": "f2", "partOffsetMs": 1200000}, {"partFileId": "f3", "partOffsetMs": 2400000}]},
           "other": {"ask": [{"partFileId": "f2", "partOffsetMs": 1200000}, {"partFileId": "f3", "partOffsetMs": 2400000}]}
+        }
+      }
+    },
+    {
+      "name": "No version known, but Drive has a record",
+      "handoff": {
+        "v": 1,
+        "device": {"id": "phone", "name": "Phone"},
+        "book": {
+          "id": "book-1",
+          "title": "A book",
+          "author": "Somebody",
+          "read": true,
+          "parts": [{"fileId": "f1", "durationMs": 3600000}, {"fileId": "f2", "durationMs": 3600000}, {"fileId": "f3", "durationMs": 3600000}],
+          "chapters": [
+            {"title": "Chapter 1", "startMs": 0, "endMs": 3600000},
+            {"title": "Chapter 2", "startMs": 3600000, "endMs": 7200000},
+            {"title": "Chapter 3", "startMs": 7200000, "endMs": 10800000}
+          ]
+        },
+        "record": null,
+        "base": null,
+        "unsent": false,
+        "question": false,
+        "speed": 1,
+        "sleep": null,
+        "settings": {
+          "skipBackMs": 10000,
+          "skipForwardMs": 30000,
+          "skipSilence": false,
+          "volumeBoost": false,
+          "followLastPosition": true,
+          "resumeAfterCall": true,
+          "pauseOnUnplug": true
+        }
+      },
+      "known": null,
+      "listened": {
+        "partFileId": "f1",
+        "partOffsetMs": 1200000,
+        "bookPositionMs": 1200000,
+        "speed": 1,
+        "finished": false,
+        "listenedAt": "2026-12-22T12:00:00.000Z",
+        "base": null
+      },
+      "drive": {
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f3",
+          "partOffsetMs": 2400000,
+          "bookPositionMs": 9600000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T11:00:00.000Z",
+          "listenedAt": "2026-12-22T11:00:00.000Z",
+          "deviceId": "ipad",
+          "deviceName": "iPad"
+        },
+        "version": "2026-12-22T11:00:01.000Z"
+      },
+      "expect": "keep",
+      "written": null,
+      "after": {
+        "followOn": {"phone": {"partFileId": "f1", "partOffsetMs": 1200000}, "other": {"partFileId": "f1", "partOffsetMs": 1200000}},
+        "followOff": {
+          "phone": {"ask": [{"partFileId": "f1", "partOffsetMs": 1200000}, {"partFileId": "f3", "partOffsetMs": 2400000}]},
+          "other": {"ask": [{"partFileId": "f1", "partOffsetMs": 1200000}, {"partFileId": "f3", "partOffsetMs": 2400000}]}
         }
       }
     },
@@ -1558,8 +1635,188 @@
         "deviceName": "Phone"
       },
       "after": {
-        "followOn": {"phone": {"partFileId": "f3", "partOffsetMs": 3600000}, "other": {"partFileId": "f3", "partOffsetMs": 3600000}},
-        "followOff": {"phone": {"partFileId": "f3", "partOffsetMs": 3600000}, "other": {"partFileId": "f3", "partOffsetMs": 3600000}}
+        "followOn": {
+          "phone": {"partFileId": "f3", "partOffsetMs": 3600000},
+          "other": {"partFileId": "f3", "partOffsetMs": 3600000},
+          "finished": {"flushFirst": true, "openFirst": true}
+        },
+        "followOff": {
+          "phone": {"partFileId": "f3", "partOffsetMs": 3600000},
+          "other": {"partFileId": "f3", "partOffsetMs": 3600000},
+          "finished": {"flushFirst": true, "openFirst": true}
+        }
+      }
+    },
+    {
+      "name": "End of the book reached, but another device wrote another place before",
+      "handoff": {
+        "v": 1,
+        "device": {"id": "phone", "name": "Phone"},
+        "book": {
+          "id": "book-1",
+          "title": "A book",
+          "author": "Somebody",
+          "read": true,
+          "parts": [{"fileId": "f1", "durationMs": 3600000}, {"fileId": "f2", "durationMs": 3600000}, {"fileId": "f3", "durationMs": 3600000}],
+          "chapters": [
+            {"title": "Chapter 1", "startMs": 0, "endMs": 3600000},
+            {"title": "Chapter 2", "startMs": 3600000, "endMs": 7200000},
+            {"title": "Chapter 3", "startMs": 7200000, "endMs": 10800000}
+          ]
+        },
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f1",
+          "partOffsetMs": 600000,
+          "bookPositionMs": 600000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T09:00:00.000Z",
+          "listenedAt": "2026-12-22T09:00:00.000Z",
+          "deviceId": "phone",
+          "deviceName": "Phone"
+        },
+        "base": "2026-12-22T09:00:01.000Z",
+        "unsent": false,
+        "question": false,
+        "speed": 1,
+        "sleep": null,
+        "settings": {
+          "skipBackMs": 10000,
+          "skipForwardMs": 30000,
+          "skipSilence": false,
+          "volumeBoost": false,
+          "followLastPosition": true,
+          "resumeAfterCall": true,
+          "pauseOnUnplug": true
+        }
+      },
+      "known": null,
+      "listened": {
+        "partFileId": "f3",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 10800000,
+        "speed": 1,
+        "finished": true,
+        "listenedAt": "2026-12-22T12:00:00.000Z",
+        "base": "2026-12-22T09:00:01.000Z"
+      },
+      "drive": {
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f2",
+          "partOffsetMs": 2400000,
+          "bookPositionMs": 6000000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T11:00:00.000Z",
+          "listenedAt": "2026-12-22T11:00:00.000Z",
+          "deviceId": "ipad",
+          "deviceName": "iPad"
+        },
+        "version": "2026-12-22T11:00:01.000Z"
+      },
+      "expect": "keep",
+      "written": null,
+      "after": {
+        "followOn": {
+          "phone": {"partFileId": "f3", "partOffsetMs": 3600000},
+          "other": {"partFileId": "f3", "partOffsetMs": 3600000},
+          "finished": {"flushFirst": false, "openFirst": true}
+        },
+        "followOff": {
+          "phone": {"ask": [{"partFileId": "f3", "partOffsetMs": 3600000}, {"partFileId": "f2", "partOffsetMs": 2400000}]},
+          "other": {"ask": [{"partFileId": "f3", "partOffsetMs": 3600000}, {"partFileId": "f2", "partOffsetMs": 2400000}]},
+          "finished": {"flushFirst": false, "openFirst": false}
+        }
+      }
+    },
+    {
+      "name": "End of the book reached, but another device wrote another place later",
+      "handoff": {
+        "v": 1,
+        "device": {"id": "phone", "name": "Phone"},
+        "book": {
+          "id": "book-1",
+          "title": "A book",
+          "author": "Somebody",
+          "read": true,
+          "parts": [{"fileId": "f1", "durationMs": 3600000}, {"fileId": "f2", "durationMs": 3600000}, {"fileId": "f3", "durationMs": 3600000}],
+          "chapters": [
+            {"title": "Chapter 1", "startMs": 0, "endMs": 3600000},
+            {"title": "Chapter 2", "startMs": 3600000, "endMs": 7200000},
+            {"title": "Chapter 3", "startMs": 7200000, "endMs": 10800000}
+          ]
+        },
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f1",
+          "partOffsetMs": 600000,
+          "bookPositionMs": 600000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T09:00:00.000Z",
+          "listenedAt": "2026-12-22T09:00:00.000Z",
+          "deviceId": "phone",
+          "deviceName": "Phone"
+        },
+        "base": "2026-12-22T09:00:01.000Z",
+        "unsent": false,
+        "question": false,
+        "speed": 1,
+        "sleep": null,
+        "settings": {
+          "skipBackMs": 10000,
+          "skipForwardMs": 30000,
+          "skipSilence": false,
+          "volumeBoost": false,
+          "followLastPosition": true,
+          "resumeAfterCall": true,
+          "pauseOnUnplug": true
+        }
+      },
+      "known": null,
+      "listened": {
+        "partFileId": "f3",
+        "partOffsetMs": 3600000,
+        "bookPositionMs": 10800000,
+        "speed": 1,
+        "finished": true,
+        "listenedAt": "2026-12-22T12:00:00.000Z",
+        "base": "2026-12-22T09:00:01.000Z"
+      },
+      "drive": {
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f2",
+          "partOffsetMs": 2400000,
+          "bookPositionMs": 6000000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T12:10:00.000Z",
+          "listenedAt": "2026-12-22T12:10:00.000Z",
+          "deviceId": "ipad",
+          "deviceName": "iPad"
+        },
+        "version": "2026-12-22T11:00:01.000Z"
+      },
+      "expect": "keep",
+      "written": null,
+      "after": {
+        "followOn": {
+          "phone": {"partFileId": "f2", "partOffsetMs": 2400000},
+          "other": {"partFileId": "f2", "partOffsetMs": 2400000},
+          "finished": {"flushFirst": false, "openFirst": false}
+        },
+        "followOff": {
+          "phone": {"ask": [{"partFileId": "f2", "partOffsetMs": 2400000}, {"partFileId": "f3", "partOffsetMs": 3600000}]},
+          "other": {"ask": [{"partFileId": "f2", "partOffsetMs": 2400000}, {"partFileId": "f3", "partOffsetMs": 3600000}]},
+          "finished": {"flushFirst": false, "openFirst": false}
+        }
       }
     },
     {
@@ -1648,6 +1905,107 @@
         "listenedAt": "2026-12-22T12:00:00.000Z",
         "deviceId": "phone",
         "deviceName": "Phone"
+      },
+      "after": {
+        "followOn": {
+          "phone": {"partFileId": "f2", "partOffsetMs": 1200000},
+          "other": {"partFileId": "f2", "partOffsetMs": 1200000},
+          "finished": {"flushFirst": true, "openFirst": true}
+        },
+        "followOff": {
+          "phone": {"partFileId": "f2", "partOffsetMs": 1200000},
+          "other": {"partFileId": "f2", "partOffsetMs": 1200000},
+          "finished": {"flushFirst": true, "openFirst": true}
+        }
+      }
+    },
+    {
+      "name": "parId in the known record: a field this version knows, written back",
+      "handoff": {
+        "v": 1,
+        "device": {"id": "phone", "name": "Phone"},
+        "book": {
+          "id": "book-1",
+          "title": "A book",
+          "author": "Somebody",
+          "read": true,
+          "parts": [{"fileId": "f1", "durationMs": 3600000}, {"fileId": "f2", "durationMs": 3600000}, {"fileId": "f3", "durationMs": 3600000}],
+          "chapters": [
+            {"title": "Chapter 1", "startMs": 0, "endMs": 3600000},
+            {"title": "Chapter 2", "startMs": 3600000, "endMs": 7200000},
+            {"title": "Chapter 3", "startMs": 7200000, "endMs": 10800000}
+          ]
+        },
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f1",
+          "partOffsetMs": 600000,
+          "bookPositionMs": 600000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T09:00:00.000Z",
+          "listenedAt": "2026-12-22T09:00:00.000Z",
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "parId": "p-7"
+        },
+        "base": "2026-12-22T09:00:01.000Z",
+        "unsent": false,
+        "question": false,
+        "speed": 1,
+        "sleep": null,
+        "settings": {
+          "skipBackMs": 10000,
+          "skipForwardMs": 30000,
+          "skipSilence": false,
+          "volumeBoost": false,
+          "followLastPosition": true,
+          "resumeAfterCall": true,
+          "pauseOnUnplug": true
+        }
+      },
+      "known": null,
+      "listened": {
+        "partFileId": "f2",
+        "partOffsetMs": 1200000,
+        "bookPositionMs": 4800000,
+        "speed": 1,
+        "finished": false,
+        "listenedAt": "2026-12-22T12:00:00.000Z",
+        "base": "2026-12-22T09:00:01.000Z"
+      },
+      "drive": {
+        "record": {
+          "schemaVersion": 1,
+          "bookId": "book-1",
+          "partFileId": "f1",
+          "partOffsetMs": 600000,
+          "bookPositionMs": 600000,
+          "speed": 1,
+          "finished": false,
+          "updatedAt": "2026-12-22T09:00:00.000Z",
+          "listenedAt": "2026-12-22T09:00:00.000Z",
+          "deviceId": "phone",
+          "deviceName": "Phone",
+          "parId": "p-7"
+        },
+        "version": "2026-12-22T09:00:01.000Z"
+      },
+      "expect": "write",
+      "written": {
+        "schemaVersion": 1,
+        "bookId": "book-1",
+        "partFileId": "f2",
+        "partOffsetMs": 1200000,
+        "bookPositionMs": 4800000,
+        "speed": 1,
+        "finished": false,
+        "updatedAt": "2026-12-22T12:30:00.000Z",
+        "listenedAt": "2026-12-22T12:00:00.000Z",
+        "deviceId": "phone",
+        "deviceName": "Phone",
+        "parId": "p-7"
       },
       "after": {
         "followOn": {"phone": {"partFileId": "f2", "partOffsetMs": 1200000}, "other": {"partFileId": "f2", "partOffsetMs": 1200000}},
