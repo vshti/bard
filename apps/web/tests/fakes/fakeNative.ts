@@ -3,9 +3,9 @@
  * screens. It keeps the rules of `BardNative` in `bridge.ts`; `attempt` decides
  * what it sends. The real one comes with Task 10.
  */
-import type { BardNative, Handoff, KeptPlace, NativeReturn } from '../../src/platform/capacitor/bridge';
+import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
-import { listenedAtOf } from '../../src/core/sync/records';
+import { listenedAtOf, type ProgressRecord } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
 import type { FakeDrive } from '../integration/fakeDrive';
 import { FakePlayer } from '../integration/harness';
@@ -14,6 +14,8 @@ import { FakePlayer } from '../integration/harness';
 export class SharedPlayer extends FakePlayer {
   /** Told of every command of the screens before it is carried out. */
   onCommand: (command: string) => void = () => {};
+  /** Told when one that the owner saves on is done. */
+  onDone: () => void = () => {};
 
   override async load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void> {
     this.onCommand('load');
@@ -29,11 +31,14 @@ export class SharedPlayer extends FakePlayer {
   override pause(): void {
     this.onCommand('pause');
     super.pause();
-    if (this.state === 'playing') this.emitState('paused');
+    if (this.state !== 'playing') return;
+    this.onDone();
+    this.emitState('paused');
   }
   override async seek(partIndex: number, offsetMs: number): Promise<void> {
     this.onCommand('seek');
     await super.seek(partIndex, offsetMs);
+    this.onDone();
   }
   override setRate(rate: number): void {
     this.onCommand('rate');
@@ -57,8 +62,7 @@ export class FakeNative implements BardNative {
   /** What it has on disk. */
   handoff: Handoff | null = null;
   known: NativeReturn['known'] = null;
-  /** Per book, a place that was not sent and not acknowledged yet. A new hand-off leaves it. */
-  private readonly keptOf = new Map<string, KeptPlace>();
+  kept: KeptPlace | null = null;
   /** On disk: the highest `goTo.n` it followed, or that is void. */
   private done = 0;
   /** On disk, per book: the latest time of listening it knows of. */
@@ -85,10 +89,13 @@ export class FakeNative implements BardNative {
 
   private owner: 'screens' | 'leaving' | 'native' = 'native';
   private leftAtMs = 0;
+  /** On disk: an id is never given twice. */
   private lastId = 0;
+  /** What was given as `lastId`; gone with the service. */
+  private givenLast: { id: number; state: string } | null = null;
+  private acceptedId = 0;
   /** `takeBack` was answered since Bard came on screen: its player is on screen too. */
   private given = false;
-  private givenAt = new Map<number, { kept: KeptPlace | null; known: NativeReturn['known']; moved: NativeReturn['moved'] }>();
   private listener: ((e: { shown: boolean; atMs: number }) => void) | null = null;
   /** Events the web code has not run yet, while it is frozen. */
   private frozen: Array<{ shown: boolean; atMs: number }> | null = null;
@@ -103,14 +110,9 @@ export class FakeNative implements BardNative {
       if (this.ownsPlace && !(this.onScreenNow && this.given)) this.trespasses.push(command);
       if (command === 'load' || command === 'seek') this.settle();
     };
-  }
-
-  get kept(): KeptPlace | null {
-    return (this.handoff && this.keptOf.get(this.handoff.book.id)) ?? null;
-  }
-  set kept(kept: KeptPlace | null) {
-    if (kept) this.keptOf.set(this.handoff!.book.id, kept);
-    else if (this.handoff) this.keptOf.delete(this.handoff.book.id);
+    player.onDone = () => {
+      if (this.ownsPlace) this.save();
+    };
   }
 
   get ownsPlace(): boolean {
@@ -187,6 +189,7 @@ export class FakeNative implements BardNative {
     this.player.loaded = null;
     this.player.state = 'idle';
     this.owner = 'native';
+    this.givenLast = null;
   }
 
   /** Heard natively up to here, and saved on the phone. */
@@ -199,7 +202,8 @@ export class FakeNative implements BardNative {
     this.follow();
     const { book, record } = this.handoff!;
     const loaded = this.player.loaded?.sources ?? [];
-    if (loaded.length !== book.parts.length || loaded.some((s, i) => s.fileId !== book.parts[i]!.fileId)) {
+    const others = loaded.length !== book.parts.length || loaded.some((s, i) => s.fileId !== book.parts[i]!.fileId);
+    if (!loaded.length || (others && !this.given)) {
       this.put(this.kept ?? this.known?.record ?? record ?? { partFileId: '', partOffsetMs: 0 });
     }
     this.state('playing');
@@ -215,6 +219,7 @@ export class FakeNative implements BardNative {
     else this.player.emitState(s);
   }
   private save(finished = false): void {
+    if (!this.player.loaded || !this.handoff) return;
     const { partIndex, offsetMs, sources } = this.player.loaded!;
     const fileId = sources[partIndex]!.fileId;
     const parts = this.handoff?.book.parts ?? [];
@@ -247,7 +252,8 @@ export class FakeNative implements BardNative {
       const text = JSON.stringify(rest.record);
       this.drive.writeAppData(name, text);
       this.written.push(text);
-      this.known = { record: rest.record, version: this.drive.appData(name)!.version };
+      const heard = this.kept !== null || (this.known?.heard ?? false);
+      this.known = { record: rest.record, version: this.drive.appData(name)!.version, heard };
       this.kept = null;
     }
     return action;
@@ -275,7 +281,6 @@ export class FakeNative implements BardNative {
     const { id } = handoff.book;
     this.latestMs.set(id, Math.max(this.latestMs.get(id) ?? 0, handoff.latestAt ? Date.parse(handoff.latestAt) : 0));
     this.handoffs.push(this.handoff);
-    this.known = null;
   }
   async leave(): Promise<void> {
     if (!this.onScreenNow) this.takeOver();
@@ -286,16 +291,24 @@ export class FakeNative implements BardNative {
     await this.answer('mayWrite');
     return screens;
   }
-  async takeBack(): Promise<{ id: number; place: NativeReturn | null }> {
+  async takeBack(): Promise<GivenBack> {
     if (!this.onScreenNow) {
       await this.answer('takeBack', 'takeBack!');
       throw new Error('not on screen');
     }
     this.owner = 'native';
     this.given = true;
+    const back = this.give();
+    await this.answer('takeBack');
+    return back;
+  }
+  private held(): string {
+    return JSON.stringify([this.known, this.kept, this.moved]);
+  }
+  private give(): GivenBack {
     const id = ++this.lastId;
+    this.givenLast = { id, state: this.held() };
     const { handoff, known, kept, moved, player } = this;
-    this.givenAt.set(id, { kept, known, moved });
     const { loaded } = player;
     const place: NativeReturn | null = handoff && {
       bookId: handoff.book.id,
@@ -314,17 +327,37 @@ export class FakeNative implements BardNative {
         lookedAtMs: this.lookedAtMs,
       },
     };
-    const text = JSON.stringify(place);
-    await this.answer('takeBack');
-    return { id, place: JSON.parse(text) as NativeReturn | null };
+    return structuredClone({ id, place });
   }
-  async returned(id: number): Promise<void> {
+  /** The next calls of `returned` are carried out, but their answers get lost. */
+  lostAnswers = 0;
+  async returned(id: number): Promise<GivenBack | null> {
     await this.answer('returned');
-    const given = this.givenAt.get(id);
-    if (!given) return;
-    if (this.kept === given.kept) this.kept = null;
-    if (this.moved === given.moved) this.moved = null;
-    if (this.onScreenNow && id === this.lastId) this.owner = 'screens';
+    const answer = this.confirm(id);
+    if (this.lostAnswers === 0) return answer;
+    this.lostAnswers--;
+    throw new Error('the answer got lost');
+  }
+  private confirm(id: number): GivenBack | null {
+    if (!this.onScreenNow) throw new Error('not on screen');
+    if (!this.ownsPlace && id === this.acceptedId) return null;
+    if (id !== this.givenLast?.id || this.givenLast.state !== this.held()) {
+      this.owner = 'native';
+      this.given = true;
+      return this.give();
+    }
+    const { known, kept, handoff } = this;
+    if (handoff && (kept || known)) {
+      const { device } = handoff;
+      const { base, ...place } = kept ?? { base: known!.version };
+      const record = known?.record ?? handoff.record ?? { schemaVersion: 1, bookId: handoff.book.id, updatedAt: kept!.listenedAt };
+      const mine = kept ? { ...place, updatedAt: kept.listenedAt, deviceId: device.id, deviceName: device.name } : {};
+      this.handoff = { ...handoff, record: { ...record, ...mine } as ProgressRecord, base, unsent: false };
+    }
+    this.kept = this.known = this.moved = null;
+    this.acceptedId = id;
+    this.owner = 'screens';
+    return null;
   }
   async pause(): Promise<void> {
     await this.answer('pause');

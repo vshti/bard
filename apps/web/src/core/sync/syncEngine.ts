@@ -38,7 +38,7 @@ import {
   type ProgressRecord,
   type Weighed,
 } from './records';
-import { equalPlace, filePlaceOf, samePlace, type BookParts, type Place } from './place';
+import { equalPlace, filePlaceOf, samePlace, type BookParts, type FilePlace, type Place } from './place';
 
 /**
  * The remote record store the engine talks to. A7: `driveAppDataStore`
@@ -86,6 +86,18 @@ interface QueueItem {
 interface Taken {
   version: string | null;
   kept: string | null;
+  /** The last place stored here that the native part is known to have. */
+  has?: FilePlace;
+}
+
+export interface TakeBackOptions {
+  /** One more answer of the same return: what was stored here since its first one is later. */
+  again?: boolean;
+  /**
+   * Called before the native place replaces one here that the native part
+   * can't have gone on from. Awaited, as that may be the only copy.
+   */
+  leaving?: (left: ProgressRecord, to: Place) => Promise<void>;
 }
 
 /** Plan 1.2 Task 4 (m16): Forget never queues; it needs Drive now. */
@@ -187,16 +199,13 @@ function safeParse<T>(text: string): T | null {
   }
 }
 
-/**
- * When this device had the place in its own record `r`, by its own clock. A
- * place taken over from another device keeps that device's time, which can be
- * ahead of the clock here; it was written here at `updatedAt`.
- */
-function hereSince(r: ProgressRecord): number {
-  return Math.min(timeOf(listenedAtOf(r)), timeOf(r.updatedAt));
-}
-
 const NEVER_MS = timeOf(NEVER_LISTENED);
+
+/** Whether both hold the same place from the same listening; a mark or a speed makes no difference. */
+function sameListening(a: ProgressRecord | undefined, b: ProgressRecord | undefined): boolean {
+  if (!a || !b) return a === b;
+  return equalPlace(a, b) && listenedAtOf(a) === listenedAtOf(b) && a.deviceId === b.deviceId;
+}
 
 /** Whether a copy holds a place at all: opened or marked at the start is not listening (R7). */
 function holdsPlace(local: ProgressRecord | undefined): local is ProgressRecord {
@@ -1788,6 +1797,8 @@ export class SyncEngine {
   private uploadGate: (() => Promise<boolean>) | null = null;
   /** Per progress file, how often `takeBack` stored something: what was read before that may be older. */
   private readonly returns = new Map<string, number>();
+  /** Per book: the copy here as the return under way left it, and whether that counted in `returns`. */
+  private readonly inReturn = new Map<string, { left: ProgressRecord | undefined; counted: boolean }>();
 
   private returnsOf(fileName: string): number {
     return this.returns.get(fileName) ?? 0;
@@ -1876,8 +1887,16 @@ export class SyncEngine {
    * Local only. The native part repeats a return until told it was taken, also
    * after a restart, when the engine may be further: the same one again
    * changes nothing. `forget` leaves `taken/` in place for that reason.
+   *
+   * Order decides, not times: native can't know the times of a hand-off it
+   * never got, and clocks can be set back. What was heard natively and is new
+   * here was heard after all that was stored here, except what was stored
+   * during this same return (`again`): that stays.
    */
-  async takeBack({ bookId, known, kept }: Pick<NativeReturn, 'bookId' | 'known' | 'kept'>): Promise<void> {
+  async takeBack(
+    { bookId, known, kept }: Pick<NativeReturn, 'bookId' | 'known' | 'kept'>,
+    { again = false, leaving }: TakeBackOptions = {},
+  ): Promise<void> {
     const fileName = `progress/${bookId}.json`;
     const takenKey = `taken/${bookId}`;
     this.know(bookId, known?.record);
@@ -1889,47 +1908,89 @@ export class SyncEngine {
         JSON.stringify([kept.partFileId, kept.partOffsetMs, kept.bookPositionMs, kept.speed, kept.finished, kept.listenedAt, kept.base]);
       const newKnown = known !== null && known.version !== taken.version;
       const newKept = kept !== null && keptText !== taken.kept;
-      if (!newKnown && !newKept) return null;
+      const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
+      const before = again ? this.inReturn.get(bookId) : undefined;
+      const here = before !== undefined && !sameListening(before.left, local);
+      if (!newKnown && !newKept) {
+        if (!before) this.inReturn.set(bookId, { left: local, counted: false });
+        return null;
+      }
       // First of all: an upload is either on its way by now, or will not start.
-      this.returns.set(fileName, this.returnsOf(fileName) + 1);
+      // Once per return: an answer given during it is not refused.
+      if (!before?.counted && !here) this.returns.set(fileName, this.returnsOf(fileName) + 1);
 
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
       // Marked as not finished after the hand-over: the native part went on with the old flag.
       const unmarked = queued?.mode === 'finished' && !queued.finished && !queued.handed;
-      if (newKnown) await this.takeKnown(known, kept, queued, unmarked);
+      const chosen = queued?.mode === 'resolve' || !!(await this.local.get<boolean>(chosenKey(fileName)));
+      const leave = async (to: Place & { deviceId?: string }): Promise<void> => {
+        if (local && leaving && this.isLeft(local, to, { has: taken.has, chosen })) await leaving(local, to);
+      };
+      if (newKnown) await this.takeKnown(known, kept, queued, { unmarked, here, leave });
       // What is still to be sent counts, not the copy here: `open()` can have put Drive's old mark in that.
       const marked = queued && safeParse<ProgressRecord>(queued.text)?.finished;
-      if (newKept) await this.takeKept(bookId, kept, known, { unmarked, marked });
+      if (newKept) await this.takeKept(bookId, kept, known, { unmarked, marked, here, leave });
+      const record = (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null;
+      const has = record && !sameListening(local, record) ? filePlaceOf(record) : taken.has;
       // Last: closed before this, the whole return is taken again.
       await this.local.set<Taken>(takenKey, {
         version: known?.version ?? taken.version,
         kept: keptText ?? taken.kept,
+        ...(has ? { has } : {}),
       });
-      return (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null;
+      if (!here) this.inReturn.set(bookId, { left: record ?? undefined, counted: true });
+      return record;
     });
     if (record) this.emit({ kind: 'progress', record });
   }
 
+  /** The native part has this record on disk: when it goes on, it is from there. */
+  async handed(record: ProgressRecord): Promise<void> {
+    const key = `taken/${record.bookId}`;
+    await this.locally(async () => {
+      const taken = (await this.local.get<Taken>(key)) ?? { version: null, kept: null };
+      if (!taken.has || !equalPlace(taken.has, record)) await this.local.set<Taken>(key, { ...taken, has: filePlaceOf(record) });
+    });
+  }
+
+  /**
+   * Whether a place of this device would be gone without a word (R20): the
+   * native part never had it, and can't have passed it on its way to `to`. A
+   * choice of the user's is such a place wherever the native part went.
+   */
+  private isLeft(
+    local: ProgressRecord,
+    to: Place & { deviceId?: string },
+    { has, chosen }: { has: FilePlace | undefined; chosen: boolean },
+  ): boolean {
+    if (local.deviceId !== this.device.id || !holdsPlace(local)) return false;
+    if (!farFromAll(local, has ? [to, has] : [to], this.partsOf(local.bookId))) return false;
+    const elsewhere = to.deviceId !== undefined && to.deviceId !== this.device.id;
+    return chosen || elsewhere || to.bookPositionMs < local.bookPositionMs;
+  }
+
   /**
    * The record Drive holds since the native part wrote it, or moved to it. It
-   * replaces the copy here and what is queued, except listening here later than
-   * all of that (a hand-over that never arrived; flush compares it) and a
-   * finished mark the native part didn't have.
+   * replaces the copy here and what is queued, except a finished mark the
+   * native part didn't have, and a later place here (flush compares that): one
+   * stored during this return, or, when `known` was not heard natively, one
+   * with a later time, as from a hand-over that never arrived.
    */
   private async takeKnown(
-    { record: known, version }: NonNullable<NativeReturn['known']>,
+    { record: known, version, heard }: NonNullable<NativeReturn['known']>,
     kept: KeptPlace | null,
     queued: QueueItem | undefined,
-    unmarked: boolean,
+    { unmarked, here, leave }: { unmarked: boolean; here: boolean; leave: (to: Place & { deviceId?: string }) => Promise<void> },
   ): Promise<void> {
     const fileName = `progress/${known.bookId}.json`;
     const queueKey = `syncq/${fileName}`;
     const local = await this.local.get<ProgressRecord>(`progress/${known.bookId}`);
-    const latest = Math.max(
-      ...[entryOf(known), ...(known.pendingConflict ?? [])].map((e) => timeOf(e.listenedAt)),
-      kept?.base === version ? timeOf(kept.listenedAt) : -Infinity,
-    );
-    if (local?.deviceId === this.device.id && hereSince(local) > latest) return;
+    if (here) return;
+    if (!heard && kept?.base !== version && local?.deviceId === this.device.id) {
+      const latest = Math.max(...[entryOf(known), ...(known.pendingConflict ?? [])].map((e) => timeOf(e.listenedAt)));
+      if (timeOf(listenedAtOf(local)) > latest) return;
+    }
+    await leave(known);
 
     // The native part never takes a mark away. One that only rode along on a
     // place here doesn't go to another device's place (R8).
@@ -1956,40 +2017,42 @@ export class SyncEngine {
 
   /**
    * A place listened to natively that Drive lacks: saved as listening at its
-   * own time, on top of the version it was listened on. The place here stays
-   * if this device listened to it later, or if the native part moved to it.
+   * own time, on top of the version it was listened on. Not when `known` came
+   * after it, nor over a place stored here during this return.
    */
   private async takeKept(
     bookId: string,
     kept: KeptPlace,
     known: NativeReturn['known'],
-    { unmarked, marked }: { unmarked: boolean; marked: boolean | undefined },
+    { unmarked, marked, here, leave }: {
+      unmarked: boolean;
+      marked: boolean | undefined;
+      here: boolean;
+      leave: (to: Place) => Promise<void>;
+    },
   ): Promise<void> {
     const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
-    const time = timeOf(kept.listenedAt);
-    const own = local?.deviceId === this.device.id;
-    const leftBehind =
+    // Both times are native ones: written since, or left behind by a move.
+    const beforeKnown =
       !!known &&
-      known.record.deviceId !== this.device.id &&
-      kept.base !== known.version &&
-      time <= timeOf(listenedAtOf(known.record));
-    const written =
-      known?.record.deviceId === this.device.id &&
-      equalPlace(known.record, kept) &&
-      time === timeOf(listenedAtOf(known.record));
-    if (local && (leftBehind || written || (own && hereSince(local) > time))) {
+      (known.record.deviceId === this.device.id || kept.base !== known.version) &&
+      timeOf(kept.listenedAt) <= timeOf(listenedAtOf(known.record));
+    if (local && (beforeKnown || here)) {
       if (!kept.finished || local.finished || unmarked) return;
       if (local.pendingConflict?.length) await this.local.set(`progress/${bookId}`, { ...local, finished: true });
       else await this.finishHere(local);
       return;
     }
+    await leave(kept);
+    // The place here may be in Drive, and native never knew its time (R17): what was heard after it must say so.
+    const after = local?.deviceId === this.device.id ? timeOf(listenedAtOf(local)) + 1 : -Infinity;
     await this.saveLocally(
       {
         ...filePlaceOf(kept),
         bookId,
         speed: kept.speed,
         finished: !unmarked && (kept.finished || (marked ?? !!local?.finished)),
-        listenedAt: kept.listenedAt,
+        listenedAt: timeOf(kept.listenedAt) >= after ? kept.listenedAt : new Date(after).toISOString(),
       },
       kept,
     );

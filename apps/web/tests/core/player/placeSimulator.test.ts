@@ -416,7 +416,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
           else {
             const { record: _before, ...rest } = { record: null, ...disk };
             const from = mine && { ...mine, listenedAt: listenedAtOf(mine as ProgressRecord), base: version() };
-            disk = { ...rest, known: { record, version: file.version }, kept: null, from };
+            disk = { ...rest, known: { record, version: file.version, heard: false }, kept: null, from };
             log.push(`native moves to ${there.partFileId}@${there.partOffsetMs / MIN}`);
             const { part, ms } = further(files, { part: files.indexOf(there.partFileId), ms: there.partOffsetMs });
             return nativeSave(files, part, ms);
@@ -454,7 +454,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
       const { version } = await drive.put(PROGRESS, JSON.stringify(result.record));
       // Killed before it could note that: it still has the place, on the old version.
       if (r.chance(0.2)) return void log.push('native killed after sending');
-      Object.assign(disk, { known: { record: result.record, version }, kept: null });
+      Object.assign(disk, { known: { record: result.record, version, heard: !!disk.kept || !!disk.known?.heard }, kept: null });
     };
 
     const comeBack = async () => {

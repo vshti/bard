@@ -47,12 +47,15 @@ export interface Handoff {
    *   twice, or late, takes nobody back.
    * - Void, so `done = n` without going there: the player is loaded or sought
    *   by anyone else after this hand-off (the screens, a headset), or a
-   *   hand-off with another `n` or none takes its place.
+   *   hand-off with another `n` or none takes its place. One that was ignored
+   *   (see `putHandoff`) takes no place, so it voids nothing.
    *
-   * With no `goTo` to follow, and nothing loaded, or paused in files that are
-   * not those of `book` (Bard was opening it), Play loads `book` at the last
-   * place it saved of it (`kept`, else `known`), else at `record`, else at the
-   * start.
+   * With no `goTo` to follow, and nothing loaded, Play loads `book` at `kept`,
+   * else at `known`, else at `record`, else at the start. That is the last
+   * place heard, by the rule at `BardNative`. The same when it is paused in
+   * files that are not those of `book` (Bard was opening it), but not between
+   * `takeBack` and leaving the screen: then the user may be opening another
+   * book, and Play plays what is loaded.
    */
   goTo: ChosenPlace | null;
   /**
@@ -89,16 +92,30 @@ export interface KeptPlace extends FilePlace {
 }
 
 /**
- * What the native part gives back. It repeats this until told that it was
- * taken. `known` and `kept` hold every place it saved, also that of a player
+ * What the native part gives back. It repeats all of it until `returned`
+ * accepts. `known` and `kept` hold every place it saved, also that of a player
  * which is paused now.
  */
 export interface NativeReturn {
+  /** The book of the last hand-off. */
   bookId: string;
-  /** Last written, or moved to, natively. */
-  known: { record: ProgressRecord; version: string } | null;
-  /** Not in Drive yet. */
+  /**
+   * What the native part last wrote to Drive, or moved to there, since the
+   * screens owned the place. `heard`: the place in it was listened to natively
+   * in that time. False when it only sent the `record` it was handed, or moved
+   * to a place of another device: the screens may hold a later one, which it
+   * was never told of.
+   */
+  known: { record: ProgressRecord; version: string; heard: boolean } | null;
+  /** Listened to natively since the screens owned the place, and since `known`; not in Drive yet. */
   kept: KeptPlace | null;
+  /**
+   * A move the native part made by itself: `from` is what Undo goes back to,
+   * the last place before it. That is no longer in `kept`, which is null until
+   * something is heard at the new place. After another move before `returned`
+   * accepts, `from` stays the first one there was, and `toMs` and `deviceName`
+   * are the new ones.
+   */
   moved: { from: KeptPlace | null; toMs: number; deviceName: string } | null;
   /** The player as it is now; null when it has nothing loaded. */
   live: {
@@ -115,19 +132,35 @@ export interface NativeReturn {
   } | null;
 }
 
+/** An answer with all that the native part has. */
+export interface GivenBack {
+  id: number;
+  place: NativeReturn | null;
+}
+
 /**
  * The native part's side of the hand-over (`handover.ts` is the other). Calls
  * and events keep their order: an event sent before an answer arrives before it.
  *
- * It owns the place from its own start until `returned`, and again from `leave`
- * or 15 s after Bard left the screen. As the owner it saves on the phone; what
- * it saves must be of the book in the last hand-off, so it compares the loaded files.
+ * It owns the place from its own start until `returned` accepts, and again from
+ * `leave` or 15 s after Bard left the screen. As the owner it saves on the
+ * phone, as `kept`: every 15 s of playing, and on a pause, a seek, a change of
+ * part, the sleep timer, the end and a stop, also when the screens asked for
+ * it. Not on a load, which is not listening. What it saves must be of the book
+ * in the last hand-off, so it compares the loaded files.
+ *
+ * The rule everything rests on (R18): while the screens own the place, the
+ * native part holds no `kept`, no `known` and no `moved`. So whatever it holds
+ * was heard after the last hand-off that reached it, and after all that the
+ * screens stored before it took over. The screens go by that order, not by the
+ * times, which clocks can upset. And `record` in its hand-off is never older
+ * than the last place it gave back (R18a, at `returned`).
  */
 export interface BardNative {
   /**
-   * Replaces what it goes on from. Resolves once that is on disk. Ignored while
-   * the native part owns the place. A place kept earlier and not yet
-   * acknowledged by `returned` stays, for its own book.
+   * Replaces what it goes on from. Resolves once that is on disk. While the
+   * native part owns the place it is ignored: it resolves too, but changes
+   * nothing, also not `done`.
    */
   putHandoff(handoff: Handoff): Promise<void>;
   /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
@@ -138,13 +171,35 @@ export interface BardNative {
    */
   mayWrite(): Promise<boolean>;
   /**
-   * Stops sending, and gives what it has; `place` is null without a book. It
-   * stays the owner and goes on saving on the phone until `returned`. Rejects
-   * while Bard is not on screen.
+   * Stops sending until Bard has left the screen, and gives what it has;
+   * `place` is null without a hand-off. It stays the owner and goes on saving
+   * on the phone until `returned` accepts. Rejects while Bard is not on screen.
+   *
+   * `id` names exactly this state of `known`, `kept` and `moved`. An id is never
+   * given twice, also not after a restart of the service: the last one is on
+   * disk.
    */
-  takeBack(): Promise<{ id: number; place: NativeReturn | null }>;
-  /** What `takeBack` gave as `id` is stored: it may go, and only that. The screens own the place, if Bard is still on screen. */
-  returned(id: number): Promise<void>;
+  takeBack(): Promise<GivenBack>;
+  /**
+   * The screens have stored what they got as `id`.
+   *
+   * - It accepts, with null, when it has saved nothing, moved nowhere and
+   *   written nothing since it gave `id`. In one step on disk, all or nothing:
+   *   `record` in its hand-off becomes what was given back: `known.record` (or
+   *   the old `record`) with the place, `speed`, `finished` and `listenedAt` of
+   *   `kept` as this device's, or without a `kept`, `known.record`. `base`
+   *   becomes `kept.base`, else `known.version`, and `unsent` false, as the
+   *   screens have it queued. Without either, all three stay. `kept`, `known` and `moved` are gone, and the screens own the place.
+   * - Otherwise, so also for an id it doesn't know, as after a restart, it is
+   *   the owner, still or again, and answers as `takeBack` does: all it has now, and a new id. The screens
+   *   store that and confirm again.
+   * - The id it accepted last is accepted again, and changes nothing, as long
+   *   as the screens still own the place: the first answer may have got lost.
+   * - While Bard is not on screen it rejects. It drops nothing and stays the
+   *   owner, or takes over as after any leaving; a later `takeBack` gives all
+   *   of it again, and the screens recognise what they have stored.
+   */
+  returned(id: number): Promise<GivenBack | null>;
   /** Stops the sound, and saves its place as the owner. */
   pause(): Promise<void>;
   /** Android shows Bard, or no longer does; `atMs` is when, as the event can come late. Returns the way to stop. */

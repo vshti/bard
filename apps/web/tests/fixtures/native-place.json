@@ -2,7 +2,7 @@
   "about": [
     "Shared by apps/web/tests/core/sync/nativePlace.test.ts and the Kotlin tests. What the native part does with one attempt to send a place, and where every device ends up.",
     "All dates are ISO 8601 in UTC. A version is an opaque string: compare it only for being equal. `now` is the phone's clock at the attempt.",
-    "handoff: what the engine handed over last. known: the record and version the native part has written, or moved to, since; null: handoff.record and handoff.base still hold. listened: the last place listened to natively and not in Drive yet, or null; its base is the version the write must find.",
+    "handoff: what the engine handed over last. known: the record and version the native part has written, or moved to, since; heard: whether the place in it was listened to natively since; null: handoff.record and handoff.base still hold. listened: the last place listened to natively and not in Drive yet, or null; its base is the version the write must find.",
     "drive: {record, version}; {text, version} for a file whose text is not such a record; null: no such file; \"unreachable\": no answer; \"unauthorized\": 401, also after asking for a new token. Later, for `after`, Drive still holds what it held before the hand-over.",
     "expect: write; keep (send nothing more for this book until the next hand-over); retry (keep the place, try again later); nothing. written: the exact record to upload when expect is write, else null.",
     "after: where the book is once the engine has taken everything back, on the phone and on another device, with followLastPosition on and off: a file and a time in it, or the places the question lists, newest first. finished, in every case with a finished mark: whether the book is marked in the end, when the engine sends what it took back before it opens the book, or after. It is the engine's work, not the native part's. handoff.settings is not varied for it."
@@ -936,7 +936,8 @@
             }
           ]
         },
-        "version": "2026-12-22T11:00:01.000Z"
+        "version": "2026-12-22T11:00:01.000Z",
+        "heard": false
       },
       "listened": {
         "partFileId": "f2",
@@ -2071,7 +2072,8 @@
           "deviceId": "ipad",
           "deviceName": "iPad"
         },
-        "version": "2026-12-22T11:00:01.000Z"
+        "version": "2026-12-22T11:00:01.000Z",
+        "heard": false
       },
       "listened": {
         "partFileId": "f3",

@@ -36,7 +36,7 @@ function isRecord(v: unknown, bookId: string): v is ProgressRecord {
 }
 
 const isKnown = (v: unknown, bookId: string): v is NonNullable<NativeReturn['known']> =>
-  isFields(v) && isId(v.version) && isRecord(v.record, bookId);
+  isFields(v) && isId(v.version) && typeof v.heard === 'boolean' && isRecord(v.record, bookId);
 
 const isKept = (v: unknown): v is KeptPlace =>
   isFields(v) &&

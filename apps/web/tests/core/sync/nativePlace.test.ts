@@ -91,7 +91,7 @@ test.each(runs)(
     if (c.written) {
       const version = '2026-12-22T12:30:01.000Z';
       put(fake, JSON.stringify(c.written), version);
-      [known, kept] = [{ record: c.written, version }, null];
+      [known, kept] = [{ record: c.written, version, heard: c.listened !== null }, null];
     }
     const phone = start('phone', phoneKv);
     // As in the app: nothing is sent before the native part has heard that all was taken.

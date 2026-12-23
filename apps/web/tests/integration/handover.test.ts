@@ -401,7 +401,7 @@ describe('a move made natively', () => {
     const from = phone.native.kept!;
     await wait(2 * MIN);
     ipad(90);
-    phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version };
+    phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version, heard: false };
     phone.native.kept = null;
     phone.native.moved = { from, toMs: 90 * MIN, deviceName: 'iPad' };
     await wait(1_000);
@@ -1345,29 +1345,6 @@ describe('the native part does not say who owns the place', () => {
   });
 });
 
-test('a place the native part kept is given again until it is acknowledged, and an old one changes nothing', async () => {
-  await started();
-  await phone.ctx.controller.togglePlay();
-  await phone.leave();
-  phone.native.hear(40 * MIN);
-  const gate = deferred();
-  phone.native.waits.returned = gate.promise;
-  await phone.comeBack();
-  phone.native.hear(41 * MIN); // saved natively after it was given
-  await rest();
-  gate.resolve();
-  delete phone.native.waits.returned;
-  await rest();
-  expect(minOf(phone.native.kept)).toBe(41);
-  phone.player.reach(45 * MIN);
-  phone.player.pause();
-  await rest();
-  expect(minOf(phone.native.kept)).toBe(41); // a new hand-off leaves it
-  await phone.leave();
-  await phone.comeBack();
-  expect([phone.native.kept, state().bookMs / MIN, minOf(phone.local()), drivePlace()]).toEqual([null, 45, 45, 45]);
-});
-
 describe('what the native part gives back can not be read', () => {
   async function away(): Promise<void> {
     await started();
@@ -1380,7 +1357,7 @@ describe('what the native part gives back can not be read', () => {
 
   test('a bad `known`: the kept place is taken, the rest is set aside, and Bard works, also after a restart', async () => {
     await away();
-    phone.native.known = { record: { secret: 'x' } as unknown as ProgressRecord, version: 'v9' };
+    phone.native.known = { record: { secret: 'x' } as unknown as ProgressRecord, version: 'v9', heard: true };
     await phone.comeBack();
     expect([minOf(phone.local()), state().bookMs / MIN, phone.native.kept, phone.native.ownsPlace]).toEqual([40, 40, null, false]);
     expect(unread()).toEqual([expect.stringContaining('secret')]);
@@ -1396,7 +1373,7 @@ describe('what the native part gives back can not be read', () => {
     ['`kept` without a time', (n) => void (n.kept = { ...n.kept!, listenedAt: 'soon' })],
     ['`moved`', (n) => void (n.moved = { from: {}, toMs: 'x' } as never)],
     ['`live`', (n) => void Object.assign(n, { sleep: { kind: 'minutes' } })],
-    ['the pending places of `known`', (n) => void (n.known = { record: { ...phone.local(), pendingConflict: [null] } as never, version: 'v9' })],
+    ['the pending places of `known`', (n) => void (n.known = { record: { ...phone.local(), pendingConflict: [null] } as never, version: 'v9', heard: true })],
   ])('a bad part: %s', async (_part, spoil) => {
     await away();
     spoil(phone.native);
@@ -1741,7 +1718,7 @@ describe('an Undo nobody had time to use', () => {
     const from = phone.native.kept!;
     await wait(2 * MIN);
     ipad(90);
-    phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version };
+    phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version, heard: false };
     phone.native.kept = null;
     phone.native.moved = { from, toMs: 90 * MIN, deviceName: 'iPad' };
     await wait(1_000);
@@ -2056,4 +2033,595 @@ describe('the clock of the phone is set back', () => {
     await hears(100, 101);
     await shows(101);
   });
+});
+
+// ------------------------------------------------------------ fix round 4
+
+/** Where the book is, in minutes: on screen, on the phone and in Drive; and where Undo goes. */
+const everywhere = () => [state().bookMs / MIN, minOf(phone.local()), drivePlace(), get(positionMove) ? minOf(get(positionMove)!.previous) : null];
+const S5 = 5 / 60;
+type Clock = 'right' | 'the iPad 5 min ahead' | 'the iPad 3 h ahead' | 'this one set back 1 h';
+const CLOCKS: Clock[] = ['right', 'the iPad 5 min ahead', 'the iPad 3 h ahead', 'this one set back 1 h'];
+
+/** The phone has followed the iPad from 10 to 20, and its bar is closed. */
+async function followedIpad(clock: Clock): Promise<void> {
+  await started();
+  await wait(MIN);
+  const now = Date.now();
+  vi.setSystemTime(now + (clock === 'the iPad 5 min ahead' ? 5 * MIN : clock === 'the iPad 3 h ahead' ? 3 * HOUR : 0));
+  ipad(20);
+  vi.setSystemTime(now);
+  await phone.ctx.controller.recheck();
+  await rest();
+  phone.ctx.services.dismissMove();
+  await rest();
+  expect(everywhere()).toEqual([20, 20, 20, null]);
+}
+const turnBack = (clock: Clock): void => {
+  if (clock === 'this one set back 1 h') setBack();
+};
+/** Native plays on to here from wherever it stands. */
+function nativeTo(min: number): void {
+  phone.native.play();
+  phone.native.hear(min * MIN);
+}
+/** Bard comes back and has stored what native had; `meanwhile` happens before native hears of that. */
+async function backWhile(meanwhile: () => unknown): Promise<void> {
+  const gate = deferred();
+  phone.native.waits.returned = gate.promise;
+  await phone.comeBack();
+  await meanwhile();
+  await rest();
+  delete phone.native.waits.returned;
+  gate.resolve();
+  await wait(3_000);
+}
+/** Android ends the whole process: the page, and the service with what it had loaded. */
+function processEnds(): void {
+  phone.kill();
+  phone.native.restart();
+}
+async function startAgain(): Promise<void> {
+  phone.native.onScreenNow = true;
+  await phone.boot();
+  await wait(3_000);
+}
+/** What native held at each moment at which the screens owned the place. */
+function holdsNothing(): void {
+  expect(phone.native.ownsPlace).toBe(false);
+  expect([phone.native.kept, phone.native.known, phone.native.moved]).toEqual([null, null, null]);
+}
+
+describe('native saves once more before it hears that its place is stored', () => {
+  async function lateSave(clock: Clock): Promise<void> {
+    await followedIpad(clock);
+    await phone.leave();
+    await wait(1_000);
+    nativeTo(40);
+    await wait(MIN);
+    await backWhile(() => phone.native.hear((40 + S5) * MIN));
+    holdsNothing();
+    expect(everywhere()).toEqual([40 + S5, 40 + S5, expect.any(Number), null]);
+    turnBack(clock);
+    phone.player.reach(100 * MIN);
+    phone.player.pause();
+    await wait(1_000);
+    expect(everywhere()).toEqual([100, 100, 100, null]);
+  }
+
+  test.each(CLOCKS)('then the book is heard on screen, and Bard left for a minute; clock: %s', async (clock) => {
+    await lateSave(clock);
+    await phone.leave();
+    await wait(MIN);
+    await phone.comeBack();
+    await wait(3_000);
+    expect(everywhere()).toEqual([100, 100, 100, null]);
+  });
+
+  test.each(CLOCKS)('then the service starts anew off the screen: Play goes on from what was heard on screen; clock: %s', async (clock) => {
+    await lateSave(clock);
+    await phone.leave();
+    await wait(MIN);
+    phone.native.restart();
+    phone.native.play();
+    expect(minOf(phone.player.loaded as never) || phone.player.loaded!.offsetMs / MIN).toBe(100);
+    phone.native.hear(105 * MIN);
+    phone.native.stop();
+    await phone.comeBack();
+    await wait(3_000);
+    expect(everywhere()).toEqual([105, 105, 105, null]);
+  });
+});
+
+describe('back, heard on screen, away, heard natively, back', () => {
+  test.each(CLOCKS)('native listening wins; clock: %s', async (clock) => {
+    await followedIpad(clock);
+    await phone.leave();
+    await wait(1_000);
+    nativeTo(40);
+    phone.native.stop();
+    await phone.comeBack();
+    await phone.hear(60);
+    turnBack(clock);
+    await phone.hear(70);
+    await wait(1_000);
+    await phone.leave();
+    await wait(MIN);
+    turnBack(clock);
+    nativeTo(80);
+    phone.native.stop();
+    await phone.comeBack();
+    await wait(3_000);
+    expect(everywhere()).toEqual([80, 80, 80, null]);
+    holdsNothing();
+  });
+});
+
+describe('the process ends before the first hand-off after a return', () => {
+  test.each([
+    ['not sent yet', false],
+    ['sent', true],
+  ])('a headset goes on from the place that was given back, %s', async (_name, sent) => {
+    await started();
+    await phone.leave();
+    nativeTo(40);
+    phone.native.stop();
+    if (sent) expect(phone.native.send()).toBe('write');
+    phone.native.waits.putHandoff = never;
+    await phone.comeBack();
+    expect(minOf(phone.local())).toBe(40);
+    holdsNothing();
+    processEnds();
+    phone.native.onScreenNow = false;
+    delete phone.native.waits.putHandoff;
+    await wait(MIN);
+    phone.native.play();
+    expect(phone.player.loaded!.offsetMs / MIN).toBe(40);
+    phone.native.hear(42 * MIN);
+    phone.native.stop();
+    await startAgain();
+    expect(everywhere()).toEqual([42, 42, 42, null]);
+  });
+});
+
+describe('hand-offs that never arrive', () => {
+  /** Heard on screen from 20 to 30; native still has the hand-off with 20. */
+  async function to30(clock: Clock, offline: boolean): Promise<void> {
+    await followedIpad(clock);
+    phone.native.fails.putHandoff = 999;
+    phone.offline = offline;
+    for (let min = 21; min <= 30; min++) {
+      await phone.hear(min);
+      await wait(MIN);
+    }
+    await phone.leave();
+    await wait(16_000);
+    turnBack(clock);
+  }
+  async function shows(): Promise<void> {
+    phone.native.fails.putHandoff = 0;
+    phone.offline = false;
+    await phone.comeBack();
+    await wait(6_000);
+  }
+
+  test.each(CLOCKS.flatMap((c) => [[c, true], [c, false]] as const))('native goes on from the player: it wins; clock: %s, offline: %s', async (clock, offline) => {
+    await to30(clock, offline);
+    nativeTo(60);
+    phone.native.stop();
+    await shows();
+    expect(everywhere()).toEqual([60, 60, 60, null]);
+  });
+
+  test.each(CLOCKS)('the service starts anew and goes on from the old one: it wins, and Undo has the place here; clock: %s', async (clock) => {
+    await to30(clock, true);
+    phone.native.restart();
+    nativeTo(22);
+    phone.native.stop();
+    await shows();
+    expect(everywhere()).toEqual([22, 22, 22, 30]);
+    await phone.ctx.services.undoMove();
+    await rest();
+    expect(everywhere()).toEqual([30, 30, 30, null]);
+  });
+});
+
+describe('a choice made during a return', () => {
+  /** Native plays at 91, where the iPad had been at 90; the bar offers 10. */
+  async function before(): Promise<void> {
+    await started();
+    await wait(MIN);
+    ipad(90);
+    await phone.ctx.controller.recheck();
+    await rest();
+    expect(get(positionMove)).toMatchObject({ previous: { partOffsetMs: 10 * MIN } });
+    await phone.leave();
+    await wait(1_000);
+    nativeTo(91);
+  }
+
+  test.each(['during the first round', 'and again'])('an Undo stands, though native saves around it, %s', async (when) => {
+    await before();
+    await backWhile(async () => {
+      phone.native.hear((91 + S5) * MIN);
+      void phone.ctx.services.undoMove();
+      if (when === 'and again') {
+        await rest();
+        phone.native.hear(phone.player.loaded!.offsetMs + 5_000);
+      }
+    });
+    holdsNothing();
+    const place = when === 'and again' ? 10 + S5 : 10;
+    phone.player.pause();
+    await wait(1_000);
+    expect(everywhere()).toEqual([place, place, place, null]);
+    await phone.leave();
+    await wait(MIN);
+    await phone.comeBack();
+    await wait(3_000);
+    expect(everywhere()).toEqual([place, place, place, null]);
+  });
+
+  test('the process of the page ends right after the tap, and native plays on: that wins, and the choice is in the bar', async () => {
+    await before();
+    phone.native.waits.returned = never;
+    phone.slowReads = never;
+    await phone.comeBack();
+    // Stored, but the player gets no command any more.
+    vi.spyOn(phone.ctx.controller as never as { arrive: () => Promise<boolean> }, 'arrive').mockReturnValue(never);
+    void phone.ctx.services.undoMove().catch(() => {});
+    await rest();
+    expect(minOf(phone.local())).toBe(10);
+    phone.kill();
+    phone.slowReads = null;
+    delete phone.native.waits.returned;
+    await wait(5 * MIN);
+    nativeTo(95);
+    phone.native.stop();
+    await startAgain();
+    expect(everywhere()).toEqual([95, 95, 95, 10]);
+  });
+
+  test('an answer to a question, in the same way', async () => {
+    await started(false);
+    await wait(MIN);
+    ipad(90);
+    await phone.leave();
+    nativeTo(40);
+    phone.native.stop();
+    phone.native.fails.returned = 1; // else nothing is looked for until then
+    await phone.comeBack();
+    phone.native.waits.returned = never;
+    await phone.ctx.controller.recheck();
+    await rest();
+    const question = get(openResult);
+    expect(question).not.toBeNull();
+    phone.slowReads = never;
+    const { sync } = phone.ctx;
+    const asked = question as Extract<typeof question, { kind: 'other-device' }>;
+    void sync.resolve(BOOK, { ...asked!.remote, partOffsetMs: 80 * MIN, bookPositionMs: 80 * MIN }, { asked: asked! }).catch(() => {});
+    await rest();
+    expect(minOf(phone.local())).toBe(80);
+    phone.kill();
+    phone.slowReads = null;
+    delete phone.native.waits.returned;
+    await wait(MIN);
+    nativeTo(42);
+    phone.native.stop();
+    await startAgain();
+    await phone.open();
+    const shown = JSON.stringify([get(openResult), get(positionMove)]);
+    expect(shown).toContain(String(42 * MIN));
+    expect(shown).toContain(String(80 * MIN));
+  });
+});
+
+describe('confirming', () => {
+  async function awayAt(min: number): Promise<void> {
+    await started();
+    await phone.leave();
+    nativeTo(min);
+  }
+
+  test('the answer gets lost: the same id is accepted again, and what was heard since stays', async () => {
+    await awayAt(40);
+    phone.native.lostAnswers = 1;
+    await phone.comeBack();
+    expect(phone.native.ownsPlace).toBe(false);
+    phone.player.reach(41 * MIN);
+    phone.player.pause();
+    await wait(3_000);
+    expect(phone.native.calls.filter((c) => c === 'takeBack')).toHaveLength(2); // at the start, and now
+    expect(everywhere()).toEqual([41, 41, 41, null]);
+    holdsNothing();
+  });
+
+  test('the service starts anew in between: no id from before counts', async () => {
+    await awayAt(40);
+    phone.native.stop();
+    await backWhile(() => phone.native.restart());
+    holdsNothing();
+    expect(everywhere()).toEqual([40, 40, 40, null]);
+  });
+
+  test('Bard has left when it arrives: native keeps all of it, and gives it again', async () => {
+    await awayAt(40);
+    const gate = deferred();
+    phone.native.waits.returned = gate.promise;
+    await phone.comeBack();
+    phone.native.leaveScreen();
+    delete phone.native.waits.returned;
+    gate.resolve();
+    await wait(1_000);
+    expect([phone.native.ownsPlace, minOf(phone.native.kept)]).toEqual([true, 40]);
+    phone.native.restart();
+    phone.native.play();
+    expect(phone.player.loaded!.offsetMs / MIN).toBe(40);
+    phone.native.hear(45 * MIN);
+    phone.native.stop();
+    await phone.comeBack();
+    await wait(3_000);
+    expect(everywhere()).toEqual([45, 45, 45, null]);
+  });
+
+  test('Bard leaves while something newer is being stored', async () => {
+    await awayAt(40);
+    const { sync } = phone.ctx;
+    const takeBack = sync.takeBack.bind(sync);
+    let times = 0;
+    vi.spyOn(sync, 'takeBack').mockImplementation(async (...a) => {
+      if (++times === 2) phone.native.leaveScreen();
+      return takeBack(...a);
+    });
+    await backWhile(() => phone.native.hear(41 * MIN));
+    expect([times, phone.native.ownsPlace, minOf(phone.native.kept)]).toEqual([2, true, 41]);
+    phone.native.hear(50 * MIN);
+    phone.native.stop();
+    await phone.comeBack();
+    await wait(3_000);
+    expect(everywhere()).toEqual([50, 50, 50, null]);
+  });
+
+  test('something newer every time: no circle, the book can be used, nothing is sent, and nothing is lost', async () => {
+    await awayAt(40);
+    const { native } = phone;
+    const returned = native.returned.bind(native);
+    let on = true;
+    let asked = 0;
+    vi.spyOn(native, 'returned').mockImplementation(async (id) => {
+      asked++;
+      if (on) native.hear(phone.player.loaded!.offsetMs + 1_000);
+      return returned(id);
+    });
+    phone.requests = [];
+    await phone.comeBack();
+    expect(asked).toBe(3);
+    await wait(60_000);
+    expect(asked).toBeLessThan(36);
+    expect(asked).toBeGreaterThan(25);
+    expect(phone.requests.filter((m) => m !== 'GET')).toEqual([]);
+    expect(state()).toMatchObject({ playing: true, awaitingDecision: false });
+    expect(state().bookMs).toBe(phone.player.loaded!.offsetMs);
+    await phone.ctx.controller.togglePlay();
+    await rest();
+    on = false;
+    await wait(8_000);
+    const end = phone.player.loaded!.offsetMs / MIN;
+    expect(end).toBeGreaterThan(40.4);
+    expect(everywhere()).toEqual([end, end, end, null]);
+    holdsNothing();
+  });
+
+  test('another book is opened during it: both places are kept', async () => {
+    await awayAt(40);
+    await backWhile(async () => {
+      phone.native.hear(41 * MIN);
+      await phone.open(OTHER);
+      phone.player.reach(3 * MIN);
+    });
+    expect(state()).toMatchObject({ bookId: OTHER, awaitingDecision: false });
+    expect([minOf(phone.local()), drivePlace()]).toEqual([41, 41]);
+    holdsNothing();
+  });
+
+  test('another book is opened while a newer answer is on its way: that answer does not take it away', async () => {
+    await awayAt(40);
+    const { native } = phone;
+    const returned = native.returned.bind(native);
+    vi.spyOn(native, 'returned').mockImplementationOnce(async (id) => {
+      native.hear(41 * MIN);
+      const newer = await returned(id);
+      expect(newer?.place?.live?.playing).toBe(true);
+      await phone.open(OTHER);
+      return newer;
+    });
+    await phone.comeBack();
+    await wait(3_000);
+    expect(state().bookId).toBe(OTHER);
+    expect([minOf(phone.local()), drivePlace()]).toEqual([41, 41]);
+    holdsNothing();
+  });
+
+  test('accepted, and the page ends at once: also what native saved after the last save on screen is there', async () => {
+    await awayAt(40);
+    phone.native.waits.putHandoff = never;
+    await backWhile(async () => {
+      phone.player.reach(41 * MIN);
+      await phone.ctx.controller.saveIfChanged();
+      phone.native.hear((41 + 2 * S5) * MIN);
+      expect(minOf(phone.local())).toBe(41);
+    });
+    holdsNothing();
+    expect(minOf(phone.local())).toBe(41 + 2 * S5);
+  });
+
+  test('a part that can not be read is set aside once, however often it comes', async () => {
+    await awayAt(40);
+    phone.native.known = { record: { secret: 'x', updatedAt: new Date().toISOString() } as never, version: 'v9', heard: true };
+    await backWhile(() => phone.native.hear(41 * MIN));
+    holdsNothing();
+    expect([...phone.kv.map.keys()].filter((k) => k.startsWith('unreadable/'))).toHaveLength(1);
+  });
+
+  test('a hand-off that native ignored does not count as one it has', async () => {
+    await started();
+    const gate = deferred();
+    phone.native.waits.putHandoff = gate.promise;
+    await phone.hear(15);
+    phone.native.waits.takeBack = never;
+    phone.native.restart();
+    gate.resolve();
+    await rest();
+    expect([phone.native.ignored, minOf(phone.native.handoff!.record)]).toEqual([1, 10]);
+    phone.kill();
+    phone.native.waits.takeBack = undefined;
+    nativeTo(12);
+    phone.native.stop();
+    await startAgain();
+    expect(everywhere()).toEqual([12, 12, 12, 15]);
+  });
+
+  test('the headset starts the book meanwhile, with nothing loaded before: Bard takes hold of it', async () => {
+    await awayAt(40);
+    phone.native.stop();
+    phone.native.restart();
+    phone.player.calls.length = 0;
+    await backWhile(() => nativeTo(41));
+    expect(phone.player.calls.filter((c) => /load|pause|seek/.test(c))).toEqual([]);
+    phone.player.reach(42 * MIN);
+    phone.player.pause();
+    await wait(1_000);
+    expect(everywhere()).toEqual([42, 42, 42, null]);
+  });
+
+  test('a hand-off that comes while native owns the place changes nothing, and voids no choice', async () => {
+    await awayAt(40);
+    const { native } = phone;
+    native.stop();
+    const goTo = { partFileId: BOOK, partOffsetMs: 15 * MIN, bookPositionMs: 15 * MIN, n: 7 };
+    native.handoff = { ...native.handoff!, goTo: { ...goTo, partFileId: native.handoff!.book.parts[0]!.fileId } };
+    await native.putHandoff({ ...native.handoff, goTo: null });
+    native.play();
+    expect(phone.player.loaded!.offsetMs / MIN).toBe(15);
+  });
+});
+
+describe('a move in two answers of one return', () => {
+  /** Natively moved from 40 to the iPad's 90, and heard to 91. */
+  async function moved(): Promise<void> {
+    await started();
+    await phone.leave();
+    nativeTo(40);
+    phone.native.stop();
+    const from = phone.native.kept!;
+    await wait(MIN);
+    ipad(90);
+    phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version, heard: false };
+    phone.native.kept = null;
+    phone.native.moved = { from, toMs: 90 * MIN, deviceName: 'iPad' };
+    await wait(1_000);
+    nativeTo(91);
+  }
+
+  test('moved once more: the bar has the new place, and Undo the first one', async () => {
+    await moved();
+    await backWhile(() => {
+      phone.native.moved = { ...phone.native.moved!, toMs: 120 * MIN, deviceName: 'Mac' };
+      phone.native.hear(120 * MIN);
+    });
+    expect(get(positionMove)).toMatchObject({ toMs: 120 * MIN, deviceName: 'Mac', previous: { partOffsetMs: 40 * MIN } });
+    expect(everywhere()).toEqual([120, 120, expect.any(Number), 40]);
+  });
+
+  test('one without a place to go back to: closed, it does not come back either', async () => {
+    await moved();
+    phone.native.moved = { ...phone.native.moved!, from: null };
+    await backWhile(() => {
+      expect(get(positionMove)).toMatchObject({ toMs: 90 * MIN, previous: null });
+      phone.ctx.services.dismissMove();
+      phone.native.hear(92 * MIN);
+    });
+    expect(everywhere()).toEqual([92, 92, expect.any(Number), null]);
+  });
+
+  test.each([
+    ['closed', 'the page goes on'],
+    ['closed', 'the page ends'],
+    ['closed', 'Bard is left'],
+    ['used', 'the page goes on'],
+  ])('the bar was %s: the same move does not bring it back, when %s', async (what, then) => {
+    await moved();
+    const gate = deferred();
+    phone.native.waits.returned = gate.promise;
+    await phone.comeBack();
+    if (what === 'closed') phone.ctx.services.dismissMove();
+    else void phone.ctx.services.undoMove();
+    await rest();
+    phone.native.hear(phone.player.loaded!.offsetMs + 5_000);
+    if (then === 'the page ends') phone.kill();
+    if (then === 'Bard is left') await phone.leave();
+    delete phone.native.waits.returned;
+    gate.resolve();
+    if (then === 'the page ends') await startAgain();
+    if (then === 'Bard is left') await phone.comeBack();
+    await wait(3_000);
+    phone.player.pause();
+    await rest();
+    holdsNothing();
+    const place = (what === 'closed' ? 91 : 40) + S5;
+    expect(everywhere()).toEqual([place, place, place, null]);
+    expect(phone.kv.map.has(`moved/${BOOK}`)).toBe(false);
+  });
+});
+
+test('a page that slept saves late: what was heard natively since stays', async () => {
+  await started();
+  await phone.ctx.controller.togglePlay();
+  phone.player.reach(12 * MIN);
+  phone.native.waits.mayWrite = never; // the save waits for the owner's word, and goes on without it
+  void phone.ctx.controller.saveIfChanged();
+  phone.native.freeze({ answers: true });
+  phone.native.leaveScreen();
+  vi.setSystemTime(Date.now() + 16_000);
+  phone.native.hear(60 * MIN);
+  phone.native.stop();
+  vi.setSystemTime(Date.now() + 10 * MIN);
+  delete phone.native.waits.mayWrite;
+  phone.native.showAgain();
+  phone.native.thaw();
+  await wait(6_000);
+  expect(everywhere()).toEqual([60, 60, 60, null]);
+});
+
+test('the page is ended at any moment of a return with something newer in it: nothing is lost', async () => {
+  for (let ms = 0; ms <= 130; ms += 5) {
+    drive = new FakeDrive();
+    phone = new Phone();
+    await followedIpad('the iPad 3 h ahead');
+    await phone.leave();
+    await wait(1_000);
+    nativeTo(40);
+    phone.native.latencyMs = 10;
+    phone.native.showAgain();
+    for (let t = 0; t < ms; t++) {
+      if (t === 15) phone.native.hear((40 + S5) * MIN);
+      if (t === 30) phone.native.hear((40 + 2 * S5) * MIN);
+      await vi.advanceTimersByTimeAsync(1);
+      if (t % 5 === 0) await new Promise((resolve) => setImmediate(resolve));
+    }
+    phone.kill();
+    phone.native.latencyMs = 0;
+    const heard = phone.player.loaded!.offsetMs / MIN;
+    phone.native.stop();
+    phone.native.restart();
+    await wait(1_000);
+    phone.native.play();
+    expect([ms, phone.player.loaded!.offsetMs / MIN]).toEqual([ms, heard]);
+    phone.native.hear(50 * MIN);
+    phone.native.stop();
+    await startAgain();
+    expect([ms, ...everywhere()]).toEqual([ms, 50, 50, 50, null]);
+    expect(phone.native.trespasses).toEqual([]);
+    phone.kill();
+  }
 });

@@ -178,7 +178,7 @@ describe('handOver', () => {
     const held = () => [drive.record(), ...(drive.record().pendingConflict ?? [])].map((e) => savedAt(e as ProgressRecord));
     for (const kept of [null, keptAt('f1', 40, 60, handed.base)]) {
       const sent = attempt(handoff, null, kept, drive.files.get(PROGRESS)!, iso(61));
-      const known = sent.action === 'write' ? { record: sent.record, version: drive.write(sent.record) } : null;
+      const known = sent.action === 'write' ? { record: sent.record, version: drive.write(sent.record), heard: true } : null;
       expect(held()).toContain('f3@30');
       await p.sync.takeBack({ bookId: BOOK, known, kept: known ? null : kept });
       await p.sync.flush();
@@ -192,7 +192,7 @@ describe('takeBack', () => {
   /** What the native part wrote over what was handed over. */
   const wrote = (file: string, min: number, heard: number, over = {}): NonNullable<Return['known']> => {
     const r = record('phone', file, min, heard, over);
-    return { record: r, version: drive.write(r) };
+    return { record: r, version: drive.write(r), heard: true };
   };
   const back = (known: Return['known'], kept: Return['kept'] = null): Return => ({ bookId: BOOK, known, kept });
 
@@ -221,7 +221,7 @@ describe('takeBack', () => {
     const p = await handedOver(drive);
     at(5);
     await p.save('f2', 5);
-    await p.sync.takeBack(back(wrote('f1', 10, 0)));
+    await p.sync.takeBack(back({ ...wrote('f1', 10, 0), heard: false })); // only what it was handed
     expect(savedAt(p.local())).toBe('f2@5');
     await p.sync.flush();
     expect(inDrive(drive)).toBe('f2@5');
@@ -233,7 +233,7 @@ describe('takeBack', () => {
     at(5);
     await p.save('f2', 5); // the native part knows nothing of it
     at(60);
-    await p.sync.takeBack(back(wrote('f1', 10, 0, { updatedAt: iso(59) })));
+    await p.sync.takeBack(back({ ...wrote('f1', 10, 0, { updatedAt: iso(59) }), heard: false }));
     if (first === 'open') expect(placeOf(await p.sync.open(BOOK))).toBe('f2@5');
     await p.sync.flush();
     expect([savedAt(p.local()), inDrive(drive)]).toEqual(['f2@5', 'f2@5']);
@@ -259,6 +259,120 @@ describe('takeBack', () => {
     await p.sync.flush();
     expect(inDrive(drive)).toBe('f2@40');
     expect(drive.record().pendingConflict).toBeUndefined();
+  });
+
+  describe('order counts, not times', () => {
+    /** Saved here at minute 100, which the native part never heard of; by its clock it plays before that. */
+    async function neverArrived() {
+      const p = await handedOver(drive);
+      at(100);
+      await p.save('f2', 5);
+      return p;
+    }
+    test.each(['kept', 'known'])('heard natively after a hand-over that never arrived, with the clock set back: %s wins', async (what) => {
+      const p = await neverArrived();
+      at(61);
+      await p.sync.takeBack(what === 'kept' ? back(null, keptAt('f2', 20, 60, 'v1')) : back(wrote('f2', 20, 60)));
+      expect(savedAt(p.local())).toBe('f2@20');
+      await p.sync.flush();
+      expect([inDrive(drive), drive.record().pendingConflict]).toEqual(['f2@20', undefined]);
+    });
+
+    test('also when the place here is in Drive already', async () => {
+      const p = await neverArrived();
+      await p.sync.flush();
+      at(61);
+      await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+      expect(placeOf(await p.sync.open(BOOK))).toBe('f2@20');
+      await p.sync.flush();
+      expect(inDrive(drive)).toBe('f2@20');
+    });
+
+    test("not heard, only moved to: the place here is later than the iPad's, whose clock is ahead", async () => {
+      const p = await handedOver(drive);
+      const theirs = record('ipad', 'f3', 10, 500);
+      const version = drive.write(theirs);
+      await p.sync.open(BOOK);
+      await p.sync.adopt(theirs);
+      at(20);
+      await p.save('f3', 30);
+      await p.sync.takeBack(back({ record: theirs, version, heard: false }));
+      expect(savedAt(p.local())).toBe('f3@30');
+      await p.sync.flush();
+      expect(inDrive(drive)).toBe('f3@30');
+    });
+
+    test('stored here during the return: it stays, whatever the times, and in the next return it does not', async () => {
+      const p = await handedOver(drive);
+      await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+      at(30);
+      await p.save('f2', 40);
+      await p.sync.takeBack(back(null, keptAt('f2', 20.5, 90, 'v1')), { again: true });
+      expect(savedAt(p.local())).toBe('f2@40');
+      await p.sync.takeBack(back(null, keptAt('f2', 21, 31, 'v1')), { again: true });
+      expect(savedAt(p.local())).toBe('f2@40');
+      await p.sync.takeBack(back(null, keptAt('f2', 22, 32, 'v1')));
+      expect(savedAt(p.local())).toBe('f2@22');
+    });
+  });
+
+  test('an answer to a question that has the first place of a return is not refused for the second', async () => {
+    const p = await handedOver(drive);
+    p.sync.setUploadGate(async () => false);
+    drive.write(record('ipad', 'f3', 30, 50));
+    await p.sync.takeBack(back(null, keptAt('f2', 20, 60, 'v1')));
+    const question = await p.sync.open(BOOK);
+    expect(question.kind).toBe('other-device');
+    await p.sync.takeBack(back(null, keptAt('f2', 20.2, 61, 'v1')), { again: true });
+    await p.sync.resolve(BOOK, place('f3', 30), { asked: question as never });
+    expect(savedAt(p.local())).toBe('f3@30');
+    // But one from before the return is: nobody was asked about what came back.
+    await p.sync.takeBack(back(null, keptAt('f2', 50, 90, 'v1')));
+    await expect(p.sync.resolve(BOOK, place('f3', 30), { asked: question as never })).rejects.toThrow(RemoteMovedError);
+  });
+
+  describe('a place here that is replaced', () => {
+    const left = async (p: Awaited<ReturnType<typeof handedOver>>, given: Return): Promise<string[]> => {
+      const places: string[] = [];
+      await p.sync.takeBack(given, { leaving: async (r) => void places.push(savedAt(r)) });
+      return places;
+    };
+    test.each<[string, number, number, string[]]>([
+      ['the native part went on from it', 30, 40, []],
+      ['it plays before it: it never had it', 30, 12, ['f1@30']],
+      ['the same place', 30, 29.8, []],
+    ])('never handed over: %s', async (_name, here, native, places) => {
+      const p = await handedOver(drive);
+      await p.sync.handed(p.local());
+      await p.save('f1', here);
+      expect(await left(p, back(null, keptAt('f1', native, 60, 'v1')))).toEqual(places);
+    });
+
+    test("not heard on from, but moved to another device's later place", async () => {
+      const p = await handedOver(drive);
+      await p.sync.handed(p.local());
+      await p.save('f1', 30);
+      const theirs = record('ipad', 'f3', 30, 50);
+      expect(await left(p, back({ record: theirs, version: drive.write(theirs), heard: false }))).toEqual(['f1@30']);
+    });
+
+    test('handed over, and sought back from natively: not a word', async () => {
+      const p = await handedOver(drive);
+      await p.save('f1', 30);
+      await p.sync.handed(p.local());
+      expect(await left(p, back(null, keptAt('f1', 12, 60, 'v1')))).toEqual([]);
+    });
+
+    test.each([false, true])('a choice, handed over: %s', async (handed) => {
+      const p = await handedOver(drive);
+      await p.sync.handed(p.local());
+      p.sync.setUploadGate(async () => false);
+      drive.write(record('ipad', 'f3', 30, 50));
+      await p.sync.open(BOOK);
+      await p.sync.resolve(BOOK, place('f1', 20));
+      if (handed) await p.sync.handed(p.local());
+      expect(await left(p, back(null, keptAt('f2', 40, 60, 'v1')))).toEqual(handed ? [] : ['f1@20']);
+    });
   });
 
   test.each(['open', 'flush'])("a place kept from before the iPad's, which the engine took over meanwhile, %s first: both are asked about", async (first) => {
@@ -292,7 +406,7 @@ describe('takeBack', () => {
   test("a place moved to keeps its device; listening after it is this phone's, also with that device's clock ahead", async () => {
     const p = await handedOver(drive);
     const theirs = record('ipad', 'f3', 10, 500);
-    const known = { record: theirs, version: drive.write(theirs) };
+    const known = { record: theirs, version: drive.write(theirs), heard: false };
     await p.sync.takeBack(back(known));
     expect([p.local(), p.queue()]).toEqual([theirs, undefined]);
     await p.sync.takeBack(back(known, keptAt('f3', 25, 60, known.version)));
@@ -306,7 +420,7 @@ describe('takeBack', () => {
     const theirs = record('ipad', 'f3', 10, 70);
     const from = keptAt('f2', 20, 60, 'v1');
     const given: NativeReturn = {
-      ...back({ record: theirs, version: drive.write(theirs) }, from),
+      ...back({ record: theirs, version: drive.write(theirs), heard: false }, from),
       moved: { from, toMs: theirs.bookPositionMs, deviceName: 'ipad' },
       live: null,
     };
@@ -501,11 +615,12 @@ describe('takeBack', () => {
       expect(drive.record()).toMatchObject({ ...place('f2', 20), finished: false });
     });
 
-    test('the end was reached, but this device listened later: only the mark is taken', async () => {
+    test('the end was reached, but a place was stored here during the same return: only the mark is taken', async () => {
       const p = await handedOver(drive);
+      await p.sync.takeBack(back(null, keptAt('f3', 50, 70, 'v1')));
       at(100);
       await p.save('f1', 30);
-      await p.sync.takeBack(back(null, keptAt('f3', 60, 80, 'v1', { finished: true })));
+      await p.sync.takeBack(back(null, keptAt('f3', 60, 80, 'v1', { finished: true })), { again: true });
       await p.sync.flush();
       expect(drive.record()).toMatchObject({ ...place('f1', 30), finished: true });
     });
@@ -608,7 +723,7 @@ describe('takeBack', () => {
       void p.sync.flush();
       await tick();
       const theirs = record('ipad', 'f3', 30, 5, { pendingConflict: [{ ...place('f2', 50), deviceId: 'mac', deviceName: 'mac', listenedAt: iso(40) }] });
-      const known = { record: theirs, version: drive.write(theirs) };
+      const known = { record: theirs, version: drive.write(theirs), heard: false };
       await p.sync.takeBack(back(known, keptAt('f2', 55, 60, known.version)));
       await drive.land();
       const asked = await p.sync.open(BOOK);
@@ -723,7 +838,7 @@ describe('takeBack', () => {
     at(55);
     await p.save('f1', 20);
     const theirs = record('ipad', 'f3', 30, 5, { pendingConflict: [{ ...place('f2', 50), deviceId: 'mac', deviceName: 'mac', listenedAt: iso(40) }] });
-    const known = { record: theirs, version: drive.write(theirs) };
+    const known = { record: theirs, version: drive.write(theirs), heard: false };
     await p.sync.takeBack(back(known, keptAt('f2', 55, 60, known.version)));
     await p.sync.flush();
     const asked = await p.sync.open(BOOK);
@@ -753,7 +868,7 @@ describe('an upload on its way when the book was forgotten', () => {
   };
   const written = () => {
     const r = record('phone', 'f2', 20, 60);
-    return { record: r, version: drive.write(r) };
+    return { record: r, version: drive.write(r), heard: true };
   };
 
   test('and then failed: what the native part wrote since stays in Drive', async () => {
