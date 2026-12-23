@@ -42,6 +42,38 @@ export function startAutoRefresh(
   };
 }
 
+/** Looks in Drive for a move of the open book made elsewhere, unless it plays or a question is up. */
+export async function recheckOpenBook(ctx: AppContext): Promise<void> {
+  const bookId = ctx.controller.currentBookId;
+  const st = get(controllerState);
+  if (!bookId || !st || st.playing || get(openResult)) return;
+  if (ctx.auth.state() !== 'signed-in') return;
+  if (ctx.handover && !(await ctx.handover.owns())) return;
+  // Plan 1.5 Task 2: no prompt, so a closed gate means an answer is on its
+  // way; the controller looks again after it.
+  if (get(settings).followLastPosition) return ctx.controller.recheck();
+  if (st.awaitingDecision) return;
+  const token = ctx.controller.decisionToken();
+  if (!token) return;
+  try {
+    const result = await ctx.sync.open(bookId);
+    // The user may have switched books or pressed play meanwhile, or a
+    // flush may have raised a decision (final review): that one stands.
+    const now = get(controllerState);
+    if (ctx.controller.currentBookId !== bookId || !now || now.playing) return;
+    if (now.awaitingDecision || get(openResult)) return;
+    if (result.kind === 'other-device' || result.kind === 'conflict') {
+      void ctx.controller.requestDecision(result, token);
+    } else if (result.kind === 'ok' && !ctx.controller.isAt(result.record)) {
+      // m2: a newer record within the 30 s rule, or from this same device
+      // (a second window), never prompts — apply it while paused.
+      await ctx.controller.choose({ ...result.record, record: result.record }, token);
+    }
+  } catch {
+    // Offline: nothing to compare against.
+  }
+}
+
 /**
  * Plan 1.1 Task 4 (#7): lifecycle wiring. Hiding or leaving the page saves
  * the position and flushes; coming back online flushes; coming back to the
@@ -50,6 +82,9 @@ export function startAutoRefresh(
  * Final review (R21): with `followLastPosition` on, so do a returning
  * connection, the window getting focus, and every minute while visible. A
  * window left open would otherwise play on from an old place.
+ *
+ * Plan 3.1: with a hand-over (Android), leaving and coming back is not the
+ * page's business: `ctx.handover` saves, sends and looks at the right moment.
  */
 export function installLifecycle(ctx: AppContext): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
@@ -59,40 +94,11 @@ export function installLifecycle(ctx: AppContext): () => void {
       .catch(() => {})
       .then(() => ctx.requestFlush());
   };
-  const recheck = async (): Promise<void> => {
-    const bookId = ctx.controller.currentBookId;
-    const st = get(controllerState);
-    if (!bookId || !st || st.playing || get(openResult)) return;
-    if (ctx.auth.state() !== 'signed-in') return;
-    // Plan 1.5 Task 2: no prompt, so a closed gate means an answer is on its
-    // way; the controller looks again after it.
-    if (get(settings).followLastPosition) return ctx.controller.recheck();
-    if (st.awaitingDecision) return;
-    const token = ctx.controller.decisionToken();
-    if (!token) return;
-    try {
-      const result = await ctx.sync.open(bookId);
-      // The user may have switched books or pressed play meanwhile, or a
-      // flush may have raised a decision (final review): that one stands.
-      const now = get(controllerState);
-      if (ctx.controller.currentBookId !== bookId || !now || now.playing) return;
-      if (now.awaitingDecision || get(openResult)) return;
-      if (result.kind === 'other-device' || result.kind === 'conflict') {
-        void ctx.controller.requestDecision(result, token);
-      } else if (result.kind === 'ok' && !ctx.controller.isAt(result.record)) {
-        // m2: a newer record within the 30 s rule, or from this same device
-        // (a second window), never prompts — apply it while paused.
-        await ctx.controller.choose({ ...result.record, record: result.record }, token);
-      }
-    } catch {
-      // Offline: nothing to compare against.
-    }
-  };
   /** The re-check under way, so events that come together look once. */
   let looking: Promise<void> | null = null;
   let disposed = false;
   const look = (): void => {
-    const run: Promise<void> = recheck()
+    const run: Promise<void> = recheckOpenBook(ctx)
       .catch(() => {})
       .then(() => {
         if (looking === run) looking = null;
@@ -118,8 +124,11 @@ export function installLifecycle(ctx: AppContext): () => void {
     void ctx.syncSettings().catch(() => {});
     void ctx.syncEdits();
   };
-  document.addEventListener('visibilitychange', onVisibility);
-  window.addEventListener('pagehide', saveAndFlush);
+  const byPage = !ctx.handover;
+  if (byPage) {
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', saveAndFlush);
+  }
   window.addEventListener('online', onOnline);
   window.addEventListener('focus', lookAgain);
   const timer = setInterval(lookAgain, LOOK_INTERVAL_MS);

@@ -46,7 +46,11 @@ export interface KeptPlace extends FilePlace {
   base: string | null;
 }
 
-/** What the native part gives back. It repeats this until told that it was taken. */
+/**
+ * What the native part gives back. It repeats this until told that it was
+ * taken. `known` and `kept` hold every place it saved, also that of a player
+ * which is paused now.
+ */
 export interface NativeReturn {
   bookId: string;
   /** Last written, or moved to, natively. */
@@ -54,7 +58,10 @@ export interface NativeReturn {
   /** Not in Drive yet. */
   kept: KeptPlace | null;
   moved: { from: KeptPlace | null; toMs: number; deviceName: string } | null;
+  /** The player as it is now; null when it has nothing loaded. */
   live: {
+    /** The loaded files, in order: `partIndex` counts in this list, not in what the library holds by now. */
+    fileIds: string[];
     partIndex: number;
     offsetMs: number;
     playing: boolean;
@@ -64,6 +71,35 @@ export interface NativeReturn {
     pausedAtMs: number | null;
     lookedAtMs: number | null;
   } | null;
+}
+
+/**
+ * The native part's side of the hand-over (`handover.ts` is the other). Calls
+ * and events keep their order: an event sent before an answer arrives before it.
+ *
+ * It owns the place from its own start until `returned`, and again from `leave`
+ * or 15 s after Bard left the screen. As the owner it saves on the phone; what
+ * it saves must be of the book in the last hand-off, so it compares the loaded files.
+ */
+export interface BardNative {
+  /** Replaces what it goes on from. Resolves once that is on disk. Ignored while the native part owns the place. */
+  putHandoff(handoff: Handoff): Promise<void>;
+  /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
+  leave(): Promise<void>;
+  /** Whether the screens own the place, so may save and send it. */
+  mayWrite(): Promise<boolean>;
+  /**
+   * Stops sending, and gives what it has; `place` is null without a book. It
+   * stays the owner and goes on saving on the phone until `returned`. Rejects
+   * while Bard is not on screen.
+   */
+  takeBack(): Promise<{ id: number; place: NativeReturn | null }>;
+  /** What `takeBack` gave as `id` is stored: it may go, and only that. The screens own the place, if Bard is still on screen. */
+  returned(id: number): Promise<void>;
+  /** Stops the sound, and saves its place as the owner. */
+  pause(): Promise<void>;
+  /** Android shows Bard, or no longer does; `atMs` is when, as the event can come late. Returns the way to stop. */
+  onScreen(cb: (e: { shown: boolean; atMs: number }) => void): () => void;
 }
 
 export interface BardPlugin {

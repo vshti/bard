@@ -276,6 +276,7 @@ export class SyncEngine {
   private readonly unread = new Set<string>();
   private readonly conflictListeners = new Set<(bookId: string) => void>();
   private readonly changeListeners = new Set<(c: SyncChange) => void>();
+  private readonly driveListeners = new Set<() => void>();
 
   constructor(
     private readonly remote: AppDataStore,
@@ -305,6 +306,21 @@ export class SyncEngine {
     return () => {
       this.changeListeners.delete(cb);
     };
+  }
+
+  /**
+   * Plan 3.1: notified when what `handOver` gives may have changed without an
+   * `onChange`: Drive was read or written, or a question answered.
+   */
+  onDriveSeen(cb: () => void): () => void {
+    this.driveListeners.add(cb);
+    return () => {
+      this.driveListeners.delete(cb);
+    };
+  }
+
+  private driveSeen(): void {
+    for (const cb of [...this.driveListeners]) cb();
   }
 
   /** Whether the last `open()` of this book could not read Drive. */
@@ -643,6 +659,7 @@ export class SyncEngine {
         // Whatever went wrong: else every upload waits for this one until a restart.
         this.upload = null;
         end();
+        this.driveSeen();
       }
     }
   }
@@ -1110,6 +1127,7 @@ export class SyncEngine {
     if (!weighed) return this.open(bookId);
     const { result, resend, asks, chosen } = weighed;
     if (resend && result.kind === 'ok') this.emit({ kind: 'progress', record: result.record });
+    this.driveSeen();
     return {
       ...result,
       ...(asks ? { version: online ? remoteVersion : prevBase } : {}),
@@ -1323,6 +1341,7 @@ export class SyncEngine {
       return record;
     });
     if (stored) this.emit({ kind: 'progress', record: stored });
+    else this.driveSeen();
     return stored;
   }
 
@@ -1725,8 +1744,12 @@ export class SyncEngine {
    * What the native part needs to go on with the place. An upload still on its
    * way counts as unsent on the version it is written over: if it lands first,
    * the native part finds another version and leaves its place to the engine.
+   * `question`: two places are not settled, or the user's answer has yet to be
+   * in Drive. Then the native part must only keep its places.
    */
-  handOver(bookId: string): Promise<{ record: ProgressRecord | null; base: string | null; unsent: boolean }> {
+  handOver(
+    bookId: string,
+  ): Promise<{ record: ProgressRecord | null; base: string | null; unsent: boolean; question: boolean }> {
     const queueKey = `syncq/progress/${bookId}.json`;
     return this.locally(async () => {
       let record = (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null;
@@ -1741,8 +1764,18 @@ export class SyncEngine {
       }
       const finished = queued && safeParse<ProgressRecord>(queued.text)?.finished;
       if (record && finished !== undefined) record = { ...record, finished };
-      return { record, base, unsent: queued !== undefined };
+      const chosen = await this.local.get<boolean>(chosenKey(`progress/${bookId}.json`));
+      const question = !!record?.pendingConflict?.length || !!chosen;
+      return { record, base, unsent: queued !== undefined, question };
     });
+  }
+
+  /** The place here, for a player that stands on it already; `returns` as in an `OpenResult`. */
+  standing(bookId: string): Promise<{ record: ProgressRecord | null; returns: number }> {
+    return this.locally(async () => ({
+      record: (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null,
+      returns: this.returnsOf(`progress/${bookId}.json`),
+    }));
   }
 
   /** Until no upload is on its way and no flush is under way, but at most `limitMs`. */

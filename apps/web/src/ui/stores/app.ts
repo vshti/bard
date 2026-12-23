@@ -23,7 +23,7 @@ import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
 import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
-import type { Auth, AuthState, DownloadStatus, Downloads, KeyValueStore, ScreenLock } from '../../platform/types';
+import type { Auth, AuthState, DownloadStatus, Downloads, Handover, KeyValueStore, ScreenLock } from '../../platform/types';
 import type {
   ControllerOpenResult,
   ControllerState,
@@ -166,6 +166,8 @@ export interface AppContext {
   sync: SyncEngine;
   downloads: Downloads;
   controller: PlayerController;
+  /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
+  handover?: Handover;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */

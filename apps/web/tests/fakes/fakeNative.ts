@@ -1,0 +1,241 @@
+/**
+ * Plan 3.1 Task 4: a scripted native part, and the player it shares with the
+ * screens. It keeps the rules of `BardNative` in `bridge.ts`; `attempt` decides
+ * what it sends. The real one comes with Task 10.
+ */
+import type { BardNative, Handoff, KeptPlace, NativeReturn } from '../../src/platform/capacitor/bridge';
+import type { PlayerState, PlaySource } from '../../src/platform/types';
+import { attempt } from '../core/sync/nativePart';
+import type { FakeDrive } from '../integration/fakeDrive';
+import { FakePlayer } from '../integration/harness';
+
+/** A player that goes on whether or not a page is there to hear of it. */
+export class SharedPlayer extends FakePlayer {
+  override async load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void> {
+    await super.load(sources, partIndex, offsetMs);
+    this.emitState('loading');
+    this.emitState('paused');
+  }
+  override async play(): Promise<void> {
+    await super.play();
+    this.emitState('playing');
+  }
+  override pause(): void {
+    super.pause();
+    if (this.state === 'playing') this.emitState('paused');
+  }
+  /** Sound reaches this offset. */
+  reach(offsetMs: number, partIndex = 0): void {
+    Object.assign(this.loaded!, { partIndex, offsetMs });
+    this.emitPosition(partIndex, offsetMs);
+  }
+}
+
+type Call = 'putHandoff' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause';
+
+export class FakeNative implements BardNative {
+  onScreenNow = true;
+  /** What it has on disk. */
+  handoff: Handoff | null = null;
+  known: NativeReturn['known'] = null;
+  kept: KeptPlace | null = null;
+  moved: NativeReturn['moved'] = null;
+  sleep: Handoff['sleep'] = null;
+  pausedAtMs: number | null = null;
+  lookedAtMs: number | null = null;
+  /** Every call, in order; `mayWrite` is left out. */
+  calls: string[] = [];
+  handoffs: Handoff[] = [];
+  /** Hand-offs that came when the place was native. */
+  ignored = 0;
+  /** What it wrote to Drive. */
+  written: string[] = [];
+  /** How often each call fails from now on. */
+  readonly fails: Partial<Record<Call, number>> = {};
+  /** Holds each answer back until the promise resolves. */
+  readonly waits: Partial<Record<Call, Promise<void>>> = {};
+
+  private owner: 'screens' | 'leaving' | 'native' = 'native';
+  private leftAtMs = 0;
+  private lastId = 0;
+  private givenAt = new Map<number, { kept: KeptPlace | null; known: NativeReturn['known']; moved: NativeReturn['moved'] }>();
+  private listener: ((e: { shown: boolean; atMs: number }) => void) | null = null;
+  /** Events the web code has not run yet, while it is frozen. */
+  private frozen: Array<{ shown: boolean; atMs: number }> | null = null;
+
+  constructor(
+    readonly player: SharedPlayer,
+    readonly drive: FakeDrive,
+  ) {}
+
+  get ownsPlace(): boolean {
+    if (this.owner === 'leaving' && Date.now() - this.leftAtMs >= 15_000) this.owner = 'native';
+    return this.owner === 'native';
+  }
+
+  // ---- the phone
+
+  leaveScreen(): void {
+    this.onScreenNow = false;
+    this.leftAtMs = Date.now();
+    if (!this.ownsPlace) this.owner = 'leaving';
+    this.tell({ shown: false, atMs: this.leftAtMs });
+  }
+  showAgain(): void {
+    this.onScreenNow = true;
+    this.tell({ shown: true, atMs: Date.now() });
+  }
+  freeze(): void {
+    this.frozen = [];
+  }
+  thaw(): void {
+    const events = this.frozen ?? [];
+    this.frozen = null;
+    for (const e of events) this.tell(e);
+  }
+  private tell(e: { shown: boolean; atMs: number }): void {
+    if (this.frozen) this.frozen.push(e);
+    else this.listener?.(e);
+  }
+  /** The page is gone; the service lives on, and owns the place until the screens take it back. */
+  pageDied(): void {
+    this.listener = null;
+    this.frozen = null;
+    this.owner = 'native';
+  }
+
+  /** Android ended the service, and starts it again: what is on disk is all it has. */
+  restart(): void {
+    this.player.loaded = null;
+    this.player.state = 'idle';
+    this.owner = 'native';
+  }
+
+  /** Heard natively up to here, and saved on the phone. */
+  hear(offsetMs: number, partIndex = 0): void {
+    if (this.frozen) Object.assign(this.player.loaded!, { partIndex, offsetMs });
+    else this.player.reach(offsetMs, partIndex);
+    this.save();
+  }
+  play(): void {
+    this.state('playing');
+    this.pausedAtMs = null;
+  }
+  stop(): void {
+    this.state('paused');
+    this.pausedAtMs = Date.now();
+    this.save();
+  }
+  private state(s: PlayerState): void {
+    if (this.frozen) this.player.state = s;
+    else this.player.emitState(s);
+  }
+  private save(finished = false): void {
+    const { partIndex, offsetMs, sources } = this.player.loaded!;
+    const fileId = sources[partIndex]!.fileId;
+    const parts = this.handoff?.book.parts ?? [];
+    if (parts[partIndex]?.fileId !== fileId) return; // not the book it was handed
+    this.kept = {
+      partFileId: fileId,
+      partOffsetMs: offsetMs,
+      bookPositionMs: parts.slice(0, partIndex).reduce((sum, p) => sum + p.durationMs, 0) + offsetMs,
+      speed: this.player.rate,
+      finished,
+      listenedAt: new Date().toISOString(),
+      base: this.known?.version ?? this.handoff!.base,
+    };
+  }
+  /** One attempt to send, as on pause. */
+  send(): string {
+    if (!this.handoff || !this.ownsPlace) return 'nothing';
+    const name = `progress/${this.handoff.book.id}.json`;
+    const { action, ...rest } = attempt(this.handoff, this.known, this.kept, this.drive.appData(name), new Date().toISOString());
+    if ('record' in rest) {
+      const text = JSON.stringify(rest.record);
+      this.drive.writeAppData(name, text);
+      this.written.push(text);
+      this.known = { record: rest.record, version: this.drive.appData(name)!.version };
+      this.kept = null;
+    }
+    return action;
+  }
+
+  // ---- BardNative
+
+  private async answer(call: Call, entry: string = call): Promise<void> {
+    if (call !== 'mayWrite') this.calls.push(entry);
+    const failing = this.fails[call] ?? 0;
+    if (failing > 0) this.fails[call] = failing - 1;
+    await this.waits[call];
+    if (failing > 0) throw new Error(`${call} failed`);
+  }
+  async putHandoff(handoff: Handoff): Promise<void> {
+    await this.answer('putHandoff');
+    if (this.ownsPlace) {
+      this.ignored++;
+      return;
+    }
+    this.handoff = structuredClone(handoff);
+    this.handoffs.push(this.handoff);
+    this.known = null;
+  }
+  async leave(): Promise<void> {
+    if (!this.onScreenNow) this.owner = 'native';
+    await this.answer('leave');
+  }
+  async mayWrite(): Promise<boolean> {
+    await this.answer('mayWrite');
+    return !this.ownsPlace;
+  }
+  async takeBack(): Promise<{ id: number; place: NativeReturn | null }> {
+    if (!this.onScreenNow) {
+      await this.answer('takeBack', 'takeBack!');
+      throw new Error('not on screen');
+    }
+    this.owner = 'native';
+    const id = ++this.lastId;
+    const { handoff, known, kept, moved, player } = this;
+    this.givenAt.set(id, { kept, known, moved });
+    const { loaded } = player;
+    const place: NativeReturn | null = handoff && {
+      bookId: handoff.book.id,
+      known,
+      kept,
+      moved,
+      live: loaded && {
+        fileIds: loaded.sources.map((s) => s.fileId),
+        partIndex: loaded.partIndex,
+        offsetMs: loaded.offsetMs,
+        playing: player.state === 'playing',
+        speed: player.rate,
+        finished: kept?.finished ?? known?.record.finished ?? false,
+        sleep: this.sleep,
+        pausedAtMs: this.pausedAtMs,
+        lookedAtMs: this.lookedAtMs,
+      },
+    };
+    const text = JSON.stringify(place);
+    await this.answer('takeBack');
+    return { id, place: JSON.parse(text) as NativeReturn | null };
+  }
+  async returned(id: number): Promise<void> {
+    await this.answer('returned');
+    const given = this.givenAt.get(id);
+    if (!given) return;
+    if (this.kept === given.kept) this.kept = null;
+    if (this.moved === given.moved) this.moved = null;
+    if (this.onScreenNow && id === this.lastId) this.owner = 'screens';
+  }
+  async pause(): Promise<void> {
+    await this.answer('pause');
+    this.player.pause();
+    this.pausedAtMs = Date.now();
+    this.save();
+  }
+  onScreen(cb: (e: { shown: boolean; atMs: number }) => void): () => void {
+    this.listener = cb;
+    return () => {
+      if (this.listener === cb) this.listener = null;
+    };
+  }
+}

@@ -111,6 +111,20 @@ export interface PlatformPlayer {
   readFrequency?(into: Uint8Array): number;
 }
 
+/**
+ * Plan 3.1: on a platform where another part of Bard plays and keeps the place
+ * while Bard is off screen. It decides when the screens may save and send one.
+ */
+export interface Handover {
+  /** Takes the place back for the first time. Resolves when that is done, or has failed once: it goes on trying. */
+  start(): Promise<void>;
+  /** Resolves once the place is back, so a book may be opened. Rejects when that keeps failing. */
+  ready(): Promise<void>;
+  /** Whether the screens own the place right now. Asks the other part, as what was true earlier may not be. */
+  owns(): Promise<boolean>;
+  dispose(): void;
+}
+
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
 export interface ScreenLock {
   /** False where the platform cannot do it: the button is hidden there. */

@@ -24,6 +24,7 @@ import type {
   Auth,
   Downloads,
   FileSinkFactory,
+  Handover,
   KeyValueStore,
   PlatformPlayer,
   PlaySource,
@@ -79,6 +80,8 @@ export interface PlatformImpl {
   prepareCover(file: Blob): Promise<CoverImage>;
   /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
+  /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
+  createHandover?(ctx: AppContext): Handover;
 }
 
 /**
@@ -190,6 +193,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
+    ...(platform.createHandover ? { ownsPlace: async () => (await ctx.handover?.owns()) ?? false } : {}),
     now: deps.now && (() => deps.now!().getTime()),
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.
@@ -404,6 +408,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const entry = await index.ensure(raw);
       books.addEntry(entry);
       if (ticket !== openTicket) return { kind: 'superseded' as const };
+      if (ctx.handover) {
+        // Bard may have left the screen meanwhile, and the place with it.
+        await ctx.handover.ready();
+        if (ticket !== openTicket) return { kind: 'superseded' as const };
+      }
       books.opened(entry);
       // As they show now: an edit may have come meanwhile.
       const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
@@ -445,6 +454,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
   };
   ctx.services = createServices(ctx);
+  ctx.handover = platform.createHandover?.(ctx);
 
   // Auth state → store (covers the auth ctor's initial reload()).
   authState.set(auth.state());
@@ -588,6 +598,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   authState.set(ctx.auth.state());
   libraryStatus.set('ok');
   replaceDisposer('lifecycle', installLifecycle(ctx));
+  if (ctx.handover) replaceDisposer('handover', () => ctx.handover?.dispose());
 
   // Finding #4 / plan 1.2 Task 8: everything the first screen needs comes
   // from local state, before any network call and whatever the auth state —
@@ -598,12 +609,19 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);
     await ctx.index.loadLocal().catch(() => {});
     ctx.books.setEntries(ctx.index.all());
+  }
+  if (ctx.handover) {
+    // Before a place shows, and before anything is sent or looked up.
+    await hydrateDownloads(ctx);
+    await ctx.handover.start();
+  }
+  if (ctx.getRootId()) {
     const cached = await loadCachedProgressView(ctx.local, currentTitles(ctx.books)).catch(() => null);
     if (cached) {
       progressByBook.set(cached.records);
       ctx.books.setTitles(cached.titles);
     }
-    await hydrateDownloads(ctx);
+    if (!ctx.handover) await hydrateDownloads(ctx);
   }
 
   // Plan 1.2 Task 8: the SW wait and all Drive work run after startup.
