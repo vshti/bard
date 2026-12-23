@@ -11,6 +11,8 @@ import { DEFAULT_SETTINGS } from '../../../src/core/player/rules';
 import { partsOfEntry } from '../../../src/core/sync/place';
 import type { PendingOpenResult, ProgressRecord } from '../../../src/core/sync/records';
 import { SyncEngine, type AppDataStore } from '../../../src/core/sync/syncEngine';
+import { createServices } from '../../../src/app/services';
+import type { AppContext, ConflictEntry } from '../../../src/ui/stores/app';
 import type { Book } from '../../../src/core/types';
 import type { KeyValueStore, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource } from '../../../src/platform/types';
 
@@ -158,8 +160,9 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
   sync.onConflict((bookId) => {
     if (controller.currentBookId !== bookId) return;
     if (follow) return void controller.recheck();
+    const token = controller.decisionToken() ?? undefined;
     void sync.open(bookId).then((r) => {
-      if (r.kind === 'conflict' || r.kind === 'other-device') void controller.requestDecision(r);
+      if (r.kind === 'conflict' || r.kind === 'other-device') void controller.requestDecision(r, token);
     });
   });
   let state!: ControllerState;
@@ -168,6 +171,7 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
   controller.moved.subscribe((m) => (moved = m));
   let asked: PendingOpenResult | null = null;
   controller.decision.subscribe((d) => (asked = d));
+  const services = createServices({ sync, controller } as unknown as AppContext);
   return {
     kv,
     net,
@@ -179,6 +183,11 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     moved: () => moved,
     /** The question on screen. */
     asked: () => asked,
+    /** Taps one of the places asked about, as `ConflictHost` does; `null` is "Stay here" without a place here. */
+    answer(place: ConflictEntry | ProgressRecord | null) {
+      if (asked?.kind !== 'conflict') return controller.choose(place ?? { bookPositionMs: 0 }, controller.decisionToken()!);
+      return services.chooseConflict(place as ConflictEntry);
+    },
     local: () => kv.map.get(PROGRESS.replace('.json', '')) as ProgressRecord,
     open(e: IndexEntry) {
       entry = e;

@@ -24,7 +24,7 @@
  */
 import type { Readable } from 'svelte/store';
 import type { IndexEntry } from '../library';
-import { pickLatest, withOwn } from '../sync/latest';
+import { pickLatest, withOwn, withReturned } from '../sync/latest';
 import {
   entryOf,
   listenedAtOf,
@@ -111,7 +111,13 @@ export type { PendingOpenResult, PositionMove };
 export interface DecisionToken {
   bookId: string;
   gen: number;
+  /** What was on screen, how many answers the user had given, and where the player was. */
+  question: PendingOpenResult | null;
+  answers: number;
+  at: Spot;
 }
+
+type ConflictQuestion = Extract<PendingOpenResult, { kind: 'conflict' }>;
 
 /**
  * Plan 1.2 Task 2 (C1): `open()` result. `superseded` is controller-only: a
@@ -207,6 +213,14 @@ export class PlayerController {
   private readonly answering = new Map<string, Promise<unknown>>();
   /** A re-check waiting for its turn: it looks afresh, so later questions join it. */
   private waiting: { gen: number; run: Promise<void> } | null = null;
+  /** The user's answer being applied; looks wait for it. Never rejects. */
+  private choosing: Promise<void> | null = null;
+  /** Counts the user's answers: what was found before one is not applied after it. */
+  private answers = 0;
+  /** Counts loads: a seek that ends after one was in the place before it. */
+  private loads = 0;
+  /** Plan 3.1: `OpenResult.returns` of what the player stands on. */
+  private returns = 0;
   /** R4: an answer failed during playback; the next pause tries again. */
   private unanswered = false;
   /** R21: a Play that looks at Drive first; cleared when it starts or is called off. */
@@ -460,6 +474,7 @@ export class PlayerController {
     this.lastRecord = null;
     this.unanswered = false;
     this.finishedHere = false;
+    this.returns = 0;
     if (this.notice.current?.bookId !== book.id || this.notice.current.missing) this.notice.set(null);
     this.notice.setPlaying(false);
     this.setNames(book, entry);
@@ -492,6 +507,7 @@ export class PlayerController {
       this.ask(result);
     }
     if (result.kind === 'ok' || result.kind === 'none') {
+      this.returns = result.returns ?? 0;
       // The opened position is already what sync holds: not a change to save.
       this.lastSavedKey = this.saveKey();
     }
@@ -539,11 +555,15 @@ export class PlayerController {
    * Plan 1.5 Task 2: with `followLastPosition` on, the newest listening
    * answers it (`settle`); otherwise, or while a prompt already shows, the
    * user does. Never rejects, so callers need not await it.
+   *
+   * `token`: from before Drive was asked. When the user has answered since,
+   * `result` may be what they answered: Drive is asked again.
    */
-  requestDecision(result: PendingOpenResult): Promise<void> {
+  requestDecision(result: PendingOpenResult, token?: DecisionToken): Promise<void> {
     const bookId = result.kind === 'conflict' ? result.record.bookId : result.remote.bookId;
     if (this.bookId === null || bookId !== this.bookId) return Promise.resolve();
-    if (this.answering.has(bookId)) return this.recheck();
+    const answered = token !== undefined && token.answers !== this.answers;
+    if (answered || this.choosing || this.answering.has(bookId)) return this.recheck();
     if (this.pendingDecision || !this.getSettings().followLastPosition) {
       this.ask(result);
       return Promise.resolve();
@@ -612,24 +632,56 @@ export class PlayerController {
     question: PendingOpenResult | null,
     gen: number,
   ): Promise<ControllerOpenResult> {
+    const result = await this.settleOnce(bookId, question, gen);
+    // Plan 3.1: Undo is refused until the player stands on what came back.
+    if (result.kind === 'ok' || result.kind === 'none') this.returns = result.returns ?? 0;
+    return result;
+  }
+
+  private async settleOnce(
+    bookId: string,
+    question: PendingOpenResult | null,
+    gen: number,
+  ): Promise<ControllerOpenResult> {
     const overtaken = { kind: 'superseded' } as const;
     let result: OpenResult | null = question;
     let asked = question;
     /** The gate was closed here, over a place the player still has loaded. */
     let placed = false;
+    /** The question that was on screen before what Drive says now took its place. */
+    let closed: PendingOpenResult | null = null;
     /** Where this device was before any move. */
     let home: ConflictEntry | null = null;
     for (let tries = 0; ; tries++) {
       try {
+        await this.choosing;
+        if (gen !== this.openGen) return overtaken;
+        const { answers } = this;
         if (!result) {
           await this.savesDone();
           result = await this.look(bookId, gen);
           if (gen !== this.openGen) return overtaken;
+          if (answers !== this.answers) {
+            // Found before the user answered: that must not go over the answer.
+            result = null;
+            tries--;
+            continue;
+          }
+          const before = this.pendingDecision;
+          if (before && this.sync.lookFailed(bookId) && result.returns !== before.returns) {
+            result = withReturned(before, result, this.sync.deviceId, this.book) ?? result;
+          }
         }
         const pending = result.kind === 'conflict' || result.kind === 'other-device' ? result : null;
-        // Asked about before, but Drive has it settled: that question goes, or it could be
+        // Asked about before, but it is settled: that question goes, or it could be
         // answered without a place that came back since (plan 3.1).
-        if (!pending && !this.sync.lookFailed(bookId)) this.setDecision(null);
+        const old = this.pendingDecision;
+        if (old && !pending && (!this.sync.lookFailed(bookId) || result.returns !== old.returns)) {
+          // It offered this device's place, maybe the only one to do so: Undo does now.
+          home ??= pickLatest(old, this.sync.deviceId, this.book).previous;
+          closed = old;
+          this.setDecision(null);
+        }
         if (this.pendingDecision || (pending && !this.getSettings().followLastPosition)) {
           if (pending) this.ask(pending, result !== question);
           return result;
@@ -703,6 +755,9 @@ export class PlayerController {
         const { latest, previous } = pickLatest(weighed, this.sync.deviceId, this.book);
         // Asked again: a place of this device that came back since is where it was (plan 3.1).
         if (!home || previous?.deviceId === this.sync.deviceId) home = previous ?? home ?? latest;
+        // Plan 3.1: it came back after the player had moved to later listening. Undo goes to it from now on.
+        const cameBack = (pending.returns ?? 0) !== this.returns;
+        if (cameBack && pending.kind === 'other-device' && pending.local && weighed !== pending) home = entryOf(pending.local);
         let record: ProgressRecord;
         if (weighed.kind === 'other-device' && (!weighed.local || previous)) {
           const { remote } = weighed;
@@ -721,7 +776,7 @@ export class PlayerController {
         if (gen !== this.openGen) return overtaken;
         if (!(await this.arrive(record, listenedAtOf(record), placed, gen))) return overtaken;
         this.announce(bookId, { ...record, deviceName: latest.deviceName }, home);
-        return { kind: 'ok', record };
+        return { kind: 'ok', record, returns: weighed.returns };
       } catch (err) {
         if (gen !== this.openGen) return overtaken;
         this.lookedAtMs = NEVER; // what it found was not taken over
@@ -739,6 +794,10 @@ export class PlayerController {
         if (asked) {
           this.ask(asked);
           return asked;
+        }
+        if (closed) {
+          this.ask(closed); // that place did not load either
+          return closed;
         }
         if (placed) this.reopenGate();
         throw err;
@@ -841,14 +900,15 @@ export class PlayerController {
   /**
    * Plan 1.5 Task 2: returns to where this device was before the last move.
    * The user's own choice, so it counts as listening now and the other
-   * devices follow it. If it fails, the player stays usable where it is and
-   * the bar comes back.
+   * devices follow it. Like `choose`, it is applied once it is stored: the
+   * upload may take for ever. If it fails, the player stays usable where it is
+   * and the bar comes back.
    */
   async undoMove(): Promise<void> {
     const move = this.notice.current;
     if (!move?.previous || move.bookId !== this.bookId) return;
     const { bookId, previous } = move;
-    const gen = this.openGen;
+    const { openGen: gen, returns } = this;
     this.notice.set(null); // a second click finds nothing to undo
     this.starting = null;
     const resume = this.playing;
@@ -861,10 +921,11 @@ export class PlayerController {
     };
     leave();
     await this.inTurn(bookId, async () => {
+      await this.choosing;
       if (gen === this.openGen) leave(); // an answer that ran first may have reopened it
       try {
         await this.saving;
-        const record = await this.sync.resolve(bookId, previous);
+        const record = await onceStored((stored) => this.sync.resolve(bookId, previous, { asked: { returns } }, stored));
         if (gen !== this.openGen) return; // recorded, but another open has the player
         this.setDecision(null);
         if (!(await this.arrive(record, resume ? '' : previous.listenedAt, false, gen))) return;
@@ -872,7 +933,7 @@ export class PlayerController {
       } catch (err) {
         if (gen !== this.openGen || this.pendingDecision || !placed) return;
         this.reopenGate();
-        this.notice.set(move);
+        if (!this.notice.current) this.notice.set(move); // or it has moved again since
         if (err instanceof RemoteMovedError) {
           // Plan 3.1: listening came back that this bar knew nothing of. It decides.
           void this.recheck();
@@ -889,9 +950,9 @@ export class PlayerController {
    * did not have. Looks again, and asks with that place in it, whatever the
    * setting: the user was choosing. The old question stays up until then.
    */
-  async askAgain(token = this.decisionToken()): Promise<void> {
-    if (!token) return;
-    const { bookId, gen } = token;
+  private async askAgain(): Promise<void> {
+    const { bookId, openGen: gen } = this;
+    if (bookId === null) return;
     await this.inTurn(bookId, async () => {
       if (gen === this.openGen && this.pendingDecision) await this.settle(bookId, null, gen);
     });
@@ -915,13 +976,50 @@ export class PlayerController {
 
   /**
    * Plan 1.2 Task 2: the one way a chosen position is applied — "Resume
-   * there", "Stay here", a conflict entry, or a foreground re-check.
-   * Speed, finished state and pause start come first, then the position;
-   * the decision ends and the gate opens (plan 1.1 #20).
+   * there", "Stay here", a conflict entry (`chooseEntry`), or a foreground
+   * re-check. Speed, finished state and pause start come first, then the
+   * position; the decision ends and the gate opens (plan 1.1 #20).
+   *
+   * With a `token` from before a wait, nothing happens when what was chosen
+   * from is no longer there: another question, another answer, or the user
+   * moved on in the book.
    */
   async choose(choice: PositionChoice, token?: DecisionToken): Promise<void> {
+    if (!token || this.isCurrent(token)) await this.answer(choice);
+  }
+
+  /** A place of the conflict on screen. Applied as soon as it is stored, so no upload can end after later listening. */
+  async chooseEntry(entry: ConflictEntry): Promise<void> {
+    const question = this.pendingDecision;
+    if (question?.kind !== 'conflict') return;
+    await this.answer({ ...question.record, ...entry, updatedAt: entry.listenedAt }, question);
+  }
+
+  private isCurrent({ bookId, gen, question, answers, at }: DecisionToken): boolean {
+    if (bookId !== this.bookId || gen !== this.openGen) return false;
+    if (question !== this.pendingDecision || answers !== this.answers) return false;
+    return question !== null || sameSpot(at, this.at);
+  }
+
+  private async answer(choice: PositionChoice, conflict?: ConflictQuestion): Promise<void> {
     if (!this.timeline) return;
-    if (token && (token.bookId !== this.bookId || token.gen !== this.openGen)) return;
+    this.answers++;
+    const applying = this.applyAnswer(choice, conflict);
+    const choosing = (this.choosing = applying.then(
+      () => {},
+      () => {},
+    ));
+    let refused = false;
+    try {
+      refused = await applying;
+    } finally {
+      if (this.choosing === choosing) this.choosing = null;
+    }
+    if (refused) await this.askAgain();
+  }
+
+  /** `conflict`: the question the choice is still to be stored for. True when it was refused, and the question is back. */
+  private async applyAnswer(choice: PositionChoice, conflict?: ConflictQuestion): Promise<boolean> {
     const question = this.pendingDecision;
     let record = choice.record ?? null;
     this.setDecision(null);
@@ -934,6 +1032,24 @@ export class PlayerController {
     if (choice.speed !== undefined) this.setSpeed(choice.speed);
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
     this.pausedAtMs = Number.isNaN(t) ? null : t;
+    /** The question stays up: the answer was not stored. */
+    const reask = (): void => {
+      this.setSpeed(speed);
+      Object.assign(this, { finished, pausedAtMs });
+      this.setDecision(question);
+    };
+    if (conflict) {
+      const { bookPositionMs, partFileId = '', partOffsetMs = 0 } = choice;
+      const place = { bookPositionMs, partFileId, partOffsetMs };
+      try {
+        record = await onceStored((stored) => this.sync.resolve(conflict.record.bookId, place, { asked: conflict }, stored));
+      } catch (err) {
+        if (gen === this.openGen) reask();
+        if (err instanceof RemoteMovedError) return gen === this.openGen;
+        throw err;
+      }
+      if (gen !== this.openGen) return false;
+    }
     if (question?.kind === 'other-device') {
       // R12: before the gate opens, so the next save builds on Drive's version.
       // R15: "Stay here" is stored with it; the two places are never the same.
@@ -941,16 +1057,14 @@ export class PlayerController {
       const stay = local && equalPlace(local, choice) ? local : undefined;
       let stored: ProgressRecord | null = null;
       try {
-        stored = await this.sync.answered(remote.bookId, stay);
+        stored = await this.sync.answered(remote.bookId, stay, question);
       } catch (err) {
         if (err instanceof RemoteMovedError && gen === this.openGen) {
-          this.setSpeed(speed);
-          Object.assign(this, { finished, pausedAtMs });
-          this.setDecision(question);
-          return this.askAgain();
+          reask();
+          return true;
         }
       }
-      if (gen !== this.openGen) return;
+      if (gen !== this.openGen) return false;
       if (stay) record = stored;
       else if (equalPlace(remote, choice)) {
         // Going back to the older of the two is a choice made now, as in `resolve`.
@@ -959,7 +1073,10 @@ export class PlayerController {
       }
     }
     try {
-      if (await this.loadPosition(choice, gen)) this.lastRecord = record;
+      if (await this.loadPosition(choice, gen)) {
+        this.lastRecord = record;
+        if (question) this.returns = question.returns ?? 0;
+      }
     } catch (err) {
       if (wasOpen && gen === this.openGen) {
         this.setSpeed(speed);
@@ -968,11 +1085,13 @@ export class PlayerController {
       }
       throw err;
     }
+    return false;
   }
 
   /** Final review: the token a later `choose` for the current open must carry. */
   decisionToken(): DecisionToken | null {
-    return this.bookId === null ? null : { bookId: this.bookId, gen: this.openGen };
+    const { bookId, openGen: gen, pendingDecision: question, answers, at } = this;
+    return bookId === null ? null : { bookId, gen, question, answers, at };
   }
 
   /** The open book's id, or null. */
@@ -1017,6 +1136,7 @@ export class PlayerController {
     }
     if (gen !== this.openGen) return false;
     fresh?.opened();
+    this.loads++;
     this.rewoundFrom = null;
     this.lost = missing
       ? { partFileId: place.partFileId ?? '', partOffsetMs: place.partOffsetMs ?? 0, bookPositionMs: place.bookPositionMs }
@@ -1157,7 +1277,9 @@ export class PlayerController {
     if (this.sleep?.kind === 'endOfChapter') {
       this.sleepEndMs = this.timeline.chapterAt(this.bookMsOfSpot(target)).endMs;
     }
+    const { loads } = this;
     await this.player.seek(target.partIndex, target.offsetMs);
+    if (loads !== this.loads) return; // the book, or later listening, was loaded meanwhile
     this.rewoundFrom = rewoundFrom; // before `noteSpot`: a new chapter saves
     if (!rewoundFrom) this.lost = null;
     this.noteSpot(target);

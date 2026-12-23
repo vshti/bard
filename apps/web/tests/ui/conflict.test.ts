@@ -41,6 +41,7 @@ type FakeCtx = {
     canSetVolume: boolean;
     applyPosition: ReturnType<typeof vi.fn>;
     choose: ReturnType<typeof vi.fn>;
+    chooseEntry: ReturnType<typeof vi.fn>;
     decisionToken: ReturnType<typeof vi.fn>;
     setSpeed: ReturnType<typeof vi.fn>;
     setSleepTimer: ReturnType<typeof vi.fn>;
@@ -70,6 +71,9 @@ function makeFakeCtx(): FakeCtx {
       applyPosition: vi.fn(async () => {}),
       // Like the real controller: choosing ends the decision, which the store mirrors.
       choose: vi.fn(async () => {
+        openResult.set(null);
+      }),
+      chooseEntry: vi.fn(async () => {
         openResult.set(null);
       }),
       // Final review: choices carry the open they answer.
@@ -224,16 +228,8 @@ describe('ConflictPrompt', () => {
 
     await fireEvent.click(buttons[iPadIdx]!);
     await vi.waitFor(() => {
-      expect(fakeCtx().sync.resolve).toHaveBeenCalledWith('wok', {
-        bookPositionMs: 75_000,
-        partFileId: 'f-wok',
-        partOffsetMs: 5_000,
-      });
+      expect(fakeCtx().controller.chooseEntry).toHaveBeenCalledWith(ENTRY_NEW);
     });
-    expect(fakeCtx().controller.choose).toHaveBeenCalledWith(
-      expect.objectContaining({ bookPositionMs: 75_000, speed: 1.4 }),
-      { bookId: 'wok', gen: 1 },
-    );
     expect(screen.queryByText(/Which one\?/)).not.toBeInTheDocument();
   });
 

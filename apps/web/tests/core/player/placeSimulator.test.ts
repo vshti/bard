@@ -11,6 +11,11 @@
  * gives back can come at any moment of a look. After every step the last place
  * listened to on the phone must still be somewhere.
  *
+ * In both kinds an upload can hang while the user answers, looks again and plays
+ * on; it ends later, or never. Answers go through the app's own functions. A
+ * device that was the last one listened to stands where that was, whatever ends
+ * late.
+ *
  * Some lives ask instead of following. Some are the phone's alone: there the
  * finished mark must end as it was last set, which between devices has rules of
  * its own.
@@ -19,7 +24,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IndexEntry } from '../../../src/core/library/index';
 import { samePlace } from '../../../src/core/sync/place';
 import { listenedAtOf, type ProgressRecord } from '../../../src/core/sync/records';
-import { RemoteMovedError, type AppDataStore } from '../../../src/core/sync/syncEngine';
+import type { AppDataStore } from '../../../src/core/sync/syncEngine';
 import type { Handoff, KeptPlace, NativeReturn } from '../../../src/platform/capacitor/bridge';
 import { attempt } from '../sync/nativePart';
 import { BOOK, Drive, Kv, MIN, PROGRESS, START, at, device, settle } from './placeDevices';
@@ -69,8 +74,12 @@ async function live(seed: number, withPhone = false): Promise<void> {
   const folder = [add(), add(), add()];
   const log: string[] = [];
   const heard = new Set<string>(); // every place where somebody stopped
+  /** What the other devices listened to. */
+  const theirs: Entry[] = [];
   let last: Entry | null = null;
   let lastOn = '';
+  /** Whether the player of `lastOn` must stand there: nobody has opened or answered anything on it since. */
+  let stands = false;
   /** The last place listened to on the phone, until it was offered as Undo there, or answered by somebody. */
   let ours: Entry | null = null;
   /** The finished mark last set in a life of the phone alone; null: not to be told. */
@@ -113,14 +122,89 @@ async function live(seed: number, withPhone = false): Promise<void> {
     return put(name, text);
   };
 
+  /** Processes that are gone. */
+  const ended = new Set<unknown>();
+  /** What is on its way in it changes nothing on the device any more. */
+  const end = (s: Sim) => {
+    ended.add(s.d);
+    s.d.net.offline = true;
+    const kv = new Kv();
+    for (const [k, v] of s.kv.map) kv.map.set(k, structuredClone(v));
+    s.kv = kv;
+  };
+
+  /** Uploads of a device. One that hangs lands later, also when Bard is gone, or never. */
+  const uploadsOf = (id: string, current: () => unknown, sending: () => void = () => {}) => {
+    let hangs = false;
+    let held: Array<(lands: boolean) => Promise<void>> = [];
+    const store: AppDataStore = {
+      get: drive.get,
+      del: drive.del,
+      list: drive.list,
+      put: (name, text) => {
+        sending();
+        if (!hangs) return drive.put(name, text);
+        return new Promise((resolve, reject) => {
+          const others = () => (drive.files.has(name) && (drive.record().deviceId !== id || drive.record().pendingConflict) ? drive.files.get(name)!.version : null);
+          const before = others();
+          const from = current();
+          held.push(async (lands) => {
+            // Over another device's newer record it would be the gap known since Plan 1.5 (N2).
+            if (!lands || others() !== before) return reject(new TypeError('Failed to fetch'));
+            // Drive can't refuse an old mark either. At the same place nothing sends the newer one again (N2, as on the web).
+            const [was, is] = [drive.files.get(name)?.text, text].map((t) => t && (JSON.parse(t) as ProgressRecord).finished);
+            if (was !== is || is !== flag) [flag, flagsAgree] = [null, false];
+            if (ended.has(from)) orphan = true;
+            late = true;
+            const sent = drive.put(name, text);
+            late = false;
+            resolve(await sent);
+            log.push(`late upload of ${id} lands`);
+          });
+        });
+      },
+    };
+    return {
+      store,
+      hang: () => void (hangs = true),
+      held: () => held.length,
+      async release(lands: boolean) {
+        hangs = false;
+        while (held.length) {
+          const all = held;
+          held = [];
+          for (const over of all) await over(lands);
+          await settle();
+        }
+      },
+    };
+  };
+
   const start = (id: string, kv = new Kv(), store: AppDataStore = drive) => {
     const d = device(store, id, { follow, kv, lookAgain: async () => entry(folder, r.chance(0.1)) });
+    if (process.env.SIM_SHOW) {
+      const text = (e: { partFileId: string; partOffsetMs: number }) => `${e.partFileId}@${e.partOffsetMs / MIN}`;
+      d.controller.decision.subscribe((q) => log.push(`  ${id} is asked ${!q ? 'nothing' : q.kind === 'conflict' ? q.entries.map(text).join() : [q.local, q.remote].map((e) => e && text(e)).join()}`));
+      d.controller.moved.subscribe((m) => log.push(`  ${id} bar ${m ? `to ${m.toMs / MIN} of the book, back to ${m.previous && text(m.previous)}` : 'closed'}`));
+    }
+    // Play goes back a little, and a look under way saves that.
+    const play = d.player.play.bind(d.player);
+    d.player.play = () => {
+      heard.add(`${d.player.sources[d.player.part]!.fileId}@${d.player.ms}`);
+      return play();
+    };
     // Offered as Undo: what comes of it is the user's choice.
     if (id === 'd0') d.controller.moved.subscribe((m) => m?.previous && ours && same({ ...m.previous, at: 0 }, ours) && (ours = null));
     return { id, kv, known: [...folder], d };
   };
   type Sim = ReturnType<typeof start>;
-  const devices = Array.from({ length: 2 + r.int(2) }, (_, i) => start(`d${i}`));
+  const devices: Sim[] = [];
+  const uploads = Array.from({ length: 2 + r.int(2) }, (_, i) =>
+    uploadsOf(`d${i}`, () => devices[i]!.d, () => i === 0 && phone?.sending()),
+  );
+  const uploadsBy = (s: Sim) => uploads[devices.indexOf(s)]!;
+  let phone: ReturnType<typeof phoneOf> | null = null;
+  uploads.forEach(({ store }, i) => devices.push(start(`d${i}`, new Kv(), store)));
 
   /** As far as it goes: an upload that hangs is not waited for. */
   const flush = async (s: Sim) => {
@@ -129,8 +213,10 @@ async function live(seed: number, withPhone = false): Promise<void> {
   };
 
   const relaunch = async (s: Sim, offline: boolean, fresh: boolean) => {
-    if (s === devices[0]) phone?.kill();
-    const next = start(s.id, s.kv, phone && s === devices[0] ? phone.store : drive);
+    if (s.id === lastOn) stands = false;
+    if (phone && s === devices[0]) phone.kill();
+    else end(s);
+    const next = start(s.id, s.kv, uploadsBy(s).store);
     next.known = fresh && !offline ? [...folder] : s.known;
     next.d.net.offline = offline;
     Object.assign(s, next);
@@ -165,6 +251,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
     last = { partFileId, partOffsetMs, at: Date.now() };
     lastOn = id;
     if (id === 'd0') ours = last;
+    else theirs.push(last);
   };
 
   /** The user's own choice counts as listening from the moment it is stored; its upload can hang. */
@@ -175,27 +262,33 @@ async function live(seed: number, withPhone = false): Promise<void> {
     if (failed) throw failed;
     const local = s.d.local();
     if (local?.deviceId === s.id && local.listenedAt === new Date().toISOString()) stopped(s.id, local.partFileId, local.partOffsetMs);
+    stands = false;
+  };
+
+  /** Looks once more, or not; the audio may not load just then, and following on asks. */
+  const look = async (s: Sim, turns: number) => {
+    s.d.player.failLoad = r.chance(0.2);
+    void s.d.controller.recheck();
+    if (r.chance(0.3)) void s.d.controller.recheck();
+    for (let i = r.int(turns); i > 0; i--) await Promise.resolve();
+  };
+
+  /** A device that was listened to last is still there, and ready to go on. */
+  const standing = () => {
+    const s = devices.find((x) => x.id === lastOn);
+    if (!s || !stands || !last || s.d.state().awaitingDecision) return;
+    const { part, ms, sources } = s.d.player;
+    const here = { partFileId: sources[part]!.fileId, partOffsetMs: ms, at: 0 };
+    if (!same(here, last)) wrong.push(`${s.id} jumped from ${last.partFileId}@${last.partOffsetMs / MIN} to ${here.partFileId}@${ms / MIN}`);
   };
 
   /** Answers the question on screen, as `ConflictHost` does. */
   const answer = async (s: Sim) => {
-    const { controller, sync, asked } = s.d;
+    const { asked } = s.d;
     const q = asked()!;
     const places = q.kind === 'conflict' ? [...q.entries, ...(q.ownLatest ? [q.ownLatest] : [])] : [q.remote, ...(q.local ? [q.local] : [])];
-    const hidden = s.id === 'd0' && ours && !places.some((e) => same({ ...e, at: 0 }, ours!)) ? ours : null;
-    const token = controller.decisionToken()!;
-    if (q.kind === 'other-device') await controller.choose(q.local && r.chance(0.5) ? q.local : q.remote, token);
-    else {
-      const choice = r.of(q.entries);
-      const { bookPositionMs, partFileId, partOffsetMs } = choice;
-      try {
-        const record = await sync.resolve(BOOK, { bookPositionMs, partFileId, partOffsetMs });
-        await controller.choose({ ...q.record, ...choice, updatedAt: choice.listenedAt, record }, token);
-      } catch (err) {
-        if (!(err instanceof RemoteMovedError)) throw err;
-        await controller.askAgain(token);
-      }
-    }
+    const hidden = withPhone && s.id === 'd0' && ours && !places.some((e) => same({ ...e, at: 0 }, ours!)) ? ours : null;
+    await s.d.answer(q.kind === 'conflict' ? r.of(q.entries) : r.chance(0.5) ? q.local : q.remote);
     const now = s.d.local();
     if (hidden && !asked() && !same({ ...now, at: 0 }, hidden)) wrong.push(`an answer was taken, though ${hidden.partFileId}@${hidden.partOffsetMs / MIN} was not among the places shown`);
     if (!asked() && s.id === 'd0') ours = null; // chosen away, or it is listening from now on
@@ -204,16 +297,24 @@ async function live(seed: number, withPhone = false): Promise<void> {
 
   const listen = async (s: Sim) => {
     const { d } = s;
-    if (d.asked()) {
+    if (r.chance(0.2)) uploadsBy(s).hang();
+    if (r.chance(0.3)) await look(s, 60);
+    d.player.failLoad = false;
+    // Refused, it is asked again: another tap, still without opening the book.
+    for (let taps = 1 + r.int(3); taps > 0 && d.asked(); taps--) {
       now += 1; // later than what was asked about
       at(now);
       await chosen(s, answer(s));
+      if (r.chance(0.3)) await look(s, 60);
+      await settle();
+      d.player.failLoad = false;
     }
     if (!d.player.sources.length || d.state().awaitingDecision) return;
     const undo = d.moved()?.previous;
     if (undo && r.chance(0.2)) {
       now += 1;
       at(now);
+      flag = null; // back from the end of the book, it may go back to not finished too
       await chosen(s, d.controller.undoMove());
       log.push(`${s.id} goes back to ${undo.partFileId}@${undo.partOffsetMs / MIN}`);
       if (d.state().awaitingDecision) return;
@@ -224,6 +325,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
     if (d.player.state !== 'playing') return;
     const { part, ms } = further(d.player.sources.map((x) => x.fileId), { part: d.player.part, ms: d.player.ms }, from);
     stopped(s.id, d.player.sources[part]!.fileId, ms);
+    stands = true;
     d.player.hear(part, ms / MIN);
     expect(d.player.ms).toBe(ms);
     d.player.pause();
@@ -231,7 +333,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
     log.push(`${s.id} heard ${d.player.sources[part]!.fileId}@${ms / MIN}`);
   };
 
-  const phone = withPhone ? phoneOf(devices[0]!) : null;
+  if (withPhone) phone = phoneOf(devices[0]!);
   /** The first device, as the web code and the native part of one Android app. */
   function phoneOf(s: Sim) {
     type Given = Pick<NativeReturn, 'bookId' | 'known' | 'kept'> & { from: KeptPlace | null };
@@ -240,56 +342,15 @@ async function live(seed: number, withPhone = false): Promise<void> {
     let disk: Stored | null = null;
     let owner: 'screens' | 'native' = 'screens';
     let alive = true;
-    let hangs = false;
+    const { store, hang, held, release } = uploads[0]!;
     /** How long the native part takes to say who owns the book. */
     let answersIn = 0;
-    let held: Array<(lands: boolean) => Promise<void>> = [];
-
-    /** Uploads of the screens. One that hangs lands later, also when Bard is gone, or never. */
-    const store: AppDataStore = {
-      get: drive.get,
-      del: drive.del,
-      list: drive.list,
-      put: (name, text) => {
-        if (owner === 'native') wrong.push('the screens sent a place while the native part owned it');
-        if (!hangs) return drive.put(name, text);
-        return new Promise((resolve, reject) => {
-          const others = () => (drive.files.has(name) && (drive.record().deviceId !== s.id || drive.record().pendingConflict) ? drive.files.get(name)!.version : null);
-          const before = others();
-          const from = s.d;
-          held.push(async (lands) => {
-            // Over another device's newer record it would be the gap known since Plan 1.5 (N2).
-            if (!lands || others() !== before) return reject(new TypeError('Failed to fetch'));
-            // Drive can't refuse an old mark either. At the same place nothing sends the newer one again (N2, as on the web).
-            const [was, is] = [drive.files.get(name)?.text, text].map((t) => t && (JSON.parse(t) as ProgressRecord).finished);
-            if (was !== is || is !== flag) [flag, flagsAgree] = [null, false];
-            if (from !== s.d || !alive) orphan = true;
-            late = true;
-            const sent = drive.put(name, text);
-            late = false;
-            resolve(await sent);
-            log.push(`late upload lands`);
-          });
-        });
-      },
-    };
-    const release = async (lands: boolean) => {
-      hangs = false;
-      while (held.length) {
-        const all = held;
-        held = [];
-        for (const end of all) await end(lands);
-        await settle();
-      }
-    };
 
     /** The process ends. What was on its way in it changes nothing on the phone any more. */
     const kill = () => {
-      s.d.net.offline = true;
-      const kv = new Kv();
-      for (const [k, v] of s.kv.map) kv.map.set(k, structuredClone(v));
-      s.kv = kv;
+      end(s);
       alive = false;
+      if (lastOn === s.id) stands = false;
     };
     const guard = () => {
       s.d.sync.setUploadGate(async () => {
@@ -317,7 +378,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
       const word = r.chance(0.7);
       if (word) {
         const settled = s.d.sync.settled(12_000);
-        await vi.advanceTimersByTimeAsync(held.length ? 12_000 : 0);
+        await vi.advanceTimersByTimeAsync(held() ? 12_000 : 0);
         later();
         await settled;
         await handOver();
@@ -325,7 +386,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
       // What it goes on with then is from before: a mark taken away since comes back.
       else if (!flag) flag = null;
       owner = 'native';
-      log.push(`${s.id} leaves the screen${word ? '' : ' without a word'}${held.length ? ', an upload hangs' : ''}`);
+      log.push(`${s.id} leaves the screen${word ? '' : ' without a word'}${held() ? ', an upload hangs' : ''}`);
     };
 
     const nativeListen = () => {
@@ -368,6 +429,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
       disk!.kept = { ...place, speed: 1, finished, listenedAt: new Date().toISOString(), base: version() };
       if (end) flag = true;
       stopped(s.id, files[part]!, ms);
+      stands = false;
       log.push(`native heard ${files[part]}@${ms / MIN}${finished ? ', finished' : ''}`);
     };
 
@@ -419,6 +481,11 @@ async function live(seed: number, withPhone = false): Promise<void> {
           answersIn = 0;
           await settle();
         }
+        // A look that ran first moved on to later listening elsewhere, under this phone's name. It wins; Undo
+        // can't offer the place that comes only now: nobody may look before the return.
+        const local = s.d.local();
+        const elsewhere = local && theirs.some((e) => same(e, { ...local, at: 0 }) && e.at === Date.parse(listenedAtOf(local)));
+        if (looking && ours && elsewhere && Date.parse(listenedAtOf(local)) > ours.at && !holds().some((e) => same(e, ours!))) ours = null;
         log.push(`${s.id} takes back${s.d.net.offline ? ' offline' : ''}${looking ? ' during a look' : ''}`);
         await settle();
         check('taken back');
@@ -442,7 +509,13 @@ async function live(seed: number, withPhone = false): Promise<void> {
       if (disk) Object.assign(disk, { known: null, kept: null, from: null, full: true });
       // The bar offers where the native part was before it moved.
       if (moved && ours && same({ ...moved, at: 0 }, ours)) ours = null;
-      void s.d.open(entry(s.known, r.chance(0.2)));
+      // The book can still be open, with a question or a bar from before.
+      if (!s.d.controller.currentBookId || r.chance(0.6)) void s.d.open(entry(s.known, r.chance(0.2)));
+      else {
+        void s.d.controller.recheck();
+        await settle();
+        if (r.chance(0.5)) await listen(s);
+      }
       await settle();
       await flush(s);
       if (r.chance(0.9)) await handOver();
@@ -463,6 +536,10 @@ async function live(seed: number, withPhone = false): Promise<void> {
     };
     /** The last place listened to on the phone is not gone. */
     const check = (when: string) => {
+      // Later listening was adopted, but its audio did not load: the question offers the place, as Undo would.
+      const q = s.d.asked();
+      const offered = q?.kind === 'conflict' ? q.entries : q?.local ? [q.local] : [];
+      if (follow && ours && offered.some((e) => same({ ...e, at: 0 }, ours!)) && !holds().some((e) => same(e, ours!))) ours = null;
       if (ours && !holds().some((e) => same(e, ours!))) {
         throw new Error(`${when}: ${ours.partFileId}@${ours.partOffsetMs / MIN}, listened to on the phone, is nowhere`);
       }
@@ -474,13 +551,9 @@ async function live(seed: number, withPhone = false): Promise<void> {
       /** One step of the phone's own; false when it does what every device does. */
       async step(): Promise<boolean> {
         const what = r.int(10);
-        if (held.length && what === 0) {
-          await release(r.chance(0.7));
-          return true;
-        }
         if (owner === 'screens') {
-          if (what === 1 && !held.length) {
-            hangs = true;
+          if (what === 1 && !held()) {
+            hang();
             return false;
           }
           if (what < 7) return false;
@@ -499,11 +572,12 @@ async function live(seed: number, withPhone = false): Promise<void> {
       },
       kill,
       guard,
-      store,
+      sending: () => owner === 'native' && wrong.push('the screens sent a place while the native part owned it'),
       handOver,
       async end() {
+        if (owner !== 'native') return;
+        await comeBack();
         await release(r.chance(0.7));
-        if (owner === 'native') await comeBack();
       },
     };
   }
@@ -515,9 +589,16 @@ async function live(seed: number, withPhone = false): Promise<void> {
       at(now);
       const s = alone ? devices[0]! : r.of(devices);
       const own = s === devices[0] ? phone : null;
+      if (uploadsBy(s).held() && r.chance(0.2)) {
+        await uploadsBy(s).release(r.chance(0.7));
+        standing();
+        expect(wrong.join('; ')).toBe('');
+        phone?.check(`step ${i}`);
+        continue;
+      }
       if (own && (await own.step())) {
         await settle();
-        expect(wrong).toEqual([]);
+        expect(wrong.join('; ')).toBe('');
         own.check(`step ${i}`);
         continue;
       }
@@ -533,7 +614,9 @@ async function live(seed: number, withPhone = false): Promise<void> {
         log.push(`${s.id} ${s.d.net.offline ? 'offline' : 'online'}`);
       } else if (what === 7) {
         log.push(`${s.id} comes back`);
-        void s.d.controller.recheck();
+        await look(s, 1);
+        await settle();
+        s.d.player.failLoad = false;
       } else if (what === 8 && r.chance(0.5)) {
         if (s.d.state().awaitingDecision || !s.d.player.sources.length) continue;
         const finished = r.chance(0.6);
@@ -564,11 +647,15 @@ async function live(seed: number, withPhone = false): Promise<void> {
         log.push(`folder ${folder.join()}`);
       }
       await settle();
-      expect(wrong).toEqual([]);
+      standing();
+      expect(wrong.join('; ')).toBe('');
       phone?.check(`step ${i}`);
       if (own && r.chance(0.9)) await own.handOver();
     }
 
+    for (const up of uploads) await up.release(r.chance(0.7));
+    standing();
+    expect(wrong.join('; ')).toBe('');
     await phone?.end();
     for (const s of devices) {
       s.d.net.offline = false;
@@ -579,7 +666,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
       now += 1;
       at(now);
       await relaunch(s, false, true);
-      expect(wrong).toEqual([]);
+      expect(wrong.join('; ')).toBe('');
       phone?.check(`${s.id} opens`);
       const place = last as Entry | null;
       if (alone && !place && !orphan) expect(newest([...recordsIn(drive.files.get(PROGRESS)?.text), { partFileId: '', partOffsetMs: 0, at: 0 }]).partOffsetMs, 'a forgotten place').toBe(0);
@@ -606,7 +693,12 @@ async function live(seed: number, withPhone = false): Promise<void> {
     const show = (x: ProgressRecord | undefined) =>
       x && `${[x, ...(x.pendingConflict ?? [])].map((e) => `${e.deviceId}:${e.partFileId}@${e.partOffsetMs / MIN} ${e.listenedAt?.slice(8, 16)}`).join(' + ')}${x.finished ? ' finished' : ''}`;
     const text = (x: unknown) => x && show(JSON.parse((x as { text: string }).text) as ProgressRecord);
-    const state = devices.map((s) => `${s.id}: ${show(s.d.local())}, queued ${text(s.kv.map.get(`syncq/${PROGRESS}`))}`);
+    const shows = ({ d }: Sim) => {
+      const q = d.asked();
+      const places = q?.kind === 'conflict' ? q.entries : q ? [q.remote, ...(q.local ? [q.local] : [])] : [];
+      return `plays ${d.player.where()}${q ? `, asks ${places.map((e) => `${e.partFileId}@${e.partOffsetMs / MIN}`).join(' or ')}` : ''}`;
+    };
+    const state = devices.map((s) => `${s.id}: ${show(s.d.local())}, queued ${text(s.kv.map.get(`syncq/${PROGRESS}`))}, ${shows(s)}`);
     log.push(`Drive: ${text(drive.files.get(PROGRESS))}`, ...state);
     throw new Error(`seed ${seed}${follow ? '' : ', asking'}${alone ? ', the phone alone' : ''}: ${(err as Error).message}\n${log.join('\n')}`);
   }

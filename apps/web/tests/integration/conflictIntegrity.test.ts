@@ -251,7 +251,7 @@ it('a conflict choice made before a native place came back is asked again, with 
   await app.ctx.services.chooseConflict(asked.entries[0]!);
   expect(get(openResultStore)).toBeNull();
   expect(get(controllerState)!.bookMs).toBe(at(0.6));
-  expect(remoteRecord(drive)!.bookPositionMs).toBe(at(0.6));
+  await vi.waitFor(() => expect(remoteRecord(drive)!.bookPositionMs).toBe(at(0.6)));
 });
 
 it('an other-device result never replaces a pending conflict', async () => {

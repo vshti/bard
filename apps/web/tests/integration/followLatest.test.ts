@@ -232,7 +232,8 @@ it('Undo goes back and the other device follows it', async () => {
   await app.ctx.controller.undoMove();
   expect(place()).toBe(early);
   expect(moved(app)).toBeNull();
-  expect(remoteRecord(drive)!.bookPositionMs).toBe(early);
+  await vi.waitFor(() => expect(remoteRecord(drive)!.bookPositionMs).toBe(early));
+  await app.ctx.sync.flush();
   const before = writes(drive);
   setVisibility('hidden');
   await app.ctx.sync.flush();

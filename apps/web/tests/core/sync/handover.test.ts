@@ -9,6 +9,7 @@ import type { Bookmark, OpenResult, ProgressRecord } from '../../../src/core/syn
 import { RemoteMovedError, SyncEngine, driveAppDataStore, type AppDataStore } from '../../../src/core/sync/syncEngine';
 import { FakeDrive } from '../../../src/dev/fakeDrive';
 import type { KeptPlace, NativeReturn } from '../../../src/platform/capacitor/bridge';
+import { attempt } from './nativePart';
 import { BOOK, Drive, Kv, MIN, PROGRESS, THREE, at, real, savedAt, START } from '../player/placeDevices';
 
 type Return = Pick<NativeReturn, 'bookId' | 'known' | 'kept'>;
@@ -168,7 +169,22 @@ describe('handOver', () => {
     await p.sync.setFinished(BOOK, true);
     expect(p.queue()).toMatchObject({ mode: 'finished', baseVersion: unseen });
     // On `unseen`, the native part would write the phone's old place over the iPad's.
-    expect(await p.sync.handOver(BOOK)).toMatchObject({ record: { partFileId: 'f1', finished: true }, base: 'v1', unsent: true });
+    const handed = await p.sync.handOver(BOOK);
+    expect(handed).toMatchObject({ record: { partFileId: 'f1', finished: true }, base: 'v1', unsent: true });
+
+    // Whatever comes next, the iPad's place is still there: the native part sends, then the screens.
+    const book = { id: BOOK, title: BOOK, author: '', read: true, parts: real(THREE).parts, chapters: [] };
+    const handoff = { ...handed, device: { id: 'phone', name: 'phone' }, book, question: false };
+    const held = () => [drive.record(), ...(drive.record().pendingConflict ?? [])].map((e) => savedAt(e as ProgressRecord));
+    for (const kept of [null, keptAt('f1', 40, 60, handed.base)]) {
+      const sent = attempt(handoff, null, kept, drive.files.get(PROGRESS)!, iso(61));
+      const known = sent.action === 'write' ? { record: sent.record, version: drive.write(sent.record) } : null;
+      expect(held()).toContain('f3@30');
+      await p.sync.takeBack({ bookId: BOOK, known, kept: known ? null : kept });
+      await p.sync.flush();
+      expect(held()).toContain('f3@30');
+    }
+    expect(held()).toContain('f1@40');
   });
 });
 
@@ -765,6 +781,36 @@ describe('an upload on its way when the book was forgotten', () => {
     await again.sync.flush();
     expect(drive.files.has(PROGRESS)).toBe(false);
     expect([...p.kv.map]).toEqual([[BASE, null]]); // as `open()` leaves it for any new book
+  });
+
+  test('and then landed, and marked as finished in the library before it is deleted: the old place is not back', async () => {
+    const p = await forgotten(false);
+    leave(p);
+    await drive.land();
+    owner = 'screens';
+    await p.sync.setFinished(BOOK, true);
+    expect(p.local()).toMatchObject({ partOffsetMs: 0, finished: true });
+    await p.sync.flush();
+    await p.sync.flush();
+    expect(drive.record()).toMatchObject({ partOffsetMs: 0, finished: true });
+  });
+
+  test('and then landed, and the storage is full: later uploads still go', async () => {
+    const p = await forgotten(false);
+    leave(p);
+    const { set } = p.kv;
+    p.kv.set = async (key, v) => {
+      if (key.startsWith('forgotten/')) throw new Error('disk full');
+      return set(key, v);
+    };
+    await drive.land();
+    p.kv.set = set;
+    owner = 'screens';
+    at(20);
+    await p.save('f2', 5);
+    void p.sync.flush();
+    await tick();
+    expect(savedAt(drive.record())).toBe('f2@5');
   });
 
   test("and then landed, and another device listened since: that device's place stays", async () => {

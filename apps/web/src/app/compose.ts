@@ -223,10 +223,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (controller.currentBookId !== bookId) return;
       // Plan 1.5 Task 2: the controller asks Drive itself, one look at a time.
       if (get(settings).followLastPosition) return void controller.recheck();
+      const token = controller.decisionToken() ?? undefined;
       void sync
         .open(bookId)
         .then((result) => {
-          if (result.kind === 'conflict' || result.kind === 'other-device') void controller.requestDecision(result);
+          if (result.kind === 'conflict' || result.kind === 'other-device') void controller.requestDecision(result, token);
         })
         .catch(() => {});
     }),

@@ -78,7 +78,7 @@ export function installLifecycle(ctx: AppContext): () => void {
       if (ctx.controller.currentBookId !== bookId || !now || now.playing) return;
       if (now.awaitingDecision || get(openResult)) return;
       if (result.kind === 'other-device' || result.kind === 'conflict') {
-        void ctx.controller.requestDecision(result);
+        void ctx.controller.requestDecision(result, token);
       } else if (result.kind === 'ok' && !ctx.controller.isAt(result.record)) {
         // m2: a newer record within the 30 s rule, or from this same device
         // (a second window), never prompts — apply it while paused.

@@ -56,8 +56,19 @@ export interface Bookmark {
   deleted?: boolean;
 }
 
+/**
+ * What a result was weighed against. The answer to a question brings it back:
+ * by then a later look can have found more, which the user has not seen.
+ */
+export interface Weighed {
+  /** Drive's version, for a question. */
+  version?: string | null;
+  /** Plan 3.1: how often a place had come back from the native part; left out when never, as always on the web. */
+  returns?: number;
+}
+
 /** What `SyncEngine.open` hands back to the caller. */
-export type OpenResult =
+export type OpenResult = Weighed & (
   | { kind: 'none' }
   | { kind: 'ok'; record: ProgressRecord }
   | { kind: 'other-device'; local: ProgressRecord | null; remote: ProgressRecord }
@@ -71,7 +82,8 @@ export type OpenResult =
        * reads it, in place of an own entry there; the prompt does not.
        */
       ownLatest?: ConflictEntry;
-    };
+    }
+);
 
 /** An open result that leaves open where the book resumes. */
 export type PendingOpenResult = Extract<OpenResult, { kind: 'other-device' | 'conflict' }>;

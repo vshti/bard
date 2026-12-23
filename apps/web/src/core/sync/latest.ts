@@ -9,6 +9,7 @@ import {
   sortEntries,
   timeOf,
   type ConflictEntry,
+  type OpenResult,
   type PendingOpenResult,
   type ProgressRecord,
 } from './records';
@@ -39,6 +40,37 @@ export function withOwn(result: PendingOpenResult, own: ProgressRecord, deviceId
   if (result.entries.some((e) => samePlace(e, entry, book))) return { ...result, ownLatest: entry };
   return { ...result, entries: sortEntries([...result.entries, entry]) };
 }
+
+/**
+ * Plan 3.1: a place came back from the native part, but Drive can't be read to
+ * ask anew. The question before, with the local copy as it is now in it; null
+ * when that leaves nothing to ask, as the other device's place is where the
+ * native part went on.
+ */
+export function withReturned(
+  question: PendingOpenResult,
+  here: OpenResult,
+  deviceId: string,
+  book?: BookParts,
+): PendingOpenResult | null {
+  const { returns } = here;
+  const add = (conflict: ConflictQuestion, places: ConflictEntry[]): PendingOpenResult => {
+    const far = places.filter((p) => !conflict.entries.some((e) => samePlace(e, p, book)));
+    return { ...conflict, returns, entries: sortEntries([...conflict.entries, ...far]) };
+  };
+  if (here.kind === 'conflict') {
+    const before = question.kind === 'conflict' ? question.entries : [question.remote, question.local].flatMap((r) => (r ? [entryOf(r)] : []));
+    return add(here, before);
+  }
+  if (here.kind !== 'ok') return { ...question, returns };
+  const { record } = here;
+  if (question.kind === 'other-device') {
+    return samePlace(record, question.remote, book) ? null : { ...question, returns, local: record };
+  }
+  return withOwn(add(question, [{ ...entryOf(record), offline: true }]), record, deviceId, book);
+}
+
+type ConflictQuestion = Extract<OpenResult, { kind: 'conflict' }>;
 
 export function pickLatest(result: PendingOpenResult, deviceId: string, book?: BookParts): Latest {
   let entries: ConflictEntry[];

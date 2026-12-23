@@ -8,8 +8,7 @@ import { get } from 'svelte/store';
 import type { EditChange } from '../core/library/edits';
 import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
-import type { Bookmark, ProgressRecord } from '../core/sync/records';
-import { RemoteMovedError } from '../core/sync/syncEngine';
+import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import type { Overrides } from '../core/types';
 import { TOKEN_KEY, TREE_KEY } from '../core/library/scan';
@@ -19,7 +18,6 @@ import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
   library,
-  openResult,
   progressByBook,
   type AppContext,
   type ConflictEntry,
@@ -100,23 +98,7 @@ export function createServices(ctx: AppContext): AppServices {
       void ctx.requestFlush();
     },
 
-    async chooseConflict(choice) {
-      const r = get(openResult);
-      if (r?.kind !== 'conflict') return;
-      // Final review: the choice belongs to this open; a book opened while
-      // the resolve waits behind a flush must not take this position.
-      const token = ctx.controller.decisionToken();
-      if (!token || token.bookId !== r.record.bookId) return;
-      const { bookPositionMs, partFileId, partOffsetMs } = choice;
-      let record: ProgressRecord;
-      try {
-        record = await ctx.sync.resolve(r.record.bookId, { bookPositionMs, partFileId, partOffsetMs });
-      } catch (err) {
-        if (!(err instanceof RemoteMovedError)) throw err;
-        return ctx.controller.askAgain(token);
-      }
-      await ctx.controller.choose({ ...r.record, ...choice, updatedAt: choice.listenedAt, record }, token);
-    },
+    chooseConflict: (choice) => ctx.controller.chooseEntry(choice),
 
     undoMove: () => ctx.controller.undoMove(),
 

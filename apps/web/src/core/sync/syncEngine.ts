@@ -35,6 +35,7 @@ import {
   type ConflictEntry,
   type OpenResult,
   type ProgressRecord,
+  type Weighed,
 } from './records';
 import { equalPlace, filePlaceOf, samePlace, type BookParts, type Place } from './place';
 
@@ -246,6 +247,8 @@ export interface ResolveOptions {
   listenedAt?: string;
   speed?: number;
   finished?: boolean;
+  /** For the user's own choice: the question it answers. Without it, what the last `open()` weighed counts. */
+  asked?: Weighed;
 }
 
 /** Plan 1.1 Task 4: what changed locally (drives flushing and the UI's progress map). */
@@ -311,6 +314,12 @@ export class SyncEngine {
    * behind it. A later reply is ignored. Uploads have no limit: one given up
    * on could still land.
    */
+  /** The file as others left it: one put back by an upload after Forget, and to be deleted yet, isn't there. */
+  private async readProgress(fileName: string): ReturnType<AppDataStore['get']> {
+    const file = await this.readRemote(fileName);
+    return file && file.text === (await this.local.get<string>(LEFT_BEHIND + fileName)) ? null : file;
+  }
+
   private readRemote(fileName: string): ReturnType<AppDataStore['get']> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error(`Drive did not answer in time: ${fileName}`)), READ_LIMIT_MS);
@@ -624,9 +633,13 @@ export class SyncEngine {
     } finally {
       // Before the next upload may start: that can be new listening. After a
       // lost reply too, as the file may have landed.
-      if (upload.forgotten) await this.removeForgotten(fileName, text);
-      this.upload = null;
-      end();
+      try {
+        if (upload.forgotten) await this.removeForgotten(fileName, text);
+      } finally {
+        // Whatever went wrong: else every upload waits for this one until a restart.
+        this.upload = null;
+        end();
+      }
     }
   }
 
@@ -792,7 +805,7 @@ export class SyncEngine {
       let remoteFile: Awaited<ReturnType<AppDataStore['get']>> | undefined;
       const returns = this.returnsOf(fileName);
       try {
-        remoteFile = await this.readRemote(fileName);
+        remoteFile = await this.readProgress(fileName);
       } catch {
         // Offline: the local copy (or nothing); flush applies the flag later.
       }
@@ -1062,10 +1075,8 @@ export class SyncEngine {
     let remoteVersion: string | null = null;
     let online = false;
     try {
-      let remoteFile = await this.readRemote(fileName);
+      const remoteFile = await this.readProgress(fileName);
       online = true;
-      // Put back by an upload after Forget, and to be deleted yet: it isn't there.
-      if (remoteFile && remoteFile.text === (await this.local.get<string>(LEFT_BEHIND + fileName))) remoteFile = null;
       remoteVersion = remoteFile?.version ?? null;
       if (remoteFile) remoteRecord = safeParse<ProgressRecord>(remoteFile.text);
     } catch {
@@ -1086,7 +1097,12 @@ export class SyncEngine {
     if (!weighed) return this.open(bookId);
     const { result, resend } = weighed;
     if (resend && result.kind === 'ok') this.emit({ kind: 'progress', record: result.record });
-    return result;
+    const asks = result.kind === 'conflict' || result.kind === 'other-device';
+    return {
+      ...result,
+      ...(asks ? { version: online ? remoteVersion : prevBase } : {}),
+      ...(returns ? { returns } : {}),
+    };
   }
 
   /**
@@ -1257,13 +1273,17 @@ export class SyncEngine {
    * queued before the base moves, so closing the app or a failed load can't
    * lose it. As in a `resolve` without opts, the choice counts as listening now.
    * Returns the record stored for it. Throws `RemoteMovedError`, changing
-   * nothing, when a place was taken back since (plan 3.1).
+   * nothing, when a place was taken back since `question` (plan 3.1).
    */
-  async answered(bookId: string, stay?: ProgressRecord): Promise<ProgressRecord | null> {
-    const compared = this.compared.get(bookId);
+  async answered(
+    bookId: string,
+    stay?: ProgressRecord,
+    question?: Weighed,
+  ): Promise<ProgressRecord | null> {
+    const compared = question?.version !== undefined ? question.version : this.compared.get(bookId);
     if (compared === undefined) return null;
+    const returns = question ? (question.returns ?? 0) : this.returnsCompared(bookId);
     const fileName = `progress/${bookId}.json`;
-    const returns = this.returnsCompared(bookId);
     const stored = await this.locally(async () => {
       this.nothingCameBack(fileName, returns);
       let record: ProgressRecord | null = null;
@@ -1325,6 +1345,11 @@ export class SyncEngine {
     return (await this.local.get<string | null>(`syncbase/progress/${bookId}.json`)) ?? null;
   }
 
+  /** The Drive version an answer was given on. */
+  private async seenVersion(bookId: string, opts: ResolveOptions | undefined): Promise<string | null> {
+    return opts?.asked?.version !== undefined ? opts.asked.version : this.comparedVersion(bookId);
+  }
+
   /** Read as an answer is given, not when its turn comes: another `open()` may have weighed more by then. */
   private returnsCompared(bookId: string): number {
     return this.comparedReturns.get(bookId) ?? 0;
@@ -1369,7 +1394,7 @@ export class SyncEngine {
     opts?: ResolveOptions,
     stored?: (record: ProgressRecord) => void,
   ): Promise<ProgressRecord> {
-    const returns = this.returnsCompared(bookId);
+    const returns = opts?.asked ? (opts.asked.returns ?? 0) : this.returnsCompared(bookId);
     const taking = this.takeTurn();
     let choice: StoredChoice | undefined;
     try {
@@ -1401,7 +1426,7 @@ export class SyncEngine {
     const fileName = `progress/${bookId}.json`;
     return this.locally(async () => {
       this.nothingCameBack(fileName, returns);
-      const baseVersion = await this.comparedVersion(bookId);
+      const baseVersion = await this.seenVersion(bookId, opts);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
       const mark = queued?.mode === 'finished' ? queued.finished : undefined;
       const record = await this.resolvedRecord(bookId, chosen, opts, null, mark);
@@ -1436,7 +1461,7 @@ export class SyncEngine {
     const fileName = `progress/${bookId}.json`;
     const uploading = this.uploadOf(fileName);
     let base: ProgressRecord | null = null;
-    const seenVersion = await this.comparedVersion(bookId);
+    const seenVersion = await this.seenVersion(bookId, opts);
     let baseVersion = seenVersion;
     let reachable = false;
     try {

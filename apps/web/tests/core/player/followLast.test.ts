@@ -1112,17 +1112,19 @@ describe('Undo', () => {
     const { drive, b } = await followed();
     await b.controller.togglePlay();
     b.player.tick(45 * MIN + 2_000);
+    const read = drive.hold('get');
     const put = drive.hold('put');
     drive.puts.length = 0;
     const undoing = b.controller.undoMove();
     b.player.tick(45 * MIN + 3_000); // a last tick
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(10_000);
     expect(b.state()).toMatchObject({ playing: false, awaitingDecision: true });
     expect(b.local().bookPositionMs).toBe(5 * MIN);
-    put.release();
-    await undoing;
+    read.release();
+    await undoing; // stored; the upload may take for ever
     expect(b.state()).toMatchObject({ playing: true, bookMs: 5 * MIN });
     expect(b.player.calls.slice(-2)).toEqual([`load:${5 * MIN}`, 'play']);
+    put.release();
     await settle();
     expect(drive.record().bookPositionMs).toBe(5 * MIN);
   });
@@ -1185,14 +1187,19 @@ describe('Undo', () => {
     await settle();
     expect(adopting.held()).toBe(true);
     const undoing = b.controller.undoMove();
-    const put = drive.hold('put');
+    const { resolve } = b.sync;
+    let reading!: ReturnType<Drive['hold']>;
+    vi.spyOn(b.sync, 'resolve').mockImplementationOnce((...args) => {
+      reading = drive.hold('get');
+      return resolve.apply(b.sync, args);
+    });
     adopting.release();
     await checking;
     await settle();
-    expect(put.held()).toBe(true);
+    expect(reading.held()).toBe(true);
     expect(b.state().awaitingDecision).toBe(true);
     await b.controller.saveIfChanged();
-    put.release();
+    reading.release();
     await undoing;
     await settle();
     expect(b.state()).toMatchObject({ bookMs: 5 * MIN, awaitingDecision: false });
