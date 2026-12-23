@@ -409,6 +409,20 @@ describe('while saving', () => {
   });
 });
 
+/** As a finger does: dragged by its header until the sheet goes out. */
+function dragOut(): void {
+  const send = (name: string, y: number): void => {
+    const e = new PointerEvent(name, { bubbles: true, clientY: y, pointerId: 1, pointerType: 'touch', buttons: 1 });
+    document.querySelector('.sheet-head')!.dispatchEvent(e);
+  };
+  send('pointerdown', 0);
+  send('pointermove', 100);
+  send('pointerup', 100);
+}
+const goBack = () => fireEvent(window, new Event('hashchange'));
+/** Longer than the sheet moves, out and back in. */
+const gone = () => new Promise((done) => setTimeout(done, 1200));
+
 describe('closing', () => {
   const ways: Array<[string, () => unknown]> = [
     ['Cancel', () => press('Cancel')],
@@ -436,6 +450,23 @@ describe('closing', () => {
     await close();
     expect(sheet()).toBeNull();
     expect(saveBookEdit).not.toHaveBeenCalled();
+  });
+
+  it('Back while a dragged sheet goes out asks once', async () => {
+    await open();
+    await type('Title', 'Better');
+    for (const times of [1, 2]) {
+      dragOut();
+      await goBack();
+      await gone();
+      expect(confirm).toHaveBeenCalledTimes(times);
+      expect(field('Title')).toHaveValue('Better');
+      expect(document.querySelector('.sheet')!.getAttribute('style') ?? '').toBe('');
+    }
+    confirm.mockReturnValue(true);
+    await goBack();
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(sheet()).toBeNull();
   });
 
   it('text that cannot be saved is a change too', async () => {

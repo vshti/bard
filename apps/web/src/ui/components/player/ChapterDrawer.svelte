@@ -17,7 +17,7 @@
   } from '../../stores/app';
   import { orderedSeriesBooks } from '../../libraryView';
   import { sheetAnchor } from '../../stores/layout';
-  import { panelDrag } from '../../gestures/panelDrag';
+  import { holdBackKey, panelDrag } from '../../gestures/panelDrag';
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
   import Icon from '../../icons/Icon.svelte';
@@ -98,7 +98,7 @@
 
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
-    if (drag.closing()) e.preventDefault(); // nor may Enter press a button in it now
+    if (drag.closing()) holdBackKey(e);
     else if (e.key === 'Escape') close();
   }
 </script>

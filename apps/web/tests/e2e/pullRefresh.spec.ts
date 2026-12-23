@@ -154,8 +154,9 @@ for (const way of ['touch', 'mouse'] as const) {
     test('not while refreshing; again after it ends, also when it failed', async ({ page }) => {
       const refreshed = await openLibrary(page);
       const end = await holdRefresh(page);
-      // A chip: with no drag, a mouse released on what it pressed would click it.
-      const from = await middle(page.locator('.chip', { hasText: 'All' }));
+      const box = await boxOf(tile(page));
+      const from = { x: box.x + box.width / 2, y: box.y + 10 };
+      expect(box.height).toBeGreaterThan(115); // it ends on the same tile, which it must not press
       for (const [times, how] of [[1, 'fail'], [2, 'done']] as const) {
         await pull(page, from, 100);
         await expect(page.locator('.refresh-pill')).toBeVisible();
@@ -163,12 +164,43 @@ for (const way of ['touch', 'mouse'] as const) {
         const held = await dragBy(page, from, down(100), { with: way, ms: 200, release: false });
         await expect(indicator(page)).toHaveCount(0);
         await held.release();
+        await page.waitForTimeout(100); // a late click
         expect(await refreshed()).toBe(times);
+        await expect(page.locator('.player')).toHaveCount(0);
         await end(how);
         await expect(page.locator('.refresh-pill')).toHaveCount(0);
       }
       await pull(page, from, 100);
       await expect.poll(refreshed).toBe(3);
+      expect(await page.evaluate(() => location.hash)).toBe('#/library');
+    });
+
+    test('taken back to the start, or above, the indicator is gone', async ({ page }) => {
+      await openLibrary(page);
+      const held = await dragBy(page, inList(page), down(60), { with: way, ms: 200, release: false });
+      await expect(indicator(page)).toHaveCount(1);
+      for (const by of [-60, -20]) {
+        await held.by(down(by), 100);
+        await expect(indicator(page)).toHaveCount(0);
+      }
+      await held.by(down(60), 100);
+      await expect(indicator(page)).toHaveCount(1);
+      await held.release();
+      await expect(indicator(page)).toHaveCount(0);
+    });
+
+    test('a short pull on a tile, held on, opens neither its menu nor the book', async ({ page }) => {
+      const refreshed = await openLibrary(page);
+      const held = await dragBy(page, await middle(tile(page)), down(35), { with: way, ms: 150, release: false });
+      await expect(indicator(page)).toHaveCount(1);
+      await page.waitForTimeout(800); // longer than a long-press
+      await expect(sheets(page)).toHaveCount(0);
+      await held.release();
+      await page.waitForTimeout(300);
+      await expect(sheets(page)).toHaveCount(0);
+      await expect(page.locator('.player')).toHaveCount(0);
+      expect(await page.evaluate(() => location.hash)).toBe('#/library');
+      expect(await refreshed()).toBe(0);
     });
 
     test('with reduced motion it follows, and is gone at once', async ({ page }) => {
@@ -181,6 +213,36 @@ for (const way of ['touch', 'mouse'] as const) {
     });
   });
 }
+
+test('a finger that slips a little still taps, and still long-presses', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'by touch');
+  await openLibrary(page);
+  const from = await middle(tile(page));
+  const held = await dragBy(page, from, down(6), { with: 'touch', ms: 60, release: false });
+  await expect(sheets(page)).toBeVisible();
+  await held.release();
+  await page.keyboard.press('Escape');
+  await expect(sheets(page)).toHaveCount(0);
+  await dragBy(page, from, down(6), { with: 'touch', ms: 60 });
+  await expect(page.locator('.app-shell.player-open')).toHaveCount(1);
+});
+
+test('two fingers still zoom the page, also when the first has moved a little', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'by touch');
+  const refreshed = await openLibrary(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', ...ys: number[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: ys.map((y, id) => ({ x: 195, y, id })) });
+  await touch('touchStart', 400);
+  await touch('touchMove', 404);
+  await touch('touchMove', 408);
+  await touch('touchStart', 408, 300);
+  for (let d = 0; d <= 160; d += 10) await touch('touchMove', 408 + d, 300 - d);
+  await touch('touchEnd');
+  await expect.poll(() => page.evaluate(() => window.visualViewport!.scale)).toBeGreaterThan(1.3);
+  await expect(indicator(page)).toHaveCount(0);
+  expect(await refreshed()).toBe(0);
+});
 
 test('by touch the page still scrolls, and a pull at the top does not move it', async ({ page }, info) => {
   test.skip(info.project.name !== 'phone', 'by touch');

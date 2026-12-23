@@ -22,6 +22,7 @@ import {
   settings,
 } from '../../src/ui/stores/app';
 import App from '../../src/App.svelte';
+import { playerLayer } from '../../src/ui/playerLayer';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
 
@@ -191,6 +192,50 @@ describe('desktop bar scrubber (plan 1.2 Task 9, L4)', () => {
     await fireEvent.input(scrubber, { target: { value: '30000' } });
     expect(within(bar).getByText('0:30')).toBeInTheDocument();
     expect(ctx.controller.seekBook).not.toHaveBeenCalled();
+  });
+
+  /** Dragged to 0:30, from where the book is. */
+  async function dragged() {
+    setWidth(true);
+    const ctx = makeCtx(true);
+    h.ctx = ctx;
+    render(App);
+    const bar = await screen.findByRole('region', { name: 'Player bar' });
+    const scrubber = within(bar).getByRole<HTMLInputElement>('slider', { name: 'Seek' });
+    await fireEvent.input(scrubber, { target: { value: '30000' } });
+    expect(within(bar).getByText('0:30')).toBeInTheDocument();
+    return { bar, scrubber, seekBook: ctx.controller.seekBook };
+  }
+
+  it.each(['pointerUp', 'pointerCancel', 'blur'] as const)('%s without a change gives the time back to the book', async (how) => {
+    const { bar, scrubber, seekBook } = await dragged();
+    await fireEvent[how](scrubber);
+    await vi.waitFor(() => expect(within(bar).getByText('0:10')).toBeInTheDocument());
+    expect(scrubber).toHaveValue('10000');
+    expect(seekBook).not.toHaveBeenCalled();
+  });
+
+  it('the change that comes after the release still seeks', async () => {
+    const { scrubber, seekBook } = await dragged();
+    scrubber.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await Promise.resolve(); // as between two events of one release
+    scrubber.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(seekBook.mock.calls).toEqual([[30_000]]);
+  });
+
+  it('a player that opens takes the time back, and the late release seeks nothing', async () => {
+    const { bar, scrubber, seekBook } = await dragged();
+    try {
+      playerLayer.grab();
+      await vi.waitFor(() => expect(within(bar).getByText('0:10')).toBeInTheDocument());
+      await fireEvent.input(scrubber, { target: { value: '31000' } });
+      await fireEvent.change(scrubber);
+      expect(within(bar).getByText('0:10')).toBeInTheDocument();
+      expect(scrubber).toHaveValue('10000');
+      expect(seekBook).not.toHaveBeenCalled();
+    } finally {
+      playerLayer.cancel(true);
+    }
   });
 });
 

@@ -617,6 +617,42 @@ describe('Done, Cancel and Save', () => {
   });
 });
 
+/** As a finger does: dragged by its header until the sheet goes out. */
+function dragOut(): void {
+  const send = (name: string, y: number): void => {
+    const e = new PointerEvent(name, { bubbles: true, clientY: y, pointerId: 1, pointerType: 'touch', buttons: 1 });
+    document.querySelector('.sheet-head')!.dispatchEvent(e);
+  };
+  send('pointerdown', 0);
+  send('pointermove', 100);
+  send('pointerup', 100);
+}
+const goBack = () => fireEvent(window, new Event('hashchange'));
+/** Longer than the sheet moves, out and back in. */
+const gone = () => new Promise((done) => setTimeout(done, 1200));
+
+describe('dragged out', () => {
+  it('goes back to the form; with Back on the way, it closes it all and asks once', async () => {
+    await openView();
+    dragOut();
+    await gone();
+    expect(form()).not.toBeNull();
+    await fireEvent.click(row());
+    await type(1, 'Start');
+    dragOut();
+    await goBack();
+    await gone();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(view()).not.toBeNull();
+    confirm.mockReturnValue(true);
+    dragOut();
+    await goBack();
+    await gone();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 describe('chapters at the same time in one file', () => {
   const twins = () => [chapter(0, 'A'), chapter(1, 'B', 'B', 'f@9'), chapter(1, 'C', 'C', 'f@9')];
 

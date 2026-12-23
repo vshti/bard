@@ -196,6 +196,40 @@ for (const way of WAYS) {
     });
   });
 
+  test(`Back while a changed edit sheet goes out asks once, by ${way}`, async ({ page }, info) => {
+    phoneOnly(info);
+    await gotoDemo(page);
+    await page.evaluate(() => (location.hash = '#/library'));
+    await page.getByRole('button', { name: /^The Quiet Engine,/ }).click({ button: 'right' });
+    await page.getByRole('button', { name: 'Edit book' }).click();
+    const title = page.getByLabel('Title', { exact: true });
+    await expect(title).toBeVisible();
+    await whole(sheet(page));
+    await title.fill('Unsaved');
+    const asked: string[] = [];
+    let answer = false;
+    page.on('dialog', (d) => {
+      asked.push(d.message());
+      void (answer ? d.accept() : d.dismiss());
+    });
+    const outAndBack = async () => {
+      const held = await dragBy(page, await header(page), down(250), { with: way, ms: 300, release: false });
+      await page.evaluate(() => window.addEventListener('pointerup', () => setTimeout(() => history.back()), { once: true }));
+      await held.release();
+    };
+    await outAndBack();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/');
+    await expect.poll(() => asked.length).toBe(1);
+    await page.waitForTimeout(700); // the way out and in again
+    await atRest(page, sheet(page));
+    await expect(title).toHaveValue('Unsaved');
+    expect(asked).toHaveLength(1);
+    answer = true;
+    await page.evaluate(() => (location.hash = '#/series'));
+    await expect(sheet(page)).toHaveCount(0);
+    expect(asked).toHaveLength(2);
+  });
+
   test.describe(`the drawer, by ${way}`, () => {
     test.use({ hasTouch: way === 'touch' });
     test.beforeEach(async ({ page }, info) => {
@@ -277,6 +311,16 @@ test.describe('a long list of chapters', () => {
     await dragBy(page, await header(page), down(400), { with: 'touch', ms: 400 });
     await expect(sheet(page)).toHaveCount(0);
   });
+});
+
+test('a sheet comes up, but with reduced motion it is there at once', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  // The book menu is a sheet on phones only; this one is everywhere.
+  await page.getByRole('button', { name: /^The Quiet Engine,/ }).click({ button: 'right' });
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  await expect(sheet(page)).toHaveCSS('animation-name', 'sheet-up');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(sheet(page)).toHaveCSS('animation-name', 'none');
 });
 
 test('the mouse selects text in a field and leaves the sheet', async ({ page }) => {

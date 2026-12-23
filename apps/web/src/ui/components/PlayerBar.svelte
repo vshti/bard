@@ -46,6 +46,16 @@
   let dragMs = $state<number | null>(null);
   const shownMs = $derived(dragMs ?? Math.max(0, (st?.bookMs ?? 0) - chStart));
 
+  /** The thumb is let go. Without a `change` when it is back where it was; else that comes first. */
+  function letGo(): void {
+    setTimeout(() => (dragMs = null));
+  }
+
+  // The player takes over: a thumb still held here seeks nothing.
+  $effect(() => {
+    if ($phase !== 'closed') dragMs = null;
+  });
+
   const drag = playerDrag('up');
 
   function goPlayer(): void {
@@ -96,8 +106,15 @@
           max={Math.max(1, chEnd - chStart)}
           step="1000"
           value={shownMs}
-          oninput={(e) => (dragMs = Number(e.currentTarget.value))}
+          onpointerup={letGo}
+          onpointercancel={letGo}
+          onblur={letGo}
+          oninput={(e) => {
+            if ($phase === 'closed') dragMs = Number(e.currentTarget.value);
+            else e.currentTarget.value = String(shownMs);
+          }}
           onchange={(e) => {
+            if ($phase !== 'closed') return;
             const v = Number(e.currentTarget.value);
             dragMs = null;
             void ctx?.controller.seekBook(chStart + v);

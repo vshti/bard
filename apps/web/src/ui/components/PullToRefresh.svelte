@@ -17,7 +17,10 @@
   /** Ms of the way back; 0 while it follows the finger. */
   let back = $state(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  /** A menu came up under a still finger (long-press): this drag pulls nothing. */
+  /**
+   * It is refreshing, or a menu came up under a still finger (long-press): this
+   * drag pulls nothing. But it is one, so that its release clicks nothing.
+   */
   let blocked = false;
 
   const ready = $derived(travel >= THRESHOLD_PX);
@@ -35,21 +38,21 @@
   const pull: DragOptions = {
     direction: 'down',
     // iOS rubber-banding reads below 0.
-    canStart: () => !busy && window.scrollY <= 0 && get(playerLayer.phase) === 'closed' && !overlaid(),
+    canStart: () => window.scrollY <= 0 && get(playerLayer.phase) === 'closed' && !overlaid(),
     length: () => THRESHOLD_PX,
     onStart: () => {
       clearTimeout(timer);
       back = 0;
-      blocked = overlaid();
+      blocked = busy || overlaid();
     },
     onMove: (distance) => {
-      if (!blocked) travel = distance + DRAG_SLOP_PX;
+      if (!blocked) travel = distance > 0 ? distance + DRAG_SLOP_PX : 0;
     },
     // The way alone decides, not a flick.
     onEnd: () => {
       const go = ready && !busy;
       settle();
-      // The screen says what went wrong.
+      // A failure is for the screen that refreshes; here it only must not go unhandled.
       if (go) void onRefresh().catch(() => {});
     },
     onCancel: settle,

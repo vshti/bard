@@ -334,6 +334,31 @@ describe('pull to refresh', () => {
     expect(refreshes()).not.toHaveBeenCalled();
   });
 
+  it('a pull on a tile while refreshing does not click it', async () => {
+    libraryStatus.set('refreshing');
+    render(LibraryScreen, { mode: 'library' });
+    const tile = document.querySelector('.tile')!;
+    const clicked = vi.fn();
+    tile.addEventListener('click', clicked);
+    await swipe(tile, [200, 300]);
+    await fireEvent.click(tile);
+    expect(clicked).not.toHaveBeenCalled();
+    expect(refreshes()).not.toHaveBeenCalled();
+  });
+
+  it('back where the finger started, or above, nothing is left to see', async () => {
+    render(LibraryScreen, { mode: 'library' });
+    const main = area();
+    await hold(main, 200, 260);
+    expect(indicator()).not.toBeNull();
+    for (const y of [210, 200, 150]) {
+      fire(main, 'pointermove', y);
+      await tick();
+      expect(indicator()).toBeNull();
+    }
+    fire(main, 'pointerup', 150);
+  });
+
   it('a failed refresh leaves the next pull working', async () => {
     refreshes().mockRejectedValueOnce(new Error('offline'));
     render(LibraryScreen, { mode: 'library' });

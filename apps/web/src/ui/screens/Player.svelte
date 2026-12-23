@@ -247,7 +247,14 @@
   });
   $effect(() => place($progress));
 
-  /** Nothing on a moving player can be pressed, from the keyboard either. */
+  /** Another height moves the small player, and may size the cover anew. */
+  function resized(): void {
+    if (opened) return;
+    measure();
+    place(get(progress));
+  }
+
+  /** No button on a moving player can be pressed, from the keyboard either. Its sliders are `locked`. */
   function swallowClick(e: MouseEvent): void {
     if (opened) return;
     e.stopPropagation();
@@ -338,7 +345,11 @@
     idle?.activity();
   }
   function touchEnded(e: TouchEvent): void {
-    if (onlyWakes && e.cancelable) e.preventDefault();
+    if (!onlyWakes || !e.cancelable) return;
+    e.preventDefault();
+    // So no click comes of it, and the next one is meant.
+    wokenAt = 0;
+    wakeDown = null;
   }
   $effect(() => {
     const onClick = (e: MouseEvent): void => {
@@ -373,6 +384,7 @@
 </script>
 
 <svelte:window
+  onresize={resized}
   onmousemove={(e) => e.buttons === 0 && activity()}
   onpointerup={released}
   onpointercancel={() => (press = null)}
@@ -467,14 +479,14 @@
               </div>
               <div class="player-controls">
                 <div class={['ctl-group', resting ? 'ctl-hidden' : ''].join(' ')}>
-                  <BookProgress onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
+                  <BookProgress locked={!opened} onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
                   <div class="player-pill-row">
                     <button class="player-pill" aria-label="Chapters" onclick={(e) => openChapters(e.currentTarget)}>
                       <span class="pill-text">{pillText}</span>
                       <Icon name="chevron-down" size={14} />
                     </button>
                   </div>
-                  <ChapterProgress onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
+                  <ChapterProgress locked={!opened} onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
                   <Transport />
                 </div>
                 <ToolRow class={resting ? 'ctl-hidden' : ''} compact={!$isWide} screenLock={screenLock?.supported ?? false} />

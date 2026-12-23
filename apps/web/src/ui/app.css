@@ -143,8 +143,7 @@ body {
   }
 }
 
-/* Plan 1.3 fix F7: on the player the live background runs behind the rail,
- * which fades with the controls. Opacity only, so the layout never changes. */
+/* On the player it fades with the controls. Opacity only, so the layout never changes. */
 .app-shell .sidebar.chrome-hidden {
   opacity: 0;
   pointer-events: none;
@@ -2252,12 +2251,6 @@ input[type='range'] {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sheet {
-    animation: none;
-  }
-}
-
 /* Plan 1.2 Task 9: page scroll is locked while a sheet is open. */
 html.sheet-open {
   overflow: hidden;
@@ -2292,6 +2285,12 @@ html.sheet-open {
   border-bottom: none;
   border-radius: 18px 18px 0 0;
   padding: 14px 18px 26px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet {
+    animation: none;
+  }
 }
 
 .sheet-head {

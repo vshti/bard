@@ -92,6 +92,47 @@ describe('playerDrag', () => {
     expect(progress()).toBeCloseTo(0.25);
   });
 
+  describe('when the window changes its height', () => {
+    const height = (px: number): void => {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: px });
+      window.dispatchEvent(new Event('resize'));
+    };
+    afterEach(() => height(WAY));
+    /** Px from the top, on the way as it is now. */
+    const sceneY = () => (1 - progress()) * window.innerHeight;
+
+    it.each(['down', 'up'] as const)('a drag %s goes on, and the scene stays at the finger', (direction) => {
+      playerLayer.routeChanged(direction === 'down', true);
+      const d = start(direction);
+      d.onMove(300);
+      const y = sceneY();
+      for (const by of [-60, 40]) {
+        height(WAY + by);
+        expect(phase()).toBe('dragging');
+        expect(sceneY()).toBeCloseTo(y);
+      }
+      d.onMove(320);
+      expect(sceneY()).toBeCloseTo(y + (direction === 'down' ? 20 : -20));
+      d.onEnd(true);
+      vi.runAllTimers();
+      expect(phase()).toBe(direction === 'down' ? 'closed' : 'open');
+    });
+
+    it('a drag that has ended hears nothing of it', () => {
+      const off = vi.spyOn(window, 'removeEventListener');
+      const first = start('up');
+      first.onMove(300);
+      first.onCancel();
+      expect(off).toHaveBeenCalledWith('resize', expect.any(Function));
+      vi.runAllTimers();
+      const second = start('up');
+      second.onMove(100);
+      const y = sceneY();
+      height(WAY - 60);
+      expect(sceneY()).toBeCloseTo(y);
+    });
+  });
+
   it('undone after Back, it goes on closing, and nothing navigates', () => {
     playerLayer.routeChanged(true, true);
     playerLayer.routeChanged(false); // Back

@@ -214,11 +214,69 @@ describe('drag: scrollers', () => {
     scroller(list, 'y', { pos: 0, size: 500, view: 100 });
     const d = attach();
     pointer(list, 'pointerdown');
-    expect(touchmove(list, 0, 5).defaultPrevented).toBe(false);
+    expect(touchmove(list, 0, 2).defaultPrevented).toBe(false);
     pointer(list, 'pointermove', { y: 20 });
     expect(touchmove(list, 0, 20).defaultPrevented).toBe(true);
     expect(d.onStart).toHaveBeenCalledTimes(1);
     expect(d.onMove.mock.calls).toEqual([[10]]);
+  });
+
+  describe('before it has started', () => {
+    /** Whether the browser is kept from scrolling when the finger is at (x, y). */
+    const kept = (x: number, y: number, el: Element = node) => touchmove(el, x, y).defaultPrevented;
+
+    it.each([
+      ['3 px its way', 0, 3, true],
+      ['less', 0, 2.9, false],
+      ['mostly its way', 4, 5, true],
+      ['as much sideways', 5, 5, false],
+      ['sideways', 8, 2, false],
+      ['the other way', 0, -8, false],
+    ])('%s (%d, %d) keeps the browser from scrolling: %s', (_, x, y, expected) => {
+      const d = attach();
+      pointer(node, 'pointerdown');
+      expect(kept(x, y)).toBe(expected);
+      expect(d.onStart).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['up', 0, -5],
+      ['right', 5, 0],
+    ] as const)('also when it goes %s', (direction, x, y) => {
+      attach({ direction });
+      pointer(node, 'pointerdown');
+      expect(kept(-x, -y)).toBe(false);
+      expect(kept(x, y)).toBe(true);
+    });
+
+    it('not without a press: refused, dropped, or on a slider', () => {
+      let may = false;
+      attach({ canStart: () => may });
+      expect(kept(0, 5)).toBe(false);
+      pointer(node, 'pointerdown');
+      expect(kept(0, 5)).toBe(false);
+      may = true;
+      pointer(node, 'pointerdown');
+      expect(kept(12, 0)).toBe(false); // sideways: dropped
+      expect(kept(0, 5)).toBe(false);
+      pointer(node, 'pointerup');
+      pointer(node, 'pointerdown');
+      pointer(document.body, 'pointerdown', { id: 2 }); // a pinch
+      expect(kept(0, 5)).toBe(false);
+      pointer(node, 'pointerup');
+      const slider = add('input');
+      pointer(slider, 'pointerdown');
+      expect(kept(0, 5, slider)).toBe(false);
+    });
+
+    it('not when a scroller has left its edge', () => {
+      const list = add('div');
+      const state = scroller(list, 'y', { pos: 0, size: 500, view: 100 });
+      attach();
+      pointer(list, 'pointerdown');
+      state.pos = 2;
+      expect(kept(0, 5, list)).toBe(false);
+    });
   });
 
   it('starts from a touchmove that comes before the pointermove', () => {

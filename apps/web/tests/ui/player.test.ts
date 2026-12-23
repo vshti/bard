@@ -584,6 +584,25 @@ describe('Plan 1.7 Task 2: a player on its way', () => {
     expect(get(playerSheet)).toBe('');
   });
 
+  it('its sliders seek nothing, by key or by a release that comes late', async () => {
+    const { rerender } = render(PlayerScreen);
+    const { seekBook } = fakeCtx().controller;
+    const sliders = ['Chapter position', 'Book position'].map((name) => screen.getByRole<HTMLInputElement>('slider', { name }));
+    const was = sliders.map((s) => s.value);
+    for (const phase of ['settling', 'dragging'] as const) {
+      await rerender({ phase });
+      for (const slider of sliders) {
+        await fireEvent.input(slider, { target: { value: slider.max } });
+        await fireEvent.change(slider);
+      }
+    }
+    expect(seekBook).not.toHaveBeenCalled();
+    await rerender({ phase: 'open' });
+    expect(sliders.map((s) => s.value)).toEqual(was);
+    await fireEvent.change(sliders[0]!, { target: { value: '20000' } });
+    expect(seekBook).toHaveBeenCalledTimes(1);
+  });
+
   it('the wave runs, and the background drifts, only when it is open', async () => {
     const { rerender } = render(PlayerScreen, { phase: 'settling' });
     expect(fakeCtx().controller.setVisualizer).not.toHaveBeenCalledWith(true);

@@ -12,7 +12,7 @@
   //
   // Plan 1.7 Task 4: dragged down it closes, by the same `onClose`.
   import { tick } from 'svelte';
-  import { panelDrag } from '../gestures/panelDrag';
+  import { holdBackKey, panelDrag } from '../gestures/panelDrag';
   import Icon from '../icons/Icon.svelte';
 
   let {
@@ -37,6 +37,11 @@
   /** Every other way to close it. */
   function close(): void {
     if (!drag.closing()) onClose?.();
+  }
+
+  /** Dragged and on its way out: `onClose` is about to come. */
+  export function closing(): boolean {
+    return drag.closing();
   }
 
   const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -65,7 +70,7 @@
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
     if (drag.closing()) {
-      e.preventDefault(); // nor may Enter press a button in it now
+      holdBackKey(e);
       return;
     }
     if (e.key === 'Escape') {

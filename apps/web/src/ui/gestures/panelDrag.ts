@@ -18,6 +18,11 @@ export interface PanelDrag {
   closing(): boolean;
 }
 
+/** For keys pressed while a panel is on its way out: they do nothing in it, and the browser keeps its own (F5, Ctrl+R). */
+export function holdBackKey(e: KeyboardEvent): void {
+  if (['Enter', ' ', 'Tab', 'Escape'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault();
+}
+
 /** `onClose` is asked for as it is needed; without one, nothing moves. */
 export function panelDrag(direction: 'down' | 'right', onClose: () => (() => void) | undefined): PanelDrag {
   let panel: HTMLElement | null = null;

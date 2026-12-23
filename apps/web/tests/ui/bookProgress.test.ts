@@ -157,3 +157,53 @@ describe('ChapterProgress', () => {
     expect(onDragEnd).toHaveBeenCalledOnce();
   });
 });
+
+// ---------------------------------------------------------------- both
+
+describe.each([
+  ['BookProgress', BookProgress, '0.5', '7:30', '0.167'],
+  ['ChapterProgress', ChapterProgress, '200000', '3:20', '150000'],
+] as const)('%s let go', (_, Bar, to, shown, live) => {
+  async function dragged(props = {}) {
+    const seekBook = vi.fn(async () => {});
+    h.ctx = makeCtx(seekBook);
+    const view = render(Bar, { props });
+    const slider = screen.getByRole<HTMLInputElement>('slider');
+    await fireEvent.input(slider, { target: { value: to } });
+    return { ...view, slider, seekBook };
+  }
+
+  it.each(['pointerUp', 'pointerCancel', 'blur'] as const)('by %s without a change, the time goes on', async (how) => {
+    const { slider, seekBook } = await dragged();
+    expect(screen.getByText(shown)).toBeInTheDocument();
+    await fireEvent[how](slider);
+    await vi.waitFor(() => expect(screen.getByText('2:30')).toBeInTheDocument());
+    expect(seekBook).not.toHaveBeenCalled();
+  });
+
+  it('a change right after the release still seeks', async () => {
+    const { slider, seekBook } = await dragged();
+    slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    await Promise.resolve();
+    slider.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(seekBook).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancelled touch is the end of the drag too', async () => {
+    const onDragEnd = vi.fn();
+    const { slider } = await dragged({ onDragEnd });
+    await fireEvent.pointerCancel(slider);
+    expect(onDragEnd).toHaveBeenCalledOnce();
+  });
+
+  it('locked, it moves nothing and shows where the book is', async () => {
+    const { slider, seekBook, rerender } = await dragged();
+    await rerender({ locked: true });
+    expect(screen.getByText('2:30')).toBeInTheDocument(); // the drag is over
+    await fireEvent.input(slider, { target: { value: to } });
+    await fireEvent.change(slider);
+    expect(seekBook).not.toHaveBeenCalled();
+    expect(screen.getByText('2:30')).toBeInTheDocument();
+    expect(Number(slider.value)).toBeCloseTo(Number(live), 2);
+  });
+});

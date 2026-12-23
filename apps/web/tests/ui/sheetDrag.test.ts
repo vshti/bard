@@ -58,6 +58,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** While a panel goes out. `fireEvent` answers false when the key was prevented. */
+async function onlyItsKeys(): Promise<void> {
+  for (const key of ['Enter', ' ', 'Tab', 'Escape']) expect(await fireEvent.keyDown(window, { key }), key).toBe(false);
+  for (const init of [{ key: 'F5' }, { key: 'r', ctrlKey: true }, { key: 'r', metaKey: true }, { key: 'Tab', ctrlKey: true }, { key: 'Enter', altKey: true }, { key: 'a' }]) {
+    expect(await fireEvent.keyDown(window, init), JSON.stringify(init)).toBe(true);
+  }
+  expect(onClose).not.toHaveBeenCalled();
+}
+
 describe('Sheet', () => {
   it.each([
     ['its header', head],
@@ -122,6 +131,12 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('only the keys that would work in it are held back while it goes', async () => {
+    openSheet();
+    dragged(head(), SIZE / 2);
+    await onlyItsKeys();
+  });
+
   it.each(['held', 'going'])('closed by its parent while %s, it calls nothing and leaves nothing', async (when) => {
     const view = openSheet();
     hold(head(), SIZE / 2);
@@ -175,6 +190,12 @@ describe('ChapterDrawer', () => {
     await wait(2000);
     expect(onClose).toHaveBeenCalledTimes(1);
     atRest(); // still open: it came back
+  });
+
+  it('only the keys that would work in it are held back while it goes', async () => {
+    open();
+    dragged(panel(), SIZE / 2, right);
+    await onlyItsKeys();
   });
 
   it('springs back early and does not move downwards', async () => {

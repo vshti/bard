@@ -5,6 +5,8 @@
  */
 
 export const DRAG_SLOP_PX = 10;
+/** From here on, a finger going the gesture's way must not start the browser's own scrolling. */
+const HOLD_BACK_PX = 3;
 export const COMMIT_FRACTION = 0.3;
 export const FLICK_PX_PER_MS = 0.5;
 
@@ -179,21 +181,26 @@ export function drag(node: HTMLElement, options: DragOptions): { update(o: DragO
     if (end()?.started) options.onCancel();
   }
 
+  /** How far (x, y) is from where the press began: in its direction, and across it. */
+  function offset(p: Press, x: number, y: number): { along: number; cross: number } {
+    const dx = x - p.x;
+    const dy = y - p.y;
+    if (p.direction === 'right') return { along: dx, cross: Math.abs(dy) };
+    return { along: p.direction === 'down' ? dy : -dy, cross: Math.abs(dx) };
+  }
+
   /** Takes the finger to (x, y): decides at the slop, then reports the way. */
   function advance(x: number, y: number, t: number): void {
     const p = press;
     if (!p) return;
-    const dx = x - p.x;
-    const dy = y - p.y;
-    const along = p.direction === 'right' ? dx : p.direction === 'down' ? dy : -dy;
-    const cross = p.direction === 'right' ? dy : dx;
+    const { along, cross } = offset(p, x, y);
     p.samples.push({ t, along });
     // Keep one sample from before the window, to know where it opened.
     while (p.samples.length > 2 && p.samples[1]!.t <= t - VELOCITY_WINDOW_MS) p.samples.shift();
 
     if (!p.started) {
-      if (Math.max(Math.abs(along), Math.abs(cross)) < DRAG_SLOP_PX) return;
-      if (owner || along <= Math.abs(cross) || !p.scrollers.every((el) => atEdge(el, p.direction))) {
+      if (Math.max(Math.abs(along), cross) < DRAG_SLOP_PX) return;
+      if (owner || along <= cross || !p.scrollers.every((el) => atEdge(el, p.direction))) {
         end();
         return;
       }
@@ -262,12 +269,20 @@ export function drag(node: HTMLElement, options: DragOptions): { update(o: DragO
     e.preventDefault();
   }
 
+  /** An undecided press that may well become a drag. */
+  function likely(p: Press, x: number, y: number): boolean {
+    const { along, cross } = offset(p, x, y);
+    return !owner && along >= HOLD_BACK_PX && along > cross && p.scrollers.every((el) => atEdge(el, p.direction));
+  }
+
   // Stops native scrolling. It may run before or after the pointermove of the
-  // same move, so it decides by itself.
+  // same move, so it decides by itself. At the slop it can be too late: Safari
+  // has probably begun its own pan by then, and would cancel the pointer.
   function touch(e: TouchEvent): void {
     const finger = e.touches.length === 1 ? e.touches[0] : undefined;
     if (finger) advance(finger.clientX, finger.clientY, e.timeStamp);
-    if (press?.started && e.cancelable) e.preventDefault();
+    if (!press || !e.cancelable) return;
+    if (press.started || (finger && likely(press, finger.clientX, finger.clientY))) e.preventDefault();
   }
 
   // On the node from the outset: added at the press it would be too late to

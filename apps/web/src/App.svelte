@@ -100,8 +100,16 @@ function onPhase(p: LayerPhase): void {
   }
 }
 
-/** The way has another length now, perhaps another small player: no movement goes on. */
-const onResize = (): void => playerLayer.cancel(true);
+/**
+ * Turned, or across 900 px: perhaps another small player, so no movement goes on.
+ * Not for the height alone, which a phone's address bar changes as it comes and goes.
+ */
+let width = window.innerWidth;
+function onResize(): void {
+  if (window.innerWidth === width) return;
+  width = window.innerWidth;
+  playerLayer.cancel(true);
+}
 
 onMount(() => {
   follow();

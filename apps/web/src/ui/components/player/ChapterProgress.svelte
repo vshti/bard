@@ -6,10 +6,12 @@
   import { chapterBounds } from '../../progress';
 
   interface Props {
+    /** It shows the place, and changes nothing. */
+    locked?: boolean;
     onDragStart?: () => void;
     onDragEnd?: () => void;
   }
-  let { onDragStart, onDragEnd }: Props = $props();
+  let { locked = false, onDragStart, onDragEnd }: Props = $props();
 
   const ctx = getAppContext();
   const st = $derived($controllerState);
@@ -31,13 +33,26 @@
   const remaining = $derived(formatClock(Math.max(0, chDuration - shownOffset)));
 
   function handleInput(e: Event): void {
-    dragOffsetMs = Number((e.currentTarget as HTMLInputElement).value);
+    const slider = e.currentTarget as HTMLInputElement;
+    if (locked) slider.value = String(shownOffset);
+    else dragOffsetMs = Number(slider.value);
   }
 
   function handleChange(e: Event): void {
+    if (locked) return;
     const v = Number((e.currentTarget as HTMLInputElement).value);
     dragOffsetMs = null;
     void ctx?.controller.seekBook(bounds.startMs + v);
+  }
+
+  // A thumb still held gives the bar back to the book.
+  $effect(() => {
+    if (locked) dragOffsetMs = null;
+  });
+
+  /** The thumb is let go. Without a `change` when it is back where it was; else that comes first. */
+  function letGo(): void {
+    setTimeout(() => (dragOffsetMs = null));
   }
 
   function handlePointerDown(): void {
@@ -46,6 +61,7 @@
 
   function handlePointerUp(): void {
     onDragEnd?.();
+    letGo();
   }
 </script>
 
@@ -67,6 +83,8 @@
       onchange={handleChange}
       onpointerdown={handlePointerDown}
       onpointerup={handlePointerUp}
+      onpointercancel={handlePointerUp}
+      onblur={letGo}
     />
   </div>
   <div class="pl-labels">

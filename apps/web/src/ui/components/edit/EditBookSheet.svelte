@@ -215,12 +215,28 @@
     if (changed && !window.confirm('Discard your changes?')) return;
     onClose();
   }
+
+  let sheet = $state<Sheet | null>(null);
+  /** Back came while a drag was taking the sheet out, which asks at its end. */
+  let backed = false;
+
+  function onBack(): void {
+    if (sheet?.closing()) backed = true;
+    else requestClose();
+  }
+
+  function onSheetClose(): void {
+    const all = !naming || backed;
+    backed = false;
+    if (all) requestClose();
+    else dropNames();
+  }
 </script>
 
 <!-- Back and other route changes: the page under the sheet has changed already,
      so an answer of "no" keeps the sheet and its text over the new page. -->
 <svelte:window
-  onhashchange={requestClose}
+  onhashchange={onBack}
   onbeforeunload={(e) => {
     if (changed) e.preventDefault();
   }}
@@ -234,7 +250,7 @@
   {#if errors[field]}<p class="notice error" id={`edit-${field}-error`}>{errors[field]}</p>{/if}
 {/snippet}
 
-<Sheet open title={naming ? 'Chapter names' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={naming ? dropNames : requestClose}>
+<Sheet bind:this={sheet} open title={naming ? 'Chapter names' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
   <div class="edit-book">
     {#if loadFailed}
       <p class="notice error" role="alert">Couldn't load this book. It may no longer be in your library.</p>

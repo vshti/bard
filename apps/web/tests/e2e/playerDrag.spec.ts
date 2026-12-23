@@ -339,6 +339,50 @@ for (const way of WAYS) {
       expect(await hashes(page)).toEqual(['#/settings']);
     });
 
+    // A phone's address bar shows or hides.
+    test('the window gets lower and higher: the drag goes on, down and up', async ({ page }) => {
+      await openPlayer(page);
+      await watch(page);
+      const { width, height } = page.viewportSize()!;
+      const at = (y: number) => expect.poll(async () => Math.abs((await sceneY(page)) - y)).toBeLessThanOrEqual(2);
+      const resized = async (h: number, y: number) => {
+        await page.setViewportSize({ width, height: h });
+        await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(h);
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        await expect(page.locator('.player.moving:not(.settling)')).toHaveCount(1);
+        await at(y);
+        // The cover lies as far between its two places as the scene has come.
+        const p = 1 - y / (await travel(page));
+        const small = await boxOf(page, '.mini-cover, .pbar-cover');
+        const big = await page.locator('.player-cover-wrap').evaluate((el: HTMLElement) => el.offsetWidth);
+        const cover = await boxOf(page, '.player-cover-wrap');
+        expect(Math.abs(cover.width - (small.width + (big - small.width) * p))).toBeLessThanOrEqual(2);
+      };
+      let held = await dragBy(page, await middle(page, '.player-cover-wrap'), down(250), { with: way, ms: 300, release: false });
+      await at(240);
+      await resized(height - 60, 240);
+      await held.by(down(20), 60);
+      await resized(height, 260);
+      await held.by(down(100), 200);
+      await at(360);
+      await held.release();
+      await playerSettled(page, 'closed');
+      await expect.poll(() => hashes(page)).toEqual(['#/library']);
+
+      const length = await travel(page);
+      held = await dragBy(page, await middle(page, '.mini-open, .pbar-now'), down(-300), { with: way, ms: 300, release: false });
+      await at(length - 290);
+      await resized(height - 60, length - 290);
+      await held.by(down(-20), 60);
+      await resized(height, length - 310);
+      await held.by(down(-100), 200);
+      await at(length - 410);
+      await held.release();
+      await wholeAndOpen(page);
+      expect(await hashes(page)).toEqual(['#/library', '#/player']);
+      expect(await calls(page)).toEqual([]);
+    });
+
     test('nothing drags while "which position?" is asked', async ({ page }) => {
       await gotoDemo(page, { scenario: 'conflict' });
       await openBook(page, BOOK);
@@ -473,6 +517,84 @@ const slowly = (page: Page) =>
     window.setTimeout = ((fn: () => void, ms = 0) => timer(fn, ms * 12)) as typeof window.setTimeout;
   });
 
+test('the window gets lower and higher while the player opens: it goes on opening', async ({ page }) => {
+  await smallPlayer(page);
+  await watch(page);
+  await slowly(page);
+  await page.getByRole('button', { name: `Open player for ${BOOK}` }).click();
+  await expect(page.locator('.player.settling')).toHaveCount(1);
+  const { width, height } = page.viewportSize()!;
+  for (const h of [height - 60, height]) {
+    const before = await sceneY(page);
+    await page.setViewportSize({ width, height: h });
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(h);
+    await page.waitForTimeout(100);
+    await expect(page.locator('.player.settling')).toHaveCount(1);
+    expect(await sceneY(page)).toBeGreaterThan(0);
+    expect(await sceneY(page)).toBeLessThan(before + 60);
+  }
+  await expect(page.locator('.app-shell.player-open')).toHaveCount(1, { timeout: 15_000 });
+  await wholeAndOpen(page);
+  expect(await hashes(page)).toEqual(['#/player']);
+  expect(await calls(page)).toEqual([]);
+});
+
+test('no slider seeks once the player is closing, by key or by the mouse that holds it', async ({ page }) => {
+  await openPlayer(page);
+  await wakePhone(page);
+  await watch(page);
+  await slowly(page);
+  const back = async () => {
+    await page.evaluate(() => history.back());
+    await expect(page.locator('.player.settling')).toHaveCount(1);
+  };
+  const forward = async () => {
+    await page.evaluate(() => history.forward());
+    await expect(page.locator('.app-shell.player-open')).toHaveCount(1, { timeout: 15_000 });
+  };
+  for (const name of ['Chapter position', 'Book position']) {
+    const slider = page.getByRole('slider', { name });
+    await slider.focus();
+    const was = await slider.inputValue();
+    await back();
+    for (const key of ['ArrowRight', 'End', 'PageDown']) await page.keyboard.press(key);
+    expect(await slider.inputValue()).toBe(was);
+    await forward(); // it turns round
+    await expect(slider).toBeFocused();
+    const b = await boxOf(page, name === 'Book position' ? '.player .bp-slider' : '.player .cp-slider');
+    const held = await dragBy(page, { x: b.x + b.width * 0.3, y: b.cy }, { x: b.width * 0.3, y: 0 }, { with: 'mouse', ms: 100, release: false });
+    await back();
+    await held.by({ x: 20, y: 0 }, 32);
+    await held.release();
+    expect(await slider.inputValue()).toBe(was);
+    await forward();
+  }
+  expect(await calls(page)).toEqual([]);
+});
+
+test("the bar's slider taken back to where it was lets the time go on", async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'the bar is for wide screens');
+  await smallPlayer(page);
+  await watch(page);
+  const slider = page.getByRole('slider', { name: 'Seek' });
+  const b = await boxOf(page, '.pbar-scrub input');
+  const share = await slider.evaluate((el: HTMLInputElement) => Number(el.value) / Number(el.max));
+  const from = { x: b.x + 8 + (b.width - 16) * share, y: b.cy };
+  const was = await slider.inputValue();
+  const held = await dragBy(page, from, { x: 150, y: 0 }, { with: 'mouse', ms: 200, release: false });
+  expect(await slider.inputValue()).not.toBe(was);
+  await held.by({ x: -150, y: 0 }, 200);
+  await held.release();
+  expect(await calls(page)).toEqual([]); // no seek, so no `change` either
+  await page.locator('.pbar').getByRole('button', { name: /^Skip forward/ }).click();
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(Number(was) + 9_000);
+  // Let go elsewhere, it seeks as ever.
+  const there = Number(await slider.inputValue());
+  await dragBy(page, { x: b.x + b.width * 0.3, y: b.cy }, { x: b.width * 0.55, y: 0 }, { with: 'mouse', ms: 200 });
+  await expect.poll(() => calls(page)).toContain('seekBook');
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(there);
+});
+
 test('caught after a drag up and flicked up, it opens', async ({ page }, info) => {
   const way = info.project.name === 'phone' ? 'touch' : 'mouse';
   await smallPlayer(page);
@@ -540,6 +662,27 @@ test('a tap that shows the controls presses none of them, wherever it lands', as
   const pill = await middle(page, '.player .player-pill');
   await page.touchscreen.tap(pill.x, pill.y);
   await expect(page.getByRole('dialog')).toBeVisible();
+});
+
+test('Play pressed right after the tap that showed it works, once', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'the resting view, by touch');
+  await openPlayer(page);
+  await watch(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { taps: number[] };
+    w.taps = [];
+    window.addEventListener('pointerup', (e) => w.taps.push(e.timeStamp), true);
+  });
+  await page.touchscreen.tap(195, 120);
+  await expect(page.locator('.player')).not.toHaveClass(/\brest\b/);
+  await page.waitForTimeout(150);
+  const play = await middle(page, '.player .ctl-play');
+  await page.touchscreen.tap(play.x, play.y);
+  await expect.poll(() => playing(page)).toBe(true);
+  const [first, second] = await page.evaluate(() => (window as unknown as { taps: number[] }).taps);
+  expect(second! - first!).toBeLessThan(350); // or it proves nothing
+  await page.waitForTimeout(300);
+  expect((await calls(page)).filter((c) => c === 'togglePlay')).toHaveLength(1);
 });
 
 test('with the controls set to Hidden, taps still reach the header and close a sheet', async ({ page }, info) => {
