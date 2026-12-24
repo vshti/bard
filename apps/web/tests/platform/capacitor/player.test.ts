@@ -69,14 +69,14 @@ test('a pause while it opens a file is a pause', () => {
   expect(heard).toEqual(['playing', 'loading', 'playing', 'paused', 'loading', 'paused']);
 });
 
-test.each(['refused', 'failed', 'disk'])('no command rejects: %s', async (code) => {
+test.each(['refused', 'failed', 'disk', 'bad-call'])('only a load or seek that went wrong rejects: %s', async (code) => {
   const refused = vi.fn();
   link.onRefused(refused);
   for (const command of ['load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects'] as const) plugin[command].mockImplementation(failing(code));
-  await player.load(SOURCES, 0, 0);
+  const moves = await Promise.allSettled([player.load(SOURCES, 0, 0), player.seek(0, 1)]);
+  expect(moves.map((m) => m.status)).toEqual(Array(2).fill(code === 'refused' ? 'fulfilled' : 'rejected'));
   await player.play();
   await player.pause();
-  await player.seek(0, 1);
   await player.setRate(1);
   await player.setVolume(1);
   player.setEffects({ skipSilence: true, volumeBoost: false });
@@ -91,6 +91,10 @@ test('no command waits for ever', async () => {
   const played = player.play();
   await vi.advanceTimersByTimeAsync(5_000);
   await played;
+  plugin.load.mockReturnValue(new Promise(() => {}));
+  const loaded = player.load(SOURCES, 0, 0).catch((e: Error) => e.message);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await loaded).toMatch(/load/);
 });
 
 test('the effects go again once the place is the screens’', async () => {

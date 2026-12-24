@@ -1,7 +1,8 @@
 /**
  * Plan 3.1 Task 10: the plugin as a page of the real app meets it: `FakeNative` and its player behind Capacitor's
  * bridge. Everything is copied on its way, as text. Events and answers go through one queue, each as a task of its
- * own, in the order in which they were sent. As in `Calls.kt` and `Stage.kt`, commands are refused while the player
+ * own, in the order in which they were sent; only the answer of `mayWrite` comes at once, before events that were sent
+ * earlier, as it comes from a thread of its own. As in `Calls.kt` and `Stage.kt`, commands are refused while the player
  * isn't the page's, and what a headset asks for goes to the page only while its controller has the player.
  *
  * One for each page, on the one `FakeNative` of the phone.
@@ -23,6 +24,9 @@ export const newAccount = (): Account => ({ signedIn: true, token: 'ok', grants:
 
 export type Method = keyof BardPlugin;
 
+/** Longer than the page waits for a command. */
+export const LATE_MS = 7_000;
+
 const rejection = (code: NativeCode): Error => Object.assign(new Error(code), { code });
 const copy = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
@@ -33,14 +37,21 @@ export class FakeBard implements BardPlugin {
   readonly refusals: Method[] = [];
   /** What the page heard, answers too, in order. */
   readonly arrived: string[] = [];
-  /** Calls that fail like this, that are refused, or that never get an answer. */
-  readonly fails: Partial<Record<Method, NativeCode | 'never'>> = {};
+  /**
+   * Calls that fail like this, that are refused, or that never get an answer. 'late': carried out after `LATE_MS`,
+   * when the page has given up on it.
+   */
+  readonly fails: Partial<Record<Method, NativeCode | 'never' | 'late'>> = {};
   /** The page is there no more: nothing reaches it, and nothing it says is heard. */
   dead = false;
 
   private cb: ((e: NativeEvent) => void) | null = null;
   private outbox: Array<() => void> = [];
   private stops: Array<() => void> = [];
+  /** Where the player got to with the page at rest (off screen, and its controller has let go): the next event takes it along. */
+  private late: NativeEvent | null = null;
+  /** When the place that it stands on was heard, or sought. */
+  private heardAtMs: number | null = null;
 
   constructor(
     readonly native: FakeNative,
@@ -58,8 +69,18 @@ export class FakeBard implements BardPlugin {
     });
   }
   private event(e: NativeEvent): void {
+    const { late } = this;
+    this.late = null;
+    if (late && e.type !== 'position') this.event(late);
     const sent = copy(e);
     this.send(e.type === 'state' ? e.state : e.type === 'action' ? `action ${e.action}` : e.type, () => this.cb?.(sent));
+  }
+  private position(partIndex: number, offsetMs: number): void {
+    const { native } = this;
+    if (native.player.state === 'playing') this.heardAtMs = Date.now();
+    const e: NativeEvent = { type: 'position', partIndex, offsetMs, atMs: this.heardAtMs ?? native.pausedAtMs ?? 0 };
+    if (!native.onScreenNow && !native.acts) this.late = e;
+    else this.event(e);
   }
   private call<T>(method: Method, work: () => T | Promise<T>): Promise<T> {
     if (method !== 'mayWrite' && method !== 'getToken') this.calls.push(method);
@@ -67,10 +88,12 @@ export class FakeBard implements BardPlugin {
       if (this.dead) return;
       const fails = this.fails[method];
       const run = async (): Promise<T> => {
-        if (fails) throw rejection(fails as NativeCode);
+        if (fails === 'late') await new Promise((r) => setTimeout(r, LATE_MS));
+        else if (fails) throw rejection(fails as NativeCode);
         return work();
       };
       if (fails === 'never') return;
+      if (method === 'mayWrite') return void run().then((value) => !this.dead && resolve(copy(value)), (e: { code?: NativeCode }) => reject(rejection(e.code ?? 'failed')));
       run().then(
         (value) => this.send(`${method}.`, () => resolve(copy(value))),
         (e: { code?: NativeCode }) => this.send(`${method}!`, () => reject(rejection(e.code ?? 'failed'))),
@@ -110,7 +133,7 @@ export class FakeBard implements BardPlugin {
     const { native } = this;
     const { player } = native;
     this.stops = [
-      player.on('position', (partIndex, offsetMs) => this.event({ type: 'position', partIndex, offsetMs, atMs: Date.now() })),
+      player.on('position', (partIndex, offsetMs) => this.position(partIndex, offsetMs)),
       player.on('state', (state: PlayerState) => this.event({ type: 'state', state, wants: state === 'playing', trouble: null })),
       player.on('partEnded', (partIndex) => this.event({ type: 'partEnded', partIndex })),
       native.onScreen((e) => this.event({ type: 'screen', ...e })),
@@ -122,7 +145,10 @@ export class FakeBard implements BardPlugin {
 
   load(o: { fileIds: string[]; partIndex: number; offsetMs: number }): Promise<void> {
     const { fileIds, partIndex, offsetMs } = copy(o);
-    return this.command('load', () => this.native.player.load(fileIds.map((fileId) => ({ fileId, url: '' })), partIndex, offsetMs));
+    return this.command('load', () => {
+      this.heardAtMs = null;
+      return this.native.player.load(fileIds.map((fileId) => ({ fileId, url: '' })), partIndex, offsetMs);
+    });
   }
   play(): Promise<void> {
     return this.command('play', () => this.native.player.play());
@@ -133,6 +159,7 @@ export class FakeBard implements BardPlugin {
   seek({ partIndex, offsetMs }: { partIndex: number; offsetMs: number }): Promise<void> {
     return this.command('seek', async () => {
       await this.native.player.seek(partIndex, offsetMs);
+      this.heardAtMs = Date.now();
       this.native.player.emitPosition(partIndex, offsetMs);
     });
   }

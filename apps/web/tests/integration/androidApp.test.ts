@@ -454,6 +454,93 @@ describe('a call that goes wrong', () => {
     expect(phone.page.calls.filter((c) => c === 'returned').length).toBeGreaterThan(1);
   });
 
+  /** The old file is still in the player then: its sound must not count for the new book. */
+  test.each(['failed', 'bad-call', 'disk', 'never', 'late'] as const)('a book that does not load (%s): nothing is made up for it, and the last one keeps its place', async (code) => {
+    await playing();
+    phone.page.fails.load = code;
+    void phone.ctx.openBook(get(library).books[OTHER]!).catch(() => {});
+    await wait(9_000);
+    expect(state()).toMatchObject({ bookId: OTHER, playing: false, awaitingDecision: true });
+    const other = () => phone.kv.map.get(`progress/${OTHER}`) as ProgressRecord | undefined;
+    phone.player.calls.length = 0;
+    await phone.toggle();
+    phone.page.press('play');
+    await rest();
+    expect(phone.player.calls.filter((c) => c.startsWith('play'))).toEqual([]);
+    await phone.ctx.controller.savesDone();
+    expect([other(), minOf(phone.local()), inDrive()]).toEqual([undefined, 10, 10]);
+    expect(phone.native.handoff!.book.id === OTHER ? phone.native.handoff!.question : true).toBe(true);
+    // Another tap on it gets there.
+    delete phone.page.fails.load;
+    await phone.open(OTHER);
+    await phone.toggle();
+    phone.player.reach(3 * MIN);
+    await phone.toggle();
+    expect([phone.player.loaded!.sources.length > 0, minOf(other()), minOf(phone.local())]).toEqual([true, 3, 10]);
+  });
+
+  test('a book that did not load is opened when Bard comes back', async () => {
+    await paused();
+    phone.page.fails.load = 'failed';
+    void phone.ctx.openBook(get(library).books[OTHER]!).catch(() => {});
+    await wait(2_000);
+    delete phone.page.fails.load;
+    await phone.leave();
+    await phone.comeBack();
+    await wait(3_000);
+    expect(state()).toMatchObject({ bookId: OTHER, bookMs: 0, awaitingDecision: false });
+    await phone.toggle();
+    phone.player.reach(3 * MIN);
+    await phone.toggle();
+    expect(minOf(phone.kv.map.get(`progress/${OTHER}`) as ProgressRecord)).toBe(3);
+    expect(minOf(phone.local())).toBe(10);
+  });
+
+  test.each(['failed', 'bad-call', 'disk', 'never', 'late'] as const)('a seek that fails (%s): the place is where the player really is', async (code) => {
+    await playing();
+    phone.ctx.controller.setSleepTimer({ kind: 'endOfChapter' });
+    phone.page.fails.seek = code;
+    const sought = phone.ctx.controller.seekBook(20 * MIN); // rejects for nobody: the screens don't wait for it
+    await wait(6_000);
+    await sought;
+    const { toggle } = phone;
+    expect(onScreen()).toBe(10);
+    await wait(3_000);
+    const real = phone.player.loaded!.offsetMs / MIN;
+    expect([real, onScreen()]).toEqual(code === 'late' ? [20, 20] : [10, 10]);
+    await toggle.call(phone);
+    expect([minOf(phone.local()), inDrive()]).toEqual([real, real]);
+  });
+
+  test('Play after a while plays, also when the step back before it fails', async () => {
+    await paused();
+    vi.setSystemTime(Date.now() + 5 * MIN);
+    phone.page.fails.seek = 'failed';
+    await phone.toggle();
+    expect([state().playing, onScreen()]).toEqual([true, 10]);
+  });
+
+  test.each(['failed', 'late'] as const)('an Undo that does not get there (%s): the player stays usable, and what is heard counts', async (code) => {
+    await paused();
+    ipad(40);
+    void phone.ctx.controller.recheck();
+    await wait(1_000);
+    expect(onScreen()).toBe(40);
+    phone.page.fails.load = code;
+    void phone.ctx.controller.undoMove();
+    await wait(9_000);
+    delete phone.page.fails.load;
+    const real = phone.player.loaded!.offsetMs / MIN;
+    // Late, the player tells the place with its first sound only.
+    expect([state().awaitingDecision, onScreen(), real]).toEqual([false, 40, code === 'late' ? 10 : 40]);
+    await phone.ctx.controller.savesDone();
+    expect(minOf(phone.local())).toBe(10); // the choice is stored
+    await phone.toggle();
+    phone.player.reach((real + 2) * MIN);
+    await phone.toggle();
+    expect([minOf(phone.local()), inDrive()]).toEqual([real + 2, real + 2]);
+  });
+
   test('a hand-off that rejects is tried again', async () => {
     await phone.boot((page) => (page.fails.putHandoff = 'disk'));
     await phone.open();

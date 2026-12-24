@@ -16,8 +16,9 @@ export async function readImage(url: string): Promise<string> {
 }
 
 /**
- * Plan 3.1: the player of the Android app. The native part plays; this only passes commands and events on. No
- * command rejects: one that comes when the player is not the screens' does nothing, and nothing is heard of it.
+ * Plan 3.1: the player of the Android app. The native part plays; this only passes commands and events on. One
+ * that comes when the player is not the screens' does nothing, and nothing is heard of it. Only `load` and `seek`
+ * reject, when they went wrong otherwise: the player is not where they lead.
  */
 export class NativePlayer implements PlatformPlayer {
   /** Android has its own volume keys. */
@@ -78,15 +79,15 @@ export class NativePlayer implements PlatformPlayer {
   async load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void> {
     if (!sources[partIndex]) throw new RangeError(`no part at index ${partIndex}`);
     this.spot = null;
-    await this.move(this.link.command('load', { fileIds: sources.map((s) => s.fileId), partIndex, offsetMs }));
+    await this.move('load', this.link.command('load', { fileIds: sources.map((s) => s.fileId), partIndex, offsetMs }));
   }
   async seek(partIndex: number, offsetMs: number): Promise<void> {
-    await this.move(this.link.command('seek', { partIndex, offsetMs }));
+    await this.move('seek', this.link.command('seek', { partIndex, offsetMs }));
   }
-  private async move(done: Promise<boolean>): Promise<void> {
+  private async move(what: string, done: ReturnType<NativeLink['command']>): Promise<void> {
     this.moving++;
     try {
-      await done;
+      if ((await done) === 'failed') throw new Error(`${what} failed`);
     } finally {
       this.moving--;
     }

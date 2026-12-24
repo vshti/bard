@@ -53,17 +53,18 @@ export class NativeLink implements BardNative {
   }
 
   /**
-   * A command to the player. Never rejects: when it is refused or gets no answer nothing has happened there, and
-   * the caller sees that by the player saying nothing. False then.
+   * A command to the player. Never rejects. Refused, nothing has happened there, and `onRefused` sees to the rest.
+   * Without an answer in time it can still be carried out: the events tell.
    */
-  async command<C extends Command>(command: C, ...options: Parameters<BardPlugin[C]>): Promise<boolean> {
+  async command<C extends Command>(command: C, ...options: Parameters<BardPlugin[C]>): Promise<'done' | 'refused' | 'failed'> {
     try {
       const run = this.plugin[command] as (...o: Parameters<BardPlugin[C]>) => Promise<void>;
       await inTime(run.apply(this.plugin, options), COMMAND_MS);
-      return true;
+      return 'done';
     } catch (e) {
-      if (codeOf(e) === 'refused') for (const cb of [...this.refused]) cb();
-      return false;
+      if (codeOf(e) !== 'refused') return 'failed';
+      for (const cb of [...this.refused]) cb();
+      return 'refused';
     }
   }
 

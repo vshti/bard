@@ -98,6 +98,7 @@ class Player {
   readonly calls: string[] = [];
   readonly canSetVolume = true;
   failLoad = false;
+  failSeek = false;
   state: PlayerState = 'idle';
   loaded = '';
   /** Over Android's bridge: how long a command is on its way, and its answer again. What it changes is told between the two. */
@@ -134,6 +135,7 @@ class Player {
   }
   async seek(part: number, ms: number) {
     if (this.answersInMs) await this.answer();
+    if (this.failSeek) throw new Error('seek failed');
     this.calls.push(`seek:${part * 30 * MIN + ms}`);
     await this.answer();
   }
@@ -444,6 +446,20 @@ describe('while another book is being opened', () => {
     await d.open();
     expect(d.state()).toMatchObject({ bookId: BOOK, bookMs: 13 * MIN, awaitingDecision: false });
   });
+});
+
+/** Plan 3.1: only the player of the Android app can say that it went wrong. */
+it('after a seek that failed, a sleep timer still ends with the chapter that is heard', async () => {
+  const d = newDevice(new Drive(), 'a');
+  await d.open();
+  await d.controller.togglePlay();
+  d.player.tick(5 * MIN);
+  d.controller.setSleepTimer({ kind: 'endOfChapter' });
+  d.player.failSeek = true;
+  await d.controller.seekBook(35 * MIN);
+  expect([d.state().bookMs, d.state().playing]).toEqual([5 * MIN, true]);
+  d.player.tick(10 * MIN);
+  expect([d.state().playing, d.state().sleep]).toEqual([false, null]);
 });
 
 describe('not playing', () => {

@@ -1815,7 +1815,15 @@ export class PlayerController {
     if (this.sleep?.kind === 'endOfChapter') {
       this.sleepEndMs = timeline.chapterAt(this.bookMsOfSpot(target)).endMs;
     }
-    await this.player.seek(target.partIndex, target.offsetMs);
+    try {
+      await this.player.seek(target.partIndex, target.offsetMs);
+    } catch {
+      // Plan 3.1: it stays where it is. If it gets there after all, the player says so.
+      if (this.timeline && this.sleep?.kind === 'endOfChapter') {
+        this.sleepEndMs = this.timeline.chapterAt(this.currentBookMs).endMs;
+      }
+      return this.pushState();
+    }
     // Another book, or later listening, was loaded meanwhile, or is about to be.
     if (loads !== this.loads || timeline !== this.timeline || this.hold) return;
     this.rewoundFrom = rewoundFrom; // before `noteSpot`: a new chapter saves
