@@ -259,7 +259,8 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
                 if (currentCoroutineContext()[OfLook.Key] == null) {
                     readMs = timeOf(inDrive.listenedAt!!)
                 } else {
-                    next = inDrive.number // the process may end once it is there
+                    // The process may end once it is there.
+                    next = inDrive.number.takeIf { n -> n != phone.store.state.place?.number }
                 }
             }
             if (it.isWrite) {
@@ -312,8 +313,9 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
             screens.movedTo += there.known.version
         }
         if (there.handoff != before.handoff) settled += wrote // it went over, and the process ended right after
-        choice?.let { assertEquals("the choice", it, (there.goTo ?: there.place)?.number) }
         val arrived = next != null && there.place?.number == next
+        if (arrived && there.known?.version in screens.movedTo) choice = null // a look had just left it for newer listening
+        choice?.let { assertEquals("the choice", it, (there.goTo ?: there.place)?.number) }
         last = if (arrived) next!! else durable
         undo = if (there.moved == null) null else if (arrived && durableUndo == null) left else durableUndo
         next = null
@@ -436,6 +438,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     suspend fun look(ends: Ends = Ends.Never) = coroutineScope {
         left = phone.store.state.place?.number
         val had = phone.store.state.moved != null
+        val sentBefore = sends - if (phone.store.state.sending != null) 1 else 0
         val turn = LookTurn()
         val looking = async(OfLook) { phone.look.lookFirst(turn) }
         val inTime = when (ends) {
@@ -445,8 +448,13 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val before = phone.store.state
         val look = turn.end()
         looking.cancelAndJoin()
-        if (!inTime && look is Look.NoAnswer) assertEquals("changed after its end", before, phone.store.state)
         val state = phone.store.state
+        if (!inTime && look is Look.NoAnswer) {
+            // A send beside it may have been answered in this same moment.
+            val expected = if (sends == sentBefore) before else state.copy(moved = before.moved, handoff = before.handoff)
+            assertEquals("changed after its end", expected, state)
+            assertEquals("changed after its end", before.place?.number, state.place?.number)
+        }
         when (look) {
             is Look.Move -> {
                 val found = look.record
