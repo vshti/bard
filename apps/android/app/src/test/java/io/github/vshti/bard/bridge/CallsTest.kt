@@ -292,6 +292,74 @@ class CallsTest {
         assertEquals("paused" to "SignInNeeded", page.of("state").last().run { getString("state") to getString("trouble") })
     }
 
+    private fun Window.silences() = of("silence").map { if (it.isNull("why")) null else it.getString("why") }
+
+    /** So that no screen shows a book as playing while nothing is heard. */
+    @Test fun thePageHearsWhyThereIsNoSound() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        now()
+        assertEquals(emptyList<String?>(), page.silences())
+        page.calls.play()
+        pass(SECOND)
+        assertEquals(listOf("waiting", null), page.silences())
+        engine.suspend(true)
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertEquals("held", page.silences().last())
+        engine.suspend(false)
+        pass(SECOND)
+        assertNull(page.silences().last())
+        engine.suspend(true)
+        pass(SECOND)
+        page.calls.pause()
+        assertNull(page.silences().last()) // a pause is no trouble
+    }
+
+    @Test fun aPageThatComesBackHearsThatThereIsNoSound() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        pass(SECOND)
+        page.calls.letGo()
+        page.leaves()
+        page.calls.leave()
+        now()
+        page.heard.clear()
+        engine.suspend(true)
+        pass(SECOND)
+        assertEquals(emptyList<String?>(), page.silences()) // it sleeps
+        page.screen.start()
+        assertEquals(listOf<String?>("held"), page.silences())
+        val new = Window(this, page.stage)
+        new.opens()
+        assertEquals(listOf<String?>("held"), new.silences())
+    }
+
+    @Test fun aNewPageHearsWhyItStopped() = bard { old ->
+        ready()
+        session.play()
+        pass(SECOND)
+        engine.fail(Trouble.CantPlay)
+        pass(SECOND)
+        val page = Window(this, old.stage)
+        page.opens()
+        assertEquals(listOf("CantPlay"), page.of("trouble").map { it.getString("trouble") })
+    }
+
+    @Test fun backGoesToThePageThatIsThere() = bard { page ->
+        assertFalse(page.screen.back())
+        page.opens()
+        assertTrue(page.screen.back())
+        assertEquals(1, page.of("back").size)
+        page.screen.end()
+        assertFalse(page.screen.back())
+    }
+
     /** Hours with the screen off: the page isn't woken four times a second for places that native keeps. */
     @Test fun offScreenThePageHearsThePlaceOnlyWithTheNextNews() = bard { page ->
         page.opens()

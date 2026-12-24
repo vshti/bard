@@ -256,7 +256,7 @@ class PlaybackTest {
             session.play()
             pass(MIN)
             assertEquals(emptyList<String>(), engine.log)
-            assertEquals(PlayState.Error to Trouble.CantPlay, state to playback.problem)
+            assertEquals(PlayState.Error to Trouble.PhoneFile, state to playback.problem)
             assertFalse(playback.wantsSound || awake)
             assertEquals(0, page.rested) // the service stays, to show it
             disk.unreadable = 0

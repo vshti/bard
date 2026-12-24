@@ -6,6 +6,7 @@ import io.github.vshti.bard.play.Action
 import io.github.vshti.bard.play.PlayState
 import io.github.vshti.bard.play.Playback
 import io.github.vshti.bard.play.PlaybackListener
+import io.github.vshti.bard.play.Silence
 import io.github.vshti.bard.play.Spot
 import io.github.vshti.bard.play.Trouble
 import org.json.JSONObject
@@ -40,6 +41,9 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
          */
         internal val rests: Boolean get() = !shown && !(acts && playback.mayWebWrite())
 
+        /** What this page was told of it. */
+        private var toldSilence: Silence? = null
+
         /** This page was given the place: what an earlier one had is not this one's. */
         @Volatile
         internal var wasGiven = false
@@ -56,6 +60,7 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             if (!isFront) return
             playback.shown()
             tellShown()
+            tellSilence()
         }
 
         /** Android no longer shows it, since [elapsedMs] by `SystemClock.elapsedRealtime()`. */
@@ -74,6 +79,9 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             late = null
             front = this
             if (shown) playback.shown() else tellShown()
+            toldSilence = null
+            tellSilence()
+            playback.problem?.let { tell(JSONObject().put("type", "trouble").put("trouble", it.name)) }
         }
 
         /** Android loads a page. */
@@ -101,6 +109,21 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             acts = false
         }
 
+        /** Not while it sleeps: it hears of it when it is back. */
+        internal fun tellSilence() {
+            val why = playback.silence
+            if (rests || why == toldSilence) return
+            toldSilence = why
+            tell(JSONObject().put("type", "silence").put("why", why?.name?.lowercase() ?: JSONObject.NULL))
+        }
+
+        /** Android's Back is for the page to act on. False when no page is there. */
+        fun back(): Boolean {
+            if (!isFront) return false
+            tell(JSONObject().put("type", "back"))
+            return true
+        }
+
         private fun tellShown() = tell(JSONObject().put("type", "screen").put("shown", shown).put("atMs", clock.nowMs()))
     }
 
@@ -123,6 +146,10 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             JSONObject().put("type", "state").put("state", state.name.lowercase()).put("wants", playback.wantsSound)
                 .put("trouble", trouble?.name ?: JSONObject.NULL),
         )
+
+    override fun silence() {
+        front?.tellSilence()
+    }
 
     override fun partEnded(partIndex: Int) = tell(JSONObject().put("type", "partEnded").put("partIndex", partIndex))
 

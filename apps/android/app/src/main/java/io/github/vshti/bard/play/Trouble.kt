@@ -6,8 +6,11 @@ import io.github.vshti.bard.drive.SignInNeeded
 import java.io.FileNotFoundException
 import java.io.IOException
 
-/** Why it stopped by itself. Play tries again after any of them. */
-enum class Trouble { NoConnection, SignInNeeded, FileChanged, CantPlay }
+/** Why it stopped by itself. Play tries again after any of them. [PhoneFile]: Bard's own file, not the book's. */
+enum class Trouble { NoConnection, SignInNeeded, FileChanged, CantPlay, PhoneFile }
+
+/** Why nothing is heard though Play was pressed: there is none yet, or another app or a call has the sound. */
+enum class Silence { Waiting, Held }
 
 private const val FIRST_WAIT_MS = 1_000L
 private const val LONGEST_WAIT_MS = 10_000L

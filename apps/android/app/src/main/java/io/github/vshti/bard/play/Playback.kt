@@ -93,6 +93,9 @@ interface PlaybackListener {
     /** Four times a second while there is sound, and after a seek. [atMs] is the date and time it was there. */
     fun position(spot: Spot, atMs: Long) {}
     fun state(state: PlayState, trouble: Trouble?) {}
+
+    /** [Playback.silence] is another one. */
+    fun silence() {}
     fun partEnded(partIndex: Int) {}
 
     /** The player is taken down for the screens as it is now: what is told from here on is newer than that. */
@@ -196,6 +199,7 @@ class Playback(
     private var newsBytes = 0L
     private var toldChapterEndMs = 0L
     private var told: Pair<PlayState, Trouble?>? = null
+    private var toldSilence: Silence? = null
 
     /** The screens loaded this place then, and there was no sound or pause since. */
     private var loadedAtMs: Long? = null
@@ -222,7 +226,7 @@ class Playback(
     val state: PlayState
         get() = when {
             wants -> if (started) PlayState.Playing else PlayState.Loading
-            trouble == Trouble.CantPlay -> PlayState.Error
+            trouble == Trouble.CantPlay || trouble == Trouble.PhoneFile -> PlayState.Error
             fileIds.isEmpty() -> PlayState.Idle
             atEnd -> PlayState.Ended
             engine.loaded && !opened -> PlayState.Loading
@@ -234,6 +238,14 @@ class Playback(
     val wantsSound: Boolean get() = wants
     val hasSound: Boolean get() = sounding
     val isSuspended: Boolean get() = interruptions.suspended
+
+    /** Null while there is sound, and in a pause. */
+    val silence: Silence?
+        get() = when {
+            !wants -> null
+            isSuspended -> Silence.Held
+            else -> Silence.Waiting.takeUnless { hasSound }
+        }
     val rate: Double get() = speed
 
     /** Null also when its minutes ran out during a pause. */
@@ -753,7 +765,7 @@ class Playback(
             if (!take()) {
                 wantNoSound()
                 // The place is there, but the phone doesn't give it. Without a word it would look like a broken button.
-                if (!hasRead) trouble = Trouble.CantPlay
+                if (!hasRead) trouble = Trouble.PhoneFile
                 changed()
                 if (hasRead) listeners.toList().forEach { it.rested() }
                 return@launch
@@ -1125,6 +1137,10 @@ class Playback(
         if (now != told) {
             told = now
             listeners.toList().forEach { it.state(now.first, now.second) }
+        }
+        if (silence != toldSilence) {
+            toldSilence = silence
+            listeners.toList().forEach { it.silence() }
         }
         listeners.toList().forEach { it.changed() }
     }

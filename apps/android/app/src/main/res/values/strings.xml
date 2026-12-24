@@ -11,4 +11,5 @@
     <string name="trouble_sign_in">Sign in again in Bard. Your place is saved.</string>
     <string name="trouble_file_changed">This file changed in Drive. Press play to go on.</string>
     <string name="trouble_cant_play">This file can’t be played. Your place is saved.</string>
+    <string name="trouble_phone_file">Bard can’t read its own data on this phone. Nothing is wrong with your book.</string>
 </resources>

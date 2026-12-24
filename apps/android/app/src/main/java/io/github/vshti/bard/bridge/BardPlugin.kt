@@ -6,6 +6,7 @@ import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -54,6 +55,7 @@ class BardPlugin : Plugin() {
     private lateinit var googleScreen: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var screen: Stage.Screen
     private lateinit var calls: Calls
+    private lateinit var notifications: AskOnce
 
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
@@ -68,6 +70,8 @@ class BardPlugin : Plugin() {
             screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut,
             { signOutIsOnDisk(app) },
         )
+        notifications = notificationsOnce(activity)
+        activity.onBackPressedDispatcher.addCallback(activity) { if (!screen.back()) toBackground() }
         val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) = screen.pageStarted()
 
@@ -125,10 +129,19 @@ class BardPlugin : Plugin() {
         scope.launch { screen.listen { call.resolve(JSObject.fromJSONObject(it)) } }
     }
 
+    // ---- Back
+
+    /** As Home does: the page and the sound go on. */
+    private fun toBackground() {
+        activity.moveTaskToBack(true)
+    }
+
+    @PluginMethod fun leaveScreen(call: PluginCall) = carryOut(call) { toBackground() }
+
     // ---- the player
 
     @PluginMethod fun load(call: PluginCall) = carryOut(call, calls::load)
-    @PluginMethod fun play(call: PluginCall) = carryOut(call) { calls.play() }
+    @PluginMethod fun play(call: PluginCall) = carryOut(call) { calls.play(); notifications.onPlay() }
     @PluginMethod fun pause(call: PluginCall) = carryOut(call) { calls.pause() }
     @PluginMethod fun seek(call: PluginCall) = carryOut(call, calls::seek)
     @PluginMethod fun setRate(call: PluginCall) = carryOut(call, calls::setRate)

@@ -263,6 +263,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
         Trouble.SignInNeeded -> R.string.trouble_sign_in
         Trouble.FileChanged -> R.string.trouble_file_changed
         Trouble.CantPlay -> R.string.trouble_cant_play
+        Trouble.PhoneFile -> R.string.trouble_phone_file
     }
 
     // ---- what the session is asked
