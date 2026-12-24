@@ -64,7 +64,7 @@ class BardPlugin : Plugin() {
         val playback = sharedPlayback(app)
         screen = (shared ?: Stage(playback, PhoneClock).also { shared = it }).Screen()
         calls = Calls(screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut)
-        bridge.addWebViewListener(object : WebViewListener() {
+        val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) = screen.pageStarted()
 
             /** Without this Android would end the process, and the sound with it. */
@@ -73,7 +73,9 @@ class BardPlugin : Plugin() {
                 activity.recreate()
                 return true
             }
-        })
+        }
+        // Not now: once its plugins are loaded, Capacitor puts its own list of listeners in place of this one.
+        bridge.executeOnMainThread { bridge.addWebViewListener(listener) }
         if (isSignedOut(app)) {
             scope.launch {
                 try {
