@@ -79,8 +79,8 @@ class Sender(
         val found = files.read(book.fileName)
         if (found == Remote.Unreachable) return Sent.Later
         val what = synchronized(store) {
-            // Native has moved meanwhile, or did and was called back, so Drive may have another version by now.
-            if (store.state.base != before.base || store.moves != moves) return Sent.Later
+            // Native has moved meanwhile, so this answer is about another version.
+            if (store.state.base != before.base) return Sent.Later
             val inDrive = (found as? Remote.Found)?.let { recordIn(it.text, book.id) }
             if (found is Remote.Found) {
                 store.saw(timesIn(found.text))
@@ -92,7 +92,8 @@ class Sender(
                 return Sent.Kept
             }
         }
-        // Asked just before the request: a look can have found something newer meanwhile.
+        // Asked just before the request: a look can have found something newer since [before], also when the move
+        // to it was called off.
         fun mayWrite() = ownership.maySend() && store.moves == moves && store.state.run { sending == what && !stopped }
         return when (val written = files.write(book.fileName, what.record.toJson(), ::mayWrite)) {
             is Written.Done -> {
