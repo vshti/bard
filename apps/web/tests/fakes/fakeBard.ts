@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -94,7 +94,9 @@ export class FakeBard implements BardPlugin {
       };
       if (fails === 'never') return;
       if (method === 'mayWrite') return void run().then((value) => !this.dead && resolve(copy(value)), (e: { code?: NativeCode }) => reject(rejection(e.code ?? 'failed')));
-      run().then(
+      // A call is some way to the main thread, and events can be sent meanwhile.
+      const there = new Promise<void>((r) => setImmediate(r));
+      there.then(run).then(
         (value) => this.send(`${method}.`, () => resolve(copy(value))),
         (e: { code?: NativeCode }) => this.send(`${method}!`, () => reject(rejection(e.code ?? 'failed'))),
       );
@@ -115,6 +117,12 @@ export class FakeBard implements BardPlugin {
     this.dead = true;
     for (const stop of this.stops) stop();
     this.native.pageDied();
+  }
+
+  /** The player stops by itself. */
+  stopFor(trouble: Trouble): void {
+    if (this.native.player.state === 'playing') this.native.player.pause();
+    this.event({ type: 'state', state: 'paused', wants: false, trouble });
   }
 
   /** A button of a headset or the notification. */

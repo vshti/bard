@@ -25,7 +25,6 @@ const COMMAND_MS = 5_000;
  */
 export class NativeLink implements BardNative {
   private readonly cbs = new Map<Type | 'taken', Set<(e: never) => void>>();
-  private readonly refused = new Set<() => void>();
   private lastScreen: EventOf<'screen'> | null = null;
 
   constructor(private readonly plugin: BardPlugin) {
@@ -53,8 +52,9 @@ export class NativeLink implements BardNative {
   }
 
   /**
-   * A command to the player. Never rejects. Refused, nothing has happened there, and `onRefused` sees to the rest.
-   * Without an answer in time it can still be carried out: the events tell.
+   * A command to the player. Never rejects. Refused, nothing has happened there: the player is not the screens'
+   * any more, and their next question whether it is brings the place back. Without an answer in time it can still
+   * be carried out: the events tell.
    */
   async command<C extends Command>(command: C, ...options: Parameters<BardPlugin[C]>): Promise<'done' | 'refused' | 'failed'> {
     try {
@@ -62,9 +62,7 @@ export class NativeLink implements BardNative {
       await inTime(run.apply(this.plugin, options), COMMAND_MS);
       return 'done';
     } catch (e) {
-      if (codeOf(e) !== 'refused') return 'failed';
-      for (const cb of [...this.refused]) cb();
-      return 'refused';
+      return codeOf(e) === 'refused' ? 'refused' : 'failed';
     }
   }
 
@@ -108,9 +106,5 @@ export class NativeLink implements BardNative {
   }
   onGiven(cb: () => void): () => void {
     return this.on('given', cb);
-  }
-  onRefused(cb: () => void): () => void {
-    this.refused.add(cb);
-    return () => this.refused.delete(cb);
   }
 }

@@ -61,6 +61,16 @@ test('without a connection it is like any request that fails, and the state stay
   expect(auth.state()).toBe('signed-in');
 });
 
+test('Google never answers: a request to Drive fails after a while, and holds nothing up for ever', async () => {
+  vi.useFakeTimers();
+  await auth.reload();
+  plugin.getToken.mockReturnValue(new Promise(() => {}));
+  const token = auth.getToken().catch((e: unknown) => e);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await token).toBeInstanceOf(TypeError);
+  expect(auth.state()).toBe('signed-in');
+});
+
 test('signing in starts the page anew; closing the screen of Google does not', async () => {
   plugin.signIn.mockResolvedValueOnce({ granted: false });
   const closed = await auth.signIn().catch((e: Error) => e.message);

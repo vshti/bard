@@ -415,10 +415,6 @@ export class FakeNative implements BardNative {
       if (this.givenListener === cb) this.givenListener = null;
     };
   }
-  /** `SharedPlayer` carries out what is refused, and `trespasses` has it. */
-  onRefused(): () => void {
-    return () => {};
-  }
   /** The screens may command the player: it is theirs, or they are just taking it. */
   get obeys(): boolean {
     return !this.ownsPlace || (this.onScreenNow && this.given);

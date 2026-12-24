@@ -241,8 +241,6 @@ export interface BardNative {
    * after this is newer than the `live` in it, and may arrive before it.
    */
   onGiven(cb: () => void): () => void;
-  /** A command was refused, as the player is not the screens' any more. */
-  onRefused(cb: () => void): () => void;
 }
 
 /** Why the player stopped by itself. Play tries again after any of them. */

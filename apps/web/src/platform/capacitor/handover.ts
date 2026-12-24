@@ -669,6 +669,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await orChange(controller.finishing(Math.min(LATE_OPEN_MS, left(SETTLE_MS)))); // a book opened meanwhile
       // From here on a headset gets its answer from the native part, though that has to wait for the place.
       await orChange(within(native.letGo(), OWNER_MS).catch(() => {}));
+      await orChange(controller.finishing(Math.min(LATE_OPEN_MS, left(SETTLE_MS)))); // a headset's Play just before
       holds++;
       await controller.detach();
       const gone = (): boolean => !shown && visit === visits && phase === 'leaving' && !disposed;
@@ -742,7 +743,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   let slept = 'null';
   function tellSleep(session: Session | null): void {
     const sleep = JSON.stringify(session?.sleep ?? null);
-    if (!active() || sleep === slept) return;
+    if (sleep === slept) return;
     slept = sleep;
     native.setSleep(session?.sleep ?? null).catch(() => (slept = '')); // the next change tells it again
   }
@@ -768,8 +769,6 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   const stops = [
     stopListening,
     native.onGiven(() => controller.listen()),
-    // The page is the last to hear of it: maybe it was away for longer than it knows.
-    native.onRefused(() => void mayWrite()),
     controller.state.subscribe(onState),
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),

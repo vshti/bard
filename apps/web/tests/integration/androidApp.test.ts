@@ -351,6 +351,55 @@ describe('off the screen', () => {
     expect(phone.page.arrived.filter((a) => a.startsWith('action'))).toEqual([]);
   });
 
+  /** On one side or the other there is always somebody who does it. */
+  test.each([0, 10])('Play on a headset at any moment while Bard leaves the screen plays (paused for %s min)', async (min) => {
+    const lost: string[] = [];
+    for (let turns = 0; turns <= 40; turns++) {
+      drive = new FakeDrive();
+      phone = new Phone();
+      await paused();
+      vi.setSystemTime(Date.now() + min * MIN); // then it looks in Drive first
+      phone.native.leaveScreen();
+      for (let i = 0; i < turns; i++) await new Promise((resolve) => setImmediate(resolve));
+      phone.page.press('play');
+      await wait(3_000);
+      if (phone.player.state !== 'playing') lost.push(`${turns}`);
+      phone.native.hear(11 * MIN);
+      await phone.comeBack();
+      await wait(1_000);
+      if (onScreen() !== 11 || !state().playing) lost.push(`${turns}: ${onScreen()} ${state().playing}`);
+      phone.kill();
+    }
+    expect(lost).toEqual([]);
+    await phone.boot();
+  }, 60_000);
+
+  test('a sleep timer that could not be told is told again', async () => {
+    await playing();
+    phone.page.fails.setSleep = 'failed';
+    phone.ctx.controller.setSleepTimer({ kind: 'endOfChapter' });
+    await rest();
+    expect(phone.native.sleep).toBeNull();
+    delete phone.page.fails.setSleep;
+    phone.player.reach(11 * MIN);
+    await rest();
+    expect(phone.native.sleep).toEqual({ kind: 'endOfChapter' });
+  });
+
+  test('a sleep timer set while Bard comes back is in the notification too', async () => {
+    await playing();
+    await phone.leave();
+    let answer!: () => void;
+    phone.native.waits.takeBack = new Promise((resolve) => (answer = resolve));
+    phone.native.showAgain();
+    await rest();
+    phone.ctx.controller.setSleepTimer({ kind: 'endOfChapter' });
+    phone.native.waits.takeBack = undefined;
+    answer();
+    await wait(1_000);
+    expect([state().sleep, phone.native.sleep]).toEqual([{ kind: 'endOfChapter' }, { kind: 'endOfChapter' }]);
+  });
+
   test('the sleep timer is the same on screen and in the notification', async () => {
     await playing();
     phone.ctx.controller.setSleepTimer({ kind: 'minutes', minutes: 30 });
@@ -430,6 +479,20 @@ describe('off the screen', () => {
 });
 
 describe('a call that goes wrong', () => {
+  /** Else the button would go on showing Pause until the next save. */
+  test.each<Method>(['pause', 'setRate'])('%s is refused: the place is taken again at once', async (method) => {
+    await playing();
+    phone.native.pageDied();
+    (phone.native as unknown as { listener: unknown }).listener = null;
+    phone.page.fails[method] = 'refused';
+    if (method === 'pause') void phone.ctx.controller.togglePlay();
+    else phone.ctx.controller.setSpeed(2);
+    await rest();
+    delete phone.page.fails[method];
+    await wait(5_000);
+    expect(phone.native.ownsPlace).toBe(false);
+  });
+
   test.each<Method>(['play', 'pause', 'seek', 'setRate', 'load'])('%s is refused: nothing is made up, and the place is taken again', async (method) => {
     await paused();
     // The page was gone for native, and does not know it.
@@ -598,6 +661,37 @@ describe('the account', () => {
     phone.account.token = 'ok';
     await phone.ctx.auth.signIn();
     expect(phone.restarts).toBe(1);
+  });
+
+  test('the player has no access any more: the sign-in shows as expired, though nobody else asked Drive', async () => {
+    await playing();
+    await phone.toggle();
+    phone.account.token = 'needs-ui';
+    phone.page.stopFor('NoConnection');
+    await rest();
+    expect(get(authState)).toBe('signed-in');
+    phone.page.stopFor('SignInNeeded');
+    await rest();
+    expect(get(authState)).toBe('expired');
+  });
+
+  test('signing out while Bard comes back waits for the place', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    let answer!: () => void;
+    phone.native.waits.takeBack = new Promise((resolve) => (answer = resolve));
+    phone.native.showAgain();
+    const done = vi.fn();
+    const ready = phone.ctx.handover!.beforeSignOut().then(done);
+    await wait(2_000);
+    expect(done).not.toHaveBeenCalled();
+    phone.native.waits.takeBack = undefined;
+    answer();
+    await wait(6_000);
+    await ready;
+    expect([minOf(phone.local()), inDrive()]).toEqual([25, 25]);
   });
 
   test('signing out: silent, stored, sent, and then all of it is gone from native', async () => {

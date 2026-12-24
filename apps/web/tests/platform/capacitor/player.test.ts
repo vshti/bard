@@ -69,9 +69,20 @@ test('a pause while it opens a file is a pause', () => {
   expect(heard).toEqual(['playing', 'loading', 'playing', 'paused', 'loading', 'paused']);
 });
 
+test('a player that is emptied while it plays has stopped', () => {
+  say(state('playing', true));
+  say(state('idle'));
+  expect(heard).toEqual(['playing', 'paused', 'idle']);
+});
+
+/** A step back or forward is counted from there. */
+test('after a load, where the last file stood is not where this one is', async () => {
+  say({ type: 'position', partIndex: 0, offsetMs: 7_000, atMs: 1 });
+  await player.load(SOURCES, 0, 60_000);
+  expect(player.where()).toBeNull();
+});
+
 test.each(['refused', 'failed', 'disk', 'bad-call'])('only a load or seek that went wrong rejects: %s', async (code) => {
-  const refused = vi.fn();
-  link.onRefused(refused);
   for (const command of ['load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects'] as const) plugin[command].mockImplementation(failing(code));
   const moves = await Promise.allSettled([player.load(SOURCES, 0, 0), player.seek(0, 1)]);
   expect(moves.map((m) => m.status)).toEqual(Array(2).fill(code === 'refused' ? 'fulfilled' : 'rejected'));
@@ -81,7 +92,6 @@ test.each(['refused', 'failed', 'disk', 'bad-call'])('only a load or seek that w
   await player.setVolume(1);
   player.setEffects({ skipSilence: true, volumeBoost: false });
   await turn();
-  expect(refused).toHaveBeenCalledTimes(code === 'refused' ? 7 : 0);
   expect(heard).toEqual([]);
 });
 
