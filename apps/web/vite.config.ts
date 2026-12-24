@@ -4,6 +4,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { markdownHtml } from './build/markdown';
+import { ownParts } from './build/ownParts';
 import { FAKE_DRIVE_SERVER, fakeDriveServer } from './build/fakeDriveServer';
 
 /**
@@ -34,6 +35,7 @@ export default defineConfig(({ mode }) => ({
     // Plan 1.2 Task 13 (M12): the setup guide is converted to HTML at build time.
     markdownHtml(),
     m4bType(),
+    ownParts(isAndroid(mode)),
     svelte(),
     svelteTesting(),
     // Plan Task 11 / Addendum A10: hand-written service worker at src/sw/sw.ts.
