@@ -275,6 +275,9 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
      */
     private val raced = mutableSetOf<String>()
 
+    /** What went over one of those. A look can have moved to that one just before, and native finds another version then. */
+    private val wroteOverRaced = mutableSetOf<String>()
+
     /** The choice that native has on disk and nothing came after: Play must start there, whenever the process ends. */
     private var choice: Long? = null
 
@@ -310,7 +313,9 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
                 wrote += drive.entry!!.version
                 writeOnItsWay = false
                 val write = drive.writes.last()
-                if (write.over !in raced) {
+                if (write.over in raced) {
+                    wroteOverRaced += drive.entry!!.version
+                } else {
                     assertTrue("written over a place nobody here has seen", write.over in screens.seen)
                     val before = write.overText?.let(::numberIn) ?: 0
                     assertTrue("an older place was written over a newer one", before <= drive.record!!.number)
@@ -560,7 +565,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val stops = phone.store.state.stopped
         if (sent == Sent.Kept) assertTrue("goes on after a collision", stops)
         if (stops && !stopped && leaves == leavesBefore) {
-            val causes = screens.wrote + screens.forgotten + settled
+            val causes = screens.wrote + screens.forgotten + settled + wroteOverRaced
             val cause = drive.record!!.deviceId == "ipad" || drive.entry!!.version in causes
             assertTrue("stopped by its own write", cause)
         }
