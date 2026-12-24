@@ -252,6 +252,39 @@ async function bPlaysOverA(ms = 6 * MIN) {
   return { drive, a, b };
 }
 
+describe('while another book is being opened', () => {
+  // The last look at the old one would put the new one where the old one is.
+  it.each([true, false])('a look at the old one changes nothing on the new one (following: %s)', async (followLastPosition) => {
+    const d = newDevice(new Drive(), 'a', { followLastPosition });
+    await d.open();
+    await d.listen(12 * MIN);
+    const opening = d.open(OTHER);
+    const looking = d.controller.recheck();
+    await Promise.all([opening, looking]);
+    await settle();
+    expect(d.state()).toMatchObject({ bookId: OTHER, bookMs: 0 });
+    expect(d.player.calls.filter((c) => c.startsWith('load')).at(-1)).toBe('load:0');
+    await d.controller.togglePlay();
+    d.player.tick(MIN);
+    await d.controller.togglePlay();
+    await settle();
+    expect([d.local(OTHER).bookPositionMs, d.local().bookPositionMs]).toEqual([MIN, 12 * MIN]);
+  });
+
+  it('a question about the old one is not asked of the new one', async () => {
+    const { b } = await aAhead({ followLastPosition: false });
+    await b.open(OTHER);
+    await b.open();
+    const question = b.decision()!;
+    const opening = b.open(OTHER);
+    const asked = b.controller.requestDecision(question);
+    await Promise.all([opening, asked]);
+    await settle();
+    expect(b.state()).toMatchObject({ bookId: OTHER, bookMs: 0, awaitingDecision: false });
+    expect(b.decision()).toBeNull();
+  });
+});
+
 describe('not playing', () => {
   it("follows another device's newer listening, with its speed, and says so", async () => {
     const { b } = await aAhead();

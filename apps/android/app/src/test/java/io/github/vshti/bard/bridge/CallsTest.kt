@@ -257,11 +257,35 @@ class CallsTest {
         }
         pass(2 * SECOND)
         assertEquals(0, page.of("partEnded").single().getInt("partIndex"))
-        page.heard.clear()
         assertTrue(page.of("state").all { it.getBoolean("wants") })
+        page.heard.clear()
         engine.fail(Trouble.SignInNeeded)
         assertFalse(page.of("state").last().getBoolean("wants"))
         assertEquals("paused" to "SignInNeeded", page.of("state").last().run { getString("state") to getString("trouble") })
+    }
+
+    /** Hours with the screen off: the page isn't woken four times a second for places that native keeps. */
+    @Test fun offScreenThePageHearsThePlaceOnlyWithTheNextNews() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        pass(2 * SECOND)
+        page.leaves()
+        page.heard.clear()
+        pass(SECOND)
+        assertTrue(page.of("position").isNotEmpty()) // its controller still has the player
+        page.calls.letGo()
+        page.calls.leave()
+        page.heard.clear()
+        pass(5 * SECOND)
+        assertEquals(emptyList<JSONObject>(), page.heard)
+        page.screen.start()
+        assertEquals(listOf("position", "screen"), page.heard.take(2).map { it.getString("type") })
+        assertTrue(page.heard[0].getLong("offsetMs") > 10 * MIN + 7 * SECOND)
+        pass(SECOND)
+        assertTrue(page.of("position").size > 1)
     }
 
     /** Else the screens would show, and save, a place up to a quarter of a second before the last sound. */

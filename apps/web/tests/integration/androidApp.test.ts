@@ -256,6 +256,37 @@ describe('off the screen', () => {
     expect(minOf(phone.local())).toBe(25);
   });
 
+  /** Seen on the emulator: the new book began where the other one was. */
+  test.each([
+    ['playing', false], ['playing', true], ['paused', false], ['paused', true], ['ended natively', false], ['ended natively', true],
+  ] as const)('a new book begins at its start, whenever it is opened while Bard comes back (%s, page made anew: %s)', async (how, anew) => {
+    const wrong: string[] = [];
+    for (let turns = 0; turns <= 45; turns++) {
+      drive = new FakeDrive();
+      phone = new Phone();
+      await playing();
+      if (how === 'paused') await phone.toggle();
+      if (anew) {
+        await phone.leave();
+        phone.kill();
+        await phone.boot();
+        await phone.open(); // Resume, with the player there already
+      }
+      await phone.leave();
+      if (how === 'ended natively') phone.native.stop();
+      phone.native.showAgain();
+      for (let i = 0; i < turns; i++) await new Promise((resolve) => setImmediate(resolve));
+      void phone.ctx.openBook(get(library).books[OTHER]!);
+      await wait(4_000);
+      const other = phone.kv.map.get(`progress/${OTHER}`) as ProgressRecord | undefined;
+      const got = [state().bookId === OTHER, state().bookMs, phone.player.loaded?.offsetMs, minOf(phone.local()), other?.partOffsetMs ?? 0];
+      if (JSON.stringify(got) !== JSON.stringify([true, 0, 0, 10, 0])) wrong.push(`${turns}: ${JSON.stringify(got)}`);
+      phone.kill();
+    }
+    expect(wrong).toEqual([]);
+    await phone.boot();
+  }, 60_000);
+
   /** Everything after the word `given` is newer than the answer, though it arrives before that. */
   test('paused natively while the answer is on its way: the pause and its place count', async () => {
     await playing();

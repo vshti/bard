@@ -31,6 +31,12 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
         /** The page has the place, and its controller the player: it can do what a headset asks for. */
         internal var acts = false
 
+        /** Where the player got to off screen, for a page whose controller has let go. The next event takes it along. */
+        internal var late: JSONObject? = null
+
+        /** Off screen the place is native's, and telling it would only wake the page four times a second. */
+        internal val rests: Boolean get() = !shown && !acts
+
         /** This page was given the place: what an earlier one had is not this one's. */
         @Volatile
         internal var wasGiven = false
@@ -62,6 +68,7 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             front?.end()
             if (started) started = false else startIsLate = true
             this.tell = tell
+            late = null
             front = this
             if (shown) playback.shown() else tellShown()
         }
@@ -95,11 +102,18 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
     }
 
     private fun tell(event: JSONObject) {
-        front?.tell?.invoke(event)
+        val page = front ?: return
+        page.late?.let { page.tell?.invoke(it) }
+        page.late = null
+        page.tell?.invoke(event)
     }
 
-    override fun position(spot: Spot, atMs: Long) =
-        tell(JSONObject().put("type", "position").putSpot(spot).put("atMs", atMs))
+    override fun position(spot: Spot, atMs: Long) {
+        val event = JSONObject().put("type", "position").putSpot(spot).put("atMs", atMs)
+        val page = front ?: return
+        page.late = event.takeIf { page.rests }
+        if (page.late == null) tell(event)
+    }
 
     override fun state(state: PlayState, trouble: Trouble?) =
         tell(

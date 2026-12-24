@@ -846,17 +846,20 @@ export class PlayerController {
     this.starting = null;
     this.chosenMove = null;
     this.undoing = false;
-    if (hold?.loose) await this.saveHeard(hold);
-    // m1: the previous book never plays behind a prompt, and its `ended`
-    // can't mark the new book finished. Its position is saved first.
-    if (this.bookId !== null) {
-      const paused: unknown = this.player.pause();
-      if (this.mayCommand) await paused;
-      await this.saveIfChanged(); // the pause event usually saved it already
-      if (gen !== this.openGen) return { kind: 'superseded' };
+    try {
+      if (hold?.loose) await this.saveHeard(hold);
+      // m1: the previous book never plays behind a prompt, and its `ended`
+      // can't mark the new book finished. Its position is saved first.
+      if (this.bookId !== null) {
+        const paused: unknown = this.player.pause();
+        if (this.mayCommand) await paused;
+        await this.saveIfChanged(); // the pause event usually saved it already
+        if (gen !== this.openGen) return { kind: 'superseded' };
+      }
+    } finally {
+      if (this.incoming === incoming) this.incoming = null;
     }
     ({ book, entry } = incoming); // renamed meanwhile
-    this.incoming = null;
     this.stopSaveTicker();
     this.restoreVolume(); // A12: never carry a sleep fade across books
     this.setDecision(null);
@@ -972,7 +975,7 @@ export class PlayerController {
    */
   requestDecision(result: PendingOpenResult, token?: DecisionToken): Promise<void> {
     const bookId = result.kind === 'conflict' ? result.record.bookId : result.remote.bookId;
-    if (this.bookId === null || bookId !== this.bookId || this.hold) return Promise.resolve();
+    if (this.bookId === null || bookId !== this.bookId || this.hold || this.incoming) return Promise.resolve();
     const answered = token !== undefined && token.answers !== this.answers;
     if (answered || this.choosing?.gen === this.openGen || this.answering.has(bookId)) return this.recheck();
     if (this.pendingDecision || this.isUsers(result)) {
@@ -998,7 +1001,8 @@ export class PlayerController {
    */
   recheck(): Promise<void> {
     const bookId = this.bookId;
-    if (bookId === null || this.hold) return Promise.resolve();
+    // `bookId` is still the last one while another is being opened, and what is found would go to that. It looks itself.
+    if (bookId === null || this.hold || this.incoming) return Promise.resolve();
     const gen = this.openGen;
     if (this.waiting?.gen === gen) return this.waiting.run;
     const mustWait = this.answering.has(bookId);
