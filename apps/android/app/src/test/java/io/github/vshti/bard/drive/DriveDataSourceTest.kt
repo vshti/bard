@@ -2,7 +2,11 @@ package io.github.vshti.bard.drive
 
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import java.io.InterruptedIOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.system.measureTimeMillis
@@ -117,10 +121,11 @@ class DriveDataSourceTest {
         assertEquals("bytes=100-149", ranges().single())
     }
 
-    @Test fun aLengthBeyondTheEndGivesWhatThereIs() {
+    /** Media3 wants a set length back as it was; the reads then end where the file does. */
+    @Test fun aLengthBeyondTheEndIsGivenBackAndTheReadsEndWithTheFile() {
         serve()
         val source = source()
-        assertEquals(10, source.open(ID, 990, 500))
+        assertEquals(500, source.open(ID, 990, 500))
         assertArrayEquals(from(990), source.take())
     }
 
@@ -159,6 +164,92 @@ class DriveDataSourceTest {
         val source = source()
         assertEquals(-1, source.open(ID, 10, -1))
         assertArrayEquals(from(10), source.take())
+    }
+
+    @Test fun aSetLengthComesBackFromARangeThatWasIgnoredAndAtTheEnd() {
+        serve { Reply(200, CONTENT) }
+        assertEquals(50, source().open(ID, 990, 50))
+        serve()
+        val source = source()
+        assertEquals(50, source.open(ID, 1000, 50))
+        assertEquals(-1, source.read(ByteArray(4), 0, 4))
+    }
+
+    // ------------------------------------------------------------ an unknown size
+
+    /** A file of unknown size, sent 400 bytes at a time; [past] answers for what is beyond it. */
+    private fun inPieces(past: Reply): (Request) -> Reply = { request ->
+        val (from, to) = request.header("Range")!!.removePrefix("bytes=").split("-")
+        val start = from.toInt()
+        val end = minOf(start + 399, to.toIntOrNull() ?: Int.MAX_VALUE, CONTENT.size - 1)
+        if (start >= CONTENT.size) past
+        else Reply(206, CONTENT.copyOfRange(start, end + 1), headers = listOf("Content-Range: bytes $start-$end/*"))
+    }
+
+    @Test fun aShortAnswerOfUnknownSizeIsNotTakenForTheWholeFile() {
+        serve(inPieces(Reply(416, ByteArray(0), headers = listOf("Content-Range: bytes */1000"))))
+        val source = source()
+        assertEquals(-1, source.open(ID, 0, -1))
+        assertArrayEquals(CONTENT, source.take())
+        assertEquals(listOf("bytes=0-", "bytes=400-", "bytes=800-", "bytes=1000-"), ranges())
+    }
+
+    @Test fun aRefusalThatNamesNoSizeEndsAFileOfUnknownSize() {
+        serve(inPieces(Reply(416, "")))
+        val source = source()
+        source.open(ID, 0, -1)
+        assertArrayEquals(CONTENT, source.take())
+        assertEquals("bytes=999-999", ranges().last())
+        assertEquals(1500, source.open(ID, 0, 1500))
+        assertArrayEquals(CONTENT, source.take())
+    }
+
+    // ------------------------------------------------------------ a file that changed
+
+    /** The first answer is cut at byte 400 of 1000; [then] is all that comes after it. */
+    private fun changedAfter400(then: Reply): DriveStream {
+        serve { if (FakeDrive.requests.size == 1) ranged(it).cutAfter(400) else then }
+        return source().also { it.open(ID, 0, -1) }
+    }
+
+    /** No end, no sign-in error and no byte of the other file; and the same again when ExoPlayer retries. */
+    private fun assertNoticed(then: Reply) {
+        val source = changedAfter400(then)
+        assertArrayEquals(CONTENT.copyOf(400), source.take(400))
+        val e = assertThrows(IOException::class.java) { source.read(ByteArray(64), 0, 64) }
+        assertTrue("$e", e !is FileNotFoundException && e !is OutOfRange)
+        assertSafe(e)
+        source.close()
+        assertThrows(IOException::class.java) { source.open(ID, 400, -1) }
+    }
+
+    private val other = ByteArray(600) { 7 }
+
+    @Test fun aWholeAnswerOfAnotherSizeIsNoticed() = assertNoticed(Reply(200, other))
+
+    @Test fun aWholeAnswerShorterThanThePlaceIsNoticed() = assertNoticed(Reply(200, ByteArray(300)))
+
+    @Test fun aWholeAnswerOfNoKnownSizeIsNoticed() = assertNoticed(Reply(200, other, declared = null))
+
+    @Test fun aRefusalWithASmallerSizeIsNotTheEnd() =
+        assertNoticed(Reply(416, ByteArray(0), headers = listOf("Content-Range: bytes */400")))
+
+    @Test fun aRefusalWithoutASizeIsNotTheEndOfAFileOfKnownSize() = assertNoticed(Reply(416, ""))
+
+    @Test fun aRangeOfAnotherSizeIsNoticed() =
+        assertNoticed(Reply(206, other.copyOfRange(400, 600), headers = listOf("Content-Range: bytes 400-599/600")))
+
+    /** A seek or ExoPlayer's retry opens the same source again, with what it read of the old file at hand. */
+    @Test fun aChangeBetweenTwoOpensIsNoticed() {
+        serve()
+        val source = source()
+        source.open(ID, 0, -1)
+        source.take(10)
+        source.close()
+        serve { ranged(it, other) }
+        assertThrows(IOException::class.java) { source.open(ID, 200, -1) }
+        source.close()
+        assertEquals(400, source.open("another-file", 200, -1))
     }
 
     // ------------------------------------------------------------ cut off
@@ -258,6 +349,29 @@ class DriveDataSourceTest {
     }
 
     // ------------------------------------------------------------ redirects
+
+    @Test fun onlyGooglesOwnAddressGetsTheAuthorization() {
+        val hosts = listOf(
+            "https://www.googleapis.com.evil.test/x" to false,
+            "https://www.googleapis.com@evil.test/x" to false,
+            "https://www.googleapis.com:8443/x" to false,
+            "https://www.googleapis.com./x" to false,
+            "//evil.test/x" to false,
+            "//www.googleapis.com.evil.test/x" to false,
+            "https://evil.test/www.googleapis.com" to false,
+            "HTTPS://WWW.GOOGLEAPIS.COM/x" to true,
+            "https://www.googleapis.com:443/x" to true,
+            "https://someone@www.googleapis.com/x" to true,
+        )
+        for ((to, trusted) in hosts) {
+            serve { if (FakeDrive.requests.size == 1) redirect(to) else ranged(it) }
+            source().open(ID, 0, -1)
+            assertEquals(to, if (trusted) "Bearer token-1" else null, FakeDrive.requests[1].auth)
+        }
+        serve { redirect("http://www.googleapis.com/x") }
+        assertThrows(IOException::class.java) { source().open(ID, 0, -1) }
+        assertEquals(1, FakeDrive.requests.size)
+    }
 
     @Test fun aRedirectToAnotherHostGetsNoAuthorization() {
         serve { if (it.host == "www.googleapis.com") redirect("https://files.example/elsewhere") else ranged(it) }
@@ -363,6 +477,67 @@ class DriveDataSourceTest {
         }
         serve { Reply(206, from(100), headers = listOf("Content-Range: bytes 100-999/1000")) }
         assertThrows("more than asked for", IOException::class.java) { source().open(ID, 100, 50) }
+    }
+
+    // ------------------------------------------------------------ what connections throw
+
+    /** A part of 100 bytes from where asked, whose reads end in [thrown] after 40. */
+    private class Breaking(url: URL, private val thrown: IOException) : HttpURLConnection(url) {
+        private var from = 0
+
+        override fun setRequestProperty(key: String, value: String) {
+            if (key == "Range") from = value.removePrefix("bytes=").substringBefore('-').toInt()
+        }
+
+        override fun connect() = Unit
+        override fun disconnect() = Unit
+        override fun usingProxy() = false
+        override fun getResponseCode() = 206
+        override fun getHeaderField(name: String) = "bytes $from-99/100".takeIf { name == "Content-Range" }
+
+        override fun getInputStream() = object : InputStream() {
+            private var left = 40
+            override fun read(): Int = if (left-- > 0) 1 else throw thrown
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (left == 0) throw thrown
+                val n = minOf(len, left)
+                left -= n
+                return n
+            }
+        }
+    }
+
+    private var connections = 0
+
+    private fun breaking(thrown: IOException) =
+        DriveStream(tokens, GOOGLE, connect = { connections++; Breaking(it, thrown) }).also { it.open(ID, 0, -1) }
+
+    /** Android's sockets say so, and clear the flag, when ExoPlayer interrupts its loader. */
+    @Test fun anInterruptedReadIsNotAskedForAgain() {
+        val source = breaking(InterruptedIOException("thread interrupted"))
+        assertEquals(40, source.take(40).size)
+        try {
+            assertThrows(InterruptedIOException::class.java) { source.read(ByteArray(4), 0, 4) }
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+        assertEquals(1, connections)
+    }
+
+    @Test fun aReadThatTimesOutIsAskedForAgain() {
+        val source = breaking(SocketTimeoutException())
+        assertEquals(80, source.take(80).size)
+        assertEquals(2, connections)
+    }
+
+    /** As Media3's own connections: a seek during a stall waits this long at most. */
+    @Test fun waitsEightSecondsForAnAnswer() {
+        serve { Reply(200, ByteArray(0), afterMs = 12_000) }
+        val took = measureTimeMillis {
+            assertThrows(IOException::class.java) { DriveStream(tokens, GOOGLE).open(ID, 0, -1) }
+        }
+        assertTrue("$took", took in 7_000..11_000)
     }
 
     // ------------------------------------------------------------ errors

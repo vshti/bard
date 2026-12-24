@@ -8,6 +8,9 @@
  *   /__test/latency         {"ms": 500}        delays every Drive answer
  *   /__test/write-progress  a progress record  writes it as another device would
  *
+ * As Drive does, it answers 401 to a request without a Bearer token; any token
+ * will do, and none is logged.
+ *
  * It reads its few files when it starts; no path from a request reaches the
  * file system.
  */
@@ -22,6 +25,9 @@ const HOST = '127.0.0.1';
 /** The origins of the app's own screens; no other page gets to read an answer. */
 const APP_ORIGINS = new Set(['https://localhost', 'http://localhost']);
 const DRIVE_PATH = /^\/(upload\/)?drive\/v3\//;
+/** The paths the log names; an id stands as `:id`, and anything else as `(other)`, as it may hold one. */
+const KNOWN_PATHS = /^(\/(?:upload\/)?drive\/v3\/)(?:(files|changes|changes\/startPageToken)|files\/[^/]*)$/;
+const BEARER = /^Bearer \S+$/;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MOST_TEST_BYTES = 64 * 1024;
 const MOST_UPLOAD_BYTES = 1024 * 1024;
@@ -103,6 +109,8 @@ async function testRoute(drive: FakeDrive, name: string, req: IncomingMessage, r
 }
 
 async function driveRequest(drive: FakeDrive, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  // Offline, nothing is answered at all.
+  if (!drive.offline && !BEARER.test(req.headers.authorization ?? '')) return send(res, 401);
   const method = req.method ?? 'GET';
   let body: string | undefined;
   if (method === 'POST' || method === 'PATCH') {
@@ -117,10 +125,10 @@ async function driveRequest(drive: FakeDrive, req: IncomingMessage, res: ServerR
   try {
     // The host is fixed here, so the request's path cannot choose another one.
     answer = await drive.fetch(`https://www.googleapis.com${req.url}`, { method, headers, body });
-  } catch {
-    // Offline is a dropped connection, as a lost network is; anything else is a path the fake lacks.
-    if (drive.offline) req.socket.destroy();
-    else send(res, 404);
+  } catch (error) {
+    // Offline is a dropped connection, as a lost network is; anything else is a fault of the fake.
+    if (!drive.offline) throw error;
+    req.socket.destroy();
     return;
   }
   const bytes = Buffer.from(await answer.arrayBuffer());
@@ -146,7 +154,8 @@ async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerRespons
   if (req.method === 'OPTIONS') return send(res, 204);
   const path = (req.url ?? '').split('?')[0]!;
   if (path.startsWith('/__test/')) return testRoute(drive, path.slice('/__test/'.length), req, res);
-  if (!DRIVE_PATH.test(path)) return send(res, 404);
+  // Dots can lead out of Drive's paths, and there is nothing outside them.
+  if (!DRIVE_PATH.test(path) || !DRIVE_PATH.test(new URL(`https://www.googleapis.com${path}`).pathname)) return send(res, 404);
   return driveRequest(drive, req, res);
 }
 
@@ -154,7 +163,10 @@ async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerRespons
 export function fakeDriveHandler(drive: FakeDrive, log?: (line: string) => void) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     const path = (req.url ?? '').split('?')[0]!;
-    const kind = DRIVE_PATH.test(path) ? path.replace(/\/files\/.*/, '/files/:id') : path.startsWith('/__test/') ? '/__test' : '(other)';
+    const drivePath = KNOWN_PATHS.exec(path);
+    const kind = drivePath
+      ? `${drivePath[1]}${drivePath[2] ?? 'files/:id'}`
+      : DRIVE_PATH.test(path) ? '/drive/v3/(other)' : path.startsWith('/__test/') ? '/__test' : '(other)';
     res.on('close', () => log?.(`${req.method} ${kind} ${res.writableFinished ? res.statusCode : 'dropped'}`));
     handle(drive, req, res).catch(() => {
       if (!res.headersSent) res.statusCode = 500;

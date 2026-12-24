@@ -10,7 +10,7 @@
     "test": "node scripts/gradle.mjs testNormalDebugUnitTest",
     "apk": "pnpm run sync && node scripts/apk.mjs normal",
     "demo-apk": "pnpm run sync-demo && node scripts/apk.mjs demo",
-    "phone": "pnpm run sync && node scripts/gradle.mjs installNormalDebug",
+    "phone": "pnpm run sync && node scripts/apk.mjs normal --install",
     "gradle": "node scripts/gradle.mjs"
   },
   "dependencies": {

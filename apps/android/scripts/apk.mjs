@@ -1,8 +1,10 @@
 /**
- * `node apk.mjs normal|demo [gradle flags]`: builds that debug APK and then looks into
- * it. The normal app may allow no plain HTTP and may not know the fake Drive's address;
+ * `node apk.mjs normal|demo [--install] [gradle flags]`: builds that debug APK, then looks
+ * into it, and with `--install` (normal only) puts that very file on the phone once it has
+ * passed. The normal app may allow no plain HTTP and may not know the fake Drive's address;
  * the demo app must do both, which also shows that the looking works. It looks at what
  * was built: the merged manifest and every file in the APK, code and screens included.
+ * With more than one device connected, `ANDROID_SERIAL` says which gets it.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -10,9 +12,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
-const [flavour, ...flags] = process.argv.slice(2);
+const [flavour, ...rest] = process.argv.slice(2);
 if (flavour !== 'normal' && flavour !== 'demo') throw new Error('apk.mjs: say normal or demo');
 const demo = flavour === 'demo';
+const install = rest.includes('--install');
+if (install && demo) throw new Error('apk.mjs: only the normal app goes on the phone');
+const flags = rest.filter((flag) => flag !== '--install');
 const name = demo ? 'Demo' : 'Normal';
 
 const apk = fileURLToPath(new URL(`../app/build/outputs/apk/${flavour}/debug/app-${flavour}-debug.apk`, import.meta.url));
@@ -69,9 +74,14 @@ const holding = [...files].filter(([, data]) =>
 const names = holding.map(([file]) => file);
 const settings = JSON.parse(files.get('assets/capacitor.config.json').toString());
 
+// Only a literal false, or nothing at all from Android 9 (API 28) on, rules plain HTTP out: a
+// reference to a resource could mean anything.
+const cleartext = [...manifest.matchAll(/:usesCleartextTraffic\([^)]*\)=(.*)/g)].map((found) => found[1].trim());
+const target = Number(/:targetSdkVersion\([^)]*\)=(\d+)/.exec(manifest)?.[1]);
+
 const plainHttp = {
   'a network security config': manifest.includes(':networkSecurityConfig('),
-  'usesCleartextTraffic': /:usesCleartextTraffic\([^)]*\)=(true|\(type 0x12\)0xffffffff)/.test(manifest),
+  'leave for cleartext traffic': cleartext.length ? cleartext.some((value) => value !== 'false') : !(target >= 28),
   'the local network permission': manifest.includes('android.permission.ACCESS_LOCAL_NETWORK'),
   'mixed content in the screens': settings.android?.allowMixedContent === true,
 };
@@ -87,3 +97,8 @@ if (demo) {
   if (names.length) fail(`the normal app names the fake Drive in ${names.join(', ')}`);
 }
 console.log(`apk.mjs: looked into ${files.size} files of the ${flavour} APK: ${demo ? 'the fake Drive is there' : 'no plain HTTP, no fake Drive'}`);
+
+if (install) {
+  const adb = join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
+  process.exit(spawnSync(adb, ['install', '-r', apk], { stdio: 'inherit' }).status ?? 1);
+}

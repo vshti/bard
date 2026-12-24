@@ -34,7 +34,8 @@ afterAll(() => {
   server.close();
 });
 
-const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers });
+const SIGNED_IN = { Authorization: 'Bearer demo-token' };
+const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers: { ...SIGNED_IN, ...headers } });
 
 const test = (route: string, body: unknown, type = 'application/json') =>
   fetch(`${base}/__test/${route}`, {
@@ -69,6 +70,24 @@ describe('Drive over HTTP', () => {
     const second = await drive.appDataPut('progress/x.json', '{}');
     expect(second.version).not.toBe(first.version);
     expect((await drive.readRange('demo-salt-cover', 0, 4)).slice(1)).toEqual(new TextEncoder().encode('PNG'));
+  });
+
+  it('asks for a Bearer token, as Drive does, and logs none', async () => {
+    logged.length = 0;
+    for (const Authorization of ['', 'Bearer', 'Basic demo-token']) {
+      const res = await get(AUDIO, { Authorization, Range: 'bytes=0-1' });
+      expect(res.status, Authorization).toBe(401);
+    }
+    expect((await fetch(`${base}/upload/drive/v3/files?uploadType=multipart`, { method: 'POST', body: 'x' })).status).toBe(401);
+    expect(logged.join(' ')).not.toContain('demo-token');
+  });
+
+  it('answers 500 when the fake itself fails, and logs no id', async () => {
+    logged.length = 0;
+    expect((await get('/drive/v3/files?q=secret-query')).status).toBe(500);
+    expect((await get('/drive/v3/permissions/secret-id')).status).toBe(500);
+    expect((await get(AUDIO, { Range: 'bytes=0-1' })).status).toBe(206);
+    expect(logged).toEqual(['GET /drive/v3/files 500', 'GET /drive/v3/(other) 500', 'GET /drive/v3/files/:id 206']);
   });
 
   it('logs no id, name or token', async () => {
@@ -189,7 +208,7 @@ describe('vite --mode fake-drive', () => {
     try {
       await vite.listen();
       const at = `http://127.0.0.1:${port}`;
-      const audio = await fetch(at + AUDIO, { headers: { Range: 'bytes=0-9', Origin: APP } });
+      const audio = await fetch(at + AUDIO, { headers: { ...SIGNED_IN, Range: 'bytes=0-9', Origin: APP } });
       expect(audio.status).toBe(206);
       expect(audio.headers.get('access-control-allow-origin')).toBe(APP);
       const preflight = await fetch(at + AUDIO, { method: 'OPTIONS', headers: { Origin: 'https://example.com', 'Access-Control-Request-Method': 'GET' } });

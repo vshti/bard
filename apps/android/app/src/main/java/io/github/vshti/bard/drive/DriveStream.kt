@@ -5,6 +5,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -25,7 +26,8 @@ class OutOfRange : IOException("beyond the end of the file")
 const val LENGTH_UNKNOWN = -1L
 
 private const val TOKEN_LIMIT_MS = 40_000L
-private const val LIMIT_MS = 20_000
+/** For connecting and for each wait, as Media3's own: an interrupt does not end a wait on a socket. */
+private const val LIMIT_MS = 8_000
 private const val MOST_REDIRECTS = 5
 private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
@@ -61,6 +63,8 @@ class DriveStream(
     private val base: String,
     private val tokenLimitMs: Long = TOKEN_LIMIT_MS,
     private val limitMs: Int = LIMIT_MS,
+    /** Only a test gives another: what Android's connections throw, the JDK's cannot be made to. */
+    private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     /** One answer that is being read. [left] is how much it still owes, when it said. */
     private class Answer(val input: InputStream, var left: Long?) {
@@ -75,6 +79,11 @@ class DriveStream(
     /** The byte after the last one wanted: what was asked for, and where known to end. */
     private var asked: Long? = null
     private var end: Long? = null
+
+    /**
+     * How long the file is, once an answer has said. Kept when the same file is opened again, as ExoPlayer
+     * does to seek and to retry: it goes on with what it read of the file before.
+     */
     private var size: Long? = null
     private var answer: Answer? = null
 
@@ -85,20 +94,23 @@ class DriveStream(
     @Volatile private var waiting: Job? = null
     @Volatile private var connection: HttpURLConnection? = null
 
-    /** How many bytes there are to read from [position], at most [length] of them. */
+    /**
+     * [length] when one is set, though the file may end before it: the reads then say so. Otherwise how
+     * many bytes there are from [position], or [LENGTH_UNKNOWN].
+     */
     fun open(fileId: String, position: Long, length: Long): Long {
         close()
         if (!FILE_ID.matches(fileId) || position < 0) throw IOException("not a file")
         closed = false
+        if (fileId != this.fileId) size = null
         this.fileId = fileId
         next = position
         asked = if (length == LENGTH_UNKNOWN) null else position + length
         end = asked
-        size = null
         refreshed = false
         if (length == 0L) return 0
         ask()
-        return end?.let { it - next } ?: LENGTH_UNKNOWN
+        return if (length != LENGTH_UNKNOWN) length else end?.let { it - next } ?: LENGTH_UNKNOWN
     }
 
     /** As [InputStream.read]: -1 at the end. */
@@ -116,7 +128,12 @@ class DriveStream(
             val most = minOf(length.toLong(), wanted ?: Long.MAX_VALUE, from.left ?: Long.MAX_VALUE).toInt()
             val got = if (most == 0) -1 else try {
                 from.input.read(buffer, offset, most)
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                // Android's sockets report an interrupt so, and clear the flag: a cancel, not a lost answer.
+                if (e is InterruptedIOException && e !is SocketTimeoutException) {
+                    Thread.currentThread().interrupt()
+                    throw InterruptedIOException("cancelled")
+                }
                 // Without a length, a broken answer must not pass for the end of the file.
                 if (from.left == null) throw if (closed) closed() else IOException("no answer from Drive")
                 -1
@@ -132,12 +149,13 @@ class DriveStream(
                 return got
             }
             drop()
-            val owed = from.left
-            if (owed == null || owed == 0L && end == null) {
+            // An answer of no stated length ends where the file does.
+            if (from.left == null) {
                 end = next
                 return -1
             }
-            // The answer ended before what is wanted: ask for the rest, unless it brought nothing at all.
+            // It ended before what is wanted, or nothing says where that is: ask for the rest, unless it
+            // brought nothing at all. Past the end of the file that is refused.
             if (!from.gave) throw IOException("cut off")
         }
     }
@@ -175,8 +193,9 @@ class DriveStream(
             206 -> takePart(answered)
             200 -> takeWhole(answered)
             416 -> {
-                val total = SIZE_OF.matchEntire(answered.getHeaderField("Content-Range") ?: "")?.groupValues?.get(1)?.toLong()
-                    ?: size ?: if (next == 0L) 0 else sizeByTheByteBefore(token)
+                val named = SIZE_OF.matchEntire(answered.getHeaderField("Content-Range") ?: "")?.groupValues?.get(1)?.toLong()
+                sameSize(named)
+                val total = named ?: if (next == 0L) 0 else sizeByTheByteBefore(token)
                 drop()
                 if (total != next) throw OutOfRange()
                 end = next
@@ -191,6 +210,14 @@ class DriveStream(
         throw IOException("Drive answered with another range")
     }
 
+    /**
+     * Another size than before, or none where one was known, is another file than the one begun with. Its
+     * bytes must not follow the old ones, and its end is not their end.
+     */
+    private fun sameSize(total: Long?) {
+        if (size != null && total != size) wrong()
+    }
+
     private fun partOf(answered: HttpURLConnection) =
         PART_OF.matchEntire(answered.getHeaderField("Content-Range") ?: "")?.destructured
 
@@ -201,8 +228,7 @@ class DriveStream(
         val total = of.toLongOrNull()
         if (first != next || last < first) wrong()
         if (asked?.let { last >= it } == true || total != null && last >= total) wrong()
-        // Another size than before: another file than the one begun with.
-        if (size != null && total != size) wrong()
+        sameSize(total)
         size = total
         end = total?.let { minOf(it, asked ?: it) } ?: asked
         answer = Answer(network { answered.inputStream }, last - first + 1)
@@ -210,6 +236,7 @@ class DriveStream(
 
     private fun takeWhole(answered: HttpURLConnection) {
         val total = answered.contentLengthLong.takeIf { it >= 0 }
+        sameSize(total)
         if (total != null && next > total) throw OutOfRange().also { drop() }
         if (next > MOST_SKIPPED) wrong()
         val input = network { answered.inputStream }
@@ -226,14 +253,19 @@ class DriveStream(
         answer = Answer(input, total?.minus(next))
     }
 
-    /** For a refused range that does not say how long the file is. */
+    /**
+     * For a refused range that does not say how long the file is, and none is known. If the byte before is
+     * there, the file ends at [next] unless that answer names another size.
+     */
     private fun sizeByTheByteBefore(token: String): Long {
         drop()
         val (answered, _) = request(token, "bytes=${next - 1}-${next - 1}")
         val status = network { answered.responseCode }
         if (status == 416) throw OutOfRange().also { drop() }
-        val total = if (status == 206) partOf(answered)?.component3()?.toLongOrNull() else null
-        return total ?: throw IOException("Drive answered $status").also { drop() }
+        val part = if (status == 206) partOf(answered) else null
+        drop()
+        if (part == null) throw IOException("Drive answered $status")
+        return part.component3().toLongOrNull() ?: next
     }
 
     /**
@@ -245,7 +277,7 @@ class DriveStream(
         var url = own
         var trusted = true
         repeat(MOST_REDIRECTS + 1) {
-            val opened = network { url.openConnection() as HttpURLConnection }
+            val opened = network { connect(url) }
             connection = opened
             if (closed) throw closed().also { drop() }
             val status = network {

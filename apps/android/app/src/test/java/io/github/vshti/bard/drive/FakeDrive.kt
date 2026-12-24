@@ -61,6 +61,8 @@ object FakeDrive {
     }
 
     private object Redirect : URLStreamHandler() {
+        override fun getDefaultPort() = 443
+
         override fun openConnection(url: URL): URLConnection =
             URL("http://127.0.0.1:${server.localPort}${url.file}").openConnection()
                 .apply { setRequestProperty("X-Real-Host", url.host) }
