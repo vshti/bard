@@ -10,6 +10,7 @@ import type { ConflictEntry, ProgressRecord } from '../../src/core/sync/records'
 import { createAndroidPlatform } from '../../src/platform/capacitor/platform';
 import type { Method } from '../fakes/fakeBard';
 import { authState, controllerState, library, openResult, positionMove, resetAppContext, settings } from '../../src/ui/stores/app';
+import { pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
 import { Kv } from '../core/player/placeDevices';
 import { FakeBard, newAccount } from '../fakes/fakeBard';
 import { FakeNative, SharedPlayer } from '../fakes/fakeNative';
@@ -198,6 +199,23 @@ describe('the start', () => {
     phone.native.hear(26 * MIN);
     await phone.comeBack();
     expect([state().playing, onScreen()]).toEqual([true, 26]);
+  });
+
+  test('the two settings of this phone reach the player at once, and Drive never', async () => {
+    await paused();
+    const asked = () => [phone.native.handoff!.settings.pauseOnUnplug, phone.native.handoff!.settings.resumeAfterCall];
+    expect(asked()).toEqual([true, true]);
+    pauseOnUnplug.set(false);
+    await rest();
+    expect(asked()).toEqual([false, true]);
+    pauseOnUnplug.set(true);
+    resumeAfterCall.set(false);
+    await rest();
+    expect(asked()).toEqual([true, false]);
+    await phone.ctx.persistSettings({ ...get(settings), skipBackMs: 45_000 });
+    await rest();
+    expect(drive.appData('settings.json')!.text).not.toMatch(/unplug|aftercall/i);
+    resumeAfterCall.set(true);
   });
 
   test('without native covers, downloads or a service worker', async () => {

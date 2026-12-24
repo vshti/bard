@@ -14,6 +14,7 @@ import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { controllerState, indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { pauseOnUnplug, resumeAfterCall } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
 import { readReturn } from './nativeReturn';
@@ -313,9 +314,9 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         skipSilence,
         volumeBoost,
         followLastPosition,
-        // Task 11 makes these two settings; this is the place to connect them.
-        resumeAfterCall: true,
-        pauseOnUnplug: true,
+        // Of this phone, so not in the synced settings.
+        resumeAfterCall: get(resumeAfterCall),
+        pauseOnUnplug: get(pauseOnUnplug),
       },
     };
   }
@@ -783,6 +784,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),
     settings.subscribe(refresh),
+    pauseOnUnplug.subscribe(refresh),
+    resumeAfterCall.subscribe(refresh),
     sync.onDriveSeen(() => {
       refresh();
       dropDone(); // one that had to ask until now
