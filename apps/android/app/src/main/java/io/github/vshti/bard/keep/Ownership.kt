@@ -81,10 +81,10 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         standing = standing.copy(onScreen = true)
     }
 
-    /** Android no longer shows Bard, since [atMs] by [Clock.elapsedMs]: the event can come late. */
-    fun left(atMs: Long) = synchronized(store) {
+    /** Android no longer shows Bard, since [elapsedMs] by [Clock.elapsedMs]: the event can come late. */
+    fun left(elapsedMs: Long) = synchronized(store) {
         if (!standing.onScreen) return
-        val next = if (owner == Owner.Native) Owner.Native else Owner.Leaving(atMs + TAKEOVER_MS)
+        val next = if (owner == Owner.Native) Owner.Native else Owner.Leaving(elapsedMs + TAKEOVER_MS)
         standing = Standing(next, onScreen = false, given = false, visit = standing.visit + 1)
         retryIfUnsent()
     }

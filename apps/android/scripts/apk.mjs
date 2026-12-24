@@ -100,5 +100,7 @@ console.log(`apk.mjs: looked into ${files.size} files of the ${flavour} APK: ${d
 
 if (install) {
   const adb = join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
-  process.exit(spawnSync(adb, ['install', '-r', apk], { stdio: 'inherit' }).status ?? 1);
+  const { status, error } = spawnSync(adb, ['install', '-r', apk], { stdio: 'inherit' });
+  if (error) fail(`adb could not be started: ${error.message}`);
+  process.exit(status ?? 1);
 }

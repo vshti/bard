@@ -34,7 +34,7 @@ class Fate {
  * What the web app's engine does with the place, as far as it matters here; its storage outlives the process.
  * Where the engine would ask the user about another device's place, they take what was heard last.
  */
-class Screens(private val drive: MemoryDrive) {
+class Screens(private val drive: MemoryDrive, private val datesCanMislead: () -> Boolean) {
     var record: ProgressRecord? = null
     var base: String? = null
     var unsent = false
@@ -55,11 +55,15 @@ class Screens(private val drive: MemoryDrive) {
 
     /**
      * Whether the times contradict what really happened. It takes three things: the disk was full, the process
-     * ended, and the date was set back. Then nothing on the phone knows better, and Bard goes by the times.
+     * ended, and either the date was set back or the clock of another device is ahead, as this phone's times are
+     * later than those it has read (R17). Then nothing on the phone knows better, and Bard goes by the times.
      */
-    fun datesMislead(inDrive: ProgressRecord?, mine: ProgressRecord?): Boolean =
-        inDrive != null && mine != null && inDrive.deviceId == "phone" && drive.entry!!.version in forgotten &&
+    fun datesMislead(inDrive: ProgressRecord?, mine: ProgressRecord?): Boolean {
+        val misled = inDrive != null && mine != null && inDrive.deviceId == "phone" && drive.entry!!.version in forgotten &&
             (inDrive.number > mine.number) != (timeOf(inDrive.listenedAt!!) > timeOf(mine.listenedAt!!))
+        if (misled) assertTrue("the times are wrong, but no clock was", datesCanMislead())
+        return misled
+    }
     private var acceptedNumber = 0L
 
     /** What native heard since it last gave the place away. */
@@ -165,7 +169,10 @@ class Screens(private val drive: MemoryDrive) {
 
 /** The phone, its screens, Drive and another device, and which place must not get lost. */
 class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClock, private val fate: Fate) {
-    val screens = Screens(drive)
+    /** How far the clock of the other device is ahead. */
+    var aheadMs = 0L
+    val screens = Screens(drive) { aheadMs > 0 || clock.wasSetBack }
+
     /** Android keeps it when the process ends. */
     private val retry = FakeRetry()
     var phone = Phone(disk, clock, drive, retry)
@@ -177,9 +184,6 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
 
     /** The latest time in what native has read. */
     private var readMs = 0L
-
-    /** How far the clock of the other device is ahead. */
-    var aheadMs = 0L
 
     /** The last number that was given out. */
     private var number = 0L

@@ -23,6 +23,9 @@ enum class Sent {
     Nothing,
 }
 
+/** Whether [RetryJob] is to run again after [sent]. While it runs, [Retry.set] changes nothing. */
+fun runAgain(sent: Sent, state: Stored?): Boolean = sent == Sent.Later || state?.hasToSend == true
+
 /** While playing, native sends at most this often. */
 private const val PLAYING_EVERY_MS = 120_000L
 

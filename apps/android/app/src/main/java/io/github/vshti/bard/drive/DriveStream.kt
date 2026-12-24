@@ -194,8 +194,8 @@ class DriveStream(
             200 -> takeWhole(answered)
             416 -> {
                 val named = SIZE_OF.matchEntire(answered.getHeaderField("Content-Range") ?: "")?.groupValues?.get(1)?.toLong()
-                sameSize(named)
                 val total = named ?: if (next == 0L) 0 else sizeByTheByteBefore(token)
+                sameSize(total)
                 drop()
                 if (total != next) throw OutOfRange()
                 end = next
@@ -254,14 +254,17 @@ class DriveStream(
     }
 
     /**
-     * For a refused range that does not say how long the file is, and none is known. If the byte before is
-     * there, the file ends at [next] unless that answer names another size.
+     * For a refused range that does not say how long the file is. If the byte before is there, the file
+     * ends at [next] unless that answer names another size.
      */
     private fun sizeByTheByteBefore(token: String): Long {
         drop()
         val (answered, _) = request(token, "bytes=${next - 1}-${next - 1}")
         val status = network { answered.responseCode }
-        if (status == 416) throw OutOfRange().also { drop() }
+        if (status == 416) {
+            if (size?.let { next <= it } == true) wrong() // it was there before
+            throw OutOfRange().also { drop() }
+        }
         val part = if (status == 206) partOf(answered) else null
         drop()
         if (part == null) throw IOException("Drive answered $status")

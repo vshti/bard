@@ -58,7 +58,9 @@ describe('Drive over HTTP', () => {
     expect(res.headers.get('content-length')).toBe('100');
     expect(res.headers.get('content-type')).toBe('audio/mp4');
     expect(Buffer.from(await res.arrayBuffer()).equals(file.subarray(100, 200))).toBe(true);
-    expect((await get(AUDIO, { Range: `bytes=${file.length}-` })).status).toBe(416);
+    const past = await get(AUDIO, { Range: `bytes=${file.length}-` });
+    expect(past.status).toBe(416);
+    expect(past.headers.get('content-range')).toBe(`bytes */${file.length}`);
   });
 
   it('serves the library and takes writes, to the app Drive client', async () => {

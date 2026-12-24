@@ -400,7 +400,9 @@ export class FakeDrive {
     const start = Number(m[1]);
     const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
     if (start >= size || end < start) {
-      return this.jsonResponse({ error: { code: 416, message: 'Range Not Satisfiable' } }, 416);
+      const refused = this.jsonResponse({ error: { code: 416, message: 'Range Not Satisfiable' } }, 416);
+      refused.headers.set('Content-Range', `bytes */${size}`);
+      return refused;
     }
     const slice = content ? content.slice(start, end + 1) : new Uint8Array(end - start + 1);
     return new Response(slice, {

@@ -453,6 +453,20 @@ class DriveDataSourceTest {
         assertThrows(OutOfRange::class.java) { source().open(ID, 1001, -1) }
     }
 
+    @Test fun aRefusalWithoutASizeAtTheKnownEndIsTheEnd() {
+        serve { if (ranged(it).status == 416) Reply(416, "") else ranged(it) }
+        val source = source()
+        source.open(ID, 0, -1)
+        source.take(10)
+        assertEquals(0, source.open(ID, 1000, -1))
+        assertEquals("bytes=999-999", ranges().last())
+        assertThrows(OutOfRange::class.java) { source.open(ID, 1001, -1) }
+        // Longer by now: the byte before is there, but of another file.
+        serve { if (it.header("Range") == "bytes=1000-") Reply(416, "") else ranged(it, ByteArray(1200)) }
+        val e = assertThrows(IOException::class.java) { source.open(ID, 1000, -1) }
+        assertTrue("$e", e !is OutOfRange)
+    }
+
     @Test fun skipsToTheByteWhenTheRangeIsIgnored() {
         serve { Reply(200, CONTENT) }
         val source = source()

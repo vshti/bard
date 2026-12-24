@@ -28,7 +28,13 @@ const val NOON = 1_797_940_800_000L
 
 class TestClock(private val runs: () -> Long = { 0 }) : Clock {
     var moreMs = 0L
+    var wasSetBack = false
+        private set
     var dateMs = NOON
+        set(value) {
+            if (value < field) wasSetBack = true
+            field = value
+        }
     override fun nowMs() = dateMs + elapsedMs()
     override fun elapsedMs() = runs() + moreMs
 }

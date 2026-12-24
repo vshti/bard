@@ -26,8 +26,9 @@ class RetryJob : JobService() {
     private var sending: Deferred<Sent>? = null
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val sending = sharedKeep(this).sendNow().also { this.sending = it }
-        CoroutineScope(Dispatchers.Default).launch { jobFinished(params, sending.await() == Sent.Later) }
+        val keep = sharedKeep(this)
+        val sending = keep.sendNow().also { this.sending = it }
+        CoroutineScope(Dispatchers.Default).launch { jobFinished(params, runAgain(sending.await(), keep.state)) }
         return true
     }
 

@@ -30,6 +30,17 @@ class SenderTest {
 
     private fun TestScope.phone() = Phone(disk, TestClock { currentTime }, drive)
 
+    /** [Retry.set] does nothing while the job itself runs, so the job has to say it. */
+    @Test fun theJobRunsAgainAsLongAsSomethingIsToBeSent() {
+        val unsent = Stored(handoff = handoff(record()) { put("unsent", true) })
+        assertTrue(runAgain(Sent.Later, Stored()))
+        assertTrue(runAgain(Sent.Later, null))
+        assertTrue(runAgain(Sent.Written, unsent))
+        assertTrue(runAgain(Sent.Nothing, unsent))
+        assertFalse(runAgain(Sent.Written, Stored()))
+        assertFalse(runAgain(Sent.Kept, unsent.copy(stopped = true)))
+    }
+
     /** Drive has `record()`, the phone was handed that, and Bard is off screen. */
     private suspend fun TestScope.away(change: JSONObject.() -> Unit = {}): Phone {
         val version = drive.put(record())

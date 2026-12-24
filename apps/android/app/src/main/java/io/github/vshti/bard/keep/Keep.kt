@@ -53,7 +53,8 @@ class Keep(
     fun settleGoTo(): Deferred<Boolean> = inTurn { store.settleGoTo() }
 
     fun shown(): Deferred<Unit> = inTurn { ownership.shown() }
-    fun left(atMs: Long): Deferred<Unit> = inTurn { ownership.left(atMs) }
+    /** [elapsedMs] is `SystemClock.elapsedRealtime()` at the event, not the date as in [HeardPlace.atMs]. */
+    fun left(elapsedMs: Long): Deferred<Unit> = inTurn { ownership.left(elapsedMs) }
     fun leaveDone(): Deferred<Unit> = inTurn { ownership.leaveDone() }
     fun pageGone(): Deferred<Unit> = inTurn { ownership.pageGone() }
 
