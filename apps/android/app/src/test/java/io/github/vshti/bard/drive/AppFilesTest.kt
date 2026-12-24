@@ -143,6 +143,18 @@ class DriveHttpTest {
         assertFalse("secret-token" in request.target)
     }
 
+    /** The demo app's Drive: the same paths at another address, and still nothing but Drive's. */
+    @Test fun anotherBaseStandsInForGoogle() {
+        FakeDrive.start { Reply(200, "ok") }
+        val http = DriveHttp(base = FakeDrive.ownAddress)
+        assertEquals("ok", runBlocking { http.ask(HttpRequest("GET", url, "t")) }.body)
+        val request = FakeDrive.requests.single()
+        assertEquals(FakeDrive.ownAddress.removePrefix("http://"), request.host)
+        assertEquals("/drive/v3/files/secret-id?alt=media", request.target)
+        assertTrue(runBlocking { runCatching { http.ask(HttpRequest("GET", "${FakeDrive.ownAddress}/x", "t")) } }.isFailure)
+        assertEquals(1, FakeDrive.requests.size)
+    }
+
     @Test fun sendsABody() {
         FakeDrive.start { Reply(200, "") }
         ask(HttpRequest("POST", url, "t", mapOf("X-HTTP-Method-Override" to "PATCH", "Content-Type" to "application/json"), "{\"é\":1}"))

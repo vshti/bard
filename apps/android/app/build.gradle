@@ -10,6 +10,17 @@ android {
         versionCode = 1
         versionName = '0.1'
     }
+    // `demo` installs beside Bard and talks to the fake Drive on the PC, never to Google.
+    flavorDimensions += 'drive'
+    productFlavors {
+        normal {
+            dimension = 'drive'
+        }
+        demo {
+            dimension = 'drive'
+            applicationIdSuffix = '.demo'
+        }
+    }
     // The version Capacitor is built with.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
@@ -22,6 +33,7 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.8.0'
     implementation 'com.google.android.gms:play-services-auth:22.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
+    implementation 'androidx.media3:media3-datasource:1.11.2'
     // Only the check screen plays anything yet.
     debugImplementation 'androidx.media3:media3-exoplayer:1.11.2'
 

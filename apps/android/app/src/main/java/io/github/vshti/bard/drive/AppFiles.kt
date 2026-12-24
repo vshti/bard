@@ -40,15 +40,20 @@ interface Http {
 private const val HOST = "https://www.googleapis.com/"
 
 /**
- * Goes to Google's API host only, and follows no redirect, so the token goes nowhere else. [limitMs] is
- * for connecting and for each wait, [totalMs] for all of it.
+ * Takes requests for Google's API host only, and follows no redirect, so the token goes nowhere else than
+ * [base]: Google, or in the demo app the fake Drive that stands in for it. [limitMs] is for connecting and
+ * for each wait, [totalMs] for all of it.
  */
-class DriveHttp(private val limitMs: Int = 20_000, private val totalMs: Long = 30_000) : Http {
+class DriveHttp(
+    private val limitMs: Int = 20_000,
+    private val totalMs: Long = 30_000,
+    private val base: String = DRIVE_BASE,
+) : Http {
     override suspend fun ask(request: HttpRequest): HttpAnswer {
         require(request.url.startsWith(HOST)) { "not Drive" }
         return withContext(Dispatchers.IO) {
             withTimeoutOrNull(totalMs) {
-                val connection = URL(request.url).openConnection() as HttpURLConnection
+                val connection = URL("$base/${request.url.removePrefix(HOST)}").openConnection() as HttpURLConnection
                 // Reading blocks its thread; only closing the connection from another one ends that.
                 val closing = launch(start = CoroutineStart.UNDISPATCHED) {
                     try {

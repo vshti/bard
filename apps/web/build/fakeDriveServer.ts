@@ -1,0 +1,179 @@
+/**
+ * Plan 3.1 Task 7: `FakeDrive` over HTTP, so that the demo Android app in the
+ * emulator has a Drive to reach (`pnpm -C apps/web fake-drive`). It runs in the
+ * Vite dev server of that mode only and is part of no build.
+ *
+ * Besides Drive's paths it has three routes for tests, all `POST` with JSON:
+ *   /__test/offline         {"offline": true}  drops every Drive request
+ *   /__test/latency         {"ms": 500}        delays every Drive answer
+ *   /__test/write-progress  a progress record  writes it as another device would
+ *
+ * It reads its few files when it starts; no path from a request reaches the
+ * file system.
+ */
+import { readFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import type { Plugin } from 'vite';
+import { FakeDrive, MY_DRIVE_ID } from '../src/dev/fakeDrive';
+import { buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
+
+const HOST = '127.0.0.1';
+/** The origins of the app's own screens; no other page gets to read an answer. */
+const APP_ORIGINS = new Set(['https://localhost', 'http://localhost']);
+const DRIVE_PATH = /^\/(upload\/)?drive\/v3\//;
+const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const MOST_TEST_BYTES = 64 * 1024;
+const MOST_UPLOAD_BYTES = 1024 * 1024;
+const MOST_LATENCY_MS = 30_000;
+
+const fileAt = (path: string): Promise<Buffer> => readFile(fileURLToPath(new URL(path, import.meta.url)));
+
+/** The demo library with its audio, in the Drive's top folder. Every cover is Bard's icon. */
+export async function demoDrive(): Promise<FakeDrive> {
+  const audio = new Map<DemoAudio, Uint8Array>();
+  for (const name of DEMO_AUDIO) audio.set(name, await fileAt(`../demo/audio/${name}`));
+  const cover = await fileAt('../public/icons/icon-192.png');
+  const sizes = Object.fromEntries([...audio].map(([n, b]) => [n, b.length])) as Record<DemoAudio, number>;
+  const { tree, audioFor, coverHues } = buildDemoTree(sizes, () => cover.length);
+  const bytes = new Map<string, Uint8Array>();
+  for (const [fileId, name] of audioFor) bytes.set(fileId, audio.get(name)!);
+  for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
+  const drive = new FakeDrive({ tree, bytes });
+  drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
+  return drive;
+}
+
+/** The whole body, or null when it is larger than `most`. */
+async function bodyOf(req: IncomingMessage, most: number): Promise<string | null> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    length += chunk.length;
+    if (length <= most) chunks.push(chunk);
+  }
+  return length <= most ? Buffer.concat(chunks).toString('utf8') : null;
+}
+
+function send(res: ServerResponse, status: number, body?: unknown): void {
+  res.statusCode = status;
+  if (body !== undefined) res.setHeader('Content-Type', 'application/json');
+  res.end(body === undefined ? undefined : JSON.stringify(body));
+}
+
+/** What a test route does with its input; undefined when the input is not what it takes. */
+const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unknown>) => object | undefined> = {
+  offline: (drive, { offline }) => {
+    if (typeof offline !== 'boolean') return undefined;
+    drive.offline = offline;
+    return {};
+  },
+  latency: (drive, { ms }) => {
+    if (!Number.isInteger(ms) || (ms as number) < 0 || (ms as number) > MOST_LATENCY_MS) return undefined;
+    drive.latencyMs = ms as number;
+    return {};
+  },
+  'write-progress': (drive, record) => {
+    const { bookId } = record;
+    if (typeof bookId !== 'string' || !SAFE_ID.test(bookId)) return undefined;
+    const name = `progress/${bookId}.json`;
+    const text = JSON.stringify(record);
+    if (drive.appData(name)) drive.writeAppData(name, text);
+    else drive.addFile('appDataFolder', { name, text });
+    return { version: drive.appData(name)!.version };
+  },
+};
+
+async function testRoute(drive: FakeDrive, name: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const route = Object.hasOwn(TEST_ROUTES, name) ? TEST_ROUTES[name] : undefined;
+  if (!route) return send(res, 404);
+  if (req.method !== 'POST') return send(res, 405);
+  // A page elsewhere can post plain text without asking first, but not JSON.
+  if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return send(res, 415);
+  const text = await bodyOf(req, MOST_TEST_BYTES);
+  if (text === null) return send(res, 413);
+  let input: unknown;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    return send(res, 400);
+  }
+  const done = input && typeof input === 'object' && !Array.isArray(input) ? route(drive, input as Record<string, unknown>) : undefined;
+  return done ? send(res, 200, done) : send(res, 400);
+}
+
+async function driveRequest(drive: FakeDrive, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const method = req.method ?? 'GET';
+  let body: string | undefined;
+  if (method === 'POST' || method === 'PATCH') {
+    const text = await bodyOf(req, MOST_UPLOAD_BYTES);
+    if (text === null) return send(res, 413);
+    body = text;
+  }
+  const headers: Record<string, string> = {};
+  if (req.headers.range) headers.Range = req.headers.range;
+  if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];
+  let answer: Response;
+  try {
+    // The host is fixed here, so the request's path cannot choose another one.
+    answer = await drive.fetch(`https://www.googleapis.com${req.url}`, { method, headers, body });
+  } catch {
+    // Offline is a dropped connection, as a lost network is; anything else is a path the fake lacks.
+    if (drive.offline) req.socket.destroy();
+    else send(res, 404);
+    return;
+  }
+  const bytes = Buffer.from(await answer.arrayBuffer());
+  res.statusCode = answer.status;
+  answer.headers.forEach((value, name) => res.setHeader(name, value));
+  res.setHeader('Content-Length', bytes.length);
+  res.end(bytes);
+}
+
+async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { origin } = req.headers;
+  if (origin && APP_ORIGINS.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range');
+      // The WebView asks this before a page reaches into the local network.
+      if (req.headers['access-control-request-private-network']) res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
+  }
+  if (req.method === 'OPTIONS') return send(res, 204);
+  const path = (req.url ?? '').split('?')[0]!;
+  if (path.startsWith('/__test/')) return testRoute(drive, path.slice('/__test/'.length), req, res);
+  if (!DRIVE_PATH.test(path)) return send(res, 404);
+  return driveRequest(drive, req, res);
+}
+
+/** Answers every request; `log` gets one line for each, without ids, names or tokens. */
+export function fakeDriveHandler(drive: FakeDrive, log?: (line: string) => void) {
+  return (req: IncomingMessage, res: ServerResponse): void => {
+    const path = (req.url ?? '').split('?')[0]!;
+    const kind = DRIVE_PATH.test(path) ? path.replace(/\/files\/.*/, '/files/:id') : path.startsWith('/__test/') ? '/__test' : '(other)';
+    res.on('close', () => log?.(`${req.method} ${kind} ${res.writableFinished ? res.statusCode : 'dropped'}`));
+    handle(drive, req, res).catch(() => {
+      if (!res.headersSent) res.statusCode = 500;
+      res.end();
+    });
+  };
+}
+
+/** The dev server of `--mode fake-drive` answers as the fake Drive and serves nothing of the app. */
+export function fakeDriveServer(): Plugin {
+  return {
+    name: 'bard-fake-drive',
+    apply: 'serve',
+    async configureServer(server) {
+      if (server.config.server.host !== HOST) throw new Error(`fake-drive listens on ${HOST} only`);
+      // Added before Vite's own handlers and never passing on, so no file of the project is served.
+      server.middlewares.use(fakeDriveHandler(await demoDrive(), (line) => console.log(line)));
+    },
+  };
+}
+
+export const FAKE_DRIVE_SERVER = { host: HOST, port: 5190, strictPort: true, cors: false, hmr: false };

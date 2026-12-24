@@ -4,6 +4,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { markdownHtml } from './build/markdown';
+import { FAKE_DRIVE_SERVER, fakeDriveServer } from './build/fakeDriveServer';
 
 /**
  * The dev server knows no type for .m4b and sends an empty one, which Safari
@@ -21,9 +22,15 @@ function m4bType(): Plugin {
   };
 }
 
+/** The Android app's screens: normal, and the demo app's. */
+const isAndroid = (mode: string): boolean => mode === 'android' || mode === 'android-demo';
+
 export default defineConfig(({ mode }) => ({
-  base: process.env.GITHUB_PAGES && mode !== 'android' ? '/bard/' : '/',
+  base: process.env.GITHUB_PAGES && !isAndroid(mode) ? '/bard/' : '/',
+  // `--mode fake-drive` is only the fake Drive for the emulator, on this PC only.
+  server: mode === 'fake-drive' ? FAKE_DRIVE_SERVER : {},
   plugins: [
+    mode === 'fake-drive' && fakeDriveServer(),
     // Plan 1.2 Task 13 (M12): the setup guide is converted to HTML at build time.
     markdownHtml(),
     m4bType(),
@@ -33,7 +40,7 @@ export default defineConfig(({ mode }) => ({
     // Plan Task 17: PWA manifest — immersive dark colors, standalone display.
     VitePWA({
       // The Android app carries its own files and reads Drive natively: no service worker.
-      disable: mode === 'android',
+      disable: isAndroid(mode) || mode === 'fake-drive',
       strategies: 'injectManifest',
       srcDir: 'src/sw',
       filename: 'sw.ts',

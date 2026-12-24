@@ -2,7 +2,8 @@
  * In-memory Google Drive stand-in (plan 1.1 Task 0; moved to `src/dev` in
  * plan 1.2 Task 1 so demo mode can run the real app against it). Never
  * bundled in production: only `src/dev/demo.ts` imports it, behind
- * `import.meta.env.MODE === 'demo'`.
+ * `import.meta.env.MODE === 'demo'`, and `build/fakeDriveServer.ts`, which
+ * serves it over HTTP from the dev server of `--mode fake-drive`.
  *
  * Implements the subset of Drive v3 + the OAuth token endpoint that
  * `DriveClient` and `WebPkceAuth` actually call, exposed as one `fetch`

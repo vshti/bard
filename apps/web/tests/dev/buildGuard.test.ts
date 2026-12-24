@@ -51,7 +51,17 @@ it('the GITHUB_PAGES build contains no FakeDrive, demo/audio, Capacitor, BardNat
       expect(text, f).not.toMatch(/FakeDrive/);
       expect(text, f).not.toMatch(/demo\/audio/);
       expect(text, f).not.toMatch(/capacitor|BardNative|bard handover/i);
+      // Plan 3.1 Task 7: nothing of the demo app or the fake Drive server.
+      expect(text, f).not.toMatch(/10\.0\.2\.2|:5190|__test\//);
     }
+  });
+}, 120_000);
+
+it('the android-demo build sends Drive to the PC and has no service worker', async () => {
+  await withBuild('android-demo', async (files) => {
+    expect(files.some((f) => /[\\/]sw\.js$/.test(f))).toBe(false);
+    const texts = await textOf(files);
+    expect(texts.some(([, t]) => t.includes('10.0.2.2:5190'))).toBe(true);
   });
 }, 120_000);
 

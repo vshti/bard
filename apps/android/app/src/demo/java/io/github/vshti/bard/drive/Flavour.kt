@@ -1,0 +1,17 @@
+package io.github.vshti.bard.drive
+
+import android.content.Context
+
+/**
+ * The fake Drive on the PC that runs the emulator (`pnpm -C apps/web fake-drive`), and the only address a
+ * token goes to.
+ */
+const val DRIVE_BASE = "http://10.0.2.2:5190"
+
+/** A made-up token: the demo app never asks Google for one. */
+@Suppress("UNUSED_PARAMETER")
+fun googleOf(app: Context): Google = object : Google {
+    override suspend fun authorize() = Grant("demo-token", SCOPES, needsUi = false)
+
+    override suspend fun clear(token: String) = Unit
+}

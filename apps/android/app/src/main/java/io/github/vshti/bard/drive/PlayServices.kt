@@ -53,5 +53,5 @@ private var shared: Tokens? = null
 /** One [Tokens] for the whole process, so that the screens and the player share its queue. */
 @Synchronized
 fun sharedTokens(context: Context): Tokens = shared ?: context.applicationContext.let { app ->
-    Tokens(PlayServices(app), SavedSignOutMark(app), SystemClock::elapsedRealtime).also { shared = it }
+    Tokens(googleOf(app), SavedSignOutMark(app), SystemClock::elapsedRealtime).also { shared = it }
 }

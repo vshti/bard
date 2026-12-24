@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Android 17 keeps an app out of the local network, where the PC with the fake Drive is, without it.
+         It also has to be granted: install with `adb install -g`. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <!-- The check screen signs in to Google, which the demo app never does. -->
+        <activity
+            android:name="io.github.vshti.bard.check.CheckActivity"
+            tools:node="remove" />
+    </application>
+</manifest>

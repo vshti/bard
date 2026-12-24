@@ -9,6 +9,8 @@
     "dev:demo": "vite --mode demo",
     "build": "vite build",
     "build:android": "vite build --mode android --outDir ../android/dist --emptyOutDir",
+    "build:android-demo": "vite build --mode android-demo --outDir ../android/dist-demo --emptyOutDir",
+    "fake-drive": "vite --mode fake-drive",
     "build:android-check": "vite build --config dev/check.config.ts",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",

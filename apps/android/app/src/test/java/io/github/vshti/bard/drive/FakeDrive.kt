@@ -19,14 +19,18 @@ class Request(
     fun header(name: String) = headers.firstOrNull { it.startsWith("$name: ", ignoreCase = true) }?.substringAfter(": ")
 }
 
-/** [declared] is the Content-Length sent, so a body can be cut off early. */
+/**
+ * [declared] is the Content-Length sent, so a body can be cut off early; null sends none.
+ * The connection stays open for [holdMs] after the body.
+ */
 class Reply(
     val status: Int,
     val body: ByteArray,
-    val declared: Int = body.size,
+    val declared: Int? = body.size,
     val headers: List<String> = emptyList(),
     /** How long the answer takes to begin. */
     val afterMs: Long = 0,
+    val holdMs: Long = 0,
 ) {
     constructor(status: Int, body: String) : this(status, body.toByteArray())
 }
@@ -42,6 +46,9 @@ object FakeDrive {
     @Volatile var reply: (Request) -> Reply = { Reply(500, "") }
 
     @Volatile var dropConnections = false
+
+    /** For an app that is told another address than Google's, as the demo app is. */
+    val ownAddress get() = "http://127.0.0.1:${server.localPort}"
 
     init {
         URL.setURLStreamHandlerFactory { protocol -> if (protocol == "https") Redirect else null }
@@ -67,7 +74,8 @@ object FakeDrive {
         val input = socket.getInputStream().buffered()
         val (method, target) = input.line().split(" ")
         val headers = generateSequence { input.line().ifEmpty { null } }.toList()
-        val host = headers.first { it.startsWith("X-Real-Host") }.substringAfter(": ")
+        val host = (headers.firstOrNull { it.startsWith("X-Real-Host") } ?: headers.first { it.startsWith("Host:") })
+            .substringAfter(": ")
         val length = headers.firstOrNull { it.startsWith("Content-Length: ", ignoreCase = true) }
         val body = String(input.readNBytes(length?.substringAfter(": ")?.toInt() ?: 0))
         val request = Request(host, method, target, headers, body).also(requests::add)
@@ -75,10 +83,12 @@ object FakeDrive {
         Thread.sleep(reply.afterMs)
         try {
             socket.getOutputStream().apply {
-                write(("HTTP/1.1 ${reply.status} X\r\nContent-Length: ${reply.declared}\r\nConnection: close\r\n" +
+                val length = reply.declared?.let { "Content-Length: $it\r\n" } ?: ""
+                write(("HTTP/1.1 ${reply.status} X\r\n${length}Connection: close\r\n" +
                     reply.headers.joinToString("") { "$it\r\n" } + "\r\n").toByteArray())
                 write(reply.body)
                 flush()
+                Thread.sleep(reply.holdMs)
             }
         } catch (_: SocketException) {
             // the app stopped reading

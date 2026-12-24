@@ -31,5 +31,10 @@ export async function startApp(): Promise<AppContext> {
     const demo = await import('../dev/demo');
     return demo.startDemo(demo.demoOptionsFromLocation(location.search));
   }
+  // The demo Android app, which talks to the fake Drive on the PC.
+  if (import.meta.env.MODE === 'android-demo') {
+    const demo = await import('../dev/androidDemo');
+    return demo.startAndroidDemo();
+  }
   return startAppWith({ platform: webPlatform });
 }

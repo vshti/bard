@@ -1,0 +1,89 @@
+/**
+ * `node apk.mjs normal|demo [gradle flags]`: builds that debug APK and then looks into
+ * it. The normal app may allow no plain HTTP and may not know the fake Drive's address;
+ * the demo app must do both, which also shows that the looking works. It looks at what
+ * was built: the merged manifest and every file in the APK, code and screens included.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
+
+const [flavour, ...flags] = process.argv.slice(2);
+if (flavour !== 'normal' && flavour !== 'demo') throw new Error('apk.mjs: say normal or demo');
+const demo = flavour === 'demo';
+const name = demo ? 'Demo' : 'Normal';
+
+const apk = fileURLToPath(new URL(`../app/build/outputs/apk/${flavour}/debug/app-${flavour}-debug.apk`, import.meta.url));
+// So that what is looked into is what was built now.
+rmSync(apk, { force: true });
+const gradle = fileURLToPath(new URL('gradle.mjs', import.meta.url));
+const built = spawnSync(process.execPath, [gradle, `assemble${name}Debug`, ...flags], { stdio: 'inherit' });
+if (built.status !== 0) process.exit(built.status ?? 1);
+if (!existsSync(apk)) fail(`there is no APK at ${apk}`);
+
+function fail(why) {
+  console.error(`apk.mjs: ${why}`);
+  process.exit(1);
+}
+
+/** The files of a ZIP, unpacked. */
+function filesOf(zip) {
+  let end = zip.length - 22;
+  while (end >= 0 && zip.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) fail('the APK is no ZIP file');
+  const files = new Map();
+  let at = zip.readUInt32LE(end + 16);
+  for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
+    const packed = zip.readUInt32LE(at + 20);
+    const nameLength = zip.readUInt16LE(at + 28);
+    const local = zip.readUInt32LE(at + 42);
+    const file = zip.toString('utf8', at + 46, at + 46 + nameLength);
+    const from = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
+    const data = zip.subarray(from, from + packed);
+    files.set(file, zip.readUInt16LE(at + 10) === 0 ? data : inflateRawSync(data));
+    at += 46 + nameLength + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return files;
+}
+
+const files = filesOf(readFileSync(apk));
+const needed = ['AndroidManifest.xml', 'classes.dex', 'resources.arsc', 'assets/capacitor.config.json', 'assets/public/index.html'];
+for (const file of needed) if (!files.has(file)) fail(`the APK has no ${file}`);
+
+const sdk = process.env.ANDROID_HOME || join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk');
+const tools = join(sdk, 'build-tools');
+if (!existsSync(tools)) fail(`there are no build tools in ${sdk}`);
+const newest = readdirSync(tools).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
+const manifest = execFileSync(join(tools, newest, process.platform === 'win32' ? 'aapt2.exe' : 'aapt2'), [
+  'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk,
+]).toString();
+if (!manifest.includes('E: application')) fail('the manifest could not be read');
+
+/** The fake Drive's addresses: from the emulator, and on the PC itself. */
+const ADDRESSES = ['10.0.2.2', '127.0.0.1:5190', 'localhost:5190'];
+const holding = [...files].filter(([, data]) =>
+  ADDRESSES.some((a) => data.includes(a, 0, 'utf8') || data.includes(a, 0, 'utf16le')),
+);
+const names = holding.map(([file]) => file);
+const settings = JSON.parse(files.get('assets/capacitor.config.json').toString());
+
+const plainHttp = {
+  'a network security config': manifest.includes(':networkSecurityConfig('),
+  'usesCleartextTraffic': /:usesCleartextTraffic\([^)]*\)=(true|\(type 0x12\)0xffffffff)/.test(manifest),
+  'the local network permission': manifest.includes('android.permission.ACCESS_LOCAL_NETWORK'),
+  'mixed content in the screens': settings.android?.allowMixedContent === true,
+};
+
+if (demo) {
+  for (const what of ['a network security config', 'the local network permission', 'mixed content in the screens']) {
+    if (!plainHttp[what]) fail(`the demo app lacks ${what}`);
+  }
+  if (!names.some((f) => f.endsWith('.dex'))) fail("the demo app's code does not name the fake Drive");
+  if (!names.some((f) => f.startsWith('assets/public/'))) fail("the demo app's screens do not name the fake Drive");
+} else {
+  for (const [what, there] of Object.entries(plainHttp)) if (there) fail(`the normal app has ${what}`);
+  if (names.length) fail(`the normal app names the fake Drive in ${names.join(', ')}`);
+}
+console.log(`apk.mjs: looked into ${files.size} files of the ${flavour} APK: ${demo ? 'the fake Drive is there' : 'no plain HTTP, no fake Drive'}`);
