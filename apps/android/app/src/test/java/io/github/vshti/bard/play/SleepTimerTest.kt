@@ -1,0 +1,66 @@
+package io.github.vshti.bard.play
+
+import io.github.vshti.bard.keep.MIN
+import io.github.vshti.bard.keep.NOON
+import io.github.vshti.bard.keep.Sleep
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SleepTimerTest {
+    private val timer = SleepTimer()
+
+    private fun loudness(nowMs: Long = NOON, bookMs: Long = 0, overMs: Long = 0) = timer.loudness(nowMs, bookMs, overMs)
+
+    @Test fun withoutATimerNothingIsDue() {
+        assertNull(timer.leftMs(NOON, 0))
+        assertFalse(timer.isOver(NOON, 0))
+        assertEquals(1f, loudness())
+    }
+
+    @Test fun minutesFadeOverTheLastTenSeconds() {
+        timer.set(Sleep.Minutes(NOON + MIN), 0)
+        assertEquals(1f, loudness(NOON + 50_000))
+        assertEquals(0.5f, loudness(NOON + 55_000))
+        assertEquals(0.1f, loudness(NOON + 59_000))
+        assertFalse(timer.isOver(NOON + MIN - 1, 0))
+        assertTrue(timer.isOver(NOON + MIN, 0))
+        assertEquals(0f, loudness(NOON + 2 * MIN))
+    }
+
+    @Test fun theEndOfTheChapterGoesByTheBook() {
+        timer.set(Sleep.EndOfChapter, 5 * MIN)
+        assertFalse(timer.isOver(NOON + 60 * MIN, 5 * MIN - 1))
+        assertEquals(0.25f, loudness(bookMs = 5 * MIN - 2_500))
+        assertTrue(timer.isOver(NOON, 5 * MIN))
+        timer.aim(9 * MIN)
+        assertFalse(timer.isOver(NOON, 5 * MIN))
+        assertEquals(1f, loudness(bookMs = 5 * MIN))
+    }
+
+    /** The place in the book stands still there, and the sound would be gone for the rest of the file. */
+    @Test fun aFileThatPlaysOnPastItsGuessedLengthKeepsItsSound() {
+        timer.set(Sleep.EndOfChapter, 5 * MIN)
+        assertEquals(0.0001f, loudness(bookMs = 5 * MIN - 1, overMs = 1_000), 0.0001f)
+        assertEquals(1f, loudness(bookMs = 5 * MIN - 1, overMs = 1_001))
+        timer.set(Sleep.Minutes(NOON + 5_000), 0)
+        assertEquals(0.5f, loudness(overMs = MIN))
+    }
+
+    @Test fun theButtonGoesRound() {
+        val steps = generateSequence(nextSleep(null, NOON)) { nextSleep(it, NOON) }.toList()
+        assertEquals(
+            listOf(Sleep.Minutes(NOON + 15 * MIN), Sleep.Minutes(NOON + 30 * MIN), Sleep.Minutes(NOON + 60 * MIN), Sleep.EndOfChapter),
+            steps,
+        )
+    }
+
+    /** What is left counts, as that is what the button shows. */
+    @Test fun theButtonGoesOnFromWhatIsLeft() {
+        assertEquals(Sleep.Minutes(NOON + 30 * MIN), nextSleep(Sleep.Minutes(NOON + 12 * MIN), NOON))
+        assertEquals(Sleep.EndOfChapter, nextSleep(Sleep.Minutes(NOON + 45 * MIN), NOON))
+        assertEquals(Sleep.Minutes(NOON + 15 * MIN), nextSleep(Sleep.Minutes(NOON - 1), NOON))
+    }
+}

@@ -25,6 +25,9 @@ class OutOfRange : IOException("beyond the end of the file")
 /** A length that nothing tells; the same number as Media3's `C.LENGTH_UNSET`. */
 const val LENGTH_UNKNOWN = -1L
 
+/** What Drive sends is not what was asked for: the file has another size than before, for one. */
+const val OTHER_RANGE = "Drive answered with another range"
+
 private const val TOKEN_LIMIT_MS = 40_000L
 /** For connecting and for each wait, as Media3's own: an interrupt does not end a wait on a socket. */
 private const val LIMIT_MS = 8_000
@@ -207,7 +210,7 @@ class DriveStream(
 
     private fun wrong(): Nothing {
         drop()
-        throw IOException("Drive answered with another range")
+        throw IOException(OTHER_RANGE)
     }
 
     /**

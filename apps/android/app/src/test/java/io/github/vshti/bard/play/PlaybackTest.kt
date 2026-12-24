@@ -1,0 +1,930 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package io.github.vshti.bard.play
+
+import io.github.vshti.bard.drive.AppFiles
+import io.github.vshti.bard.drive.SignOutMark
+import io.github.vshti.bard.drive.Tokens
+import io.github.vshti.bard.keep.FakeRetry
+import io.github.vshti.bard.keep.HOUR
+import io.github.vshti.bard.keep.Handoff
+import io.github.vshti.bard.keep.Keep
+import io.github.vshti.bard.keep.MIN
+import io.github.vshti.bard.keep.MemoryDrive
+import io.github.vshti.bard.keep.NOON
+import io.github.vshti.bard.keep.Owner
+import io.github.vshti.bard.keep.PARTS
+import io.github.vshti.bard.keep.Phones
+import io.github.vshti.bard.keep.Sleep
+import io.github.vshti.bard.keep.TestClock
+import io.github.vshti.bard.keep.TestDisk
+import io.github.vshti.bard.keep.TestGoogle
+import io.github.vshti.bard.keep.goTo
+import io.github.vshti.bard.keep.handoff
+import io.github.vshti.bard.keep.isWrite
+import io.github.vshti.bard.keep.record
+import io.github.vshti.bard.place.isoOf
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val IN_CALL = 2
+private const val SECOND = 1_000L
+
+private object SignedIn : SignOutMark {
+    override var signedOut = false
+}
+
+/** What the screens hear. */
+private class Page(var takesActions: Boolean = true) : PlaybackListener {
+    val positions = mutableListOf<Pair<Spot, Long>>()
+    val states = mutableListOf<Pair<PlayState, Trouble?>>()
+    val ended = mutableListOf<Int>()
+    val actions = mutableListOf<Action>()
+    var rested = 0
+    override fun position(spot: Spot, atMs: Long) { positions += spot to atMs }
+    override fun state(state: PlayState, trouble: Trouble?) { states += state to trouble }
+    override fun partEnded(partIndex: Int) { ended += partIndex }
+    override fun action(action: Action): Boolean = takesActions.also { if (it) actions += action }
+    override fun rested() { rested++ }
+}
+
+/** Bard's player on one phone, from the start of the process. The engine and Drive are not real; the rest is. */
+private class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = MemoryDrive()) {
+    val clock = TestClock { test.testScheduler.currentTime }
+    val retry = FakeRetry()
+    val google = TestGoogle(drive)
+    val keep = Keep(
+        disk.open(), AppFiles(Tokens(google, SignedIn, clock::elapsedMs), drive), clock, retry,
+        StandardTestDispatcher(test.testScheduler),
+    )
+    private val scope: CoroutineScope = test.backgroundScope
+    val engine = FakeEngine(scope, clock)
+    var mode = 0
+    var services = 0
+    val playback = Playback(engine, keep, clock, scope, { mode }, { services++ })
+    val page = Page().also(playback::add)
+    val session get() = playback.session
+
+    /** What native saved, whether it is in Drive by now or not. */
+    val kept: Pair<String?, Long?>?
+        get() = keep.state!!.run { kept ?: known?.record?.takeIf { known!!.heard } }?.let { it.partFileId to it.partOffsetMs }
+    val state get() = playback.state
+
+    fun pass(ms: Long) {
+        test.advanceTimeBy(ms)
+        test.runCurrent()
+    }
+    fun now() = test.runCurrent()
+
+    /** Bard is opened, hands [h] over, and leaves. */
+    suspend fun handOver(h: Handoff) {
+        opens()
+        assertTrue(playback.putHandoff(h).await())
+        leaves()
+        assertEquals(Owner.Native, keep.owner)
+    }
+    suspend fun opens() {
+        playback.shown().await()
+        assertNull(playback.returned(playback.takeBack().await().id).await())
+        now()
+    }
+    fun leaves() {
+        playback.left(clock.elapsedMs())
+        playback.leaveDone()
+        now()
+    }
+
+    /** With a place 10 minutes into the first file, heard an hour ago or more. */
+    suspend fun ready(change: JSONObject.() -> Unit = {}) = handOver(handoff(record(), drive.put(record()), change))
+
+    /** Plays from there, and has done so for [ms]. */
+    suspend fun plays(ms: Long = 0, change: JSONObject.() -> Unit = {}) {
+        ready(change)
+        session.play()
+        pass(engine.opensInMs)
+        assertEquals(PlayState.Playing, state)
+        pass(ms)
+    }
+
+    /** Within a tick and a little of what is expected. */
+    fun assertKept(file: String, ms: Long) = assertNear(file, ms, kept)
+    fun assertAt(file: String, ms: Long) = playback.shown!!.second.let { assertNear(file, ms, PARTS[it.partIndex] to it.offsetMs) }
+    private fun assertNear(file: String, ms: Long, found: Pair<String?, Long?>?) =
+        assertTrue("expected $file $ms, was $found", found?.first == file && found.second!! in ms - 300..ms + 300)
+}
+
+private fun JSONObject.settings(name: String, value: Any) { getJSONObject("settings").put(name, value) }
+private fun JSONObject.chapters(vararg starts: Long) {
+    val ends = starts.drop(1) + 3 * HOUR
+    getJSONObject("book").put("chapters", JSONArray(starts.zip(ends).mapIndexed { i, (from, to) ->
+        JSONObject().put("title", "Chapter ${i + 1}").put("startMs", from).put("endMs", to)
+    }))
+}
+
+/** Ten minutes in, less the 10 s that Play goes back after hours. */
+private const val START = 10 * MIN - 10 * SECOND
+
+class PlaybackTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun disk() = TestDisk(folder.root)
+    private fun bard(work: suspend Bard.() -> Unit) = runTest { Bard(this, disk()).work() }
+
+    // ---- play
+
+    @Test fun rewindsByTheLengthOfThePause() {
+        assertEquals(listOf(0L, 2_000L, 2_000L, 10_000L), listOf(59_999L, 60_000L, HOUR - 1, HOUR).map(::rewindMs))
+    }
+
+    @Test fun playStartsAtTheStoredPlaceALittleEarlier() = bard {
+        ready()
+        assertEquals(PlayState.Idle, state)
+        session.play()
+        assertEquals(PlayState.Loading, state)
+        assertEquals(1, services)
+        pass(100)
+        assertEquals(PlayState.Playing, state)
+        assertEquals(listOf("load f1 $START"), engine.log)
+        pass(5 * SECOND)
+        assertAt("f1", START + 5 * SECOND)
+    }
+
+    @Test fun playTwiceIsPlayOnce() = bard {
+        ready()
+        session.play()
+        session.play()
+        pass(50)
+        session.play()
+        pass(5 * SECOND)
+        session.play()
+        pass(SECOND)
+        assertEquals(1, engine.log.size)
+        assertAt("f1", START + 6 * SECOND)
+    }
+
+    @Test fun aPauseBeforeTheSoundCallsItOff() = bard {
+        ready()
+        session.play()
+        session.pause()
+        pass(MIN)
+        assertEquals(emptyList<String>(), engine.log)
+        session.play()
+        pass(50)
+        session.pause()
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+        assertEquals(emptyList<Any>(), engine.heard)
+        // Nobody heard the ten seconds before it, so the place stays, and nothing is saved.
+        assertAt("f1", 10 * MIN)
+        assertNull(kept)
+        session.play()
+        pass(200)
+        assertAt("f1", START)
+    }
+
+    @Test fun shortPausesDoNotRewindLongOnesDo() = bard {
+        plays(20 * SECOND)
+        session.pause()
+        pass(30 * SECOND)
+        session.play()
+        pass(0)
+        assertAt("f1", START + 20 * SECOND)
+        pass(SECOND)
+        session.pause()
+        pass(MIN)
+        engine.log.clear()
+        session.play()
+        pass(0)
+        assertEquals(1, engine.log.size)
+        assertAt("f1", START + 19 * SECOND)
+    }
+
+    @Test fun withoutAnythingStoredPlayDoesNothing() = bard {
+        session.play()
+        pass(MIN)
+        assertEquals(PlayState.Idle, state)
+        assertFalse(playback.wantsSound)
+        assertNull(playback.shown)
+        assertNull(playback.live())
+        assertEquals(1, page.rested)
+        session.pause()
+        session.forward()
+        session.seekInChapter(5)
+        pass(MIN)
+        assertEquals(emptyList<String>(), engine.log)
+    }
+
+    /** What is on the disk can't be known, so a start of the book would be made up. */
+    @Test fun withADiskThatCantBeReadPlayDoesNotStartFromNothing() = runTest {
+        Bard(this, disk()).ready()
+        val disk = disk().apply { unreadable = 1_000 }
+        Bard(this, disk).run {
+            session.play()
+            pass(MIN)
+            assertEquals(emptyList<String>(), engine.log)
+            assertEquals(PlayState.Idle, state)
+            disk.unreadable = 0
+            session.play()
+            pass(200)
+            assertAt("f1", START)
+        }
+    }
+
+    @Test fun aNewProcessGoesOnAtTheKeptPlace() = runTest {
+        Bard(this, disk()).run {
+            plays(40 * SECOND)
+            assertKept("f1", START + 30 * SECOND)
+        }
+        // No pause and no goodbye: the process is gone.
+        Bard(this, disk()).run {
+            now()
+            assertAt("f1", START + 30 * SECOND)
+            session.play()
+            pass(100)
+            assertAt("f1", START + 30 * SECOND)
+        }
+    }
+
+    // ---- the chosen place
+
+    @Test fun theChosenPlaceComesFirstAndOnce() = bard {
+        ready { put("goTo", goTo(4)) }
+        session.play()
+        pass(50)
+        assertEquals(4L, keep.state!!.done)
+        assertEquals(emptyList<Any>(), engine.heard)
+        pass(5 * SECOND)
+        assertEquals(listOf("load f3 ${5 * MIN}"), engine.log)
+        session.pause()
+        now()
+        assertKept("f3", 5 * MIN + 5 * SECOND)
+        session.play()
+        pass(SECOND)
+        assertAt("f3", 5 * MIN + 6 * SECOND)
+    }
+
+    /** Once it is settled, nothing but the saved place knows of it. */
+    @Test fun theChosenPlaceSurvivesTheEndOfTheProcessBeforeTheSound() = runTest {
+        Bard(this, disk()).run {
+            ready { put("goTo", goTo(4)) }
+            session.play()
+            pass(50)
+        }
+        Bard(this, disk()).run {
+            session.play()
+            pass(100)
+            assertAt("f3", 5 * MIN)
+        }
+    }
+
+    @Test fun onlyAChosenPlaceIsEnoughToStart() = runTest {
+        Bard(this, disk()).handOver(handoff { put("goTo", goTo(1)) })
+        Bard(this, disk()).run {
+            session.play()
+            pass(100)
+            assertAt("f3", 5 * MIN)
+        }
+    }
+
+    @Test fun withSoundTheChosenPlaceIsFollowedAtOnce() = bard {
+        plays(20 * SECOND)
+        opens()
+        playback.putHandoff(handoff(record()) { put("goTo", goTo(7)) }).await()
+        leaves()
+        pass(5 * SECOND)
+        assertAt("f3", 5 * MIN + 5 * SECOND)
+        assertEquals("f1", engine.heard.single().first)
+        assertEquals(7L, keep.state!!.done)
+        // The place that was left was not saved over the chosen one.
+        assertEquals("f3", kept!!.first)
+    }
+
+    @Test fun aSkipBeforePlayStartsFromTheChosenPlace() = bard {
+        ready { put("goTo", goTo(2)) }
+        session.forward()
+        now()
+        assertKept("f3", 5 * MIN + 30 * SECOND)
+        assertEquals(2L, keep.state!!.done)
+    }
+
+    /** Task 9 looks in Drive there. */
+    @Test fun theLookComesAfterTheChosenPlaceAndBeforeTheSound() = bard {
+        var sawDone = -1L
+        playback.beforePlay = {
+            sawDone = keep.state!!.done
+            assertEquals(emptyList<String>(), engine.log)
+            delay(2 * SECOND)
+        }
+        ready { put("goTo", goTo(4)) }
+        session.play()
+        pass(SECOND)
+        assertEquals(4L, sawDone)
+        assertEquals(PlayState.Loading, state)
+        session.pause()
+        pass(MIN)
+        assertEquals(emptyList<String>(), engine.log)
+    }
+
+    // ---- saving and sending
+
+    @Test fun savesEveryFifteenSecondsAndSendsNowAndThen() = bard {
+        plays()
+        assertNull(kept)
+        pass(14 * SECOND)
+        assertNull(kept)
+        pass(2 * SECOND)
+        assertKept("f1", START + 15 * SECOND)
+        val first = drive.writes.size
+        pass(100 * SECOND)
+        assertEquals(first, drive.writes.size)
+        pass(30 * SECOND)
+        assertEquals(first + 1, drive.writes.size)
+    }
+
+    @Test fun aPauseSavesAndSends() = bard {
+        plays(5 * SECOND)
+        val at = clock.nowMs()
+        session.pause()
+        now()
+        assertKept("f1", START + 5 * SECOND)
+        assertEquals(isoOf(at), keep.state!!.kept!!.listenedAt)
+        pass(SECOND)
+        assertEquals("f1", drive.record!!.partFileId)
+        assertEquals(isoOf(at), drive.record!!.listenedAt)
+        assertEquals(PlayState.Paused, state)
+        // A second pause is none.
+        session.pause()
+        pass(SECOND)
+        assertEquals(isoOf(at), drive.record!!.listenedAt)
+    }
+
+    @Test fun aSeekSavesALoadDoesNot() = bard {
+        opens()
+        playback.putHandoff(handoff(record(), drive.put(record()))).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        pass(SECOND)
+        leaves()
+        pass(MIN)
+        assertNull(kept)
+        session.forward()
+        now()
+        assertKept("f1", 10 * MIN + 30 * SECOND)
+    }
+
+    @Test fun aNewFileSaves() = bard {
+        plays { getJSONObject("record").put("partOffsetMs", HOUR - 5 * SECOND) }
+        pass(16 * SECOND)
+        assertKept("f2", 0)
+        assertEquals(listOf(0), page.ended)
+    }
+
+    @Test fun positionsComeFourTimesASecondWithTheirTime() = bard {
+        plays()
+        page.positions.clear()
+        val from = clock.nowMs()
+        pass(10 * SECOND)
+        assertEquals(40, page.positions.size)
+        page.positions.forEach { (spot, atMs) -> assertEquals(START + atMs - from, spot.offsetMs) }
+    }
+
+    @Test fun theBookEndsFinishedWithItsPlace() = bard {
+        // The file is shorter than the hand-off says.
+        engine.lengths["f3"] = 50 * MIN
+        plays { getJSONObject("record").put("partFileId", "f3").put("partOffsetMs", 50 * MIN - 5 * SECOND) }
+        pass(16 * SECOND)
+        assertEquals(PlayState.Ended, state)
+        assertEquals("f3" to 50 * MIN, kept)
+        assertTrue(drive.record!!.finished)
+        assertEquals(listOf(2), page.ended)
+        assertTrue(playback.live()!!.finished)
+        // Play has the last file once more, as in the web app.
+        engine.log.clear()
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f3", SECOND)
+    }
+
+    // ---- places past the end
+
+    @Test fun aPlacePastTheEndDoesNotEndTheFileOrTheBook() = bard {
+        for (file in listOf("f1", "f3")) {
+            engine.lengths[file] = 20 * MIN
+            opens()
+            playback.putHandoff(handoff(record(file, 40 * MIN), null) { put("latestAt", isoOf(clock.nowMs())) }).await()
+            playback.load(PARTS, PARTS.indexOf(file), 40 * MIN)
+            pass(SECOND)
+            leaves()
+            session.play()
+            pass(2 * SECOND)
+            assertAt(file, 20 * MIN - 8 * SECOND)
+            session.pause()
+            now()
+        }
+        assertEquals(emptyList<Int>(), page.ended)
+    }
+
+    @Test fun forwardPastTheEndDoesNotGoBack() = bard {
+        engine.lengths["f1"] = 10 * MIN + 5 * SECOND
+        plays(12 * SECOND) { getJSONObject("book").put("read", false) }
+        assertAt("f1", 10 * MIN + 2 * SECOND)
+        session.forward()
+        assertAt("f1", 10 * MIN + 2 * SECOND)
+    }
+
+    @Test fun aFileThatChangedGoesOnInsideTheNewOne() = bard {
+        plays(20 * SECOND)
+        engine.fail(Trouble.FileChanged)
+        pass(SECOND)
+        assertEquals(PlayState.Paused to Trouble.FileChanged, state to playback.problem)
+        assertKept("f1", START + 20 * SECOND)
+        engine.lengths["f1"] = 5 * MIN
+        engine.log.clear()
+        session.play()
+        pass(3 * SECOND)
+        assertEquals("load", engine.log.first().substringBefore(" "))
+        assertAt("f1", 5 * MIN - 7 * SECOND)
+        assertEquals(emptyList<Int>(), page.ended)
+        assertNull(playback.problem)
+    }
+
+    /** It would start at 0, and that would become the place. */
+    @Test fun aFileThatCantBeSoughtKeepsItsPlace() = bard {
+        engine.fixed += "f1"
+        ready()
+        session.play()
+        pass(MIN)
+        assertEquals(PlayState.Error to Trouble.CantPlay, state to playback.problem)
+        assertEquals(emptyList<Any>(), engine.heard)
+        assertAt("f1", 10 * MIN)
+        assertNull(kept)
+    }
+
+    // ---- skips and seeks
+
+    @Test fun aSkipCrossesFilesOnlyWithRealLengths() = bard {
+        plays { getJSONObject("record").put("partOffsetMs", HOUR - 5 * SECOND) }
+        session.forward()
+        pass(200)
+        assertAt("f2", 15 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        session.back()
+        session.back()
+        pass(200)
+        assertAt("f1", HOUR - 5 * SECOND)
+    }
+
+    @Test fun withAGuessedLengthASkipStaysInTheFile() = bard {
+        engine.lengths["f1"] = 2 * HOUR
+        plays { getJSONObject("record").put("partOffsetMs", HOUR - 5 * SECOND); getJSONObject("book").put("read", false) }
+        session.forward()
+        pass(200)
+        assertAt("f1", HOUR + 15 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        repeat(400) { session.back() }
+        now()
+        assertAt("f1", 0)
+    }
+
+    @Test fun aSeekInTheChapterFindsTheFile() = bard {
+        plays { chapters(0, 30 * MIN, 90 * MIN); getJSONObject("record").put("partOffsetMs", 40 * MIN) }
+        session.seekInChapter(45 * MIN)
+        pass(200)
+        assertAt("f2", 15 * MIN)
+        assertKept("f2", 15 * MIN)
+    }
+
+    // ---- the sleep timer
+
+    @Test fun theTimerFadesStopsSavesAndSends() = bard {
+        plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + MIN)) }
+        pass(54 * SECOND)
+        assertEquals(1f, engine.volume, 0.5f)
+        assertTrue(engine.volume < 1f)
+        pass(6 * SECOND)
+        assertEquals(PlayState.Paused, state)
+        assertNull(playback.sleep)
+        assertEquals(1f, engine.volume)
+        assertAt("f1", START + MIN)
+        pass(SECOND)
+        assertEquals("f1", drive.record!!.partFileId)
+        // And it is over: it does not come back with the same hand-off.
+        session.play()
+        pass(5 * MIN)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun theEndOfTheChapterStopsItThere() = bard {
+        plays { chapters(0, 11 * MIN); put("sleep", JSONObject().put("kind", "endOfChapter")) }
+        pass(2 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertTrue(playback.shown!!.second.offsetMs in 11 * MIN..11 * MIN + 50)
+        session.play()
+        pass(MIN)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun theEndOfTheChapterAtTheEndOfAFile() = bard {
+        plays {
+            chapters(0, HOUR)
+            put("sleep", JSONObject().put("kind", "endOfChapter"))
+            getJSONObject("record").put("partOffsetMs", HOUR - 20 * SECOND)
+        }
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+        assertEquals("f2" to 0L, kept)
+        assertEquals(1f, engine.volume)
+    }
+
+    @Test fun aSeekMovesTheEndOfTheChapter() = bard {
+        plays { chapters(0, 11 * MIN, 30 * MIN); put("sleep", JSONObject().put("kind", "endOfChapter")) }
+        repeat(3) { session.forward() }
+        pass(5 * MIN)
+        assertEquals(PlayState.Playing, state)
+        assertNotNull(playback.sleep)
+    }
+
+    @Test fun theButtonSetsTheTimerAndEndsTheFade() = bard {
+        plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 30 * SECOND)) }
+        pass(25 * SECOND)
+        assertTrue(engine.volume < 1f)
+        session.nextSleep()
+        assertEquals(1f, engine.volume)
+        assertEquals(Sleep.Minutes(clock.nowMs() + 30 * MIN), playback.sleep)
+    }
+
+    @Test fun anInterruptionDuringTheFade() = bard {
+        plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 30 * SECOND)) }
+        pass(23 * SECOND)
+        engine.suspend(true)
+        pass(3 * SECOND)
+        engine.suspend(false)
+        pass(500)
+        assertEquals(PlayState.Playing, state)
+        assertTrue(engine.volume in 0.2f..0.45f)
+        engine.suspend(true)
+        // It runs out meanwhile, so no sound comes back in the night.
+        pass(MIN)
+        engine.suspend(false)
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+        assertEquals(1f, engine.volume)
+    }
+
+    // ---- interruptions
+
+    @Test fun aShortSoundSuspendsAndItGoesOn() = bard {
+        plays(20 * SECOND)
+        val sent = drive.requests.size
+        engine.suspend(true)
+        pass(2 * HOUR)
+        assertEquals(PlayState.Playing, state)
+        assertTrue(playback.isSuspended)
+        assertKept("f1", START + 20 * SECOND)
+        assertEquals(sent, drive.requests.size)
+        engine.suspend(false)
+        pass(SECOND)
+        // No rewind, however long it took.
+        assertAt("f1", START + 21 * SECOND)
+    }
+
+    @Test fun afterACallItGoesOnOnlyWhenWanted() = bard {
+        plays(20 * SECOND) { settings("resumeAfterCall", false) }
+        engine.suspend(true)
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        mode = IN_CALL
+        pass(SECOND)
+        assertEquals(PlayState.Paused, state)
+        engine.suspend(false)
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+        assertEquals(START + 20 * SECOND, drive.record!!.partOffsetMs)
+    }
+
+    @Test fun aPauseDuringACallHolds() = bard {
+        plays(20 * SECOND)
+        mode = IN_CALL
+        engine.suspend(true)
+        pass(SECOND)
+        session.pause()
+        assertEquals(PlayState.Paused, state)
+        assertFalse(playback.isSuspended)
+        engine.suspend(false)
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+        assertAt("f1", START + 20 * SECOND)
+    }
+
+    @Test fun unpluggedWhileSuspendedItStaysSilent() = bard {
+        plays(20 * SECOND)
+        engine.suspend(true)
+        pass(SECOND)
+        engine.halt()
+        engine.suspend(false)
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+    }
+
+    @Test fun unpluggingFollowsTheSetting() = bard {
+        plays()
+        assertTrue(engine.pauseOnUnplug)
+        opens()
+        playback.putHandoff(handoff { settings("pauseOnUnplug", false) }).await()
+        assertFalse(engine.pauseOnUnplug)
+    }
+
+    /** The phone does not give the sound to Bard during a call: nothing was heard, so nothing moves. */
+    @Test fun playDuringACallChangesNothing() = bard {
+        ready()
+        engine.refused = true
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Paused, state)
+        assertAt("f1", 10 * MIN)
+        assertNull(kept)
+    }
+
+    // ---- no connection
+
+    @Test fun aGapShorterThanWhatIsLoadedIsNotHeard() = bard {
+        engine.bufferMs = 3 * MIN
+        plays(20 * SECOND)
+        engine.offline = true
+        pass(2 * MIN)
+        engine.offline = false
+        pass(MIN)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f1", START + 200 * SECOND)
+        assertEquals(emptyList<Any>(), engine.heard)
+    }
+
+    @Test fun withoutAConnectionItPausesForRealAndKeepsThePlace() = bard {
+        engine.bufferMs = MIN
+        plays(20 * SECOND)
+        engine.offline = true
+        drive.before = { throw IOException() }
+        pass(MIN + SILENT_MS - SECOND)
+        assertEquals(PlayState.Playing, state)
+        pass(2 * SECOND)
+        assertEquals(PlayState.Paused to Trouble.NoConnection, state to playback.problem)
+        assertKept("f1", START + 80 * SECOND)
+        // Not by itself, which would be in the middle of the night.
+        engine.offline = false
+        pass(5 * MIN)
+        assertEquals(PlayState.Paused, state)
+        engine.log.clear()
+        session.play()
+        pass(200)
+        assertNull(playback.problem)
+        assertEquals("load", engine.log.single().substringBefore(" "))
+        assertAt("f1", START + 78 * SECOND)
+    }
+
+    @Test fun aSlowConnectionIsNotNone() = bard {
+        ready()
+        engine.opensInMs = 10 * MIN
+        session.play()
+        repeat(20) {
+            pass(20 * SECOND)
+            engine.received += 1
+        }
+        assertEquals(PlayState.Loading, state)
+        pass(SILENT_MS + SECOND)
+        assertEquals(Trouble.NoConnection, playback.problem)
+    }
+
+    @Test fun withoutASignInItSaysSo() = bard {
+        ready()
+        engine.fails = Trouble.SignInNeeded
+        session.play()
+        pass(MIN)
+        assertEquals(PlayState.Paused to Trouble.SignInNeeded, state to playback.problem)
+        assertAt("f1", 10 * MIN)
+        assertEquals(PlayState.Paused to Trouble.SignInNeeded, page.states.last())
+        assertEquals(1, engine.log.size)
+    }
+
+    // ---- who owns the place
+
+    @Test fun offScreenTheScreensCommandNothing() = bard {
+        plays(5 * SECOND)
+        assertFalse(playback.pause())
+        assertFalse(playback.load(PARTS, 0, 0))
+        assertFalse(playback.play())
+        assertFalse(playback.seek(1, 0))
+        assertFalse(playback.skip(5))
+        assertFalse(playback.setRate(2.0))
+        assertFalse(playback.setVolume(0f))
+        assertFalse(playback.setEffects(true, true))
+        assertFalse(playback.setSleep(null))
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f1", START + 6 * SECOND)
+    }
+
+    @Test fun whileTheScreensOwnTheBookTheyGetTheCommands() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        pass(5 * SECOND)
+        session.forward()
+        session.back()
+        session.seekInChapter(5)
+        session.nextSleep()
+        session.play()
+        assertEquals(
+            listOf(Action.Forward, Action.Back, Action.Seek(Spot(0, 5)), Action.SetSleep(Sleep.Minutes(clock.nowMs() + 15 * MIN)), Action.Play),
+            page.actions,
+        )
+        assertAt("f1", 10 * MIN + 5 * SECOND)
+        assertNull(playback.sleep)
+        // A pause doesn't wait for them: they may be asleep.
+        session.pause()
+        assertEquals(Action.Pause, page.actions.last())
+        assertEquals(PlayState.Paused, state)
+        assertNull(kept)
+    }
+
+    @Test fun withoutScreensToActItActsItself() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        page.takesActions = false
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun takingOverItGoesOnWithoutAGap() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.setRate(1.5)
+        playback.play()
+        pass(5 * SECOND)
+        playback.left(clock.elapsedMs())
+        pass(10 * SECOND)
+        assertNull(kept)
+        pass(5 * SECOND)
+        assertKept("f1", 10 * MIN + 29_850)
+        assertEquals(1.5, keep.state!!.kept?.speed ?: drive.record!!.speed, 0.0)
+        assertEquals(emptyList<Any>(), engine.heard)
+        pass(SECOND)
+        assertTrue(drive.writes.isNotEmpty())
+    }
+
+    /** The page was frozen, so it did not come to it. */
+    @Test fun aPauseTheScreensDidNotSaveIsSavedByNative() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        pass(30 * SECOND)
+        playback.left(clock.elapsedMs())
+        pass(5 * SECOND)
+        val at = clock.nowMs()
+        session.pause()
+        pass(20 * SECOND)
+        assertEquals(isoOf(at), keep.state!!.kept?.listenedAt ?: drive.record!!.listenedAt)
+        assertKept("f1", 10 * MIN + 34_900)
+    }
+
+    @Test fun aPauseTheScreensDidSaveIsNotSavedTwice() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        pass(30 * SECOND)
+        playback.pause()
+        now()
+        playback.putHandoff(handoff(record(ms = 10 * MIN + 29_900, listenedAt = isoOf(clock.nowMs())))).await()
+        leaves()
+        pass(MIN)
+        assertNull(kept)
+    }
+
+    /** All in one moment: the last word is the end of the book, and nothing older lands after it. */
+    @Test fun pauseEndAndLeavingTogether() = bard {
+        plays(5 * SECOND) { getJSONObject("record").put("partFileId", "f3").put("partOffsetMs", HOUR - 15 * SECOND) }
+        engine.opensInMs = 0
+        pass(20 * SECOND - 1)
+        test.testScheduler.advanceTimeBy(1)
+        playback.shown()
+        playback.takeBack()
+        test.testScheduler.runCurrent()
+        playback.left(clock.elapsedMs())
+        playback.leaveDone()
+        session.pause()
+        pass(MIN)
+        val last = drive.record!!
+        assertEquals("f3" to HOUR, last.partFileId to last.partOffsetMs)
+        assertTrue(last.finished)
+    }
+
+    @Test fun aFileEndPauseAndLeavingTogether() = bard {
+        opens()
+        playback.putHandoff(handoff(record(ms = HOUR - 5 * SECOND))).await()
+        playback.load(PARTS, 0, HOUR - 5 * SECOND)
+        now()
+        playback.play()
+        pass(100)
+        test.testScheduler.advanceTimeBy(5 * SECOND)
+        playback.left(clock.elapsedMs())
+        test.testScheduler.runCurrent()
+        session.pause()
+        playback.leaveDone()
+        pass(MIN)
+        val place = kept
+        assertEquals("f2" to 0L, place)
+    }
+
+    @Test fun theScreensGetThePlayerAsItIs() = bard {
+        plays(20 * SECOND)
+        playback.shown()
+        val live = playback.takeBack().await().place!!.live!!
+        assertEquals(PARTS, live.fileIds)
+        assertEquals(0 to true, live.partIndex to live.playing)
+        assertEquals(START + 20 * SECOND, live.offsetMs)
+        assertNull(live.pausedAtMs)
+        session.pause()
+        now()
+        assertEquals(clock.nowMs(), playback.live()!!.pausedAtMs)
+    }
+
+    @Test fun pausedInAnotherBookPlayTakesTheOneThatWasHandedOver() = bard {
+        opens()
+        playback.load(listOf("x1", "x2"), 1, MIN)
+        pass(SECOND)
+        playback.putHandoff(handoff(record())).await()
+        // Not yet: the listener may be opening the other one.
+        playback.play()
+        pass(SECOND)
+        assertEquals("load x2 $MIN", engine.log.single())
+        playback.pause()
+        leaves()
+        pass(SECOND)
+        assertNull(kept)
+        session.play()
+        pass(SECOND)
+        assertEquals("load f1 $START", engine.log.last())
+    }
+
+    // ---- the end of the service
+
+    @Test fun beforeTheServiceGoesItSavesAndTriesToSendOnce() = bard {
+        plays(5 * SECOND)
+        drive.before = { if (it.isWrite) throw IOException() }
+        session.pause()
+        pass(MIN)
+        val asked = drive.requests.count { it.isWrite }
+        playback.leaveOff()
+        assertEquals(asked + 1, drive.requests.count { it.isWrite })
+        assertTrue(retry.isSet)
+        assertFalse(engine.loaded)
+        // It can still go on, at the same place.
+        session.play()
+        pass(100)
+        assertAt("f1", START + 3 * SECOND)
+    }
+
+    @Test fun aLongPauseLetsTheServiceGoWithoutBeingListening() = bard {
+        plays(5 * SECOND)
+        val at = clock.nowMs()
+        session.pause()
+        pass(REST_MS - SECOND)
+        assertEquals(0, page.rested)
+        pass(2 * SECOND)
+        assertEquals(1, page.rested)
+        assertFalse(engine.loaded)
+        assertEquals(isoOf(at), drive.record!!.listenedAt)
+    }
+
+    @Test fun aPauseThatEndsInTimeKeepsTheService() = bard {
+        plays(5 * SECOND)
+        session.pause()
+        pass(REST_MS - SECOND)
+        session.play()
+        pass(MIN)
+        assertEquals(0, page.rested)
+        assertEquals(PlayState.Playing, state)
+    }
+}
