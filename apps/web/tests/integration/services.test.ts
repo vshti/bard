@@ -4,7 +4,7 @@
  */
 import { get } from 'svelte/store';
 import { expect, it } from 'vitest';
-import { library, progressByBook } from '../../src/ui/stores/app';
+import { controllerState, library, progressByBook } from '../../src/ui/stores/app';
 import { BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs } from './devices';
 import { FakeDrive } from './fakeDrive';
 
@@ -99,6 +99,31 @@ it('forget is refused offline', async () => {
   expect(remoteRecord(drive)).not.toBeNull();
   expect(await app.ctx.local.get(`progress/${BOOK}`)).toBeDefined();
   expect(get(library).books[BOOK]).toBeDefined();
+});
+
+it('a forgotten book that is listened to again is sent, and shown here and on another device', async () => {
+  const drive = new FakeDrive();
+  const a = newDevice('A');
+  let app = await bootDevice(drive, a);
+  await openPlain(app);
+  const pos = Math.round(totalMs() * 0.3);
+  await app.ctx.controller.seekBook(pos * 2);
+  await app.ctx.controller.saveNow();
+  await app.ctx.sync.flush();
+  await app.ctx.services.forget(BOOK);
+  expect(remoteRecord(drive)).toBeNull();
+  app = await bootDevice(drive, a);
+  await openPlain(app);
+  expect(get(controllerState)!.bookMs).toBe(0);
+  await app.ctx.controller.seekBook(pos);
+  await app.ctx.controller.saveNow();
+  await app.ctx.sync.flush();
+  expect(remoteRecord(drive)!.bookPositionMs).toBe(pos);
+  for (const device of [a, newDevice('B')]) {
+    app = await bootDevice(drive, device);
+    await app.ctx.openBook(get(library).books[BOOK]!);
+    expect(get(controllerState)!.bookMs).toBe(pos);
+  }
 });
 
 it('renaming the device persists and stamps the next save with the new name', async () => {

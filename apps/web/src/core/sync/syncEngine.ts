@@ -368,7 +368,19 @@ export class SyncEngine {
   private async localRecord(bookId: string): Promise<ProgressRecord | undefined> {
     const record = await this.local.get<ProgressRecord>(`progress/${bookId}`);
     this.know(bookId, record);
+    if (!record) await this.knowForgetting(bookId);
     return record;
+  }
+
+  /**
+   * R17 for listening after a forgetting, whose time can be ahead of the clock:
+   * with an earlier time it would count as forgotten too. A note that can't be
+   * read says nothing, and stops nothing.
+   */
+  private async knowForgetting(bookId: string): Promise<void> {
+    const at = await this.local.get<unknown>(`forgot/${bookId}`).catch(() => undefined);
+    // `toJSON` is null when no date can come after it.
+    if (typeof at === 'number' && at > 0 && new Date(at + 1).toJSON()) this.knowTime(bookId, new Date(at).toISOString());
   }
 
   /** Whether the last `open()` of this book could not read Drive. */

@@ -1098,6 +1098,66 @@ describe('a book that native can still send, and that is not open on the page', 
     expect(phone.native.handoff).toMatchObject({ unsent: true, record: { partOffsetMs: 10 * MIN } });
   }
 
+  /** Forgotten here; then the page can end, and lose all it stores from now on, as the power goes. */
+  async function forgetsAndStarts(): Promise<() => void> {
+    await phone.ctx.services.forget(BOOK);
+    await rest();
+    phone.kill();
+    phone.native.restart();
+    const stored = structuredClone([...phone.kv.map]);
+    await phone.boot();
+    return () => {
+      phone.kv.map.clear();
+      for (const [key, value] of stored) phone.kv.map.set(key, value);
+    };
+  }
+
+  test.each([
+    ['the clock of the iPad is ahead', 30, 0],
+    ['the clock here is set back after it', -30, 60],
+  ])('forgotten and listened to again, and only native has the new place: %s', async (_, ipadMin, backMin) => {
+    await neverSent();
+    ipadSent(ipadMin * MIN);
+    await starts();
+    const powerGoes = await forgetsAndStarts();
+    vi.setSystemTime(Date.now() - backMin * MIN);
+    await phone.open();
+    phone.account.token = 'network';
+    await phone.toggle();
+    phone.player.reach(12 * MIN);
+    await phone.toggle();
+    await phone.leave();
+    phone.kill();
+    phone.native.restart();
+    powerGoes();
+    phone.account.token = 'ok';
+    expect(phone.native.handoff).toMatchObject({ unsent: true, record: { partOffsetMs: 12 * MIN } });
+    await starts();
+    await leaves();
+    expect(inDrive()).toBe(12);
+  });
+
+  test.each([['text', 'x'], ['null', null], ['an object', {}], ['NaN', NaN], ['endless', Infinity], ['past the last date', 8.64e15], ['unreadable', undefined]])(
+    'a note of the forgetting that is broken (%s) stops no book from opening, and nothing from being sent',
+    async (_, note) => {
+      const { get: read } = phone.kv;
+      phone.kv.map.set(`forgot/${BOOK}`, note);
+      phone.kv.get = async <T>(key: string) => {
+        if (note === undefined && key.startsWith('forgot/')) throw new Error('unreadable');
+        return read<T>(key);
+      };
+      await phone.boot();
+      await phone.open();
+      expect(phone.ctx.controller.session?.bookId).toBe(BOOK);
+      await phone.toggle();
+      phone.player.reach(12 * MIN);
+      await phone.toggle();
+      expect([onScreen(), minOf(phone.local())]).toEqual([12, 12]);
+      await leaves();
+      expect(inDrive()).toBe(12);
+    },
+  );
+
   test('a later place of a third device does not hide one that the page has lost', async () => {
     await phone.boot();
     await phone.open();
