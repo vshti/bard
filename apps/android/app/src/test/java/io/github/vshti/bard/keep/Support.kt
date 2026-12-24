@@ -146,7 +146,7 @@ class MemoryDrive : Http {
     var token = "t1"
 
     /** As the phone sends it. */
-    var onItsWay: (HttpRequest) -> Unit = {}
+    var onItsWay: suspend (HttpRequest) -> Unit = {}
 
     /** Before it is carried out, and after that before the answer arrives. */
     var before: suspend (HttpRequest) -> Unit = {}

@@ -119,7 +119,10 @@ class KillTest(private val name: String, private val operation: suspend World.()
                 row("follow a choice, save", 4 + 4) { hear() },
                 row("follow a choice", 4) { follow() },
                 row("skip before a choice is followed", 4) { hear(sought = true) },
-                row("move", 4) { look() },
+                // The version is another one, so it reads twice.
+                row("move", 2 * 4 + 4) { look() },
+                row("move, called off", 2 * 4 + 4 + 4) { look(Ends.OnceMoved) },
+                row("collision that a look finds", 2 * 4 + 4) { otherDevice(elsewhere = true); look() },
             )
         }
     }
