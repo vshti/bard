@@ -6,6 +6,7 @@ import io.github.vshti.bard.drive.AppFiles
 import io.github.vshti.bard.drive.SignOutMark
 import io.github.vshti.bard.drive.Tokens
 import io.github.vshti.bard.keep.FakeRetry
+import io.github.vshti.bard.keep.GivenBack
 import io.github.vshti.bard.keep.HOUR
 import io.github.vshti.bard.keep.Handoff
 import io.github.vshti.bard.keep.Keep
@@ -27,6 +28,7 @@ import io.github.vshti.bard.place.isoOf
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -34,6 +36,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -668,6 +671,149 @@ class PlaybackTest {
                 assertEquals(known == null, this.moved == null)
             }
             assertEquals(theirs, drive.record)
+        }
+    }
+
+    /**
+     * Bard is opened during the look, also within the very millisecond in which it moves: [turnsLater] is by how
+     * much what follows is behind the answer. The place and the player that the screens get belong together, and
+     * nobody listened yet, whether [pauses] or not.
+     */
+    private suspend fun TestScope.openedDuringTheLook(atMs: Long, turnsLater: Int, pauses: Boolean, takes: suspend Bard.() -> GivenBack) {
+        Bard(this, TestDisk(folder.newFolder())).run {
+            iPadWentOn()
+            session.play()
+            test.advanceTimeBy(atMs)
+            repeat(turnsLater) { yield() }
+            val back = test.async { takes() }
+            if (pauses) {
+                repeat(turnsLater % 3) { yield() }
+                session.pause()
+            }
+            val place = back.await().place!!
+            val live = place.live
+            assertNull("kept", place.kept)
+            assertEquals("moved", place.known == null, place.moved == null)
+            if (live == null) { // paused before anything was loaded
+                assertNull("moved", place.moved)
+                assertTrue(pauses)
+                return
+            }
+            assertEquals("the player", if (place.moved == null) 0 else 2, live.partIndex)
+            if (place.moved == null) assertEquals(10 * MIN, live.offsetMs)
+            // It plays on from there, and nobody waits for the look.
+            pass(150)
+            assertEquals(if (pauses) PlayState.Paused else PlayState.Playing, state)
+            assertEquals(live.partIndex, playback.live()!!.partIndex)
+            if (pauses) assertNull("nobody listened", keep.state!!.kept)
+            assertEquals(live.partIndex, PARTS.indexOf(keep.state!!.place!!.partFileId))
+            pass(20 * SECOND)
+            if (pauses) assertNull("nobody listened", keep.state!!.kept)
+            assertEquals(theirs, drive.record)
+        }
+    }
+
+    @Test fun openedDuringTheLookThePlaceAndThePlayerFit() = runTest {
+        val ways = listOf<Pair<String, suspend Bard.() -> GivenBack>>(
+            "taken back" to { playback.shown(); playback.takeBack().await() },
+            "shown first" to { playback.shown().await(); yield(); playback.takeBack().await() },
+            "with a hand-off that is too early" to {
+                playback.shown()
+                val back = playback.takeBack()
+                assertFalse(playback.putHandoff(handoff(record("f2"), "v0")).await())
+                back.await()
+            },
+        )
+        for ((way, takes) in ways) for (pauses in listOf(false, true)) for (atMs in listOf(0L, 5L, 10L, 20L, 29L, 30L, 31L, 60L)) {
+            for (turns in if (atMs == 30L) 0..25 else 0..2) try {
+                openedDuringTheLook(atMs, turns, pauses, takes)
+            } catch (e: Throwable) {
+                throw AssertionError("$way, at $atMs + $turns, pause: $pauses: ${e.message}", e)
+            }
+        }
+    }
+
+    /** A look that Drive would answer much later does not hold up the sound. */
+    @Test fun openedDuringASlowLookItPlaysAtOnce() = bard {
+        iPadWentOn()
+        drive.takesMs = 60_000
+        session.play()
+        pass(500)
+        playback.shown()
+        now()
+        assertEquals(listOf("load f1 $START"), engine.log)
+        pass(100)
+        assertEquals(PlayState.Playing, state)
+        assertNull(playback.live()!!.lookedAtMs)
+    }
+
+    /** The screens have the player by then, and look in Drive themselves. */
+    @Test fun onceTheScreensWereAnsweredItDoesNotLook() = bard {
+        iPadWentOn()
+        playback.shown()
+        playback.takeBack().await()
+        val asked = drive.requests.size
+        session.play()
+        pass(150)
+        assertEquals(PlayState.Playing, state)
+        assertEquals(asked, drive.requests.size)
+        assertNull(keep.state!!.moved)
+    }
+
+    // ---- the look and the sleep timer
+
+    private fun JSONObject.minutes(endsAtMs: Long) { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", endsAtMs)) }
+
+    /** The timer ran out during the pause: that is no reason to stop the next Play, however long the look takes. */
+    @Test fun aTimerThatRanOutDoesNotEndALatePlay() = runTest {
+        for (takesMs in listOf(0L, 10L, 200L)) Bard(this, TestDisk(folder.newFolder())).run {
+            plays(5 * SECOND) { minutes(NOON + 10 * MIN) }
+            session.pause()
+            pass(HOUR)
+            drive.takesMs = takesMs
+            session.play()
+            assertNull(playback.sleep)
+            pass(3 * takesMs + 200)
+            assertEquals("$takesMs", PlayState.Playing, state)
+            assertEquals(1f, engine.volume)
+            pass(5 * MIN)
+            assertEquals("$takesMs", PlayState.Playing, state)
+        }
+    }
+
+    /** It comes with the hand-off, and ran out a moment before that was taken. */
+    @Test fun aTimerThatRanOutJustBeforeDoesNotEndPlayEither() = bard {
+        iPadWentOn { minutes(NOON - 5 * SECOND) }
+        drive.takesMs = 200
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertEquals("f3", PARTS[playback.shown!!.second.partIndex])
+        assertNull(playback.sleep)
+    }
+
+    @Test fun aTimerThatRunsOnEndsTheSoundAfterTheLook() = bard {
+        iPadWentOn { minutes(NOON + MIN) }
+        drive.takesMs = 200
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertEquals(Sleep.Minutes(NOON + MIN), playback.sleep)
+        pass(MIN)
+        assertEquals(PlayState.Paused, state)
+        assertNull(playback.sleep)
+    }
+
+    /** Nothing was heard since Play, so nothing ends: it plays on without a timer, as when it ran out before Play. */
+    @Test fun aTimerThatRunsOutDuringTheLookIsGone() = runTest {
+        for (leftMs in listOf(1L, 100L, 599L)) Bard(this, TestDisk(folder.newFolder())).run {
+            iPadWentOn { minutes(NOON + leftMs) }
+            drive.takesMs = 200
+            session.play()
+            pass(5 * MIN)
+            assertEquals("$leftMs", PlayState.Playing, state)
+            assertEquals(1f, engine.volume)
+            assertNull(playback.sleep)
         }
     }
 

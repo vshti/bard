@@ -181,8 +181,9 @@ class Playback(
     /** The screens loaded this place then, and there was no sound or pause since. */
     private var loadedAtMs: Long? = null
 
-    /** The look in Drive that Play waits for. */
-    private var looking: LookTurn? = null
+    /** A look in Drive, and the answer to it that Play waits for. */
+    private class Looking(val turn: LookTurn, val answer: Deferred<Look>)
+    private var looking: Looking? = null
 
     /** When the last look began that Drive answered, and that left nothing to the screens. */
     private var lookedAtMs: Long? = null
@@ -331,6 +332,7 @@ class Playback(
 
     fun shown(): Deferred<Unit> {
         takingOver?.cancel()
+        endLook()
         return keep.shown()
     }
 
@@ -362,16 +364,26 @@ class Playback(
         if (isNative) keep.sendNow()
     }
 
-    fun putHandoff(handoff: Handoff): Deferred<Boolean> = scope.async {
-        try {
-            keep.putHandoff(handoff).await().also { if (it) handedHere = true }
-        } finally {
-            applySettings()
-            changed()
+    fun putHandoff(handoff: Handoff): Deferred<Boolean> {
+        endLook()
+        return scope.async {
+            try {
+                keep.putHandoff(handoff).await().also { if (it) handedHere = true }
+            } finally {
+                applySettings()
+                changed()
+            }
         }
     }
 
-    fun takeBack(): Deferred<GivenBack> = keep.takeBack(::liveAndSaved)
+    /**
+     * A look ends first: were native to move while it is asked for the player and the places, the screens would
+     * get two that don't belong together, and the old place could be saved as heard just now.
+     */
+    fun takeBack(): Deferred<GivenBack> {
+        endLook()
+        return keep.takeBack(::liveAndSaved)
+    }
 
     fun returned(id: Long): Deferred<GivenBack?> = scope.async {
         keep.returned(id, ::liveAndSaved).await().also { noticeOwner() }
@@ -453,7 +465,7 @@ class Playback(
                 Saving.NotOurs -> notSaved(place)
                 Saving.GoToFirst -> if (isNative && wants && starting == null) followChosen()
                 // The disk is tried again with the next one. Of another book there is nothing to keep it in.
-                Saving.OnDisk, Saving.InMemory, Saving.OtherBook -> Unit
+                Saving.OnDisk, Saving.InMemory, Saving.OtherBook, Saving.NoRoom -> Unit
             }
         }
     }
@@ -614,6 +626,7 @@ class Playback(
     private fun resume() {
         if (goOn()) return
         stayAwake(true)
+        dropOldTimer()
         begin()
         starting = scope.launch {
             val hasRead = keep.read().await()
@@ -638,20 +651,22 @@ class Playback(
     private suspend fun lookFirst() {
         val stored = keep.state
         val book = stored?.handoff?.book
-        if (!isNative || book == null || !isLoaded(book)) return
+        // Once the screens are given the player, looking is up to them.
+        if (keep.screensMayCommand || book == null || !isLoaded(book)) return
         val beganMs = clock.nowMs()
         if (!looksFirst(stored, beganMs, pausedAtMs ?: loadedAtMs ?: stored.lastHeardMs, lookedAtMs)) return
-        val look = LookTurn().also { looking = it }
         // A place that is being saved counts too: this goes after it.
-        val answer = keep.look(look)
+        val look = LookTurn().let { Looking(it, keep.look(it)) }
+        looking = look
         try {
-            withTimeoutOrNull(LOOK_MS) { answer.join() }
+            withTimeoutOrNull(LOOK_MS) { look.answer.join() }
         } finally {
-            answer.cancel()
+            look.answer.cancel()
         }
         currentCoroutineContext().ensureActive()
+        if (looking !== look) return // somebody ended it, and called off what it came to
         looking = null
-        when (val found = look.end()) {
+        when (val found = look.turn.end()) {
             is Look.Move -> goThere(found, book)
             Look.Stay -> Unit
             Look.Leave, Look.NoAnswer -> return
@@ -669,16 +684,25 @@ class Playback(
         changed()
     }
 
-    /** Somebody pauses, or goes elsewhere: that counts, also when the look has moved just now. */
+    /**
+     * Somebody pauses, goes elsewhere or takes the place: that counts, also when the look has moved just now.
+     * A Play that waits for it goes on from here.
+     */
     private fun endLook() {
         val look = looking ?: return
         looking = null
-        if (look.end() is Look.Move) keep.undo(look)
+        if (look.turn.end() is Look.Move) keep.undo(look.turn)
+        look.answer.cancel()
+    }
+
+    /** One that ran out before there is sound has nothing to end. */
+    private fun dropOldTimer() {
+        if (sleepTimer.sleep is Sleep.Minutes && sleepTimer.isOver(clock.nowMs(), bookMs)) sleepTimer.set(null, 0)
     }
 
     private fun makeSound(rewinds: Boolean) {
         starting = null
-        if (sleepTimer.sleep is Sleep.Minutes && sleepTimer.isOver(clock.nowMs(), bookMs)) sleepTimer.set(null, 0)
+        dropOldTimer()
         val to = when {
             atEnd -> Spot(at.partIndex, 0) // as an audio element does
             rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let { spotAfter(-it) }
@@ -845,7 +869,8 @@ class Playback(
 
     /** True when it has ended, and with it the sound. The screens' own timer does this while they own the place. */
     private fun sleepEnds(): Boolean {
-        if (!isNative) return false
+        // On the way to the sound there is nothing to end yet: [makeSound] drops one that runs out meanwhile.
+        if (!isNative || (starting != null && !sounding)) return false
         setLoudness()
         if (!sleepTimer.isOver(clock.nowMs(), bookMs)) return false
         sleepTimer.set(null, 0)

@@ -68,6 +68,7 @@ class Sender(
 
     private suspend fun attempt(): Sent {
         if (!store.read()) return Sent.Later
+        val moves = store.moves // first: one that comes in between counts
         val before = store.state
         if (!before.hasUnsent) return Sent.Nothing
         val book = before.handoff!!.book
@@ -78,8 +79,8 @@ class Sender(
         val found = files.read(book.fileName)
         if (found == Remote.Unreachable) return Sent.Later
         val what = synchronized(store) {
-            // Native has moved meanwhile, so this answer is about another version.
-            if (store.state.base != before.base) return Sent.Later
+            // Native has moved meanwhile, or did and was called back, so Drive may have another version by now.
+            if (store.state.base != before.base || store.moves != moves) return Sent.Later
             val inDrive = (found as? Remote.Found)?.let { recordIn(it.text, book.id) }
             if (found is Remote.Found) {
                 store.saw(timesIn(found.text))

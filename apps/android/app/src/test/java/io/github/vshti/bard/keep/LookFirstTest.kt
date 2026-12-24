@@ -1,5 +1,6 @@
 package io.github.vshti.bard.keep
 
+import io.github.vshti.bard.drive.AppFiles
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.ProgressRecord
 import io.github.vshti.bard.place.isoOf
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -143,6 +145,74 @@ class LookFirstTest {
         assertEquals(Look.Stay, phone.looks())
         phone.hears("f1", 11 * MIN)
         assertEquals(isoOf(NOON + HOUR + 1), phone.store.state.kept!!.listenedAt)
+    }
+
+    // ---- a second move (R22)
+
+    /** Followed the iPad to the third file, heard on there, and could not send that. */
+    private suspend fun Phone.heardOnAfterAMove(): KeptPlace {
+        clock.moreMs += MIN
+        drive.put(theirs(atMs = clock.nowMs()))
+        moves()
+        hears("f3", 40 * MIN)
+        return store.state.kept!!
+    }
+
+    @Test fun aSecondMoveNeverDropsUnsentListening() = runTest {
+        val phone = away()
+        phone.hears("f1", 20 * MIN)
+        val from = phone.store.state.kept!!
+        val kept = phone.heardOnAfterAMove()
+        drive.put(theirs("f2", 3 * MIN, NOON + HOUR))
+        val before = phone.store.state
+        assertEquals(Look.Leave, phone.looks())
+        for (state in listOf(phone.store.state, phone().store.state)) {
+            assertEquals(kept, state.kept)
+            assertEquals(from, state.moved!!.from)
+            assertEquals(before.known, state.known)
+            assertTrue(state.stopped)
+        }
+        // It plays on from here, and nothing goes over the iPad's.
+        phone.hears("f3", 41 * MIN)
+        assertEquals(Sent.Kept, phone.sender.sendNow())
+        assertEquals("ipad", drive.record!!.deviceId)
+        assertTrue(drive.writes.isEmpty())
+        // The screens get all of it, on the version that is no longer Drive's.
+        phone.ownership.shown()
+        phone.ownership.takeBack { null }.place!!.run {
+            assertEquals(from, moved!!.from)
+            assertEquals(41 * MIN to known!!.version, this.kept!!.run { partOffsetMs to base })
+            assertNotEquals(drive.entry!!.version, this.kept!!.base)
+        }
+    }
+
+    @Test fun withoutAPlaceBeforeTheFirstMoveTheSecondOneKeepsWhatWasHeard() = runTest {
+        val phone = phone().also { it.handOver(handoff()) }
+        val kept = phone.heardOnAfterAMove()
+        assertNull(phone.store.state.moved!!.from)
+        drive.put(theirs("f2", 3 * MIN, NOON + HOUR))
+        phone.moves()
+        assertEquals(kept, phone.store.state.moved!!.from)
+        // And from then on that one counts.
+        phone.hears("f2", 4 * MIN)
+        val last = phone.store.state.kept
+        drive.put(theirs("f1", 30 * MIN, NOON + 3 * HOUR))
+        assertEquals(Look.Leave, phone.looks())
+        assertEquals(kept to last, phone.store.state.run { moved!!.from to this.kept })
+    }
+
+    /** In Drive it is safe, so the look goes on as before. */
+    @Test fun onceSentASecondMoveIsFree() = runTest {
+        for (record in listOf(record(), null)) {
+            disk.dir.deleteRecursively()
+            drive.entries.clear()
+            val phone = phone().also { it.handOver(handoff(record, record?.let(drive::put))) }
+            phone.heardOnAfterAMove()
+            assertEquals(Sent.Written, phone.sender.sendNow())
+            drive.put(theirs("f2", 3 * MIN, NOON + HOUR))
+            phone.moves()
+            assertEquals(if (record == null) "f3" else "f1", phone.store.state.moved!!.from!!.partFileId)
+        }
     }
 
     // ---- an unsettled conflict
@@ -434,6 +504,92 @@ class LookFirstTest {
         assertEquals(before.base, phone.store.state.kept!!.base)
         assertEquals(Sent.Kept, phone.sender.sendNow())
         assertEquals(version, drive.entry!!.version)
+    }
+
+    /** The iPad writes, a look finds that and moves, and a pause calls the move off, all in one moment. */
+    private suspend fun Phone.movesAndIsCalledOff(files: AppFiles): String {
+        val hooks = drive.takesMs to drive.after
+        drive.takesMs = 0
+        drive.after = {}
+        val version = drive.put(theirs(atMs = NOON + HOUR))
+        val turn = LookTurn()
+        val look = LookFirst(store, files, ownership)
+        assertTrue(look.lookFirst(turn) is Look.Move)
+        look.undo(turn)
+        drive.takesMs = hooks.first
+        drive.after = hooks.second
+        return version
+    }
+
+    /** [atMs]: null is when Drive has just answered the last question before the write. */
+    private suspend fun TestScope.calledOffDuringASend(handedOver: Boolean, atMs: Long?, then: suspend Phone.(before: Stored, version: String) -> Unit) {
+        disk.dir.deleteRecursively()
+        drive.entries.clear()
+        drive.writes.clear()
+        val phone = away { put("unsent", handedOver) }
+        if (!handedOver) phone.hears("f2", 5 * MIN)
+        val before = phone.store.state
+        // The look has its own way to Drive, so that it can overtake the send.
+        val files = phone().files
+        phone.google.takesMs = 5
+        var version = ""
+        if (atMs == null) drive.after = {
+            if ("fields=id,modifiedTime" in it.url && !it.isWrite) {
+                drive.after = {}
+                version = phone.movesAndIsCalledOff(files)
+            }
+        }
+        drive.requests.clear()
+        val send = async { phone.sender.sendNow() }
+        if (atMs != null) {
+            delay(atMs)
+            // Once the request is on its way nothing can hold it back.
+            val isOnItsWay = drive.requests.any { it.isWrite }
+            if (!isOnItsWay) version = phone.movesAndIsCalledOff(files)
+            send.await()
+            if (isOnItsWay) return
+        }
+        send.await()
+        try {
+            phone.then(before, version)
+        } catch (e: Throwable) {
+            throw AssertionError("handed over: $handedOver, at $atMs: ${e.message}", e)
+        }
+    }
+    private val momentsOfASend = (0L..50).toList() + null
+
+    /** The send must not go over what the look has read, and what it held is not lost. */
+    @Test fun afterAMoveThatWasCalledOffNoSendGoesOverIt() = runTest {
+        for (handedOver in listOf(false, true)) for (at in momentsOfASend) calledOffDuringASend(handedOver, at) { before, version ->
+            assertEquals(version, drive.entry!!.version)
+            assertNull(store.state.sending)
+            assertEquals(before.kept, store.state.kept)
+            assertTrue(store.state.hasUnsent)
+            assertTrue(retry.isSet || store.state.stopped)
+            // The next attempt meets the iPad's place. What was heard goes to the engine, on the version it was heard on.
+            assertEquals(Sent.Kept, sender.sendNow())
+            assertEquals(version, drive.entry!!.version)
+            assertTrue(drive.writes.isEmpty())
+            ownership.shown()
+            ownership.takeBack { null }.place!!.run {
+                assertEquals(before.kept, kept)
+                assertNull(known)
+                assertNull(moved)
+            }
+        }
+    }
+
+    /** As if the iPad had not written after all: nothing keeps back what the send held. */
+    @Test fun whatASendHeldIsStillSentLater() = runTest {
+        for (handedOver in listOf(false, true)) for (at in momentsOfASend) calledOffDuringASend(handedOver, at) { before, _ ->
+            if (store.state.stopped) return@calledOffDuringASend // it had read the iPad's place itself
+            assertTrue(store.state.hasToSend)
+            drive.entry!!.version = before.base!!
+            drive.entry!!.text = before.handoff!!.record!!.json.toString()
+            assertEquals(Sent.Written, sender.sendNow())
+            assertEquals(before.place!!.partOffsetMs, drive.record!!.partOffsetMs)
+            assertFalse(store.state.hasUnsent)
+        }
     }
 
     @Test fun nothingIsUndoneOnceSomethingCameOnTop() = runTest {

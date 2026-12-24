@@ -82,6 +82,12 @@ class KillTest(private val name: String, private val operation: suspend World.()
 
     /** Away from the screen: one place in Drive, one heard since; or with the place on screen. */
     private suspend fun World.start(name: String) {
+        if ("without a place" in name) {
+            comeBack()
+            handOver()
+            leave(done = true)
+            return movesAndHears()
+        }
         hearHere()
         flushHere()
         comeBack()
@@ -97,7 +103,19 @@ class KillTest(private val name: String, private val operation: suspend World.()
         send()
         hear()
         clock.moreMs += MIN
+        if ("second move" in name) return movesAndHears()
         if ("move" in name || "collision" in name) otherDevice()
+    }
+
+    /** Then the other device went on. */
+    private suspend fun World.movesAndHears() {
+        otherDevice()
+        clock.moreMs += MIN
+        look()
+        hear()
+        clock.moreMs += MIN
+        otherDevice()
+        clock.moreMs += MIN
     }
 
     companion object {
@@ -121,6 +139,8 @@ class KillTest(private val name: String, private val operation: suspend World.()
                 row("skip before a choice is followed", 4) { hear(sought = true) },
                 // The version is another one, so it reads twice.
                 row("move", 2 * 4 + 4) { look() },
+                row("move from what was heard after one without a place before it", 2 * 4 + 4) { look() },
+                row("no second move from what was heard", 2 * 4 + 4) { look() },
                 row("move, called off", 2 * 4 + 4 + 4) { look(Ends.OnceMoved) },
                 row("collision that a look finds", 2 * 4 + 4) { otherDevice(elsewhere = true); look() },
             )

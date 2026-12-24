@@ -60,6 +60,8 @@ class RandomPlaceTest {
 
         val diskPercent = if (random.nextBoolean()) 4 else 15
         world.aheadMs = random.nextInt(4) * HOUR
+        // So that a look can overtake a send, and what a send has read can be old when it arrives.
+        drive.answerTakesMs = { if (chance(15)) random.nextInt(100).toLong() else 0 }
         repeat(50) {
             clock.moreMs += random.nextInt(600_000)
             if (chance(5)) clock.dateMs += random.nextInt(8 * HOUR.toInt()) - 4 * HOUR
@@ -109,7 +111,7 @@ class RandomPlaceTest {
             2 -> Ends.OnceMoved
             else -> Ends.Never
         }
-        return when (random.nextInt(19)) {
+        return when (random.nextInt(20)) {
             0, 1, 2 -> "heard" to { hear() }
             3, 4 -> "sent" to { send() }
             5 -> "heard while sending" to { during(afterMs) { hear() } }
@@ -119,6 +121,11 @@ class RandomPlaceTest {
             16 -> "other device $elsewhere, looked $ends" to { otherDevice(elsewhere); look(ends) }
             17 -> "other device, looked while sending $ends" to { otherDevice(); during(afterMs) { look(ends) } }
             18 -> "looked while sending, $ends" to { during(afterMs) { look(ends) } }
+            19 -> "other device and look while sending, $ends" to {
+                // Two that make the file at once would make two of it, which is not what this is about.
+                if (drive.entry == null) otherDevice()
+                during(afterMs) { otherDevice(); look(ends) }
+            }
             9 -> "ended" to { throw Killed() }
             14 -> "followed" to { follow() }
             15 -> "skipped" to { hear(sought = true) }

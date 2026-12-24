@@ -80,7 +80,8 @@ class LookFirst(private val store: PlaceStore, private val files: AppFiles, priv
     /** Weighs the answer against what native has now, and does what follows, as one step. Null: Drive has to be read again. */
     private fun decide(turn: LookTurn, asked: Stored, found: Remote): Look? = synchronized(store) {
         val now = store.state
-        if (ownership.owner != Owner.Native || now.handoff !== asked.handoff || now.goTo != null) return Look.NoAnswer
+        // Nor while the screens are being given the place: they look themselves.
+        if (!ownership.maySend() || now.handoff !== asked.handoff || now.goTo != null) return Look.NoAnswer
         // Native wrote meanwhile, and the answer may be from before that.
         if (now.base != asked.base) return null
         val look = weigh(now, found)
@@ -121,5 +122,6 @@ private fun weigh(state: Stored, found: Remote): Look {
     if (here != null && (timeOf(latest.listenedAt) <= timeOf(listenedAtOf(here)) || samePlace(latest, here, book))) return Look.Stay
     // Without the file, or the time in it, native would have to guess.
     if (latest.partOffsetMs == null || findPlace(latest, book.parts).gone) return Look.Leave
+    if (state.hasNoRoom) return Look.Leave
     return Look.Move(latest, record, found.version)
 }

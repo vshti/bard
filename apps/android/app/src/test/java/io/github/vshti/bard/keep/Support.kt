@@ -143,6 +143,9 @@ class MemoryDrive : Http {
     val requests = mutableListOf<HttpRequest>()
     val writes = mutableListOf<Write>()
     var takesMs = 10L
+
+    /** How much longer an answer is on its way back; asked for each. */
+    var answerTakesMs: () -> Long = { 0 }
     var token = "t1"
 
     /** As the phone sends it. */
@@ -176,6 +179,7 @@ class MemoryDrive : Http {
         refuse(request)?.let { return HttpAnswer(it, "") }
         val answer = answer(request)
         after(request)
+        delay(answerTakesMs())
         return answer
     }
 

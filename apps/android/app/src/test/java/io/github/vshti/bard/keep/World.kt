@@ -69,6 +69,7 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
 
     /** Those that the screens wrote. */
     val wrote = mutableSetOf<String>()
+    val sent = mutableSetOf<Long>()
 
     /** Those that native moved to by itself, also places of this phone that it no longer knew of. */
     val movedTo = mutableSetOf<String>()
@@ -126,6 +127,7 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
             val older = (inDrive?.number ?: 0) > record!!.number && !datesMislead(inDrive, record)
             assertFalse("the engine wrote an older place over a newer one", older)
             base = drive.put(record!!).also(seen::add).also(wrote::add)
+            sent += record!!.number
         }
         unsent = false
     }
@@ -218,11 +220,11 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     var last = 0L
     private var durable = 0L
 
+    /** Where native stood when it was last all on disk. */
+    private var onDisk: Long? = null
+
     /** What an operation that may be cut short is about to make of it. */
     private var next: Long? = null
-
-    /** What native had when it was about to move. */
-    private var left: Long? = null
 
     /** Where Undo must lead, once native moved by itself. */
     private var undo: Long? = null
@@ -232,6 +234,32 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     private var durableHeard = 0L
     private var durableLatestMs = 0L
     private val ids = mutableSetOf<Long>()
+
+    /**
+     * Where each stretch of listening on this phone ended that Drive may lack, since the place last went over:
+     * [Stored] or Drive must have every one of them. Listening that goes on from a place takes its place here.
+     */
+    private var unsent = emptySet<Long>()
+    private var durableUnsent = emptySet<Long>()
+
+    /** As [next], for these two. */
+    private var nextUnsent: Set<Long>? = null
+    private var nextUndo: Long? = null
+
+    /** What the screens stored last. */
+    private var taken = emptySet<Long>()
+
+    private var sendsNow = 0
+
+    /** How many looks left it to the engine. */
+    private var leaves = 0
+    private var writeOnItsWay = false
+
+    /**
+     * What another device wrote while this phone was sending, and no look has found. Drive takes no condition for
+     * a write, so that can go over it in the moment after it has read.
+     */
+    private val raced = mutableSetOf<String>()
 
     /** The choice that native has on disk and nothing came after: Play must start there, whenever the process ends. */
     private var choice: Long? = null
@@ -251,6 +279,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
             if (!ofLook) sends++
             if (!ofLook) assertTrue("nothing would send it if the process ended now", retry.isSet)
             if (it.isWrite) assertTrue("written while the screens may write", phone.ownership.maySend())
+            if (it.isWrite) writeOnItsWay = true
         }
         drive.before = { fate.step() }
         drive.after = {
@@ -265,11 +294,14 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
             }
             if (it.isWrite) {
                 wrote += drive.entry!!.version
+                writeOnItsWay = false
                 val write = drive.writes.last()
-                assertTrue("written over a place nobody here has seen", write.over in screens.seen)
+                if (write.over !in raced) {
+                    assertTrue("written over a place nobody here has seen", write.over in screens.seen)
+                    val before = write.overText?.let(::numberIn) ?: 0
+                    assertTrue("an older place was written over a newer one", before <= drive.record!!.number)
+                }
                 screens.seen += drive.entry!!.version
-                val before = write.overText?.let { text -> JSONObject(text).getLong("partOffsetMs") / MIN } ?: 0
-                assertTrue("an older place was written over a newer one", before <= drive.record!!.number)
             }
             fate.step()
             if (loseAnswers && it.isWrite) throw NoAnswer()
@@ -287,16 +319,37 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         fate.left = -1
         if (killed) restart() else settle()
         next = null
+        nextUnsent = null
         return killed
     }
 
     private fun settle() {
-        if (phone.store.flush()) noteDurable() // the operation has said what it came to
+        if (phone.store.flush()) { // the operation has said what it came to
+            noteDurable()
+            onDisk = phone.store.state.place?.number
+        }
+        assertReachable()
+    }
+
+    private fun numberIn(record: String) = JSONObject(record).getLong("partOffsetMs") / MIN
+
+    /** Every place that was heard and is not in Drive can still get there, or back to the listener. */
+    private fun assertReachable() {
+        val state = phone.store.state
+        assertIn(setOfNotNull(state.kept?.number, state.moved?.from?.number, handedOver(state)))
+    }
+
+    private fun handedOver(state: Stored) = state.handoff?.record?.record?.takeIf { state.known == null }?.number
+
+    private fun assertIn(there: Set<Long>) {
+        val lost = unsent - there - screens.sent - drive.writes.map { numberIn(it.text) }.toSet()
+        assertTrue("heard, and nowhere any more: $lost", lost.isEmpty())
     }
 
     private fun noteDurable() {
         durable = last
         durableUndo = undo
+        durableUnsent = unsent
         durableLatestMs = latestMs
         durableHeard = heardNatively
     }
@@ -307,18 +360,23 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val before = phone.store.state
         phone = Phone(disk, clock, drive, retry)
         here = false
+        writeOnItsWay = false
+        sendsNow = 0
         val there = phone.store.state
         if (there.known?.heard == false && there.moved != null) {
             screens.seen += there.known.version
             screens.movedTo += there.known.version
         }
         if (there.handoff != before.handoff) settled += wrote // it went over, and the process ended right after
-        val arrived = next != null && there.place?.number == next
+        val arrived = next != null && there.place?.number == next && next != onDisk
         if (arrived && there.known?.version in screens.movedTo) choice = null // a look had just left it for newer listening
         choice?.let { assertEquals("the choice", it, (there.goTo ?: there.place)?.number) }
         last = if (arrived) next!! else durable
-        undo = if (there.moved == null) null else if (arrived && durableUndo == null) left else durableUndo
+        undo = if (there.moved == null) null else if (arrived) nextUndo else durableUndo
+        unsent = if (arrived) nextUnsent ?: durableUnsent else durableUnsent
+        if (there.acceptedId != before.acceptedId) accepted() // and the process ended right after
         next = null
+        nextUnsent = null
         latestMs = durableLatestMs
         heardNatively = durableHeard
         settle()
@@ -329,7 +387,8 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     /** [elsewhere]: in a file that was added since the hand-off. */
     fun otherDevice(elsewhere: Boolean = false) {
         val place = placeRecord(++number, isoOf(clock.nowMs() + aheadMs), "ipad")
-        drive.put(if (elsewhere) place.copy(partFileId = "f9") else place)
+        val version = drive.put(if (elsewhere) place.copy(partFileId = "f9") else place)
+        if (sendsNow > 0) raced += version
     }
 
     /** Sound while the screens own the place; they have loaded the player, also at a place they chose. */
@@ -406,6 +465,9 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         if (!sought) follow()
         choice = null
         next = ++number
+        nextUndo = undo
+        val after = phone.store.state.run { unsent - setOfNotNull(kept?.number, place?.number) } + number
+        nextUnsent = after
         screens.heardNatively += number
         val place = phone.heard("f1", number * MIN)
         val saving = if (sought) ownership.seek(place) else ownership.save(place)
@@ -414,6 +476,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         assertTrue("not later than what was known", ms > latestMs)
         latestMs = ms
         last = number
+        unsent = after
         heardNatively = number
         if (saving == Saving.OnDisk) settle()
     }
@@ -422,11 +485,14 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val stopped = phone.store.state.stopped
         val asked = sends
         readMs = 0
+        sendsNow++
+        val leavesBefore = leaves
         val sent = phone.sender.sendNow()
+        sendsNow--
         if (stopped) assertEquals("asked after a collision", asked, sends)
         val stops = phone.store.state.stopped
         if (sent == Sent.Kept) assertTrue("goes on after a collision", stops)
-        if (stops && !stopped) {
+        if (stops && !stopped && leaves == leavesBefore) {
             val causes = screens.wrote + screens.forgotten + settled
             val cause = drive.record!!.deviceId == "ipad" || drive.entry!!.version in causes
             assertTrue("stopped by its own write", cause)
@@ -436,9 +502,12 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
 
     /** The look before Play. As a skip or a pause does, [ends] can call it off. */
     suspend fun look(ends: Ends = Ends.Never) = coroutineScope {
-        left = phone.store.state.place?.number
-        val had = phone.store.state.moved != null
-        val sentBefore = sends - if (phone.store.state.sending != null) 1 else 0
+        next = null
+        val at = phone.store.state
+        val left = at.place?.number
+        // Undo leads to where the listener was before the first move, or to what was heard since without such a place.
+        nextUndo = if (at.moved == null || (undo == null && (at.kept != null || at.known?.heard == true))) left else undo
+        val sendsBeside = sendsNow > 0
         val turn = LookTurn()
         val looking = async(OfLook) { phone.look.lookFirst(turn) }
         val inTime = when (ends) {
@@ -451,10 +520,11 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val state = phone.store.state
         if (!inTime && look is Look.NoAnswer) {
             // A send beside it may have been answered in this same moment.
-            val expected = if (sends == sentBefore) before else state.copy(moved = before.moved, handoff = before.handoff)
+            val expected = if (!sendsBeside) before else state.copy(moved = before.moved, handoff = before.handoff)
             assertEquals("changed after its end", expected, state)
             assertEquals("changed after its end", before.place?.number, state.place?.number)
         }
+        if ((look is Look.Move || look == Look.Leave) && !writeOnItsWay) raced.clear()
         when (look) {
             is Look.Move -> {
                 val found = look.record
@@ -472,11 +542,14 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
                     return@coroutineScope
                 }
                 choice = null
-                if (!had) undo = left
+                undo = nextUndo
                 last = found.number
             }
             Look.Leave -> {
+                leaves++
                 assertTrue("sends on", state.stopped)
+                val hasNoRoom = state.kept != null && state.moved?.from != null
+                assertTrue("could have moved", hasNoRoom || at.followed || drive.record!!.partFileId == "f9")
                 assertEquals("where it was", left, state.place?.number)
                 latestMs = maxOf(latestMs, timeOf(drive.record!!.listenedAt!!))
             }
@@ -499,6 +572,8 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         if (!arrives || !phone.ownership.mayWebWrite()) return
         val handoff = screens.handoff()
         choice = null
+        unsent = emptySet() // the screens have all of it, so it is theirs until this one has arrived
+        durableUnsent = unsent
         try {
             phone.ownership.putHandoff(handoff)
         } catch (_: IOException) {
@@ -506,6 +581,14 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         settled += wrote
         latestMs = maxOf(latestMs, screens.latestMs)
         undo = null
+        unsent = if (screens.unsent) setOfNotNull(screens.record?.number) else emptySet()
+    }
+
+    /** The screens own the place, with all that was heard. */
+    private fun accepted() {
+        assertIn(taken)
+        unsent = emptySet()
+        durableUnsent = emptySet()
     }
 
     fun leave(done: Boolean) {
@@ -523,7 +606,8 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
             assertTrue("an id was given twice", ids.add(back.id))
             back.place?.let { place ->
                 if (screens.store(place)) last = screens.record!!.number
-                place.moved?.from?.let { assertEquals("Undo", undo, it.number) }
+                place.moved?.let { assertEquals("Undo", undo, it.from?.number) }
+                taken = setOfNotNull(place.kept?.number, place.moved?.from?.number, handedOver(phone.store.state))
             }
             assertEquals("the place on screen", last, screens.record?.number ?: 0)
             durable = last
@@ -539,6 +623,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
                         assertNull(known)
                         assertNull(moved)
                     }
+                    accepted()
                     undo = null
                     here = true
                     return

@@ -264,11 +264,21 @@ class PlaceStoreTest {
         store.save(heard("f1", 11 * MIN))
         val left = store.state.kept
         store.move(record("f3", device = "ipad"), "v2", record("f3"), "iPad")
-        store.save(heard("f3", 12 * MIN))
         store.move(record("f2", device = "pc"), "v3", record("f2"), "PC")
         assertEquals(left, store.state.moved!!.from)
         assertEquals("PC", store.state.moved!!.deviceName)
         assertEquals(HOUR + 10 * MIN, store.state.moved!!.toMs)
+    }
+
+    /** Two places that Drive doesn't have, and room for one (R22). */
+    @Test fun aMoveNeverDropsWhatWasHeard() {
+        val store = with()
+        store.save(heard("f1", 11 * MIN))
+        store.move(record("f3", device = "ipad"), "v2", record("f3"), "iPad")
+        store.save(heard("f3", 12 * MIN))
+        val before = store.state
+        assertEquals(Saving.NoRoom, store.move(record("f2", device = "pc"), "v3", record("f2"), "PC"))
+        assertEquals(before, store.state)
     }
 
     @Test fun aMoveFromAPlaceThatWasSentOrHandedOverCanBeUndoneToo() {

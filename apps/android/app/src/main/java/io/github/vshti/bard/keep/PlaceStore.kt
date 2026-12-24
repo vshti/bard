@@ -73,6 +73,12 @@ data class Stored(
 
     val hasUnsent: Boolean get() = kept != null || (known == null && handoff != null && handoff.unsent && handoff.record != null)
 
+    /**
+     * What was heard since a move isn't in Drive, and [Moved.from] has the place before it: another move would
+     * have to drop one of the two (R22).
+     */
+    val hasNoRoom: Boolean get() = kept != null && moved?.from != null
+
     /** What is known of the record in Drive. */
     val record: ProgressRecord? get() = if (known != null) known.record else handoff?.record?.record
 
@@ -172,6 +178,9 @@ enum class Saving {
 
     /** There is a chosen place to go to first; the one that is left isn't saved. */
     GoToFirst,
+
+    /** See [PlaceStore.move]: a place that Drive doesn't have would have to go. Nothing has changed. */
+    NoRoom,
 }
 
 /** How often a file that is there is tried, when the phone's storage doesn't answer well at first. */
@@ -200,6 +209,11 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     @Volatile
     var state: Stored = Stored()
+        private set
+
+    /** How often native has moved, also when that was called off. What was read in Drive before is old then. */
+    @Volatile
+    var moves = 0
         private set
 
     /** The last place heard before the file could be read. */
@@ -349,8 +363,9 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     /**
      * Native goes to [to], a place in [record], which Drive has as [version]. What it leaves is what Undo
-     * goes back to; after an earlier move that the screens don't know yet, the place before that one stays.
-     * Not while there is a chosen place to go to first: the user's choice is newer than any look.
+     * goes back to; after an earlier move that the screens don't know yet, the place before that one stays, if
+     * there was one. Not when it [has no room][Stored.hasNoRoom], and not while there is a chosen place to go
+     * to first: the user's choice is newer than any look.
      */
     @Synchronized
     fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Saving {
@@ -358,13 +373,17 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         val handoff = state.handoff
         if (handoff == null || record.bookId != handoff.book.id) return Saving.OtherBook
         if (state.goTo != null) return Saving.GoToFirst
+        if (state.hasNoRoom) return Saving.NoRoom
         val parts = handoff.book.files.parts
         val at = findPlace(to, parts)
         val place = MovedTo(to.partFileId.orEmpty(), to.partOffsetMs ?: 0, to.bookPositionMs)
-        val from = if (state.moved != null) state.moved!!.from else state.kept ?: state.record?.let { asKept(it, state.base) }?.let {
+        // Where an earlier move went to, and nobody listened since, is no place to go back to.
+        val here = state.record?.takeIf { state.moved == null || state.known?.heard == true }
+        val from = state.moved?.from ?: state.kept ?: here?.let { asKept(it, state.base) }?.let {
             val chosen = handoff.goTo.takeIf { state.followed } ?: return@let it
             it.copy(partFileId = chosen.partFileId, partOffsetMs = chosen.partOffsetMs, bookPositionMs = chosen.bookPositionMs)
         }
+        moves++
         val onDisk = change(
             state.copy(
                 known = Known(record, version, heard = false),
@@ -380,11 +399,12 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     /**
      * The move that made [after] of [before] is called off. Not when something came on top of it: the screens may
-     * have been told. The times that were read count on.
+     * have been told. The times that were read count on. What was being sent must not go over what the move had
+     * found: the next attempt reads first, and what it was about is still kept or handed over.
      */
     @Synchronized
     fun unmove(before: Stored, after: Stored) {
-        if (state.copy(latest = after.latest) == after) change(before.copy(latest = state.latest))
+        if (state.copy(latest = after.latest) == after) change(before.copy(sending = null, latest = state.latest))
     }
 
     /** Null for a book that was only marked, never listened to. */

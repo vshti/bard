@@ -71,7 +71,7 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
     /** Whether a command to the player may come from the screens: they own it, or are just taking it back. */
     val screensMayCommand: Boolean get() = standing.let { it.given || it.now != Owner.Native }
 
-    /** Whether native may send. [sending] is the way to do so; this is for asking once more just before a write. */
+    /** Whether native may send, and look. [sending] is the way to send; this is for asking once more just before a write. */
     fun maySend(): Boolean = standing.let { it.now == Owner.Native && !it.given }
 
     // ---- the screen
