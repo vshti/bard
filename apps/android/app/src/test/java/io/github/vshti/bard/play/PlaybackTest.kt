@@ -899,17 +899,177 @@ class PlaybackTest {
         }
     }
 
-    /** The screens have the player by then, and look in Drive themselves. */
-    @Test fun onceTheScreensWereAnsweredItDoesNotLook() = bard {
+    /** The audio was still loading, so nobody heard anything, and the look had not reached Drive. */
+    @Test fun aPauseBeforeTheSoundIsNoPause() = bard {
+        ready()
+        opens()
+        assertTrue(playback.load(PARTS, 0, 10 * MIN))
+        leaves()
+        pass(HOUR)
+        drive.put(theirs)
+        drive.refuse = { 503 }
+        session.play()
+        pass(50)
+        assertEquals(PlayState.Loading, state)
+        assertEquals(2, engine.log.size) // the look is over
+        session.pause()
+        pass(10 * SECOND)
+        drive.refuse = { null }
+        session.play()
+        pass(SECOND)
+        assertEquals("f1", keep.state!!.moved?.from?.partFileId)
+    }
+
+    /**
+     * The screens have the player, but have not confirmed the place. Native can't look then, and what it plays from
+     * the old place would count for more than the iPad's. So Play waits, and is theirs as soon as they have confirmed.
+     */
+    @Test fun aPlayWhileTheScreensTakeOverIsTheirs() = bard {
+        iPadWentOn()
+        playback.shown()
+        val back = playback.takeBack().await()
+        session.play()
+        pass(500)
+        assertEquals(PlayState.Loading, state)
+        assertEquals(emptyList<Action>(), page.actions)
+        assertNull(playback.returned(back.id).await())
+        now()
+        assertEquals(listOf<Action>(Action.Play), page.actions)
+        assertEquals(PlayState.Idle, state)
+        assertFalse(playback.wantsSound || awake)
+        assertEquals(emptyList<String>(), engine.log)
+        // They look, and then play.
+        assertTrue(playback.load(PARTS, 2, 7 * MIN))
+        assertTrue(playback.play())
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertNull(kept)
+    }
+
+    /** Bard is gone again before it confirmed, or its page is: then native looks as it always does. */
+    @Test fun aPlayWhileTheScreensTakeOverLooksOnceTheyAreGone() = runTest {
+        val ends = listOf<Bard.() -> Unit>({ playback.left(clock.elapsedMs()) }, { playback.pageGone() })
+        for (end in ends) Bard(this, TestDisk(folder.newFolder())).run {
+            iPadWentOn()
+            playback.shown()
+            playback.takeBack().await()
+            session.play()
+            pass(500)
+            end()
+            pass(200)
+            assertEquals(listOf("load f3 ${7 * MIN - 2 * SECOND}"), engine.log)
+        }
+    }
+
+    /** The controller has let go, and the last hand-off is on its way: no page acts on the Play. */
+    @Test fun aPlayWhileBardIsLeavingLooksToo() = bard {
+        ready()
+        opens()
+        drive.put(theirs)
+        drive.takesMs = 10
+        playback.left(clock.elapsedMs())
+        page.takesActions = false
+        session.play()
+        pass(300)
+        assertEquals(emptyList<String>(), engine.log)
+        playback.leaveDone()
+        pass(200)
+        assertEquals("load f3 ${7 * MIN - 2 * SECOND}", engine.log.last())
+    }
+
+    /** The screens don't say a word: a button that does nothing would be worse. The look is over then too. */
+    @Test fun aPlayDoesNotWaitForTheScreensForever() = bard {
         iPadWentOn()
         playback.shown()
         playback.takeBack().await()
-        val asked = drive.requests.size
         session.play()
-        pass(150)
-        assertEquals(PlayState.Playing, state)
-        assertEquals(asked, drive.requests.size)
-        assertNull(keep.state!!.moved)
+        pass(1_999)
+        assertEquals(emptyList<String>(), engine.log)
+        pass(2)
+        assertEquals(listOf("load f1 $START"), engine.log)
+        assertEquals(theirs, drive.record)
+    }
+
+    @Test fun whatTheScreensDoEndsThatWait() = runTest {
+        val acts = listOf<Pair<PlayState, Bard.() -> Unit>>(
+            PlayState.Paused to { session.pause() },
+            PlayState.Paused to { assertTrue(playback.pause()) },
+            PlayState.Paused to { assertTrue(playback.load(PARTS, 1, 0)) },
+            PlayState.Playing to { assertTrue(playback.play()) },
+            PlayState.Playing to { assertTrue(playback.seek(1, 0)) },
+        )
+        for ((then, act) in acts) Bard(this, TestDisk(folder.newFolder())).run {
+            ready()
+            opens()
+            assertTrue(playback.load(PARTS, 0, 10 * MIN))
+            leaves()
+            pass(HOUR)
+            playback.shown()
+            val back = playback.takeBack().await()
+            session.play()
+            pass(100)
+            act()
+            pass(150)
+            assertEquals(then, state)
+            page.actions.clear()
+            playback.returned(back.id).await()
+            pass(3 * SECOND)
+            assertEquals(then, state)
+            assertEquals(emptyList<Action>(), page.actions)
+        }
+    }
+
+    /** One answer waits for the other to be confirmed: that must not take the two seconds. */
+    @Test fun askingAgainDoesNotWaitForSuchAPlay() = bard {
+        iPadWentOn()
+        playback.shown()
+        playback.takeBack().await()
+        session.play()
+        val again = playback.takeBack()
+        pass(10)
+        assertTrue(again.isCompleted)
+        assertNull(playback.returned(again.await().id).await())
+        now()
+        assertEquals(listOf<Action>(Action.Play), page.actions)
+    }
+
+    /** Of an earlier visit: it is not accepted, and what comes instead must wait for the look as `takeBack` does. */
+    @Test fun aLateConfirmationDoesNotEndALook() = bard {
+        ready()
+        playback.shown().await()
+        val old = playback.takeBack().await().id
+        leaves()
+        drive.put(theirs)
+        drive.takesMs = 100
+        session.play()
+        pass(50)
+        playback.shown()
+        val back = playback.returned(old)
+        pass(100)
+        assertFalse(back.isCompleted)
+        pass(200)
+        val place = back.await()!!.place!!
+        assertEquals("f1", place.moved!!.from!!.partFileId)
+        assertEquals(2, place.live!!.partIndex)
+    }
+
+    @Test fun aLateConfirmationIsForNobodyOnceBardHasLeft() = bard {
+        ready()
+        playback.shown().await()
+        val old = playback.takeBack().await().id
+        leaves()
+        drive.put(theirs)
+        drive.takesMs = 100
+        session.play()
+        pass(50)
+        playback.shown()
+        val back = playback.returned(old)
+        pass(50)
+        playback.left(clock.elapsedMs())
+        playback.shown()
+        pass(SECOND)
+        assertTrue(runCatching { back.await() }.exceptionOrNull() is NotOnScreen)
+        assertEquals("f1", keep.state!!.moved?.from?.partFileId)
     }
 
     // ---- the look and the sleep timer

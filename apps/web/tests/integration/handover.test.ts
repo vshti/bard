@@ -1730,11 +1730,6 @@ describe('a place that was chosen is followed only once', () => {
   });
 });
 
-/**
- * Ruling R22: natively, Play went from minute 40 to the iPad's 90, and that was heard on to 130, not in
- * Drive. Then the iPad was at 200. A second move would have dropped the 130, so native stayed, and sends
- * nothing more.
- */
 describe('Bard is opened while native looks in Drive before a late Play', () => {
   /** Paused at 10 long ago, the iPad was at 90 since. Play, and Bard is opened during the look; then it ends with `found`. */
   async function opened(found: () => void): Promise<void> {
@@ -1780,6 +1775,11 @@ describe('Bard is opened while native looks in Drive before a late Play', () => 
   });
 });
 
+/**
+ * Ruling R22: natively, Play went from minute 40 to the iPad's 90, and that was heard on to 130, not in
+ * Drive. Then the iPad was at 200. A second move would have dropped the 130, so native stayed, and sends
+ * nothing more.
+ */
 describe('a second move that native did not make, as it held unsent listening', () => {
   /** Off screen, just before Bard is opened. */
   async function left(follow = true, playing = false): Promise<void> {

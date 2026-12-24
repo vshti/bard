@@ -28,7 +28,7 @@ const FINISH_MS = 5_000;
 const LATE_OPEN_MS = 1_000;
 /** The last hand-off must be there by then, or the native part goes on from the one before. */
 const HAND_OVER_MS = 14_000;
-/** How long a native call may take; `takeBack` waits up to 5 s for an upload there. */
+/** How long a native call may take; `takeBack` waits up to 2 s for a look in Drive there, then up to 5 s for an upload. */
 const CALL_MS = 10_000;
 /** How long the first screen waits for the place. */
 const START_MS = 6_000;

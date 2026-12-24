@@ -30,10 +30,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -185,6 +190,10 @@ class Playback(
     /** The screens loaded this place then, and there was no sound or pause since. */
     private var loadedAtMs: Long? = null
 
+    /** Counts what may have changed who owns the place, and Play waits for that while it is [undecided]. */
+    private val turnOfOwner = MutableStateFlow(0)
+    private val undecided = MutableStateFlow(false)
+
     /** The look in Drive that Play waits for. */
     private var looking: LookTurn? = null
 
@@ -267,7 +276,7 @@ class Playback(
     /** Plays what is loaded. The rewind and the place to go to are the screens' own work. */
     fun play(): Boolean = fromScreens {
         if (fileIds.isEmpty()) return@fromScreens
-        if (goOn()) return@fromScreens
+        if (undecided.value) starting?.cancel() else if (goOn()) return@fromScreens
         begin()
         makeSound(rewinds = false)
     }
@@ -346,6 +355,7 @@ class Playback(
         takingOver = scope.launch {
             left.await()
             noticeOwner()
+            turnOfOwner.value++
             delay(maxOf(0, elapsedMs + TAKEOVER_MS - clock.elapsedMs()))
             ownsNow()
         }
@@ -365,6 +375,7 @@ class Playback(
     }
 
     private suspend fun ownsNow() {
+        turnOfOwner.value++
         keep.read().await()
         noticeOwner()
         if (isNative) keep.sendNow()
@@ -390,15 +401,35 @@ class Playback(
         if (starting == null) return keep.takeBack(::liveAndSaved)
         val asked = visit
         return scope.async {
-            while (true) starting?.takeIf { it.isActive }?.join() ?: break
-            // Bard left the screen, or its page ended: nobody would take what this gives.
-            if (visit != asked) throw NotOnScreen()
+            afterPlay(asked)
             keep.takeBack(::liveAndSaved).await()
         }
     }
 
-    fun returned(id: Long): Deferred<GivenBack?> = scope.async {
-        keep.returned(id, ::liveAndSaved).await().also { noticeOwner() }
+    /** It waits as [takeBack] does, as it may have to give what that gives. */
+    fun returned(id: Long): Deferred<GivenBack?> {
+        val asked = visit
+        return scope.async {
+            if (starting != null) afterPlay(asked)
+            keep.returned(id, ::liveAndSaved).await().also {
+                noticeOwner()
+                turnOfOwner.value++
+            }
+        }
+    }
+
+    /** Until no Play is on its way to the sound any more, but for one that itself waits for the screens. */
+    private suspend fun afterPlay(asked: Int) {
+        while (true) {
+            val play = starting?.takeIf { it.isActive && !undecided.value } ?: break
+            coroutineScope {
+                val waits = launch { undecided.first { it } }
+                select { listOf(play, waits).forEach { it.onJoin {} } }
+                waits.cancel()
+            }
+        }
+        // Bard left the screen, or its page ended: nobody would take what this gives.
+        if (visit != asked) throw NotOnScreen()
     }
 
     /**
@@ -643,6 +674,7 @@ class Playback(
         starting = scope.launch {
             val hasRead = keep.read().await()
             noticeOwner()
+            if (isForScreens()) return@launch
             if (!take()) {
                 wantNoSound()
                 // The place is there, but the phone doesn't give it. Without a word it would look like a broken button.
@@ -657,16 +689,51 @@ class Playback(
     }
 
     /**
+     * True when the screens play now. While Bard is coming or going, native can't look in Drive before a late
+     * Play, and playing the old place without a look would count for more than another device's later one. So
+     * it waits for [LOOK_MS] at most until it is clear who owns the place. As with a look that gets no answer,
+     * it plays from here after that.
+     */
+    private suspend fun isForScreens(): Boolean {
+        if (!keep.screensMayCommand || (fileIds.isNotEmpty() && !wantsLook(clock.nowMs()))) return false
+        undecided.value = true
+        try {
+            withTimeoutOrNull(LOOK_MS) {
+                turnOfOwner.first { !keep.screensMayCommand || keep.owner == Owner.Screens }
+            }
+        } finally {
+            undecided.value = false
+        }
+        currentCoroutineContext().ensureActive()
+        noticeOwner()
+        if (!keep.mayWebWrite()) return false
+        // They get a player at rest: what they do next is their own Play.
+        starting = null
+        wantNoSound()
+        changed()
+        if (listeners.toList().any { it.action(Action.Play) }) return true
+        stayAwake(true)
+        begin()
+        starting = currentCoroutineContext().job
+        return false
+    }
+
+    private fun wantsLook(nowMs: Long): Boolean {
+        val stored = keep.state
+        return looksFirst(stored, nowMs, pausedAtMs ?: loadedAtMs ?: stored?.lastHeardMs, lookedAtMs)
+    }
+
+    /**
      * After a long pause: is there newer listening in Drive? Then it plays from there. It takes [LOOK_MS] at
      * most, and whatever goes wrong, it plays from here.
      */
     private suspend fun lookFirst() {
         val stored = keep.state
         val book = stored?.handoff?.book
-        // Once the screens are given the player, looking is up to them.
+        // Looking is up to the screens then, and [isForScreens] has waited for them.
         if (keep.screensMayCommand || book == null || !isLoaded(book)) return
         val beganMs = clock.nowMs()
-        if (!looksFirst(stored, beganMs, pausedAtMs ?: loadedAtMs ?: stored.lastHeardMs, lookedAtMs)) return
+        if (!wantsLook(beganMs)) return
         // A place that is being saved counts too: this goes after it.
         val look = LookTurn().also { looking = it }
         val answer = keep.look(look)
@@ -759,7 +826,6 @@ class Playback(
     private fun halt(why: Trouble? = null) {
         if (!wants) return
         follow()
-        val wasStarting = starting != null
         wantNoSound()
         trouble = why
         before?.let {
@@ -773,9 +839,9 @@ class Playback(
         }
         engine.pause()
         if (why != null) letGo()
-        // Nothing was heard yet at a chosen place, so there is nothing to go back over. And before there was any
-        // sound this is no pause: the next Play looks in Drive as this one did.
-        if (pausedAtMs == null && !wasStarting && (heard || keep.state?.followed != true)) pausedAtMs = clock.nowMs()
+        // Before there was any sound this is no pause: there is nothing to go back over, and the next Play looks in
+        // Drive as this one did.
+        if (pausedAtMs == null && started) pausedAtMs = clock.nowMs()
         setLoudness()
         save()
         if (isNative) keep.sendNow()

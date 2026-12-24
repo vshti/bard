@@ -192,6 +192,10 @@ export interface BardNative {
    * finds is in the answer, and the player is there. A new Play meanwhile has
    * 2 s of its own.
    *
+   * A late Play between this answer and `returned` can't look any more. It
+   * waits, and is the screens' as soon as `returned` accepts, or after 2 s plays
+   * from where the player is.
+   *
    * `id` names exactly this state of `known`, `kept` and `moved`. An id is never
    * given twice, also not after a restart of the service: the last one is on
    * disk.
