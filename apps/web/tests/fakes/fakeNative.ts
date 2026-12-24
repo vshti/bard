@@ -89,6 +89,9 @@ export class FakeNative implements BardNative {
   /** Holds each answer back until the promise resolves. */
   readonly waits: Partial<Record<Call, Promise<void>>> = {};
 
+  /** Play is on its way to the sound, with a look in Drive first: `takeBack` waits for it before it gives anything. */
+  looking: Promise<void> | null = null;
+
   private owner: 'screens' | 'leaving' | 'native' = 'native';
   private leftAtMs = 0;
   /** On disk: an id is never given twice. */
@@ -298,6 +301,7 @@ export class FakeNative implements BardNative {
     return screens;
   }
   async takeBack(): Promise<GivenBack> {
+    await this.looking;
     if (!this.onScreenNow) {
       await this.answer('takeBack', 'takeBack!');
       throw new Error('not on screen');

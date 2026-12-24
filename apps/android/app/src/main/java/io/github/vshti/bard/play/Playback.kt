@@ -11,6 +11,7 @@ import io.github.vshti.bard.keep.LOOK_MS
 import io.github.vshti.bard.keep.Live
 import io.github.vshti.bard.keep.Look
 import io.github.vshti.bard.keep.LookTurn
+import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.Saving
 import io.github.vshti.bard.keep.Sleep
@@ -168,6 +169,9 @@ class Playback(
     private var rest: Job? = null
     private var takingOver: Job? = null
 
+    /** Counts the times Bard left the screen or its page ended. */
+    private var visit = 0
+
     private var wasNative = true
     /** Heard while the screens owned the place, who may not have come to saving it. */
     private var unsaved: HeardPlace? = null
@@ -181,9 +185,8 @@ class Playback(
     /** The screens loaded this place then, and there was no sound or pause since. */
     private var loadedAtMs: Long? = null
 
-    /** A look in Drive, and the answer to it that Play waits for. */
-    private class Looking(val turn: LookTurn, val answer: Deferred<Look>)
-    private var looking: Looking? = null
+    /** The look in Drive that Play waits for. */
+    private var looking: LookTurn? = null
 
     /** When the last look began that Drive answered, and that left nothing to the screens. */
     private var lookedAtMs: Long? = null
@@ -332,12 +335,12 @@ class Playback(
 
     fun shown(): Deferred<Unit> {
         takingOver?.cancel()
-        endLook()
         return keep.shown()
     }
 
     /** Bard left the screen, at [elapsedMs] by `SystemClock.elapsedRealtime()`. */
     fun left(elapsedMs: Long) {
+        visit++
         val left = keep.left(elapsedMs)
         takingOver?.cancel()
         takingOver = scope.launch {
@@ -353,9 +356,12 @@ class Playback(
         ownsNow()
     }
 
-    fun pageGone(): Job = scope.launch {
-        keep.pageGone().await()
-        ownsNow()
+    fun pageGone(): Job {
+        visit++
+        return scope.launch {
+            keep.pageGone().await()
+            ownsNow()
+        }
     }
 
     private suspend fun ownsNow() {
@@ -364,25 +370,31 @@ class Playback(
         if (isNative) keep.sendNow()
     }
 
-    fun putHandoff(handoff: Handoff): Deferred<Boolean> {
-        endLook()
-        return scope.async {
-            try {
-                keep.putHandoff(handoff).await().also { if (it) handedHere = true }
-            } finally {
-                applySettings()
-                changed()
-            }
+    fun putHandoff(handoff: Handoff): Deferred<Boolean> = scope.async {
+        try {
+            keep.putHandoff(handoff).await().also { if (it) handedHere = true }
+        } finally {
+            applySettings()
+            changed()
         }
     }
 
     /**
-     * A look ends first: were native to move while it is asked for the player and the places, the screens would
-     * get two that don't belong together, and the old place could be saved as heard just now.
+     * A Play on its way to the sound gets there first, so this can take the [LOOK_MS] of its look longer; a new
+     * Play during that has a look of its own. Without the look it would play from here, and the screens take what
+     * plays for the newest: another device's later place would be lost. And were native to move while it is asked
+     * for the player and the places, the two would not belong together. A pause or a skip ends the look, and this
+     * wait.
      */
     fun takeBack(): Deferred<GivenBack> {
-        endLook()
-        return keep.takeBack(::liveAndSaved)
+        if (starting == null) return keep.takeBack(::liveAndSaved)
+        val asked = visit
+        return scope.async {
+            while (true) starting?.takeIf { it.isActive }?.join() ?: break
+            // Bard left the screen, or its page ended: nobody would take what this gives.
+            if (visit != asked) throw NotOnScreen()
+            keep.takeBack(::liveAndSaved).await()
+        }
     }
 
     fun returned(id: Long): Deferred<GivenBack?> = scope.async {
@@ -656,17 +668,16 @@ class Playback(
         val beganMs = clock.nowMs()
         if (!looksFirst(stored, beganMs, pausedAtMs ?: loadedAtMs ?: stored.lastHeardMs, lookedAtMs)) return
         // A place that is being saved counts too: this goes after it.
-        val look = LookTurn().let { Looking(it, keep.look(it)) }
-        looking = look
+        val look = LookTurn().also { looking = it }
+        val answer = keep.look(look)
         try {
-            withTimeoutOrNull(LOOK_MS) { look.answer.join() }
+            withTimeoutOrNull(LOOK_MS) { answer.join() }
         } finally {
-            look.answer.cancel()
+            answer.cancel()
         }
         currentCoroutineContext().ensureActive()
-        if (looking !== look) return // somebody ended it, and called off what it came to
         looking = null
-        when (val found = look.turn.end()) {
+        when (val found = look.end()) {
             is Look.Move -> goThere(found, book)
             Look.Stay -> Unit
             Look.Leave, Look.NoAnswer -> return
@@ -684,15 +695,11 @@ class Playback(
         changed()
     }
 
-    /**
-     * Somebody pauses, goes elsewhere or takes the place: that counts, also when the look has moved just now.
-     * A Play that waits for it goes on from here.
-     */
+    /** Somebody pauses, or goes elsewhere: that counts, also when the look has moved just now. */
     private fun endLook() {
         val look = looking ?: return
         looking = null
-        if (look.turn.end() is Look.Move) keep.undo(look.turn)
-        look.answer.cancel()
+        if (look.end() is Look.Move) keep.undo(look)
     }
 
     /** One that ran out before there is sound has nothing to end. */
@@ -752,6 +759,7 @@ class Playback(
     private fun halt(why: Trouble? = null) {
         if (!wants) return
         follow()
+        val wasStarting = starting != null
         wantNoSound()
         trouble = why
         before?.let {
@@ -765,8 +773,9 @@ class Playback(
         }
         engine.pause()
         if (why != null) letGo()
-        // Nothing was heard yet at a chosen place, so there is nothing to go back over.
-        if (pausedAtMs == null && (heard || keep.state?.followed != true)) pausedAtMs = clock.nowMs()
+        // Nothing was heard yet at a chosen place, so there is nothing to go back over. And before there was any
+        // sound this is no pause: the next Play looks in Drive as this one did.
+        if (pausedAtMs == null && !wasStarting && (heard || keep.state?.followed != true)) pausedAtMs = clock.nowMs()
         setLoudness()
         save()
         if (isNative) keep.sendNow()

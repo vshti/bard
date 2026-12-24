@@ -13,6 +13,7 @@ import io.github.vshti.bard.keep.Keep
 import io.github.vshti.bard.keep.MIN
 import io.github.vshti.bard.keep.MemoryDrive
 import io.github.vshti.bard.keep.NOON
+import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
 import io.github.vshti.bard.keep.Phones
@@ -27,9 +28,12 @@ import io.github.vshti.bard.keep.record
 import io.github.vshti.bard.place.isoOf
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -81,7 +85,8 @@ private class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = M
         disk.open(), AppFiles(Tokens(google, SignedIn, clock::elapsedMs), drive), clock, retry,
         StandardTestDispatcher(test.testScheduler),
     )
-    private val scope: CoroutineScope = test.backgroundScope
+    /** As `MainScope`: what fails is in the answer to who asked for it. */
+    private val scope = test.backgroundScope.run { CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job)) }
     val engine = FakeEngine(scope, clock)
     var mode = 0
     var services = 0
@@ -657,9 +662,11 @@ class PlaybackTest {
     @Test fun aBookThatIsLoadedDuringTheLookStays() = runTest {
         atEveryMoment({
             playback.shown()
-            playback.takeBack()
-            // The answer comes a moment later; the page loads then.
-            test.backgroundScope.launch { check(playback.load(PARTS, 1, 3 * MIN)) }
+            val back = playback.takeBack()
+            test.backgroundScope.launch {
+                back.await()
+                check(playback.load(PARTS, 1, 3 * MIN))
+            }
         }) { _ ->
             pass(MIN)
             assertFalse(playback.wantsSound)
@@ -679,7 +686,7 @@ class PlaybackTest {
      * Bard is opened during the look, [atMs] after Play. The third answer of Drive, and with it the move, comes after
      * 30 ms, and in that millisecond by [answerTurns] later than that, or that by so much later when it is below 0;
      * the pause by [pauseTurns], when there is one.
-     * The place and the player that the screens get belong together, and nobody has listened.
+     * The place and the player that the screens get belong together, and nobody has listened. Only a pause ends the look.
      */
     private suspend fun TestScope.openedDuringTheLook(
         atMs: Long, answerTurns: Int, pauseTurns: Int?, isShown: Boolean, takes: suspend Bard.() -> GivenBack,
@@ -703,17 +710,11 @@ class PlaybackTest {
             session.play()
             val place = back.await().place!!
             pass(0)
-            val live = place.live
+            val live = place.live!!
             assertNull("kept", place.kept)
             assertEquals("moved", place.known == null, place.moved == null)
-            if (live == null) { // paused before anything was loaded
-                assertNull("moved", place.moved)
-                assertTrue(pauses)
-                return
-            }
-            assertEquals("the player", if (place.moved == null) 0 else 2, live.partIndex)
-            if (place.moved == null) assertEquals(10 * MIN, live.offsetMs)
-            // It plays on from there, and nobody waits for the look.
+            if (!pauses) assertEquals("f1", place.moved!!.from!!.partFileId)
+            assertEquals("the player", if (place.moved == null) Spot(0, 10 * MIN) else Spot(2, 7 * MIN), Spot(live.partIndex, live.offsetMs))
             pass(150)
             assertEquals(if (pauses) PlayState.Paused else PlayState.Playing, state)
             assertEquals(live.partIndex, playback.live()!!.partIndex)
@@ -736,9 +737,16 @@ class PlaybackTest {
                 assertFalse(playback.putHandoff(handoff(record("f2"), "v0")).await())
                 back.await()
             },
+            "twice" to {
+                playback.shown()
+                val (first, second) = listOf(playback.takeBack(), playback.takeBack())
+                val places = listOf(first.await(), second.await())
+                assertEquals(places[0].place!!.run { known to moved }, places[1].place!!.run { known to moved })
+                places[1]
+            },
         )
         val pauses = listOf(null) + (0..14)
-        for ((way, takes) in ways) for (atMs in listOf(5L, 29L, 30L, 31L)) for (answer in if (atMs == 30L) -10..14 else 0..0) {
+        for ((way, takes) in ways) for (atMs in listOf(1L, 5L, 29L, 30L, 31L)) for (answer in if (atMs == 30L) -10..14 else 0..0) {
             for (pause in pauses) try {
                 runTest { openedDuringTheLook(atMs, answer, pause, isShown = way == "shown long before", takes) }
             } catch (e: Throwable) {
@@ -747,23 +755,147 @@ class PlaybackTest {
         }
     }
 
-    /** A look that Drive would answer much later does not hold up the sound. */
-    @Test fun openedDuringASlowLookItPlaysAtOnce() = runTest {
-        for (act in listOf<Bard.() -> Unit>({ playback.shown() }, { playback.takeBack() }, { playback.putHandoff(handoff()) })) {
-            Bard(this, TestDisk(folder.newFolder())).run {
-                iPadWentOn()
-                playback.shown()
-                drive.takesMs = 60_000
-                session.play()
-                pass(500)
-                assertEquals(emptyList<String>(), engine.log)
-                act()
-                now()
-                assertEquals(listOf("load f1 $START"), engine.log)
-                pass(100)
-                assertEquals(PlayState.Playing, state)
-                assertNull(playback.live()!!.lookedAtMs)
+    /** Bard is on screen, and asks for the place half a second after Play. Drive needs [takesMs] for each of three requests. */
+    private suspend fun Bard.opensDuringALook(takesMs: Long): Deferred<GivenBack> {
+        iPadWentOn()
+        drive.takesMs = takesMs
+        session.play()
+        pass(500)
+        playback.shown()
+        return playback.takeBack().also { now() }
+    }
+
+    /** The other device's place counts, Undo has the one here, and native writes over neither. */
+    @Test fun openedDuringALookItStillGoesToTheOtherDevice() = bard {
+        val back = opensDuringALook(600)
+        pass(1_299)
+        // Until then the place is native, and the player too.
+        assertFalse(back.isCompleted)
+        assertFalse(keep.mayWebWrite())
+        assertFalse(playback.load(PARTS, 1, 0))
+        assertEquals(emptyList<String>(), engine.log)
+        pass(1)
+        val given = back.await()
+        given.place!!.run {
+            assertNull(kept)
+            assertEquals(theirs, known!!.record)
+            assertEquals("f1" to 10 * MIN, moved!!.from!!.run { partFileId to partOffsetMs })
+            assertEquals(Spot(2, 7 * MIN) to true, live!!.run { Spot(partIndex, offsetMs) to playing })
+        }
+        assertNull(playback.returned(given.id).await())
+        pass(20 * SECOND)
+        assertTrue(keep.mayWebWrite())
+        assertAt("f3", 7 * MIN + 18 * SECOND)
+        assertEquals(theirs, drive.record) // from here on the screens write: handover.test.ts
+    }
+
+    @Test fun theWaitForALookEndsWithItsOwnTwoSeconds() = bard {
+        val back = opensDuringALook(60_000)
+        pass(1_499)
+        assertFalse(back.isCompleted)
+        pass(1)
+        back.await().place!!.run {
+            assertNull(moved)
+            assertNull(live!!.lookedAtMs)
+            assertEquals(Spot(0, 10 * MIN), Spot(live.partIndex, live.offsetMs))
+        }
+        pass(100)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun aPauseOrASkipEndsTheWaitToo() = runTest {
+        for (skips in listOf(false, true)) Bard(this, TestDisk(folder.newFolder())).run {
+            val back = opensDuringALook(600)
+            pass(100)
+            if (skips) session.forward() else session.pause()
+            now()
+            assertTrue(back.isCompleted)
+            val place = back.await().place!!
+            val to = Spot(0, if (skips) 10 * MIN + 30 * SECOND else 10 * MIN)
+            assertNull(place.moved)
+            assertEquals(if (skips) to.offsetMs else null, place.kept?.partOffsetMs)
+            assertEquals(to to skips, place.live!!.run { Spot(partIndex, offsetMs) to playing })
+            assertTrue(playback.load(PARTS, 1, 3 * MIN))
+            pass(5 * SECOND)
+            assertNull(keep.state!!.moved)
+            assertEquals(theirs, drive.record)
+        }
+    }
+
+    /** Opened on screen hours ago, and never played: a pause before there was any sound does not make that a short one. */
+    @Test fun aPauseDuringTheLookIsNoPause() = bard {
+        ready()
+        opens()
+        assertTrue(playback.load(PARTS, 0, 10 * MIN))
+        leaves()
+        pass(HOUR)
+        drive.put(theirs)
+        drive.takesMs = 100
+        session.play()
+        pass(10)
+        session.pause()
+        pass(10)
+        session.play()
+        pass(SECOND)
+        assertEquals("f1", keep.state!!.moved?.from?.partFileId)
+        assertEquals("load f3 ${7 * MIN - 10 * SECOND}", engine.log.last()) // the step back after a long pause
+    }
+
+    /** The second Play looks again, and counts as much as the first. */
+    @Test fun aPauseAndAPlayDuringTheWait() = bard {
+        val back = opensDuringALook(600)
+        pass(100)
+        session.pause()
+        session.play()
+        pass(1_199) // two requests: the file is known by now
+        assertFalse(back.isCompleted)
+        pass(1)
+        back.await().place!!.run {
+            assertEquals("f1", moved!!.from!!.partFileId)
+            assertEquals(Spot(2, 7 * MIN) to true, live!!.run { Spot(partIndex, offsetMs) to playing })
+        }
+    }
+
+    /** What it found is for the screens to settle: they get the place here, and look themselves. */
+    @Test fun openedDuringALookThatCantBeFollowed() = bard {
+        val back = opensDuringALook(600)
+        val elsewhere = theirs.copy(partFileId = "f9")
+        drive.put(elsewhere)
+        pass(1_300)
+        back.await().place!!.run {
+            assertNull(moved)
+            assertNull(kept)
+            assertNull(live!!.lookedAtMs)
+            assertEquals(Spot(0, 10 * MIN) to true, Spot(live.partIndex, live.offsetMs) to live.playing)
+        }
+        assertTrue(keep.state!!.stopped)
+        assertEquals(elsewhere, drive.record)
+    }
+
+    /** Then the answer is for nobody any more, and native keeps and sends the place as before. */
+    @Test fun leftOrGoneDuringTheWait() = runTest {
+        val ends = listOf<Bard.() -> Unit>({ playback.left(clock.elapsedMs()) }, { playback.pageGone() })
+        for (end in ends) for (returns in listOf(false, true)) Bard(this, TestDisk(folder.newFolder())).run {
+            val back = opensDuringALook(600)
+            pass(100)
+            end()
+            pass(100)
+            val again = if (returns) { playback.shown(); playback.takeBack() } else null
+            pass(1_100)
+            assertTrue(runCatching { back.await() }.exceptionOrNull() is NotOnScreen)
+            pass(100)
+            assertEquals(PlayState.Playing, state)
+            assertAt("f3", 7 * MIN - 2 * SECOND)
+            if (again != null) {
+                assertEquals(theirs, again.await().place!!.known!!.record)
+                assertNull(playback.returned(again.await().id).await())
+                return@run
             }
+            drive.takesMs = 10
+            pass(20 * SECOND)
+            session.pause()
+            pass(SECOND)
+            assertEquals("phone" to "f3", drive.record!!.run { deviceId to partFileId })
         }
     }
 

@@ -12,6 +12,7 @@ import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
+import { pickLatest, withOwn } from '../../core/sync/latest';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import type { Handover } from '../types';
@@ -347,6 +348,12 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return kept;
   }
 
+  /** The move is as it was, but only now there is listening with it. Its bar was shown, or used, already. */
+  async function addAsks(move: PositionMove, asks: string[]): Promise<void> {
+    const before = await local.get<KeptMove>(moveKey(move.bookId));
+    await local.set<KeptMove>(moveKey(move.bookId), { ...(before ?? { move, atMs: Date.now(), done: true }), asks });
+  }
+
   /** What is stored of `controller.moveShownMs`. */
   let noted = 0;
   function noteShown(always: boolean): void {
@@ -426,13 +433,27 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return !!(await local.get<ProgressRecord>(`progress/${bookId}`))?.pendingConflict?.length;
   }
 
-  /** R22: following would put the place here in the bar, over the one that a move of the native part left. */
+  /**
+   * R22: following would put the place here in the bar, over the one that a move of the native part left. When
+   * that can't be read, it could be there.
+   */
   async function mustAsk(question: PendingOpenResult, bookId: string): Promise<boolean> {
-    const kept = await inMoves(() => local.get<KeptMove>(moveKey(bookId))).catch(() => undefined);
-    if (!kept?.asks) return false;
-    const places = question.kind === 'conflict' ? question.entries : timesOf(question.remote);
-    const isNew = places.some((p) => p.deviceId !== sync.deviceId && !kept.asks!.includes(p.listenedAt));
-    return isNew && (question.kind === 'conflict' || (await stillAsks(kept)));
+    try {
+      const kept = await inMoves(() => local.get<KeptMove>(moveKey(bookId)));
+      if (!kept?.asks) return false;
+      const places = question.kind === 'conflict' ? question.entries : timesOf(question.remote);
+      const isNew = places.some((p) => p.deviceId !== sync.deviceId && !kept.asks!.includes(p.listenedAt));
+      if (!isNew || !(await wouldMove(question, bookId))) return false;
+      return question.kind === 'conflict' || (await stillAsks(kept));
+    } catch {
+      return wouldMove(question, bookId).catch(() => true);
+    }
+  }
+
+  /** Whether following would leave a place for the bar: not when the one here is the newest. */
+  async function wouldMove(question: PendingOpenResult, bookId: string): Promise<boolean> {
+    const here = await local.get<ProgressRecord>(`progress/${bookId}`);
+    return pickLatest(here ? withOwn(question, here, sync.deviceId) : question, sync.deviceId).previous !== null;
   }
 
   /** The native part has accepted, so it won't give an answered move again. */
@@ -527,12 +548,15 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     }
     lastUnreadable = unread;
     const moved = JSON.stringify(place?.moved ?? null);
-    let move = place && !(again && moved === lastMoved) ? moveOf(place) : null;
+    const native = place && moveOf(place);
+    const isSame = again && moved === lastMoved;
+    let move = isSame ? null : native;
     let kept: KeptMove | null = null;
     const asks = place?.kept && place.moved?.from ? (place.known ? timesOf(place.known.record).map((p) => p.listenedAt) : []) : undefined;
     // First: it may be the only copy of the place that was left.
     const keep = async (m: PositionMove): Promise<void> => void (kept = await inMoves(() => keepMove(m, asks)));
     if (move?.previous) await keep(move);
+    else if (isSame && native && asks) await inMoves(() => addAsks(native, asks));
     if (place) {
       await sync.takeBack(place, {
         again,

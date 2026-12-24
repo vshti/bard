@@ -1735,6 +1735,51 @@ describe('a place that was chosen is followed only once', () => {
  * Drive. Then the iPad was at 200. A second move would have dropped the 130, so native stayed, and sends
  * nothing more.
  */
+describe('Bard is opened while native looks in Drive before a late Play', () => {
+  /** Paused at 10 long ago, the iPad was at 90 since. Play, and Bard is opened during the look; then it ends with `found`. */
+  async function opened(found: () => void): Promise<void> {
+    await started();
+    await phone.leave();
+    await wait(20 * MIN);
+    ipad(90);
+    await wait(5 * MIN);
+    const gate = deferred();
+    phone.native.looking = gate.promise;
+    phone.requests = [];
+    await phone.comeBack();
+    await wait(1_500);
+    // The place is native still, so nothing is saved, sent or commanded.
+    expect([phone.requests, minOf(phone.local()), phone.queued()]).toEqual([[], 10, false]);
+    found();
+    phone.native.play();
+    phone.native.looking = null;
+    gate.resolve();
+    await rest();
+  }
+
+  test('it found the later place: that one plays on, is in Drive, and Undo has the one here', async () => {
+    await opened(() => {
+      const { record, base } = phone.native.handoff!;
+      phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version, heard: false };
+      const { partFileId, partOffsetMs, bookPositionMs, speed, finished, listenedAt } = record as ProgressRecord;
+      phone.native.moved = { from: { partFileId, partOffsetMs, bookPositionMs, speed, finished, listenedAt: listenedAt!, base }, toMs: 90 * MIN, deviceName: 'iPad' };
+      phone.player.loaded = { ...phone.player.loaded!, partIndex: 0, offsetMs: 90 * MIN };
+    });
+    expect(state()).toMatchObject({ bookMs: 90 * MIN, playing: true });
+    expect(remoteRecord(drive)).toMatchObject({ deviceId: 'ipad', partOffsetMs: 90 * MIN });
+    const undo = { deviceName: 'iPad', previous: { partOffsetMs: 10 * MIN } };
+    expect(get(positionMove)).toMatchObject(undo);
+    phone.player.reach(91 * MIN);
+    await wait(10_000);
+    expect(get(positionMove)).toMatchObject(undo);
+    phone.player.pause();
+    await wait(3_000);
+    expect(remoteRecord(drive)).toMatchObject({ deviceId: phone.ctx.device.id, partOffsetMs: 91 * MIN });
+    expect(remoteRecord(drive)!.pendingConflict).toBeUndefined();
+    expect(get(openResult)).toBeNull();
+  });
+});
+
 describe('a second move that native did not make, as it held unsent listening', () => {
   /** Off screen, just before Bard is opened. */
   async function left(follow = true, playing = false): Promise<void> {
@@ -1776,7 +1821,7 @@ describe('a second move that native did not make, as it held unsent listening', 
     expect(phone.kv.map.get(`moved/${BOOK}`)).toMatchObject({ move: bar40 });
   });
 
-  test('while it plays the sound goes on; the pause asks', async () => {
+  test('listened to here since: the sound goes on, and the pause has nothing to ask', async () => {
     await left(true, true);
     phone.player.calls.length = 0;
     await phone.comeBack();
@@ -1789,10 +1834,10 @@ describe('a second move that native did not make, as it held unsent listening', 
     expect(get(positionMove)).toBeNull();
     phone.player.pause();
     await wait(3_000);
-    expect(offered()).toEqual(expect.arrayContaining([132, 200]));
+    expect([get(openResult), state().bookMs / MIN, drivePlace()]).toEqual([null, 132, 132]);
   });
 
-  test('the page ends while it plays: it asks next time', async () => {
+  test('listened to here since, and the page ends: it opens here', async () => {
     await left(true, true);
     await phone.comeBack();
     await wait(MIN);
@@ -1803,7 +1848,7 @@ describe('a second move that native did not make, as it held unsent listening', 
     await phone.boot();
     await phone.open();
     await wait(3_000);
-    expect(offered()).toEqual(expect.arrayContaining([131, 200]));
+    expect([get(openResult), state().bookMs / MIN]).toEqual([null, 131]);
   });
 
   test('answered: the place that was not chosen is not asked about again, and Undo still leads back', async () => {
@@ -1832,6 +1877,51 @@ describe('a second move that native did not make, as it held unsent listening', 
     await phone.boot();
     await phone.open();
     await wait(3_000);
+    expect(offered()).toEqual([130, 200]);
+    expect(phone.kv.map.get(`moved/${BOOK}`)).toMatchObject({ move: bar40 });
+  });
+
+  test('what was heard comes only with the second answer: it asks all the same', async () => {
+    await left();
+    const { kept } = phone.native;
+    phone.native.kept = null;
+    phone.player.loaded!.offsetMs = 90 * MIN;
+    const gate = deferred();
+    phone.native.waits.returned = gate.promise;
+    await phone.comeBack();
+    phone.native.kept = kept;
+    phone.player.loaded!.offsetMs = 130 * MIN;
+    gate.resolve();
+    await wait(3_000);
+    expect(offered()).toEqual([130, 200]);
+    expect(get(positionMove)).toMatchObject(bar40);
+  });
+
+  test('older than the place here: following would go nowhere, so nothing is asked', async () => {
+    await left();
+    const theirs = remoteRecord(drive)!;
+    const listenedAt = new Date(Date.parse(phone.native.kept!.listenedAt) - 30_000).toISOString();
+    drive.writeAppData(NAME, JSON.stringify({ ...theirs, listenedAt }));
+    await phone.comeBack();
+    await wait(3_000);
+    expect([get(openResult), state().bookMs / MIN, drivePlace()]).toEqual([null, 130, 130]);
+    expect(get(positionMove)).toMatchObject(bar40);
+  });
+
+  test('the stored move can not be read: it asks', async () => {
+    await left();
+    const gate = deferred();
+    phone.slowReads = gate.promise;
+    await phone.comeBack();
+    const real = phone.kv.get;
+    phone.kv.get = async <T>(key: string) => {
+      if (key.startsWith('moved/')) throw new Error('the storage does not answer');
+      return real<T>(key);
+    };
+    phone.slowReads = null;
+    gate.resolve();
+    await wait(3_000);
+    phone.kv.get = real;
     expect(offered()).toEqual([130, 200]);
     expect(phone.kv.map.get(`moved/${BOOK}`)).toMatchObject({ move: bar40 });
   });

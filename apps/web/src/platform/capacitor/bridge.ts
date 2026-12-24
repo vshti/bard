@@ -188,6 +188,10 @@ export interface BardNative {
    * place given only from memory could be followed by an older one after a
    * restart.
    *
+   * After a late Play it waits for the look in Drive, 2 s at most: what that
+   * finds is in the answer, and the player is there. A new Play meanwhile has
+   * 2 s of its own.
+   *
    * `id` names exactly this state of `known`, `kept` and `moved`. An id is never
    * given twice, also not after a restart of the service: the last one is on
    * disk.
