@@ -214,7 +214,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   let delivering: Promise<void> | null = null;
   /** The last hand-off that arrived, to leave out one that is the same. */
   let last = '';
-  /** The book of the hand-off that the native part has, as far as this page knows. */
+  /** The book of the hand-off that the native part had when it gave the place back. Once a book is open here, that one is handed over. */
   let handedBook: string | null = null;
   /** The book whose `goTo` the native part has. */
   let headed: string | null = null;
@@ -239,7 +239,6 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         }
         if (handoff && text !== last && (await owns())) {
           await within(native.putHandoff(handoff), CALL_MS);
-          handedBook = handoff.book.id;
           const { goTo, record } = handoff;
           if (record) void markArrived(record);
           // Only when it is the stored place too: else a goTo that is withdrawn would take the choice with it.
