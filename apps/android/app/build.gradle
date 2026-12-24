@@ -34,8 +34,8 @@ dependencies {
     implementation 'com.google.android.gms:play-services-auth:22.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
     implementation 'androidx.media3:media3-datasource:1.11.2'
-    // Only the check screen plays anything yet.
-    debugImplementation 'androidx.media3:media3-exoplayer:1.11.2'
+    implementation 'androidx.media3:media3-exoplayer:1.11.2'
+    implementation 'androidx.media3:media3-session:1.11.2'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'

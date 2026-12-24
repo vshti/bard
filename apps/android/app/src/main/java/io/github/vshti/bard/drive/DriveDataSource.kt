@@ -28,8 +28,8 @@ class DriveDataSource private constructor(private val stream: DriveStream) : Bas
         val fileId = dataSpec.uri.authority.takeIf { dataSpec.uri.scheme == "bard" }.orEmpty()
         val length = try {
             stream.open(fileId, dataSpec.position, dataSpec.length)
-        } catch (_: OutOfRange) {
-            throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+        } catch (e: OutOfRange) {
+            throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         }
         started = true
         transferStarted(dataSpec)

@@ -226,6 +226,9 @@ class Playback(
         Live(fileIds, spot.partIndex, spot.offsetMs, wants, speed, atEnd, sleep, pausedAtMs, lookedAtMs)
     }
 
+    /** The notification reads the cover again. */
+    fun coverChanged() = changed()
+
     // ---- commands of the screens
 
     /** Loads, and stays paused. That is no listening, so nothing is saved for the new place. */

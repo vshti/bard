@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- docs/brand/bard-mark-mono.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="300" android:viewportHeight="300">
+    <group android:translateX="-106" android:translateY="-112">
+        <path android:strokeColor="#FFF" android:strokeWidth="26" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M208,396C150,378 124,300 158,236C176,202 168,166 136,138M304,396C362,378 388,300 354,236C336,202 344,166 376,138M198,398H314M150,204H362" />
+        <path android:strokeColor="#FFF" android:strokeWidth="11" android:strokeLineCap="round"
+            android:pathData="M220,206V386M256,206V384M292,206V386" />
+    </group>
+</vector>

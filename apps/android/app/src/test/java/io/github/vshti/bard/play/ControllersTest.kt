@@ -10,13 +10,10 @@ import org.junit.Test
 
 class ControllersTest {
     @Test fun onlyBardAndWhatAndroidTrusts() {
-        assertTrue(mayConnect(10_200, 10_200, trusted = false, isKey = false))
-        assertTrue(mayConnect(1_000, 10_200, trusted = true, isKey = false))
-        assertTrue(mayConnect(-1, 10_200, trusted = false, isKey = true))
-        assertFalse(mayConnect(10_300, 10_200, trusted = false, isKey = false))
-        // It says that it brings a button press, but Android says who it is.
-        assertFalse(mayConnect(10_300, 10_200, trusted = false, isKey = true))
-        assertFalse(mayConnect(-1, 10_200, trusted = false, isKey = false))
+        assertTrue(mayConnect(10_200, 10_200, trusted = false))
+        assertTrue(mayConnect(1_000, 10_200, trusted = true))
+        assertFalse(mayConnect(10_300, 10_200, trusted = false))
+        assertFalse(mayConnect(-1, 10_200, trusted = false))
     }
 
     @Test fun aButtonStartsBardOnlyWhenThereIsSomethingToPlay() {

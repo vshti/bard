@@ -55,3 +55,6 @@ private var shared: Tokens? = null
 fun sharedTokens(context: Context): Tokens = shared ?: context.applicationContext.let { app ->
     Tokens(googleOf(app), SavedSignOutMark(app), SystemClock::elapsedRealtime).also { shared = it }
 }
+
+/** Whether the listener has signed out of Bard. Reads the disk the first time. */
+fun isSignedOut(context: Context): Boolean = SavedSignOutMark(context.applicationContext).signedOut

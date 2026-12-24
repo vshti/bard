@@ -55,7 +55,7 @@ private class JobRetry(context: Context) : Retry {
     override fun cancel() = scheduler.cancel(JOB_ID)
 }
 
-private object PhoneClock : Clock {
+object PhoneClock : Clock {
     override fun nowMs() = System.currentTimeMillis()
     override fun elapsedMs() = SystemClock.elapsedRealtime()
 }
