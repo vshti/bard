@@ -267,8 +267,8 @@ export class PlayerController {
   private readonly answering = new Map<string, Promise<unknown>>();
   /** A re-check waiting for its turn: it looks afresh, so later questions join it. */
   private waiting: { gen: number; run: Promise<void> } | null = null;
-  /** The user's answer being applied; looks and Undo of the same open wait for it. `run` never rejects. */
-  private choosing: { gen: number; run: Promise<void> } | null = null;
+  /** The user's answer being applied; looks and Undo for the same book wait for it. `run` never rejects. */
+  private choosing: { bookId: string | null; run: Promise<void> } | null = null;
   /** Counts the user's answers: what was found before one is not applied after it. */
   private answers = 0;
   /** Counts loads: a seek that ends after one was in the place before it. */
@@ -910,7 +910,8 @@ export class PlayerController {
     else this.pushState();
     void this.loadArtwork(book.id);
 
-    if (this.getSettings().followLastPosition || this.answering.has(book.id)) {
+    // Also after an answer that is still being applied: it was given before this.
+    if (this.getSettings().followLastPosition || this.answering.has(book.id) || this.choosing?.bookId === book.id) {
       const settled = await this.inTurn(book.id, () => this.settle(book.id, null, gen));
       if (settled.kind !== 'superseded') this.pushState();
       return settled;
@@ -994,7 +995,7 @@ export class PlayerController {
     if (this.bookId === null || bookId !== this.bookId || this.hold) return Promise.resolve();
     if (this.incoming) return this.recheck();
     const answered = token !== undefined && token.answers !== this.answers;
-    if (answered || this.choosing?.gen === this.openGen || this.answering.has(bookId)) return this.recheck();
+    if (answered || this.choosing?.bookId === bookId || this.answering.has(bookId)) return this.recheck();
     if (this.pendingDecision || this.isUsers(result)) {
       this.ask(result);
       return Promise.resolve();
@@ -1102,7 +1103,7 @@ export class PlayerController {
     };
     for (let tries = 0; ; tries++) {
       try {
-        if (this.choosing?.gen === gen) await this.choosing.run;
+        if (this.choosing?.bookId === bookId) await this.choosing.run;
         // An Undo waits for this to end: whatever would be found, it goes there.
         if (gen !== this.openGen || this.undoing) return overtaken;
         const { answers } = this;
@@ -1406,7 +1407,7 @@ export class PlayerController {
       this.pushState();
     };
     await this.inTurn(bookId, async () => {
-      if (this.choosing?.gen === gen) await this.choosing.run;
+      if (this.choosing?.bookId === bookId) await this.choosing.run;
       if (gen === this.openGen) {
         this.undoing = false;
         // An answer that ran first may have reopened it, and gone elsewhere.
@@ -1516,7 +1517,7 @@ export class PlayerController {
       () => {},
       () => {},
     );
-    const choosing = (this.choosing = { gen, run });
+    const choosing = (this.choosing = { bookId: this.bookId, run });
     let refused = false;
     try {
       refused = await applying;
@@ -1573,21 +1574,24 @@ export class PlayerController {
       // R10: so is going back to the older of the two, a choice made now as in `resolve`.
       const older = local && timeOf(listenedAtOf(local)) > timeOf(listenedAtOf(remote)) ? remote : undefined;
       const own = [local, older].find((r) => r && equalPlace(r, choice)) ?? undefined;
+      const there = !own && equalPlace(remote, choice) ? remote : undefined;
+      // Only with a hand-over, or for this device's own place: elsewhere the next save does this.
+      const now = this.ownsPlace || remote.deviceId === this.sync.deviceId;
       let stored: ProgressRecord | null = null;
       try {
-        // Only with a hand-over, or for this device's own place: elsewhere the next save does this.
-        const now = this.ownsPlace || remote.deviceId === this.sync.deviceId;
-        const there = now && !own && equalPlace(remote, choice) ? remote : undefined;
-        stored = await this.sync.answered(remote.bookId, own, question, { at, there });
+        stored = await this.sync.answered(remote.bookId, own, question, { at, there: now ? there : undefined });
       } catch (err) {
         if (err instanceof RemoteMovedError && gen === this.openGen) {
           reask();
           return true;
         }
       }
-      if (gen !== this.openGen) return false;
-      if (own) record = stored;
-      else if (equalPlace(remote, choice)) record = remote;
+      if (gen !== this.openGen) {
+        // The book was opened again before the player got there, so no save comes: the answer would be lost.
+        if (there && !now) await this.sync.answered(remote.bookId, undefined, question, { at, there }).catch(() => {});
+        return false;
+      }
+      record = own ? stored : (there ?? record);
     }
     try {
       if (await this.loadPosition(choice, gen)) {
@@ -1786,11 +1790,11 @@ export class PlayerController {
     const { bookId } = this;
     if (bookId === null || !this.positionKnown) return;
     const { gone, partIndex, offsetMs } = findPlace(place, this.book.parts);
-    if (!gone) return this.moveTo({ partIndex, offsetMs }, null);
+    if (!gone) return void (await this.moveTo({ partIndex, offsetMs }, null));
     const spot = { partIndex, offsetMs: this.beforeEnd(partIndex, offsetMs) };
-    await this.moveTo(spot, null);
+    const arrived = await this.moveTo(spot, null);
     // A bookmark from an older Bard has only a time: no file is missing.
-    if (!place.partFileId || this.bookId !== bookId) return;
+    if (!arrived || !place.partFileId || this.bookId !== bookId) return;
     this.notice.set({ bookId, toMs: this.bookMsOfSpot(spot), deviceName: '', previous: null, missing: 'unknown' });
   }
 
@@ -1806,10 +1810,10 @@ export class PlayerController {
     return this.placeOf(spot);
   }
 
-  /** `rewoundFrom`: for an auto-rewind, the spot it leaves; null for a move the user made. */
-  private async moveTo(target: Spot, rewoundFrom: Spot | null): Promise<void> {
+  /** `rewoundFrom`: for an auto-rewind, the spot it leaves; null for a move the user made. True once it is there. */
+  private async moveTo(target: Spot, rewoundFrom: Spot | null): Promise<boolean> {
     const { loads, timeline } = this;
-    if (!timeline || !this.positionKnown) return;
+    if (!timeline || !this.positionKnown) return false;
     // Re-target an end-of-chapter sleep timer at the chapter being seeked to,
     // so seeking never trips the fire check below.
     if (this.sleep?.kind === 'endOfChapter') {
@@ -1822,13 +1826,15 @@ export class PlayerController {
       if (this.timeline && this.sleep?.kind === 'endOfChapter') {
         this.sleepEndMs = this.timeline.chapterAt(this.currentBookMs).endMs;
       }
-      return this.pushState();
+      this.pushState();
+      return false;
     }
     // Another book, or later listening, was loaded meanwhile, or is about to be.
-    if (loads !== this.loads || timeline !== this.timeline || this.hold) return;
+    if (loads !== this.loads || timeline !== this.timeline || this.hold) return false;
     this.rewoundFrom = rewoundFrom; // before `noteSpot`: a new chapter saves
     if (!rewoundFrom) this.lost = null;
     this.noteSpot(target);
+    return true;
   }
 
   async nextChapter(): Promise<void> {

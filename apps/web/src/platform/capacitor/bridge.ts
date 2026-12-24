@@ -75,11 +75,11 @@ export interface Handoff {
   /**
    * The listener deleted the progress of this book then, in ms, and the
    * screens have stored none since; null when there is a `record`, or when
-   * they never did. The next one is always another number. What the player heard before
-   * the native part got this one is deleted too: it must not be stored when
-   * the native part takes over. The order tells, not the time. Without it, a
-   * place that the screens have no `record` for is listening they failed to
-   * store, and is kept.
+   * they never did. The next one is always another number. What the player
+   * heard before the native part got this one is deleted too: it must not be
+   * stored when the native part takes over. The order tells, not the time.
+   * Without it, a place that the screens have no `record` for is listening
+   * they failed to store, and is kept.
    */
   forgottenAt: number | null;
   speed: number;

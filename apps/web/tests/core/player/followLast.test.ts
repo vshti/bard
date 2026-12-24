@@ -428,6 +428,44 @@ describe('while another book is being opened', () => {
     }
   });
 
+  /** The same book tapped again, `moment` steps after the answer to its question, or before it when that is below 0. */
+  describe.each([
+    ['web', false, 0], ['web, slow storage', false, 1], ['Android', true, 0], ['Android, slow storage', true, 1],
+  ] as const)('an answer while the same book is opened again: %s', (_, android, takesMs) => {
+    it.each([['here', 'local', 5], ['there', 'remote', 45]] as const)('%s', async (_name, which, min) => {
+      const wrong: string[] = [];
+      let answered = 0;
+      for (let moment = -60; moment < 60; moment++) {
+        const d = await twoBooks('asked', android, takesMs);
+        const steps = async (n: number) => {
+          for (let i = 0; i < n; i++) await (i % 3 ? Promise.resolve() : vi.advanceTimersByTimeAsync(1));
+        };
+        const asks: number[] = [];
+        let choice: Promise<void> | undefined;
+        if (moment < 0) {
+          void d.open();
+          await steps(-moment);
+          choice = answer(d, which);
+        } else {
+          choice = answer(d, which);
+          await steps(moment);
+          void d.open();
+        }
+        if (!choice) continue; // the question is not up just then
+        answered++;
+        choice.catch(() => {});
+        d.controller.state.subscribe(() => d.decision() && asks.push(1));
+        asks.length = 0;
+        await vi.advanceTimersByTimeAsync(5_000);
+        const seen = [d.decision(), asks.length, d.state().bookMs / MIN, d.player.loaded, d.controller.isChoosing(BOOK)];
+        const right = [null, 0, min, min === 45 ? 'book-1-p2@15' : 'book-1-p1@5', false];
+        if (JSON.stringify(seen) !== JSON.stringify(right)) wrong.push(`${moment}: ${JSON.stringify(seen).slice(0, 200)}`);
+      }
+      expect(answered).toBeGreaterThan(60);
+      expect(wrong).toEqual([]);
+    }, 60_000);
+  });
+
   it.each(['a look', 'a question'])('%s that came too early counts after an opening that failed', async (what) => {
     const d = newDevice(new Drive(), 'a');
     await d.open();
@@ -446,6 +484,18 @@ describe('while another book is being opened', () => {
     await d.open();
     expect(d.state()).toMatchObject({ bookId: BOOK, bookMs: 13 * MIN, awaitingDecision: false });
   });
+});
+
+it('a bookmark in a file that is gone: nothing says that it went there when the seek failed', async () => {
+  const d = newDevice(new Drive(), 'a');
+  await d.open();
+  const gone = { bookPositionMs: 0, partFileId: 'gone', partOffsetMs: 20 * MIN };
+  d.player.failSeek = true;
+  await d.controller.seekPlace(gone);
+  expect([d.state().bookMs, d.moved()]).toEqual([0, null]);
+  d.player.failSeek = false;
+  await d.controller.seekPlace(gone);
+  expect(d.moved()).toMatchObject({ missing: 'unknown', toMs: d.state().bookMs });
 });
 
 /** Plan 3.1: only the player of the Android app can say that it went wrong. */
