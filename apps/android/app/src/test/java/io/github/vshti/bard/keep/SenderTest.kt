@@ -479,4 +479,59 @@ class SenderTest {
         assertFalse(phone.retry.isSet)
         assertEquals(phone.store.state, phone().store.state)
     }
+
+    // ---- signed out
+
+    /** Whoever signs in next has a Drive of their own, and it has no file for this book. */
+    @Test fun nothingOfAnAccountThatSignedOutIsSent() = runTest {
+        for (unreachable in listOf(false, true)) {
+            val disk = TestDisk(folder.newFolder())
+            val drive = MemoryDrive().also { if (unreachable) it.refuse = { 503 } }
+            val phone = Phone(disk, TestClock { currentTime }, drive)
+            phone.handOver(handoff(record(), null))
+            phone.hears(5 * MIN)
+            phone.retry.isSet = true
+            phone.ownership.forget()
+            assertTrue(phone.store.state.forgets)
+            assertNotNull(phone.store.state.kept) // for the screens
+            assertFalse(phone.retry.isSet)
+            // On pause and stop, while playing, from the job, and in the process after this one.
+            assertEquals(Sent.Nothing, phone.sender.sendNow())
+            phone.clock.moreMs += HOUR
+            assertEquals(Sent.Nothing, phone.sender.onPlayingTick())
+            phone.ownership.pageGone()
+            assertFalse(phone.retry.isSet)
+            val later = Phone(disk, TestClock { currentTime }, drive)
+            assertEquals(Sent.Nothing, later.sender.sendNow())
+            assertFalse(later.retry.isSet || runAgain(Sent.Nothing, later.store.state))
+            assertTrue(drive.requests.isEmpty())
+        }
+    }
+
+    @Test fun signingOutStopsASendOnItsWay() = runTest {
+        for (moment in listOf("before the look", "before the write")) {
+            val drive = MemoryDrive()
+            val phone = Phone(TestDisk(folder.newFolder()), TestClock { currentTime }, drive)
+            phone.handOver(handoff(record(), null))
+            phone.hears(5 * MIN)
+            var asked = 0
+            val at = if (moment == "before the look") 1 else 2
+            drive.onItsWay = { if (++asked == at && !it.isWrite) phone.ownership.forget() }
+            if (at == 2) repeat(3) { drive.put("{}", "progress/other$it.json") } // a second page to read
+            assertEquals(moment, Sent.Nothing, phone.sender.sendNow())
+            assertTrue(moment, drive.writes.isEmpty())
+            assertFalse(moment, phone.retry.isSet)
+            assertNotNull(moment, phone.store.state.kept)
+        }
+    }
+
+    /** What is not on disk then is cleaned up at the next start, and not by a job. */
+    @Test fun signingOutWithAFullDiskSetsNoRetry() = runTest {
+        val phone = away()
+        phone.hears(5 * MIN)
+        disk.full = true
+        runCatching { phone.ownership.forget() }
+        assertEquals(Sent.Nothing, phone.sender.sendNow())
+        assertFalse(phone.retry.isSet)
+    }
 }

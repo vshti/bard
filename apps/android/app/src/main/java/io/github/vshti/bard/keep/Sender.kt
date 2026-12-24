@@ -54,7 +54,10 @@ class Sender(
         lastTryMs = clock.elapsedMs()
         return ownership.sending {
             val sent = attempt()
-            val result = if (store.flush()) sent else Sent.Later
+            val result = when {
+                !store.flush() || sent == Sent.Later -> if (store.state.forgets) Sent.Nothing else Sent.Later
+                else -> sent
+            }
             if (result == Sent.Later || store.state.hasToSend) retry.set() else retry.cancel()
             result
         } ?: Sent.Nothing
@@ -70,7 +73,7 @@ class Sender(
         if (!store.read()) return Sent.Later
         val moves = store.moves // first: one that comes in between counts
         val before = store.state
-        if (!before.hasUnsent) return Sent.Nothing
+        if (before.forgets || !before.hasUnsent) return Sent.Nothing
         val book = before.handoff!!.book
         if (before.handoff.question || before.stopped) return Sent.Kept
         retry.set()
@@ -79,6 +82,7 @@ class Sender(
         val found = files.read(book.fileName)
         if (found == Remote.Unreachable) return Sent.Later
         val what = synchronized(store) {
+            if (store.state.forgets) return Sent.Nothing // signed out meanwhile
             // Native has moved meanwhile, so this answer is about another version.
             if (store.state.base != before.base) return Sent.Later
             val inDrive = (found as? Remote.Found)?.let { recordIn(it.text, book.id) }
@@ -94,7 +98,7 @@ class Sender(
         }
         // Asked just before the request: a look can have found something newer since [before], also when the move
         // to it was called off.
-        fun mayWrite() = ownership.maySend() && store.moves == moves && store.state.run { sending == what && !stopped }
+        fun mayWrite() = ownership.maySend() && store.moves == moves && store.state.run { sending == what && !stopped && !forgets }
         return when (val written = files.write(book.fileName, what.record.toJson(), ::mayWrite)) {
             is Written.Done -> {
                 store.written(what, what.record, written.version)

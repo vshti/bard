@@ -34,8 +34,11 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
         /** Where the player got to off screen, for a page whose controller has let go. The next event takes it along. */
         internal var late: JSONObject? = null
 
-        /** Off screen the place is native's, and telling it would only wake the page four times a second. */
-        internal val rests: Boolean get() = !shown && !acts
+        /**
+         * Off screen the place is native's, and telling it would only wake the page four times a second. Also when
+         * the page never said that it let go: Android had stopped it, or it had not even taken hold.
+         */
+        internal val rests: Boolean get() = !shown && !(acts && playback.mayWebWrite())
 
         /** This page was given the place: what an earlier one had is not this one's. */
         @Volatile

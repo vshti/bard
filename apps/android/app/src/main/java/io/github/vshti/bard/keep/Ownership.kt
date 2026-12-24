@@ -99,9 +99,9 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         if (!standing.onScreen) standing = standing.copy(owner = Owner.Native)
     }
 
-    /** The page ended or starts anew, while the service lives on. */
+    /** The page ended or starts anew, while the service lives on. Bard counts as off screen until [shown] says it of a new one. */
     fun pageGone() = synchronized(store) {
-        standing = standing.copy(owner = Owner.Native, given = false)
+        standing = Standing(Owner.Native, onScreen = false, given = false, visit = standing.visit + 1)
         retryIfUnsent()
     }
 
@@ -119,9 +119,16 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         true
     }
 
-    /** The listener has signed out. Throws IOException when something may still be on disk. */
-    fun forget() = synchronized(store) {
+    /**
+     * The listener has signed out. [last] is where the player was, if the screens have not handed that over: they
+     * may have failed to save it, so native keeps it for them. Throws IOException when something may still be on disk.
+     */
+    fun forget(last: HeardPlace? = null) = synchronized(store) {
         retry.cancel()
+        if (last != null && owner != Owner.Native) {
+            standing = standing.copy(owner = Owner.Native, given = false)
+            store.save(last)
+        }
         store.forget()
     }
 

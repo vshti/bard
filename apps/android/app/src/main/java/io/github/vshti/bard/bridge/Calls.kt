@@ -39,6 +39,8 @@ class Calls(
     private val isSignedOut: () -> Boolean,
     private val putCover: suspend (bookId: String, image: ByteArray?) -> Unit,
     private val dropToken: suspend () -> Unit,
+    /** Resolves once it is on disk that nobody is signed in; false when that failed. */
+    private val signOutIsOnDisk: suspend () -> Boolean,
 ) {
     // ---- the player
 
@@ -100,21 +102,27 @@ class Calls(
     /**
      * Stops the sound, and drops all that native stored about the account and its books. Each step is taken
      * whatever becomes of the others. The first thing [dropToken] does is to remember that nobody is signed in,
-     * so nothing is sent or loaded meanwhile.
+     * so nothing is sent or loaded meanwhile. Nothing is dropped before that is on disk too: else a process that
+     * ends here would come back signed in, with its books gone.
+     *
+     * If that can't be written, signing out goes on, as it is what the listener wants. It is tried again when the
+     * rest has made room. Throws IOException if it fails then too: Bard is signed out until its process ends.
      */
     suspend fun signOut() = coroutineScope {
         val token = async(start = CoroutineStart.UNDISPATCHED) { dropToken() }
+        var onDisk = false
         try {
-            forget()
+            forget { onDisk = signOutIsOnDisk() }
         } finally {
             token.await()
+            if (!onDisk && !signOutIsOnDisk()) throw IOException("not on disk")
         }
     }
 
     /** What signing out leaves behind if the process ends in the middle of it. */
-    suspend fun forget() {
+    suspend fun forget(first: suspend () -> Unit = {}) {
         try {
-            playback.signOut().await()
+            playback.signOut(first).await()
         } finally {
             putCover("", null)
         }

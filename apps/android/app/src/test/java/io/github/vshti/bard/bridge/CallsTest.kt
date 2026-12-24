@@ -13,6 +13,7 @@ import io.github.vshti.bard.keep.Unusable
 import io.github.vshti.bard.keep.goTo
 import io.github.vshti.bard.keep.handoff
 import io.github.vshti.bard.keep.handoffJson
+import io.github.vshti.bard.keep.isWrite
 import io.github.vshti.bard.keep.record
 import io.github.vshti.bard.place.isoOf
 import io.github.vshti.bard.play.Bard
@@ -45,10 +46,13 @@ private class Window(private val bard: Bard, val stage: Stage) {
     val covers = mutableListOf<Pair<String, ByteArray?>>()
     val steps = mutableListOf<String>()
     var tokenGone: CompletableDeferred<Unit> = CompletableDeferred(Unit)
+    var markWaits: CompletableDeferred<Unit> = CompletableDeferred(Unit)
+    var marked: () -> Boolean = { true }
     val calls = Calls(
         screen, bard.playback, { signedOut },
         { id, image -> covers += id to image },
         { signedOut = true; steps += "signed out, ${bard.state}"; tokenGone.await() },
+        { markWaits.await(); marked().also { steps += "on disk: $it, ${if (bard.keep.state?.handoff == null) "empty" else "a book"}" } },
     )
     /** Everything the page heard, in order. */
     val heard = mutableListOf<JSONObject>()
@@ -238,6 +242,28 @@ class CallsTest {
         assertEquals("not-on-screen", code { old.calls.takeBack() })
     }
 
+    /** Reloaded or crashed, and Bard has left before the new page is there: that one asks before it hears of it. */
+    @Test fun aPageThatComesWhenBardIsGoneAgainTakesNothing() = bard { old ->
+        ready()
+        old.opens()
+        old.takes()
+        old.screen.end()
+        old.leaves()
+        now()
+        val new = Window(this, old.stage)
+        new.screen.pageStarted()
+        new.screen.listen { new.heard += it }
+        assertEquals("not-on-screen", code { new.calls.takeBack() })
+        drive.requests.clear()
+        plays(20 * SECOND)
+        session.pause()
+        now()
+        assertTrue(drive.requests.any { it.isWrite })
+        new.screen.start()
+        new.takes()
+        assertTrue(new.calls.mayWrite())
+    }
+
     // ---- what the page hears
 
     @Test fun thePageHearsThePlayer() = bard { page ->
@@ -400,6 +426,36 @@ class CallsTest {
         assertEquals(PlayState.Playing, state)
     }
 
+    /** The answer that gave it the place came when Bard had left again, so its controller never took hold, and has nothing to let go. */
+    @Test fun aPageThatNeverTookHoldIsLeftAlone() = bard { page ->
+        ready()
+        page.opens()
+        page.takes()
+        page.leaves()
+        page.calls.leave()
+        now()
+        page.heard.clear()
+        session.play()
+        pass(3 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertEquals(emptyList<JSONObject>(), page.of("position").drop(1)) // one, for the state that follows it
+        assertEquals(emptyList<JSONObject>(), page.of("action"))
+    }
+
+    /** Android stopped the page before it could say anything. */
+    @Test fun aPageThatSleepsIsNotWokenOnceNativeHasThePlace() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        page.leaves()
+        pass(16 * SECOND)
+        page.heard.clear()
+        pass(5 * SECOND)
+        assertEquals(emptyList<JSONObject>(), page.heard)
+    }
+
     /** A Play that waited for the screens is theirs in the same moment in which they own the place. */
     @Test fun aPlayThatWaitedReachesThePage() = bard { page ->
         ready()
@@ -448,10 +504,13 @@ class CallsTest {
         page.calls.pause()
         page.calls.play()
         pass(SECOND)
+        // The page has saved this.
+        page.hands { put("record", JSONObject(record(ms = 10 * MIN + 21 * SECOND).toJson())) }
         retry.isSet = true
         page.heard.clear()
         page.calls.signOut()
-        assertEquals("signed out, Playing", page.steps.single()) // before anything else
+        assertEquals("signed out, Playing", page.steps.first()) // before anything else
+        assertEquals("on disk: true, a book", page.steps.drop(1).single())
         assertEquals(PlayState.Idle, state)
         assertEquals("idle", page.of("state").last().getString("state"))
         assertFalse(playback.wantsSound || engine.loaded)
@@ -485,6 +544,26 @@ class CallsTest {
         val back = page.takes().getJSONObject("place")
         assertEquals("f1", back.getJSONObject("kept").getString("partFileId"))
         assertTrue(back.isNull("live"))
+        assertNull(keep.state!!.handoff)
+        assertFalse("b1" in File(testDisk.dir, "place.json").readText())
+    }
+
+    /** The page saves while it has the place, but it can fail, and then nobody else has this. */
+    @Test fun signingOutKeepsWhatThePageDidNotHandOver() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        pass(40 * SECOND)
+        page.calls.pause()
+        page.calls.signOut()
+        assertEquals(PlayState.Idle, state)
+        assertFalse(page.calls.mayWrite()) // so it asks for it
+        val kept = page.takes().getJSONObject("place").getJSONObject("kept")
+        assertEquals("f1", kept.getString("partFileId"))
+        assertEquals(10 * MIN + 40 * SECOND, kept.getLong("partOffsetMs") + 100)
+        assertEquals(isoOf(clock.nowMs()), kept.getString("listenedAt"))
         assertNull(keep.state!!.handoff)
         assertFalse("b1" in File(testDisk.dir, "place.json").readText())
     }
@@ -525,6 +604,40 @@ class CallsTest {
         page.tokenGone.complete(Unit)
         now()
         assertTrue(done.isCompleted)
+    }
+
+    /** If the process ended with the books gone and no mark, the next start would show Bard signed in. */
+    @Test fun signingOutForgetsNothingBeforeItIsOnDisk() = bard { page ->
+        plays(SECOND)
+        page.opens()
+        page.takes()
+        page.markWaits = CompletableDeferred()
+        val done = test.launch { page.calls.signOut() }
+        now()
+        assertEquals(PlayState.Idle, state) // the sound waits for no disk
+        assertFalse(keep.state!!.forgets || done.isCompleted)
+        page.markWaits.complete(Unit)
+        now()
+        assertTrue(keep.state!!.forgets && done.isCompleted) // the second just heard is kept for the page
+    }
+
+    @Test fun signingOutTriesTheMarkAgainOnceThereIsRoom() = bard { page ->
+        ready()
+        page.opens()
+        page.takes()
+        page.marked = { keep.state!!.handoff == null }
+        assertNull(code { page.calls.signOut() })
+        assertEquals(listOf("on disk: false, a book", "on disk: true, empty"), page.steps.drop(1))
+    }
+
+    @Test fun signingOutSaysWhenTheMarkIsNotOnDisk() = bard { page ->
+        ready()
+        page.opens()
+        page.takes()
+        page.marked = { false }
+        assertEquals("disk", code { page.calls.signOut() })
+        assertNull(keep.state!!.handoff)
+        assertEquals(1, page.covers.size)
     }
 
     @Test fun signingOutWithAFullDiskSaysSoAndDoesTheRest() = bard { page ->

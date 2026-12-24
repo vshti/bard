@@ -397,16 +397,19 @@ class Playback(
     fun mayWebWrite(): Boolean = keep.mayWebWrite()
 
     /**
-     * The listener has signed out: the sound stops, and all that is stored about the account and its books goes.
+     * The listener has signed out: the sound stops, and all that is stored about the account and its books goes,
+     * but for places that the screens lack. The sound stops at once, and nothing goes before [first] is done.
      * Throws IOException when some of it may still be on disk.
      */
-    fun signOut(): Deferred<Unit> {
+    fun signOut(first: suspend () -> Unit = {}): Deferred<Unit> {
         halt()
+        val last = heardPlace()?.takeUnless { it.isAt(keep.state?.place) }
         empty()
         return scope.async {
             try {
                 saving?.join() // a pause just now is among what the screens get
-                keep.forget().await()
+                first()
+                keep.forget(last).await()
             } finally {
                 empty() // a press of a button meanwhile
                 listeners.toList().forEach { it.rested() }
@@ -541,9 +544,14 @@ class Playback(
     }
 
     private fun save(finished: Boolean = false, sought: Boolean = false) {
-        if (!heard) return
+        heardPlace(finished)?.let { store(it, sought) }
+    }
+
+    /** Null as long as nothing was heard since the load. */
+    private fun heardPlace(finished: Boolean = false): HeardPlace? {
+        if (!heard) return null
         val spot = placeNow()
-        store(HeardPlace(fileIds, spot.partIndex, spot.offsetMs, speed, heardAtMs, finished), sought)
+        return HeardPlace(fileIds, spot.partIndex, spot.offsetMs, speed, heardAtMs, finished)
     }
 
     private fun store(place: HeardPlace, sought: Boolean = false) {

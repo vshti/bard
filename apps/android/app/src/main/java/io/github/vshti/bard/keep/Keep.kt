@@ -65,8 +65,8 @@ class Keep(
     fun takeBack(live: suspend () -> Live?): Deferred<GivenBack> = inTurn { ownership.takeBack(live) }
     fun returned(id: Long, live: suspend () -> Live?): Deferred<GivenBack?> = inTurn { ownership.returned(id, live) }
 
-    /** See [PlaceStore.forget]. */
-    fun forget(): Deferred<Unit> = inTurn { ownership.forget() }
+    /** See [Ownership.forget] and [PlaceStore.forget]. */
+    fun forget(last: HeardPlace?): Deferred<Unit> = inTurn { ownership.forget(last) }
 
     fun sendNow(): Deferred<Sent> = inTurn { sender.sendNow() }
     fun onPlayingTick(): Deferred<Sent?> = inTurn { sender.onPlayingTick() }

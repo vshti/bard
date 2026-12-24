@@ -24,6 +24,7 @@ import io.github.vshti.bard.drive.askForAccess
 import io.github.vshti.bard.drive.isSignedOut
 import io.github.vshti.bard.drive.reasonOf
 import io.github.vshti.bard.drive.sharedTokens
+import io.github.vshti.bard.drive.signOutIsOnDisk
 import io.github.vshti.bard.drive.toFailure
 import io.github.vshti.bard.drive.toGrant
 import io.github.vshti.bard.keep.PhoneClock
@@ -63,7 +64,10 @@ class BardPlugin : Plugin() {
         googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
         val playback = sharedPlayback(app)
         screen = (shared ?: Stage(playback, PhoneClock).also { shared = it }).Screen()
-        calls = Calls(screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut)
+        calls = Calls(
+            screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut,
+            { signOutIsOnDisk(app) },
+        )
         val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) = screen.pageStarted()
 
@@ -181,25 +185,29 @@ class BardPlugin : Plugin() {
 
     @PluginMethod fun signOut(call: PluginCall) = carryOut(call) { calls.signOut() }
 
+    /**
+     * Without a call when Android made the activity anew behind Google's screen, and the page with it. The access
+     * counts all the same: the new page asks [isSignedIn].
+     */
     private fun onGoogleScreenClosed(closed: ActivityResult) {
-        val call = signingIn ?: return
+        val call = signingIn
         signingIn = null
         val data = closed.data ?: return call.finish(granted = false)
         try {
             call.finish(Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data))
         } catch (e: ApiException) {
             if (e.statusCode == CommonStatusCodes.CANCELED) call.finish(granted = false)
-            else call.reject(e.toFailure().reason, "network")
+            else call?.reject(e.toFailure().reason, "network")
         } catch (e: Exception) {
-            call.reject(reasonOf(e), "network")
+            call?.reject(reasonOf(e), "network")
         }
     }
 
-    private fun PluginCall.finish(result: AuthorizationResult) =
+    private fun PluginCall?.finish(result: AuthorizationResult) =
         finish(granted = result.toGrant().scopes.containsAll(SCOPES))
 
-    private fun PluginCall.finish(granted: Boolean) {
+    private fun PluginCall?.finish(granted: Boolean) {
         if (granted) tokens.signedIn()
-        resolve(JSObject().put("granted", granted))
+        this?.resolve(JSObject().put("granted", granted))
     }
 }
