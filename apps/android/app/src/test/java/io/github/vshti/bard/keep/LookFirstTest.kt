@@ -184,6 +184,15 @@ class LookFirstTest {
         assertEquals("f1", phone.store.state.moved!!.from!!.partFileId)
     }
 
+    /** The phone was last given the iPad's place, and the conflict holds only older ones. */
+    @Test fun neverGoesBackToAnOlderPlace() = runTest {
+        val phone = phone()
+        val given = theirs("f2", 3 * MIN, NOON - MIN)
+        phone.handOver(handoff(given, drive.put(given)))
+        drive.put(theirs().copy(pendingConflict = listOf(entry(record()))))
+        assertEquals(Look.Stay, phone.looks())
+    }
+
     // ---- this same device (R21)
 
     @Test fun aLaterRecordOfThisSameDeviceCounts() = runTest {
@@ -339,6 +348,22 @@ class LookFirstTest {
         }
     }
 
+    @Test fun nearTheChosenPlaceThereIsNothingToSettle() = runTest {
+        val phone = chose(record())
+        drive.put(theirs("f2", 5 * MIN + 30_000, NOON - HOUR))
+        assertEquals(Look.Stay, phone.looks())
+        assertFalse(phone.store.state.stopped)
+    }
+
+    /** Then the place has a time again. */
+    @Test fun afterListeningFromTheChoiceTheTimesDecide() = runTest {
+        val phone = chose(record())
+        phone.hears("f2", 30 * MIN)
+        drive.put(theirs(atMs = NOON + HOUR))
+        phone.moves()
+        assertEquals(30 * MIN, phone.store.state.moved!!.from!!.partOffsetMs)
+    }
+
     // ---- no answer, or too late
 
     @Test fun withoutAnAnswerNothingChanges() = runTest {
@@ -433,6 +458,18 @@ class LookFirstTest {
         assertEquals(state, phone.store.state)
     }
 
+    /** A send reads a later time just between the two. */
+    @Test fun aTimeReadMeanwhileDoesNotKeepTheMove() = runTest {
+        val phone = away()
+        drive.put(theirs())
+        val turn = LookTurn()
+        phone.look.lookFirst(turn)
+        phone.store.saw(listOf(NOON + HOUR))
+        phone.look.undo(turn)
+        assertEquals("f1", phone.store.state.place!!.partFileId)
+        assertEquals(NOON + HOUR, phone.store.state.latest["b1"])
+    }
+
     // ---- beside others
 
     @Test fun doesNothingOnceTheScreensOwnThePlace() = runTest {
@@ -446,6 +483,20 @@ class LookFirstTest {
         assertEquals(Look.NoAnswer, look.await())
         assertNull(phone.store.state.moved)
         assertNull(phone.store.state.known)
+    }
+
+    /** The screens came and went while Drive was asked, and left another place with the same version. */
+    @Test fun anAnswerForAnEarlierHandOffChangesNothing() = runTest {
+        val phone = away()
+        val base = phone.store.state.base
+        drive.put(theirs())
+        drive.before = {
+            drive.before = {}
+            phone.handOver(handoff(record("f2", 5 * MIN, isoOf(NOON - 2 * HOUR)), base))
+        }
+        assertEquals(Look.NoAnswer, phone.looks())
+        assertEquals("f2", phone.store.state.place!!.partFileId)
+        assertNull(phone.store.state.moved)
     }
 
     /** Its own write arrives while the look reads: what it read can be from before that. */

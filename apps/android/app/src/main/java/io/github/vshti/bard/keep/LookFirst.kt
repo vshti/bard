@@ -5,7 +5,6 @@ import io.github.vshti.bard.drive.Remote
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.PendingOpenResult
 import io.github.vshti.bard.place.ProgressRecord
-import io.github.vshti.bard.place.entryOf
 import io.github.vshti.bard.place.findPlace
 import io.github.vshti.bard.place.listenedAtOf
 import io.github.vshti.bard.place.pickLatest
@@ -108,7 +107,8 @@ private fun weigh(state: Stored, found: Remote): Look {
     val book = handoff.book.files
     val record = recordIn(found.text, handoff.book.id) ?: return Look.Leave
     val here = state.here
-    val latest = pickLatest(questionOf(record, here, handoff.device.id), handoff.device.id, book).latest
+    // This phone's own place needs not be among them: it is weighed by its time below.
+    val latest = pickLatest(PendingOpenResult.Conflict(placesIn(record)), handoff.device.id, book).latest
     if (latest.partFileId == "") return Look.Stay // only marked, never listened to
 
     val chosen = handoff.goTo?.takeIf { state.followed }
@@ -122,13 +122,4 @@ private fun weigh(state: Stored, found: Remote): Look {
     // Without the file, or the time in it, native would have to guess.
     if (latest.partOffsetMs == null || findPlace(latest, book.parts).gone) return Look.Leave
     return Look.Move(latest, record, found.version)
-}
-
-/** The question the web app's `SyncEngine.weigh` would ask, with this device's listening that Drive lacks in it. */
-private fun questionOf(record: ProgressRecord, here: ProgressRecord?, deviceId: String): PendingOpenResult {
-    if (record.pendingConflict.isNullOrEmpty()) return PendingOpenResult.OtherDevice(here, record)
-    val places = placesIn(record)
-    val isUnsent = here?.deviceId == deviceId &&
-        places.none { it.deviceId == deviceId && timeOf(it.listenedAt) >= timeOf(listenedAtOf(here)) }
-    return PendingOpenResult.Conflict(if (isUnsent) places + entryOf(here!!) else places)
 }

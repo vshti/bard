@@ -716,6 +716,27 @@ class PlaybackTest {
         assertEquals(0, drive.requests.size)
     }
 
+    @Test fun aPlaceThatWasJustChosenIsNoLongPause() = bard {
+        val chosen = record("f3", 5 * MIN, isoOf(NOON - 30 * SECOND))
+        handOver(handoff(chosen, drive.put(record())) { put("goTo", goTo(4)).put("latestAt", chosen.listenedAt) })
+        drive.requests.clear()
+        session.play()
+        pass(200)
+        assertEquals("f3", PARTS[playback.shown!!.second.partIndex])
+        assertEquals(0, drive.requests.size)
+    }
+
+    @Test fun aLookIsNotOneForAnotherBook() = bard {
+        iPadWentOn()
+        session.play()
+        pass(200)
+        assertNotNull(playback.live()!!.lookedAtMs)
+        playback.shown()
+        playback.takeBack().await()
+        assertTrue(playback.load(listOf("f1", "f2"), 0, 0))
+        assertNull(playback.live()!!.lookedAtMs)
+    }
+
     /** The choice comes first; a look after it knows its time. */
     @Test fun theLookComesAfterTheChosenPlace() = runTest {
         val chosen = record("f3", 5 * MIN, isoOf(NOON - 2 * HOUR))
