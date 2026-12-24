@@ -29,6 +29,7 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -675,25 +676,31 @@ class PlaybackTest {
     }
 
     /**
-     * Bard is opened during the look, also within the very millisecond in which it moves: [turnsLater] is by how
-     * much what follows is behind the answer. The place and the player that the screens get belong together, and
-     * nobody listened yet, whether [pauses] or not.
+     * Bard is opened during the look, [atMs] after Play. The third answer of Drive, and with it the move, comes after
+     * 30 ms, and in that millisecond by [answerTurns] later than that; the pause by [pauseTurns], when there is one.
+     * The place and the player that the screens get belong together, and nobody has listened.
      */
     private suspend fun TestScope.openedDuringTheLook(
-        atMs: Long, turnsLater: Int, pauses: Boolean, isShown: Boolean, takes: suspend Bard.() -> GivenBack,
+        atMs: Long, answerTurns: Int, pauseTurns: Int?, isShown: Boolean, takes: suspend Bard.() -> GivenBack,
     ) {
         Bard(this, TestDisk(folder.newFolder())).run {
             iPadWentOn()
             if (isShown) playback.shown().await()
-            session.play()
-            test.advanceTimeBy(atMs)
-            repeat(turnsLater) { yield() }
-            val back = test.async { takes() }
-            if (pauses) {
-                repeat(turnsLater % 3) { yield() }
+            drive.after = { test.launch { repeat(answerTurns) { yield() } }.join() } // beside both threads of the player
+            val pauses = pauseTurns != null
+            val back = test.async {
+                delay(atMs)
+                takes()
+            }
+            if (pauses) test.launch {
+                delay(atMs)
+                repeat(pauseTurns!!) { yield() }
                 session.pause()
             }
+            now()
+            session.play()
             val place = back.await().place!!
+            pass(0)
             val live = place.live
             assertNull("kept", place.kept)
             assertEquals("moved", place.known == null, place.moved == null)
@@ -728,11 +735,12 @@ class PlaybackTest {
                 back.await()
             },
         )
-        for ((way, takes) in ways) for (pauses in listOf(false, true)) for (atMs in listOf(0L, 5L, 10L, 20L, 29L, 30L, 31L, 60L)) {
-            for (turns in if (atMs == 30L) 0..25 else 0..2) try {
-                runTest { openedDuringTheLook(atMs, turns, pauses, isShown = way == "shown long before", takes) }
+        val pauses = listOf(null) + (0..14)
+        for ((way, takes) in ways) for (atMs in listOf(5L, 29L, 30L, 31L)) for (answer in if (atMs == 30L) 0..14 else 0..0) {
+            for (pause in pauses) try {
+                runTest { openedDuringTheLook(atMs, answer, pause, isShown = way == "shown long before", takes) }
             } catch (e: Throwable) {
-                throw AssertionError("$way, at $atMs + $turns, pause: $pauses: ${e.message}", e)
+                throw AssertionError("$way, at $atMs, answer after $answer, pause after $pause: ${e.message}", e)
             }
         }
     }
