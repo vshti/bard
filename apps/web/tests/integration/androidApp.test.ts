@@ -750,3 +750,191 @@ describe('the account', () => {
     expect(phone.native.handoff).toBeNull();
   });
 });
+
+// ------------------------------------------------------------ fix round 2
+
+describe('a book whose progress the listener deletes', () => {
+  /** Nothing of it is anywhere, however the native part tries. */
+  const gone = (): void => {
+    phone.native.send();
+    expect([phone.native.kept, phone.native.handoff?.record ?? null, phone.local() ?? null, remoteRecord(drive) ?? null]).toEqual([null, null, null, null]);
+  };
+  const forgets = async (): Promise<void> => {
+    await paused();
+    await phone.ctx.services.forget(BOOK);
+    await rest();
+  };
+  const lockedFor = async (ms: number): Promise<void> => {
+    await phone.leave();
+    await wait(ms);
+  };
+
+  test('stays forgotten when the phone is locked, and after coming back', async () => {
+    await forgets();
+    await lockedFor(20_000);
+    gone();
+    await phone.comeBack();
+    await wait(3_000);
+    gone();
+    await lockedFor(20_000);
+    gone();
+  });
+
+  test('stays forgotten after signing out and in', async () => {
+    await forgets();
+    await phone.ctx.handover!.beforeSignOut();
+    void phone.ctx.auth.signOut();
+    await wait(1_000);
+    gone();
+    phone.kill();
+    phone.account.signedIn = true;
+    await phone.boot();
+    await wait(3_000);
+    gone();
+    await lockedFor(20_000);
+    gone();
+  });
+
+  test('stays forgotten when the page ends and starts anew', async () => {
+    await forgets();
+    phone.kill();
+    gone();
+    await phone.boot();
+    await wait(3_000);
+    gone();
+    await lockedFor(20_000);
+    gone();
+    phone.kill();
+    gone();
+  });
+
+  test('stays forgotten with the phone set back an hour', async () => {
+    await paused();
+    vi.setSystemTime(Date.now() - 60 * MIN);
+    await phone.ctx.services.forget(BOOK);
+    await rest();
+    await lockedFor(20_000);
+    gone();
+  });
+
+  test('is there again as soon as somebody listens, on screen or off it', async () => {
+    await forgets();
+    await phone.toggle();
+    phone.player.reach(12 * MIN);
+    await phone.toggle();
+    expect([minOf(phone.local()), inDrive()]).toEqual([12, 12]);
+    await phone.ctx.services.forget(BOOK);
+    await rest();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(14 * MIN);
+    phone.native.stop();
+    phone.native.send();
+    expect(inDrive()).toBe(14);
+    await phone.comeBack();
+    expect(minOf(phone.local())).toBe(14);
+  });
+
+  test('a first listening that the page could not save is kept', async () => {
+    const set = phone.kv.set;
+    phone.kv.set = async (key, v) => {
+      if (key.startsWith('progress/')) throw new Error('full');
+      await set(key, v);
+    };
+    await phone.boot();
+    await phone.open();
+    await phone.toggle();
+    phone.player.reach(10 * MIN);
+    await phone.toggle();
+    expect(phone.local()).toBeUndefined();
+    await phone.leave();
+    await wait(20_000);
+    expect(minOf(phone.native.kept)).toBe(10);
+    phone.native.send();
+    expect(inDrive()).toBe(10);
+    expect(unhandled.splice(0).map(String)).toEqual(expect.arrayContaining(['Error: full'])); // each save that failed
+  });
+
+  test('forgotten just as Bard comes back: what was heard off screen goes too', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    phone.native.stop();
+    let accept!: () => void;
+    phone.native.waits.returned = new Promise((resolve) => (accept = resolve)); // the page has the place, and native has not heard so
+    phone.native.showAgain();
+    await rest();
+    const forgotten = phone.ctx.services.forget(BOOK);
+    await wait(1_000);
+    accept();
+    await wait(1_000);
+    await forgotten;
+    await rest();
+    gone();
+    await lockedFor(20_000);
+    gone();
+  });
+
+  test('is not forgotten while native keeps the place: it would come back', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    phone.native.stop();
+    phone.native.waits.returned = new Promise(() => {});
+    phone.native.showAgain();
+    await rest();
+    const forgotten = phone.ctx.services.forget(BOOK).then(() => 'forgotten', () => 'refused');
+    await wait(20_000);
+    expect(await forgotten).toBe('refused');
+    expect(inDrive()).toBe(10);
+  });
+
+  // Ended: Drive's file goes first, so the place may still be on this phone, as if another device had forgotten it.
+  test.each([
+    ['locked', ['forgotten: ,,']],
+    ['ended', [',,', ',10,', ',10,10']],
+  ] as const)('%s at any moment of the forgetting: native never brings it back', async (how, ends) => {
+    /** Where the book is: what native would send, on this phone, in Drive. */
+    const seen = new Set<string>();
+    for (let moment = 0; moment < 40; moment++) {
+      if (moment) phone.kill();
+      drive = new FakeDrive();
+      phone = new Phone();
+      await paused();
+      phone.native.latencyMs = moment % 2;
+      const forgotten = phone.ctx.services.forget(BOOK).then(() => 'forgotten', () => 'refused');
+      for (let i = 0; i < moment; i++) await (i % 3 ? Promise.resolve() : new Promise((resolve) => setImmediate(resolve)));
+      if (how === 'locked') {
+        await lockedFor(20_000);
+        phone.native.send();
+        const here = [phone.native.kept, phone.local() ?? null, remoteRecord(drive)].map((r) => r && minOf(r)).join();
+        seen.add(`${await forgotten}: ${here}`);
+      } else {
+        phone.kill();
+        await wait(1_000);
+        phone.native.send();
+        phone.native.latencyMs = 0;
+        await phone.boot();
+        await wait(3_000);
+        seen.add([phone.native.kept, phone.local() ?? null, remoteRecord(drive)].map((r) => r && minOf(r)).join());
+      }
+    }
+    expect([...seen].sort()).toEqual(ends);
+  }, 60_000);
+
+  test('on another device: leaving does not put it back, and new listening does', async () => {
+    await paused();
+    drive.removeAppData(NAME);
+    await phone.ctx.controller.recheck();
+    await rest();
+    await lockedFor(20_000);
+    expect([phone.native.kept, phone.native.send(), remoteRecord(drive) ?? null]).toEqual([null, 'nothing', null]);
+    phone.native.play();
+    phone.native.hear(12 * MIN);
+    phone.native.stop();
+    phone.native.send();
+    expect(inDrive()).toBe(12);
+  });
+});

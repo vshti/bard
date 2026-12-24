@@ -61,6 +61,7 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
     var latestMs = 0L
     var chosen: Long? = null
     var n = 0L
+    private var forgottenAt: Long? = null
     private var takenKept: KeptPlace? = null
     private var takenVersion: String? = null
 
@@ -107,6 +108,16 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
         n++
     }
 
+    /** As `SyncEngine.forget`: each one is told from the last, also when the date is set back. */
+    fun forget(nowMs: Long) {
+        drive.entries.clear()
+        record = null
+        base = null
+        unsent = false
+        chosen = null
+        forgottenAt = if (forgottenAt == nowMs) nowMs + 1 else nowMs
+    }
+
     /** Opens the book and sends what waits; what was written there meanwhile is weighed first. */
     fun flush() {
         val inDrive = drive.record
@@ -144,6 +155,7 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
         put("unsent", unsent)
         put("latestAt", if (latestMs > 0) isoOf(latestMs) else JSONObject.NULL)
         chosen?.let { put("goTo", goTo(n, "f1", it * MIN)) }
+        if (record == null) put("forgottenAt", forgottenAt ?: JSONObject.NULL)
     }
 
     /**
@@ -283,8 +295,8 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         }
         drive.before = { fate.step() }
         drive.after = {
-            if ("alt=media" in it.url) {
-                val inDrive = drive.record!!
+            val inDrive = drive.record
+            if ("alt=media" in it.url && inDrive != null) { // null: forgotten, and native still asks for the file it knew
                 if (currentCoroutineContext()[OfLook.Key] == null) {
                     readMs = timeOf(inDrive.listenedAt!!)
                 } else {
@@ -360,6 +372,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val before = phone.store.state
         phone = Phone(disk, clock, drive, retry)
         here = false
+        stale = null
         writeOnItsWay = false
         sendsNow = 0
         val there = phone.store.state
@@ -434,6 +447,30 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         if (!here) comeBack()
         flushHere()
         assertEquals("in Drive", last, drive.record?.number ?: 0)
+    }
+
+    /** Heard before the listener forgot the book, and never saved. */
+    private var stale: HeardPlace? = null
+
+    /** The listener forgets the book, and native hears of it. Its disk works then, and the process doesn't end. */
+    fun forgetHere() {
+        fate.left = -1
+        if (disk.full) return
+        stale = phone.heard("f1", ++number * MIN)
+        screens.forget(clock.nowMs())
+        last = 0
+        durable = 0
+        handOver()
+        phone.store.state.run { assertNull("the place after it", goTo ?: place) }
+    }
+
+    /** What was heard before that is only stored now: the player had it, and the screens did not. */
+    fun saveStale() {
+        val state = phone.store.state
+        val place = stale ?: return
+        if (phone.ownership.mayWebWrite() || state.handoff?.forgottenAt == null) return
+        assertEquals("a forgotten place", Saving.Forgotten, phone.ownership.save(place))
+        assertEquals("changed by a forgotten place", state, phone.store.state)
     }
 
     fun chooseHere() {

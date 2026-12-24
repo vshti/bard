@@ -157,7 +157,7 @@ data class Stored(
 
 /**
  * Where the player was, by [Clock.nowMs] at [atMs]. Give it only after sound or a seek: a place that was
- * only loaded wasn't listened to.
+ * only loaded wasn't listened to. [under] is [forgettingOf] at that moment.
  */
 data class HeardPlace(
     val fileIds: List<String>,
@@ -166,10 +166,24 @@ data class HeardPlace(
     val speed: Double,
     val atMs: Long,
     val finished: Boolean = false,
+    val under: Long? = null,
 ) {
     internal fun isOf(handoff: Handoff?) =
         handoff != null && fileIds == handoff.book.files.parts.map { it.fileId } && partIndex in fileIds.indices
+
+    /**
+     * Whether the listener has forgotten the book since. The order tells, as the date can be set back; the
+     * time only counts when the book had no hand-off yet.
+     */
+    internal fun isForgotten(handoff: Handoff): Boolean {
+        val forgottenAt = handoff.forgottenAt ?: return false
+        return if (under != null) under != forgottenAt else atMs <= forgottenAt
+    }
 }
+
+/** Which forgetting of these files' book native knows of: 0 is none, and null that it has no hand-off of the book. */
+fun Handoff?.forgettingOf(fileIds: List<String>): Long? =
+    this?.takeIf { h -> fileIds == h.book.files.parts.map { it.fileId } }?.run { forgottenAt ?: 0 }
 
 enum class Saving {
     OnDisk,
@@ -182,6 +196,9 @@ enum class Saving {
 
     /** The loaded files aren't those of the book in the hand-off. */
     OtherBook,
+
+    /** It was heard before the listener forgot the book, so it is gone too. */
+    Forgotten,
 
     /** There is a chosen place to go to first; the one that is left isn't saved. */
     GoToFirst,
@@ -327,6 +344,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
             if (sought) settleGoTo()
             return Saving.OtherBook
         }
+        if (p.isForgotten(state.handoff!!)) return Saving.Forgotten
         if (state.goTo != null && !sought) return Saving.GoToFirst
 
         val state = if (state.goTo != null) state.settled() else state

@@ -14,9 +14,10 @@
  * - `syncbase/<fileName>` last remote `version` seen for that file
  * - `syncq/<fileName>`    queued write plus its `baseVersion`
  * - `chosen/<fileName>`   the user answered a question, and Drive has not taken that answer yet (R10)
+ * - `forgot/<bookId>`     where a native part keeps places too: when the user deleted the progress here (plan 3.1)
  * - `taken/<bookId>`      what `takeBack` stored last (plan 3.1)
  */
-import type { KeptPlace, NativeReturn } from '../../platform/capacitor/bridge';
+import type { Handoff, KeptPlace, NativeReturn } from '../../platform/capacitor/bridge';
 import type { KeyValueStore } from '../../platform/types';
 import {
   AuthExpiredError,
@@ -1893,7 +1894,7 @@ export class SyncEngine {
    */
   handOver(
     bookId: string,
-  ): Promise<{ record: ProgressRecord | null; base: string | null; unsent: boolean; question: boolean; latestAt: string | null }> {
+  ): Promise<Pick<Handoff, 'record' | 'base' | 'unsent' | 'question' | 'latestAt' | 'forgottenAt'>> {
     const queueKey = `syncq/progress/${bookId}.json`;
     return this.locally(async () => {
       let record = (await this.localRecord(bookId)) ?? null;
@@ -1911,7 +1912,9 @@ export class SyncEngine {
       const chosen = await this.local.get<boolean>(chosenKey(`progress/${bookId}.json`));
       const question = !!record?.pendingConflict?.length || !!chosen;
       const latest = this.latest.get(bookId);
-      return { record, base, unsent: queued !== undefined, question, latestAt: latest === undefined ? null : new Date(latest).toISOString() };
+      const forgottenAt = record ? null : ((await this.local.get<number>(`forgot/${bookId}`)) ?? null);
+      const latestAt = latest === undefined ? null : new Date(latest).toISOString();
+      return { record, base, unsent: queued !== undefined, question, latestAt, forgottenAt };
     });
   }
 
@@ -2163,6 +2166,8 @@ export class SyncEngine {
     // In a turn, so no flush or answer is between reading Drive and uploading.
     const release = await this.takeTurn();
     try {
+      // The native part has a place that it would write there again.
+      if (!(await this.gateOpen(files[0]!))) throw new ForgetOfflineError();
       const uploading = this.upload && files.includes(this.upload.fileName) ? this.upload : null;
       try {
         for (const fileName of files) await this.deleteRemote(fileName);
@@ -2173,6 +2178,12 @@ export class SyncEngine {
       await this.locally(async () => {
         // Landed or not: if it is still on its way, its file goes once it ends.
         if (uploading) uploading.forgotten = true;
+        if (this.uploadGate) {
+          // First: killed in between, a player that still has the place must not store it.
+          const now = Date.now();
+          const last = await this.local.get<number>(`forgot/${bookId}`);
+          await this.local.set(`forgot/${bookId}`, last === now ? now + 1 : now);
+        }
         await this.local.del(`progress/${bookId}`);
         await this.local.del(`bookmarks/${bookId}`);
         for (const fileName of files) {

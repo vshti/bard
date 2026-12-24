@@ -128,6 +128,24 @@ class PlaceStoreTest {
         assertEquals(isoOf(ahead + 1), store.state.kept!!.listenedAt)
     }
 
+    /** The order tells; the time only for a place that was heard before the book had a hand-off. */
+    @Test fun whatWasHeardBeforeTheBookWasForgottenIsNotSaved() {
+        for (ms in listOf(NOON - HOUR, NOON, NOON + HOUR)) {
+            val store = with { put("forgottenAt", NOON) }
+            for (under in listOf(0L, NOON - 1, NOON + 1)) {
+                assertEquals(Saving.Forgotten, store.save(heard("f1", 11 * MIN, ms).copy(under = under)))
+                assertEquals(Saving.Forgotten, store.save(heard("f1", 11 * MIN, ms).copy(under = under), sought = true))
+            }
+            if (ms <= NOON) assertEquals(Saving.Forgotten, store.save(heard("f1", 11 * MIN, ms)))
+            assertNull(store.state.kept)
+            assertEquals(Saving.OnDisk, store.save(heard("f1", 11 * MIN, ms).copy(under = NOON)))
+            assertEquals(11 * MIN, store.state.kept!!.partOffsetMs)
+        }
+        with { put("forgottenAt", NOON) }.run {
+            assertEquals(Saving.OnDisk, save(heard("f1", 11 * MIN, NOON + 1)))
+        }
+    }
+
     @Test fun aTimeInsideAConflictCountsToo() {
         val conflict = JSONObject(record().toJson()).put(
             "pendingConflict",

@@ -139,6 +139,8 @@ export interface Handover {
   mayCommand(): Promise<boolean>;
   /** Whether following the answer to this would drop the only copy of a place that was left. */
   mustAsk(question: PendingOpenResult, bookId: string): Promise<boolean>;
+  /** Resolves once the other part has nothing left that the screens lack, or after a few seconds. */
+  allBack(): Promise<void>;
   /**
    * Before signing out: takes back what was heard elsewhere, stops the sound and stores its place. Sends it too if
    * that goes fast. What can't be sent stays stored on this device until the next sign-in, as on the web.

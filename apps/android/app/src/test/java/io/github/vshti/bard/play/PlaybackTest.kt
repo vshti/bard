@@ -1945,4 +1945,128 @@ class PlaybackTest {
         assertEquals(0, page.rested)
         assertEquals(PlayState.Playing, state)
     }
+
+    // ---- a book whose progress the listener deletes
+
+    /** On screen: five seconds from 10 minutes, paused, saved by the page. */
+    private suspend fun Bard.hearsOnScreen(change: JSONObject.() -> Unit = {}) {
+        opens()
+        playback.putHandoff(handoff(change = change)).await()
+        assertTrue(playback.load(PARTS, 0, 10 * MIN))
+        assertTrue(playback.play())
+        pass(5 * SECOND)
+        assertTrue(playback.pause())
+        now()
+    }
+    private suspend fun Bard.forgets() {
+        drive.entries.clear()
+        playback.putHandoff(handoff { put("forgottenAt", clock.nowMs()) }).await()
+        now()
+    }
+    private val waysOut = listOf<Pair<String, Bard.() -> Unit>>(
+        "left" to { leaves() },
+        "left without a word" to { playback.left(clock.elapsedMs()); pass(16 * SECOND) },
+        "page gone" to { playback.pageGone(); now() },
+    )
+
+    @Test fun aForgottenBookStaysForgottenWhenBardLeaves() = runTest {
+        for ((name, goes) in waysOut) for (setBack in listOf(false, true)) for (saved in listOf(true, false)) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                hearsOnScreen()
+                if (saved) playback.putHandoff(handoff(record(ms = 10 * MIN + 5 * SECOND), drive.put(record()))).await()
+                pass(MIN)
+                if (setBack) clock.dateMs -= HOUR
+                forgets()
+                goes()
+                pass(MIN)
+                val case = "$name, set back $setBack, saved $saved"
+                assertNull(case, kept)
+                assertNull(case, drive.record)
+                assertFalse(case, retry.isSet)
+                assertNull(case, back().place!!.run { known ?: this.kept })
+            }
+        }
+    }
+
+    @Test fun aForgottenBookStaysForgottenAfterSigningOut() = runTest {
+        for (saved in listOf(true, false)) Bard(this, TestDisk(folder.newFolder())).run {
+            hearsOnScreen()
+            if (saved) playback.putHandoff(handoff(record(ms = 10 * MIN + 5 * SECOND), drive.put(record()))).await()
+            forgets()
+            playback.signOut().await()
+            assertNull(keep.state!!.handoff)
+            assertNull(back().place)
+        }
+    }
+
+    /** The page could not save it, and nobody else has it. */
+    @Test fun aFirstListeningThatNobodySavedIsKept() = runTest {
+        for ((name, goes) in waysOut) Bard(this, TestDisk(folder.newFolder())).run {
+            hearsOnScreen()
+            goes()
+            pass(SECOND)
+            assertKept("f1", 10 * MIN + 5 * SECOND)
+            assertEquals(name, "phone", drive.record?.deviceId)
+        }
+    }
+
+    /** Also when the date says that it was before that. */
+    @Test fun whatIsHeardAfterForgettingIsKept() = runTest {
+        for ((name, goes) in waysOut) for (setBack in listOf(false, true)) Bard(this, TestDisk(folder.newFolder())).run {
+            val forgottenAt = clock.nowMs()
+            if (setBack) clock.dateMs -= HOUR
+            pass(MIN)
+            hearsOnScreen { put("forgottenAt", forgottenAt) }
+            playback.putHandoff(handoff { put("forgottenAt", forgottenAt).put("speed", 1.5) }).await() // the same one again
+            goes()
+            pass(SECOND)
+            assertKept("f1", 10 * MIN + 5 * SECOND)
+            assertEquals(name, "phone", drive.record?.deviceId)
+        }
+    }
+
+    /** As on the web: what plays on is new listening. */
+    @Test fun aBookThatPlaysOnWhenItIsForgottenIsKeptFromThere() = bard {
+        hearsOnScreen()
+        assertTrue(playback.play())
+        pass(5 * SECOND)
+        forgets()
+        pass(5 * SECOND)
+        leaves()
+        pass(SECOND)
+        assertKept("f1", 10 * MIN + 15 * SECOND)
+    }
+
+    /** It was opened before the hand-off of the book there was replaced: then only the time can tell. */
+    @Test fun anotherBooksHandOffWasThereWhenItWasHeard() = runTest {
+        for (before in listOf(true, false)) Bard(this, TestDisk(folder.newFolder())).run {
+            val atMs = clock.nowMs()
+            hearsOnScreen { getJSONObject("book").put("id", "b2").put("parts", JSONArray().put(JSONObject().put("fileId", "x").put("durationMs", 5))) }
+            pass(SECOND)
+            playback.putHandoff(handoff { put("forgottenAt", if (before) atMs else clock.nowMs()) }).await()
+            leaves()
+            pass(SECOND)
+            if (before) assertKept("f1", 10 * MIN + 5 * SECOND) else assertNull(kept)
+        }
+    }
+
+    /** Forgotten on another device: the page keeps its copy, on a base of nothing. Only new listening puts the book back. */
+    @Test fun aBookForgottenOnAnotherDeviceIsNotPutBackByLeaving() = bard {
+        hearsOnScreen()
+        playback.putHandoff(handoff(record(ms = 10 * MIN + 5 * SECOND))).await()
+        leaves()
+        pass(MIN)
+        assertNull(kept)
+        assertNull(drive.record)
+        session.play()
+        pass(5 * SECOND)
+        session.pause()
+        pass(SECOND)
+        assertEquals("phone", drive.record?.deviceId)
+    }
+
+    private suspend fun Bard.back(): GivenBack {
+        playback.shown().await()
+        return playback.takeBack().await()
+    }
 }

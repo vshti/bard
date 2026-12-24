@@ -267,7 +267,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   async function makeHandoff(): Promise<Handoff | null> {
     const session = controller.session;
     if (!session) return null;
-    const { record, base, unsent, question, latestAt } = await sync.handOver(session.bookId);
+    const { record, base, unsent, question, latestAt, forgottenAt } = await sync.handOver(session.bookId);
     const now = controller.session;
     if (now?.bookId !== session.bookId) return makeHandoff();
     const place = now.goTo; // it may have been reached since
@@ -296,6 +296,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       question: question || undecided,
       goTo,
       latestAt,
+      forgottenAt,
       speed,
       sleep,
       settings: {
@@ -783,6 +784,11 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     }),
   ];
 
+  async function allBack(): Promise<void> {
+    const until = Date.now() + SIGN_OUT_MS;
+    while (phase !== 'here' && !disposed && Date.now() < until) await orChange(pause(until - Date.now()));
+  }
+
   return {
     async start() {
       started = true;
@@ -794,9 +800,9 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     owns,
     mayCommand,
     mustAsk,
+    allBack,
     async beforeSignOut() {
-      const until = Date.now() + SIGN_OUT_MS;
-      while (phase !== 'here' && !disposed && Date.now() < until) await orChange(pause(until - Date.now()));
+      await allBack();
       const playing = get(controllerState)?.playing;
       if (playing) await Promise.race([controller.togglePlay(), pause(OWNER_MS)]).catch(() => {});
       await Promise.race([controller.savesDone(), pause(OWNER_MS)]).catch(() => {});

@@ -83,6 +83,7 @@ data class Handoff(
     val question: Boolean,
     val goTo: ChosenPlace?,
     val latestAt: String?,
+    val forgottenAt: Long?,
     val speed: Double,
     val sleep: Sleep?,
     val settings: HandedSettings,
@@ -107,6 +108,7 @@ data class Handoff(
         .put("question", question)
         .put("goTo", goTo?.let { JSONObject().putPlace(it).put("n", it.n) }.orNull())
         .put("latestAt", latestAt.orNull())
+        .put("forgottenAt", forgottenAt.orNull())
         .put("speed", speed)
         .put("sleep", sleep.toJson())
         .put(
@@ -265,6 +267,7 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
             inner(name).run { ChosenPlace(text("partFileId"), ms("partOffsetMs"), ms("bookPositionMs"), count("n")) }
         },
         latestAt = orNull("latestAt") { text(it) },
+        forgottenAt = orNull("forgottenAt") { count(it) },
         speed = speed("speed"),
         sleep = orNull("sleep") { sleep(it) },
         settings = inner("settings").run {

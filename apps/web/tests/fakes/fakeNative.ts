@@ -105,6 +105,8 @@ export class FakeNative implements BardNative {
   private given = false;
   /** The page's controller has the player, so it does what a headset asks for. */
   acts = false;
+  /** Heard or sought while the screens had the place, and since which forgetting; gone with a load, or a save. */
+  private unsaved: { partFileId: string; partOffsetMs: number; under: number } | null = null;
   /** Signed out, with something the screens lack. */
   private forgets = false;
   private listener: ((e: { shown: boolean; atMs: number }) => void) | null = null;
@@ -121,9 +123,12 @@ export class FakeNative implements BardNative {
     player.onCommand = (command) => {
       if (!this.obeys) this.trespasses.push(command);
       if (command === 'load' || command === 'seek') this.settle();
+      if (command === 'load') this.unsaved = null;
     };
     player.onDone = () => {
-      if (this.ownsPlace) this.save();
+      if (this.ownsPlace) return this.save();
+      const { sources, partIndex, offsetMs } = this.player.loaded!;
+      this.unsaved = { partFileId: sources[partIndex]!.fileId, partOffsetMs: offsetMs, under: this.handoff?.forgottenAt ?? 0 };
     };
   }
 
@@ -133,7 +138,19 @@ export class FakeNative implements BardNative {
   }
   private takeOver(): void {
     this.owner = 'native';
+    const left = this.unsaved;
+    this.unsaved = null;
+    const { goTo } = this.handoff ?? {};
     if (this.player.state === 'playing') this.follow();
+    else if (!goTo || goTo.n <= this.done) this.saveLeft(left);
+  }
+  /** The screens may have failed to save it. Not when they have it, or the listener forgot the book since. */
+  private saveLeft(left: FakeNative['unsaved']): void {
+    const { forgottenAt, record } = this.handoff ?? {};
+    if (!left || (forgottenAt && left.under !== forgottenAt)) return;
+    const there = this.kept ?? this.followed ?? this.known?.record ?? record;
+    const same = there?.partFileId === left.partFileId && Math.abs(there.partOffsetMs! - left.partOffsetMs) <= 2_000;
+    if (!same) this.save();
   }
 
   /** `handoff.goTo` was followed, or is void. */
@@ -198,11 +215,12 @@ export class FakeNative implements BardNative {
     this.waking = null;
     this.given = false;
     this.acts = false;
-    this.owner = 'native';
+    if (!this.ownsPlace) this.takeOver();
   }
 
   /** Android ended the service, and starts it again: what is on disk is all it has. */
   restart(): void {
+    this.unsaved = null;
     this.player.loaded = null;
     this.player.state = 'idle';
     this.owner = 'native';
@@ -268,7 +286,7 @@ export class FakeNative implements BardNative {
     const { action, ...rest } = attempt(this.handoff, this.known, this.kept, this.drive.appData(name), new Date().toISOString());
     if ('record' in rest) {
       const text = JSON.stringify(rest.record);
-      this.drive.writeAppData(name, text);
+      this.drive.putAppData(name, text);
       this.written.push(text);
       const heard = this.kept !== null || (this.known?.heard ?? false);
       this.known = { record: rest.record, version: this.drive.appData(name)!.version, heard };
@@ -395,6 +413,11 @@ export class FakeNative implements BardNative {
       if (this.ownsPlace) this.stop();
       else this.player.pause();
     }
+    if (!this.ownsPlace) {
+      this.owner = 'native';
+      this.saveLeft(this.unsaved);
+    }
+    this.unsaved = null;
     this.player.loaded = null;
     this.player.emitState('idle');
     this.sleep = null;

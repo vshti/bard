@@ -131,7 +131,7 @@ export function createServices(ctx: AppContext): AppServices {
       editBookmarks(bookId, (list) => list.map((b) => (b.id === id ? { ...b, deleted: true } : b))),
 
     async forget(bookId) {
-      if (ctx.handover) await ctx.handover.ready();
+      await ctx.handover?.allBack(); // or what it has would come back later
       await ctx.sync.forget(bookId);
       progressByBook.update((m) => {
         const next = { ...m };

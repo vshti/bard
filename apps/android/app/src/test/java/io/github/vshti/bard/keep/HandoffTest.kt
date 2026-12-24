@@ -17,7 +17,7 @@ class HandoffTest {
 
     @Test fun readsWhatTheScreensWriteAndWritesTheSame() {
         val json = handoffJson(JSONObject(record().toJson()), "v1") {
-            put("goTo", goTo(7)).put("latestAt", isoOf(NOON)).put("unsent", true).put("question", true)
+            put("goTo", goTo(7)).put("latestAt", isoOf(NOON)).put("forgottenAt", NOON).put("unsent", true).put("question", true)
             put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON))
         }
         val handoff = handoffOf(json)
@@ -25,12 +25,13 @@ class HandoffTest {
         assertEquals(handoff, handoffOf(handoff.toJson()))
         assertEquals("progress/b1.json", handoff.book.fileName)
         assertEquals(7, handoff.goTo!!.n)
+        assertEquals(NOON, handoff.forgottenAt)
         assertTrue(handoff.record!!.clear)
     }
 
     @Test fun everyFieldIsNeededWithItsOwnType() {
         val whole = handoffJson(JSONObject(record().toJson()), "v1") { put("goTo", goTo(1)) }
-        val nullable = setOf("record", "base", "goTo", "latestAt", "sleep")
+        val nullable = setOf("record", "base", "goTo", "latestAt", "forgottenAt", "sleep")
         fun check(at: (JSONObject) -> JSONObject) {
             for (name in at(whole).fieldNames()) {
                 val json = JSONObject(whole.toString())

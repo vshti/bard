@@ -12,7 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 private class MemoryDisk(private val fate: Fate) : Phones {
-    var full = false
+    override var full = false
     override var onWritten: () -> Unit = {}
     override var failed = false
         private set
@@ -90,12 +90,13 @@ class RandomPlaceTest {
     private fun onScreen(random: Random, chance: (Int) -> Boolean): Pair<String, suspend World.() -> Unit> {
         val arrives = chance(80)
         val done = chance(60)
-        return when (random.nextInt(10)) {
+        return when (random.nextInt(11)) {
             0, 1 -> "heard on screen" to { hearHere(); handOver(arrives) }
             2 -> "chosen" to { chooseHere(); handOver(arrives) }
             3 -> "flushed" to { flushHere(); handOver(arrives) }
             4 -> "other device" to { otherDevice() }
             5 -> "service ended" to { throw Killed() }
+            10 -> "forgotten" to { forgetHere() }
             6 -> "left without a word" to { leave(done = false) }
             else -> "left, hand-off $arrives, done $done" to { handOver(arrives); leave(done) }
         }
@@ -112,7 +113,7 @@ class RandomPlaceTest {
             2 -> Ends.OnceMoved
             else -> Ends.Never
         }
-        return when (random.nextInt(20)) {
+        return when (random.nextInt(21)) {
             0, 1, 2 -> "heard" to { hear() }
             3, 4 -> "sent" to { send() }
             5 -> "heard while sending" to { during(afterMs) { hear() } }
@@ -128,6 +129,7 @@ class RandomPlaceTest {
                 during(afterMs) { otherDevice(); look(ends) }
             }
             9 -> "ended" to { throw Killed() }
+            20 -> "a forgotten place saved late" to { saveStale() }
             14 -> "followed" to { follow() }
             15 -> "skipped" to { hear(sought = true) }
             10 -> "back while sending, $rounds" to { during(afterMs) { comeBack(rounds, hears) }; leaveIfCut() }

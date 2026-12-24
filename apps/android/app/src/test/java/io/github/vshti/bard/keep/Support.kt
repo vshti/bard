@@ -61,7 +61,7 @@ fun handoffJson(record: JSONObject? = null, base: String? = null, change: JSONOb
     "book":{"id":"b1","title":"A title","author":"Somebody","read":true,
       "parts":[{"fileId":"f1","durationMs":3600000},{"fileId":"f2","durationMs":3600000},{"fileId":"f3","durationMs":3600000}],
       "chapters":[{"title":"One","startMs":0,"endMs":10800000}]},
-    "record":null,"base":null,"unsent":false,"question":false,"goTo":null,"latestAt":null,"speed":1,"sleep":null,
+    "record":null,"base":null,"unsent":false,"question":false,"goTo":null,"latestAt":null,"forgottenAt":null,"speed":1,"sleep":null,
     "settings":{"skipBackMs":10000,"skipForwardMs":30000,"skipSilence":false,"volumeBoost":false,
       "followLastPosition":true,"resumeAfterCall":true,"pauseOnUnplug":true}}""",
 ).put("record", record.orNull()).put("base", base.orNull()).apply(change)
@@ -82,6 +82,9 @@ interface Phones {
     /** Told when the file has been replaced. */
     var onWritten: () -> Unit
 
+    /** Nothing can be written now. */
+    val full: Boolean
+
     /** The last write did not succeed, so less is on disk than in memory. */
     val failed: Boolean
 
@@ -93,7 +96,7 @@ class TestDisk(val dir: File) : Phones {
     override var onWritten: () -> Unit = {}
     override var failed = false
         private set
-    var full = false
+    override var full = false
 
     /** How many times reading fails from now on. */
     var unreadable = 0
@@ -260,7 +263,8 @@ class Phone(disk: Phones, val clock: TestClock, drive: MemoryDrive, val retry: F
     val look = LookFirst(store, files, ownership)
 
     /** The player is there now. */
-    fun heard(file: String, ms: Long, finished: Boolean = false) = heard(file, ms, clock.nowMs(), finished)
+    fun heard(file: String, ms: Long, finished: Boolean = false) =
+        heard(file, ms, clock.nowMs(), finished).copy(under = store.state.handoff.forgettingOf(PARTS))
     fun leaves() = ownership.left(clock.elapsedMs())
 
     /** Bard is opened, the screens take the place and hand [h] over, and Bard leaves. */

@@ -15,6 +15,7 @@ import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.Saving
 import io.github.vshti.bard.keep.Sleep
+import io.github.vshti.bard.keep.forgettingOf
 import io.github.vshti.bard.keep.TAKEOVER_MS
 import io.github.vshti.bard.keep.looksFirst
 import io.github.vshti.bard.place.BookParts
@@ -152,6 +153,8 @@ class Playback(
     /** There was sound or a seek since the load, so the place may be saved. */
     private var heard = false
     private var heardAtMs = 0L
+    /** [HeardPlace.under] of it. */
+    private var heardUnder: Long? = null
     private var atEnd = false
 
     /** It plays, or would if it could: also while it loads or is suspended. */
@@ -534,7 +537,12 @@ class Playback(
     /** Goes along with the audio. Not when paused: it settles a little then, and that is no listening. */
     private fun follow() {
         if (wants && opened) engine.spot?.let { at = it }
-        if (sounding) heardAtMs = clock.nowMs()
+        if (sounding) heardNow()
+    }
+
+    private fun heardNow() {
+        heardAtMs = clock.nowMs()
+        heardUnder = keep.state?.handoff.forgettingOf(fileIds)
     }
 
     /** The place that counts. */
@@ -551,7 +559,7 @@ class Playback(
     private fun heardPlace(finished: Boolean = false): HeardPlace? {
         if (!heard) return null
         val spot = placeNow()
-        return HeardPlace(fileIds, spot.partIndex, spot.offsetMs, speed, heardAtMs, finished)
+        return HeardPlace(fileIds, spot.partIndex, spot.offsetMs, speed, heardAtMs, finished, heardUnder)
     }
 
     private fun store(place: HeardPlace, sought: Boolean = false) {
@@ -563,7 +571,7 @@ class Playback(
                 Saving.NotOurs -> notSaved(place)
                 Saving.GoToFirst -> if (isNative && wants && starting == null) followChosen()
                 // The disk is tried again with the next one. Of another book there is nothing to keep it in.
-                Saving.OnDisk, Saving.InMemory, Saving.OtherBook, Saving.NoRoom -> Unit
+                Saving.OnDisk, Saving.InMemory, Saving.OtherBook, Saving.Forgotten, Saving.NoRoom -> Unit
             }
         }
     }
@@ -602,7 +610,7 @@ class Playback(
         opened = length != null
         before = null
         heard = true
-        heardAtMs = clock.nowMs()
+        heardNow()
         atEnd = false
         fromRest = false
         newsAtMs = clock.elapsedMs()
@@ -1039,7 +1047,7 @@ class Playback(
             stayAwake(false)
             before = null
             heard = true
-            heardAtMs = clock.nowMs()
+            heardNow()
             started = true
             fromRest = false
             pausedAtMs = null

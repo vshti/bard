@@ -130,19 +130,54 @@ afterEach(() => vi.useRealTimers());
 
 describe('handOver', () => {
   test('nothing known of the book', async () => {
-    expect(await phone(drive).sync.handOver(BOOK)).toEqual({ record: null, base: null, unsent: false, question: false, latestAt: null });
+    expect(await phone(drive).sync.handOver(BOOK)).toEqual({ record: null, base: null, unsent: false, question: false, latestAt: null, forgottenAt: null });
+  });
+
+  test('forgotten: said until there is a new place, also after a restart, and never with the same number again', async () => {
+    const { sync, kv, save } = await handedOver(drive);
+    sync.setUploadGate(async () => true);
+    const nothing = { record: null, base: null, unsent: false, question: false };
+    await sync.forget(BOOK);
+    const first = await sync.handOver(BOOK);
+    expect(first).toMatchObject({ ...nothing, forgottenAt: START });
+    expect(await phone(drive, kv).sync.handOver(BOOK)).toMatchObject({ ...nothing, forgottenAt: START });
+    await save('f1', 11);
+    expect(await sync.handOver(BOOK)).toMatchObject({ record: { partOffsetMs: 11 * MIN }, forgottenAt: null });
+    await sync.forget(BOOK);
+    expect(await sync.handOver(BOOK)).toMatchObject({ ...nothing, forgottenAt: START + 1 });
+  });
+
+  test('forgotten on another device: the place stays here, with nothing to send', async () => {
+    const { sync, local } = await handedOver(drive);
+    drive.files.delete(PROGRESS);
+    await sync.open(BOOK);
+    expect(await sync.handOver(BOOK)).toMatchObject({ record: local(), base: null, unsent: false, forgottenAt: null });
+  });
+
+  test('a book is not forgotten while the native part has the place', async () => {
+    const { sync, kv } = await handedOver(drive);
+    sync.setUploadGate(async () => false);
+    const before = snapshot(kv);
+    await expect(sync.forget(BOOK)).rejects.toThrow();
+    expect([snapshot(kv), inDrive(drive)]).toEqual([before, 'f1@10']);
+  });
+
+  test('without a native part, forgetting leaves nothing behind', async () => {
+    const { sync, kv } = await handedOver(drive);
+    await sync.forget(BOOK);
+    expect([...kv.map.keys()].filter((k) => k.startsWith('forgot'))).toEqual([]);
   });
 
   test('everything sent: the version last written', async () => {
     const { handed, local } = await handedOver(drive);
-    expect(handed).toEqual({ record: local(), base: 'v1', unsent: false, question: false, latestAt: local().listenedAt });
+    expect(handed).toEqual({ record: local(), base: 'v1', unsent: false, question: false, latestAt: local().listenedAt, forgottenAt: null });
   });
 
   test('a queued place goes with the version it is based on', async () => {
     const p = await handedOver(drive);
     await p.save('f1', 20);
     p.kv.map.set(BASE, 'later'); // moved on without weighing the queued place
-    expect(await p.sync.handOver(BOOK)).toEqual({ record: p.local(), base: 'v1', unsent: true, question: false, latestAt: p.local().listenedAt });
+    expect(await p.sync.handOver(BOOK)).toEqual({ record: p.local(), base: 'v1', unsent: true, question: false, latestAt: p.local().listenedAt, forgottenAt: null });
   });
 
   test('an upload on its way still counts as unsent, on the version it goes over', async () => {

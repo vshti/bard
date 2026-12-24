@@ -18,7 +18,7 @@ class FatedFolder(private val dir: File, private val fate: Fate) : Phones {
     override var onWritten: () -> Unit = {}
     override var failed = false
         private set
-    var full = false
+    override var full = false
     override fun open(): Disk = FolderDisk(dir) { step ->
         if (step == "write") {
             failed = full

@@ -12,4 +12,19 @@ export class FakeDrive extends BaseFakeDrive {
   constructor(seedOwnerLibrary = true) {
     super(seedOwnerLibrary ? { tree: ownerLibrary, bytes: audioFixtureBytes } : undefined);
   }
+
+  /** As the native part writes it: the file may be new. */
+  putAppData(name: string, text: string): void {
+    if (this.appData(name)) return this.writeAppData(name, text);
+    const id = `f-app-new-${this.made++}`;
+    const file = { id, name, mimeType: 'application/octet-stream', size: '0', modifiedTime: '', parents: ['appDataFolder'], trashed: false };
+    this['files'].set(id, file);
+    this.writeAppData(name, text);
+  }
+  private made = 0;
+
+  /** Another device deletes it. */
+  removeAppData(name: string): void {
+    this['files'].delete(this.appDataId(name)!);
+  }
 }
