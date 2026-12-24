@@ -2025,6 +2025,17 @@ class PlaybackTest {
         }
     }
 
+    /** The listener's own choice, off screen and without Play. */
+    @Test fun aSkipAfterForgettingIsKept() = bard {
+        hearsOnScreen()
+        forgets()
+        leaves()
+        assertNull(kept)
+        session.forward()
+        pass(SECOND)
+        assertKept("f1", 10 * MIN + 35 * SECOND)
+    }
+
     /** As on the web: what plays on is new listening. */
     @Test fun aBookThatPlaysOnWhenItIsForgottenIsKeptFromThere() = bard {
         hearsOnScreen()
