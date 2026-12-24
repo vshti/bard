@@ -466,6 +466,25 @@ describe('while another book is being opened', () => {
     }, 60_000);
   });
 
+  it('a question that comes while its answer is applied, also to a book opened again, is not asked', async () => {
+    for (const again of [false, true]) {
+      for (let moment = 0; moment < 20; moment++) {
+        const d = await twoBooks('asked', true, 1);
+        const question = d.decision()!;
+        const choice = answer(d, 'local')!;
+        choice.catch(() => {});
+        if (again) void d.open();
+        for (let i = 0; i < moment; i++) await (i % 3 ? Promise.resolve() : vi.advanceTimersByTimeAsync(1));
+        if (!d.controller.isChoosing(BOOK)) break; // the answer is done
+        const asked = vi.fn();
+        d.controller.state.subscribe(() => d.decision() && asked());
+        void d.controller.requestDecision(question);
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect([again, moment, asked.mock.calls.length, d.decision(), d.state().bookMs / MIN]).toEqual([again, moment, 0, null, 5]);
+      }
+    }
+  });
+
   it.each(['a look', 'a question'])('%s that came too early counts after an opening that failed', async (what) => {
     const d = newDevice(new Drive(), 'a');
     await d.open();
