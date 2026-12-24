@@ -5,8 +5,11 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
 import java.net.URL
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
@@ -29,7 +32,7 @@ const val LENGTH_UNKNOWN = -1L
 const val OTHER_RANGE = "Drive answered with another range"
 
 private const val TOKEN_LIMIT_MS = 40_000L
-/** For connecting and for each wait, as Media3's own: an interrupt does not end a wait on a socket. */
+/** For connecting and for each wait, as Media3's own. */
 private const val LIMIT_MS = 8_000
 private const val MOST_REDIRECTS = 5
 private val REDIRECTS = setOf(301, 302, 303, 307, 308)
@@ -37,15 +40,53 @@ private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 /** An answer to a range that brings the whole file is read up to the byte asked for, when that is near. */
 private const val MOST_SKIPPED = 2L * 1024 * 1024
 
+private const val CHUNK = 16 * 1024
+
 private val FILE_ID = Regex("[A-Za-z0-9_-]+")
 private val PART_OF = Regex("""bytes (\d{1,18})-(\d{1,18})/(\d{1,18}|\*)""")
 private val SIZE_OF = Regex("""bytes \*/(\d{1,18})""")
 
 private fun closed() = IOException("closed")
 
+/** The load was given up, for a seek mostly. */
+private class Cancelled : InterruptedIOException("cancelled")
+
+/** Threads that wait for Drive, as [cancellable] says. They end by themselves when there is nothing to do. */
+private val waits = Executors.newCachedThreadPool { Thread(it, "drive").apply { isDaemon = true } }
+
+/**
+ * [work] waits on [connection], and an interrupt doesn't end a wait on a socket. So it is done on another
+ * thread, and an interrupt of this one ends the connection, and with it that wait. Whatever still comes of it
+ * is let go: [work] must change nothing that is used afterwards.
+ */
+private fun <R> cancellable(connection: HttpURLConnection, work: () -> R): R {
+    val cancelled = AtomicBoolean()
+    val waiting = FutureTask {
+        try {
+            work()
+        } finally {
+            // It may have connected only after the other end of this.
+            if (cancelled.get()) connection.disconnect()
+        }
+    }
+    waits.execute(waiting)
+    try {
+        return waiting.get()
+    } catch (e: ExecutionException) {
+        throw e.cause!!
+    } catch (_: InterruptedException) {
+        cancelled.set(true)
+        waits.execute(connection::disconnect) // not here, as it might wait itself
+        Thread.currentThread().interrupt()
+        throw Cancelled()
+    }
+}
+
 /** The text of a network exception can hold the address, and with it a file id: it goes no further. */
 private inline fun <R> network(work: () -> R): R = try {
     work()
+} catch (e: Cancelled) {
+    throw e
 } catch (_: IOException) {
     throw IOException("no answer from Drive")
 } catch (_: RuntimeException) {
@@ -58,7 +99,7 @@ private fun URL.isAt(other: URL) =
 
 /**
  * The bytes of one library file, from the place asked for, for one reader at a time. [open] and [read]
- * block; [close] may come from any thread and ends them. Only `GET`, and the token goes to [base] only.
+ * block; [close] may come from any thread and ends them, and so does an interrupt. Only `GET`, and the token goes to [base] only.
  * No exception of it names a file or a token.
  */
 class DriveStream(
@@ -70,8 +111,26 @@ class DriveStream(
     private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
 ) {
     /** One answer that is being read. [left] is how much it still owes, when it said. */
-    private class Answer(val input: InputStream, var left: Long?) {
+    private class Answer(private val from: HttpURLConnection, private val input: InputStream, var left: Long?) {
         var gave = false
+
+        /** What came in. ExoPlayer reads a few hundred bytes at a time, and not each is worth a change of threads. */
+        private val chunk = ByteArray(CHUNK)
+        private var at = 0
+        private var filled = 0
+
+        fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (at == filled) {
+                val got = cancellable(from) { input.read(chunk) }
+                if (got <= 0) return got
+                at = 0
+                filled = got
+            }
+            val n = minOf(length, filled - at)
+            chunk.copyInto(buffer, offset, at, at + n)
+            at += n
+            return n
+        }
     }
 
     private var fileId = ""
@@ -130,13 +189,10 @@ class DriveStream(
             }
             val most = minOf(length.toLong(), wanted ?: Long.MAX_VALUE, from.left ?: Long.MAX_VALUE).toInt()
             val got = if (most == 0) -1 else try {
-                from.input.read(buffer, offset, most)
-            } catch (e: IOException) {
-                // Android's sockets report an interrupt so, and clear the flag: a cancel, not a lost answer.
-                if (e is InterruptedIOException && e !is SocketTimeoutException) {
-                    Thread.currentThread().interrupt()
-                    throw InterruptedIOException("cancelled")
-                }
+                from.read(buffer, offset, most)
+            } catch (e: Cancelled) {
+                throw e
+            } catch (_: IOException) {
                 // Without a length, a broken answer must not pass for the end of the file.
                 if (from.left == null) throw if (closed) closed() else IOException("no answer from Drive")
                 -1
@@ -234,7 +290,7 @@ class DriveStream(
         sameSize(total)
         size = total
         end = total?.let { minOf(it, asked ?: it) } ?: asked
-        answer = Answer(network { answered.inputStream }, last - first + 1)
+        answer = Answer(answered, network { answered.inputStream }, last - first + 1)
     }
 
     private fun takeWhole(answered: HttpURLConnection) {
@@ -242,18 +298,18 @@ class DriveStream(
         sameSize(total)
         if (total != null && next > total) throw OutOfRange().also { drop() }
         if (next > MOST_SKIPPED) wrong()
-        val input = network { answered.inputStream }
-        val scratch = ByteArray(16 * 1024)
+        val whole = Answer(answered, network { answered.inputStream }, total?.minus(next))
+        val scratch = ByteArray(CHUNK)
         var skipped = 0L
         while (skipped < next) {
-            val got = network { input.read(scratch, 0, minOf(scratch.size.toLong(), next - skipped).toInt()) }
+            val got = network { whole.read(scratch, 0, minOf(scratch.size.toLong(), next - skipped).toInt()) }
             if (closed) throw closed()
             if (got < 0) throw IOException("cut off").also { drop() }
             skipped += got
         }
         size = total
         end = total?.let { minOf(it, asked ?: it) } ?: asked
-        answer = Answer(input, total?.minus(next))
+        answer = whole
     }
 
     /**
@@ -295,7 +351,7 @@ class DriveStream(
                 // Android would ask for gzip otherwise, and count the bytes after unpacking.
                 opened.setRequestProperty("Accept-Encoding", "identity")
                 if (trusted) opened.setRequestProperty("Authorization", "Bearer $token")
-                opened.responseCode
+                cancellable(opened) { opened.responseCode }
             }
             if (status !in REDIRECTS) return opened to trusted
             val to = network { URL(url, opened.getHeaderField("Location") ?: throw IOException()) }
@@ -320,7 +376,7 @@ class DriveStream(
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw InterruptedIOException("cancelled")
+            throw Cancelled()
         } catch (_: CancellationException) {
             throw closed()
         } finally {

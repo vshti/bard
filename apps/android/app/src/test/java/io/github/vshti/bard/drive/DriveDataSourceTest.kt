@@ -526,19 +526,6 @@ class DriveDataSourceTest {
     private fun breaking(thrown: IOException) =
         DriveStream(tokens, GOOGLE, connect = { connections++; Breaking(it, thrown) }).also { it.open(ID, 0, -1) }
 
-    /** Android's sockets say so, and clear the flag, when ExoPlayer interrupts its loader. */
-    @Test fun anInterruptedReadIsNotAskedForAgain() {
-        val source = breaking(InterruptedIOException("thread interrupted"))
-        assertEquals(40, source.take(40).size)
-        try {
-            assertThrows(InterruptedIOException::class.java) { source.read(ByteArray(4), 0, 4) }
-            assertTrue(Thread.currentThread().isInterrupted)
-        } finally {
-            Thread.interrupted()
-        }
-        assertEquals(1, connections)
-    }
-
     @Test fun aReadThatTimesOutIsAskedForAgain() {
         val source = breaking(SocketTimeoutException())
         assertEquals(80, source.take(80).size)
@@ -639,6 +626,93 @@ class DriveDataSourceTest {
         google.hangs = true
         val source = source(tokenLimitMs = 40_000)
         assertTrue(stopped({ source.open(ID, 0, -1) }) { it.interrupt() } is InterruptedIOException)
+    }
+
+    /** A seek while Drive doesn't answer: the next load is on the same thread, and must not wait for this one. */
+    @Test fun anInterruptEndsTheWaitForAnAnswer() {
+        serve { ranged(it).let { r -> Reply(r.status, r.body, headers = r.headers, afterMs = 2_500) } }
+        val source = source()
+        lateinit var e: Throwable
+        val took = measureTimeMillis { e = stopped({ source.open(ID, 0, -1) }) { it.interrupt() }!! }
+        assertTrue("$took", took < 1_500)
+        assertTrue(e is InterruptedIOException)
+        assertSafe(e)
+        serve()
+        source.close()
+        assertEquals(995, source.open(ID, 5, -1))
+        assertArrayEquals(from(5), source.take())
+        assertNoneWait()
+    }
+
+    @Test fun anInterruptEndsTheWaitForMoreOfTheFile() {
+        serve { Reply(206, CONTENT.copyOf(10), declared = 1000, headers = listOf("Content-Range: bytes 0-999/1000"), holdMs = 2_500) }
+        val source = source()
+        source.open(ID, 0, -1)
+        assertArrayEquals(CONTENT.copyOf(10), source.take(10))
+        val buffer = ByteArray(4)
+        val took = measureTimeMillis {
+            val e = stopped({ source.read(buffer, 0, 4) }) { it.interrupt() }
+            assertTrue("$e", e is InterruptedIOException)
+        }
+        assertTrue("$took", took < 1_500)
+        serve()
+        source.close()
+        assertEquals(990, source.open(ID, 10, -1))
+        assertArrayEquals(from(10), source.take())
+        assertNoneWait()
+        assertArrayEquals(ByteArray(4), buffer)
+    }
+
+    /** As Android's: `disconnect` from another thread ends a wait, also while connecting. */
+    private class Hanging(url: URL) : HttpURLConnection(url) {
+        private val cut = java.util.concurrent.CountDownLatch(1)
+        @Volatile var cuts = 0
+        override fun connect() = Unit
+        override fun usingProxy() = false
+        override fun disconnect() {
+            cuts++
+            cut.countDown()
+        }
+        override fun getResponseCode(): Int {
+            cut.await()
+            throw IOException("Socket closed: $url with ${getRequestProperty("Authorization")}")
+        }
+    }
+
+    @Test fun anInterruptWhileConnectingClosesTheConnection() {
+        lateinit var hanging: Hanging
+        val source = DriveStream(tokens, GOOGLE, connect = { Hanging(it).also { h -> hanging = h } })
+        val e = stopped({ source.open(ID, 0, -1) }) { it.interrupt() }!!
+        assertTrue("$e", e is InterruptedIOException)
+        assertSafe(e)
+        assertNoneWait()
+        assertTrue(hanging.cuts > 0)
+    }
+
+    /** An answer that comes just as the load is cancelled must not stay open. */
+    @Test fun anAnswerThatNobodyWaitsForIsClosed() {
+        val late = java.util.concurrent.CountDownLatch(1)
+        val closedAfter = java.util.concurrent.CountDownLatch(1)
+        class Late(url: URL) : HttpURLConnection(url) {
+            override fun connect() = Unit
+            override fun usingProxy() = false
+            override fun disconnect() { if (late.count == 0L) closedAfter.countDown() } // before that there is nothing to close
+            override fun getResponseCode(): Int = 206.also { late.await() }
+        }
+        val source = DriveStream(tokens, GOOGLE, connect = ::Late)
+        assertTrue(stopped({ source.open(ID, 0, -1) }) { it.interrupt() } is InterruptedIOException)
+        Thread.sleep(200)
+        late.countDown()
+        assertTrue(closedAfter.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        assertNoneWait()
+    }
+
+    /** No thread of [DriveStream] is still at work for a load that is over. */
+    private fun assertNoneWait() {
+        val until = System.currentTimeMillis() + 5_000
+        fun busy() = Thread.getAllStackTraces().filter { (t, at) -> t.name == "drive" && at.any { "DriveStream" in it.className } }
+        while (busy().isNotEmpty() && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertEquals(emptyMap<Thread, Any>(), busy())
     }
 
     /**
