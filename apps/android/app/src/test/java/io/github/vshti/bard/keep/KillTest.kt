@@ -43,6 +43,7 @@ class KillTest(private val name: String, private val operation: suspend World.()
     private val goingOn = listOf<Pair<String, suspend World.() -> Unit>>(
         "opened" to {},
         "sent, opened" to { send() },
+        "followed, sent, opened" to { follow(); send() },
         "heard, sent, opened" to { hear(); send() },
         "killed again, sent twice, opened" to { restart(); send(); send() },
     )
@@ -116,6 +117,8 @@ class KillTest(private val name: String, private val operation: suspend World.()
                 row("take back and accept", 4 + 4) { comeBack() },
                 row("hand-off", 4) { handOver() },
                 row("follow a choice, save", 4 + 4) { hear() },
+                row("follow a choice", 4) { follow() },
+                row("skip before a choice is followed", 4) { hear(sought = true) },
                 row("move", 4) { look() },
             )
         }

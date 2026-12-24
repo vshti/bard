@@ -40,6 +40,12 @@ data class Stored(
     /** Drive had something that is the engine's to settle: nothing is sent until the next hand-off. */
     val stopped: Boolean = false,
     val done: Long = 0,
+    /**
+     * Play went to the chosen place of the hand-off, and nothing was heard or loaded since: it starts there
+     * again. That outlasts [PlaceStore.accept], as the screens get no place then, and may end before they hand
+     * over another.
+     */
+    val followed: Boolean = false,
     /** Per book, the latest time of listening known. */
     val latest: Map<String, Long> = emptyMap(),
     val lastId: Long = 0,
@@ -56,6 +62,7 @@ data class Stored(
         get() = when {
             kept != null -> kept
             moved != null && known?.heard == false -> moved.to
+            followed -> handoff?.goTo
             else -> record
         }
 
@@ -77,6 +84,7 @@ data class Stored(
         .put("sending", sending?.run { JSONObject().put("record", JSONObject(record.toJson())).put("heard", heard) }.orNull())
         .put("stopped", stopped)
         .put("done", done)
+        .put("followed", followed)
         .put("latest", JSONObject().also { for ((book, ms) in latest) it.put(book, ms) })
         .put("lastId", lastId)
         .put("acceptedId", acceptedId)
@@ -99,6 +107,7 @@ data class Stored(
                 sending = orNull("sending") { inner(it).run { Sending(clearRecord("record"), flag("heard")) } },
                 stopped = orNull("stopped") { flag(it) } ?: false,
                 done = orNull("done") { count(it) } ?: 0,
+                followed = orNull("followed") { flag(it) } ?: false,
                 latest = orNull("latest") { name ->
                     inner(name).run { json.keys().asSequence().associateWith { count(it) } }
                 }.orEmpty(),
@@ -189,8 +198,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         early?.let { place ->
             early = null
             // Something else was loaded since the hand-off, or this would not have been heard.
-            if (place.isOf(state.handoff)) settleGoTo()
-            save(place)
+            save(place, sought = place.isOf(state.handoff))
         }
         return true
     }
@@ -247,7 +255,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         return change(
             state.copy(
                 handoff = h,
-                known = null, kept = null, moved = null, sending = null, stopped = false,
+                known = null, kept = null, moved = null, sending = null, stopped = false, followed = false,
                 done = if (before != null && before != h.goTo?.n) maxOf(state.done, before) else state.done,
                 latest = state.latest.knowing(h.book.id, times),
             ),
@@ -260,15 +268,23 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         return if (latest > 0) this + (bookId to latest) else this
     }
 
+    /**
+     * [sought]: the listener went there, instead of to the place chosen before. That one is void in the same
+     * step, so that at any moment one of the two is on disk.
+     */
     @Synchronized
-    fun save(p: HeardPlace): Saving {
+    fun save(p: HeardPlace, sought: Boolean = false): Saving {
         if (!read()) {
             early = p.copy(finished = p.finished || (early?.finished == true && early?.fileIds == p.fileIds))
             return Saving.InMemory
         }
-        if (!p.isOf(state.handoff)) return Saving.OtherBook
-        if (state.goTo != null) return Saving.GoToFirst
+        if (!p.isOf(state.handoff)) {
+            if (sought) settleGoTo()
+            return Saving.OtherBook
+        }
+        if (state.goTo != null && !sought) return Saving.GoToFirst
 
+        val state = if (state.goTo != null) state.settled() else state
         val book = state.handoff!!.book
         val parts = book.files.parts
         val file = parts[p.partIndex].fileId
@@ -288,17 +304,24 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
             file, offsetMs, bookMsAt(p.partIndex, offsetMs, parts), p.speed, p.finished || finished,
             isoOf(listenedMs), state.base,
         )
-        return saved(change(state.copy(kept = place, latest = state.latest + (book.id to listenedMs))))
+        return saved(change(state.copy(kept = place, followed = false, latest = state.latest + (book.id to listenedMs))))
     }
 
     private fun saved(onDisk: Boolean) = if (onDisk) Saving.OnDisk else Saving.InMemory
 
+    private fun Stored.settled() = copy(done = maxOf(done, handoff?.goTo?.n ?: 0), followed = false)
+
+    /** The chosen place is void, as somebody else loads or seeks. False: only in memory. */
+    @Synchronized
+    fun settleGoTo(): Boolean = read() && change(state.settled())
+
     /**
-     * The chosen place is followed now, or void as somebody else loads or seeks. False: only in memory.
-     * That is no reason to wait with the sound, as no later place gets to the disk without this.
+     * Play goes to the chosen place. That is no listening yet, so it is not kept: it can be another device's
+     * place, from hours ago. False: only in memory. That is no reason to wait with the sound, as no later
+     * place gets to the disk without this.
      */
     @Synchronized
-    fun settleGoTo(): Boolean = read() && change(state.copy(done = maxOf(state.done, state.handoff?.goTo?.n ?: 0)))
+    fun followGoTo(): Boolean = read() && (state.goTo == null || change(state.settled().copy(followed = true)))
 
     /**
      * Native goes to [to], a place in [record], which Drive has as [version]. What it leaves is what Undo
@@ -314,11 +337,15 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         val parts = handoff.book.files.parts
         val at = findPlace(to, parts)
         val place = MovedTo(to.partFileId.orEmpty(), to.partOffsetMs ?: 0, to.bookPositionMs)
-        val from = if (state.moved != null) state.moved!!.from else state.kept ?: state.record?.let { asKept(it, state.base) }
+        val from = if (state.moved != null) state.moved!!.from else state.kept ?: state.record?.let { asKept(it, state.base) }?.let {
+            val chosen = handoff.goTo.takeIf { state.followed } ?: return@let it
+            it.copy(partFileId = chosen.partFileId, partOffsetMs = chosen.partOffsetMs, bookPositionMs = chosen.bookPositionMs)
+        }
         val onDisk = change(
             state.copy(
                 known = Known(record, version, heard = false),
                 kept = null,
+                followed = false,
                 moved = Moved(from, bookMsAt(at.partIndex, at.offsetMs, parts), deviceName, place),
                 sending = null,
                 latest = state.latest.knowing(handoff.book.id, timesIn(record)),

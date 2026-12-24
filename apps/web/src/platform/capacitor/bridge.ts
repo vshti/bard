@@ -51,11 +51,13 @@ export interface Handoff {
    *   (see `putHandoff`) takes no place, so it voids nothing.
    *
    * With no `goTo` to follow, and nothing loaded, Play loads `book` at `kept`,
-   * else at `known`, else at `record`, else at the start. That is the last
-   * place heard, by the rule at `BardNative`. The same when it is paused in
-   * files that are not those of `book` (Bard was opening it), but not between
-   * `takeBack` and leaving the screen: then the user may be opening another
-   * book, and Play plays what is loaded.
+   * else at the `goTo` it followed, if nothing was heard, loaded or sought
+   * since, else at `known`, else at `record`, else at the start.
+   * That is the last place heard, by the rule at `BardNative`, or chosen: a
+   * place that was only followed is no listening, so it is not in `kept`. The
+   * same when it is paused in files that are not those of `book` (Bard was
+   * opening it), but not between `takeBack` and leaving the screen: then the
+   * user may be opening another book, and Play plays what is loaded.
    */
   goTo: ChosenPlace | null;
   /**

@@ -44,6 +44,14 @@ class SleepTimer {
     }
 }
 
+/** As the notification says it: 15 until the first of them is over, and 1 to the end. */
+fun minutesLeft(sleep: Sleep.Minutes, nowMs: Long): Int =
+    ((sleep.endsAtMs - nowMs + MINUTE_MS - 1) / MINUTE_MS).toInt().coerceAtLeast(1)
+
+/** How long that stays so. */
+fun untilNextMinute(sleep: Sleep.Minutes, nowMs: Long): Long =
+    sleep.endsAtMs - nowMs - (minutesLeft(sleep, nowMs) - 1) * MINUTE_MS
+
 /** What the button in the notification sets: 15, 30, 60 minutes, the end of the chapter, nothing. */
 fun nextSleep(now: Sleep?, nowMs: Long): Sleep? {
     fun minutes(n: Int) = Sleep.Minutes(nowMs + n * MINUTE_MS)

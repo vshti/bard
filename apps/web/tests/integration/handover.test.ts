@@ -1090,6 +1090,30 @@ describe.each(TAPS)('%s is still under way when Bard leaves the screen', (_what,
     expect(get(positionMove)).toBeNull();
   });
 
+  test.each([false, true])('the native part went there and had no sound, started anew: %s: the choice stays, and is not listening', async (anew) => {
+    const free = await tapped();
+    free();
+    await phone.leave();
+    await wait(13_500);
+    phone.native.play();
+    phone.player.emitState('paused'); // no connection, say
+    if (anew) {
+      phone.native.restart();
+      phone.native.play();
+      expect(minOf({ partOffsetMs: phone.player.loaded!.offsetMs })).toBe(chosen);
+      phone.player.emitState('paused');
+    }
+    phone.native.send();
+    expect([phone.native.kept, phone.native.known?.heard ?? false]).toEqual([null, false]);
+    phone.slowReads = null;
+    await phone.comeBack();
+    await wait(3_000);
+    await rest();
+    expect([state().bookMs / MIN, state().awaitingDecision]).toEqual([chosen, false]);
+    expect(minOf(phone.local())).toBe(chosen);
+    expect(get(positionMove)).toBeNull();
+  });
+
   test('the native part never heard of it, and plays on from the old place: Undo has the chosen one, also after a restart', async () => {
     if (!waits) return;
     await before();

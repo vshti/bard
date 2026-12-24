@@ -207,6 +207,9 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     private var durableLatestMs = 0L
     private val ids = mutableSetOf<Long>()
 
+    /** The choice that native has on disk and nothing came after: Play must start there, whenever the process ends. */
+    private var choice: Long? = null
+
     /** The screens have the place. */
     var here = false
         private set
@@ -269,6 +272,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         here = false
         val there = phone.store.state
         if (there.handoff != before.handoff) settled += wrote // it went over, and the process ended right after
+        choice?.let { assertEquals("the choice", it, (there.goTo ?: there.place)?.number) }
         val arrived = next != null && there.place?.number == next
         last = if (arrived) next!! else durable
         undo = if (there.moved == null) null else if (arrived && durableUndo == null) left else durableUndo
@@ -286,6 +290,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
 
     /** Sound while the screens own the place; they have loaded the player, also at a place they chose. */
     fun hearHere() {
+        choice = null
         phone.store.settleGoTo()
         screens.hear(++number, clock.nowMs())
         last = number
@@ -334,19 +339,32 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         durable = number
     }
 
-    /** Sound on this phone while Bard is off screen, or not yet back. */
-    fun hear() {
+    /** Play goes to the chosen place, and nothing is heard there: no connection, or a pause. */
+    fun follow() {
+        if (phone.ownership.mayWebWrite()) return
+        val chosen = phone.store.state.goTo ?: return
+        // It can be older than what was heard on screen since, when no later hand-off arrived.
+        assertTrue("led back over native listening", chosen.number > heardNatively)
+        if (phone.store.flush()) choice = chosen.number
+        phone.store.followGoTo()
+        phone.store.state.run {
+            assertNull(goTo)
+            assertNull("nothing was heard", kept)
+            assertEquals("where Play starts", chosen.number, place!!.number)
+        }
+    }
+
+    /** Sound on this phone while Bard is off screen, or not yet back. [sought]: a skip, maybe before Play. */
+    fun hear(sought: Boolean = false) {
         val ownership = phone.ownership
         if (ownership.mayWebWrite()) return hearHere()
         if (phone.store.state.handoff == null) return
-        phone.store.state.goTo?.let { chosen ->
-            // It can be older than what was heard on screen since, when no later hand-off arrived.
-            assertTrue("led back over native listening", chosen.number > heardNatively)
-            phone.store.settleGoTo()
-        }
+        if (!sought) follow()
+        choice = null
         next = ++number
         screens.heardNatively += number
-        val saving = ownership.save(phone.heard("f1", number * 1000))
+        val place = phone.heard("f1", number * 1000)
+        val saving = if (sought) ownership.seek(place) else ownership.save(place)
         assertTrue("$saving", saving == Saving.OnDisk || saving == Saving.InMemory)
         val ms = timeOf(phone.store.state.kept!!.listenedAt)
         assertTrue("not later than what was known", ms > latestMs)
@@ -385,6 +403,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
         val had = state.moved != null
         left = state.place?.number
         screens.seen += version // also when the process ends in the middle of it
+        choice = null
         if (phone.ownership.move(found, version, found, "iPad") !in setOf(Saving.OnDisk, Saving.InMemory)) return
         if (!had) undo = left
         last = found.number
@@ -394,6 +413,7 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     fun handOver(arrives: Boolean = true) {
         if (!arrives || !phone.ownership.mayWebWrite()) return
         val handoff = screens.handoff()
+        choice = null
         try {
             phone.ownership.putHandoff(handoff)
         } catch (_: IOException) {

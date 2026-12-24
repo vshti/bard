@@ -103,7 +103,7 @@ class RandomPlaceTest {
         val rounds = if (chance(25)) 1 + random.nextInt(2) else 100
         var more = random.nextInt(4)
         val hears = { more-- > 0 }
-        return when (random.nextInt(14)) {
+        return when (random.nextInt(16)) {
             0, 1, 2 -> "heard" to { hear() }
             3, 4 -> "sent" to { send() }
             5 -> "heard while sending" to { during(afterMs) { hear() } }
@@ -111,6 +111,8 @@ class RandomPlaceTest {
             7 -> "other device" to { otherDevice() }
             8 -> "looked" to { look() }
             9 -> "ended" to { throw Killed() }
+            14 -> "followed" to { follow() }
+            15 -> "skipped" to { hear(sought = true) }
             10 -> "back while sending, $rounds" to { during(afterMs) { comeBack(rounds, hears) }; leaveIfCut() }
             else -> "back, $rounds" to { comeBack(rounds, hears); leaveIfCut() }
         }

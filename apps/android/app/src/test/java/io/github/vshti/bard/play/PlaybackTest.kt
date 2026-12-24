@@ -280,7 +280,7 @@ class PlaybackTest {
         assertAt("f3", 5 * MIN + 6 * SECOND)
     }
 
-    /** Once it is settled, nothing but the saved place knows of it. */
+    /** It is settled then, and nothing is kept: only the mark says where Play starts. */
     @Test fun theChosenPlaceSurvivesTheEndOfTheProcessBeforeTheSound() = runTest {
         Bard(this, disk()).run {
             ready { put("goTo", goTo(4)) }
@@ -313,7 +313,71 @@ class PlaybackTest {
         assertEquals("f1", engine.heard.single().first)
         assertEquals(7L, keep.state!!.done)
         // The place that was left was not saved over the chosen one.
+        assertNull(keep.state!!.kept)
+        assertEquals("f3", keep.state!!.place!!.partFileId)
+        pass(12 * SECOND)
         assertEquals("f3", kept!!.first)
+    }
+
+    /**
+     * The phone was just following the iPad to 5:00 when Bard left the screen. The iPad plays on to 5:40. Play
+     * on the phone hours later, without a connection, is no listening at 5:00.
+     */
+    @Test fun aFollowedPlaceWithoutSoundIsNotListening() = runTest {
+        val disk = disk()
+        val there = record("f1", 5 * MIN, isoOf(NOON - HOUR), device = "ipad")
+        val drive = MemoryDrive()
+        Bard(this, disk, drive).run {
+            handOver(handoff(there, drive.put(there)) {
+                put("goTo", goTo(1, "f1", 5 * MIN)).put("latestAt", there.listenedAt)
+            })
+            drive.put(record("f1", 40 * MIN, isoOf(NOON), device = "ipad"))
+            clock.moreMs += HOUR
+            engine.offline = true
+            session.play()
+            pass(SILENT_MS + SECOND)
+            assertEquals(PlayState.Paused to Trouble.NoConnection, state to playback.problem)
+            assertNull(keep.state!!.kept)
+            session.play()
+            session.pause()
+            pass(MIN)
+            session.play()
+            pass(SECOND)
+            session.pause()
+            pass(REST_MS + MIN)
+            assertNull(keep.state!!.kept)
+            assertFalse(keep.state!!.hasUnsent)
+            engine.offline = false
+            session.play()
+            pass(100)
+            assertAt("f1", 5 * MIN)
+            assertNull(keep.state!!.kept)
+        }
+        assertEquals(emptyList<Any>(), drive.writes)
+        // The process ended there. Nothing was heard, so there is nothing to go back over either.
+        Bard(this, disk, drive).run {
+            clock.moreMs += 2 * HOUR
+            session.play()
+            pass(100)
+            assertAt("f1", 5 * MIN)
+            assertNull(kept)
+            pass(20 * SECOND)
+            assertKept("f1", 5 * MIN + 15 * SECOND)
+        }
+    }
+
+    @Test fun aSkipDuringTheLookBeforePlayWins() = bard {
+        playback.beforePlay = { delay(2 * SECOND) }
+        ready()
+        session.play()
+        pass(SECOND)
+        session.forward()
+        pass(200)
+        assertEquals(PlayState.Playing, state)
+        assertEquals(listOf("load f1 ${10 * MIN + 30 * SECOND}"), engine.log)
+        pass(5 * SECOND)
+        assertEquals(1, engine.log.size)
+        assertAt("f1", 10 * MIN + 35 * SECOND)
     }
 
     @Test fun aSkipBeforePlayStartsFromTheChosenPlace() = bard {
@@ -806,6 +870,54 @@ class PlaybackTest {
         pass(20 * SECOND)
         assertEquals(isoOf(at), keep.state!!.kept?.listenedAt ?: drive.record!!.listenedAt)
         assertKept("f1", 10 * MIN + 34_900)
+    }
+
+    /** The controller had let go already, and Bard is opened again before native took over. */
+    @Test fun aPauseWhileBardWasLeavingComesBackToTheScreens() = runTest {
+        val disk = disk()
+        val at: Long
+        Bard(this, disk).run {
+            opens()
+            playback.putHandoff(handoff(record())).await()
+            playback.load(PARTS, 0, 10 * MIN)
+            playback.play()
+            pass(30 * SECOND)
+            playback.left(clock.elapsedMs())
+            pass(8 * SECOND)
+            at = clock.nowMs()
+            session.pause()
+            pass(2 * SECOND)
+            playback.shown().await()
+            val back = playback.takeBack().await()
+            assertEquals(isoOf(at), back.place!!.kept!!.listenedAt)
+            assertKept("f1", 10 * MIN + 37_900)
+            assertEquals(back.place!!.live!!.offsetMs, back.place!!.kept!!.partOffsetMs)
+        }
+        // The process ends before the screens have confirmed it.
+        Bard(this, disk).run {
+            clock.moreMs += MIN
+            playback.shown().await()
+            val back = playback.takeBack().await()
+            assertEquals(isoOf(at), back.place!!.kept!!.listenedAt)
+            assertNull(playback.returned(back.id).await())
+        }
+    }
+
+    @Test fun whatPlaysWhileBardWasLeavingComesBackToTheScreens() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        pass(30 * SECOND)
+        playback.left(clock.elapsedMs())
+        pass(8 * SECOND)
+        playback.shown().await()
+        val back = playback.takeBack().await()
+        assertKept("f1", 10 * MIN + 37_900)
+        assertTrue(back.place!!.live!!.playing)
+        assertNotNull(back.place!!.kept)
+        assertNull(playback.returned(back.id).await())
+        assertEquals(PlayState.Playing, state)
     }
 
     @Test fun aPauseTheScreensDidSaveIsNotSavedTwice() = bard {

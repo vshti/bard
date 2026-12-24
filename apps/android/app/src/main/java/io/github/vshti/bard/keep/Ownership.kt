@@ -123,6 +123,13 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         if (owner == Owner.Native) store.save(p) else Saving.NotOurs
     }
 
+    /** The listener went to [p] on this phone, so an older choice is void, whoever owns the place. */
+    fun seek(p: HeardPlace): Saving = synchronized(store) {
+        if (owner == Owner.Native) return store.save(p, sought = true)
+        store.settleGoTo()
+        Saving.NotOurs
+    }
+
     /** Native goes to [to], in this [record] that Drive has as [version]. It has moved when this says OnDisk or InMemory. */
     fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Saving = synchronized(store) {
         if (owner == Owner.Native) store.move(record, version, to, deviceName) else Saving.NotOurs

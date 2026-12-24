@@ -4,16 +4,20 @@ import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.Process
 import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -42,8 +46,10 @@ import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.sharedKeep
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -80,7 +86,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
 /** The cover of the last book, for the notification. Null takes it away, also when the listener signs out. */
 suspend fun putCover(context: Context, bookId: String, image: ByteArray?) {
     withContext(Dispatchers.IO) { sharedCover(context).put(bookId, image) }
-    sharedPlayback(context).coverChanged()
+    withContext(Dispatchers.Main) { sharedPlayback(context).coverChanged() }
 }
 
 /**
@@ -93,6 +99,10 @@ class BardService : MediaLibraryService(), PlaybackListener {
     private lateinit var playback: Playback
     private lateinit var session: MediaLibrarySession
     private var openedCover: String? = null
+    private var nextMinute: Job? = null
+    private val screenOn = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = changed()
+    }
     private val lyre by lazy { resources.openRawResource(R.drawable.launcher_art).use { it.readBytes() } }
 
     override fun onCreate() {
@@ -128,6 +138,9 @@ class BardService : MediaLibraryService(), PlaybackListener {
             .build()
         addSession(session)
         playback.add(this)
+        ContextCompat.registerReceiver(
+            this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         changed()
     }
 
@@ -135,8 +148,13 @@ class BardService : MediaLibraryService(), PlaybackListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // At once, whatever comes of the press: Android ends an app that is late with this.
-        if (intent?.action == Intent.ACTION_MEDIA_BUTTON) goInFront()
+        val pressed = intent?.action == Intent.ACTION_MEDIA_BUTTON
+        // Media3 posts its notification when it is ready for that, and then only on a change.
+        val hasPosted = session.mediaNotificationControllerInfo != null
+        if (pressed) goInFront()
         super.onStartCommand(intent, flags, startId)
+        // After the press itself, which is waiting its turn on this thread.
+        if (pressed && hasPosted) scope.launch { triggerNotificationUpdate() }
         // Not again by itself: that would be a service with nothing to do. A button press starts it anew.
         return START_NOT_STICKY
     }
@@ -167,6 +185,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
 
     override fun onDestroy() {
         playback.remove(this)
+        unregisterReceiver(screenOn)
         scope.cancel()
         session.player.release()
         session.release()
@@ -176,12 +195,25 @@ class BardService : MediaLibraryService(), PlaybackListener {
     override fun changed() {
         val now = buttons()
         if (now != session.mediaButtonPreferences) session.setMediaButtonPreferences(now)
+        followSleep()
         val id = playback.shown?.first?.id ?: return
         if (id == openedCover) return
         openedCover = id
         scope.launch {
             withContext(Dispatchers.IO) { sharedCover(this@BardService).open(id) }
             (session.player as ChapterPlayer).changed()
+        }
+    }
+
+    /** The minutes that are left, as long as somebody can see them. This wait doesn't wake the phone. */
+    private fun followSleep() {
+        nextMinute?.cancel()
+        val sleep = playback.sleep as? Sleep.Minutes ?: return
+        val wait = untilNextMinute(sleep, System.currentTimeMillis())
+        if (wait <= 0) return
+        nextMinute = scope.launch {
+            delay(wait)
+            if (getSystemService(PowerManager::class.java).isInteractive) changed()
         }
     }
 
@@ -214,14 +246,10 @@ class BardService : MediaLibraryService(), PlaybackListener {
         )
     }
 
-    /** The step it is on, as [nextSleep] counts them. */
     private fun sleepText(): String = when (val sleep = playback.sleep) {
         null -> getString(R.string.sleep_off)
         Sleep.EndOfChapter -> getString(R.string.sleep_chapter)
-        is Sleep.Minutes -> {
-            val left = sleep.endsAtMs - System.currentTimeMillis()
-            getString(R.string.sleep_minutes, listOf(15, 30).firstOrNull { left <= it * 60_000L } ?: 60)
-        }
+        is Sleep.Minutes -> getString(R.string.sleep_minutes, minutesLeft(sleep, System.currentTimeMillis()))
     }
 
     private fun textOf(trouble: Trouble) = when (trouble) {

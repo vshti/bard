@@ -13,7 +13,7 @@ interface Engine {
     /** Where the audio stands; null when nothing is loaded. */
     val spot: Spot?
 
-    /** The real length of a file; null as long as it isn't known. */
+    /** The length of a file; null as long as it isn't known, and when the audio is already past what was guessed. */
     fun lengthOf(partIndex: Int): Long?
 
     /** How many bytes came in so far, to tell a slow connection from none. */

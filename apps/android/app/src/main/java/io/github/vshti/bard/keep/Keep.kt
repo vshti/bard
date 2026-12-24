@@ -48,9 +48,11 @@ class Keep(
     fun read(): Deferred<Boolean> = inTurn { store.read() }
 
     fun save(place: HeardPlace): Deferred<Saving> = inTurn { ownership.save(place) }
+    fun seek(place: HeardPlace): Deferred<Saving> = inTurn { ownership.seek(place) }
     fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Deferred<Saving> =
         inTurn { ownership.move(record, version, to, deviceName) }
     fun settleGoTo(): Deferred<Boolean> = inTurn { store.settleGoTo() }
+    fun followGoTo(): Deferred<Boolean> = inTurn { store.followGoTo() }
 
     fun shown(): Deferred<Unit> = inTurn { ownership.shown() }
     /** [elapsedMs] is `SystemClock.elapsedRealtime()` at the event, not the date as in [HeardPlace.atMs]. */

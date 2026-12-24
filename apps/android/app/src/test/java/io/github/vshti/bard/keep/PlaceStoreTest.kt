@@ -154,6 +154,62 @@ class PlaceStoreTest {
         assertNotNull(store.state.goTo)
     }
 
+    /** Going there is no listening: the place can be another device's, from hours ago. */
+    @Test fun aFollowedPlaceIsWherePlayStartsAndNotHeard() {
+        val store = with { put("goTo", goTo(4)) }
+        assertTrue(store.followGoTo())
+        for (state in listOf(store.state, store().state)) {
+            assertNull(state.goTo)
+            assertNull(state.kept)
+            assertFalse(state.hasUnsent)
+            assertEquals("f3" to 5 * MIN, state.place!!.partFileId to state.place!!.partOffsetMs)
+        }
+        store.save(heard("f3", 6 * MIN))
+        assertEquals(6 * MIN, store().state.place!!.partOffsetMs)
+        val sent = Sending(record("f3", 6 * MIN, store.state.kept!!.listenedAt), heard = true)
+        store.sending(sent)
+        store.written(sent, sent.record, "v2")
+        assertEquals(6 * MIN, store().state.place!!.partOffsetMs)
+    }
+
+    @Test fun aFollowedPlaceIsLeftForWhateverComesNext() {
+        var n = 3L
+        fun followed() = with { put("goTo", goTo(++n)) }.also { it.followGoTo() }
+        followed().run {
+            settleGoTo()
+            assertEquals("f1", state.place!!.partFileId)
+        }
+        followed().run {
+            handOff(handoff(record("f2")) { put("goTo", goTo(n)) })
+            assertEquals("f2", state.place!!.partFileId)
+        }
+        followed().run {
+            move(record("f2", device = "ipad"), "v2", record("f2"), "iPad")
+            assertEquals("f2", state.place!!.partFileId)
+            assertEquals("f3" to 5 * MIN, state.moved!!.from!!.run { partFileId to partOffsetMs })
+        }
+    }
+
+    /** Nothing was given back, and the screens can end before their next hand-off. */
+    @Test fun aFollowedPlaceOutlastsTheReturn() {
+        val store = with { put("goTo", goTo(4)) }
+        store.followGoTo()
+        store.accept(store.nextId())
+        assertEquals("f3" to 5 * MIN, store().state.place!!.run { partFileId to partOffsetMs })
+        store.settleGoTo() // they load or seek
+        assertEquals("f1", store().state.place!!.partFileId)
+    }
+
+    /** Before that, or with nothing heard after it, a seek is the listener's own choice. */
+    @Test fun aSeekTakesTheChosenPlacesTurnInOneStep() {
+        val store = with { put("goTo", goTo(4)) }
+        disk.steps.clear()
+        assertEquals(Saving.OnDisk, store.save(heard("f2", MIN), sought = true))
+        assertEquals(1, disk.steps.count { it == "rename" })
+        assertNull(store.state.goTo)
+        assertEquals("f2", store().state.kept!!.partFileId)
+    }
+
     @Test fun anotherHandOffMakesTheChosenPlaceVoid() {
         val store = with { put("goTo", goTo(4)) }
         store.handOff(handoff { put("goTo", goTo(4)) })

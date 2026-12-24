@@ -65,6 +65,8 @@ export class FakeNative implements BardNative {
   kept: KeptPlace | null = null;
   /** On disk: the highest `goTo.n` it followed, or that is void. */
   private done = 0;
+  /** On disk: where it went for a `goTo`, as long as nothing is known since. */
+  private followed: Handoff['goTo'] = null;
   /** On disk, per book: the latest time of listening it knows of. */
   private readonly latestMs = new Map<string, number>();
   /** Commands of the screens that came when the player was not theirs. */
@@ -127,11 +129,13 @@ export class FakeNative implements BardNative {
   /** `handoff.goTo` was followed, or is void. */
   private settle(): void {
     this.done = Math.max(this.done, this.handoff?.goTo?.n ?? 0);
+    this.followed = null;
   }
   private follow(): void {
     const { goTo } = this.handoff ?? {};
     if (!goTo || goTo.n <= this.done) return;
     this.settle();
+    this.followed = goTo;
     this.put(goTo);
   }
   /** Loads the book of the hand-off at this place. */
@@ -204,7 +208,7 @@ export class FakeNative implements BardNative {
     const loaded = this.player.loaded?.sources ?? [];
     const others = loaded.length !== book.parts.length || loaded.some((s, i) => s.fileId !== book.parts[i]!.fileId);
     if (!loaded.length || (others && !this.given)) {
-      this.put(this.kept ?? this.known?.record ?? record ?? { partFileId: '', partOffsetMs: 0 });
+      this.put(this.kept ?? this.followed ?? this.known?.record ?? record ?? { partFileId: '', partOffsetMs: 0 });
     }
     this.state('playing');
     this.pausedAtMs = null;
@@ -225,6 +229,7 @@ export class FakeNative implements BardNative {
     const parts = this.handoff?.book.parts ?? [];
     if (parts[partIndex]?.fileId !== fileId) return; // not the book it was handed
     const listenedAt = this.later();
+    this.followed = null;
     this.kept = {
       partFileId: fileId,
       partOffsetMs: offsetMs,
@@ -278,6 +283,7 @@ export class FakeNative implements BardNative {
     }
     if (this.handoff?.goTo?.n !== handoff.goTo?.n) this.settle();
     this.handoff = structuredClone(handoff);
+    this.followed = null;
     const { id } = handoff.book;
     this.latestMs.set(id, Math.max(this.latestMs.get(id) ?? 0, handoff.latestAt ? Date.parse(handoff.latestAt) : 0));
     this.handoffs.push(this.handoff);

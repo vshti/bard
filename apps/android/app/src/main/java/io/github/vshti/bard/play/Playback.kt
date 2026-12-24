@@ -161,6 +161,7 @@ class Playback(
     private var wasNative = true
     /** Heard while the screens owned the place, who may not have come to saving it. */
     private var unsaved: HeardPlace? = null
+    private var saving: Job? = null
     private var savedAtMs = 0L
     private var newsAtMs = 0L
     private var newsBytes = 0L
@@ -358,10 +359,23 @@ class Playback(
         }
     }
 
-    fun takeBack(): Deferred<GivenBack> = keep.takeBack(::live)
+    fun takeBack(): Deferred<GivenBack> = keep.takeBack(::liveAndSaved)
 
     fun returned(id: Long): Deferred<GivenBack?> = scope.async {
-        keep.returned(id, ::live).await().also { noticeOwner() }
+        keep.returned(id, ::liveAndSaved).await().also { noticeOwner() }
+    }
+
+    /**
+     * Native owns the place when this is asked, maybe since a moment ago. What was heard while Bard was
+     * leaving the screen, and nobody saved, has to be among the places that are given with it.
+     */
+    private suspend fun liveAndSaved(): Live? {
+        withContext(scope.coroutineContext[ContinuationInterceptor]!!) {
+            saving?.join()
+            noticeOwner()
+            saving?.join()
+        }
+        return live()
     }
 
     private val isNative get() = keep.owner == Owner.Native
@@ -411,18 +425,18 @@ class Playback(
         return before ?: at
     }
 
-    private fun save(finished: Boolean = false) {
+    private fun save(finished: Boolean = false, sought: Boolean = false) {
         if (!heard) return
         val spot = placeNow()
-        store(HeardPlace(fileIds, spot.partIndex, spot.offsetMs, speed, heardAtMs, finished))
+        store(HeardPlace(fileIds, spot.partIndex, spot.offsetMs, speed, heardAtMs, finished), sought)
     }
 
-    private fun store(place: HeardPlace) {
+    private fun store(place: HeardPlace, sought: Boolean = false) {
         savedAtMs = clock.elapsedMs()
         unsaved = null
-        val saving = keep.save(place)
-        scope.launch {
-            when (saving.await()) {
+        val answer = if (sought) keep.seek(place) else keep.save(place)
+        saving = scope.launch {
+            when (answer.await()) {
                 Saving.NotOurs -> notSaved(place)
                 Saving.GoToFirst -> if (isNative && wants && starting == null) followChosen()
                 // The disk is tried again with the next one. Of another book there is nothing to keep it in.
@@ -471,8 +485,12 @@ class Playback(
         if (engine.loaded) engine.seek(at)
         sleepTimer.aim(chapterEndMs)
         setLoudness()
-        keep.settleGoTo()
-        save()
+        save(sought = true)
+        // On the way to the sound: this is where to start now, without a look or a step back.
+        if (starting != null) {
+            starting?.cancel()
+            makeSound(rewinds = false)
+        }
         tellPosition()
         changed()
     }
@@ -521,16 +539,13 @@ class Playback(
         takeSleep(next.handoff)
         applySettings()
         pausedAtMs = when {
-            next.chosen -> null
+            next.chosen || stored.followed -> null
             stored.kept != null -> timeOf(stored.kept.listenedAt)
             else -> stored.record?.let { timeOf(listenedAtOf(it)) }
         }?.takeIf { it > 0 }
         if (next.chosen) {
-            // The listener went there, so it is saved: once it is settled, nothing else on disk knows of it.
-            keep.settleGoTo()
-            heard = true
-            store(HeardPlace(fileIds, at.partIndex, at.offsetMs, speed, clock.nowMs()))
-            keep.read().await() // both are on disk before the sound
+            // On disk before the sound. It is saved as heard only once there was some.
+            keep.followGoTo().await()
         }
         changed()
         return true
@@ -661,7 +676,8 @@ class Playback(
         }
         engine.pause()
         if (why != null) letGo()
-        if (pausedAtMs == null) pausedAtMs = clock.nowMs()
+        // Nothing was heard yet at a chosen place, so there is nothing to go back over.
+        if (pausedAtMs == null && (heard || keep.state?.followed != true)) pausedAtMs = clock.nowMs()
         setLoudness()
         save()
         if (isNative) keep.sendNow()

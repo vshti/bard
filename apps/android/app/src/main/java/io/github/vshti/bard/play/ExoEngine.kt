@@ -21,7 +21,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
-import androidx.media3.extractor.DefaultExtractorsFactory
 import java.util.concurrent.atomic.AtomicLong
 
 /** The web app's gain of 2. */
@@ -36,6 +35,15 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     override var listener: EngineListener? = null
     private val bytes = AtomicLong()
     private val player: ExoPlayer
+    private val lengths = GuessedLengths()
+    private var files = emptyList<String>()
+
+    /** Where it was told to go last, and whether there was sound since. */
+    private var target = Spot(0, 0)
+    private var sounded = false
+
+    /** The file is read up to [target], as that lies past its guessed length. It may not get there. */
+    private var readsUpTo = false
     private var boost = false
     private var enhancer: LoudnessEnhancer? = null
 
@@ -43,7 +51,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
         // Media3 writes its errors to the log, and those can hold a file id.
         Log.setLogLevel(Log.LOG_LEVEL_OFF)
         val counted = DataSource.Factory { drive.createDataSource().apply { addTransferListener(Counter(bytes)) } }
-        val sources = DefaultMediaSourceFactory(counted, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
+        val sources = DefaultMediaSourceFactory(counted, GuessingExtractors(lengths))
             .setLoadErrorHandlingPolicy(KeepsTrying)
         val ahead = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
@@ -60,6 +68,8 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // It would end a call that takes longer than ten minutes.
             .setStuckSuppressedDetectionTimeoutMs(Int.MAX_VALUE)
+            // It would stop a file that is longer than its guessed length, a minute past that.
+            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
             .build()
         player.addListener(this)
     }
@@ -69,14 +79,27 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
         get() = if (loaded) Spot(player.currentMediaItemIndex, player.currentPosition) else null
     override val received get() = bytes.get()
 
-    override fun lengthOf(partIndex: Int): Long? {
+    override fun lengthOf(partIndex: Int): Long? =
+        lengthToldOf(partIndex)?.takeUnless { partIndex == player.currentMediaItemIndex && isPast(it) }
+
+    /** The audio is already where the file should have ended. */
+    private fun isPast(lengthMs: Long) = sounded && lengths.doubts(files[player.currentMediaItemIndex], player.currentPosition, lengthMs)
+
+    private fun lengthToldOf(partIndex: Int): Long? {
         val files = player.currentTimeline
         if (partIndex >= files.windowCount) return null
         return files.getWindow(partIndex, Timeline.Window()).durationMs.takeIf { it != C.TIME_UNSET }
     }
 
     override fun load(fileIds: List<String>, at: Spot, play: Boolean) {
-        player.setMediaItems(fileIds.map { MediaItem.fromUri("bard://$it") }, at.partIndex, at.offsetMs)
+        files = fileIds
+        readsUpTo = false
+        start(at, play)
+    }
+
+    private fun start(at: Spot, play: Boolean) {
+        goesTo(at)
+        player.setMediaItems(files.map { MediaItem.fromUri("bard://$it") }, at.partIndex, at.offsetMs)
         player.playWhenReady = play
         player.prepare()
         boostOrNot()
@@ -84,7 +107,35 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     override fun play() = player.play()
     override fun pause() = player.pause()
-    override fun seek(to: Spot) = player.seekTo(to.partIndex, to.offsetMs)
+    override fun seek(to: Spot) {
+        val length = lengthToldOf(to.partIndex)
+        if (to.partIndex == player.currentMediaItemIndex && length != null && isPast(length)) return readUpTo(to)
+        goesTo(to)
+        player.seekTo(to.partIndex, to.offsetMs)
+    }
+
+    private fun goesTo(to: Spot) {
+        target = to
+        sounded = false
+    }
+
+    // ---- places past a guessed length
+
+    private fun readUpTo(to: Spot) {
+        lengths.wrong(files[to.partIndex])
+        readsUpTo = true
+        start(to, player.playWhenReady)
+    }
+
+    /** True when the whole file was read and [target] isn't in it, so the guess was right. Then it opens as any other. */
+    private fun wasNotThere(): Boolean {
+        if (!readsUpTo) return false
+        readsUpTo = false
+        if ((lengthToldOf(target.partIndex) ?: 0) + PAST_END_MS >= target.offsetMs) return false
+        lengths.right(files[target.partIndex])
+        start(target, player.playWhenReady)
+        return true
+    }
 
     override fun unload() {
         player.playWhenReady = false
@@ -115,9 +166,14 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     private fun boostOrNot() {
         // Not every phone has it, and it plays as well without.
         try {
-            if (boost && enhancer == null) enhancer = LoudnessEnhancer(player.audioSessionId).apply { setTargetGain(BOOST_MB) }
+            if (boost && enhancer == null) {
+                val made = LoudnessEnhancer(player.audioSessionId)
+                enhancer = made
+                made.setTargetGain(BOOST_MB)
+            }
             enhancer?.enabled = boost
         } catch (_: RuntimeException) {
+            enhancer?.release()
             enhancer = null
         }
     }
@@ -128,21 +184,27 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
         val at = player.currentMediaItemIndex
         val length = lengthOf(at)
         if (!loaded || (length == null && player.playbackState != Player.STATE_READY)) return
+        if (!sounded && at == target.partIndex && length != null && lengths.doubts(files[at], target.offsetMs, length)) {
+            return readUpTo(target)
+        }
+        // The length is known once all of it was read.
+        if (!sounded && at == target.partIndex && length != null && wasNotThere()) return
         listener?.opened(at, length, player.isCurrentMediaItemSeekable)
     }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) = maybeOpened()
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) listener?.passedInto(player.currentMediaItemIndex)
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !wasNotThere()) listener?.passedInto(player.currentMediaItemIndex)
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         maybeOpened()
-        if (playbackState == Player.STATE_ENDED && player.mediaItemCount > 0) listener?.ended()
+        if (playbackState == Player.STATE_ENDED && player.mediaItemCount > 0 && !wasNotThere()) listener?.ended()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) sounded = true
         listener?.sound(isPlaying)
     }
 

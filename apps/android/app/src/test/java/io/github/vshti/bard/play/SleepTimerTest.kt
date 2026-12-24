@@ -63,4 +63,10 @@ class SleepTimerTest {
         assertEquals(Sleep.EndOfChapter, nextSleep(Sleep.Minutes(NOON + 45 * MIN), NOON))
         assertEquals(Sleep.Minutes(NOON + 15 * MIN), nextSleep(Sleep.Minutes(NOON - 1), NOON))
     }
+
+    @Test fun theMinutesThatAreLeft() {
+        val sleep = Sleep.Minutes(15 * 60_000L)
+        assertEquals(listOf(15, 15, 14, 1, 1), listOf(0L, 59_999, 60_000, 15 * 60_000L - 1, 16 * 60_000L).map { minutesLeft(sleep, it) })
+        assertEquals(listOf(60_000L, 1, 60_000, 1, -60_000), listOf(0L, 59_999, 60_000, 15 * 60_000L - 1, 16 * 60_000L).map { untilNextMinute(sleep, it) })
+    }
 }
