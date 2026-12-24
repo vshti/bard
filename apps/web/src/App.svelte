@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
-import { STREAMING_UNAVAILABLE_MESSAGE, authState, getAppContext, startApp, streamingAvailable } from './ui/stores/app';
+import { STREAMING_UNAVAILABLE_MESSAGE, authState, getAppContext, platformHas, startApp, streamingAvailable } from './ui/stores/app';
 import LibraryScreen from './ui/screens/Library.svelte';
 import PlayerScreen from './ui/screens/Player.svelte';
 import SeriesScreen from './ui/screens/Series.svelte';
@@ -158,7 +158,9 @@ async function boot(): Promise<void> {
 function applyGuard(): boolean {
   const ctx = getAppContext();
   if (!ctx) return false;
-  const target = guardRedirect(get(authState), !!ctx.getRootId(), route);
+  const { downloads, ownKey } = get(platformHas);
+  const target =
+    guardRedirect(get(authState), !!ctx.getRootId(), route, ownKey) ?? (route.name === 'downloads' && !downloads ? '#/' : null);
   if (target) location.hash = target;
   return target !== null;
 }
@@ -190,7 +192,7 @@ $effect(() => {
        hidden. Opacity-only (see .chrome-hidden in app.css) — no layout shift. -->
   <nav class={['sidebar', $phase === 'open' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
     <span class="logo"><BardMark /><span class="nav-label">{APP_NAME}</span></span>
-    {#each NAV_ITEMS as item (item.href)}
+    {#each NAV_ITEMS.filter((i) => i.name !== 'downloads' || $platformHas.downloads) as item (item.href)}
       <a
         href={item.href}
         class={['nav-item', route.name === item.name ? 'active' : '']}

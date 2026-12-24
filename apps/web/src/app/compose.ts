@@ -43,6 +43,7 @@ import {
   libraryStatus,
   openResult,
   positionMove,
+  platformHas,
   progressByBook,
   replaceDisposer,
   setAppContext,
@@ -478,6 +479,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   ctx.services = createServices(ctx);
   ctx.handover = platform.createHandover?.(ctx);
+  platformHas.set({
+    downloads: downloads.available,
+    ownKey: auth.needsCredentials,
+    wave: player.canVisualize ?? true,
+    phoneSettings: !!ctx.handover,
+  });
 
   // Auth state → store (covers the auth ctor's initial reload()).
   authState.set(auth.state());

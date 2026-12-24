@@ -43,6 +43,7 @@
     getAppContext,
     indexEntries,
     library,
+    platformHas,
     progressByBook,
   } from '../stores/app';
 
@@ -505,7 +506,7 @@
       </div>
 
       <!-- Plan 1.3 Task 5: audio wave visualizer -->
-      <AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />
+      {#if $platformHas.wave}<AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />{/if}
     {/if}
   </div>
 

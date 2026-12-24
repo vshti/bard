@@ -4,6 +4,7 @@
   // the emoji/Unicode glyphs are replaced by the Bard icon set.
   import Icon from '../icons/Icon.svelte';
   import type { IconName } from '../icons/paths';
+  import { platformHas } from '../stores/app';
 
   let { current }: { current: string } = $props();
   const TABS: Array<{ href: string; name: string; label: string; icon: IconName }> = [
@@ -15,7 +16,7 @@
 </script>
 
 <nav class="tabbar" aria-label="Tabs">
-  {#each TABS as t (t.href)}
+  {#each TABS.filter((t) => t.name !== 'downloads' || $platformHas.downloads) as t (t.href)}
     <a href={t.href} class={['tab', current === t.name ? 'active' : '']} aria-current={current === t.name ? 'page' : undefined}>
       <span class="tab-icon"><Icon name={t.icon} size={20} /></span>
       <span class="tab-label">{t.label}</span>

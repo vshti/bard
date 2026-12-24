@@ -45,3 +45,6 @@ export const TAP_HINT_KEY = 'bard-tap-hint-count';
 export const PLAYER_BACKGROUND_KEY = 'bard-player-background';
 /** Plan 1.5 Task 4: whether the player keeps this device's screen on. */
 export const KEEP_SCREEN_ON_KEY = 'bard-keep-screen-on';
+/** Plan 3.1 Task 11: what the sound on this phone does when headphones go, and after a call. */
+export const PAUSE_ON_UNPLUG_KEY = 'bard-pause-on-unplug';
+export const RESUME_AFTER_CALL_KEY = 'bard-resume-after-call';

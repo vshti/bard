@@ -7,6 +7,7 @@
     indexEntries,
     placeholderGradient,
     placeMs,
+    platformHas,
     progressByBook,
   } from '../stores/app';
   import { bookStatusText, bookTotalMs } from '../libraryView';
@@ -43,6 +44,7 @@
   // a download in progress shows its percentage, a failed one shows !.
   const badge = $derived.by(() => {
     if (rec?.finished) return { icon: 'check' as const, cls: 'finished' };
+    if (!$platformHas.downloads) return null; // every book is streamed: that says nothing
     if (downloaded) return { icon: 'download' as const, cls: 'downloaded' };
     if (dl?.state === 'downloading') {
       const p = dl.bytesTotal > 0 ? Math.floor((dl.bytesDone / dl.bytesTotal) * 100) : 0;
@@ -67,7 +69,7 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
-  aria-label={`${book.title}, ${caption}, ${downloaded ? 'downloaded' : 'streaming'}`}
+  aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ', streaming'}`}
 >
   <span
     class={['cover', !url ? 'placeholder' : '']}
@@ -84,10 +86,12 @@
           style="stroke-dasharray: {(pct * 119.38).toFixed(1)} 119.38"></circle>
       </svg>
     {/if}
-    <span
-      class={['status', `status-${badge.cls}`]}
-      style={badge.pct !== undefined ? `--dl: ${badge.pct * 3.6}deg` : undefined}
-      aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={15} />{:else}{badge.text}{/if}</span>
+    {#if badge}
+      <span
+        class={['status', `status-${badge.cls}`]}
+        style={badge.pct !== undefined ? `--dl: ${badge.pct * 3.6}deg` : undefined}
+        aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={15} />{:else}{badge.text}{/if}</span>
+    {/if}
   </span>
   <span class="tile-title">{book.title}</span>
   <span class="tile-sub">{caption}</span>

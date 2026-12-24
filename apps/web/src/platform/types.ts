@@ -104,7 +104,7 @@ export interface PlatformPlayer {
   readonly canSetVolume: boolean;
   /** Whether the sleep timer can fade the sound out; `canSetVolume` when not said. */
   readonly canFade?: boolean;
-  /** Whether `readFrequency` can give the player screen something to draw. */
+  /** Whether `readFrequency` can give the player screen something to draw; yes when not said. */
   readonly canVisualize?: boolean;
   setMetadata(m: MediaMeta): void;
   setActionHandlers(h: PlayerActionHandlers): void;

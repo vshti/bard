@@ -50,24 +50,30 @@ export function parseRoute(hash: string): Route {
  * never interrupted, except that a fully configured device on a bare
  * `#/setup` goes home; an explicit step (`#/setup/folder`) is a deliberate
  * re-pick from Settings and stays.
+ *
+ * Plan 3.1 Task 11: without `ownKey` nobody has a key to enter, so there is no
+ * key step and no guide to it.
  */
-export function guardRedirect(state: AuthState, hasRoot: boolean, route: Route): string | null {
-  if (route.name === 'guide') return null;
+export function guardRedirect(state: AuthState, hasRoot: boolean, route: Route, ownKey = true): string | null {
+  if (route.name === 'guide') {
+    if (ownKey) return null;
+    return guardRedirect(state, hasRoot, { name: 'home' }, false) ?? '#/';
+  }
   if (route.name === 'setup') {
     return state === 'signed-in' && hasRoot && !route.step ? '#/' : null;
   }
-  if (state === 'no-credentials') return '#/setup/key';
-  if (state === 'signed-out') return '#/setup/signin';
+  if (state === 'no-credentials' && ownKey) return '#/setup/key';
+  if (state === 'signed-out' || state === 'no-credentials') return '#/setup/signin';
   if (state === 'signed-in' && !hasRoot) return '#/setup/folder';
   return null;
 }
 
 /** The Setup step (1–3) to open; step 4 (scan) follows a folder choice. */
-export function setupStepFor(state: AuthState, _hasRoot: boolean, step?: SetupStepName): 1 | 2 | 3 {
-  if (step === 'key') return 1;
+export function setupStepFor(state: AuthState, _hasRoot: boolean, step?: SetupStepName, ownKey = true): 1 | 2 | 3 {
+  if (step === 'key') return ownKey ? 1 : 2;
   if (step === 'signin') return 2;
   if (step === 'folder') return 3;
-  if (state === 'no-credentials') return 1;
+  if (state === 'no-credentials' && ownKey) return 1;
   if (state === 'signed-in') return 3;
   return 2;
 }

@@ -6,8 +6,8 @@
    * the document in `settings.json` (last-write-wins across devices).
    */
   import { onMount } from 'svelte';
-  import { getAppContext, library, settings, type Settings } from '../stores/app';
-  import { animatedPlayer, playerBackground, type PlayerBackground } from '../stores/playerPrefs';
+  import { getAppContext, library, platformHas, settings, type Settings } from '../stores/app';
+  import { animatedPlayer, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
 
   const ctx = getAppContext();
@@ -125,6 +125,19 @@
       <span>Volume boost</span>
     </label>
 
+    <!-- Plan 3.1 Task 11: of this phone, so kept on it -->
+    {#if $platformHas.phoneSettings}
+      <label class="set-check">
+        <input type="checkbox" checked={$pauseOnUnplug} onchange={(e) => pauseOnUnplug.set(e.currentTarget.checked)} />
+        <span>Pause when headphones disconnect</span>
+      </label>
+
+      <label class="set-check">
+        <input type="checkbox" checked={$resumeAfterCall} onchange={(e) => resumeAfterCall.set(e.currentTarget.checked)} />
+        <span>Resume after a call</span>
+      </label>
+    {/if}
+
     <!-- Plan 1.4 Task 5: kept on this device, like the toggle below -->
     <label class="set-row">
       <span class="set-label">Player background</span>
@@ -148,9 +161,11 @@
       />
       <span>Animated player</span>
     </label>
-    <p class="set-note">Moving background and audio wave in the player</p>
+    <p class="set-note">{$platformHas.wave ? 'Moving background and audio wave in the player' : 'Moving background in the player'}</p>
 
-    <p class="set-note">Paused while the screen is locked on iPhone/iPad</p>
+    {#if !$platformHas.phoneSettings}
+      <p class="set-note">Paused while the screen is locked on iPhone/iPad</p>
+    {/if}
   </section>
 
   <section class="card">
@@ -172,7 +187,9 @@
     <h2>Advanced</h2>
     <div class="set-advanced-actions">
       <button class="set-link-row" onclick={repickFolder}>Library folder: {$library.rootName ?? 'not set'} <Icon name="chevron-right" size={14} /></button>
-      <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
+      {#if $platformHas.ownKey}
+        <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
+      {/if}
       <button onclick={() => void signOutToSetup()}>Sign out</button>
       <button onclick={() => void clearCache()}>Clear cache</button>
     </div>

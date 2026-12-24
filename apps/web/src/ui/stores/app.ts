@@ -153,6 +153,24 @@ export const openResult: Writable<PendingOpenResult | null> = writable(null);
  */
 export const positionMove: Writable<PositionMove | null> = writable(null);
 
+/** Plan 3.1 Task 11: what a platform has. The screens show nothing of what it lacks. */
+export interface PlatformFeatures {
+  /** Books can be kept on the device. */
+  downloads: boolean;
+  /** The listener brings a Google key of their own, entered in Setup. */
+  ownKey: boolean;
+  /** The player gives something to draw the sound wave from. */
+  wave: boolean;
+  /** Another part of Bard plays, which has settings for calls and headphones. */
+  phoneSettings: boolean;
+}
+export const WEB_FEATURES: PlatformFeatures = { downloads: true, ownKey: true, wave: true, phoneSettings: false };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: false, ownKey: false, wave: false, phoneSettings: true };
+/** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
+export const platformHas: Writable<PlatformFeatures> = writable(
+  import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,
+);
+
 // ------------------------------------------------------------------ app context
 
 export interface AppContext {

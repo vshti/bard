@@ -10,6 +10,7 @@ import {
   indexEntries,
   library,
   libraryStatus,
+  platformHas,
   progressByBook,
   knownTitles,
   unavailableIds,
@@ -176,7 +177,7 @@ async function forget(id: string): Promise<void> {
         <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
       </div>
       <div class="chips">
-        {#each FILTERS as f (f.id)}
+        {#each FILTERS.filter((f) => f.id !== 'downloaded' || $platformHas.downloads) as f (f.id)}
           <button
             class={['chip', filter === f.id ? 'active' : '']}
             aria-pressed={filter === f.id}

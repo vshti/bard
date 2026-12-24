@@ -12,6 +12,7 @@
     formatBytes,
     getAppContext,
     library,
+    platformHas,
     progressByBook,
     type Book,
     type DriveNode,
@@ -155,7 +156,9 @@
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
   {#if book}
-    {#if downloaded}
+    {#if !$platformHas.downloads}
+      <!-- Plan 3.1: nothing can be kept here. -->
+    {:else if downloaded}
       <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
     {:else}
       {#if dlState?.state === 'error'}

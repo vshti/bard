@@ -3,7 +3,7 @@
   import { SETUP_DRAFT_KEY } from '../../platform/web/storageKeys';
 import { onMount } from 'svelte';
 import type { DriveNode } from '../stores/app';
-import { getAppContext, signInError } from '../stores/app';
+import { getAppContext, platformHas, signInError } from '../stores/app';
 import { describeFolderError, describeSignInError, type SignInError } from '../signInErrors';
 import { parseRoute, setupStepFor } from '../router';
 import type { Credentials } from '../../platform/types';
@@ -12,6 +12,8 @@ import Icon from '../icons/Icon.svelte';
 // First-run wizard (plan Task 15; plan 1.1 Task 2; screens.html §1):
 // 1 key → 2 Google sign-in → 3 library folder → 4 first scan.
 let step = $state(1);
+/** Plan 3.1 Task 11: where nobody has a key to enter, it begins with 2, which is then called step 1. */
+const first = $derived($platformHas.ownKey ? 1 : 2);
 
 // Plan 1.2 Task 13 (H4): the draft key survives a trip to the guide. Kept in
 // sessionStorage (this tab only, never localStorage) and cleared once saved.
@@ -72,7 +74,7 @@ function fail(e: unknown): void {
 
 function back(): void {
   error = '';
-  if (step > 1) step -= 1;
+  if (step > first) step -= 1;
 }
 
 async function saveCredentials(): Promise<void> {
@@ -192,7 +194,8 @@ onMount(() => {
   const ctx = getAppContext();
   if (!ctx) return;
   const route = parseRoute(location.hash);
-  const start = setupStepFor(ctx.auth.state(), !!ctx.getRootId(), route.name === 'setup' ? route.step : undefined);
+  const asked = route.name === 'setup' ? route.step : undefined;
+  const start = setupStepFor(ctx.auth.state(), !!ctx.getRootId(), asked, $platformHas.ownKey);
   if (start === 3) void showFolders();
   else step = start;
 });
@@ -200,16 +203,16 @@ onMount(() => {
 
 <main class="setup-screen">
   <div class="setup-top">
-    {#if step > 1 && !scanning}
+    {#if step > first && !scanning}
       <button class="link" onclick={back}><Icon name="chevron-left" size={16} /> Back</button>
     {:else}
       <span></span>
     {/if}
-    <span class="step-label">Step {step} of 4</span>
+    <span class="step-label">Step {step - first + 1} of {5 - first}</span>
     <span></span>
   </div>
   <div class="steps" aria-hidden="true">
-    {#each [1, 2, 3, 4] as n (n)}
+    {#each [1, 2, 3, 4].slice(first - 1) as n (n)}
       <span class={n <= step ? 'on' : ''}></span>
     {/each}
   </div>
@@ -257,10 +260,16 @@ onMount(() => {
           </details>
         </div>
       {/if}
-      <p class="dim">
-        Google will say it "hasn't verified this app". That's expected for your own key: choose
-        <b>Advanced → Go to {APP_NAME}</b>.
-      </p>
+      {#if $platformHas.ownKey}
+        <p class="dim">
+          Google will say it "hasn't verified this app". That's expected for your own key: choose
+          <b>Advanced → Go to {APP_NAME}</b>.
+        </p>
+      {:else}
+        <p class="dim">
+          If Google says it "hasn't verified this app", choose <b>Advanced → Go to {APP_NAME}</b>.
+        </p>
+      {/if}
       <p class="dim">
         {APP_NAME} asks for <b>read-only</b> access to your files and its own hidden folder for progress.
       </p>
