@@ -41,9 +41,6 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     /** Where it was told to go last, and whether there was sound since. */
     private var target = Spot(0, 0)
     private var sounded = false
-
-    /** The file is read up to [target], as that lies past its guessed length. It may not get there. */
-    private var readsUpTo = false
     private var boost = false
     private var enhancer: LoudnessEnhancer? = null
 
@@ -80,20 +77,21 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     override val received get() = bytes.get()
 
     override fun lengthOf(partIndex: Int): Long? =
-        lengthToldOf(partIndex)?.takeUnless { partIndex == player.currentMediaItemIndex && isPast(it) }
+        lengthToldOf(partIndex)?.takeUnless { partIndex == player.currentMediaItemIndex && isPastGuess() }
 
     /** The audio is already where the file should have ended. */
-    private fun isPast(lengthMs: Long) = sounded && lengths.doubts(files[player.currentMediaItemIndex], player.currentPosition, lengthMs)
+    private fun isPastGuess() = sounded && lengths.doubts(files[player.currentMediaItemIndex], player.currentPosition)
 
     private fun lengthToldOf(partIndex: Int): Long? {
         val files = player.currentTimeline
         if (partIndex >= files.windowCount) return null
-        return files.getWindow(partIndex, Timeline.Window()).durationMs.takeIf { it != C.TIME_UNSET }
+        val told = files.getWindow(partIndex, Timeline.Window()).durationMs.takeIf { it != C.TIME_UNSET } ?: return null
+        // ExoPlayer says 0 when everything was skipped on the way to a place.
+        return lengths.realOf(this.files[partIndex]) ?: told
     }
 
     override fun load(fileIds: List<String>, at: Spot, play: Boolean) {
         files = fileIds
-        readsUpTo = false
         start(at, play)
     }
 
@@ -108,8 +106,10 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     override fun play() = player.play()
     override fun pause() = player.pause()
     override fun seek(to: Spot) {
-        val length = lengthToldOf(to.partIndex)
-        if (to.partIndex == player.currentMediaItemIndex && length != null && isPast(length)) return readUpTo(to)
+        if (to.partIndex == player.currentMediaItemIndex && lengthToldOf(to.partIndex) != null && isPastGuess()) {
+            if (lengths.canReadUpTo(files[to.partIndex])) return readUpTo(to)
+            if (lengths.doubts(files[to.partIndex], to.offsetMs)) return cantFind(to)
+        }
         goesTo(to)
         player.seekTo(to.partIndex, to.offsetMs)
     }
@@ -123,17 +123,24 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     private fun readUpTo(to: Spot) {
         lengths.wrong(files[to.partIndex])
-        readsUpTo = true
         start(to, player.playWhenReady)
     }
 
-    /** True when the whole file was read and [target] isn't in it, so the guess was right. Then it opens as any other. */
+    /** To [Playback] it is a file without seeking: it stops, and the place stays. */
+    private fun cantFind(place: Spot) {
+        listener?.opened(place.partIndex, null, canSeek = false)
+    }
+
+    /** True when the file ended without a sound, as [target] isn't in it. That is not an end that was heard. */
     private fun wasNotThere(): Boolean {
-        if (!readsUpTo) return false
-        readsUpTo = false
-        if ((lengthToldOf(target.partIndex) ?: 0) + PAST_END_MS >= target.offsetMs) return false
-        lengths.right(files[target.partIndex])
-        start(target, player.playWhenReady)
+        val file = files[target.partIndex]
+        if (sounded) return false
+        val instead = lengths.insteadOf(file, target.offsetMs)
+        when {
+            instead != null -> start(Spot(target.partIndex, instead), player.playWhenReady)
+            lengths.isWrong(file) && lengths.realOf(file) == null -> cantFind(target)
+            else -> return false
+        }
         return true
     }
 
@@ -184,11 +191,9 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
         val at = player.currentMediaItemIndex
         val length = lengthOf(at)
         if (!loaded || (length == null && player.playbackState != Player.STATE_READY)) return
-        if (!sounded && at == target.partIndex && length != null && lengths.doubts(files[at], target.offsetMs, length)) {
-            return readUpTo(target)
+        if (!sounded && at == target.partIndex && length != null && lengths.doubts(files[at], target.offsetMs)) {
+            return if (lengths.canReadUpTo(files[at])) readUpTo(target) else cantFind(target)
         }
-        // The length is known once all of it was read.
-        if (!sounded && at == target.partIndex && length != null && wasNotThere()) return
         listener?.opened(at, length, player.isCurrentMediaItemSeekable)
     }
 
@@ -200,7 +205,8 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         maybeOpened()
-        if (playbackState == Player.STATE_ENDED && player.mediaItemCount > 0 && !wasNotThere()) listener?.ended()
+        // What was just opened may have sent it elsewhere.
+        if (player.playbackState == Player.STATE_ENDED && player.mediaItemCount > 0 && !wasNotThere()) listener?.ended()
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {

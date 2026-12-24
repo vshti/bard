@@ -13,42 +13,68 @@ import androidx.media3.extractor.ForwardingExtractorInput
 import androidx.media3.extractor.ForwardingExtractorOutput
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.SniffFailure
 import androidx.media3.extractor.mp3.Mp3Extractor
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 
 /**
- * An MP3 without a word about its length gets one from its size and its first frame. With a variable bit rate
- * that can be much too short, and then a good place seems to lie past the end. This knows of which files the
- * length is such a guess, and of which it proved wrong. Any thread may ask.
+ * An MP3 or AAC file without a word about its length gets one from its size and its first frames. With a variable
+ * bit rate that can be much too short, and then a good place seems to lie past the end. This knows of which files
+ * the length is such a guess, and which guess proved wrong. Any thread may ask.
  */
 class GuessedLengths {
-    private enum class Guess { Open, Wrong, Right }
+    private enum class State { Open, Wrong, Right }
+
+    /** [realMs] is known once the file was read to its end, and until it is opened again. */
+    private data class Guess(val lengthMs: Long, val canReadUpTo: Boolean, val state: State = State.Open, val realMs: Long? = null)
 
     private val guesses = ConcurrentHashMap<String, Guess>()
 
-    /** The length of [fileId] is a guess. What is known of it stays. */
-    fun guessed(fileId: String) {
-        guesses.putIfAbsent(fileId, Guess.Open)
+    /** The length of [fileId] is a guess. What was found out about the same guess stays. */
+    fun guessed(fileId: String, lengthMs: Long, canReadUpTo: Boolean) {
+        guesses.compute(fileId) { _, old ->
+            when {
+                old?.state == State.Wrong -> old
+                old?.state == State.Right && old.lengthMs == lengthMs -> old.copy(realMs = null)
+                else -> Guess(lengthMs, canReadUpTo)
+            }
+        }
     }
 
-    /** Whether a place at [offsetMs] speaks against the [lengthMs] that was guessed. */
-    fun doubts(fileId: String, offsetMs: Long, lengthMs: Long) =
-        guesses[fileId] == Guess.Open && offsetMs > lengthMs + PAST_END_MS
+    /** Whether a place at [offsetMs] speaks against the guess. */
+    fun doubts(fileId: String, offsetMs: Long) =
+        guesses[fileId]?.let { it.state == State.Open && offsetMs > it.lengthMs + PAST_END_MS } == true
 
-    fun isWrong(fileId: String) = guesses[fileId] == Guess.Wrong
+    /** Whether reading the file from its start finds a place past the guess. */
+    fun canReadUpTo(fileId: String) = guesses[fileId]?.canReadUpTo == true
+
+    fun isWrong(fileId: String) = guesses[fileId]?.state == State.Wrong
 
     fun wrong(fileId: String) {
-        guesses[fileId] = Guess.Wrong
+        guesses.computeIfPresent(fileId) { _, old -> old.copy(state = State.Wrong) }
     }
 
-    /** The whole file was read, and the place is not in it. */
-    fun right(fileId: String) {
-        guesses[fileId] = Guess.Right
+    fun isReadAnew(fileId: String) {
+        guesses.computeIfPresent(fileId) { _, old -> old.copy(realMs = null) }
     }
+
+    /** All of it was read, and it is [realMs] long. Only that can show that the guess was right after all. */
+    fun wasRead(fileId: String, realMs: Long) {
+        guesses.computeIfPresent(fileId) { _, old ->
+            old.copy(state = if (abs(realMs - old.lengthMs) <= PAST_END_MS) State.Right else State.Wrong, realMs = realMs)
+        }
+    }
+
+    fun realOf(fileId: String) = guesses[fileId]?.realMs
+
+    /** Where to go when the file was read to its end and [offsetMs] isn't in it; null when it is, or isn't known. */
+    fun insteadOf(fileId: String, offsetMs: Long): Long? =
+        realOf(fileId)?.takeIf { offsetMs > it + PAST_END_MS }?.let { maxOf(0, it - BEFORE_END_MS) }
 }
 
 /**
- * ExoPlayer's own, which tell [lengths] of each guess. A file whose guess is wrong is read from its start up
+ * ExoPlayer's own, which tell [lengths] of each guess. An MP3 whose guess is wrong is read from its start up
  * to the place asked for: nothing else tells where that is.
  */
 @OptIn(UnstableApi::class)
@@ -59,32 +85,52 @@ class GuessingExtractors(private val lengths: GuessedLengths) : ExtractorsFactor
 
     override fun createExtractors(uri: Uri, responseHeaders: Map<String, List<String>>): Array<Extractor> {
         val fileId = uri.authority.orEmpty()
-        return usual.createExtractors(uri, responseHeaders)
-            .map { if (it is Mp3Extractor) Mp3(fileId, lengths, lengths.isWrong(fileId)) else it }.toTypedArray()
+        return usual.createExtractors(uri, responseHeaders).map {
+            if (it is Mp3Extractor && lengths.isWrong(fileId)) ReadsUpTo(fileId, lengths) else TellsGuess(it, fileId, lengths)
+        }.toTypedArray()
     }
 }
 
+/** [Extractor]'s methods with a body are not delegated by themselves. */
 @OptIn(UnstableApi::class)
-private class Mp3(private val fileId: String, private val lengths: GuessedLengths, private val readsUpTo: Boolean) : Extractor {
-    private val mp3 = Mp3Extractor(
-        if (readsUpTo) Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING else Mp3Extractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING,
-    )
+private abstract class Wrapped(protected val inner: Extractor) : Extractor by inner {
+    override fun getSniffFailureDetails(): List<SniffFailure> = inner.sniffFailureDetails
+    override fun getUnderlyingImplementation(): Extractor = inner.underlyingImplementation
 
-    override fun sniff(input: ExtractorInput) = mp3.sniff(input)
-
-    override fun init(output: ExtractorOutput) = mp3.init(object : ForwardingExtractorOutput(output) {
+    override fun init(output: ExtractorOutput) = inner.init(object : ForwardingExtractorOutput(output) {
         override fun seekMap(seekMap: SeekMap) {
-            if (!readsUpTo && seekMap.isEstimated) lengths.guessed(fileId)
+            // Before ExoPlayer hears of it, which then tells the engine.
+            told(seekMap)
             super.seekMap(seekMap)
         }
     })
 
-    override fun read(input: ExtractorInput, seekPosition: PositionHolder) =
-        mp3.read(if (readsUpTo) OfUnknownLength(input) else input, seekPosition)
+    abstract fun told(seekMap: SeekMap)
+}
 
-    override fun seek(position: Long, timeUs: Long) = mp3.seek(position, timeUs)
-    override fun release() = mp3.release()
-    override fun getUnderlyingImplementation(): Extractor = mp3
+@OptIn(UnstableApi::class)
+private class TellsGuess(inner: Extractor, private val fileId: String, private val lengths: GuessedLengths) : Wrapped(inner) {
+    override fun told(seekMap: SeekMap) {
+        if (seekMap.isEstimated && seekMap.durationUs != C.TIME_UNSET) {
+            lengths.guessed(fileId, seekMap.durationUs / 1000, canReadUpTo = inner is Mp3Extractor)
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+private class ReadsUpTo(private val fileId: String, private val lengths: GuessedLengths) :
+    Wrapped(Mp3Extractor(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)) {
+    override fun init(output: ExtractorOutput) {
+        lengths.isReadAnew(fileId)
+        super.init(output)
+    }
+
+    /** At the end of the file it tells the length again, and that one is exact. */
+    override fun told(seekMap: SeekMap) {
+        if (seekMap.durationUs != C.TIME_UNSET) lengths.wasRead(fileId, seekMap.durationUs / 1000)
+    }
+
+    override fun read(input: ExtractorInput, seekPosition: PositionHolder) = inner.read(OfUnknownLength(input), seekPosition)
 
     /** With a length the extractor would guess again, and not keep an index. */
     private class OfUnknownLength(input: ExtractorInput) : ForwardingExtractorInput(input) {

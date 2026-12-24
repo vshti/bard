@@ -14,6 +14,8 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
     /** What is really in the files; an hour when not said. */
     val lengths = mutableMapOf<String, Long?>()
     val fixed = mutableSetOf<String>()
+    /** The length that was guessed, too short, of files in which no place past it can be found. They do play on past it. */
+    val unreachableFrom = mutableMapOf<String, Long>()
     var opensInMs = 100L
     /** No byte comes in; what is loaded plays on for [bufferMs]. */
     var offline = false
@@ -43,7 +45,12 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
     override val loaded get() = files.isNotEmpty()
     override var received = 0L
     private fun real(i: Int) = lengths.getOrDefault(files[i], HOUR)
-    override fun lengthOf(partIndex: Int) = if (partIndex in known) real(partIndex) else null
+    override fun lengthOf(partIndex: Int): Long? {
+        if (partIndex !in known) return null
+        val guess = unreachableFrom[files[partIndex]] ?: return real(partIndex)
+        return guess.takeUnless { partIndex == at.partIndex && spot!!.offsetMs > it }
+    }
+    private fun isUnreachable(to: Spot) = unreachableFrom[files[to.partIndex]]?.let { to.offsetMs > it } == true
     override val spot: Spot?
         get() = if (!loaded) null else Spot(at.partIndex, at.offsetMs + (sinceMs?.let { ((clock.elapsedMs() - it) * rate).toLong() } ?: 0))
 
@@ -53,7 +60,6 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
         files = fileIds
         this.at = at
         this.play = play
-        known.clear()
         go()
     }
 
@@ -73,6 +79,10 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
 
     override fun seek(to: Spot) {
         log += "seek ${files[to.partIndex]} ${to.offsetMs}"
+        if (to.partIndex in known && isUnreachable(to)) {
+            listener?.opened(to.partIndex, null, false)
+            return
+        }
         val length = lengthOf(to.partIndex)
         // Not out of the current file's data: the sound is gone for a moment.
         stopSound()
@@ -84,6 +94,7 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
         stopSound()
         work?.cancel()
         files = emptyList()
+        known.clear()
         play = false
         suspended = false
     }
@@ -112,7 +123,7 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
                     return@launch
                 }
                 known += at.partIndex
-                val canSeek = files[at.partIndex] !in fixed
+                val canSeek = files[at.partIndex] !in fixed && !isUnreachable(at)
                 if (!canSeek) at = at.copy(offsetMs = 0)
                 listener?.opened(at.partIndex, real(at.partIndex), canSeek)
             }

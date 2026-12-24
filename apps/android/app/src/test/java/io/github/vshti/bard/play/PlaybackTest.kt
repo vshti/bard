@@ -541,6 +541,51 @@ class PlaybackTest {
         assertNull(kept)
     }
 
+    /** The length is a guess, and nothing tells where a place past it is. The end of the guess must not become the place. */
+    @Test fun aPlaceThatCantBeReachedStays() = bard {
+        engine.unreachableFrom["f1"] = 5 * MIN
+        ready()
+        session.play()
+        pass(MIN)
+        assertEquals(PlayState.Error to Trouble.CantPlay, state to playback.problem)
+        assertEquals(emptyList<Any>(), engine.heard)
+        assertAt("f1", 10 * MIN)
+        assertNull(kept)
+    }
+
+    @Test fun aSkipToAPlaceThatCantBeReachedKeepsThatPlace() = bard {
+        engine.unreachableFrom["f1"] = 10 * MIN + 5 * SECOND
+        plays(30 * SECOND)
+        val heard = engine.heard.size
+        session.back()
+        pass(MIN)
+        assertEquals(PlayState.Error to Trouble.CantPlay, state to playback.problem)
+        assertAt("f1", 10 * MIN + 10 * SECOND)
+        assertKept("f1", 10 * MIN + 10 * SECOND)
+        assertEquals(heard + 1, engine.heard.size)
+        // Back to where it can be found again.
+        session.back()
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f1", 10 * MIN - SECOND) // with the step back after a minute
+    }
+
+    /** The listener skips on while the file is still being opened: it ends before that. */
+    @Test fun aSkipPastTheEndOnTheWayGoesToTheRealEnd() = bard {
+        engine.lengths["f1"] = 10 * MIN + 5 * SECOND
+        engine.opensInMs = 10 * SECOND
+        ready { getJSONObject("book").put("read", false) }
+        session.play()
+        pass(SECOND)
+        session.forward()
+        assertAt("f1", 10 * MIN + 20 * SECOND)
+        pass(12 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f1", 9 * MIN + 57 * SECOND)
+        assertEquals(emptyList<Int>(), page.ended)
+    }
+
     // ---- skips and seeks
 
     @Test fun aSkipCrossesFilesOnlyWithRealLengths() = bard {

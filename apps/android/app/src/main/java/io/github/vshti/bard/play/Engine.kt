@@ -33,7 +33,10 @@ interface Engine {
 }
 
 interface EngineListener {
-    /** The file that is loaded now has been opened. [lengthMs] is null when nothing tells it. */
+    /**
+     * The file that is loaded now has been opened. [lengthMs] is null when nothing tells it. [canSeek] is false
+     * when the place can't be found in it. That may show only at a seek, and is said before [Engine.seek] returns.
+     */
     fun opened(partIndex: Int, lengthMs: Long?, canSeek: Boolean)
 
     /** There is sound from now on, or none. */
