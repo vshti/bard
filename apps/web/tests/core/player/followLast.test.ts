@@ -531,6 +531,83 @@ it('after a seek that failed, a sleep timer still ends with the chapter that is 
   expect([d.state().playing, d.state().sleep]).toEqual([false, null]);
 });
 
+
+describe('another book is opened', () => {
+  type D = ReturnType<typeof newDevice>;
+  const question = (d: D): PendingOpenResult => {
+    const local = d.local();
+    const place = { partFileId: 'book-1-p1', partOffsetMs: 3 * MIN, bookPositionMs: 3 * MIN, listenedAt: iso(130) };
+    return { kind: 'other-device', local, remote: { ...local, deviceId: 'c', deviceName: 'C', ...place } } as PendingOpenResult;
+  };
+  /** What else is done with the old book, and where it may stand afterwards, in minutes. */
+  const taps: Record<string, { tap: (d: D) => unknown; ends: number[] }> = {
+    nothing: { tap: () => {}, ends: [46] },
+    Undo: { tap: (d) => d.controller.undoMove(), ends: [5] },
+    'a look': { tap: (d) => d.controller.recheck(), ends: [46] },
+    'a question': { tap: (d) => d.controller.requestDecision(question(d)), ends: [46] },
+    'a seek': { tap: (d) => d.controller.seekBook(20 * MIN), ends: [46, 20] },
+    'Play or Pause': { tap: (d) => d.controller.togglePlay(), ends: [46] },
+    finished: { tap: (d) => d.controller.markFinished(true), ends: [46] },
+  };
+
+  /** The old book moved from 5 to 45 minutes and was heard up to 46; the other one was left at 12. `moved`: then sought to 47, not saved yet. */
+  async function twoBooks(how: 'playing' | 'paused' | 'moved', takesMs: number) {
+    at(0);
+    const { b } = await aAhead();
+    await b.open(OTHER);
+    await b.listen(12 * MIN);
+    await b.open();
+    await b.controller.togglePlay();
+    b.player.tick(46 * MIN);
+    if (how !== 'playing') await b.controller.togglePlay();
+    await settle();
+    if (how === 'moved') await b.controller.seekBook(47 * MIN);
+    expect(b.moved()).toMatchObject({ previous: { bookPositionMs: 5 * MIN } });
+    b.kv.takesMs = takesMs;
+    const finished: string[] = [];
+    Object.assign(b.controller, { onFinished: (id: string) => finished.push(id) });
+    return { ...b, finished };
+  }
+
+  // The old one's save, or what is still tapped on it, ends while the new one opens. It must not count for that.
+  describe.each(['playing', 'paused', 'moved'] as const)('while one is %s', (how) => {
+    it.each(Object.entries(taps))('both keep their places; also tapped: %s', async (_name, { tap, ends }) => {
+      const wrong: string[] = [];
+      let moments = 0;
+      for (const takesMs of [0, 1]) {
+        for (let moment = 0; moment < 40; moment++) {
+          const d = await twoBooks(how, takesMs);
+          d.player.calls.length = 0;
+          const opening = d.open(OTHER);
+          for (let i = 0; i < moment; i++) await (takesMs && i % 3 === 0 ? vi.advanceTimersByTimeAsync(1) : Promise.resolve());
+          if (d.state().bookId !== BOOK) break; // from here on a tap is on the new one
+          moments++;
+          void Promise.resolve(tap(d)).catch(() => {});
+          await vi.advanceTimersByTimeAsync(2_000);
+          await opening;
+          const seen = [d.state().bookId, d.state().bookMs / MIN, d.local(OTHER).bookPositionMs / MIN, d.state().playing, d.player.calls.includes('play'), d.finished.includes(OTHER), d.decision(), d.moved()];
+          const old = d.local().bookPositionMs / MIN;
+          if (JSON.stringify(seen) !== JSON.stringify([OTHER, 12, 12, false, false, false, null, null]) || !(ends.includes(old) || (how === 'moved' && ends.includes(46) && old === 47))) {
+            wrong.push(`storage ${takesMs} ms, moment ${moment}: ${JSON.stringify(seen)}, the old one at ${old}`);
+          }
+        }
+      }
+      expect(wrong).toEqual([]);
+      expect(moments).toBeGreaterThan(how === 'moved' ? 10 : 1);
+    }, 30_000);
+  });
+
+  it('when that fails, the old one can be played on', async () => {
+    const d = newDevice(new Drive(), 'a');
+    await d.open();
+    d.controller.setSpeed(1.5); // not saved yet
+    vi.spyOn(d.sync, 'save').mockRejectedValueOnce(new Error('full'));
+    await expect(d.open(OTHER)).rejects.toThrow('full');
+    await d.controller.togglePlay();
+    expect(d.state()).toMatchObject({ bookId: BOOK, playing: true });
+  });
+});
+
 describe('not playing', () => {
   it("follows another device's newer listening, with its speed, and says so", async () => {
     const { b } = await aAhead();
