@@ -116,7 +116,7 @@ export interface NativeReturn {
    * the last place before it. That is no longer in `kept`, which is null until
    * something is heard at the new place. After another move before `returned`
    * accepts, `from` stays the first one there was, and `toMs` and `deviceName`
-   * are the new ones. If that first one was null, the place left now becomes it.
+   * are the new ones. If that first one was null, what was heard since becomes it.
    *
    * A move never drops a place that is not in Drive (R22). With a `from` there
    * is no room for `kept`, so then the native part does not move: it plays on

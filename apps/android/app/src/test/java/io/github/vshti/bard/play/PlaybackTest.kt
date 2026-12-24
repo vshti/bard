@@ -679,9 +679,12 @@ class PlaybackTest {
      * much what follows is behind the answer. The place and the player that the screens get belong together, and
      * nobody listened yet, whether [pauses] or not.
      */
-    private suspend fun TestScope.openedDuringTheLook(atMs: Long, turnsLater: Int, pauses: Boolean, takes: suspend Bard.() -> GivenBack) {
+    private suspend fun TestScope.openedDuringTheLook(
+        atMs: Long, turnsLater: Int, pauses: Boolean, isShown: Boolean, takes: suspend Bard.() -> GivenBack,
+    ) {
         Bard(this, TestDisk(folder.newFolder())).run {
             iPadWentOn()
+            if (isShown) playback.shown().await()
             session.play()
             test.advanceTimeBy(atMs)
             repeat(turnsLater) { yield() }
@@ -717,6 +720,7 @@ class PlaybackTest {
         val ways = listOf<Pair<String, suspend Bard.() -> GivenBack>>(
             "taken back" to { playback.shown(); playback.takeBack().await() },
             "shown first" to { playback.shown().await(); yield(); playback.takeBack().await() },
+            "shown long before" to { playback.takeBack().await() },
             "with a hand-off that is too early" to {
                 playback.shown()
                 val back = playback.takeBack()
@@ -726,7 +730,7 @@ class PlaybackTest {
         )
         for ((way, takes) in ways) for (pauses in listOf(false, true)) for (atMs in listOf(0L, 5L, 10L, 20L, 29L, 30L, 31L, 60L)) {
             for (turns in if (atMs == 30L) 0..25 else 0..2) try {
-                openedDuringTheLook(atMs, turns, pauses, takes)
+                openedDuringTheLook(atMs, turns, pauses, isShown = way == "shown long before", takes)
             } catch (e: Throwable) {
                 throw AssertionError("$way, at $atMs + $turns, pause: $pauses: ${e.message}", e)
             }
@@ -734,17 +738,23 @@ class PlaybackTest {
     }
 
     /** A look that Drive would answer much later does not hold up the sound. */
-    @Test fun openedDuringASlowLookItPlaysAtOnce() = bard {
-        iPadWentOn()
-        drive.takesMs = 60_000
-        session.play()
-        pass(500)
-        playback.shown()
-        now()
-        assertEquals(listOf("load f1 $START"), engine.log)
-        pass(100)
-        assertEquals(PlayState.Playing, state)
-        assertNull(playback.live()!!.lookedAtMs)
+    @Test fun openedDuringASlowLookItPlaysAtOnce() = runTest {
+        for (opens in listOf<Bard.() -> Unit>({ playback.shown() }, { playback.takeBack() }, { playback.putHandoff(handoff()) })) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                iPadWentOn()
+                playback.shown()
+                drive.takesMs = 60_000
+                session.play()
+                pass(500)
+                assertEquals(emptyList<String>(), engine.log)
+                opens()
+                now()
+                assertEquals(listOf("load f1 $START"), engine.log)
+                pass(100)
+                assertEquals(PlayState.Playing, state)
+                assertNull(playback.live()!!.lookedAtMs)
+            }
+        }
     }
 
     /** The screens have the player by then, and look in Drive themselves. */
