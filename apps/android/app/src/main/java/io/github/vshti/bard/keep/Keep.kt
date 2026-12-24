@@ -49,7 +49,7 @@ class Keep(
     fun save(place: HeardPlace): Deferred<Saving> = inTurn { ownership.save(place) }
     fun seek(place: HeardPlace): Deferred<Saving> = inTurn { ownership.seek(place) }
 
-    /** Before a late Play. Whoever waits for it no longer calls [LookTurn.end], and [undo] if that says it moved. */
+    /** Before a late Play. Whoever stops waiting calls [LookTurn.end], and [undo] if that says it moved. */
     fun look(turn: LookTurn): Deferred<Look> = inTurn { lookFirst.lookFirst(turn) }
     fun undo(turn: LookTurn): Deferred<Unit> = inTurn { lookFirst.undo(turn) }
     fun settleGoTo(): Deferred<Boolean> = inTurn { store.settleGoTo() }
