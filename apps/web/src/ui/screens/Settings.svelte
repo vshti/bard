@@ -42,7 +42,7 @@
     if (!ctx) return;
     if (target === '#/setup/signin' && !window.confirm('Sign out of Google on this device? Your progress stays in Drive.')) return;
     try {
-      await ctx.handover?.beforeSignOut();
+      await ctx.handover?.beforeSignOut().catch(() => {});
       await ctx.auth.signOut();
     } catch {
       // The user is heading to Setup regardless; sign-in state clears there.

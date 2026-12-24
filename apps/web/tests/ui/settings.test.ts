@@ -264,6 +264,21 @@ describe('Settings screen (plan 1.2 Task 13, M9)', () => {
     expect(ctx.auth.signOut).not.toHaveBeenCalled();
   });
 
+  it('sign out first gets the place back from the phone, and goes on when that fails (plan 3.1)', async () => {
+    const steps: string[] = [];
+    const ctx = makeSettingsCtx(fakeRemote({}));
+    ctx.auth.signOut.mockImplementation(async () => void steps.push('signed out'));
+    const beforeSignOut = async (): Promise<void> => {
+      steps.push('place');
+      throw new Error('no answer');
+    };
+    h.ctx = { ...ctx, handover: { beforeSignOut } };
+    render(SettingsScreen);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await vi.waitFor(() => expect(steps).toEqual(['place', 'signed out']));
+  });
+
   it('advanced rows show the folder name and the end of the client id', async () => {
     library.set({ rootId: 'r', rootName: 'Audiobooks', books: {}, series: {}, top: [] });
     const ctx = { ...makeSettingsCtx(fakeRemote({})) };
