@@ -716,7 +716,7 @@ class PlaybackTest {
         }
     }
 
-    @Test fun openedDuringTheLookThePlaceAndThePlayerFit() = runTest {
+    @Test fun openedDuringTheLookThePlaceAndThePlayerFit() {
         val ways = listOf<Pair<String, suspend Bard.() -> GivenBack>>(
             "taken back" to { playback.shown(); playback.takeBack().await() },
             "shown first" to { playback.shown().await(); yield(); playback.takeBack().await() },
@@ -730,7 +730,7 @@ class PlaybackTest {
         )
         for ((way, takes) in ways) for (pauses in listOf(false, true)) for (atMs in listOf(0L, 5L, 10L, 20L, 29L, 30L, 31L, 60L)) {
             for (turns in if (atMs == 30L) 0..25 else 0..2) try {
-                openedDuringTheLook(atMs, turns, pauses, isShown = way == "shown long before", takes)
+                runTest { openedDuringTheLook(atMs, turns, pauses, isShown = way == "shown long before", takes) }
             } catch (e: Throwable) {
                 throw AssertionError("$way, at $atMs + $turns, pause: $pauses: ${e.message}", e)
             }
@@ -739,7 +739,7 @@ class PlaybackTest {
 
     /** A look that Drive would answer much later does not hold up the sound. */
     @Test fun openedDuringASlowLookItPlaysAtOnce() = runTest {
-        for (opens in listOf<Bard.() -> Unit>({ playback.shown() }, { playback.takeBack() }, { playback.putHandoff(handoff()) })) {
+        for (act in listOf<Bard.() -> Unit>({ playback.shown() }, { playback.takeBack() }, { playback.putHandoff(handoff()) })) {
             Bard(this, TestDisk(folder.newFolder())).run {
                 iPadWentOn()
                 playback.shown()
@@ -747,7 +747,7 @@ class PlaybackTest {
                 session.play()
                 pass(500)
                 assertEquals(emptyList<String>(), engine.log)
-                opens()
+                act()
                 now()
                 assertEquals(listOf("load f1 $START"), engine.log)
                 pass(100)
