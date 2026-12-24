@@ -17,7 +17,7 @@
  * - `forgot/<bookId>`     where a native part keeps places too: when the user deleted the progress here (plan 3.1)
  * - `taken/<bookId>`      what `takeBack` stored last (plan 3.1)
  */
-import type { Handoff, KeptPlace, NativeReturn } from '../../platform/capacitor/bridge';
+import type { KeptPlace, NativeReturn, Progress } from '../../platform/capacitor/bridge';
 import type { KeyValueStore } from '../../platform/types';
 import {
   AuthExpiredError,
@@ -1894,7 +1894,7 @@ export class SyncEngine {
    */
   handOver(
     bookId: string,
-  ): Promise<Pick<Handoff, 'record' | 'base' | 'unsent' | 'question' | 'latestAt' | 'forgottenAt'>> {
+  ): Promise<Progress> {
     const queueKey = `syncq/progress/${bookId}.json`;
     return this.locally(async () => {
       let record = (await this.localRecord(bookId)) ?? null;
@@ -1916,6 +1916,18 @@ export class SyncEngine {
       const latestAt = latest === undefined ? null : new Date(latest).toISOString();
       return { record, base, unsent: queued !== undefined, question, latestAt, forgottenAt };
     });
+  }
+
+  /**
+   * As `handOver`, for a book that isn't open but that the native part has.
+   * Null when nothing here says that this storage knew of it: storage that was
+   * lost must not take the only copy from the native part.
+   */
+  async progressFor(bookId: string): Promise<Progress | null> {
+    const taken = await this.local.get<Taken>(`taken/${bookId}`);
+    if (!taken?.has && (await this.local.get<number>(`forgot/${bookId}`)) === undefined) return null;
+    const progress = await this.handOver(bookId);
+    return progress.record || progress.forgottenAt !== null ? progress : null;
   }
 
   /** The place here, for a player that stands on it already; `returns` as in an `OpenResult`. */
@@ -2180,9 +2192,11 @@ export class SyncEngine {
         if (uploading) uploading.forgotten = true;
         if (this.uploadGate) {
           // First: killed in between, a player that still has the place must not store it.
-          const now = Date.now();
+          const record = await this.local.get<ProgressRecord>(`progress/${bookId}`);
+          // Not before what is deleted, as the clock can be set back.
+          const at = Math.max(Date.now(), record ? timeOf(listenedAtOf(record)) : 0);
           const last = await this.local.get<number>(`forgot/${bookId}`);
-          await this.local.set(`forgot/${bookId}`, last === now ? now + 1 : now);
+          await this.local.set(`forgot/${bookId}`, last === at ? at + 1 : at);
         }
         await this.local.del(`progress/${bookId}`);
         await this.local.del(`bookmarks/${bookId}`);

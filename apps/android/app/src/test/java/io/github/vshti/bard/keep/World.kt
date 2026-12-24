@@ -61,7 +61,8 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
     var latestMs = 0L
     var chosen: Long? = null
     var n = 0L
-    private var forgottenAt: Long? = null
+    var forgottenAt: Long? = null
+        private set
     private var takenKept: KeptPlace? = null
     private var takenVersion: String? = null
 
@@ -110,12 +111,13 @@ class Screens(private val drive: MemoryDrive, private val datesCanMislead: () ->
 
     /** As `SyncEngine.forget`: each one is told from the last, also when the date is set back. */
     fun forget(nowMs: Long) {
+        val at = maxOf(nowMs, record?.let { timeOf(it.listenedAt!!) } ?: 0)
         drive.entries.clear()
         record = null
         base = null
         unsent = false
         chosen = null
-        forgottenAt = if (forgottenAt == nowMs) nowMs + 1 else nowMs
+        forgottenAt = if (forgottenAt == at) at + 1 else at
     }
 
     /** Opens the book and sends what waits; what was written there meanwhile is weighed first. */
@@ -453,15 +455,43 @@ class World(private val disk: Phones, val drive: MemoryDrive, val clock: TestClo
     private var stale: HeardPlace? = null
 
     /** The listener forgets the book, and native hears of it. Its disk works then, and the process doesn't end. */
-    fun forgetHere() {
+    fun forgetHere(open: Boolean) {
         fate.left = -1
         if (disk.full) return
         stale = phone.heard("f1", ++number * MIN)
         screens.forget(clock.nowMs())
         last = 0
         durable = 0
-        handOver()
+        if (open) handOver() else tell()
         phone.store.state.run { assertNull("the place after it", goTo ?: place) }
+    }
+
+    /** As [handOver], for a book that isn't open on the page. A place that is still to be gone to is only known to an open one. */
+    fun tell() {
+        val state = phone.store.state
+        if (!phone.ownership.mayWebWrite() || state.handoff == null) return
+        if (if (screens.record == null) screens.forgottenAt == null else state.goTo != null) return
+        val had = state.handoff.record?.record
+        val progress = screens.handoff()
+        try {
+            phone.ownership.putProgress("b1", progress.toJson(), loaded = false)
+        } catch (_: IOException) {
+        }
+        val next = phone.store.state
+        // The page took another device's place, by a clock that is behind this one: native keeps its own, on its own base.
+        val theirs = screens.record?.let { timeOf(it.listenedAt!!) }
+        if (state.handoff.unsent && had != null && theirs != null && timeOf(had.listenedAt!!) > theirs) {
+            assertEquals("changed", state, next)
+            return
+        }
+        assertEquals("the place", screens.record?.number, next.handoff?.record?.record?.number)
+        assertEquals("the hand-off is there", screens.record != null, next.handoff != null)
+        if (had?.number != screens.record?.number) choice = null
+        settled += wrote
+        latestMs = maxOf(latestMs, screens.latestMs)
+        undo = null
+        unsent = if (screens.unsent) setOfNotNull(screens.record?.number) else emptySet()
+        durableUnsent = emptySet() // the screens have it
     }
 
     /** What was heard before that is only stored now: the player had it, and the screens did not. */

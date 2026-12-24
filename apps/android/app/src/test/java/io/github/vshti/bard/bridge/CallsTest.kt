@@ -653,4 +653,107 @@ class CallsTest {
         page.takes() // the next step writes it
         assertFalse("b1" in File(testDisk.dir, "place.json").readText())
     }
+
+    // ---- a book that is not open on the page
+
+    private suspend fun Window.tells(record: JSONObject?, bookId: String = "b1", change: JSONObject.() -> Unit = {}) =
+        calls.putProgress(JSONObject().put("bookId", bookId).put("progress", handoffJson(record, null, change)))
+    private suspend fun Window.forgets() = tells(null) { put("forgottenAt", NOON) }
+
+    /** Heard for the first time without a connection; the process ended, and Bard is there again without the book. */
+    private suspend fun Bard.neverSent(page: Window, change: JSONObject.() -> Unit = {}) {
+        page.opens()
+        page.takes()
+        page.hands { put("unsent", true).change() }
+    }
+
+    @Test fun aBookForgottenWithoutBeingOpenIsNotSentAgain() = bard { page ->
+        neverSent(page)
+        page.forgets()
+        assertNull(keep.state!!.handoff)
+        page.leaves()
+        page.calls.leave()
+        keep.sendNow().await()
+        pass(MIN)
+        assertNull(drive.record)
+        assertFalse(retry.isSet)
+    }
+
+    /** The job of the first sending runs, at any moment of it, when Bard is opened and the book is forgotten. */
+    @Test fun aBookForgottenWhileItIsSentStaysForgotten() = runTest {
+        for (ms in 0L..60 step 3) Bard(this, TestDisk(folder.newFolder())).run {
+            val page = Window(this, Stage(playback, clock))
+            neverSent(page)
+            page.leaves()
+            page.calls.leave()
+            now()
+            val sending = keep.sendNow()
+            pass(ms)
+            page.opens()
+            page.takes()
+            drive.entries.clear()
+            page.forgets()
+            page.leaves()
+            page.calls.leave()
+            sending.await()
+            keep.sendNow().await()
+            pass(MIN)
+            assertNull("after $ms", drive.record)
+            assertNull("after $ms", keep.state!!.handoff)
+        }
+    }
+
+    /** Else what is heard in the notification after that would be of no book. */
+    @Test fun aForgottenBookThatIsLoadedKeepsItsHandOff() = bard { page ->
+        neverSent(page)
+        page.loads()
+        page.forgets()
+        assertNull(keep.state!!.handoff!!.record)
+        page.leaves()
+        page.calls.leave()
+        now()
+        assertNull(drive.record)
+        session.play()
+        pass(5 * SECOND)
+        session.pause()
+        pass(SECOND)
+        assertEquals(10 * MIN + 5 * SECOND, drive.record!!.partOffsetMs!!.let { (it + 500) / SECOND * SECOND })
+    }
+
+    /** The page sent it, and then it was forgotten on another device. */
+    @Test fun whatThePageHasSentIsNotSentAgain() = bard { page ->
+        neverSent(page)
+        page.tells(JSONObject(record().toJson())) { put("base", "v1") }
+        assertEquals("v1", keep.state!!.base)
+        page.leaves()
+        page.calls.leave()
+        keep.sendNow().await()
+        assertNull(drive.record)
+    }
+
+    /** The page has an older place, or a forgetting from before: what native has is the only copy. */
+    @Test fun aPlaceThatOnlyNativeStillHasIsSent() = bard { page ->
+        neverSent(page) { put("goTo", goTo(3)) }
+        val before = keep.state!!.handoff
+        page.tells(JSONObject(record(ms = MIN, listenedAt = isoOf(NOON - 4 * HOUR)).toJson()))
+        page.tells(null) { put("forgottenAt", NOON - 4 * HOUR) }
+        page.tells(null, "b2") { put("forgottenAt", NOON) }
+        assertEquals("bad-call", code { page.tells(null) })
+        assertEquals(before, keep.state!!.handoff)
+        page.leaves()
+        page.calls.leave()
+        keep.sendNow().await()
+        assertEquals(10 * MIN, drive.record!!.partOffsetMs)
+    }
+
+    /** Heard natively since: that is nobody's to forget before the page has it. */
+    @Test fun nothingIsForgottenWhileNativeOwnsThePlace() = bard { page ->
+        neverSent(page)
+        page.leaves()
+        page.calls.leave()
+        now()
+        page.opens()
+        page.forgets()
+        assertNotNull(keep.state!!.handoff)
+    }
 }

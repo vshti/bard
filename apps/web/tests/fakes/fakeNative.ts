@@ -3,7 +3,7 @@
  * screens. It keeps the rules of `BardNative` in `bridge.ts`; `attempt` decides
  * what it sends. `FakeBard` puts the bridge of Capacitor before it, as the real app has it.
  */
-import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn } from '../../src/platform/capacitor/bridge';
+import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn, Progress } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
 import { listenedAtOf, type ProgressRecord } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
@@ -57,7 +57,7 @@ export class SharedPlayer extends FakePlayer {
 }
 
 type Event = { shown: boolean; atMs: number } | 'given';
-type Call = 'letGo' | 'setSleep' | 'putHandoff' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause';
+type Call = 'letGo' | 'setSleep' | 'putHandoff' | 'putProgress' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause';
 
 export class FakeNative implements BardNative {
   onScreenNow = true;
@@ -318,6 +318,17 @@ export class FakeNative implements BardNative {
     const { id } = handoff.book;
     this.latestMs.set(id, Math.max(this.latestMs.get(id) ?? 0, handoff.latestAt ? Date.parse(handoff.latestAt) : 0));
     this.handoffs.push(this.handoff);
+  }
+  async putProgress(bookId: string, progress: Progress): Promise<void> {
+    await this.answer('putProgress');
+    const h = this.handoff;
+    if (this.ownsPlace || h?.book.id !== bookId) return;
+    const { record, forgottenAt, latestAt } = progress;
+    if (h.unsent && h.record && Date.parse(listenedAtOf(h.record)) > (record ? Date.parse(listenedAtOf(record)) : forgottenAt!)) return;
+    if (latestAt) this.latestMs.set(bookId, Math.max(this.latestMs.get(bookId) ?? 0, Date.parse(latestAt)));
+    const loaded = this.player.loaded?.sources.map((s) => s.fileId).join() === h.book.parts.map((p) => p.fileId).join();
+    if (!record && !loaded) this.settle();
+    this.handoff = record || loaded ? { ...h, ...structuredClone(progress), question: h.question || progress.question } : null;
   }
   async leave(): Promise<void> {
     if (!this.onScreenNow) this.takeOver();

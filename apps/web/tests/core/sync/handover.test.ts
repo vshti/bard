@@ -147,6 +147,27 @@ describe('handOver', () => {
     expect(await sync.handOver(BOOK)).toMatchObject({ ...nothing, forgottenAt: START + 1 });
   });
 
+  test('forgotten with the clock set back: never before the place that is deleted', async () => {
+    const { sync, handed } = await handedOver(drive);
+    sync.setUploadGate(async () => true);
+    at(-60);
+    await sync.forget(BOOK);
+    expect((await sync.handOver(BOOK)).forgottenAt).toBe(Date.parse(handed.record!.listenedAt!));
+  });
+
+  test('a book that is not open: only what this storage had when native got it, or that it was forgotten', async () => {
+    const { sync, handed, kv } = await handedOver(drive);
+    sync.setUploadGate(async () => true);
+    expect(await sync.progressFor(BOOK)).toBeNull();
+    await sync.handed(handed.record!);
+    expect(await sync.progressFor(BOOK)).toEqual(handed);
+    await sync.forget(BOOK);
+    expect(await sync.progressFor(BOOK)).toMatchObject({ record: null, forgottenAt: START });
+    kv.map.clear(); // lost: whatever comes from Drive now says nothing about what native has
+    await sync.save({ bookId: BOOK, ...place('f1', 1), speed: 1, finished: false });
+    expect(await sync.progressFor(BOOK)).toBeNull();
+  });
+
   test('forgotten on another device: the place stays here, with nothing to send', async () => {
     const { sync, local } = await handedOver(drive);
     drive.files.delete(PROGRESS);

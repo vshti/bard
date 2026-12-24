@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /** A place that lies further than this past the end of the audio isn't in it. */
 const val PAST_END_MS = 1_000L
@@ -438,6 +439,16 @@ class Playback(
             keep.putHandoff(handoff).await().also { if (it) handedHere = true }
         } finally {
             applySettings()
+            changed()
+        }
+    }
+
+    /** See [io.github.vshti.bard.keep.PlaceStore.update]. */
+    fun putProgress(bookId: String, progress: JSONObject): Deferred<Boolean> = scope.async {
+        try {
+            val loaded = keep.state?.handoff?.book?.let(::isLoaded) == true
+            keep.putProgress(bookId, progress, loaded).await()
+        } finally {
             changed()
         }
     }

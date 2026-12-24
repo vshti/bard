@@ -120,6 +120,16 @@ data class Handoff(
         )
 }
 
+private val PROGRESS = listOf("record", "base", "unsent", "question", "latestAt", "forgottenAt")
+
+/** With the `Progress` of `bridge.ts` in place of its own. Throws [Unusable]. */
+internal fun Handoff.with(progress: JSONObject): Handoff {
+    val json = toJson()
+    for (name in PROGRESS) json.put(name, progress.opt(name).orNull())
+    // It can be about a choice that only the open book had.
+    return handoffOf(json).run { copy(question = question || this@with.question) }
+}
+
 /** A place listened to natively; [base] is the Drive version it was listened on top of. */
 data class KeptPlace(
     override val partFileId: String,

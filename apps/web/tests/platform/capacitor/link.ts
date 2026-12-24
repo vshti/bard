@@ -17,6 +17,7 @@ export function fakePlugin() {
     setSleep: done(),
     mayWrite: vi.fn(async () => ({ ours: true })),
     putHandoff: done(),
+    putProgress: done(),
     letGo: done(),
     leave: done(),
     takeBack: vi.fn(async () => ({ id: 1, place: null })),

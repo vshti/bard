@@ -214,6 +214,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   let delivering: Promise<void> | null = null;
   /** The last hand-off that arrived, to leave out one that is the same. */
   let last = '';
+  /** The book of the hand-off that the native part has, as far as this page knows. */
+  let handedBook: string | null = null;
   /** The book whose `goTo` the native part has. */
   let headed: string | null = null;
 
@@ -228,9 +230,16 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       const visit = visits;
       try {
         const handoff = await makeHandoff();
-        const text = JSON.stringify(handoff);
+        // Without an open book it still has to hear that its book was forgotten, or sent: it would send it again.
+        const progress = handoff || !handedBook ? null : await sync.progressFor(handedBook);
+        const text = JSON.stringify(handoff ?? progress);
+        if (progress && text !== last && (await owns())) {
+          await within(native.putProgress(handedBook!, progress), CALL_MS);
+          if (visit === visits) last = text;
+        }
         if (handoff && text !== last && (await owns())) {
           await within(native.putHandoff(handoff), CALL_MS);
+          handedBook = handoff.book.id;
           const { goTo, record } = handoff;
           if (record) void markArrived(record);
           // Only when it is the stored place too: else a goTo that is withdrawn would take the choice with it.
@@ -534,6 +543,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const { place, unreadable } = readReturn(back.place);
     const anew = !again || mustAttach(place);
     if (stale()) return again ? (await dropHold(), false) : false;
+    handedBook = place?.bookId ?? null;
     const unread = JSON.stringify(unreadable);
     if (unreadable !== null && !(again && unread === lastUnreadable)) {
       // Asking again would give the same. What can be read counts; the rest is kept for a later Bard.

@@ -9,6 +9,9 @@ export interface ChosenPlace extends FilePlace {
   n: number;
 }
 
+/** What of a hand-off changes without the book being open on the page. */
+export type Progress = Pick<Handoff, 'record' | 'base' | 'unsent' | 'question' | 'latestAt' | 'forgottenAt'>;
+
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
 export interface Handoff {
   v: 1;
@@ -75,7 +78,8 @@ export interface Handoff {
   /**
    * The listener deleted the progress of this book then, in ms, and the
    * screens have stored none since; null when there is a `record`, or when
-   * they never did. The next one is always another number. What the player
+   * they never did. The next one is always another number, and never earlier
+   * than the `listenedAt` of the record that was deleted. What the player
    * heard before the native part got this one is deleted too: it must not be
    * stored when the native part takes over. The order tells, not the time.
    * Without it, a place that the screens have no `record` for is listening
@@ -184,6 +188,18 @@ export interface BardNative {
    * it resolves too, but changes nothing, also not `done`.
    */
   putHandoff(handoff: Handoff): Promise<void>;
+  /**
+   * For a book that isn't open on the page: the listener forgot it, or the
+   * screens have sent it. Takes the place of the same fields in the hand-off,
+   * if that is of this book and the screens own the place; resolves too when
+   * not. Without a `record` and with nothing of the book loaded, the whole
+   * hand-off goes, title and all. Rejects as `putHandoff` does.
+   *
+   * An `unsent` record that is later than this `record`, or than `forgottenAt`,
+   * stays, and all of the hand-off with it: the page has lost it, so it can be
+   * the only copy.
+   */
+  putProgress(bookId: string, progress: Progress): Promise<void>;
   /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
   leave(): Promise<void>;
   /**
@@ -298,6 +314,7 @@ export interface BardPlugin {
 
   mayWrite(): Promise<{ ours: boolean }>;
   putHandoff(options: { handoff: Handoff }): Promise<void>;
+  putProgress(options: { bookId: string; progress: Progress }): Promise<void>;
   letGo(): Promise<void>;
   leave(): Promise<void>;
   takeBack(): Promise<GivenBack>;

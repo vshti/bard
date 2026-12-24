@@ -140,6 +140,7 @@ class BardPlugin : Plugin() {
 
     @PluginMethod fun mayWrite(call: PluginCall) = call.resolve(JSObject().put("ours", calls.mayWrite()))
     @PluginMethod fun putHandoff(call: PluginCall) = carryOut(call, calls::putHandoff)
+    @PluginMethod fun putProgress(call: PluginCall) = carryOut(call, calls::putProgress)
     @PluginMethod fun letGo(call: PluginCall) = carryOut(call) { calls.letGo() }
     @PluginMethod fun leave(call: PluginCall) = carryOut(call) { calls.leave() }
     @PluginMethod fun takeBack(call: PluginCall) = answer(call) { calls.takeBack() }

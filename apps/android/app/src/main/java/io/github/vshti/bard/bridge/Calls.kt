@@ -74,6 +74,12 @@ class Calls(
         if (screen.isFront && !isSignedOut()) playback.putHandoff(handoff).await()
     }
 
+    suspend fun putProgress(data: JSONObject) {
+        val bookId = Reader(data).id("bookId")
+        val progress = data.optJSONObject("progress") ?: throw Unusable("progress")
+        if (screen.isFront && !isSignedOut()) playback.putProgress(bookId, progress).await()
+    }
+
     fun letGo() = screen.letGo()
 
     suspend fun leave() {

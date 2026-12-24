@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * All there is to keeping and sending the place, for the service, the plugin and [RetryJob]. There must be
@@ -62,6 +63,8 @@ class Keep(
     fun pageGone(): Deferred<Unit> = inTurn { ownership.pageGone() }
 
     fun putHandoff(handoff: Handoff): Deferred<Boolean> = inTurn { ownership.putHandoff(handoff) }
+    fun putProgress(bookId: String, progress: JSONObject, loaded: Boolean): Deferred<Boolean> =
+        inTurn { ownership.putProgress(bookId, progress, loaded) }
     fun takeBack(live: suspend () -> Live?): Deferred<GivenBack> = inTurn { ownership.takeBack(live) }
     fun returned(id: Long, live: suspend () -> Live?): Deferred<GivenBack?> = inTurn { ownership.returned(id, live) }
 

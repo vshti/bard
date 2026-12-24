@@ -1,4 +1,4 @@
-import type { BardNative, BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent } from './bridge';
+import type { BardNative, BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, Progress } from './bridge';
 
 type Type = NativeEvent['type'];
 type EventOf<T extends Type> = Extract<NativeEvent, { type: T }>;
@@ -70,6 +70,9 @@ export class NativeLink implements BardNative {
 
   putHandoff(handoff: Handoff): Promise<void> {
     return this.plugin.putHandoff({ handoff });
+  }
+  putProgress(bookId: string, progress: Progress): Promise<void> {
+    return this.plugin.putProgress({ bookId, progress });
   }
   letGo(): Promise<void> {
     return this.plugin.letGo();

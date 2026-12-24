@@ -12,6 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
 
 /** Native takes over by itself this long after Bard left the screen. */
 const val TAKEOVER_MS = 15_000L
@@ -116,6 +117,14 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         val onDisk = store.handOff(h)
         if (!standing.onScreen) retryIfUnsent()
         if (!onDisk) throw IOException("not on disk")
+        true
+    }
+
+    /** As [putHandoff], for [PlaceStore.update]. */
+    fun putProgress(bookId: String, progress: JSONObject, loaded: Boolean): Boolean = synchronized(store) {
+        if (owner == Owner.Native) return false
+        if (!store.update(bookId, progress, loaded)) throw IOException("not on disk")
+        if (!standing.onScreen) retryIfUnsent()
         true
     }
 

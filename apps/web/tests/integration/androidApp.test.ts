@@ -938,3 +938,102 @@ describe('a book whose progress the listener deletes', () => {
     expect(inDrive()).toBe(12);
   });
 });
+
+// ------------------------------------------------------------ fix round 3
+
+describe('a book that native can still send, and that is not open on the page', () => {
+  /** Listened to for the first time, without a connection; then Android ended all of Bard. */
+  async function neverSent(): Promise<void> {
+    await phone.boot();
+    await phone.open();
+    phone.account.token = 'network';
+    await phone.toggle();
+    phone.player.reach(10 * MIN);
+    await phone.toggle();
+    await phone.leave();
+    phone.kill();
+    phone.native.restart();
+    phone.account.token = 'ok';
+    expect(phone.native.handoff).toMatchObject({ unsent: true, base: null, record: { partOffsetMs: 10 * MIN } });
+    expect(remoteRecord(drive)).toBeNull();
+  }
+  /** Bard starts again, and opens no book. */
+  async function starts(before?: (page: FakeBard) => void): Promise<void> {
+    await phone.boot(before);
+    await wait(3_000);
+    expect(phone.ctx.controller.session).toBeNull();
+  }
+  async function leaves(): Promise<void> {
+    await phone.leave();
+    await wait(20_000);
+    phone.native.send();
+  }
+  const nowhere = (): void => expect([phone.native.handoff, phone.local() ?? null, remoteRecord(drive)]).toEqual([null, null, null]);
+
+  test('forgotten: native does not write it again, and has nothing of it left', async () => {
+    await neverSent();
+    await starts();
+    await phone.ctx.services.forget(BOOK);
+    await rest();
+    await leaves();
+    nowhere();
+  });
+
+  test('forgotten, and Bard left at once', async () => {
+    await neverSent();
+    await starts();
+    await phone.ctx.services.forget(BOOK);
+    await leaves();
+    nowhere();
+  });
+
+  test('forgotten, and the page ended before native heard of it: the next page says so', async () => {
+    await neverSent();
+    await starts((page) => (page.fails.putProgress = 'never'));
+    await phone.ctx.services.forget(BOOK);
+    await rest();
+    phone.kill();
+    phone.native.restart();
+    await starts();
+    await leaves();
+    nowhere();
+  });
+
+  test('forgotten while the disk of the phone is full: said again', async () => {
+    await neverSent();
+    await starts();
+    phone.page.fails.putProgress = 'disk';
+    await phone.ctx.services.forget(BOOK);
+    await wait(1_000);
+    delete phone.page.fails.putProgress;
+    await wait(10_000);
+    await leaves();
+    nowhere();
+  });
+
+  test('sent by the page, then forgotten on another device: native does not write it again', async () => {
+    await neverSent();
+    await starts();
+    expect(inDrive()).toBe(10);
+    drive.removeAppData(NAME);
+    await leaves();
+    expect(remoteRecord(drive)).toBeNull();
+    expect(phone.native.handoff).toMatchObject({ unsent: false, record: { partOffsetMs: 10 * MIN } });
+  });
+
+  test('when the page has lost its storage, native has the only copy, and sends it', async () => {
+    await neverSent();
+    phone.kv.map.clear();
+    await starts();
+    await leaves();
+    expect(inDrive()).toBe(10);
+  });
+
+  test('the page has not sent it either: native still does', async () => {
+    await neverSent();
+    phone.account.token = 'network';
+    await starts();
+    await leaves();
+    expect(inDrive()).toBe(10);
+  });
+});

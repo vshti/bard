@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, Trouble } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, Trouble, Progress } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -189,6 +189,9 @@ export class FakeBard implements BardPlugin {
   }
   putHandoff({ handoff }: { handoff: Handoff }): Promise<void> {
     return this.call('putHandoff', () => (this.account.signedIn ? this.native.putHandoff(copy(handoff)) : undefined));
+  }
+  putProgress({ bookId, progress }: { bookId: string; progress: Progress }): Promise<void> {
+    return this.call('putProgress', () => (this.account.signedIn ? this.native.putProgress(bookId, copy(progress)) : undefined));
   }
   letGo(): Promise<void> {
     return this.call('letGo', () => this.native.letGo());

@@ -93,10 +93,10 @@ class RandomPlaceTest {
         return when (random.nextInt(11)) {
             0, 1 -> "heard on screen" to { hearHere(); handOver(arrives) }
             2 -> "chosen" to { chooseHere(); handOver(arrives) }
-            3 -> "flushed" to { flushHere(); handOver(arrives) }
+            3 -> "flushed, open $done" to { flushHere(); if (done) handOver(arrives) else tell() }
             4 -> "other device" to { otherDevice() }
             5 -> "service ended" to { throw Killed() }
-            10 -> "forgotten" to { forgetHere() }
+            10 -> "forgotten, open $done" to { forgetHere(done) }
             6 -> "left without a word" to { leave(done = false) }
             else -> "left, hand-off $arrives, done $done" to { handOver(arrives); leave(done) }
         }

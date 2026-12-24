@@ -324,6 +324,25 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         )
     }
 
+    /**
+     * The screens forgot the book [bookId], or sent it, without having it open. [loaded]: the player has it, so
+     * the hand-off is still needed for what is heard. Only while native holds no places of its own.
+     * An unsent record that is later than what the screens know is one that they lost: it stays.
+     */
+    @Synchronized
+    fun update(bookId: String, progress: JSONObject, loaded: Boolean): Boolean {
+        if (!read()) return false
+        val before = state.handoff?.takeIf { it.book.id == bookId } ?: return flush()
+        val next = before.with(progress)
+        val theirs = next.record?.run { timeOf(listenedAtOf(record)) } ?: next.forgottenAt ?: throw Unusable("record")
+        if (before.unsent && before.record != null && timeOf(listenedAtOf(before.record.record)) > theirs) return flush()
+        val latest = state.latest.knowing(bookId, listOfNotNull(next.latestAt?.let(::timeOf)))
+        if (next.record == null && !loaded) return change(state.settled().copy(handoff = null, latest = latest))
+        val (was, now) = listOf(before, next).map { it.record?.record }
+        val stays = was?.partFileId == now?.partFileId && was?.partOffsetMs == now?.partOffsetMs
+        return change(state.copy(handoff = next, latest = latest, stopped = false, followed = state.followed && stays))
+    }
+
     /** Only times after 1970 count: a book that was never listened to has that one. */
     private fun Map<String, Long>.knowing(bookId: String, times: List<Long>): Map<String, Long> {
         val latest = maxOf(times.maxOrNull() ?: 0, this[bookId] ?: 0)
