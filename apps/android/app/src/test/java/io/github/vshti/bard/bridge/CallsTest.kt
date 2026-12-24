@@ -731,6 +731,15 @@ class CallsTest {
         assertNull(drive.record)
     }
 
+    /** The choice was open on the page that is gone, and only that one knew it. */
+    @Test fun aQuestionStaysUntilTheBookIsOpenedAgain() = bard { page ->
+        neverSent(page) { put("question", true) }
+        page.tells(JSONObject(record().toJson())) { put("unsent", true) }
+        assertTrue(keep.state!!.handoff!!.question)
+        page.hands { put("unsent", true) }
+        assertFalse(keep.state!!.handoff!!.question)
+    }
+
     /** The page has an older place, or a forgetting from before: what native has is the only copy. */
     @Test fun aPlaceThatOnlyNativeStillHasIsSent() = bard { page ->
         neverSent(page) { put("goTo", goTo(3)) }
