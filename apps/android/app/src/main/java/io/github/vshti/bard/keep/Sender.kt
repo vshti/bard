@@ -82,7 +82,6 @@ class Sender(
         val found = files.read(book.fileName)
         if (found == Remote.Unreachable) return Sent.Later
         val what = synchronized(store) {
-            if (store.state.forgets) return Sent.Nothing // signed out meanwhile
             // Native has moved meanwhile, so this answer is about another version.
             if (store.state.base != before.base) return Sent.Later
             val inDrive = (found as? Remote.Found)?.let { recordIn(it.text, book.id) }
