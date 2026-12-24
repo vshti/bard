@@ -102,7 +102,10 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
         tell(JSONObject().put("type", "position").putSpot(spot).put("atMs", atMs))
 
     override fun state(state: PlayState, trouble: Trouble?) =
-        tell(JSONObject().put("type", "state").put("state", state.name.lowercase()).put("trouble", trouble?.name ?: JSONObject.NULL))
+        tell(
+            JSONObject().put("type", "state").put("state", state.name.lowercase()).put("wants", playback.wantsSound)
+                .put("trouble", trouble?.name ?: JSONObject.NULL),
+        )
 
     override fun partEnded(partIndex: Int) = tell(JSONObject().put("type", "partEnded").put("partIndex", partIndex))
 

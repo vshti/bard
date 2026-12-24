@@ -2,6 +2,7 @@
 import { registerPlugin } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
+import type { PlayerState } from '../types';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
 export interface ChosenPlace extends FilePlace {
@@ -226,11 +227,78 @@ export interface BardNative {
   returned(id: number): Promise<GivenBack | null>;
   /** Stops the sound, and saves its place as the owner. */
   pause(): Promise<void>;
+  /** The sleep timer of the screens, for the notification. While they own the place it ends nothing. */
+  setSleep(sleep: Handoff['sleep']): Promise<void>;
+  /**
+   * The controller lets go of the player before the place itself changes hands: from here on native itself does
+   * what a headset asks for. An action that was sent before arrives before the answer.
+   */
+  letGo(): Promise<void>;
   /** Android shows Bard, or no longer does; `atMs` is when, as the event can come late. Returns the way to stop. */
   onScreen(cb: (e: { shown: boolean; atMs: number }) => void): () => void;
+  /**
+   * The player was taken down for an answer of `takeBack` or `returned` that is on its way: what the player says
+   * after this is newer than the `live` in it, and may arrive before it.
+   */
+  onGiven(cb: () => void): () => void;
+  /** A command was refused, as the player is not the screens' any more. */
+  onRefused(cb: () => void): () => void;
 }
 
+/** Why the player stopped by itself. Play tries again after any of them. */
+export type Trouble = 'NoConnection' | 'SignInNeeded' | 'FileChanged' | 'CantPlay';
+
+/** What the page hears of the native part, in the order in which it happened. */
+export type NativeEvent =
+  | { type: 'screen'; shown: boolean; atMs: number }
+  /** `atMs` is when that place was heard; 0 for one that was only gone to. */
+  | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }
+  /** `wants`: Play was asked for, and no pause since; also while it loads. */
+  | { type: 'state'; state: PlayerState; wants: boolean; trouble: Trouble | null }
+  | { type: 'partEnded'; partIndex: number }
+  | { type: 'given' }
+  /** Somebody pressed a button elsewhere, and the player is the screens'. */
+  | { type: 'action'; action: 'play'; atMs: number }
+  | { type: 'action'; action: 'pause'; atMs: number }
+  | { type: 'action'; action: 'back'; atMs: number }
+  | { type: 'action'; action: 'forward'; atMs: number }
+  | { type: 'action'; action: 'seek'; partIndex: number; offsetMs: number; atMs: number }
+  | { type: 'action'; action: 'sleep'; sleep: Handoff['sleep']; atMs: number };
+
+/** Why the native part rejects a call, as the `code` of the error. It never says more. */
+export type NativeCode = 'refused' | 'not-on-screen' | 'disk' | 'bad-call' | 'failed' | 'needs-ui' | 'network';
+
+/**
+ * The plugin as it is; `Calls.kt` and `Stage.kt` are the other side, and `NativeLink` the only user but for the
+ * check screen. Every command to the player rejects with `refused` while the player is not the page's.
+ */
 export interface BardPlugin {
+  /**
+   * Bard's page is there, and `cb` gets every event from now on. One page listens at a time: an earlier one is
+   * gone, and with it its place.
+   */
+  listen(options: Record<string, never>, cb: (e: NativeEvent | null) => void): Promise<string>;
+
+  load(options: { fileIds: string[]; partIndex: number; offsetMs: number }): Promise<void>;
+  play(): Promise<void>;
+  pause(): Promise<void>;
+  seek(options: { partIndex: number; offsetMs: number }): Promise<void>;
+  setRate(options: { rate: number }): Promise<void>;
+  setVolume(options: { volume: number }): Promise<void>;
+  setEffects(options: { skipSilence: boolean; volumeBoost: boolean }): Promise<void>;
+  setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;
+
+  mayWrite(): Promise<{ ours: boolean }>;
+  putHandoff(options: { handoff: Handoff }): Promise<void>;
+  letGo(): Promise<void>;
+  leave(): Promise<void>;
+  takeBack(): Promise<GivenBack>;
+  returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
+  /** For the notification. Null: the book has none any more. */
+  putCover(options: { bookId: string; base64: string | null }): Promise<void>;
+
+  /** False after a sign-out and before the first sign-in. It asks nobody. */
+  isSignedIn(): Promise<{ signedIn: boolean }>;
   /**
    * `force` replaces a token Drive refused. Rejects with code `needs-ui` (sign
    * in again) or `network` (try later). Keep the token in memory only.
@@ -238,6 +306,11 @@ export interface BardPlugin {
   getToken(options: { force: boolean }): Promise<{ token: string }>;
   /** Shows Google's screen when it is needed; `granted` is false when it was closed or access is missing. */
   signIn(): Promise<{ granted: boolean }>;
+  /**
+   * Stops the sound, and deletes the hand-off, the cover, the token and all else native has about the account and
+   * its books. Places that the screens never got stay until `returned` accepts them. Rejects with `disk` when some
+   * of it may be left; the next start of Bard tries again.
+   */
   signOut(): Promise<void>;
 }
 

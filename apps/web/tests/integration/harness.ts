@@ -82,6 +82,8 @@ export interface BootOptions {
   callbackUrl?: string;
   /** Install fake timers minus `setImmediate` (default: real timers). */
   fakeTimers?: boolean;
+  /** The player that `platform` makes, in place of a `FakePlayer`. */
+  ownPlayer?: boolean;
   /** Laid over the web platform (default: the web platform as it is). */
   platform?: Partial<PlatformImpl>;
   /**
@@ -158,7 +160,7 @@ export async function bootTestApp(opts: BootOptions): Promise<BootedApp> {
       fetchFn: opts.drive.fetch,
       kv: opts.kv,
       fileSinks,
-      player,
+      player: opts.ownPlayer ? undefined : player,
       navigate: (url) => navUrls.push(url),
       now: opts.now,
     },

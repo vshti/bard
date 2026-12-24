@@ -1,0 +1,201 @@
+/**
+ * Plan 3.1 Task 10: the plugin as a page of the real app meets it: `FakeNative` and its player behind Capacitor's
+ * bridge. Everything is copied on its way, as text. Events and answers go through one queue, each as a task of its
+ * own, in the order in which they were sent. As in `Calls.kt` and `Stage.kt`, commands are refused while the player
+ * isn't the page's, and what a headset asks for goes to the page only while its controller has the player.
+ *
+ * One for each page, on the one `FakeNative` of the phone.
+ */
+import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent } from '../../src/platform/capacitor/bridge';
+import type { PlayerState } from '../../src/platform/types';
+import type { FakeNative } from './fakeNative';
+
+/** What is the phone's, and outlives a page. */
+export interface Account {
+  signedIn: boolean;
+  /** What Google says next time, and from then on. */
+  token: 'ok' | 'needs-ui' | 'network';
+  /** What the listener does on Google's screen. */
+  grants: boolean;
+  covers: Array<{ bookId: string; base64: string | null }>;
+}
+export const newAccount = (): Account => ({ signedIn: true, token: 'ok', grants: true, covers: [] });
+
+export type Method = keyof BardPlugin;
+
+const rejection = (code: NativeCode): Error => Object.assign(new Error(code), { code });
+const copy = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+
+export class FakeBard implements BardPlugin {
+  /** Each call but `mayWrite` and `getToken`, in order. */
+  readonly calls: Method[] = [];
+  /** Commands that were refused. */
+  readonly refusals: Method[] = [];
+  /** What the page heard, answers too, in order. */
+  readonly arrived: string[] = [];
+  /** Calls that fail like this, that are refused, or that never get an answer. */
+  readonly fails: Partial<Record<Method, NativeCode | 'never'>> = {};
+  /** The page is there no more: nothing reaches it, and nothing it says is heard. */
+  dead = false;
+
+  private cb: ((e: NativeEvent) => void) | null = null;
+  private outbox: Array<() => void> = [];
+  private stops: Array<() => void> = [];
+
+  constructor(
+    readonly native: FakeNative,
+    readonly account: Account,
+  ) {}
+
+  private send(what: string, deliver: () => void): void {
+    this.outbox.push(() => {
+      this.arrived.push(what);
+      deliver();
+    });
+    setImmediate(() => {
+      const next = this.outbox.shift()!;
+      if (!this.dead) next();
+    });
+  }
+  private event(e: NativeEvent): void {
+    const sent = copy(e);
+    this.send(e.type === 'state' ? e.state : e.type === 'action' ? `action ${e.action}` : e.type, () => this.cb?.(sent));
+  }
+  private call<T>(method: Method, work: () => T | Promise<T>): Promise<T> {
+    if (method !== 'mayWrite' && method !== 'getToken') this.calls.push(method);
+    return new Promise((resolve, reject) => {
+      if (this.dead) return;
+      const fails = this.fails[method];
+      const run = async (): Promise<T> => {
+        if (fails) throw rejection(fails as NativeCode);
+        return work();
+      };
+      if (fails === 'never') return;
+      run().then(
+        (value) => this.send(`${method}.`, () => resolve(copy(value))),
+        (e: { code?: NativeCode }) => this.send(`${method}!`, () => reject(rejection(e.code ?? 'failed'))),
+      );
+    });
+  }
+  private command(method: Method, work: () => unknown): Promise<void> {
+    return this.call(method, async () => {
+      if (!this.native.obeys) {
+        this.refusals.push(method);
+        throw rejection('refused');
+      }
+      await work();
+    });
+  }
+
+  /** The page's end, whatever ended it. */
+  end(): void {
+    this.dead = true;
+    for (const stop of this.stops) stop();
+    this.native.pageDied();
+  }
+
+  /** A button of a headset or the notification. */
+  press(action: 'play' | 'pause' | 'forward'): void {
+    const { native } = this;
+    const { player } = native;
+    if (action === 'pause' && player.state === 'playing') player.pause(); // silence waits for nobody
+    if (!this.dead && this.cb && native.acts && !native.ownsPlace) return this.event({ type: 'action', action, atMs: Date.now() });
+    if (action === 'play') native.play();
+    else if (action === 'forward') native.hear(player.loaded!.offsetMs + 30_000, player.loaded!.partIndex);
+  }
+
+  async listen(_: Record<string, never>, cb: (e: NativeEvent | null) => void): Promise<string> {
+    this.calls.push('listen');
+    this.cb = cb;
+    const { native } = this;
+    const { player } = native;
+    this.stops = [
+      player.on('position', (partIndex, offsetMs) => this.event({ type: 'position', partIndex, offsetMs, atMs: Date.now() })),
+      player.on('state', (state: PlayerState) => this.event({ type: 'state', state, wants: state === 'playing', trouble: null })),
+      player.on('partEnded', (partIndex) => this.event({ type: 'partEnded', partIndex })),
+      native.onScreen((e) => this.event({ type: 'screen', ...e })),
+      native.onGiven(() => this.event({ type: 'given' })),
+    ];
+    if (!native.onScreenNow) this.event({ type: 'screen', shown: false, atMs: Date.now() });
+    return 'callback';
+  }
+
+  load(o: { fileIds: string[]; partIndex: number; offsetMs: number }): Promise<void> {
+    const { fileIds, partIndex, offsetMs } = copy(o);
+    return this.command('load', () => this.native.player.load(fileIds.map((fileId) => ({ fileId, url: '' })), partIndex, offsetMs));
+  }
+  play(): Promise<void> {
+    return this.command('play', () => this.native.player.play());
+  }
+  pause(): Promise<void> {
+    return this.command('pause', () => (this.native.ownsPlace ? this.native.pause() : this.native.player.pause()));
+  }
+  seek({ partIndex, offsetMs }: { partIndex: number; offsetMs: number }): Promise<void> {
+    return this.command('seek', async () => {
+      await this.native.player.seek(partIndex, offsetMs);
+      this.native.player.emitPosition(partIndex, offsetMs);
+    });
+  }
+  setRate({ rate }: { rate: number }): Promise<void> {
+    return this.command('setRate', () => this.native.player.setRate(rate));
+  }
+  setVolume({ volume }: { volume: number }): Promise<void> {
+    return this.command('setVolume', () => this.native.player.setVolume(volume));
+  }
+  setEffects(e: { skipSilence: boolean; volumeBoost: boolean }): Promise<void> {
+    return this.command('setEffects', () => this.native.player.setEffects(copy(e)));
+  }
+  setSleep({ sleep }: { sleep: Handoff['sleep'] }): Promise<void> {
+    return this.command('setSleep', () => this.native.setSleep(copy(sleep)));
+  }
+
+  mayWrite(): Promise<{ ours: boolean }> {
+    return this.call('mayWrite', async () => ({ ours: await this.native.mayWrite() }));
+  }
+  putHandoff({ handoff }: { handoff: Handoff }): Promise<void> {
+    return this.call('putHandoff', () => (this.account.signedIn ? this.native.putHandoff(copy(handoff)) : undefined));
+  }
+  letGo(): Promise<void> {
+    return this.call('letGo', () => this.native.letGo());
+  }
+  leave(): Promise<void> {
+    return this.call('leave', () => this.native.leave());
+  }
+  private offScreen(e: unknown): never {
+    throw this.native.onScreenNow ? e : rejection('not-on-screen');
+  }
+  takeBack(): Promise<GivenBack> {
+    return this.call('takeBack', () => this.native.takeBack().catch((e) => this.offScreen(e)));
+  }
+  returned({ id }: { id: number }): Promise<{ back: GivenBack | null }> {
+    return this.call('returned', async () => ({ back: await this.native.returned(id).catch((e) => this.offScreen(e)) }));
+  }
+  putCover(o: { bookId: string; base64: string | null }): Promise<void> {
+    return this.call('putCover', () => void this.account.covers.push(copy(o)));
+  }
+
+  isSignedIn(): Promise<{ signedIn: boolean }> {
+    return this.call('isSignedIn', () => ({ signedIn: this.account.signedIn }));
+  }
+  getToken(): Promise<{ token: string }> {
+    return this.call('getToken', () => {
+      const { signedIn, token } = this.account;
+      if (!signedIn || token === 'needs-ui') throw rejection('needs-ui');
+      if (token === 'network') throw rejection('network');
+      return { token: 'native-token' };
+    });
+  }
+  signIn(): Promise<{ granted: boolean }> {
+    return this.call('signIn', () => {
+      if (this.account.grants) Object.assign(this.account, { signedIn: true, token: 'ok' });
+      return { granted: this.account.grants };
+    });
+  }
+  signOut(): Promise<void> {
+    return this.call('signOut', () => {
+      this.account.signedIn = false;
+      this.native.forget();
+      this.account.covers.push({ bookId: '', base64: null });
+    });
+  }
+}

@@ -1,7 +1,7 @@
 /**
  * Plan 3.1 Task 4: a scripted native part, and the player it shares with the
  * screens. It keeps the rules of `BardNative` in `bridge.ts`; `attempt` decides
- * what it sends. The real one comes with Task 10.
+ * what it sends. `FakeBard` puts the bridge of Capacitor before it, as the real app has it.
  */
 import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
@@ -33,6 +33,7 @@ export class SharedPlayer extends FakePlayer {
     super.pause();
     if (this.state !== 'playing') return;
     this.onDone();
+    this.emitPosition(this.loaded!.partIndex, this.loaded!.offsetMs); // where it stopped, before the word of it
     this.emitState('paused');
   }
   override async seek(partIndex: number, offsetMs: number): Promise<void> {
@@ -55,7 +56,8 @@ export class SharedPlayer extends FakePlayer {
   }
 }
 
-type Call = 'putHandoff' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause';
+type Event = { shown: boolean; atMs: number } | 'given';
+type Call = 'letGo' | 'setSleep' | 'putHandoff' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause';
 
 export class FakeNative implements BardNative {
   onScreenNow = true;
@@ -101,9 +103,14 @@ export class FakeNative implements BardNative {
   private acceptedId = 0;
   /** `takeBack` was answered since Bard came on screen: its player is on screen too. */
   private given = false;
+  /** The page's controller has the player, so it does what a headset asks for. */
+  acts = false;
+  /** Signed out, with something the screens lack. */
+  private forgets = false;
   private listener: ((e: { shown: boolean; atMs: number }) => void) | null = null;
+  private givenListener: (() => void) | null = null;
   /** Events the web code has not run yet, while it is frozen. */
-  private frozen: Array<{ shown: boolean; atMs: number }> | null = null;
+  private frozen: Event[] | null = null;
   /** Answers it does not get either until it wakes; they were given long before. */
   private waking: { promise: Promise<void>; resolve: () => void } | null = null;
 
@@ -112,7 +119,7 @@ export class FakeNative implements BardNative {
     readonly drive: FakeDrive,
   ) {
     player.onCommand = (command) => {
-      if (this.ownsPlace && !(this.onScreenNow && this.given)) this.trespasses.push(command);
+      if (!this.obeys) this.trespasses.push(command);
       if (command === 'load' || command === 'seek') this.settle();
     };
     player.onDone = () => {
@@ -178,16 +185,19 @@ export class FakeNative implements BardNative {
     this.frozen = null;
     for (const e of events) this.tell(e);
   }
-  private tell(e: { shown: boolean; atMs: number }): void {
+  private tell(e: Event): void {
     if (this.frozen) this.frozen.push(e);
+    else if (e === 'given') this.givenListener?.();
     else this.listener?.(e);
   }
   /** The page is gone; the service lives on, and owns the place until the screens take it back. */
   pageDied(): void {
     this.listener = null;
+    this.givenListener = null;
     this.frozen = null;
     this.waking = null;
     this.given = false;
+    this.acts = false;
     this.owner = 'native';
   }
 
@@ -337,6 +347,7 @@ export class FakeNative implements BardNative {
         lookedAtMs: this.lookedAtMs,
       },
     };
+    this.tell('given');
     return structuredClone({ id, place });
   }
   /** The next calls of `returned` are carried out, but their answers get lost. */
@@ -365,8 +376,11 @@ export class FakeNative implements BardNative {
       this.handoff = { ...handoff, record: { ...record, ...mine } as ProgressRecord, base, unsent: false };
     }
     this.kept = this.known = this.moved = null;
+    if (this.forgets) this.handoff = null;
+    this.forgets = false;
     this.acceptedId = id;
     this.owner = 'screens';
+    this.acts = true;
     return null;
   }
   async pause(): Promise<void> {
@@ -374,6 +388,40 @@ export class FakeNative implements BardNative {
     this.state('paused');
     this.pausedAtMs = Date.now();
     this.save();
+  }
+  /** Signs out: silent, and nothing is left but places that the screens lack. */
+  forget(): void {
+    if (this.player.state === 'playing') {
+      if (this.ownsPlace) this.stop();
+      else this.player.pause();
+    }
+    this.player.loaded = null;
+    this.player.emitState('idle');
+    this.sleep = null;
+    if (this.known || this.kept || this.moved) this.forgets = true;
+    else this.handoff = null;
+  }
+  async letGo(): Promise<void> {
+    this.acts = false;
+    await this.answer('letGo');
+  }
+  async setSleep(sleep: Handoff['sleep']): Promise<void> {
+    await this.answer('setSleep');
+    if (!this.ownsPlace || this.given) this.sleep = sleep;
+  }
+  onGiven(cb: () => void): () => void {
+    this.givenListener = cb;
+    return () => {
+      if (this.givenListener === cb) this.givenListener = null;
+    };
+  }
+  /** `SharedPlayer` carries out what is refused, and `trespasses` has it. */
+  onRefused(): () => void {
+    return () => {};
+  }
+  /** The screens may command the player: it is theirs, or they are just taking it. */
+  get obeys(): boolean {
+    return !this.ownsPlace || (this.onScreenNow && this.given);
   }
   onScreen(cb: (e: { shown: boolean; atMs: number }) => void): () => void {
     this.listener = cb;

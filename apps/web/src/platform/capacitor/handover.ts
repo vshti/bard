@@ -13,7 +13,7 @@ import type { ControllerState, PositionMove, Session } from '../../core/player/c
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
-import { indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { controllerState, indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
 import { readReturn } from './nativeReturn';
@@ -36,6 +36,8 @@ const OWNER_MS = 2_000;
 const RETRY_MS = 2_000;
 /** So often `returned` is asked at once when something newer comes instead; then every `RETRY_MS`. */
 const AT_ONCE = 3;
+/** How long signing out waits for the place, and then for its upload. */
+const SIGN_OUT_MS = 5_000;
 /** How long a start waits for the files of a book that plays already, when they aren't known here. */
 const FILES_MS = 2_000;
 /** An Undo is offered again for this long, unless its bar was on screen long enough. */
@@ -68,7 +70,7 @@ interface KeptMove {
 }
 /** The places in a record, with their times. */
 const timesOf = (r: ProgressRecord): ConflictEntry[] => [entryOf(r), ...(r.pendingConflict ?? [])];
-/** The last `goTo.n` that was given out. */
+/** The last `goTo.n` that was given out. The next one is at least the time now, should this get lost: native keeps the highest. */
 const CHOICE_KEY = 'handover/choice';
 /** Where a part of a native return goes that can't be read: nothing is thrown away. */
 const UNREADABLE = 'unreadable/';
@@ -255,7 +257,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   let numbered: { place: FilePlace; n: number } | null = null;
   async function numberOf(place: FilePlace): Promise<number> {
     if (numbered?.place !== place) {
-      const n = ((await local.get<number>(CHOICE_KEY)) ?? 0) + 1;
+      const n = Math.max(((await local.get<number>(CHOICE_KEY)) ?? 0) + 1, Date.now());
       await local.set(CHOICE_KEY, n); // first: a number is never given out twice
       numbered = { place, n };
     }
@@ -530,7 +532,6 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   async function store(back: GivenBack, again: boolean, stale: () => boolean): Promise<boolean> {
     const { place, unreadable } = readReturn(back.place);
     const anew = !again || mustAttach(place);
-    if (anew) controller.listen(); // at once: what the player says from now on is newer than `live`
     if (stale()) return again ? (await dropHold(), false) : false;
     const unread = JSON.stringify(unreadable);
     if (unreadable !== null && !(again && unread === lastUnreadable)) {
@@ -666,6 +667,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await orChange(controller.finishing(Math.min(FINISH_MS, left(SETTLE_MS))));
       usable = false;
       await orChange(controller.finishing(Math.min(LATE_OPEN_MS, left(SETTLE_MS)))); // a book opened meanwhile
+      // From here on a headset gets its answer from the native part, though that has to wait for the place.
+      await orChange(within(native.letGo(), OWNER_MS).catch(() => {}));
       holds++;
       await controller.detach();
       const gone = (): boolean => !shown && visit === visits && phase === 'leaving' && !disposed;
@@ -735,11 +738,21 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     if (started) kick();
   });
 
+  /** The timer that the notification shows. */
+  let slept = 'null';
+  function tellSleep(session: Session | null): void {
+    const sleep = JSON.stringify(session?.sleep ?? null);
+    if (!active() || sleep === slept) return;
+    slept = sleep;
+    native.setSleep(session?.sleep ?? null).catch(() => (slept = '')); // the next change tells it again
+  }
+
   let before: Session | null = null;
   function onState({ playing }: ControllerState): void {
     dropAnswered();
     noteShown(!playing);
     const session = controller.session;
+    tellSleep(session);
     const keys = Object.keys(session ?? {}) as Array<keyof Session>;
     const same = (key: keyof Session): boolean =>
       key === 'sleep' ? JSON.stringify(session?.sleep) === JSON.stringify(before?.sleep) : session?.[key] === before?.[key];
@@ -754,6 +767,9 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   void controller.detach(); // until the place is back
   const stops = [
     stopListening,
+    native.onGiven(() => controller.listen()),
+    // The page is the last to hear of it: maybe it was away for longer than it knows.
+    native.onRefused(() => void mayWrite()),
     controller.state.subscribe(onState),
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),
@@ -779,6 +795,15 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     owns,
     mayCommand,
     mustAsk,
+    async beforeSignOut() {
+      const until = Date.now() + SIGN_OUT_MS;
+      while (phase !== 'here' && !disposed && Date.now() < until) await orChange(pause(until - Date.now()));
+      const playing = get(controllerState)?.playing;
+      if (playing) await Promise.race([controller.togglePlay(), pause(OWNER_MS)]).catch(() => {});
+      await Promise.race([controller.savesDone(), pause(OWNER_MS)]).catch(() => {});
+      void ctx.requestFlush();
+      await sync.settled(SIGN_OUT_MS);
+    },
     dispose() {
       disposed = true;
       for (const stop of stops) stop();

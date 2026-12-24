@@ -397,10 +397,10 @@ export class PlayerController {
     this.notice = new MoveNotice(this.now, deps.ownsPlace && NOTICE_STEP_MS);
     this.moved = this.notice.store;
 
-    this.player.on('position', (partIndex, offsetMs) => {
+    this.player.on('position', (partIndex, offsetMs, atMs = this.now()) => {
       const spot = { partIndex, offsetMs };
-      if (!this.hold) this.onPosition(spot);
-      else if (this.hold.heard) Object.assign(this.hold.heard, { spot, atMs: this.now() });
+      if (!this.hold) this.onPosition(spot, atMs);
+      else if (this.hold.heard) Object.assign(this.hold.heard, { spot, atMs });
     });
     this.player.on('state', (s) => {
       if (!this.hold) this.onPlayerState(s);
@@ -426,10 +426,11 @@ export class PlayerController {
       // screens.html §6: previous/next track buttons skip, they don't jump chapters.
       previousTrack: gated(() => void this.skip(-this.getSettings().skipBackMs)),
       nextTrack: gated(() => void this.skip(this.getSettings().skipForwardMs)),
-      seekTo: (partMs) => {
+      seekTo: (partMs, partIndex = this.at.partIndex) => {
         if (!this.timeline || !this.positionKnown) return;
-        void this.moveTo({ partIndex: this.at.partIndex, offsetMs: Math.max(0, partMs) }, null);
+        void this.moveTo({ partIndex, offsetMs: Math.max(0, partMs) }, null);
       },
+      setSleep: (t) => this.setSleepTimer(t),
     });
 
     this.state = {
@@ -640,7 +641,7 @@ export class PlayerController {
     this.pushState();
     hold.end();
     const { heard } = hold;
-    if (heard?.spot) this.onPosition(heard.spot);
+    if (heard?.spot) this.onPosition(heard.spot, heard.atMs ?? this.now());
     if (heard?.state && heard.state !== this.lastPlayerState) this.onPlayerState(heard.state);
     this.grant(hold.wants);
     await this.saveIfChanged();
@@ -742,8 +743,8 @@ export class PlayerController {
   }
 
   /** Now, as a time of listening to the open book. */
-  private heardNow(): number {
-    return timeOf(this.sync.later(this.bookId!, this.now()));
+  private heardNow(atMs = this.now()): number {
+    return timeOf(this.sync.later(this.bookId!, atMs));
   }
 
   /** Whether an Undo or answer of the user's for this book is under way. */
@@ -1998,7 +1999,7 @@ export class PlayerController {
   }
 
   /** Saves what changed, if the gate is open, and waits for the saves on their way. */
-  private async savesDone(): Promise<void> {
+  async savesDone(): Promise<void> {
     await this.saveIfChanged();
     await this.saving;
   }
@@ -2030,10 +2031,10 @@ export class PlayerController {
 
   // ------------------------------------------------------------- internals
 
-  private onPosition(spot: Spot): void {
+  private onPosition(spot: Spot, atMs: number): void {
     if (!this.timeline) return;
     if (!this.rewoundFrom && !sameSpot(spot, this.at)) this.lost = null;
-    this.noteSpot(spot);
+    this.noteSpot(spot, atMs);
   }
 
   /**
@@ -2041,8 +2042,8 @@ export class PlayerController {
    * timer if its chapter just ended, saves on chapter change, and pushes
    * state. Called from position events and after seeks.
    */
-  private noteSpot(spot: Spot): void {
-    if (this.ownsPlace && !sameSpot(spot, this.at)) this.atSinceMs = this.heardNow();
+  private noteSpot(spot: Spot, atMs?: number): void {
+    if (this.ownsPlace && !sameSpot(spot, this.at)) this.atSinceMs = this.heardNow(atMs);
     this.at = spot;
     const bookMs = (this.currentBookMs = this.bookMsOfSpot(spot));
     if (
@@ -2081,6 +2082,7 @@ export class PlayerController {
       artist: this.author,
       album: this.bookTitle,
       ...(this.artworkUrl ? { artworkUrl: this.artworkUrl } : {}),
+      ...(this.ownsPlace ? { bookId: this.bookId } : {}),
     });
   }
 

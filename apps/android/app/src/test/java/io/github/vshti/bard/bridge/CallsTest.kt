@@ -258,7 +258,9 @@ class CallsTest {
         pass(2 * SECOND)
         assertEquals(0, page.of("partEnded").single().getInt("partIndex"))
         page.heard.clear()
+        assertTrue(page.of("state").all { it.getBoolean("wants") })
         engine.fail(Trouble.SignInNeeded)
+        assertFalse(page.of("state").last().getBoolean("wants"))
         assertEquals("paused" to "SignInNeeded", page.of("state").last().run { getString("state") to getString("trouble") })
     }
 

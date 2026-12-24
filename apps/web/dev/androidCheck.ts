@@ -6,6 +6,8 @@
 import { audioExt } from '../src/core/types';
 import type { BardPlugin } from '../src/platform/capacitor/bridge';
 
+type SignIn = Pick<BardPlugin, 'getToken' | 'signIn' | 'signOut'>;
+
 export type Say = (line: string) => void;
 
 /** Debug-only native part: plays the largest audio file in Drive. Failures reject with step and status. */
@@ -26,7 +28,7 @@ const messageOf = (e: unknown): string => (e instanceof Error && e.message ? e.m
 /** Ends a check whose reason is already on the screen. */
 class Stopped extends Error {}
 
-export async function signIn(bard: BardPlugin, say: Say): Promise<void> {
+export async function signIn(bard: SignIn, say: Say): Promise<void> {
   try {
     const { granted } = await bard.signIn();
     say(granted ? 'Signed in.' : 'Not signed in. The Google screen was closed, access was not given, or Google does not know this app.');
@@ -49,7 +51,7 @@ export async function whileBusy(buttons: { disabled: boolean }[], say: Say, run:
 }
 
 /** Can the screens call Drive from inside the app with a native token? */
-export async function checkA(bard: BardPlugin, fetchFn: typeof fetch, say: Say): Promise<void> {
+export async function checkA(bard: SignIn, fetchFn: typeof fetch, say: Say): Promise<void> {
   let token = '';
 
   async function renewToken(force: boolean): Promise<void> {

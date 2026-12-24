@@ -13,6 +13,7 @@
 
 import type { TokenProvider } from '../core/drive/driveClient';
 import type { PendingOpenResult } from '../core/sync/records';
+import type { SleepTimer } from '../core/player/rules';
 import type { Book } from '../core/types';
 
 /**
@@ -68,12 +69,14 @@ export interface MediaMeta {
   artist: string;
   album: string;
   artworkUrl?: string;
+  /** Plan 3.1: whose cover that is. */
+  bookId?: string;
 }
 
 /** Player lifecycle states (Task 12). */
 export type PlayerState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
 
-/** OS media-key / lock-screen action handlers (Task 12). `seekTo` is book-time in ms. */
+/** OS media-key / lock-screen action handlers (Task 12). `seekTo` is a time in ms in this part, or in the one that plays. */
 export interface PlayerActionHandlers {
   play(): void;
   pause(): void;
@@ -81,7 +84,9 @@ export interface PlayerActionHandlers {
   seekForward(): void;
   previousTrack(): void;
   nextTrack(): void;
-  seekTo(ms: number): void;
+  seekTo(ms: number, partIndex?: number): void;
+  /** Plan 3.1: the sleep button of the notification. */
+  setSleep?(t: SleepTimer): void;
 }
 
 /** Platform audio player (Task 12). Implemented by `WebPlayer` on web. */
@@ -103,7 +108,8 @@ export interface PlatformPlayer {
   readonly canVisualize?: boolean;
   setMetadata(m: MediaMeta): void;
   setActionHandlers(h: PlayerActionHandlers): void;
-  on(ev: 'position', cb: (partIndex: number, offsetMs: number) => void): () => void;
+  /** `atMs`: when that was heard, where the event can come late; 0 when it was only gone to (plan 3.1). */
+  on(ev: 'position', cb: (partIndex: number, offsetMs: number, atMs?: number) => void): () => void;
   on(ev: 'state', cb: (s: PlayerState) => void): () => void;
   on(ev: 'partEnded', cb: (partIndex: number) => void): () => void;
   /** Plan 1.3 Task 4: turn the visualizer on/off; no-op on platforms without Web Audio. */
@@ -133,6 +139,11 @@ export interface Handover {
   mayCommand(): Promise<boolean>;
   /** Whether following the answer to this would drop the only copy of a place that was left. */
   mustAsk(question: PendingOpenResult, bookId: string): Promise<boolean>;
+  /**
+   * Before signing out: takes back what was heard elsewhere, stops the sound and stores its place. Sends it too if
+   * that goes fast. What can't be sent stays stored on this device until the next sign-in, as on the web.
+   */
+  beforeSignOut(): Promise<void>;
   dispose(): void;
 }
 

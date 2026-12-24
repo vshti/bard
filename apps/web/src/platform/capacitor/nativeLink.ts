@@ -1,0 +1,115 @@
+import type { BardNative, BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent } from './bridge';
+
+type Type = NativeEvent['type'];
+type EventOf<T extends Type> = Extract<NativeEvent, { type: T }>;
+type Command = 'load' | 'play' | 'pause' | 'seek' | 'setRate' | 'setVolume' | 'setEffects' | 'setSleep';
+
+export function codeOf(e: unknown): NativeCode | undefined {
+  return (e as { code?: NativeCode } | null)?.code;
+}
+
+/** Rejects after `ms`. The bridge itself knows no limit. */
+export function inTime<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no answer in time')), ms);
+    p.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/** How long a command to the player may take. It only starts something there. */
+const COMMAND_MS = 5_000;
+
+/**
+ * Plan 3.1: the page's one line to the native part, for the player, the hand-over and the sign-in. Events come in
+ * the order in which they were sent, and before an answer that was sent after them.
+ */
+export class NativeLink implements BardNative {
+  private readonly cbs = new Map<Type | 'taken', Set<(e: never) => void>>();
+  private readonly refused = new Set<() => void>();
+  private lastScreen: EventOf<'screen'> | null = null;
+
+  constructor(private readonly plugin: BardPlugin) {
+    plugin
+      .listen({}, (e) => {
+        if (!e) return;
+        if (e.type === 'screen') this.lastScreen = e;
+        this.tell(e.type, e);
+      })
+      // Then the native part keeps the place, and `takeBack` says so.
+      .catch(() => {});
+  }
+
+  private tell(type: Type | 'taken', e?: NativeEvent): void {
+    for (const cb of [...(this.cbs.get(type) ?? [])]) cb(e as never);
+  }
+
+  on<T extends Type>(type: T, cb: (e: EventOf<T>) => void): () => void;
+  /** The place has just become the screens'. */
+  on(type: 'taken', cb: () => void): () => void;
+  on(type: Type | 'taken', cb: (e: never) => void): () => void {
+    const all = this.cbs.get(type) ?? new Set();
+    this.cbs.set(type, all.add(cb));
+    return () => all.delete(cb);
+  }
+
+  /**
+   * A command to the player. Never rejects: when it is refused or gets no answer nothing has happened there, and
+   * the caller sees that by the player saying nothing. False then.
+   */
+  async command<C extends Command>(command: C, ...options: Parameters<BardPlugin[C]>): Promise<boolean> {
+    try {
+      const run = this.plugin[command] as (...o: Parameters<BardPlugin[C]>) => Promise<void>;
+      await inTime(run.apply(this.plugin, options), COMMAND_MS);
+      return true;
+    } catch (e) {
+      if (codeOf(e) === 'refused') for (const cb of [...this.refused]) cb();
+      return false;
+    }
+  }
+
+  // ---- BardNative
+
+  putHandoff(handoff: Handoff): Promise<void> {
+    return this.plugin.putHandoff({ handoff });
+  }
+  letGo(): Promise<void> {
+    return this.plugin.letGo();
+  }
+  leave(): Promise<void> {
+    return this.plugin.leave();
+  }
+  async mayWrite(): Promise<boolean> {
+    return (await this.plugin.mayWrite()).ours;
+  }
+  takeBack(): Promise<GivenBack> {
+    return this.plugin.takeBack();
+  }
+  async returned(id: number): Promise<GivenBack | null> {
+    const { back } = await this.plugin.returned({ id });
+    if (!back) this.tell('taken');
+    return back ?? null;
+  }
+  pause(): Promise<void> {
+    return this.plugin.pause();
+  }
+  setSleep(sleep: Handoff['sleep']): Promise<void> {
+    return this.plugin.setSleep({ sleep });
+  }
+  putCover(bookId: string, base64: string | null): Promise<void> {
+    return this.plugin.putCover({ bookId, base64 });
+  }
+  onScreen(cb: (e: { shown: boolean; atMs: number }) => void): () => void {
+    const stop = this.on('screen', cb);
+    // The page can begin off screen, and hear of that before anybody else is there to listen.
+    const missed = this.lastScreen;
+    if (missed) queueMicrotask(() => cb(missed));
+    return stop;
+  }
+  onGiven(cb: () => void): () => void {
+    return this.on('given', cb);
+  }
+  onRefused(cb: () => void): () => void {
+    this.refused.add(cb);
+    return () => this.refused.delete(cb);
+  }
+}

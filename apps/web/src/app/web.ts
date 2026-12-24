@@ -31,6 +31,11 @@ export async function startApp(): Promise<AppContext> {
     const demo = await import('../dev/demo');
     return demo.startDemo(demo.demoOptionsFromLocation(location.search));
   }
+  // Plan 3.1: the Android app. Its build has none of the web's sign-in, player or downloads.
+  if (import.meta.env.MODE === 'android') {
+    const { androidPlatform } = await import('../platform/capacitor/platform');
+    return startAppWith({ platform: androidPlatform });
+  }
   // The demo Android app, which talks to the fake Drive on the PC.
   if (import.meta.env.MODE === 'android-demo') {
     const demo = await import('../dev/androidDemo');

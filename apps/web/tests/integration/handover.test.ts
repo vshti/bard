@@ -57,7 +57,7 @@ class Phone {
     const ofPage = new Proxy(this.native, {
       get: (n, k) => {
         const value: unknown = Reflect.get(n, k, n);
-        return typeof value !== 'function' ? value : k === 'onScreen' ? value.bind(n) : while_(async (...a) => within((value as (...a: unknown[]) => Promise<unknown>).apply(n, a)));
+        return typeof value !== 'function' ? value : String(k).startsWith('on') ? value.bind(n) : while_(async (...a) => within((value as (...a: unknown[]) => Promise<unknown>).apply(n, a)));
       },
     });
     const store = { get: while_(async <T>(k: string) => (await this.slowStore, kv.get<T>(k))), set: while_(kv.set), del: while_(kv.del), keys: while_(kv.keys) } as KeyValueStore;

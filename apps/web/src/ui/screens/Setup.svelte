@@ -4,7 +4,7 @@
 import { onMount } from 'svelte';
 import type { DriveNode } from '../stores/app';
 import { getAppContext, signInError } from '../stores/app';
-import { describeFolderError, type SignInError } from '../signInErrors';
+import { describeFolderError, describeSignInError, type SignInError } from '../signInErrors';
 import { parseRoute, setupStepFor } from '../router';
 import type { Credentials } from '../../platform/types';
 import Icon from '../icons/Icon.svelte';
@@ -105,9 +105,10 @@ async function signIn(): Promise<void> {
   signInError.set(null);
   busy = true;
   try {
-    await ctx.auth.signIn(); // navigates to Google; nothing after runs.
+    await ctx.auth.signIn(); // navigates to Google, or starts the page anew; nothing after runs.
   } catch (e) {
-    fail(e);
+    if (ctx.auth.needsCredentials) fail(e);
+    else signInError.set(describeSignInError(e instanceof Error ? e.message : String(e)));
     busy = false;
   }
 }

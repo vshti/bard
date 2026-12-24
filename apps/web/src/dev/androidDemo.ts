@@ -1,16 +1,11 @@
 /**
  * Plan 3.1 Task 7: the screens of the demo Android app (mode `android-demo`).
- * The web app for now, with its Drive requests sent to the fake Drive on the PC
- * that runs the emulator, signed in with a made-up token. Task 10 puts the
- * Android platform in its place.
+ * The Android app, with its Drive requests sent to the fake Drive on the PC that
+ * runs the emulator. The token is made up by the native part of the demo app.
  *
  * Only reachable from `startApp()` behind that mode, so no other build has it.
  */
 import { startAppWith } from '../app/compose';
-import { webPlatform } from '../app/web';
-import { WebPkceAuth } from '../platform/web/auth';
-import { DEMO_AUTH_CHANNEL, DEMO_AUTH_DB_NAME } from '../platform/web/storageKeys';
-import { TokenStore } from '../platform/web/tokenStore';
 import type { AppContext } from '../ui/stores/app';
 
 /** The emulator's name for the PC it runs on. */
@@ -27,15 +22,6 @@ export function toFakeDrive(base: string, fetchImpl: typeof fetch = (input, init
 }
 
 export async function startAndroidDemo(): Promise<AppContext> {
-  const tokens = new TokenStore(DEMO_AUTH_DB_NAME, DEMO_AUTH_CHANNEL);
-  await tokens.setCredentials({ clientId: 'demo-client.apps.googleusercontent.com', clientSecret: 'demo-secret' });
-  await tokens.setTokens({ accessToken: 'demo-token', expiresAt: Date.now() + 30 * 86_400_000, refreshToken: 'demo-refresh' });
-  return startAppWith({
-    platform: {
-      ...webPlatform,
-      usesServiceWorker: false,
-      createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
-    },
-    deps: { fetchFn: toFakeDrive(FAKE_DRIVE_URL) },
-  });
+  const { androidPlatform } = await import('../platform/capacitor/platform');
+  return startAppWith({ platform: androidPlatform, deps: { fetchFn: toFakeDrive(FAKE_DRIVE_URL) } });
 }

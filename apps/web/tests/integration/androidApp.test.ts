@@ -1,0 +1,515 @@
+// @vitest-environment jsdom
+/**
+ * Plan 3.1 Task 10: the real app on the real Android platform (`createAndroidPlatform`), with Drive and the native
+ * side scripted. `handover.test.ts` has the rules of the hand-over one by one; this is about the two halves meeting
+ * over the bridge: its order, its refusals, and its silences.
+ */
+import { get } from 'svelte/store';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { ProgressRecord } from '../../src/core/sync/records';
+import { createAndroidPlatform } from '../../src/platform/capacitor/platform';
+import type { Method } from '../fakes/fakeBard';
+import { authState, controllerState, library, openResult, resetAppContext, settings } from '../../src/ui/stores/app';
+import { Kv } from '../core/player/placeDevices';
+import { FakeBard, newAccount } from '../fakes/fakeBard';
+import { FakeNative, SharedPlayer } from '../fakes/fakeNative';
+import { BOOK, bootDevice, remoteRecord, type Device } from './devices';
+import { FakeDrive } from './fakeDrive';
+import type { BootedApp } from './harness';
+
+const MIN = 60_000;
+const START = Date.parse('2026-12-24T10:00:00.000Z');
+const NAME = `progress/${BOOK}.json`;
+const OTHER = 'f-wok-file';
+
+let drive: FakeDrive;
+let phone: Phone;
+
+class Phone {
+  readonly kv = new Kv();
+  readonly player = new SharedPlayer();
+  readonly native = new FakeNative(this.player, drive);
+  readonly account = newAccount();
+  app!: BootedApp;
+  page!: FakeBard;
+  /** Pages that asked to start anew. */
+  restarts = 0;
+  /** Requests to Drive: method and token. */
+  requests: string[] = [];
+
+  async boot(before: (page: FakeBard) => void = () => {}): Promise<void> {
+    const page = (this.page = new FakeBard(this.native, this.account));
+    if (!this.native.onScreenNow) this.native.showAgain(); // the start of the activity comes first
+    before(page);
+    const never = new Promise<never>(() => {});
+    const while_ = <A extends unknown[], T>(fn: (...a: A) => Promise<T>) => (...a: A) => (page.dead ? never : fn(...a));
+    const { kv } = this;
+    const store = { get: while_(kv.get), set: while_(kv.set), del: while_(kv.del), keys: while_(kv.keys) };
+    const fetch = while_(async (input: RequestInfo | URL, init?: RequestInit) => {
+      this.requests.push(`${init?.method ?? 'GET'} ${new Headers(init?.headers).get('Authorization')}`);
+      return drive.fetch(input, init);
+    });
+    const online = new Proxy(drive, {
+      get: (d, k) => {
+        const value: unknown = Reflect.get(d, k, d);
+        return k === 'fetch' ? fetch : typeof value === 'function' ? value.bind(d) : value;
+      },
+    });
+    this.app = await bootDevice(online, { kv: store, name: 'phone' } as unknown as Device, {
+      platform: createAndroidPlatform(page, () => void this.restarts++),
+      ownPlayer: true,
+      settings: { followLastPosition: true },
+    });
+    await rest();
+  }
+  /** Android ends the page. The service and its sound go on. */
+  kill(): void {
+    this.page.end();
+    resetAppContext();
+  }
+  get ctx() {
+    return this.app.ctx;
+  }
+  local = () => this.kv.map.get(`progress/${BOOK}`) as ProgressRecord;
+  async open(id = BOOK): Promise<void> {
+    await this.ctx.openBook(get(library).books[id]!);
+    await rest();
+  }
+  async toggle(): Promise<void> {
+    await this.ctx.controller.togglePlay();
+    await rest();
+  }
+  async leave(): Promise<void> {
+    this.native.leaveScreen();
+    await rest();
+  }
+  async comeBack(): Promise<void> {
+    this.native.showAgain();
+    await rest();
+  }
+}
+
+/** `ms` pass; the bridge needs real turns in between. */
+async function wait(ms: number): Promise<void> {
+  const steps = Math.min(40, Math.max(10, Math.ceil(ms / 500)));
+  for (let i = 0; i < steps; i++) {
+    await vi.advanceTimersByTimeAsync(Math.floor((ms * (i + 1)) / steps) - Math.floor((ms * i) / steps));
+    for (let turn = 0; turn < 8; turn++) await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+const rest = (): Promise<void> => wait(50);
+const state = () => get(controllerState)!;
+const minOf = (r: { partOffsetMs: number } | null | undefined): number => (r ? r.partOffsetMs / MIN : NaN);
+const onScreen = (): number => state().bookMs / MIN;
+const inDrive = (): number => minOf(remoteRecord(drive));
+
+function ipad(min: number): void {
+  const at = new Date().toISOString();
+  const { pendingConflict: _, ...record } = remoteRecord(drive)!;
+  drive.writeAppData(NAME, JSON.stringify({ ...record, partOffsetMs: min * MIN, bookPositionMs: min * MIN, listenedAt: at, updatedAt: at, deviceId: 'ipad', deviceName: 'iPad' }));
+}
+
+const unhandled: unknown[] = [];
+const onUnhandled = (e: unknown): void => void unhandled.push(e);
+let warned: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  vi.setSystemTime(START);
+  warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  unhandled.length = 0;
+  process.on('unhandledRejection', onUnhandled);
+  drive = new FakeDrive();
+  phone = new Phone();
+});
+afterEach(async () => {
+  phone.kill();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  warned.mockRestore();
+  await new Promise((resolve) => setImmediate(resolve));
+  process.off('unhandledRejection', onUnhandled);
+  expect(unhandled).toEqual([]);
+  expect(phone.native.trespasses).toEqual([]);
+});
+
+/** It plays on screen, and has got to minute 10. */
+async function playing(): Promise<void> {
+  await phone.boot();
+  await phone.open();
+  await phone.toggle();
+  phone.player.reach(10 * MIN);
+  await rest();
+  expect([state().playing, onScreen()]).toEqual([true, 10]);
+}
+async function paused(): Promise<void> {
+  await playing();
+  await phone.toggle();
+  expect([state().playing, inDrive()]).toEqual([false, 10]);
+}
+
+describe('the start', () => {
+  test('a session that plays already goes on, with the right place on screen', async () => {
+    await playing();
+    await phone.leave();
+    phone.native.hear(25 * MIN);
+    phone.kill(); // swiped away; the service plays on
+    phone.native.hear(31 * MIN);
+    phone.player.calls.length = 0;
+    await phone.boot();
+    expect(phone.player.state).toBe('playing');
+    expect(phone.player.calls.filter((c) => /load|play|pause|seek/.test(c))).toEqual([]);
+    expect([state().bookId, state().playing, onScreen()]).toEqual([BOOK, true, 31]);
+    phone.player.reach(32 * MIN);
+    await rest();
+    expect(onScreen()).toBe(32);
+    await phone.toggle();
+    expect([minOf(phone.local()), inDrive()]).toEqual([32, 32]);
+  });
+
+  test('ended after takeBack and before returned: the next start applies it, once', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    phone.native.stop();
+    phone.kill();
+    const booted = phone.boot((page) => (page.fails.returned = 'never'));
+    await wait(7_000);
+    await booted;
+    expect(minOf(phone.local())).toBe(25);
+    phone.kill();
+    expect(minOf(phone.native.kept)).toBe(25);
+    await phone.boot();
+    await wait(1_000);
+    expect(phone.native.kept).toBeNull();
+    expect([minOf(phone.local()), inDrive()]).toEqual([25, 25]);
+    expect(remoteRecord(drive)!.pendingConflict).toBeUndefined();
+    expect(get(openResult)).toBeNull();
+  });
+
+  test('a page that starts when Bard is off screen again takes nothing, and gets the place later', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    phone.kill();
+    await phone.boot((page) => page.native.leaveScreen());
+    expect(phone.native.ownsPlace).toBe(true);
+    phone.native.hear(26 * MIN);
+    await phone.comeBack();
+    expect([state().playing, onScreen()]).toEqual([true, 26]);
+  });
+
+  test('without native covers, downloads or a service worker', async () => {
+    await phone.boot();
+    expect(phone.ctx.downloads.available).toBe(false);
+    expect(phone.ctx.auth.needsCredentials).toBe(false);
+    expect(phone.ctx.controller.canSetVolume).toBe(false);
+  });
+});
+
+describe('off the screen', () => {
+  test('woken in the background, the page asks Drive for nothing', async () => {
+    await playing();
+    await phone.leave();
+    phone.requests = [];
+    phone.page.refusals.length = 0;
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('online'));
+    void phone.ctx.requestFlush();
+    await phone.ctx.controller.saveIfChanged();
+    await rest();
+    expect(phone.requests.filter((r) => !r.startsWith('GET'))).toEqual([]);
+    expect(phone.page.refusals.filter((c) => c !== 'setEffects')).toEqual([]); // settings that were read; they go again later
+  });
+
+  test('ten times there and back quickly: the sound goes on, and no place is lost', async () => {
+    await playing();
+    for (let i = 1; i <= 10; i++) {
+      phone.native.leaveScreen();
+      await wait(i * 7);
+      phone.player.reach((10 + i) * MIN);
+      phone.native.showAgain();
+      await wait(i * 5);
+    }
+    await wait(5_000);
+    expect(phone.player.state).toBe('playing');
+    expect([state().playing, onScreen()]).toEqual([true, 20]);
+    await phone.toggle();
+    expect([minOf(phone.local()), inDrive()]).toEqual([20, 20]);
+    expect(remoteRecord(drive)!.pendingConflict).toBeUndefined();
+  });
+
+  test('another book right after coming back: both keep their place', async () => {
+    await playing();
+    await phone.leave();
+    phone.native.hear(25 * MIN);
+    phone.native.showAgain();
+    void phone.ctx.openBook(get(library).books[OTHER]!);
+    await wait(3_000);
+    expect(state().bookId).toBe(OTHER);
+    expect([minOf(phone.local()), inDrive()]).toEqual([25, 25]);
+    await phone.toggle();
+    phone.player.reach(3 * MIN);
+    await phone.toggle();
+    expect(phone.kv.map.get(`progress/${OTHER}`)).toMatchObject({ partOffsetMs: 3 * MIN });
+    expect(minOf(phone.local())).toBe(25);
+  });
+
+  /** Everything after the word `given` is newer than the answer, though it arrives before that. */
+  test('paused natively while the answer is on its way: the pause and its place count', async () => {
+    await playing();
+    await phone.leave();
+    phone.native.hear(25 * MIN);
+    let answer!: () => void;
+    phone.native.waits.takeBack = new Promise((resolve) => (answer = resolve));
+    phone.native.showAgain();
+    await rest();
+    phone.player.reach(26 * MIN);
+    phone.page.press('pause');
+    phone.native.waits.takeBack = undefined;
+    answer();
+    await wait(3_000);
+    expect(phone.player.state).toBe('paused');
+    expect([state().playing, onScreen()]).toEqual([false, 26]);
+    expect([minOf(phone.local()), inDrive()]).toEqual([26, 26]);
+  });
+
+  test('what a headset asks for: the page does it, and native once the controller has let go', async () => {
+    await paused();
+    phone.page.press('play');
+    await rest();
+    expect([phone.player.state, state().playing]).toEqual(['playing', true]);
+    phone.page.press('forward');
+    await rest();
+    expect(onScreen()).toBe(10 + get(settings).skipForwardMs / MIN);
+    phone.page.press('pause');
+    await rest();
+    expect(state().playing).toBe(false);
+    await phone.leave();
+    expect(phone.page.calls.indexOf('letGo')).toBeGreaterThan(0);
+    phone.page.arrived.length = 0;
+    phone.page.press('play');
+    await rest();
+    expect(phone.player.state).toBe('playing');
+    expect(phone.page.arrived.filter((a) => a.startsWith('action'))).toEqual([]);
+  });
+
+  test('the sleep timer is the same on screen and in the notification', async () => {
+    await playing();
+    phone.ctx.controller.setSleepTimer({ kind: 'minutes', minutes: 30 });
+    await rest();
+    expect(phone.native.sleep).toMatchObject({ kind: 'minutes' });
+    phone.ctx.controller.setSleepTimer(null);
+    await rest();
+    expect(phone.native.sleep).toBeNull();
+    phone.ctx.controller.setSleepTimer({ kind: 'endOfChapter' });
+    await rest();
+    expect(phone.native.sleep).toEqual({ kind: 'endOfChapter' });
+  });
+
+  test('a choice gets a number later than all before, also with the counter lost', async () => {
+    await paused();
+    phone.kv.map.delete('handover/choice');
+    const n: number[] = [];
+    for (const min of [40, 50]) {
+      ipad(min);
+      let sought!: () => void;
+      const seek = phone.player.load.bind(phone.player);
+      const slow = new Promise<void>((resolve) => (sought = resolve));
+      phone.player.load = async (...a) => (await slow, seek(...a));
+      void phone.ctx.controller.recheck();
+      await wait(1_000);
+      const goTo = phone.native.handoffs.map((h) => h.goTo?.n ?? 0);
+      n.push(Math.max(...goTo));
+      sought();
+      await rest();
+      phone.player.load = seek;
+    }
+    expect(n[0]).toBeGreaterThanOrEqual(START);
+    expect(n[1]).toBeGreaterThan(n[0]!);
+  });
+
+  test('a place that native could not follow (R22) becomes a question on screen', async () => {
+    await paused();
+    const base = drive.appData(NAME)!.version;
+    await phone.leave();
+    ipad(40);
+    phone.native.play();
+    phone.native.hear(12 * MIN);
+    phone.native.stop();
+    const from = { ...phone.native.kept!, partOffsetMs: 10 * MIN, bookPositionMs: 10 * MIN };
+    phone.native.moved = { from, toMs: 11 * MIN, deviceName: 'iPad' };
+    expect(phone.native.kept!.base).toBe(base);
+    expect(phone.native.lookedAtMs).toBeNull();
+    await phone.comeBack();
+    await wait(6_000);
+    const question = get(openResult);
+    const places = question?.kind === 'conflict' ? question.entries.map(minOf) : question && [minOf(question.local), minOf(question.remote)];
+    expect(places?.sort()).toEqual([12, 40]);
+    expect(phone.player.loaded!.offsetMs).toBe(12 * MIN);
+  });
+
+  test('opened during a look: what the look found is the place on screen', async () => {
+    await paused();
+    await phone.leave();
+    ipad(40);
+    let found!: () => void;
+    phone.native.looking = new Promise((resolve) => (found = resolve));
+    phone.native.showAgain();
+    await wait(1_000);
+    expect(phone.page.arrived.at(-1)).not.toBe('takeBack.');
+    const record = remoteRecord(drive)!;
+    phone.native.known = { record, version: drive.appData(NAME)!.version, heard: false };
+    phone.native.moved = { from: null, toMs: 40 * MIN, deviceName: 'iPad' };
+    phone.player.loaded!.offsetMs = 40 * MIN;
+    phone.native.play();
+    phone.native.looking = null;
+    found();
+    await rest();
+    expect([state().playing, onScreen()]).toEqual([true, 40]);
+    await wait(3_000);
+    expect(remoteRecord(drive)!.deviceId).toBe('ipad'); // nobody listened here
+  });
+});
+
+describe('a call that goes wrong', () => {
+  test.each<Method>(['play', 'pause', 'seek', 'setRate', 'load'])('%s is refused: nothing is made up, and the place is taken again', async (method) => {
+    await paused();
+    // The page was gone for native, and does not know it.
+    phone.native.pageDied();
+    (phone.native as unknown as { listener: unknown }).listener = null;
+    const { controller } = phone.ctx;
+    const before = phone.local();
+    phone.page.fails[method] = 'refused';
+    void ({
+      play: () => controller.togglePlay(),
+      pause: () => controller.togglePlay(),
+      seek: () => controller.seekBook(20 * MIN),
+      setRate: async () => controller.setSpeed(2),
+      load: () => phone.ctx.openBook(get(library).books[OTHER]!),
+    } as Record<string, () => Promise<unknown>>)[method]!().catch(() => {});
+    await rest();
+    delete phone.page.fails[method];
+    await wait(5_000);
+    const place = ({ partFileId, partOffsetMs, listenedAt }: ProgressRecord) => ({ partFileId, partOffsetMs, listenedAt });
+    expect(place(phone.local())).toEqual(place(before));
+    expect(phone.native.ownsPlace).toBe(false); // it is back
+    expect(phone.page.calls.filter((c) => c === 'returned').length).toBeGreaterThan(1);
+  });
+
+  test('a hand-off that rejects is tried again', async () => {
+    await phone.boot((page) => (page.fails.putHandoff = 'disk'));
+    await phone.open();
+    expect(phone.native.handoff).toBeNull();
+    delete phone.page.fails.putHandoff;
+    await wait(5_000);
+    expect(phone.native.handoff!.book.id).toBe(BOOK);
+  });
+
+  test('takeBack rejects, then never answers: Bard starts, and gets the place in the end', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    phone.kill();
+    const booted = phone.boot((page) => (page.fails.takeBack = 'disk'));
+    await wait(8_000);
+    await booted;
+    phone.page.fails.takeBack = 'never';
+    await wait(12_000);
+    expect(phone.local().partOffsetMs).toBe(10 * MIN);
+    delete phone.page.fails.takeBack;
+    await wait(15_000);
+    expect([state().playing, onScreen()]).toEqual([true, 25]);
+  });
+
+  test('Play that never gets an answer: the button is free again', async () => {
+    await paused();
+    phone.page.fails.play = 'never';
+    void phone.ctx.controller.togglePlay();
+    await wait(6_000);
+    expect(state().playing).toBe(false);
+    delete phone.page.fails.play;
+    await phone.toggle();
+    expect(state().playing).toBe(true);
+  });
+});
+
+describe('the account', () => {
+  test('requests carry the token native gives, and a refused one is asked for anew', async () => {
+    await phone.boot();
+    expect(new Set(phone.requests.map((r) => r.split(' ').slice(1).join(' ')))).toEqual(new Set(['Bearer native-token']));
+  });
+
+  test('an expired sign-in shows, and loaded audio plays on', async () => {
+    await playing();
+    phone.account.token = 'needs-ui';
+    await phone.ctx.syncSettings().catch(() => {});
+    await phone.ctx.refreshLibrary().catch(() => {});
+    await rest();
+    expect(get(authState)).toBe('expired');
+    phone.player.reach(12 * MIN);
+    await wait(20_000);
+    expect([phone.player.state, onScreen(), minOf(phone.local())]).toEqual(['playing', 12, 12]);
+    phone.account.token = 'ok';
+    await phone.ctx.auth.signIn();
+    expect(phone.restarts).toBe(1);
+  });
+
+  test('signing out: silent, stored, sent, and then all of it is gone from native', async () => {
+    await playing();
+    phone.player.reach(17 * MIN);
+    await phone.ctx.handover!.beforeSignOut();
+    const out = phone.ctx.auth.signOut();
+    await rest();
+    await out;
+    expect([minOf(phone.local()), inDrive()]).toEqual([17, 17]);
+    expect(phone.player.state).toBe('idle');
+    expect(phone.native.handoff).toBeNull();
+    expect(phone.account.covers.at(-1)).toEqual({ bookId: '', base64: null });
+    expect([get(authState), phone.restarts]).toEqual(['signed-out', 1]);
+    // What the page still says until it is gone stores nothing there.
+    phone.ctx.controller.setSpeed(2);
+    await wait(3_000);
+    expect(phone.native.handoff).toBeNull();
+  });
+
+  test('signing out offline: the place stays on this device, and goes up after the next sign-in', async () => {
+    await playing();
+    phone.player.reach(17 * MIN);
+    await rest();
+    phone.account.token = 'network';
+    const ready = phone.ctx.handover!.beforeSignOut();
+    await wait(6_000);
+    await ready;
+    void phone.ctx.auth.signOut();
+    await rest();
+    expect([minOf(phone.local()), inDrive()]).toEqual([17, NaN]);
+    phone.kill();
+    phone.account.token = 'ok';
+    phone.account.signedIn = true;
+    await phone.boot();
+    await wait(3_000);
+    expect(inDrive()).toBe(17);
+  });
+
+  test('listening that never came back at sign-out is there after the next start', async () => {
+    await paused();
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(25 * MIN);
+    phone.page.fails.takeBack = 'disk';
+    phone.native.showAgain();
+    const ready = phone.ctx.handover!.beforeSignOut();
+    await wait(12_000);
+    await ready;
+    void phone.ctx.auth.signOut();
+    await rest();
+    phone.kill();
+    await phone.boot();
+    expect(get(authState)).toBe('signed-out');
+    expect(minOf(phone.local())).toBe(25);
+    expect(phone.native.handoff).toBeNull();
+  });
+});
