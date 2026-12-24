@@ -1,6 +1,7 @@
 package io.github.vshti.bard.keep
 
 import io.github.vshti.bard.drive.AppFiles
+import io.github.vshti.bard.drive.NoAnswer
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.ProgressRecord
 import io.github.vshti.bard.place.isoOf
@@ -562,7 +563,6 @@ class LookFirstTest {
     @Test fun afterAMoveThatWasCalledOffNoSendGoesOverIt() = runTest {
         for (handedOver in listOf(false, true)) for (at in momentsOfASend) calledOffDuringASend(handedOver, at) { before, version ->
             assertEquals(version, drive.entry!!.version)
-            assertNull(store.state.sending)
             assertEquals(before.kept, store.state.kept)
             assertTrue(store.state.hasUnsent)
             assertTrue(retry.isSet || store.state.stopped)
@@ -577,6 +577,38 @@ class LookFirstTest {
                 assertNull(moved)
             }
         }
+    }
+
+    /** The write was on its way when all that happened, so it is in Drive, and native knows its own again. */
+    @Test fun aWriteBeforeAMoveThatWasCalledOffIsKnownAgain() = runTest {
+        for (answers in listOf(true, false)) {
+            disk.dir.deleteRecursively()
+            drive.entries.clear()
+            val phone = away()
+            phone.hears("f2", 5 * MIN)
+            drive.before = {
+                if (it.isWrite) {
+                    drive.before = {}
+                    phone.movesAndIsCalledOff(phone().files)
+                }
+            }
+            drive.after = { if (it.isWrite && !answers) throw NoAnswer() }
+            assertEquals(if (answers) Sent.Written else Sent.Later, phone.sender.sendNow())
+            drive.after = {}
+            phone.hears("f2", 6 * MIN)
+            assertEquals(Sent.Written, phone.sender.sendNow())
+            assertEquals(6 * MIN, drive.record!!.partOffsetMs)
+        }
+    }
+
+    /** The screens look themselves then. */
+    @Test fun whileTheScreensAreGivenThePlaceItDoesNotMove() = runTest {
+        val phone = away()
+        drive.put(theirs())
+        phone.ownership.shown()
+        phone.ownership.takeBack { null }
+        assertEquals(Look.NoAnswer, phone.looks())
+        assertNull(phone.store.state.moved)
     }
 
     /** As if the iPad had not written after all: nothing keeps back what the send held. */

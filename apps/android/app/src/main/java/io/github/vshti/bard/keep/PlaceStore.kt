@@ -399,12 +399,12 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     /**
      * The move that made [after] of [before] is called off. Not when something came on top of it: the screens may
-     * have been told. The times that were read count on. What was being sent must not go over what the move had
-     * found: the next attempt reads first, and what it was about is still kept or handed over.
+     * have been told. The times that were read count on. [Stored.sending] is back as well: that write may be in
+     * Drive by now. If it isn't, [moves] holds it back, as it must not go over what the move had found.
      */
     @Synchronized
     fun unmove(before: Stored, after: Stored) {
-        if (state.copy(latest = after.latest) == after) change(before.copy(sending = null, latest = state.latest))
+        if (state.copy(latest = after.latest) == after) change(before.copy(latest = state.latest))
     }
 
     /** Null for a book that was only marked, never listened to. */

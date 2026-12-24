@@ -677,7 +677,8 @@ class PlaybackTest {
 
     /**
      * Bard is opened during the look, [atMs] after Play. The third answer of Drive, and with it the move, comes after
-     * 30 ms, and in that millisecond by [answerTurns] later than that; the pause by [pauseTurns], when there is one.
+     * 30 ms, and in that millisecond by [answerTurns] later than that, or that by so much later when it is below 0;
+     * the pause by [pauseTurns], when there is one.
      * The place and the player that the screens get belong together, and nobody has listened.
      */
     private suspend fun TestScope.openedDuringTheLook(
@@ -690,6 +691,7 @@ class PlaybackTest {
             val pauses = pauseTurns != null
             val back = test.async {
                 delay(atMs)
+                repeat(-answerTurns) { yield() }
                 takes()
             }
             if (pauses) test.launch {
@@ -736,7 +738,7 @@ class PlaybackTest {
             },
         )
         val pauses = listOf(null) + (0..14)
-        for ((way, takes) in ways) for (atMs in listOf(5L, 29L, 30L, 31L)) for (answer in if (atMs == 30L) 0..14 else 0..0) {
+        for ((way, takes) in ways) for (atMs in listOf(5L, 29L, 30L, 31L)) for (answer in if (atMs == 30L) -10..14 else 0..0) {
             for (pause in pauses) try {
                 runTest { openedDuringTheLook(atMs, answer, pause, isShown = way == "shown long before", takes) }
             } catch (e: Throwable) {

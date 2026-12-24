@@ -93,7 +93,7 @@ class Sender(
             }
         }
         // Asked just before the request: a look can have found something newer meanwhile.
-        fun mayWrite() = ownership.maySend() && store.state.run { sending == what && !stopped }
+        fun mayWrite() = ownership.maySend() && store.moves == moves && store.state.run { sending == what && !stopped }
         return when (val written = files.write(book.fileName, what.record.toJson(), ::mayWrite)) {
             is Written.Done -> {
                 store.written(what, what.record, written.version)
