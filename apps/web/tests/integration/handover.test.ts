@@ -1821,7 +1821,7 @@ describe('a second move that native did not make, as it held unsent listening', 
     expect(phone.kv.map.get(`moved/${BOOK}`)).toMatchObject({ move: bar40 });
   });
 
-  test('listened to here since: the sound goes on, and the pause has nothing to ask', async () => {
+  test('while it plays the sound goes on; the pause asks', async () => {
     await left(true, true);
     phone.player.calls.length = 0;
     await phone.comeBack();
@@ -1834,10 +1834,10 @@ describe('a second move that native did not make, as it held unsent listening', 
     expect(get(positionMove)).toBeNull();
     phone.player.pause();
     await wait(3_000);
-    expect([get(openResult), state().bookMs / MIN, drivePlace()]).toEqual([null, 132, 132]);
+    expect(offered()).toEqual(expect.arrayContaining([132, 200]));
   });
 
-  test('listened to here since, and the page ends: it opens here', async () => {
+  test('the page ends while it plays: it asks next time', async () => {
     await left(true, true);
     await phone.comeBack();
     await wait(MIN);
@@ -1848,7 +1848,7 @@ describe('a second move that native did not make, as it held unsent listening', 
     await phone.boot();
     await phone.open();
     await wait(3_000);
-    expect([get(openResult), state().bookMs / MIN]).toEqual([null, 131]);
+    expect(offered()).toEqual(expect.arrayContaining([131, 200]));
   });
 
   test('answered: the place that was not chosen is not asked about again, and Undo still leads back', async () => {
@@ -1897,14 +1897,37 @@ describe('a second move that native did not make, as it held unsent listening', 
     expect(get(positionMove)).toMatchObject(bar40);
   });
 
-  test('older than the place here: following would go nowhere, so nothing is asked', async () => {
+  test.each(['the iPad', 'the phone', 'nobody'])('native could not follow the later place and played on, then Bard is opened: it asks; chosen: %s', async (chosen) => {
     await left();
-    const theirs = remoteRecord(drive)!;
-    const listenedAt = new Date(Date.parse(phone.native.kept!.listenedAt) - 30_000).toISOString();
-    drive.writeAppData(NAME, JSON.stringify({ ...theirs, listenedAt }));
+    // Listened to here after the iPad, so the place here is the newest.
+    phone.native.play();
+    phone.native.hear(131 * MIN);
+    phone.native.stop();
     await phone.comeBack();
     await wait(3_000);
-    expect([get(openResult), state().bookMs / MIN, drivePlace()]).toEqual([null, 130, 130]);
+    expect(offered()).toEqual([131, 200]);
+    expect(get(positionMove)).toMatchObject(bar40);
+    /** Every place that Drive has. */
+    const inDrive = (): number[] => [remoteRecord(drive)!, ...(remoteRecord(drive)!.pendingConflict ?? [])].map(minOf).sort((a, b) => a - b);
+    if (chosen === 'nobody') {
+      await wait(5 * MIN);
+      expect(inDrive()).toEqual([131, 200]);
+      phone.kill();
+      phone.player.loaded = null;
+      phone.player.state = 'idle';
+      await phone.boot();
+      await phone.open();
+      await wait(3_000);
+      expect([offered(), inDrive()]).toEqual([[131, 200], [131, 200]]);
+      return;
+    }
+    const isTheirs = chosen === 'the iPad';
+    const question = get(openResult)!;
+    if (question.kind === 'conflict') await phone.ctx.controller.chooseEntry(question.entries.find((e) => (e.deviceId === 'ipad') === isTheirs)!);
+    else if (question.kind === 'other-device') await phone.ctx.controller.choose(isTheirs ? question.remote : question.local!);
+    await wait(3_000);
+    const min = isTheirs ? 200 : 131;
+    expect([get(openResult), state().bookMs / MIN, inDrive()]).toEqual([null, min, [min]]);
     expect(get(positionMove)).toMatchObject(bar40);
   });
 

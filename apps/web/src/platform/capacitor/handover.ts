@@ -12,7 +12,6 @@ import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
-import { pickLatest, withOwn } from '../../core/sync/latest';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import type { Handover } from '../types';
@@ -443,17 +442,11 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       if (!kept?.asks) return false;
       const places = question.kind === 'conflict' ? question.entries : timesOf(question.remote);
       const isNew = places.some((p) => p.deviceId !== sync.deviceId && !kept.asks!.includes(p.listenedAt));
-      if (!isNew || !(await wouldMove(question, bookId))) return false;
-      return question.kind === 'conflict' || (await stillAsks(kept));
+      // Also when it is older than the place here: native may have met it, and played on as it could not follow.
+      return isNew && (question.kind === 'conflict' || (await stillAsks(kept)));
     } catch {
-      return wouldMove(question, bookId).catch(() => true);
+      return true;
     }
-  }
-
-  /** Whether following would leave a place for the bar: not when the one here is the newest. */
-  async function wouldMove(question: PendingOpenResult, bookId: string): Promise<boolean> {
-    const here = await local.get<ProgressRecord>(`progress/${bookId}`);
-    return pickLatest(here ? withOwn(question, here, sync.deviceId) : question, sync.deviceId).previous !== null;
   }
 
   /** The native part has accepted, so it won't give an answered move again. */
