@@ -72,10 +72,17 @@ class Drive implements AppDataStore {
 
 class Kv implements KeyValueStore {
   readonly map = new Map<string, unknown>();
+  /** How long each read and write takes. */
+  takesMs = 0;
+  private async wait(): Promise<void> {
+    if (this.takesMs) await new Promise((r) => setTimeout(r, this.takesMs));
+  }
   async get<T>(key: string) {
+    await this.wait();
     return this.map.get(key) as T | undefined;
   }
   async set<T>(key: string, v: T) {
+    await this.wait();
     this.map.set(key, v);
   }
   async del(key: string) {
@@ -92,26 +99,43 @@ class Player {
   readonly canSetVolume = true;
   failLoad = false;
   state: PlayerState = 'idle';
+  loaded = '';
+  /** Over Android's bridge: how long a command is on its way, and its answer again. What it changes is told between the two. */
+  answersInMs = 0;
   private stateCb: (s: PlayerState) => void = () => {};
   private positionCb: (part: number, ms: number) => void = () => {};
   handlers: PlayerActionHandlers | null = null;
 
   async load(sources: PlaySource[], part: number, ms: number) {
+    await this.answer();
     if (this.failLoad || !sources[part]) throw new RangeError('no part');
     this.calls.push(`load:${part * 30 * MIN + ms}`);
+    this.loaded = `${sources[part]!.fileId}@${ms / MIN}`;
     this.emit('loading');
     this.emit('paused');
+    await this.answer();
+  }
+  private async answer() {
+    if (this.answersInMs) await new Promise((r) => setTimeout(r, this.answersInMs));
   }
   async play() {
+    if (this.answersInMs) await this.answer();
     this.calls.push('play');
     this.emit('playing');
+    await this.answer();
   }
-  pause() {
-    this.calls.push('pause');
-    this.emit('paused');
+  pause(): void | Promise<void> {
+    const done = () => {
+      this.calls.push('pause');
+      this.emit('paused');
+    };
+    if (this.answersInMs) return this.answer().then(done).then(() => this.answer());
+    done();
   }
   async seek(part: number, ms: number) {
+    if (this.answersInMs) await this.answer();
     this.calls.push(`seek:${part * 30 * MIN + ms}`);
+    await this.answer();
   }
   setRate() {}
   setVolume() {}
@@ -146,9 +170,10 @@ const entry = (bookId: string): IndexEntry => ({
   coverFileId: null as never,
 });
 
-function newDevice(drive: Drive, id: string, over: Partial<Settings> = {}, kv = new Kv()) {
+function newDevice(drive: Drive, id: string, over: Partial<Settings> = {}, kv = new Kv(), android = false) {
   const settings: Settings = { ...DEFAULT_SETTINGS, ...over };
   const player = new Player();
+  if (android) player.answersInMs = 1;
   /** Counts Drive as unreachable for this device only. */
   const net = { offline: false };
   const guard = <A extends unknown[], T>(fn: (...a: A) => Promise<T>) => async (...a: A): Promise<T> => {
@@ -167,6 +192,7 @@ function newDevice(drive: Drive, id: string, over: Partial<Settings> = {}, kv = 
     sync,
     settings: () => settings,
     sourcesFor: (_b, e) => e.parts.map((p) => ({ fileId: p.fileId, url: p.fileId })),
+    ...(android ? { ownsPlace: async () => true, mayCommand: async () => true } : {}),
   });
   // As compose.ts wires them.
   sync.onChange(() => void sync.flush());
@@ -282,6 +308,141 @@ describe('while another book is being opened', () => {
     await settle();
     expect(b.state()).toMatchObject({ bookId: OTHER, bookMs: 0, awaitingDecision: false });
     expect(b.decision()).toBeNull();
+  });
+
+  type D = ReturnType<typeof newDevice>;
+  /** What is done with the old book: how it stood, and where it may stand afterwards, in minutes. */
+  const taps: Record<string, { how: 'playing' | 'paused' | 'asked'; wait?: number; tap: (d: D) => unknown; ends: number[] }> = {
+    'nothing more, playing': { how: 'playing', tap: () => {}, ends: [46] },
+    'nothing more, paused': { how: 'paused', tap: () => {}, ends: [46] },
+    'Undo, playing': { how: 'playing', tap: (d) => d.controller.undoMove(), ends: [5, 46] },
+    'Undo, paused': { how: 'paused', tap: (d) => d.controller.undoMove(), ends: [5, 46] },
+    'an answer: here': { how: 'asked', tap: (d) => answer(d, 'local'), ends: [5, 45] },
+    'an answer: there': { how: 'asked', tap: (d) => answer(d, 'remote'), ends: [5, 45] },
+    'a look': { how: 'playing', tap: (d) => d.controller.recheck(), ends: [46] },
+    'a question': { how: 'paused', tap: (d) => d.controller.requestDecision(asked(d)), ends: [46] },
+    'a seek': { how: 'playing', tap: (d) => d.controller.seekBook(20 * MIN), ends: [46, 20] },
+    'a skip': { how: 'paused', tap: (d) => d.controller.skip(-MIN), ends: [46, 45] },
+    'a bookmark': { how: 'paused', tap: (d) => d.controller.seekPlace({ bookPositionMs: 0, partFileId: 'gone', partOffsetMs: 20 * MIN }), ends: [46, 0, 50] },
+    'Play': { how: 'paused', tap: (d) => d.controller.togglePlay(), ends: [46] },
+    'Play on the lock screen': { how: 'paused', tap: (d) => d.player.handlers!.play(), ends: [46] },
+    'a time on the lock screen': { how: 'paused', tap: (d) => d.player.handlers!.seekTo(MIN, 0), ends: [46, 1] },
+    'Play after a while': { how: 'paused', wait: 30 * MIN, tap: (d) => d.controller.togglePlay(), ends: [46, 46 - 2 / 60] },
+    'Pause': { how: 'playing', tap: (d) => d.controller.togglePlay(), ends: [46] },
+    'finished': { how: 'paused', tap: (d) => d.controller.markFinished(true), ends: [46] },
+  };
+  const answer = (d: D, which: 'local' | 'remote'): Promise<void> | undefined => {
+    const q = d.decision();
+    if (q?.kind !== 'other-device') return undefined;
+    return d.controller.choose({ ...q[which]!, record: q[which]! }, d.controller.decisionToken()!);
+  };
+  const asked = (d: D): PendingOpenResult => {
+    const local = d.local();
+    return { kind: 'other-device', local, remote: { ...local, deviceId: 'c', deviceName: 'C', partFileId: 'book-1-p1', partOffsetMs: 3 * MIN, bookPositionMs: 3 * MIN, listenedAt: iso(130) } } as PendingOpenResult;
+  };
+
+  /** The old book as `how` says, 46 minutes in (asked: here at 5, elsewhere at 45); the other one was left at minute 12. */
+  async function twoBooks(how: 'playing' | 'paused' | 'asked', android: boolean, takesMs: number) {
+    const { drive, b: before } = await aAhead({ followLastPosition: how !== 'asked' });
+    const b = newDevice(drive, 'b', { followLastPosition: how !== 'asked' }, before.kv, android);
+    const finished: string[] = [];
+    Object.assign(b.controller, { onFinished: (id: string) => finished.push(id) });
+    const passes = async <T>(p: Promise<T>): Promise<T> => (await vi.advanceTimersByTimeAsync(1_000), p);
+    await passes(b.open(OTHER));
+    b.player.tick(12 * MIN);
+    await passes(b.controller.saveNow());
+    await passes(b.open());
+    if (how !== 'asked') {
+      await passes(b.controller.togglePlay());
+      b.player.tick(46 * MIN);
+      if (how === 'paused') await passes(b.controller.togglePlay());
+      expect(b.moved()).toMatchObject({ previous: { bookPositionMs: 5 * MIN } });
+    } else expect(b.decision()).not.toBeNull();
+    b.kv.takesMs = takesMs;
+    b.player.calls.length = 0;
+    return { ...b, finished };
+  }
+
+  // One moment after the other, as far as the opening goes. Each tap was, for some of them, one on the new book.
+  describe.each([
+    ['web', false, 0], ['web, slow storage', false, 1], ['Android', true, 0], ['Android, slow storage', true, 1],
+  ] as const)('%s', (_, android, takesMs) => {
+    it.each(Object.entries(taps))('the tapped book wins, and nothing is lost: %s', async (name, { how, wait = 0, tap, ends }) => {
+      const wrong: string[] = [];
+      for (let moment = -30; moment < 70; moment++) {
+        const d = await twoBooks(how, android, takesMs);
+        vi.setSystemTime(Date.now() + wait);
+        const go = () => void Promise.resolve(tap(d)).catch(() => {});
+        // Before 0 it is tapped first, and the other book that much later.
+        if (moment < 0) go();
+        // Moments between timers count as well as those between the steps of a promise.
+        const pass = async (n: number, steps: boolean) => {
+          for (let i = 0; i < n; i++) await (steps ? Promise.resolve() : vi.advanceTimersByTimeAsync(i % 3 ? 0 : 1));
+        };
+        if (moment < 0) await pass(-moment % 15, moment < -15);
+        d.player.calls.length = 0;
+        const shown = new Set<number>();
+        d.controller.state.subscribe((s) => s.bookId === OTHER && shown.add(s.bookMs / MIN));
+        const opening = d.open(OTHER);
+        if (moment >= 0) await pass(moment % 35, moment < 35);
+        // Once the other book is there, its own bar is on screen.
+        const tooLate = d.state().bookId !== BOOK;
+        if (!tooLate && moment >= 0) go();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await opening;
+        const old = d.local().bookPositionMs / MIN;
+        const seen = {
+          book: d.state().bookId, at: d.state().bookMs / MIN, playing: d.state().playing, plays: d.player.state,
+          loaded: d.player.loaded, decision: d.decision(), bar: d.moved(), other: d.local(OTHER).bookPositionMs / MIN,
+          mark: d.local(OTHER).finished, finished: d.finished.includes(OTHER), choosing: d.controller.isChoosing(BOOK), goTo: d.controller.session!.goTo,
+        };
+        const right = {
+          book: OTHER, at: 12, playing: false, plays: 'paused', loaded: `${OTHER}-p1@12`, decision: null, bar: null, other: 12,
+          mark: false, finished: false, choosing: false, goTo: null,
+        };
+        if (JSON.stringify(seen) !== JSON.stringify(right) || !(tooLate ? [ends.at(-1), 46, 5] : ends).includes(old)) {
+          wrong.push(`${moment}: ${JSON.stringify({ ...seen, old })}`);
+        }
+        // What was heard of the old one is there, and an Undo that was tapped is kept.
+        if (!tooLate && name.startsWith('Undo') && old !== 5) wrong.push(`${moment}: the Undo is lost`);
+        if ([...shown].some((min) => min !== 0 && min !== 12)) wrong.push(`${moment}: shows ${[...shown].join()}`);
+        // A Play that was on its way when the other book was tapped is stopped by it; none comes later.
+        const { calls } = d.player;
+        if (calls.lastIndexOf('play') > calls.indexOf('pause')) wrong.push(`${moment}: ${calls.join()}`);
+      }
+      expect(wrong).toEqual([]);
+    }, 60_000);
+  });
+
+  it.each([false, true])('Undo while the same book is opened again goes back all the same (Android: %s)', async (android) => {
+    for (let moment = 0; moment < 35; moment++) {
+      const d = await twoBooks('playing', android, moment % 2);
+      void d.open();
+      for (let i = 0; i < moment; i++) await (i % 3 ? Promise.resolve() : vi.advanceTimersByTimeAsync(1));
+      if (!d.moved()) break; // it is open
+      void d.controller.undoMove();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect([moment, d.state().bookMs / MIN, d.player.loaded, d.local().bookPositionMs / MIN]).toEqual([moment, 5, 'book-1-p1@5', 5]);
+    }
+  });
+
+  it.each(['a look', 'a question'])('%s that came too early counts after an opening that failed', async (what) => {
+    const d = newDevice(new Drive(), 'a');
+    await d.open();
+    await d.listen(12 * MIN);
+    await d.controller.seekBook(13 * MIN);
+    const get = vi.spyOn(d.sync, 'open');
+    vi.spyOn(d.sync, 'save').mockRejectedValueOnce(new Error('full'));
+    const opening = d.open(OTHER);
+    await (what === 'a look' ? d.controller.recheck() : d.controller.requestDecision(asked(d as D)));
+    await expect(opening).rejects.toThrow('full');
+    await settle();
+    expect(get.mock.calls.map(([id]) => id)).toEqual([BOOK]);
+    get.mockClear();
+    await Promise.all([d.open(OTHER), d.controller.recheck()]); // and not after one that went well
+    expect(get.mock.calls.map(([id]) => id)).toEqual([OTHER]);
+    await d.open();
+    expect(d.state()).toMatchObject({ bookId: BOOK, bookMs: 13 * MIN, awaitingDecision: false });
   });
 });
 

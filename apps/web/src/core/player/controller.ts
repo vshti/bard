@@ -254,7 +254,10 @@ export class PlayerController {
   private readonly subs = new Set<(s: ControllerState) => void>();
   private readonly decisionSubs = new Set<(d: PendingOpenResult | null) => void>();
   private pendingDecision: PendingOpenResult | null = null;
-  /** C1: bumped by every `open()`; an open whose generation is stale stops at its next await. */
+  /**
+   * C1: bumped by `overtake()`; what has a stale one stops at its next await. An `open()` does it twice: when it is
+   * asked for, and when its book takes the place of the last one, as until then what is done is about that one.
+   */
   private openGen = 0;
   private readonly notice: MoveNotice;
   /**
@@ -322,6 +325,8 @@ export class PlayerController {
   private artworkAsked: object | null = null;
   /** Plan 1.6 Task 3: what `open` was given, until it takes over from the previous book. */
   private incoming: { book: Book; entry: IndexEntry } | null = null;
+  /** A look was asked for while `incoming` was set. */
+  private lookSkipped = false;
 
   private bookId: string | null = null;
   private timeline: Timeline | null = null;
@@ -492,17 +497,23 @@ export class PlayerController {
     let end!: () => void;
     const over = new Promise<void>((resolve) => (end = resolve));
     this.hold = { known: this.positionKnown, over, end, heard: null, wants: {} };
-    this.openGen++; // what is under way stops at its next step
+    const { chosenMove } = this;
+    this.overtake();
     this.positionKnown = false;
-    this.starting = null;
     this.fadingVolume = false;
     this.stopSaveTicker();
     this.stopSleepTicker();
     this.notice.setPlaying(false);
-    if (this.chosenMove) this.notice.set({ ...this.chosenMove, cut: true });
+    if (chosenMove) this.notice.set({ ...chosenMove, cut: true });
+    this.pushState();
+  }
+
+  /** What is under way stops at its next step. */
+  private overtake(): number {
+    this.starting = null;
     this.chosenMove = null;
     this.undoing = false;
-    this.pushState();
+    return ++this.openGen;
   }
 
   /** The user's tap on a book, their Play and the answers under way, for `limitMs` at most: they still count when Bard leaves the screen. */
@@ -841,11 +852,9 @@ export class PlayerController {
     const { hold } = this;
     hold?.end();
     this.hold = null;
-    const gen = ++this.openGen;
+    const asked = this.overtake();
     const incoming = (this.incoming = { book, entry });
-    this.starting = null;
-    this.chosenMove = null;
-    this.undoing = false;
+    let left = false;
     try {
       if (hold?.loose) await this.saveHeard(hold);
       // m1: the previous book never plays behind a prompt, and its `ended`
@@ -854,11 +863,18 @@ export class PlayerController {
         const paused: unknown = this.player.pause();
         if (this.mayCommand) await paused;
         await this.saveIfChanged(); // the pause event usually saved it already
-        if (gen !== this.openGen) return { kind: 'superseded' };
+        if (asked !== this.openGen) return { kind: 'superseded' };
       }
+      left = true;
     } finally {
-      if (this.incoming === incoming) this.incoming = null;
+      if (this.incoming === incoming) {
+        this.incoming = null;
+        const look = this.lookSkipped;
+        this.lookSkipped = false;
+        if (look && !left) void this.recheck();
+      }
     }
+    const gen = this.overtake(); // a tap on the last book meanwhile, or its last save
     ({ book, entry } = incoming); // renamed meanwhile
     this.stopSaveTicker();
     this.restoreVolume(); // A12: never carry a sleep fade across books
@@ -975,7 +991,8 @@ export class PlayerController {
    */
   requestDecision(result: PendingOpenResult, token?: DecisionToken): Promise<void> {
     const bookId = result.kind === 'conflict' ? result.record.bookId : result.remote.bookId;
-    if (this.bookId === null || bookId !== this.bookId || this.hold || this.incoming) return Promise.resolve();
+    if (this.bookId === null || bookId !== this.bookId || this.hold) return Promise.resolve();
+    if (this.incoming) return this.recheck();
     const answered = token !== undefined && token.answers !== this.answers;
     if (answered || this.choosing?.gen === this.openGen || this.answering.has(bookId)) return this.recheck();
     if (this.pendingDecision || this.isUsers(result)) {
@@ -1001,7 +1018,7 @@ export class PlayerController {
    */
   recheck(): Promise<void> {
     const bookId = this.bookId;
-    // `bookId` is still the last one while another is being opened, and what is found would go to that. It looks itself.
+    if (this.incoming) this.lookSkipped = true; // needed only if that book does not open
     if (bookId === null || this.hold || this.incoming) return Promise.resolve();
     const gen = this.openGen;
     if (this.waiting?.gen === gen) return this.waiting.run;
@@ -1680,6 +1697,7 @@ export class PlayerController {
   }
 
   private async startPlaying(): Promise<void> {
+    const { bookId } = this;
     const looks = this.looksBeforePlay();
     this.refusedAtMs = NEVER;
     if (looks) {
@@ -1696,6 +1714,7 @@ export class PlayerController {
       if (rewind > 0) await this.moveTo(this.spotAfter(-rewind), this.rewoundFrom ?? this.at);
     }
     if (this.hold) return this.want({ play: true });
+    if (this.incoming || bookId !== this.bookId) return; // another one was tapped
     try {
       await this.player.play();
       if (this.hold) this.want({ play: true });
@@ -1789,15 +1808,16 @@ export class PlayerController {
 
   /** `rewoundFrom`: for an auto-rewind, the spot it leaves; null for a move the user made. */
   private async moveTo(target: Spot, rewoundFrom: Spot | null): Promise<void> {
-    if (!this.timeline || !this.positionKnown) return;
+    const { loads, timeline } = this;
+    if (!timeline || !this.positionKnown) return;
     // Re-target an end-of-chapter sleep timer at the chapter being seeked to,
     // so seeking never trips the fire check below.
     if (this.sleep?.kind === 'endOfChapter') {
-      this.sleepEndMs = this.timeline.chapterAt(this.bookMsOfSpot(target)).endMs;
+      this.sleepEndMs = timeline.chapterAt(this.bookMsOfSpot(target)).endMs;
     }
-    const { loads } = this;
     await this.player.seek(target.partIndex, target.offsetMs);
-    if (loads !== this.loads || this.hold) return; // the book, or later listening, was loaded meanwhile
+    // Another book, or later listening, was loaded meanwhile, or is about to be.
+    if (loads !== this.loads || timeline !== this.timeline || this.hold) return;
     this.rewoundFrom = rewoundFrom; // before `noteSpot`: a new chapter saves
     if (!rewoundFrom) this.lost = null;
     this.noteSpot(target);
@@ -1917,7 +1937,7 @@ export class PlayerController {
     this.finished = finished;
     this.finishedHere = true;
     await this.saveNow();
-    if (finished && this.onFinished) this.onFinished(this.bookId);
+    if (finished && this.onFinished) this.onFinished(bookId);
   }
 
   // --------------------------------------------------------------- saving

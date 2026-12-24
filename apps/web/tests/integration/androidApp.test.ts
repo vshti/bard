@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ProgressRecord } from '../../src/core/sync/records';
 import { createAndroidPlatform } from '../../src/platform/capacitor/platform';
 import type { Method } from '../fakes/fakeBard';
-import { authState, controllerState, library, openResult, resetAppContext, settings } from '../../src/ui/stores/app';
+import { authState, controllerState, library, openResult, positionMove, resetAppContext, settings } from '../../src/ui/stores/app';
 import { Kv } from '../core/player/placeDevices';
 import { FakeBard, newAccount } from '../fakes/fakeBard';
 import { FakeNative, SharedPlayer } from '../fakes/fakeNative';
@@ -281,6 +281,31 @@ describe('off the screen', () => {
       const other = phone.kv.map.get(`progress/${OTHER}`) as ProgressRecord | undefined;
       const got = [state().bookId === OTHER, state().bookMs, phone.player.loaded?.offsetMs, minOf(phone.local()), other?.partOffsetMs ?? 0];
       if (JSON.stringify(got) !== JSON.stringify([true, 0, 0, 10, 0])) wrong.push(`${turns}: ${JSON.stringify(got)}`);
+      phone.kill();
+    }
+    expect(wrong).toEqual([]);
+    await phone.boot();
+  }, 60_000);
+
+  test.each(['playing', 'paused'])('Undo right after a tap on another book: both stand where they should (%s)', async (how) => {
+    const wrong: string[] = [];
+    for (let turns = 0; turns <= 30; turns++) {
+      drive = new FakeDrive();
+      phone = new Phone();
+      await paused();
+      ipad(40);
+      void phone.ctx.controller.recheck();
+      await wait(1_000);
+      expect([onScreen(), get(positionMove)?.previous?.partOffsetMs]).toEqual([40, 10 * MIN]);
+      if (how === 'playing') await phone.toggle();
+      void phone.ctx.openBook(get(library).books[OTHER]!);
+      for (let i = 0; i < turns; i++) await new Promise((resolve) => setImmediate(resolve));
+      if (state().bookId === BOOK) void phone.ctx.controller.undoMove();
+      await wait(4_000);
+      const other = phone.kv.map.get(`progress/${OTHER}`) as ProgressRecord | undefined;
+      const got = [state().bookId === OTHER, state().bookMs, state().playing, phone.player.state, phone.player.loaded?.offsetMs, other?.partOffsetMs ?? 0];
+      const old = minOf(phone.local());
+      if (JSON.stringify(got) !== JSON.stringify([true, 0, false, 'paused', 0, 0]) || ![10, 40].includes(old)) wrong.push(`${turns}: ${JSON.stringify([...got, old])}`);
       phone.kill();
     }
     expect(wrong).toEqual([]);
