@@ -51,6 +51,8 @@ data class Stored(
     val latest: Map<String, Long> = emptyMap(),
     val lastId: Long = 0,
     val acceptedId: Long = 0,
+    /** The listener has signed out, and the screens lack some of this: it goes as soon as they have it. */
+    val forgets: Boolean = false,
 ) {
     /** The Drive version the next write builds on. */
     val base: String? get() = if (known != null) known.version else handoff?.base
@@ -69,7 +71,7 @@ data class Stored(
 
     /** Whether Drive lacks something that native may send. */
     val hasToSend: Boolean
-        get() = handoff != null && !handoff.question && !stopped && hasUnsent
+        get() = handoff != null && !handoff.question && !stopped && !forgets && hasUnsent
 
     val hasUnsent: Boolean get() = kept != null || (known == null && handoff != null && handoff.unsent && handoff.record != null)
 
@@ -118,7 +120,11 @@ data class Stored(
         .put("latest", JSONObject().also { for ((book, ms) in latest) it.put(book, ms) })
         .put("lastId", lastId)
         .put("acceptedId", acceptedId)
+        .put("forgets", forgets)
         .toString()
+
+    /** Without anything about an account or its books. The counters go on, as none may be used twice. */
+    internal fun forgotten() = Stored(done = maxOf(done, handoff?.goTo?.n ?: 0), lastId = lastId, acceptedId = acceptedId)
 
     internal companion object {
         /** Throws [Unusable] or JSONException. What is left out has its first value. */
@@ -143,6 +149,7 @@ data class Stored(
                 }.orEmpty(),
                 lastId = orNull("lastId") { count(it) } ?: 0,
                 acceptedId = orNull("acceptedId") { count(it) } ?: 0,
+                forgets = orNull("forgets") { flag(it) } ?: false,
             )
         }
     }
@@ -293,7 +300,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         return change(
             state.copy(
                 handoff = h,
-                known = null, kept = null, moved = null, sending = null, stopped = false, followed = false,
+                known = null, kept = null, moved = null, sending = null, stopped = false, followed = false, forgets = false,
                 done = if (before != null && before != h.goTo?.n) maxOf(state.done, before) else state.done,
                 latest = state.latest.knowing(h.book.id, times),
             ),
@@ -464,6 +471,19 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     // ---- for [Ownership]
 
     /**
+     * The listener has signed out. Places that the screens never got stay until [accept], and go then; nothing is
+     * played or sent of them. Throws IOException when something may still be on disk.
+     */
+    @Synchronized
+    fun forget() {
+        if (!read()) throw IOException("not read yet")
+        val screensHaveAll = state.known == null && state.kept == null && state.moved == null
+        val onDisk = change(if (screensHaveAll) state.forgotten() else state.copy(forgets = true))
+        disk.dropAside()
+        if (!onDisk) throw IOException("not on disk")
+    }
+
+    /**
      * Throws IOException when it is not on disk, and the places with it. Given all the same, a place could be
      * taken by the screens, and after a restart the older one from the disk would look like newer listening.
      */
@@ -480,7 +500,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     @Synchronized
     fun accept(id: Long) {
         if (!read()) throw IOException("not read yet")
-        val next = state.copy(
+        val next = if (state.forgets) state.forgotten().copy(acceptedId = id) else state.copy(
             handoff = state.handoff?.let { accepted(it) },
             known = null, kept = null, moved = null, sending = null,
             acceptedId = id,
@@ -516,6 +536,9 @@ interface Disk {
     /** Keeps a file that can't be used out of the way of the next one. */
     fun setAside()
 
+    /** Deletes all that was set aside. */
+    fun dropAside()
+
     /** Returns once [text] is there to stay. */
     fun write(text: String)
 }
@@ -546,6 +569,10 @@ class FolderDisk(private val dir: File, private val step: (String) -> Unit = {})
         val free = generateSequence(1) { it + 1 }.map { File(dir, "unreadable-$it.json") }.first { Files.notExists(it.toPath()) }
         Files.move(file.toPath(), free.toPath(), ATOMIC_MOVE)
         inTheWay = false
+    }
+
+    override fun dropAside() {
+        dir.listFiles { file -> file.name.startsWith("unreadable-") }?.forEach { Files.deleteIfExists(it.toPath()) }
     }
 
     override fun write(text: String) {

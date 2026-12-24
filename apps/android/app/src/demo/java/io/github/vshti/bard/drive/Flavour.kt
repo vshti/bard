@@ -1,6 +1,7 @@
 package io.github.vshti.bard.drive
 
 import android.content.Context
+import com.google.android.gms.auth.api.identity.AuthorizationResult
 
 /**
  * The fake Drive on the PC that runs the emulator (`pnpm -C apps/web fake-drive`), and the only address a
@@ -15,3 +16,7 @@ fun googleOf(app: Context): Google = object : Google {
 
     override suspend fun clear(token: String) = Unit
 }
+
+/** Null: the sign-in is granted without asking anybody. */
+@Suppress("UNUSED_PARAMETER")
+suspend fun askForAccess(context: Context): AuthorizationResult? = null

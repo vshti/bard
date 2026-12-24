@@ -112,6 +112,7 @@ class TestDisk(val dir: File) : Phones {
             return folder.read()
         }
         override fun setAside() = folder.setAside()
+        override fun dropAside() = folder.dropAside()
         override fun write(text: String) {
             failed = true
             folder.write(text)

@@ -93,6 +93,12 @@ interface PlaybackListener {
     fun state(state: PlayState, trouble: Trouble?) {}
     fun partEnded(partIndex: Int) {}
 
+    /** The player is taken down for the screens as it is now: what is told from here on is newer than that. */
+    fun given() {}
+
+    /** The screens own the place from now on. */
+    fun accepted() {}
+
     /** For the screens, as they own the place. False when they are not there to act on it. */
     fun action(action: Action): Boolean = false
 
@@ -361,15 +367,21 @@ class Playback(
         }
     }
 
-    fun leaveDone(): Job = scope.launch {
-        keep.leaveDone().await()
-        ownsNow()
+    // What [Keep] is told goes there at once: a new page may ask for the place right after this.
+
+    fun leaveDone(): Job {
+        val done = keep.leaveDone()
+        return scope.launch {
+            done.await()
+            ownsNow()
+        }
     }
 
     fun pageGone(): Job {
         visit++
+        val gone = keep.pageGone()
         return scope.launch {
-            keep.pageGone().await()
+            gone.await()
             ownsNow()
         }
     }
@@ -379,6 +391,40 @@ class Playback(
         keep.read().await()
         noticeOwner()
         if (isNative) keep.sendNow()
+    }
+
+    /** Whether the screens own the place. It waits for nothing, and may be called on any thread. */
+    fun mayWebWrite(): Boolean = keep.mayWebWrite()
+
+    /**
+     * The listener has signed out: the sound stops, and all that is stored about the account and its books goes.
+     * Throws IOException when some of it may still be on disk.
+     */
+    fun signOut(): Deferred<Unit> {
+        halt()
+        empty()
+        return scope.async {
+            try {
+                saving?.join() // a pause just now is among what the screens get
+                keep.forget().await()
+            } finally {
+                empty() // a press of a button meanwhile
+                listeners.toList().forEach { it.rested() }
+            }
+        }
+    }
+
+    /** As it was before anything was loaded. */
+    private fun empty() {
+        wantNoSound()
+        rest?.cancel()
+        letGo()
+        open(emptyList(), Spot(0, 0))
+        pausedAtMs = null
+        speed = 1.0
+        sleepTimer.set(null, 0)
+        sleepFrom = null
+        changed()
     }
 
     fun putHandoff(handoff: Handoff): Deferred<Boolean> = scope.async {
@@ -411,8 +457,9 @@ class Playback(
         val asked = visit
         return scope.async {
             if (starting != null) afterPlay(asked)
-            keep.returned(id, ::liveAndSaved).await().also {
+            keep.returned(id, ::liveAndSaved).await().also { newer ->
                 noticeOwner()
+                if (newer == null) listeners.toList().forEach { it.accepted() }
                 turnOfOwner.value++
             }
         }
@@ -436,14 +483,14 @@ class Playback(
      * Native owns the place when this is asked, maybe since a moment ago. What was heard while Bard was
      * leaving the screen, and nobody saved, has to be among the places that are given with it.
      */
-    private suspend fun liveAndSaved(): Live? {
+    private suspend fun liveAndSaved(): Live? =
         withContext(scope.coroutineContext[ContinuationInterceptor]!!) {
             saving?.join()
             noticeOwner()
             saving?.join()
+            listeners.toList().forEach { it.given() }
+            live()
         }
-        return live()
-    }
 
     private val isNative get() = keep.owner == Owner.Native
 
@@ -581,7 +628,7 @@ class Playback(
     private fun toTake(): Next? {
         val stored = keep.state ?: return null
         val handoff = stored.handoff ?: return null
-        if (keep.mayWebWrite()) return null
+        if (stored.forgets || keep.mayWebWrite()) return null
         if (fileIds.isNotEmpty() && !isLoaded(handoff.book)) {
             // The screens may be opening another book, or it plays on.
             if (keep.screensMayCommand || (started && stored.goTo == null)) return null
@@ -613,6 +660,7 @@ class Playback(
             // On disk before the sound. It is saved as heard only once there was some.
             keep.followGoTo().await()
         }
+        tellPosition()
         changed()
         return true
     }
@@ -759,6 +807,7 @@ class Playback(
         speed = usableRate(move.record.speed)
         applySettings()
         pausedAtMs = timeOf(move.to.listenedAt).takeIf { it > 0 }
+        tellPosition()
         changed()
     }
 
@@ -837,6 +886,7 @@ class Playback(
             // Past the end of the audio it can't wait there: Play opens the file anew, and finds that out again.
             if (length != null && it.offsetMs > length) letGo() else if (engine.loaded) engine.seek(it)
         }
+        if (heard) tellPosition() // before anybody hears of the pause, and saves
         engine.pause()
         if (why != null) letGo()
         // Before there was any sound this is no pause: there is nothing to go back over, and the next Play looks in
@@ -1036,7 +1086,11 @@ class Playback(
         changed()
     }
 
-    private fun tellPosition() = listeners.toList().forEach { it.position(at, clock.nowMs()) }
+    /** With the time it was listened to. A place that was only gone to has the time it is known from, or none. */
+    private fun tellPosition() {
+        val atMs = if (heard) heardAtMs else pausedAtMs ?: 0
+        listeners.toList().forEach { it.position(at, atMs) }
+    }
 
     private fun changed() {
         toldChapterEndMs = chapterEndMs

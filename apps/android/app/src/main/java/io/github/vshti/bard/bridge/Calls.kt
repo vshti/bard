@@ -1,0 +1,122 @@
+package io.github.vshti.bard.bridge
+
+import io.github.vshti.bard.keep.NotOnScreen
+import io.github.vshti.bard.keep.Reader
+import io.github.vshti.bard.keep.Unusable
+import io.github.vshti.bard.keep.handoffOf
+import io.github.vshti.bard.keep.orNull
+import io.github.vshti.bard.keep.sleep
+import io.github.vshti.bard.play.Playback
+import java.io.IOException
+import java.util.Base64
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** The player isn't the screens' to command now. */
+class Refused : Exception("refused")
+
+/** What a page hears of a call that failed: never a text of the error, which could name a book or an account. */
+fun codeOf(e: Exception): String = when (e) {
+    is Refused -> "refused"
+    is NotOnScreen -> "not-on-screen"
+    is IOException -> "disk"
+    is Unusable, is JSONException, is IllegalArgumentException -> "bad-call"
+    else -> "failed"
+}
+
+/**
+ * What the page may ask of the player and of the place; `BardPlugin` in `bridge.ts` has the names. Called on
+ * the player's thread, but for [mayWrite], and in the order in which the page asked. A failure is an
+ * exception, for [codeOf].
+ */
+class Calls(
+    private val screen: Stage.Screen,
+    private val playback: Playback,
+    private val isSignedOut: () -> Boolean,
+    private val putCover: suspend (bookId: String, image: ByteArray?) -> Unit,
+    private val dropToken: suspend () -> Unit,
+) {
+    // ---- the player
+
+    fun load(data: JSONObject) = command {
+        val files = data.opt("fileIds") as? JSONArray ?: throw Unusable("fileIds")
+        val fileIds = (0 until files.length()).map { files.opt(it) as? String ?: throw Unusable("fileIds") }
+        playback.load(fileIds, Reader(data).count("partIndex").toInt(), Reader(data).rounded("offsetMs"))
+    }
+    fun play() = command { playback.play() }
+    fun pause() = command { playback.pause() }
+    fun seek(data: JSONObject) =
+        command { playback.seek(Reader(data).count("partIndex").toInt(), Reader(data).rounded("offsetMs")) }
+    fun setRate(data: JSONObject) = command { playback.setRate(Reader(data).number("rate")) }
+    fun setVolume(data: JSONObject) = command { playback.setVolume(Reader(data).number("volume").toFloat()) }
+    fun setEffects(data: JSONObject) =
+        command { Reader(data).run { playback.setEffects(flag("skipSilence"), flag("volumeBoost")) } }
+    fun setSleep(data: JSONObject) = command { playback.setSleep(Reader(data).orNull("sleep") { sleep(it) }) }
+
+    private inline fun command(work: () -> Boolean) {
+        if (!screen.isFront || !work()) throw Refused()
+    }
+
+    // ---- the place
+
+    /** From memory, so it may be called on any thread. */
+    fun mayWrite(): Boolean = screen.isFront && screen.wasGiven && playback.mayWebWrite()
+
+    /** Ignored, as by its owner, when the listener has signed out: nothing about their books is stored again. */
+    suspend fun putHandoff(data: JSONObject) {
+        val handoff = handoffOf(data.optJSONObject("handoff") ?: throw Unusable("handoff"))
+        if (screen.isFront && !isSignedOut()) playback.putHandoff(handoff).await()
+    }
+
+    fun letGo() = screen.letGo()
+
+    suspend fun leave() {
+        if (screen.isFront) playback.leaveDone().join()
+    }
+
+    suspend fun takeBack(): JSONObject {
+        if (!screen.isFront) throw NotOnScreen()
+        return playback.takeBack().await().toJson()
+    }
+
+    suspend fun returned(data: JSONObject): JSONObject {
+        val id = Reader(data).count("id")
+        if (!screen.isFront) throw NotOnScreen()
+        return JSONObject().put("back", playback.returned(id).await()?.toJson().orNull())
+    }
+
+    suspend fun putCover(data: JSONObject) {
+        val bookId = Reader(data).id("bookId")
+        val image = Reader(data).orNull("base64") { Base64.getDecoder().decode(text(it)) }
+        if (!isSignedOut()) putCover(bookId, image)
+    }
+
+    // ---- the account
+
+    /**
+     * Stops the sound, and drops all that native stored about the account and its books. Each step is taken
+     * whatever becomes of the others. The first thing [dropToken] does is to remember that nobody is signed in,
+     * so nothing is sent or loaded meanwhile.
+     */
+    suspend fun signOut() = coroutineScope {
+        val token = async(start = CoroutineStart.UNDISPATCHED) { dropToken() }
+        try {
+            forget()
+        } finally {
+            token.await()
+        }
+    }
+
+    /** What signing out leaves behind if the process ends in the middle of it. */
+    suspend fun forget() {
+        try {
+            playback.signOut().await()
+        } finally {
+            putCover("", null)
+        }
+    }
+}

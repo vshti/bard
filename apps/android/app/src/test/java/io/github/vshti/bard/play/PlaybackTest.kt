@@ -56,12 +56,12 @@ import org.junit.rules.TemporaryFolder
 private const val IN_CALL = 2
 private const val SECOND = 1_000L
 
-private object SignedIn : SignOutMark {
+internal object SignedIn : SignOutMark {
     override var signedOut = false
 }
 
 /** What the screens hear. */
-private class Page(var takesActions: Boolean = true) : PlaybackListener {
+internal class Page(var takesActions: Boolean = true) : PlaybackListener {
     val positions = mutableListOf<Pair<Spot, Long>>()
     val states = mutableListOf<Pair<PlayState, Trouble?>>()
     val ended = mutableListOf<Int>()
@@ -75,7 +75,7 @@ private class Page(var takesActions: Boolean = true) : PlaybackListener {
 }
 
 /** Bard's player on one phone, from the start of the process. The engine and Drive are not real; the rest is. */
-private class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = MemoryDrive()) {
+internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = MemoryDrive()) {
     val testDisk = disk as TestDisk
     val started = test.testScheduler.currentTime
     val clock = TestClock { test.testScheduler.currentTime - started }

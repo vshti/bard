@@ -193,7 +193,7 @@ internal fun Any?.orNull(): Any = this ?: JSONObject.NULL
 internal fun JSONObject.putPlace(p: Place): JSONObject =
     put("partFileId", p.partFileId).put("partOffsetMs", p.partOffsetMs).put("bookPositionMs", p.bookPositionMs)
 
-private fun Sleep?.toJson(): Any = when (this) {
+internal fun Sleep?.toJson(): Any = when (this) {
     null -> JSONObject.NULL
     is Sleep.Minutes -> JSONObject().put("kind", "minutes").put("endsAtMs", endsAtMs)
     Sleep.EndOfChapter -> JSONObject().put("kind", "endOfChapter")
@@ -231,7 +231,7 @@ internal class Reader(val json: JSONObject) {
     }
 }
 
-private fun Reader.sleep(name: String): Sleep = inner(name).run {
+internal fun Reader.sleep(name: String): Sleep = inner(name).run {
     when (text("kind")) {
         "minutes" -> Sleep.Minutes(ms("endsAtMs"))
         "endOfChapter" -> Sleep.EndOfChapter

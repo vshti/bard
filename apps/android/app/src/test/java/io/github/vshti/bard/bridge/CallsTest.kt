@@ -1,0 +1,517 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
+package io.github.vshti.bard.bridge
+
+import io.github.vshti.bard.keep.HOUR
+import io.github.vshti.bard.keep.MIN
+import io.github.vshti.bard.keep.NOON
+import io.github.vshti.bard.keep.NotOnScreen
+import io.github.vshti.bard.keep.Owner
+import io.github.vshti.bard.keep.PARTS
+import io.github.vshti.bard.keep.TestDisk
+import io.github.vshti.bard.keep.Unusable
+import io.github.vshti.bard.keep.goTo
+import io.github.vshti.bard.keep.handoff
+import io.github.vshti.bard.keep.handoffJson
+import io.github.vshti.bard.keep.record
+import io.github.vshti.bard.place.isoOf
+import io.github.vshti.bard.play.Bard
+import io.github.vshti.bard.play.PlayState
+import io.github.vshti.bard.play.Trouble
+import java.io.File
+import java.io.IOException
+import java.util.Base64
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val SECOND = 1_000L
+
+/** One activity with Bard's page in it. */
+private class Window(private val bard: Bard, val stage: Stage) {
+    val screen = stage.Screen()
+    var signedOut = false
+    val covers = mutableListOf<Pair<String, ByteArray?>>()
+    val steps = mutableListOf<String>()
+    var tokenGone: CompletableDeferred<Unit> = CompletableDeferred(Unit)
+    val calls = Calls(
+        screen, bard.playback, { signedOut },
+        { id, image -> covers += id to image },
+        { signedOut = true; steps += "signed out, ${bard.state}"; tokenGone.await() },
+    )
+    /** Everything the page heard, in order. */
+    val heard = mutableListOf<JSONObject>()
+    fun of(type: String) = heard.filter { it.getString("type") == type }
+
+    fun opens() {
+        screen.pageStarted()
+        screen.start()
+        screen.listen { heard += it }
+    }
+    /** As `handover.ts`: takes the place, and says it is stored. */
+    suspend fun takes(): JSONObject {
+        val back = calls.takeBack()
+        assertTrue(calls.returned(back.pick("id")).isNull("back"))
+        return back
+    }
+    suspend fun hands(change: JSONObject.() -> Unit = {}) =
+        calls.putHandoff(json("handoff", handoffJson(JSONObject(record().toJson()), null, change)))
+    fun loads(ms: Long = 10 * MIN) =
+        calls.load(JSONObject().put("fileIds", JSONArray(PARTS)).put("partIndex", 0).put("offsetMs", ms))
+    fun leaves() = screen.stop(bard.clock.elapsedMs())
+}
+
+private fun JSONObject.pick(name: String) = JSONObject().put(name, get(name))
+private fun json(name: String, value: Any?) = JSONObject().put(name, value ?: JSONObject.NULL)
+
+class CallsTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun bard(work: suspend Bard.(Window) -> Unit) = runTest {
+        Bard(this, TestDisk(folder.newFolder())).run {
+            page.takesActions = false
+            work(Window(this, Stage(playback, clock)))
+        }
+    }
+
+    private suspend fun code(work: suspend () -> Unit): String? = try {
+        work()
+        null
+    } catch (e: Exception) {
+        codeOf(e)
+    }
+
+    // ---- who may command
+
+    @Test fun thePlayerIsRefusedUntilThePlaceIsTaken() = bard { page ->
+        ready()
+        page.opens()
+        val commands = listOf<Pair<String, () -> Unit>>(
+            "load" to { page.loads() },
+            "play" to { page.calls.play() },
+            "pause" to { page.calls.pause() },
+            "seek" to { page.calls.seek(JSONObject().put("partIndex", 0).put("offsetMs", 5)) },
+            "rate" to { page.calls.setRate(json("rate", 1.5)) },
+            "volume" to { page.calls.setVolume(json("volume", 0.5)) },
+            "effects" to { page.calls.setEffects(JSONObject().put("skipSilence", true).put("volumeBoost", false)) },
+            "sleep" to { page.calls.setSleep(json("sleep", null)) },
+        )
+        for ((name, command) in commands) assertEquals(name, "refused", code { command() })
+        assertFalse(page.calls.mayWrite())
+        page.takes()
+        assertTrue(page.calls.mayWrite())
+        for ((name, command) in commands) assertNull(name, code { command() })
+        page.leaves()
+        page.calls.leave()
+        now()
+        for ((name, command) in commands) assertEquals(name, "refused", code { command() })
+        assertFalse(page.calls.mayWrite())
+    }
+
+    @Test fun thePlayerDoesWhatThePageAsks() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.calls.setEffects(JSONObject().put("skipSilence", true).put("volumeBoost", true))
+        page.calls.load(JSONObject().put("fileIds", JSONArray(PARTS)).put("partIndex", 1).put("offsetMs", 60_000.4))
+        page.calls.setRate(json("rate", 1.5))
+        page.calls.setVolume(json("volume", 0.5))
+        page.calls.play()
+        pass(SECOND)
+        assertEquals(true to true, engine.effects)
+        assertEquals("load f2 60000", engine.log.single())
+        assertEquals(1.5 to 0.5f, engine.rate to engine.volume)
+        page.calls.seek(JSONObject().put("partIndex", 0).put("offsetMs", 5_000))
+        page.calls.setSleep(json("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", clock.nowMs() + MIN)))
+        assertNotNull(playback.sleep)
+        pass(SECOND)
+        page.calls.pause()
+        assertEquals(PlayState.Paused, state)
+    }
+
+    @Test fun whatMakesNoSenseIsRejectedAndNamesNothing() = bard { page ->
+        page.opens()
+        page.takes()
+        assertEquals("bad-call", code { page.calls.load(json("fileIds", "f1")) })
+        assertEquals("bad-call", code { page.calls.load(JSONObject().put("fileIds", JSONArray(PARTS)).put("partIndex", 9).put("offsetMs", 0)) })
+        assertEquals("bad-call", code { page.calls.putHandoff(JSONObject()) })
+        assertEquals("bad-call", code { page.calls.putCover(JSONObject().put("bookId", "b1").put("base64", "%%")) })
+        assertEquals("bad-call", code { page.calls.returned(JSONObject()) })
+        assertEquals("disk", codeOf(IOException("C:/somebody/A title.m4b")))
+        assertEquals("failed", codeOf(IllegalStateException("A title")))
+        assertEquals("not-on-screen", codeOf(NotOnScreen()))
+        assertEquals("bad-call", codeOf(Unusable("v")))
+    }
+
+    // ---- on screen, and the end of a page
+
+    @Test fun onlyWhileItIsOnScreenDoesItGetThePlace() = bard { page ->
+        page.opens()
+        page.leaves()
+        assertEquals("not-on-screen", code { page.calls.takeBack() })
+        assertEquals("not-on-screen", code { page.calls.returned(json("id", 1)) })
+        page.screen.start()
+        assertNull(code { page.takes() })
+        assertEquals(listOf(false, true), page.of("screen").map { it.getBoolean("shown") })
+        assertEquals(clock.nowMs(), page.of("screen").last().getLong("atMs"))
+    }
+
+    /** Opened and closed at once: the page starts off screen, and would wait for the place for ever. */
+    @Test fun aPageThatStartsOffScreenHearsIt() = bard { page ->
+        page.screen.pageStarted()
+        page.screen.start()
+        page.leaves()
+        page.screen.listen { page.heard += it }
+        assertEquals(listOf(false), page.of("screen").map { it.getBoolean("shown") })
+        assertEquals("not-on-screen", code { page.calls.takeBack() })
+    }
+
+    @Test fun withThePageGoneThePlaceIsNative() = runTest {
+        val ends = listOf<Pair<String, (Window) -> Unit>>("closed" to { it.screen.end() }, "loads anew" to { it.screen.pageStarted() })
+        for ((name, end) in ends) Bard(this, TestDisk(folder.newFolder())).run {
+            val page = Window(this, Stage(playback, clock))
+            page.opens()
+            page.takes()
+            page.hands()
+            page.loads()
+            page.calls.play()
+            pass(20 * SECOND)
+            end(page)
+            assertFalse(name, page.calls.mayWrite())
+            now()
+            assertEquals(name, Owner.Native, keep.owner)
+            assertEquals(name, PlayState.Playing, state)
+            assertKept("f1", 10 * MIN + 20 * SECOND - 100)
+            page.heard.clear()
+            pass(SECOND)
+            assertEquals(name, emptyList<JSONObject>(), page.heard)
+            assertEquals(name, "refused", code { page.calls.pause() })
+        }
+    }
+
+    /** Android may say that a page starts only after the page itself was heard of. */
+    @Test fun aLateWordOfItsStartDoesNotEndAPage() = bard { page ->
+        page.screen.start()
+        page.screen.listen { page.heard += it }
+        page.screen.pageStarted()
+        page.takes()
+        assertTrue(page.calls.mayWrite())
+        page.screen.pageStarted() // this one is a new page
+        assertFalse(page.calls.mayWrite())
+    }
+
+    @Test fun aPageThatIsLoadedAnewTakesOver() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.screen.pageStarted()
+        page.screen.listen { page.heard += it }
+        assertFalse(page.calls.mayWrite())
+        assertEquals("b1", page.takes().getJSONObject("place").getString("bookId"))
+        assertTrue(page.calls.mayWrite())
+    }
+
+    /** Android can make the new activity before it ends the old one, whose last words must not count. */
+    @Test fun anOldActivityDoesNotTakeThePlaceFromTheNewOne() = bard { old ->
+        val new = Window(this, old.stage)
+        old.opens()
+        old.takes()
+        new.opens()
+        new.takes()
+        old.leaves()
+        old.screen.end()
+        now()
+        assertTrue(new.calls.mayWrite())
+        assertEquals(Owner.Screens, keep.owner)
+        assertEquals("refused", code { old.calls.play() })
+        assertEquals("not-on-screen", code { old.calls.takeBack() })
+    }
+
+    // ---- what the page hears
+
+    @Test fun thePageHearsThePlayer() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads(HOUR - 2 * SECOND)
+        pass(SECOND)
+        page.heard.clear()
+        val from = clock.nowMs()
+        page.calls.play()
+        pass(SECOND)
+        assertEquals(listOf("loading", "playing"), page.of("state").map { it.getString("state") }.distinct())
+        page.of("position").last().run {
+            assertEquals(0, getInt("partIndex"))
+            assertEquals(getLong("atMs") - from, getLong("offsetMs") - (HOUR - 2 * SECOND))
+        }
+        pass(2 * SECOND)
+        assertEquals(0, page.of("partEnded").single().getInt("partIndex"))
+        page.heard.clear()
+        engine.fail(Trouble.SignInNeeded)
+        assertEquals("paused" to "SignInNeeded", page.of("state").last().run { getString("state") to getString("trouble") })
+    }
+
+    /** Else the screens would show, and save, a place up to a quarter of a second before the last sound. */
+    @Test fun aPauseTellsThePlaceFirst() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        pass(100 + 5 * SECOND + 111)
+        page.heard.clear()
+        page.calls.pause()
+        assertEquals(listOf("position", "state"), page.heard.map { it.getString("type") })
+        assertEquals(10 * MIN + 5_111, page.heard.first().getLong("offsetMs"))
+    }
+
+    /** The place after a look is the player's at once, and carries the time it was heard: nobody listened here. */
+    @Test fun whereALookWentIsToldAtOnce() = bard { page ->
+        ready()
+        val at = isoOf(NOON - 5 * MIN)
+        drive.put(record("f3", 7 * MIN, at, "ipad"))
+        drive.takesMs = 200
+        session.play()
+        page.opens()
+        pass(601)
+        page.of("position").last().run {
+            assertEquals(2 to 7 * MIN, getInt("partIndex") to getLong("offsetMs"))
+            assertEquals(NOON - 5 * MIN, getLong("atMs"))
+        }
+    }
+
+    @Test fun aChosenPlaceIsToldAtOnce() = bard { page ->
+        handOver(handoff(record()) { put("goTo", goTo(3)) })
+        page.opens()
+        session.play()
+        pass(50)
+        assertEquals(2 to 5 * MIN, page.of("position").first().run { getInt("partIndex") to getLong("offsetMs") })
+    }
+
+    /** What the page hears after this is newer than the answer; and all of it arrives before the answer does. */
+    @Test fun thePageKnowsWhatIsNewerThanItsAnswer() = bard { page ->
+        plays(5 * SECOND)
+        page.opens()
+        drive.takesMs = 3 * SECOND // a last upload holds the answer back
+        page.heard.clear()
+        val back = page.calls.takeBack().getJSONObject("place").getJSONObject("live")
+        assertTrue(back.getBoolean("playing"))
+        val given = page.heard.indexOfFirst { it.getString("type") == "given" }
+        assertTrue(given >= 0)
+        session.pause()
+        assertEquals("paused", page.heard.drop(given).last().getString("state"))
+    }
+
+    // ---- what a headset asks for
+
+    @Test fun thePageActsWhileItHasThePlayer() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        session.play()
+        session.forward()
+        session.back()
+        session.seekInChapter(HOUR + MIN)
+        session.nextSleep()
+        pass(SECOND)
+        assertEquals(listOf("play", "forward", "back", "seek", "sleep"), page.of("action").map { it.getString("action") })
+        page.of("action")[3].run { assertEquals(1 to MIN, getInt("partIndex") to getLong("offsetMs")) }
+        assertEquals("minutes", page.of("action")[4].getJSONObject("sleep").getString("kind"))
+        assertEquals(clock.nowMs() - SECOND, page.of("action")[0].getLong("atMs"))
+        assertFalse(playback.wantsSound)
+    }
+
+    @Test fun aPauseIsSilentAtOnceAndThenTold() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        pass(SECOND)
+        page.heard.clear()
+        session.pause()
+        assertEquals(PlayState.Paused, state)
+        assertEquals(listOf("position", "state", "action"), page.heard.map { it.getString("type") })
+    }
+
+    /** Bard is leaving, and the controller has let go: only native can do it. */
+    @Test fun onceTheControllerLetGoNativeActs() = bard { page ->
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.leaves()
+        session.play()
+        assertEquals(1, page.of("action").size) // it is still there
+        page.calls.letGo()
+        session.play()
+        pass(SECOND)
+        assertEquals(1, page.of("action").size)
+        assertEquals(PlayState.Playing, state)
+        // Back again, and it has the place once more.
+        page.screen.start()
+        page.takes()
+        session.forward()
+        assertEquals("forward", page.of("action").last().getString("action"))
+    }
+
+    @Test fun withoutAPageNativeActs() = bard { _ ->
+        ready()
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    /** A Play that waited for the screens is theirs in the same moment in which they own the place. */
+    @Test fun aPlayThatWaitedReachesThePage() = bard { page ->
+        ready()
+        page.opens()
+        val back = page.calls.takeBack()
+        session.play()
+        pass(100)
+        assertEquals(0, page.of("action").size)
+        assertTrue(page.calls.returned(back.pick("id")).isNull("back"))
+        pass(3 * SECOND)
+        assertEquals(listOf("play"), page.of("action").map { it.getString("action") })
+        assertFalse(playback.wantsSound)
+    }
+
+    // ---- the hand-off
+
+    @Test fun aHandOffThatCantBeStoredIsRejectedAndOneThatIsIgnoredIsNot() = bard { page ->
+        page.opens()
+        assertNull(code { page.hands() })
+        assertNull(keep.state!!.handoff)
+        page.takes()
+        testDisk.full = true
+        assertEquals("disk", code { page.hands() })
+        testDisk.full = false
+        assertNull(code { page.hands() })
+        assertEquals("b1", keep.state!!.handoff!!.book.id)
+    }
+
+    @Test fun aCoverGoesToTheNotification() = bard { page ->
+        page.calls.putCover(JSONObject().put("bookId", "b1").put("base64", Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3))))
+        page.calls.putCover(JSONObject().put("bookId", "b1").put("base64", JSONObject.NULL))
+        assertEquals("b1" to listOf<Byte>(1, 2, 3), page.covers[0].let { it.first to it.second!!.toList() })
+        assertNull(page.covers[1].second)
+    }
+
+    // ---- signing out
+
+    @Test fun signingOutStopsAndForgets() = bard { page ->
+        ready()
+        page.opens()
+        page.takes()
+        page.hands()
+        page.loads()
+        page.calls.play()
+        pass(20 * SECOND)
+        page.calls.pause()
+        page.calls.play()
+        pass(SECOND)
+        retry.isSet = true
+        page.heard.clear()
+        page.calls.signOut()
+        assertEquals("signed out, Playing", page.steps.single()) // before anything else
+        assertEquals(PlayState.Idle, state)
+        assertEquals("idle", page.of("state").last().getString("state"))
+        assertFalse(playback.wantsSound || engine.loaded)
+        assertEquals("" to null, page.covers.single())
+        assertFalse(retry.isSet)
+        assertNull(playback.shown)
+        assertNull(playback.live())
+        val onDisk = File(testDisk.dir, "place.json").readText()
+        for (word in listOf("b1", "f1", "f2", "title", "Somebody", "phone", "Phone")) assertFalse(word, word in onDisk)
+        assertNull(playback.takeBack().await().place)
+        // Nothing of it comes back.
+        page.hands()
+        page.calls.putCover(JSONObject().put("bookId", "b1").put("base64", "AQID"))
+        assertNull(keep.state!!.handoff)
+        assertEquals(1, page.covers.size)
+        session.play()
+        pass(5 * SECOND)
+        assertEquals(PlayState.Idle, state)
+    }
+
+    /** Listening that the screens could not take yet is not thrown away: they get it still, and then it goes. */
+    @Test fun signingOutKeepsWhatTheScreensDoNotHave() = bard { page ->
+        drive.refuse = { 503 }
+        plays(40 * SECOND)
+        session.pause()
+        now()
+        page.opens()
+        page.calls.signOut()
+        assertEquals(PlayState.Idle, state)
+        assertNotNull(keep.state!!.kept)
+        val back = page.takes().getJSONObject("place")
+        assertEquals("f1", back.getJSONObject("kept").getString("partFileId"))
+        assertTrue(back.isNull("live"))
+        assertNull(keep.state!!.handoff)
+        assertFalse("b1" in File(testDisk.dir, "place.json").readText())
+    }
+
+    @Test fun afterSigningOutIdsAndChoicesGoOnCounting() = runTest {
+        val disk = TestDisk(folder.newFolder())
+        val last: Long
+        Bard(this, disk).run {
+            page.takesActions = false
+            val page = Window(this, Stage(playback, clock))
+            ready { put("goTo", goTo(7)) }
+            session.play()
+            pass(SECOND)
+            session.pause()
+            page.opens()
+            last = page.takes().getLong("id")
+            File(disk.dir, "unreadable-1.json").writeText("b1")
+            page.calls.signOut()
+            assertFalse(File(disk.dir, "unreadable-1.json").exists())
+        }
+        Bard(this, disk).run {
+            val page = Window(this, Stage(playback, clock))
+            page.opens()
+            assertTrue(page.takes().getLong("id") > last)
+            assertEquals(7L, keep.state!!.done)
+        }
+    }
+
+    @Test fun signingOutDoesNotWaitForGoogleToStopTheSound() = bard { page ->
+        plays(SECOND)
+        page.opens()
+        page.takes()
+        page.tokenGone = CompletableDeferred()
+        val done = test.launch { page.calls.signOut() }
+        now()
+        assertEquals(PlayState.Idle, state)
+        assertFalse(done.isCompleted)
+        page.tokenGone.complete(Unit)
+        now()
+        assertTrue(done.isCompleted)
+    }
+
+    @Test fun signingOutWithAFullDiskSaysSoAndDoesTheRest() = bard { page ->
+        ready()
+        page.opens()
+        page.takes()
+        testDisk.full = true
+        assertEquals("disk", code { page.calls.signOut() })
+        assertEquals(1, page.covers.size)
+        assertTrue(page.signedOut)
+        assertNull(keep.state!!.handoff)
+        testDisk.full = false
+        page.takes() // the next step writes it
+        assertFalse("b1" in File(testDisk.dir, "place.json").readText())
+    }
+}

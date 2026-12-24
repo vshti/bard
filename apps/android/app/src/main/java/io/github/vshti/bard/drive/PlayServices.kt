@@ -44,7 +44,7 @@ private class SavedSignOutMark(context: Context) : SignOutMark {
     private val saved = context.getSharedPreferences("sign-in", Context.MODE_PRIVATE)
 
     override var signedOut: Boolean
-        get() = saved.getBoolean("signedOut", false)
+        get() = saved.getBoolean("signedOut", true)
         set(value) = saved.edit().putBoolean("signedOut", value).apply()
 }
 
@@ -56,5 +56,5 @@ fun sharedTokens(context: Context): Tokens = shared ?: context.applicationContex
     Tokens(googleOf(app), SavedSignOutMark(app), SystemClock::elapsedRealtime).also { shared = it }
 }
 
-/** Whether the listener has signed out of Bard. Reads the disk the first time. */
+/** Whether the listener has signed out of Bard, or never signed in. Reads the disk the first time. */
 fun isSignedOut(context: Context): Boolean = SavedSignOutMark(context.applicationContext).signedOut

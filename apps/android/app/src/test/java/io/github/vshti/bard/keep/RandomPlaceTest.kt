@@ -20,6 +20,7 @@ private class MemoryDisk(private val fate: Fate) : Phones {
     override fun open() = object : Disk {
         override fun read() = text
         override fun setAside() = throw AssertionError("nothing here is unreadable")
+        override fun dropAside() = Unit
         override fun write(text: String) {
             fate.step()
             failed = full

@@ -119,6 +119,12 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
         true
     }
 
+    /** The listener has signed out. Throws IOException when something may still be on disk. */
+    fun forget() = synchronized(store) {
+        retry.cancel()
+        store.forget()
+    }
+
     fun save(p: HeardPlace): Saving = synchronized(store) {
         if (owner == Owner.Native) store.save(p) else Saving.NotOurs
     }

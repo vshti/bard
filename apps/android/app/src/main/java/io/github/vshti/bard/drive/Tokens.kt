@@ -41,7 +41,7 @@ interface Google {
     suspend fun clear(token: String)
 }
 
-/** Remembers across restarts that the listener signed out. */
+/** Remembers across restarts that the listener signed out. True as well before the first sign-in. */
 interface SignOutMark {
     var signedOut: Boolean
 }

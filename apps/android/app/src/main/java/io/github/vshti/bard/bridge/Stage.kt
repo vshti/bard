@@ -1,0 +1,134 @@
+package io.github.vshti.bard.bridge
+
+import io.github.vshti.bard.keep.Clock
+import io.github.vshti.bard.keep.toJson
+import io.github.vshti.bard.play.Action
+import io.github.vshti.bard.play.PlayState
+import io.github.vshti.bard.play.Playback
+import io.github.vshti.bard.play.PlaybackListener
+import io.github.vshti.bard.play.Spot
+import io.github.vshti.bard.play.Trouble
+import org.json.JSONObject
+
+/**
+ * Tells [Playback] when Bard is on screen and when its page ends, and tells the page what happens in the
+ * player. There is one for the process, and a [Screen] for each activity: only the one whose page asked to
+ * listen last counts. Everything here is called on the player's thread, and the page hears of it in the same
+ * order; the events are in `bridge.ts`.
+ */
+class Stage(private val playback: Playback, private val clock: Clock) : PlaybackListener {
+    @Volatile
+    private var front: Screen? = null
+
+    init {
+        playback.add(this)
+    }
+
+    inner class Screen {
+        private var shown = false
+        internal var tell: ((JSONObject) -> Unit)? = null
+
+        /** The page has the place, and its controller the player: it can do what a headset asks for. */
+        internal var acts = false
+
+        /** This page was given the place: what an earlier one had is not this one's. */
+        @Volatile
+        internal var wasGiven = false
+
+        /** Android can say that a page starts before or after that page is heard of. */
+        private var started = false
+        private var startIsLate = false
+
+        /** This is the one with Bard's page. It may be asked on any thread. */
+        val isFront: Boolean get() = front === this
+
+        fun start() {
+            shown = true
+            if (!isFront) return
+            playback.shown()
+            tellShown()
+        }
+
+        /** Android no longer shows it, since [elapsedMs] by `SystemClock.elapsedRealtime()`. */
+        fun stop(elapsedMs: Long) {
+            shown = false
+            if (!isFront) return
+            playback.left(elapsedMs)
+            tellShown()
+        }
+
+        /** Bard's page is there, and [tell] gets every event from now on. A page that was there before is gone. */
+        fun listen(tell: (JSONObject) -> Unit) {
+            front?.end()
+            if (started) started = false else startIsLate = true
+            this.tell = tell
+            front = this
+            if (shown) playback.shown() else tellShown()
+        }
+
+        /** Android loads a page. */
+        fun pageStarted() {
+            if (startIsLate) {
+                startIsLate = false
+                return
+            }
+            started = true
+            end()
+        }
+
+        /** The page is gone: closed with its activity, or its process ended. */
+        fun end() {
+            if (!isFront) return
+            front = null
+            tell = null
+            acts = false
+            wasGiven = false
+            playback.pageGone()
+        }
+
+        /** The controller lets go of the player: until it has the place again, native does what a headset asks for. */
+        fun letGo() {
+            acts = false
+        }
+
+        private fun tellShown() = tell(JSONObject().put("type", "screen").put("shown", shown).put("atMs", clock.nowMs()))
+    }
+
+    private fun tell(event: JSONObject) {
+        front?.tell?.invoke(event)
+    }
+
+    override fun position(spot: Spot, atMs: Long) =
+        tell(JSONObject().put("type", "position").putSpot(spot).put("atMs", atMs))
+
+    override fun state(state: PlayState, trouble: Trouble?) =
+        tell(JSONObject().put("type", "state").put("state", state.name.lowercase()).put("trouble", trouble?.name ?: JSONObject.NULL))
+
+    override fun partEnded(partIndex: Int) = tell(JSONObject().put("type", "partEnded").put("partIndex", partIndex))
+
+    override fun given() = tell(JSONObject().put("type", "given"))
+
+    override fun accepted() {
+        front?.run {
+            acts = true
+            wasGiven = true
+        }
+    }
+
+    override fun action(action: Action): Boolean {
+        if (front?.acts != true) return false
+        val event = JSONObject().put("type", "action").put("atMs", clock.nowMs())
+        when (action) {
+            Action.Play -> event.put("action", "play")
+            Action.Pause -> event.put("action", "pause")
+            Action.Back -> event.put("action", "back")
+            Action.Forward -> event.put("action", "forward")
+            is Action.Seek -> event.put("action", "seek").putSpot(action.to)
+            is Action.SetSleep -> event.put("action", "sleep").put("sleep", action.sleep.toJson())
+        }
+        tell(event)
+        return true
+    }
+
+    private fun JSONObject.putSpot(spot: Spot) = put("partIndex", spot.partIndex).put("offsetMs", spot.offsetMs)
+}

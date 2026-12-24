@@ -27,6 +27,7 @@ private class SlowDisk(private var text: String? = null) : Disk {
         return text
     }
     override fun setAside() = Unit
+    override fun dropAside() = Unit
     override fun write(text: String) {
         waits()
         this.text = text

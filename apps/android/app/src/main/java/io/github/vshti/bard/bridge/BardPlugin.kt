@@ -1,5 +1,8 @@
 package io.github.vshti.bard.bridge
 
+import android.os.SystemClock
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
@@ -8,41 +11,136 @@ import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.WebViewListener
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
-import io.github.vshti.bard.drive.PlayServices
 import io.github.vshti.bard.drive.SCOPES
 import io.github.vshti.bard.drive.TokenResult
 import io.github.vshti.bard.drive.Tokens
+import io.github.vshti.bard.drive.askForAccess
+import io.github.vshti.bard.drive.isSignedOut
 import io.github.vshti.bard.drive.reasonOf
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.drive.toFailure
 import io.github.vshti.bard.drive.toGrant
-import io.github.vshti.bard.drive.withLimit
+import io.github.vshti.bard.keep.PhoneClock
+import io.github.vshti.bard.play.putCover
+import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
-/** What the screens may ask of the native part; the types are in `bridge.ts`. */
+private var shared: Stage? = null
+
+/**
+ * What the screens may ask of the native part; the types are in `bridge.ts`, and what it does in [Calls] and
+ * [Stage].
+ *
+ * Capacitor brings the calls of a page in their order on a thread of its own, and each is handed on to the
+ * main thread in that order. Every event and every answer goes out from the main thread, and the page gets
+ * them in the order in which they were sent. Only [mayWrite] is answered at once: it tells what is, and
+ * waits for nothing.
+ */
 @CapacitorPlugin(name = "Bard")
 class BardPlugin : Plugin() {
     private val scope = MainScope()
     private lateinit var tokens: Tokens
     private lateinit var googleScreen: ActivityResultLauncher<IntentSenderRequest>
+    private lateinit var screen: Stage.Screen
+    private lateinit var calls: Calls
 
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
 
     override fun load() {
-        tokens = sharedTokens(context)
+        val app = context.applicationContext
+        tokens = sharedTokens(app)
         googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
+        val playback = sharedPlayback(app)
+        screen = (shared ?: Stage(playback, PhoneClock).also { shared = it }).Screen()
+        calls = Calls(screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut)
+        bridge.addWebViewListener(object : WebViewListener() {
+            override fun onPageStarted(webView: WebView) = screen.pageStarted()
+
+            /** Without this Android would end the process, and the sound with it. */
+            override fun onRenderProcessGone(webView: WebView, detail: RenderProcessGoneDetail): Boolean {
+                screen.end()
+                activity.recreate()
+                return true
+            }
+        })
+        if (isSignedOut(app)) {
+            scope.launch {
+                try {
+                    calls.forget()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // The next start tries it again.
+                }
+            }
+        }
     }
 
-    override fun handleOnDestroy() = scope.cancel()
+    override fun handleOnStart() = screen.start()
+    override fun handleOnStop() = screen.stop(SystemClock.elapsedRealtime())
+
+    override fun handleOnDestroy() {
+        screen.end()
+        scope.cancel()
+    }
+
+    private fun answer(call: PluginCall, work: suspend (data: JSONObject) -> JSONObject?) {
+        scope.launch {
+            try {
+                val result = work(call.data)
+                if (result == null) call.resolve() else call.resolve(JSObject.fromJSONObject(result))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                codeOf(e).let { call.reject(it, it) }
+            }
+        }
+    }
+
+    /** With nothing to say but that it is done. */
+    private fun carryOut(call: PluginCall, work: suspend (data: JSONObject) -> Unit) = answer(call) { work(it); null }
+
+    // ---- events
+
+    @PluginMethod(returnType = PluginMethod.RETURN_CALLBACK)
+    fun listen(call: PluginCall) {
+        call.setKeepAlive(true)
+        scope.launch { screen.listen { call.resolve(JSObject.fromJSONObject(it)) } }
+    }
+
+    // ---- the player
+
+    @PluginMethod fun load(call: PluginCall) = carryOut(call, calls::load)
+    @PluginMethod fun play(call: PluginCall) = carryOut(call) { calls.play() }
+    @PluginMethod fun pause(call: PluginCall) = carryOut(call) { calls.pause() }
+    @PluginMethod fun seek(call: PluginCall) = carryOut(call, calls::seek)
+    @PluginMethod fun setRate(call: PluginCall) = carryOut(call, calls::setRate)
+    @PluginMethod fun setVolume(call: PluginCall) = carryOut(call, calls::setVolume)
+    @PluginMethod fun setEffects(call: PluginCall) = carryOut(call, calls::setEffects)
+    @PluginMethod fun setSleep(call: PluginCall) = carryOut(call, calls::setSleep)
+
+    // ---- the place
+
+    @PluginMethod fun mayWrite(call: PluginCall) = call.resolve(JSObject().put("ours", calls.mayWrite()))
+    @PluginMethod fun putHandoff(call: PluginCall) = carryOut(call, calls::putHandoff)
+    @PluginMethod fun letGo(call: PluginCall) = carryOut(call) { calls.letGo() }
+    @PluginMethod fun leave(call: PluginCall) = carryOut(call) { calls.leave() }
+    @PluginMethod fun takeBack(call: PluginCall) = answer(call) { calls.takeBack() }
+    @PluginMethod fun returned(call: PluginCall) = answer(call, calls::returned)
+    @PluginMethod fun putCover(call: PluginCall) = carryOut(call, calls::putCover)
+
+    // ---- the account
 
     @PluginMethod
     fun getToken(call: PluginCall) {
@@ -55,14 +153,16 @@ class BardPlugin : Plugin() {
         }
     }
 
+    @PluginMethod fun isSignedIn(call: PluginCall) = answer(call) { JSONObject().put("signedIn", !isSignedOut(context)) }
+
     @PluginMethod
     fun signIn(call: PluginCall) {
         scope.launch {
             try {
-                val result = withLimit { PlayServices(context).request() }
-                val screen = result.pendingIntent
-                if (result.hasResolution() && screen != null) {
-                    googleScreen.launch(IntentSenderRequest.Builder(screen.intentSender).build())
+                val result = askForAccess(context) ?: return@launch call.finish(granted = true)
+                val asks = result.pendingIntent
+                if (result.hasResolution() && asks != null) {
+                    googleScreen.launch(IntentSenderRequest.Builder(asks.intentSender).build())
                     // A second tap takes over; the first one ends without access.
                     signingIn?.finish(granted = false)
                     signingIn = call
@@ -77,13 +177,7 @@ class BardPlugin : Plugin() {
         }
     }
 
-    @PluginMethod
-    fun signOut(call: PluginCall) {
-        scope.launch {
-            tokens.signOut()
-            call.resolve()
-        }
-    }
+    @PluginMethod fun signOut(call: PluginCall) = carryOut(call) { calls.signOut() }
 
     private fun onGoogleScreenClosed(closed: ActivityResult) {
         val call = signingIn ?: return
