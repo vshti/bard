@@ -181,6 +181,12 @@ data class HeardPlace(
     }
 }
 
+/** Whether [mine] is one of the places that this record is in conflict with. */
+private fun ProgressRecord.isInConflictWith(mine: ProgressRecord): Boolean = pendingConflict.orEmpty().any {
+    it.deviceId == mine.deviceId && timeOf(it.listenedAt) == timeOf(listenedAtOf(mine)) &&
+        it.partFileId == mine.partFileId && it.partOffsetMs == mine.partOffsetMs
+}
+
 /** Which forgetting of these files' book native knows of: 0 is none, and null that it has no hand-off of the book. */
 fun Handoff?.forgettingOf(fileIds: List<String>): Long? =
     this?.takeIf { h -> fileIds == h.book.files.parts.map { it.fileId } }?.run { forgottenAt ?: 0 }
@@ -327,7 +333,8 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     /**
      * The screens forgot the book [bookId], or sent it, without having it open. [loaded]: the player has it, so
      * the hand-off is still needed for what is heard. Only while native holds no places of its own.
-     * An unsent record that is later than what the screens know is one that they lost: it stays.
+     * An unsent record that is later than what the screens know is one that they lost: it stays. They know it
+     * too when it is in a conflict with their place, but not when only some other place there is later.
      */
     @Synchronized
     fun update(bookId: String, progress: JSONObject, loaded: Boolean): Boolean {
@@ -335,7 +342,9 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         val before = state.handoff?.takeIf { it.book.id == bookId } ?: return flush()
         val next = before.with(progress)
         val theirs = next.record?.run { timeOf(listenedAtOf(record)) } ?: next.forgottenAt ?: throw Unusable("record")
-        if (before.unsent && before.record != null && timeOf(listenedAtOf(before.record.record)) > theirs) return flush()
+        val mine = before.record?.record?.takeIf { before.unsent }
+        val lost = mine != null && timeOf(listenedAtOf(mine)) > theirs && next.record?.record?.isInConflictWith(mine) != true
+        if (lost) return flush()
         val latest = state.latest.knowing(bookId, listOfNotNull(next.latestAt?.let(::timeOf)))
         if (next.record == null && !loaded) return change(state.settled().copy(handoff = null, latest = latest))
         val (was, now) = listOf(before, next).map { it.record?.record }

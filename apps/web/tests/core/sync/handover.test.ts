@@ -155,6 +155,16 @@ describe('handOver', () => {
     expect((await sync.handOver(BOOK)).forgottenAt).toBe(Date.parse(handed.record!.listenedAt!));
   });
 
+  test('forgotten with the clock set back, in a conflict: never before any of the places that are deleted', async () => {
+    const { sync, kv, local } = await handedOver(drive);
+    sync.setUploadGate(async () => true);
+    const entry = (min: number) => ({ ...place('f1', min), deviceId: 'ipad', deviceName: 'iPad', listenedAt: new Date(START + min * MIN).toISOString() });
+    kv.map.set(LOCAL, { ...local(), pendingConflict: [entry(20), entry(30), entry(25)] });
+    at(-60);
+    await sync.forget(BOOK);
+    expect((await sync.handOver(BOOK)).forgottenAt).toBe(START + 30 * MIN);
+  });
+
   test('a book that is not open: only what this storage had when native got it, or that it was forgotten', async () => {
     const { sync, handed, kv } = await handedOver(drive);
     sync.setUploadGate(async () => true);

@@ -6,7 +6,7 @@
  */
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { ProgressRecord } from '../../src/core/sync/records';
+import type { ConflictEntry, ProgressRecord } from '../../src/core/sync/records';
 import { createAndroidPlatform } from '../../src/platform/capacitor/platform';
 import type { Method } from '../fakes/fakeBard';
 import { authState, controllerState, library, openResult, positionMove, resetAppContext, settings } from '../../src/ui/stores/app';
@@ -1033,6 +1033,96 @@ describe('a book that native can still send, and that is not open on the page', 
     await neverSent();
     phone.account.token = 'network';
     await starts();
+    await leaves();
+    expect(inDrive()).toBe(10);
+  });
+
+  /** An iPad listened to minute 40, so much later than the phone to minute 10, and was online. */
+  function ipadSent(laterMs: number, pendingConflict?: ConflictEntry[]): void {
+    const { record } = phone.native.handoff!;
+    const at = new Date(Date.parse(record!.listenedAt!) + laterMs).toISOString();
+    const there = { partOffsetMs: 40 * MIN, bookPositionMs: 40 * MIN, listenedAt: at, updatedAt: at, deviceId: 'ipad', deviceName: 'iPad' };
+    drive.putAppData(NAME, JSON.stringify({ ...record, ...there, pendingConflict }));
+  }
+
+  describe.each([
+    ['the phone listened last', -30 * MIN],
+    ['the iPad listened last', 30 * MIN],
+  ])('sent by the page into a conflict, %s', (_, laterMs) => {
+    beforeEach(async () => {
+      await neverSent();
+      ipadSent(laterMs);
+      await starts();
+      expect(remoteRecord(drive)).toMatchObject({ partOffsetMs: 40 * MIN, pendingConflict: [{ partOffsetMs: 10 * MIN }] });
+    });
+
+    test('native goes on from what the page has, and only keeps places', () => {
+      expect(phone.native.handoff).toMatchObject({ unsent: false, question: true, record: { partOffsetMs: 40 * MIN } });
+    });
+
+    test('forgotten on another device: native does not write it again', async () => {
+      drive.removeAppData(NAME);
+      await leaves();
+      expect(remoteRecord(drive)).toBeNull();
+    });
+
+    test.each([0, 60])('forgotten here, with the clock set back %i minutes', async (min) => {
+      vi.setSystemTime(Date.now() - min * MIN);
+      await phone.ctx.services.forget(BOOK);
+      await rest();
+      await leaves();
+      nowhere();
+    });
+
+    test('forgotten here, with the clock set back, and the page ended before native heard of the conflict', async () => {
+      await neverHeard(laterMs);
+      vi.setSystemTime(Date.now() - 60 * MIN);
+      await phone.ctx.services.forget(BOOK);
+      await rest();
+      phone.kill();
+      phone.native.restart();
+      await starts();
+      await leaves();
+      nowhere();
+    });
+  });
+
+  /** As the `beforeEach` above, but native has heard nothing of it. */
+  async function neverHeard(laterMs: number): Promise<void> {
+    phone.kill();
+    drive = new FakeDrive();
+    phone = new Phone();
+    await neverSent();
+    ipadSent(laterMs);
+    await starts((page) => (page.fails.putProgress = 'never'));
+    expect(phone.native.handoff).toMatchObject({ unsent: true, record: { partOffsetMs: 10 * MIN } });
+  }
+
+  test('a later place of a third device does not hide one that the page has lost', async () => {
+    await phone.boot();
+    await phone.open();
+    phone.account.token = 'network';
+    await phone.toggle();
+    phone.player.reach(5 * MIN);
+    await phone.toggle();
+    const stored = structuredClone([...phone.kv.map]);
+    await phone.toggle();
+    phone.player.reach(10 * MIN);
+    await phone.toggle();
+    await phone.leave();
+    phone.kill();
+    phone.native.restart();
+    phone.account.token = 'ok';
+    // The power went before the last of it was on disk.
+    phone.kv.map.clear();
+    for (const [key, value] of stored) phone.kv.map.set(key, value);
+    const at = new Date(Date.now() + 30 * MIN).toISOString();
+    const { partFileId } = phone.native.handoff!.record!;
+    ipadSent(-30 * MIN, [{ partFileId, partOffsetMs: 50 * MIN, bookPositionMs: 50 * MIN, deviceId: 'car', deviceName: 'Car', listenedAt: at }]);
+    await starts();
+    expect(remoteRecord(drive)!.pendingConflict!.map(minOf)).toEqual([50, 5]);
+    expect(phone.native.handoff).toMatchObject({ unsent: true, base: null, record: { partOffsetMs: 10 * MIN } });
+    drive.removeAppData(NAME);
     await leaves();
     expect(inDrive()).toBe(10);
   });

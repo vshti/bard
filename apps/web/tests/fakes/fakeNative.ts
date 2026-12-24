@@ -5,10 +5,14 @@
  */
 import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn, Progress } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
-import { listenedAtOf, type ProgressRecord } from '../../src/core/sync/records';
+import { listenedAtOf, type ConflictEntry, type ProgressRecord } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
 import type { FakeDrive } from '../integration/fakeDrive';
 import { FakePlayer } from '../integration/harness';
+
+const isPlaceOf = (e: ConflictEntry, r: ProgressRecord): boolean =>
+  e.deviceId === r.deviceId && Date.parse(e.listenedAt) === Date.parse(listenedAtOf(r)) &&
+  e.partFileId === r.partFileId && e.partOffsetMs === r.partOffsetMs;
 
 /** A player that goes on whether or not a page is there to hear of it. */
 export class SharedPlayer extends FakePlayer {
@@ -324,7 +328,9 @@ export class FakeNative implements BardNative {
     const h = this.handoff;
     if (this.ownsPlace || h?.book.id !== bookId) return;
     const { record, forgottenAt, latestAt } = progress;
-    if (h.unsent && h.record && Date.parse(listenedAtOf(h.record)) > (record ? Date.parse(listenedAtOf(record)) : forgottenAt!)) return;
+    const mine = h.unsent ? h.record : null;
+    const theirs = record ? Date.parse(listenedAtOf(record)) : forgottenAt!;
+    if (mine && Date.parse(listenedAtOf(mine)) > theirs && !record?.pendingConflict?.some((e) => isPlaceOf(e, mine))) return;
     if (latestAt) this.latestMs.set(bookId, Math.max(this.latestMs.get(bookId) ?? 0, Date.parse(latestAt)));
     const loaded = this.player.loaded?.sources.map((s) => s.fileId).join() === h.book.parts.map((p) => p.fileId).join();
     if (!record && !loaded) this.settle();

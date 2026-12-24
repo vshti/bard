@@ -2193,8 +2193,9 @@ export class SyncEngine {
         if (this.uploadGate) {
           // First: killed in between, a player that still has the place must not store it.
           const record = await this.local.get<ProgressRecord>(`progress/${bookId}`);
-          // Not before what is deleted, as the clock can be set back.
-          const at = Math.max(Date.now(), record ? timeOf(listenedAtOf(record)) : 0);
+          // Not before any place that is deleted, as the clock can be set back.
+          const deleted = record ? [entryOf(record), ...(record.pendingConflict ?? [])] : [];
+          const at = Math.max(Date.now(), ...deleted.map((entry) => timeOf(entry.listenedAt)));
           const last = await this.local.get<number>(`forgot/${bookId}`);
           await this.local.set(`forgot/${bookId}`, last === at ? at + 1 : at);
         }

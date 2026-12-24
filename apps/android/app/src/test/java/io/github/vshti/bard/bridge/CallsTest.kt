@@ -15,6 +15,8 @@ import io.github.vshti.bard.keep.handoff
 import io.github.vshti.bard.keep.handoffJson
 import io.github.vshti.bard.keep.isWrite
 import io.github.vshti.bard.keep.record
+import io.github.vshti.bard.place.ConflictEntry
+import io.github.vshti.bard.place.entryOf
 import io.github.vshti.bard.place.isoOf
 import io.github.vshti.bard.play.Bard
 import io.github.vshti.bard.play.PlayState
@@ -749,6 +751,52 @@ class CallsTest {
         page.tells(null, "b2") { put("forgottenAt", NOON) }
         assertEquals("bad-call", code { page.tells(null) })
         assertEquals(before, keep.state!!.handoff)
+        page.leaves()
+        page.calls.leave()
+        keep.sendNow().await()
+        assertEquals(10 * MIN, drive.record!!.partOffsetMs)
+    }
+
+    /** Minute 40 of the iPad, and [mine] with it, which the page has added. */
+    private fun conflict(ipadAtMs: Long, vararg mine: ConflictEntry) = JSONObject(
+        record(ms = 40 * MIN, listenedAt = isoOf(ipadAtMs), device = "ipad").copy(pendingConflict = mine.toList()).toJson(),
+    )
+
+    /** The page sent it into a conflict; the phone or the iPad listened last. Then another device forgot the book. */
+    @Test fun whatThePageHasSentIntoAConflictIsNotSentAgain() = runTest {
+        for (ipadAtMs in listOf(NOON - 4 * HOUR, NOON - 2 * HOUR)) Bard(this, TestDisk(folder.newFolder())).run {
+            val page = Window(this, Stage(playback, clock))
+            neverSent(page)
+            page.tells(conflict(ipadAtMs, entryOf(record()))) { put("base", "v1").put("question", true) }
+            keep.state!!.handoff!!.run {
+                assertEquals(40 * MIN, record!!.record.partOffsetMs)
+                assertFalse(unsent)
+                assertTrue(question)
+            }
+            page.leaves()
+            page.calls.leave()
+            keep.sendNow().await()
+            pass(MIN)
+            assertNull(drive.record)
+        }
+    }
+
+    /** The conflict has other places, one of them later: what native has is still the only copy. */
+    @Test fun aLaterPlaceInAConflictDoesNotHideOneThatOnlyNativeHas() = bard { page ->
+        neverSent(page)
+        val before = keep.state!!.handoff
+        val mine = entryOf(record())
+        val others = listOf(
+            mine.copy(deviceId = "car"),
+            mine.copy(listenedAt = isoOf(NOON - 3 * HOUR - 1)),
+            mine.copy(partFileId = "f2"),
+            mine.copy(partOffsetMs = 10 * MIN - 1),
+            mine.copy(deviceId = "car", partOffsetMs = 50 * MIN, listenedAt = isoOf(NOON - HOUR)),
+        )
+        for (other in others) {
+            page.tells(conflict(NOON - 4 * HOUR, other)) { put("base", "v1").put("question", true) }
+            assertEquals("$other", before, keep.state!!.handoff)
+        }
         page.leaves()
         page.calls.leave()
         keep.sendNow().await()

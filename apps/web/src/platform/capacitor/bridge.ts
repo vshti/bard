@@ -197,7 +197,9 @@ export interface BardNative {
    *
    * An `unsent` record that is later than this `record`, or than `forgottenAt`,
    * stays, and all of the hand-off with it: the page has lost it, so it can be
-   * the only copy.
+   * the only copy. Not when an entry in this record's `pendingConflict` is that
+   * very place (device, time, file and offset). A later entry of another device
+   * says nothing about it.
    */
   putProgress(bookId: string, progress: Progress): Promise<void>;
   /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
