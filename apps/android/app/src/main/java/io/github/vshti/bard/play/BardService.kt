@@ -62,11 +62,16 @@ private const val READ_FOR_KEY_MS = 2_000L
 
 private val SLEEP = SessionCommand("sleep", Bundle.EMPTY)
 
+/** Longer than reading the disk, the look in Drive and the start of the player take. After that Android ends it. */
+private const val AWAKE_MS = 10_000L
+
 private var shared: Playback? = null
 
 /** The one [Playback] of the process, for the service and the plugin. On the main thread, as all of it. */
 fun sharedPlayback(context: Context): Playback = shared ?: context.applicationContext.let { app ->
     val audio = app.getSystemService(AudioManager::class.java)
+    val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bard:start")
+        .apply { setReferenceCounted(false) }
     Playback(
         engine = ExoEngine(app, DriveDataSource.Factory(sharedTokens(app), DRIVE_BASE)),
         keep = sharedKeep(app),
@@ -80,6 +85,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
                 // Not from the background. A press of a button there comes through the service, so it runs already.
             }
         },
+        stayAwake = { if (it) awake.acquire(AWAKE_MS) else if (awake.isHeld) awake.release() },
     ).also { shared = it }
 }
 
@@ -126,7 +132,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
 
         playback = sharedPlayback(this)
         val cover = sharedCover(this)
-        val player = ChapterPlayer(playback, { cover.of(it) ?: lyre }) { getString(textOf(it)) }
+        val player = ChapterPlayer(playback, { cover.of(it) ?: lyre }, { getString(textOf(it)) }, getString(R.string.app_name))
         val openBard = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )

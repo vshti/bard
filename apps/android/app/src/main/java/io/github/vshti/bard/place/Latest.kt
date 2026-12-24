@@ -15,10 +15,13 @@ sealed interface PendingOpenResult {
 data class Latest(val latest: ConflictEntry, val previous: ConflictEntry?)
 
 /** A record's position as a conflict entry. */
-private fun entryOf(r: ProgressRecord) = ConflictEntry(
+internal fun entryOf(r: ProgressRecord) = ConflictEntry(
     r.bookPositionMs, r.partFileId, r.partOffsetMs, r.deviceId, r.deviceName, listenedAtOf(r),
     fractions = r.fractions,
 )
+
+/** All the places a record holds: its own, and those it is in conflict with. */
+fun placesIn(r: ProgressRecord): List<ConflictEntry> = listOf(entryOf(r)) + r.pendingConflict.orEmpty()
 
 fun pickLatest(result: PendingOpenResult, deviceId: String, book: BookParts? = null): Latest {
     val entries: List<ConflictEntry>

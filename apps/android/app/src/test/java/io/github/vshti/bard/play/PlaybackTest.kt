@@ -27,7 +27,8 @@ import io.github.vshti.bard.place.isoOf
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -67,7 +68,9 @@ private class Page(var takesActions: Boolean = true) : PlaybackListener {
 
 /** Bard's player on one phone, from the start of the process. The engine and Drive are not real; the rest is. */
 private class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = MemoryDrive()) {
-    val clock = TestClock { test.testScheduler.currentTime }
+    val testDisk = disk as TestDisk
+    val started = test.testScheduler.currentTime
+    val clock = TestClock { test.testScheduler.currentTime - started }
     val retry = FakeRetry()
     val google = TestGoogle(drive)
     val keep = Keep(
@@ -78,7 +81,8 @@ private class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = M
     val engine = FakeEngine(scope, clock)
     var mode = 0
     var services = 0
-    val playback = Playback(engine, keep, clock, scope, { mode }, { services++ })
+    var awake = false
+    val playback = Playback(engine, keep, clock, scope, { mode }, { services++ }, { awake = it })
     val page = Page().also(playback::add)
     val session get() = playback.session
 
@@ -86,6 +90,10 @@ private class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = M
     val kept: Pair<String?, Long?>?
         get() = keep.state!!.run { kept ?: known?.record?.takeIf { known!!.heard } }?.let { it.partFileId to it.partOffsetMs }
     val state get() = playback.state
+
+    init {
+        drive.takesMs = 0 // the tests of the look give it a time
+    }
 
     fun pass(ms: Long) {
         test.advanceTimeBy(ms)
@@ -239,7 +247,9 @@ class PlaybackTest {
             session.play()
             pass(MIN)
             assertEquals(emptyList<String>(), engine.log)
-            assertEquals(PlayState.Idle, state)
+            assertEquals(PlayState.Error to Trouble.CantPlay, state to playback.problem)
+            assertFalse(playback.wantsSound || awake)
+            assertEquals(0, page.rested) // the service stays, to show it
             disk.unreadable = 0
             session.play()
             pass(200)
@@ -333,6 +343,7 @@ class PlaybackTest {
             })
             drive.put(record("f1", 40 * MIN, isoOf(NOON), device = "ipad"))
             clock.moreMs += HOUR
+            drive.refuse = { 503 }
             engine.offline = true
             session.play()
             pass(SILENT_MS + SECOND)
@@ -366,20 +377,6 @@ class PlaybackTest {
         }
     }
 
-    @Test fun aSkipDuringTheLookBeforePlayWins() = bard {
-        playback.beforePlay = { delay(2 * SECOND) }
-        ready()
-        session.play()
-        pass(SECOND)
-        session.forward()
-        pass(200)
-        assertEquals(PlayState.Playing, state)
-        assertEquals(listOf("load f1 ${10 * MIN + 30 * SECOND}"), engine.log)
-        pass(5 * SECOND)
-        assertEquals(1, engine.log.size)
-        assertAt("f1", 10 * MIN + 35 * SECOND)
-    }
-
     @Test fun aSkipBeforePlayStartsFromTheChosenPlace() = bard {
         ready { put("goTo", goTo(2)) }
         session.forward()
@@ -388,22 +385,374 @@ class PlaybackTest {
         assertEquals(2L, keep.state!!.done)
     }
 
-    /** Task 9 looks in Drive there. */
-    @Test fun theLookComesAfterTheChosenPlaceAndBeforeTheSound() = bard {
-        var sawDone = -1L
-        playback.beforePlay = {
-            sawDone = keep.state!!.done
-            assertEquals(emptyList<String>(), engine.log)
-            delay(2 * SECOND)
+    // ---- the look in Drive before a late Play
+
+    private val theirs = record("f3", 7 * MIN, isoOf(NOON - 5 * MIN), "ipad")
+
+    /** Ten minutes in three hours ago, as in Drive; since then the iPad was 7 minutes into the third file. */
+    private suspend fun Bard.iPadWentOn(change: JSONObject.() -> Unit = {}) {
+        ready(change)
+        drive.put(theirs)
+        drive.takesMs = 10
+        drive.requests.clear()
+    }
+
+    /** Where it was, with the two places for the engine to settle, and nothing written over the iPad's. */
+    private fun Bard.assertPlaysFromHere() {
+        assertEquals(PlayState.Playing, state)
+        assertEquals("f1", engine.heard.lastOrNull()?.first ?: PARTS[playback.shown!!.second.partIndex])
+        pass(20 * SECOND)
+        session.pause()
+        pass(10 * SECOND)
+        assertEquals("f1", keep.state!!.kept!!.partFileId)
+        assertNull(keep.state!!.known)
+        assertNull(keep.state!!.moved)
+        assertEquals(keep.state!!.handoff!!.base, keep.state!!.kept!!.base)
+        assertEquals(theirs, drive.record)
+    }
+
+    @Test fun afterALongPauseItGoesOnWhereAnotherDeviceStopped() = bard {
+        iPadWentOn()
+        session.play()
+        pass(29)
+        assertEquals(emptyList<String>(), engine.log)
+        assertEquals(PlayState.Loading, state)
+        pass(200)
+        // Paused for five minutes there, not three hours: so two seconds back.
+        assertEquals(listOf("load f3 ${7 * MIN - 2 * SECOND}"), engine.log)
+        assertEquals("f1" to 10 * MIN, keep.state!!.moved!!.from!!.run { partFileId to partOffsetMs })
+        assertNull(keep.state!!.kept)
+        pass(20 * SECOND)
+        assertKept("f3", 7 * MIN + 13 * SECOND)
+        session.pause()
+        pass(SECOND)
+        assertEquals("phone" to "f3", drive.record!!.run { deviceId to partFileId })
+        assertEquals(NOON, playback.live()!!.lookedAtMs)
+    }
+
+    /** Nobody heard it yet, so it is the iPad's place still. */
+    @Test fun beforeThereIsSoundTheNewPlaceIsNotSaved() = runTest {
+        val disk = disk()
+        val drive = MemoryDrive()
+        Bard(this, disk, drive).run {
+            iPadWentOn()
+            engine.offline = true
+            session.play()
+            pass(5 * SECOND)
+            session.pause()
+            pass(5 * MIN)
+            assertAt("f3", 7 * MIN)
+            assertNull(keep.state!!.kept)
         }
-        ready { put("goTo", goTo(4)) }
+        Bard(this, disk, drive).run {
+            session.play()
+            pass(100)
+            assertAt("f3", 7 * MIN - 2 * SECOND)
+            assertNull(kept)
+        }
+        assertEquals(emptyList<Any>(), drive.writes)
+    }
+
+    /** As in the web app. */
+    @Test fun theSpeedComesAlong() = runTest {
+        val disk = disk()
+        val drive = MemoryDrive()
+        Bard(this, disk, drive).run {
+            ready { put("speed", 1.2) }
+            drive.put(theirs.copy(speed = 40.0))
+            session.play()
+            pass(SECOND)
+            assertEquals(3.0 to 3.0, playback.rate to engine.rate)
+        }
+        Bard(this, disk, drive).run {
+            session.play()
+            pass(100)
+            assertEquals(3.0, engine.rate, 0.0)
+        }
+    }
+
+    @Test fun aPauseOfAMinuteIsNoReasonToLook() = bard {
+        plays(20 * SECOND)
+        session.pause()
+        pass(5 * SECOND)
+        drive.requests.clear()
+        pass(MIN - 5 * SECOND)
+        session.play()
+        pass(200)
+        assertEquals(0, drive.requests.size)
+        session.pause()
+        pass(5 * SECOND)
+        drive.requests.clear()
+        pass(MIN - 5 * SECOND + 1)
+        session.play()
+        pass(200)
+        assertTrue(drive.requests.isNotEmpty())
+    }
+
+    @Test fun oneLookIsEnoughForAMinute() = bard {
+        ready()
+        drive.takesMs = 10
+        engine.offline = true
         session.play()
         pass(SECOND)
-        assertEquals(4L, sawDone)
-        assertEquals(PlayState.Loading, state)
         session.pause()
+        drive.requests.clear()
+        pass(MIN - SECOND)
+        session.play()
+        pass(SECOND)
+        assertEquals(0, drive.requests.size)
+        session.pause()
+        session.play()
+        pass(SECOND)
+        assertTrue(drive.requests.isNotEmpty())
+    }
+
+    @Test fun aLookThatFailedDoesNotCount() = bard {
+        iPadWentOn()
+        engine.offline = true
+        drive.refuse = { 503 }
+        session.play()
+        pass(SECOND)
+        session.pause()
+        assertNull(playback.live()!!.lookedAtMs)
+        drive.refuse = { null }
+        session.play()
+        pass(SECOND)
+        assertAt("f3", 7 * MIN)
+    }
+
+    @Test fun withTheSettingOffOrAQuestionOpenItDoesNotLook() = runTest {
+        for (change in listOf<JSONObject.() -> Unit>({ settings("followLastPosition", false) }, { put("question", true) })) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                iPadWentOn(change)
+                session.play()
+                pass(200)
+                assertEquals(0, drive.requests.size)
+                assertPlaysFromHere()
+            }
+        }
+    }
+
+    /** Two seconds in all: three requests, or a token that does not come. */
+    @Test fun itWaitsTwoSecondsAtMost() = runTest {
+        for ((takesMs, tokenMs) in listOf(670L to 0L, 0L to 2_010L, 400L to 300L, 60_000L to 0L)) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                iPadWentOn()
+                drive.takesMs = takesMs
+                google.takesMs = tokenMs
+                session.play()
+                pass(1_999)
+                assertEquals(emptyList<String>(), engine.log)
+                pass(2)
+                assertEquals(listOf("load f1 $START"), engine.log)
+                assertNull(playback.live()!!.lookedAtMs)
+                pass(100)
+                assertPlaysFromHere()
+                google.takesMs = 0
+            }
+        }
+        Bard(this, TestDisk(folder.newFolder())).run {
+            iPadWentOn()
+            drive.takesMs = 660
+            session.play()
+            pass(1_985)
+            assertEquals(listOf("load f3 ${7 * MIN - 2 * SECOND}"), engine.log)
+        }
+    }
+
+    @Test fun offlineOrSignedOutItPlaysFromHereAtOnce() = runTest {
+        for (goesWrong in listOf<Bard.() -> Unit>({ drive.refuse = { 503 } }, { google.fails = true })) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                iPadWentOn()
+                goesWrong()
+                session.play()
+                pass(150)
+                assertPlaysFromHere()
+            }
+        }
+    }
+
+    @Test fun playTwiceDuringTheLookIsOneStart() = bard {
+        iPadWentOn()
+        session.play()
+        pass(5)
+        session.play()
+        pass(20)
+        session.play()
+        pass(5 * SECOND)
+        assertEquals(1, engine.log.size)
+        assertEquals(3, drive.requests.size)
+    }
+
+    /**
+     * [act] at every moment of the look, also in the middle of the step on disk that makes the move. The
+     * last ones come after the look.
+     */
+    private suspend fun TestScope.atEveryMoment(act: suspend Bard.() -> Unit, then: suspend Bard.(moved: Boolean) -> Unit) {
+        for (at in listOf<Any>(0L, 5L, 10L, 15L, 25L, 29L, "write", "folder", 31L)) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                iPadWentOn()
+                val disk = testDisk
+                if (at is String) {
+                    disk.onStep = {
+                        if (it == at) {
+                            disk.onStep = {}
+                            runBlocking { act() }
+                        }
+                    }
+                }
+                session.play()
+                if (at is Long) {
+                    pass(at)
+                    act()
+                } else {
+                    pass(40)
+                }
+                try {
+                    then(at == 31L)
+                } catch (e: Throwable) {
+                    throw AssertionError("at $at: ${e.message}", e)
+                }
+            }
+        }
+    }
+
+    @Test fun aPauseDuringTheLookEndsIt() = runTest {
+        atEveryMoment({ session.pause() }) { moved ->
+            pass(MIN)
+            assertEquals(PlayState.Paused, state)
+            assertEquals(emptyList<Any>(), engine.heard)
+            assertFalse(awake)
+            assertNull(keep.state!!.kept)
+            assertEquals(theirs, drive.record)
+            if (moved) return@atEveryMoment
+            assertAt("f1", 10 * MIN)
+            assertNull(keep.state!!.moved)
+            assertNull(keep.state!!.known)
+            // What it had found was not taken over, so the next Play looks again.
+            engine.log.clear()
+            session.play()
+            pass(200)
+            assertEquals("f3", PARTS[playback.shown!!.second.partIndex])
+        }
+    }
+
+    @Test fun aSkipDuringTheLookWins() = runTest {
+        atEveryMoment({ session.forward() }) { moved ->
+            pass(200)
+            assertEquals(PlayState.Playing, state)
+            pass(5 * SECOND)
+            if (moved) return@atEveryMoment assertAt("f3", 7 * MIN + 33 * SECOND)
+            assertEquals(listOf("load f1 ${10 * MIN + 30 * SECOND}"), engine.log)
+            assertAt("f1", 10 * MIN + 35 * SECOND)
+            assertPlaysFromHere()
+        }
+    }
+
+    /** Bard is being opened, and has the player already. */
+    @Test fun aBookThatIsLoadedDuringTheLookStays() = runTest {
+        atEveryMoment({
+            playback.shown()
+            playback.takeBack()
+            // The answer comes a moment later; the page loads then.
+            test.backgroundScope.launch { check(playback.load(PARTS, 1, 3 * MIN)) }
+        }) { _ ->
+            pass(MIN)
+            assertFalse(playback.wantsSound)
+            assertEquals(Spot(1, 3 * MIN), playback.live()!!.run { Spot(partIndex, offsetMs) })
+            assertEquals("load f2 ${3 * MIN}", engine.log.last())
+            assertEquals(emptyList<Any>(), engine.heard)
+            // What the screens get fits together.
+            playback.takeBack().await().place!!.run {
+                assertNull(kept)
+                assertEquals(known == null, this.moved == null)
+            }
+            assertEquals(theirs, drive.record)
+        }
+    }
+
+    @Test fun whatItCannotFollowIsLeftForTheScreens() = bard {
+        ready()
+        val elsewhere = record("f1", 7 * MIN, isoOf(NOON - 5 * MIN), "ipad").copy(partFileId = "f9")
+        drive.put(elsewhere)
+        session.play()
+        pass(100)
+        assertAt("f1", START)
+        pass(20 * SECOND)
+        session.pause()
+        pass(SECOND)
+        assertEquals(elsewhere, drive.record)
+        playback.shown().await()
+        val back = playback.takeBack().await().place!!
+        assertEquals("f1" to keep.state!!.handoff!!.base, back.kept!!.run { partFileId to base })
+        assertNull(back.moved)
+        // So the screens look again themselves.
+        assertNull(back.live!!.lookedAtMs)
+    }
+
+    /** The phone never had a place for the book, as when it was opened without a connection. */
+    @Test fun withoutARecordItLooksWhateverThePause() = bard {
+        opens()
+        assertTrue(playback.putHandoff(handoff()).await())
+        assertTrue(playback.load(PARTS, 0, 0))
+        leaves()
+        drive.put(theirs)
+        session.play()
+        pass(200)
+        assertEquals("load f3 ${7 * MIN - 2 * SECOND}", engine.log.last())
+        assertNull(keep.state!!.moved!!.from)
+    }
+
+    /** The screens loaded it a moment ago: they have looked themselves. */
+    @Test fun aPlaceThatWasJustLoadedIsNoLongPause() = bard {
+        opens()
+        assertTrue(playback.putHandoff(handoff(record(), drive.put(record()))).await())
+        assertTrue(playback.load(PARTS, 0, 10 * MIN))
+        leaves()
+        drive.requests.clear()
         pass(MIN)
-        assertEquals(emptyList<String>(), engine.log)
+        session.play()
+        pass(200)
+        assertEquals(0, drive.requests.size)
+    }
+
+    /** The choice comes first; a look after it knows its time. */
+    @Test fun theLookComesAfterTheChosenPlace() = runTest {
+        val chosen = record("f3", 5 * MIN, isoOf(NOON - 2 * HOUR))
+        for (iPadMs in listOf(NOON - 3 * HOUR, NOON - 5 * MIN)) {
+            Bard(this, TestDisk(folder.newFolder())).run {
+                handOver(handoff(chosen, drive.put(record())) { put("goTo", goTo(4)).put("latestAt", chosen.listenedAt) })
+                drive.put(record("f2", 7 * MIN, isoOf(iPadMs), "ipad"))
+                drive.takesMs = 10
+                session.play()
+                pass(15)
+                assertEquals(4L, keep.state!!.done)
+                assertEquals(emptyList<String>(), engine.log)
+                pass(200)
+                assertAt(if (iPadMs < NOON - 2 * HOUR) "f3" else "f2", if (iPadMs < NOON - 2 * HOUR) 5 * MIN else 7 * MIN - 2 * SECOND)
+            }
+        }
+    }
+
+    // ---- on the way to the sound
+
+    @Test fun itStaysAwakeFromPlayToTheSound() = bard {
+        iPadWentOn()
+        assertFalse(awake)
+        session.play()
+        assertTrue(awake)
+        pass(100)
+        assertTrue(awake)
+        pass(100)
+        assertEquals(PlayState.Playing, state)
+        assertFalse(awake)
+        session.pause()
+        engine.offline = true
+        engine.unload()
+        session.play()
+        pass(SILENT_MS + SECOND)
+        assertEquals(Trouble.NoConnection, playback.problem)
+        assertFalse(awake)
     }
 
     // ---- saving and sending
@@ -424,6 +773,7 @@ class PlaybackTest {
 
     @Test fun aPauseSavesAndSends() = bard {
         plays(5 * SECOND)
+        drive.takesMs = 10
         val at = clock.nowMs()
         session.pause()
         now()

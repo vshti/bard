@@ -6,6 +6,7 @@ import io.github.vshti.bard.place.bookMsAt
 import io.github.vshti.bard.place.findPlace
 import io.github.vshti.bard.place.isoOf
 import io.github.vshti.bard.place.listenedAtOf
+import io.github.vshti.bard.place.placesIn
 import io.github.vshti.bard.place.timeOf
 import io.github.vshti.bard.place.timesIn
 import java.io.File
@@ -74,6 +75,29 @@ data class Stored(
 
     /** What is known of the record in Drive. */
     val record: ProgressRecord? get() = if (known != null) known.record else handoff?.record?.record
+
+    /** The [record] at [place], with who was there and when: a record can hold several places. Null when there is none. */
+    val here: ProgressRecord?
+        get() {
+            val record = record
+            fun at(p: Place, listenedAt: String, deviceId: String) = ProgressRecord(
+                handoff!!.book.id, p.partFileId, p.partOffsetMs, p.bookPositionMs, speed!!, finished = false,
+                updatedAt = listenedAt, listenedAt = listenedAt, deviceId = deviceId, deviceName = "",
+            )
+            return when {
+                kept != null -> at(kept, kept.listenedAt, handoff!!.device.id)
+                record != null && moved != null && known?.heard == false ->
+                    placesIn(record).find { it.partFileId == moved.to.partFileId && it.partOffsetMs == moved.to.partOffsetMs }
+                        ?.let { at(it, it.listenedAt, it.deviceId) } ?: record
+                else -> record
+            }
+        }
+
+    /** When [here] was listened to; null when nobody ever did. */
+    val lastHeardMs: Long? get() = here?.let { timeOf(listenedAtOf(it)) }?.takeIf { it > 0 }
+
+    /** After a move it is the other device's, as in the web app. */
+    val speed: Double? get() = if (moved == null) handoff?.speed else kept?.speed ?: record?.speed
 
     internal fun toText(): String = JSONObject()
         .put("v", 1)
@@ -354,6 +378,15 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         return saved(onDisk)
     }
 
+    /**
+     * The move that made [after] of [before] is called off. Not when something came on top of it: the screens may
+     * have been told. The times that were read count on.
+     */
+    @Synchronized
+    fun unmove(before: Stored, after: Stored) {
+        if (state.copy(latest = after.latest) == after) change(before.copy(latest = state.latest))
+    }
+
     /** Null for a book that was only marked, never listened to. */
     private fun asKept(r: ProgressRecord, base: String?): KeptPlace? {
         val file = r.partFileId?.ifEmpty { null } ?: return null
@@ -362,13 +395,16 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         return KeptPlace(file, offsetMs, r.bookPositionMs, r.speed, r.finished, listenedAtOf(r), base)
     }
 
-    // ---- for [Sender]
+    // ---- for [Sender] and [LookFirst]
 
-    /** Drive has listening from these [times]: what is heard from now on is later. */
+    /**
+     * Drive has listening from these [times]: what is heard from now on is later. [stops]: and something that is
+     * the engine's to settle, as with [stop].
+     */
     @Synchronized
-    fun saw(times: List<Long>) {
+    fun saw(times: List<Long>, stops: Boolean = false) {
         val id = state.handoff?.book?.id ?: return
-        change(state.copy(latest = state.latest.knowing(id, times)))
+        change(state.copy(latest = state.latest.knowing(id, times), stopped = state.stopped || stops))
     }
 
     /** Before the write: its answer may get lost, or the process may end first. */

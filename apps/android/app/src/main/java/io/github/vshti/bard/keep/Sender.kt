@@ -29,6 +29,10 @@ fun runAgain(sent: Sent, state: Stored?): Boolean = sent == Sent.Later || state?
 /** While playing, native sends at most this often. */
 private const val PLAYING_EVERY_MS = 120_000L
 
+/** Null also for the record of another book: that is not what belongs in this file. */
+internal fun recordIn(text: String, bookId: String) =
+    (parseRecord(text) as? Parsed.Known)?.record?.takeIf { it.bookId == bookId }
+
 /** Sends the place to Drive, only over the version this phone knows. Everything else is left to the engine. */
 class Sender(
     private val store: PlaceStore,
@@ -62,10 +66,6 @@ class Sender(
         return if (last == null || clock.elapsedMs() - last >= PLAYING_EVERY_MS) sendNow() else null
     }
 
-    /** Null also for the record of another book: that is not what belongs in this file. */
-    private fun recordIn(text: String, bookId: String) =
-        (parseRecord(text) as? Parsed.Known)?.record?.takeIf { it.bookId == bookId }
-
     private suspend fun attempt(): Sent {
         if (!store.read()) return Sent.Later
         val before = store.state
@@ -91,7 +91,9 @@ class Sender(
                 return Sent.Kept
             }
         }
-        return when (val written = files.write(book.fileName, what.record.toJson(), ownership::maySend)) {
+        // Asked just before the request: a look can have found something newer meanwhile.
+        fun mayWrite() = ownership.maySend() && store.state.run { sending == what && !stopped }
+        return when (val written = files.write(book.fileName, what.record.toJson(), ::mayWrite)) {
             is Written.Done -> {
                 store.written(what, what.record, written.version)
                 Sent.Written

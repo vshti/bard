@@ -17,7 +17,9 @@ class ControllersTest {
     }
 
     @Test fun aButtonStartsBardOnlyWhenThereIsSomethingToPlay() {
-        assertFalse(canStartPlaying(null, signedOut = false))
+        // The phone doesn't give what is stored: Play says so, or waits for it.
+        assertTrue(canStartPlaying(null, signedOut = false))
+        assertFalse(canStartPlaying(null, signedOut = true))
         assertFalse(canStartPlaying(Stored(), signedOut = false))
         assertFalse(canStartPlaying(Stored(handoff(record())), signedOut = true))
         assertTrue(canStartPlaying(Stored(handoff(record())), signedOut = false))

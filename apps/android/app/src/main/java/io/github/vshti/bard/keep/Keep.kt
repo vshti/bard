@@ -1,8 +1,6 @@
 package io.github.vshti.bard.keep
 
 import io.github.vshti.bard.drive.AppFiles
-import io.github.vshti.bard.place.Place
-import io.github.vshti.bard.place.ProgressRecord
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -30,6 +28,7 @@ class Keep(
     private val store = PlaceStore(disk, clock)
     private val ownership = Ownership(store, clock, retry)
     private val sender = Sender(store, files, ownership, clock, retry)
+    private val lookFirst = LookFirst(store, files, ownership)
 
     private val turns = CoroutineScope(SupervisorJob() + background.limitedParallelism(1))
     private fun <T> inTurn(step: suspend () -> T): Deferred<T> = turns.async { step() }
@@ -49,8 +48,10 @@ class Keep(
 
     fun save(place: HeardPlace): Deferred<Saving> = inTurn { ownership.save(place) }
     fun seek(place: HeardPlace): Deferred<Saving> = inTurn { ownership.seek(place) }
-    fun move(record: ProgressRecord, version: String, to: Place, deviceName: String): Deferred<Saving> =
-        inTurn { ownership.move(record, version, to, deviceName) }
+
+    /** Before a late Play. Whoever waits for it no longer calls [LookTurn.end], and [undo] if that says it moved. */
+    fun look(turn: LookTurn): Deferred<Look> = inTurn { lookFirst.lookFirst(turn) }
+    fun undo(turn: LookTurn): Deferred<Unit> = inTurn { lookFirst.undo(turn) }
     fun settleGoTo(): Deferred<Boolean> = inTurn { store.settleGoTo() }
     fun followGoTo(): Deferred<Boolean> = inTurn { store.followGoTo() }
 

@@ -99,6 +99,9 @@ class TestDisk(val dir: File) : Phones {
     var unreadable = 0
     var killAt: String? = null
     val steps = mutableListOf<String>()
+
+    /** What happens elsewhere while a step is taken. */
+    var onStep: (String) -> Unit = {}
     override fun open(): Disk = object : Disk {
         private val folder = folder()
         override fun read(): String? {
@@ -118,6 +121,7 @@ class TestDisk(val dir: File) : Phones {
 
     private fun folder() = FolderDisk(dir) { step ->
         steps += step
+        onStep(step)
         if (step == killAt) {
             killAt = null
             // What was being written may be there in part.
@@ -228,7 +232,9 @@ val HttpRequest.isWrite get() = method != "GET"
 class TestGoogle(private val drive: MemoryDrive) : Google {
     var cached = drive.token
     var fails = false
+    var takesMs = 0L
     override suspend fun authorize(): Grant {
+        delay(takesMs)
         if (fails) throw IOException("somebody@example.com")
         return Grant(cached, SCOPES, needsUi = false)
     }
@@ -246,6 +252,7 @@ class Phone(disk: Phones, val clock: TestClock, drive: MemoryDrive, val retry: F
     val store = PlaceStore(disk.open(), clock).also { it.read() }
     val ownership = Ownership(store, clock, retry)
     val sender = Sender(store, files, ownership, clock, retry)
+    val look = LookFirst(store, files, ownership)
 
     /** The player is there now. */
     fun heard(file: String, ms: Long, finished: Boolean = false) = heard(file, ms, clock.nowMs(), finished)

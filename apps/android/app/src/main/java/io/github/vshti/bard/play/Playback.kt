@@ -7,17 +7,20 @@ import io.github.vshti.bard.keep.HandedSettings
 import io.github.vshti.bard.keep.Handoff
 import io.github.vshti.bard.keep.HeardPlace
 import io.github.vshti.bard.keep.Keep
+import io.github.vshti.bard.keep.LOOK_MS
 import io.github.vshti.bard.keep.Live
+import io.github.vshti.bard.keep.Look
+import io.github.vshti.bard.keep.LookTurn
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.Saving
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.TAKEOVER_MS
+import io.github.vshti.bard.keep.looksFirst
 import io.github.vshti.bard.place.BookParts
 import io.github.vshti.bard.place.Part
 import io.github.vshti.bard.place.Place
 import io.github.vshti.bard.place.bookMsAt
 import io.github.vshti.bard.place.findPlace
-import io.github.vshti.bard.place.listenedAtOf
 import io.github.vshti.bard.place.timeOf
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.math.abs
@@ -26,7 +29,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -99,6 +104,9 @@ fun rewindMs(pausedMs: Long): Long = when {
     else -> 0
 }
 
+/** As the web app's `useSpeed`: a record can hold any number. */
+private fun usableRate(rate: Double): Double = (rate.coerceIn(0.5, 3.0) * 10).roundToInt() / 10.0
+
 /**
  * Plays, and sees to it that the place is kept: what to do on each event, and when to save and send.
  * There is one for the whole process, and it outlives the service. Everything here is called on the
@@ -117,6 +125,8 @@ class Playback(
     private val audioMode: () -> Int,
     /** Sound is wanted, so the service has to be there. */
     private val startService: () -> Unit,
+    /** Keeps the phone awake on the way from Play to the sound; from there on the engine does. */
+    private val stayAwake: (Boolean) -> Unit,
 ) : EngineListener {
     private val listeners = LinkedHashSet<PlaybackListener>()
 
@@ -168,14 +178,14 @@ class Playback(
     private var toldChapterEndMs = 0L
     private var told: Pair<PlayState, Trouble?>? = null
 
-    /**
-     * Task 9: the look in Drive before a late Play. It runs when a chosen place has been followed and
-     * before there is sound; a pause meanwhile cancels it.
-     */
-    var beforePlay: (suspend () -> Unit)? = null
+    /** The screens loaded this place then, and there was no sound or pause since. */
+    private var loadedAtMs: Long? = null
 
-    /** When Drive was last looked at, for [Live.lookedAtMs]. */
-    var lookedAtMs: Long? = null
+    /** The look in Drive that Play waits for. */
+    private var looking: LookTurn? = null
+
+    /** When the last look began that Drive answered, and that left nothing to the screens. */
+    private var lookedAtMs: Long? = null
 
     init {
         engine.listener = this
@@ -189,8 +199,8 @@ class Playback(
     val state: PlayState
         get() = when {
             wants -> if (started) PlayState.Playing else PlayState.Loading
-            fileIds.isEmpty() -> PlayState.Idle
             trouble == Trouble.CantPlay -> PlayState.Error
+            fileIds.isEmpty() -> PlayState.Idle
             atEnd -> PlayState.Ended
             engine.loaded && !opened -> PlayState.Loading
             else -> PlayState.Paused
@@ -235,6 +245,7 @@ class Playback(
     /** Loads, and stays paused. That is no listening, so nothing is saved for the new place. */
     fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long): Boolean = fromScreens {
         require(partIndex in fileIds.indices)
+        endLook()
         if (wants) {
             follow()
             save()
@@ -243,6 +254,7 @@ class Playback(
         keep.settleGoTo()
         open(fileIds, Spot(partIndex, maxOf(0, offsetMs)))
         pausedAtMs = null
+        loadedAtMs = clock.nowMs()
         engine.load(fileIds, at, play = false)
         applySettings()
         changed()
@@ -263,7 +275,7 @@ class Playback(
     fun skip(deltaMs: Long): Boolean = fromScreens { if (fileIds.isNotEmpty()) moveTo(spotAfter(deltaMs)) }
 
     fun setRate(rate: Double): Boolean = fromScreens {
-        speed = (rate.coerceIn(0.5, 3.0) * 10).roundToInt() / 10.0
+        speed = usableRate(rate)
         engine.rate = speed
         changed()
     }
@@ -396,7 +408,8 @@ class Playback(
         }
         when {
             chosen -> if (wants && starting == null) followChosen()
-            wants -> save()
+            // On the way to the sound there is nothing new to save.
+            wants && starting == null -> save()
             left != null && !left.isAt(last) -> store(left)
         }
     }
@@ -465,6 +478,7 @@ class Playback(
 
     /** The listener goes to [to]. */
     private fun moveTo(to: Spot) {
+        endLook()
         follow()
         val length = engine.lengthOf(to.partIndex).takeIf { engine.loaded }
         at = if (length != null && to.offsetMs > length + PAST_END_MS) {
@@ -522,9 +536,10 @@ class Playback(
         return Next(handoff, stored.goTo ?: stored.place, chosen = stored.goTo != null)
     }
 
-    private fun spotOf(next: Next): Spot {
-        val parts = next.handoff.book.files.parts
-        val found = next.place?.let { findPlace(it, parts) } ?: return Spot(0, 0)
+    private fun spotOf(next: Next): Spot = next.place?.let { spotOf(it, next.handoff.book.files.parts) } ?: Spot(0, 0)
+
+    private fun spotOf(place: Place, parts: List<Part>): Spot {
+        val found = findPlace(place, parts)
         val offsetMs = if (found.gone) beforeEnd(found.offsetMs, parts[found.partIndex].durationMs) else found.offsetMs
         return Spot(found.partIndex, offsetMs)
     }
@@ -535,14 +550,10 @@ class Playback(
         val stored = keep.state!!
         engine.unload()
         open(next.handoff.book.files.parts.map { it.fileId }, spotOf(next))
-        speed = next.handoff.speed
+        speed = usableRate(stored.speed!!)
         takeSleep(next.handoff)
         applySettings()
-        pausedAtMs = when {
-            next.chosen || stored.followed -> null
-            stored.kept != null -> timeOf(stored.kept.listenedAt)
-            else -> stored.record?.let { timeOf(listenedAtOf(it)) }
-        }?.takeIf { it > 0 }
+        pausedAtMs = if (next.chosen || stored.followed) null else stored.lastHeardMs
         if (next.chosen) {
             // On disk before the sound. It is saved as heard only once there was some.
             keep.followGoTo().await()
@@ -552,7 +563,9 @@ class Playback(
     }
 
     private fun open(fileIds: List<String>, at: Spot) {
+        if (fileIds != this.fileIds) lookedAtMs = null
         this.fileIds = fileIds
+        loadedAtMs = null
         this.at = at
         opened = false
         before = null
@@ -600,19 +613,67 @@ class Playback(
     /** Play when native does it all. */
     private fun resume() {
         if (goOn()) return
+        stayAwake(true)
         begin()
         starting = scope.launch {
-            keep.read().await()
+            val hasRead = keep.read().await()
             noticeOwner()
             if (!take()) {
                 wantNoSound()
+                // The place is there, but the phone doesn't give it. Without a word it would look like a broken button.
+                if (!hasRead) trouble = Trouble.CantPlay
                 changed()
-                listeners.toList().forEach { it.rested() }
+                if (hasRead) listeners.toList().forEach { it.rested() }
                 return@launch
             }
-            beforePlay?.invoke()
+            lookFirst()
             makeSound(rewinds = true)
         }
+    }
+
+    /**
+     * After a long pause: is there newer listening in Drive? Then it plays from there. It takes [LOOK_MS] at
+     * most, and whatever goes wrong, it plays from here.
+     */
+    private suspend fun lookFirst() {
+        val stored = keep.state
+        val book = stored?.handoff?.book
+        if (!isNative || book == null || !isLoaded(book)) return
+        val beganMs = clock.nowMs()
+        if (!looksFirst(stored, beganMs, pausedAtMs ?: loadedAtMs ?: stored.lastHeardMs, lookedAtMs)) return
+        val look = LookTurn().also { looking = it }
+        // A place that is being saved counts too: this goes after it.
+        val answer = keep.look(look)
+        try {
+            withTimeoutOrNull(LOOK_MS) { answer.join() }
+        } finally {
+            answer.cancel()
+        }
+        currentCoroutineContext().ensureActive()
+        looking = null
+        when (val found = look.end()) {
+            is Look.Move -> goThere(found, book)
+            Look.Stay -> Unit
+            Look.Leave, Look.NoAnswer -> return
+        }
+        lookedAtMs = beganMs
+    }
+
+    /** Native has moved. That is no listening yet, so nothing is saved, and the pause is that of the other device. */
+    private fun goThere(move: Look.Move, book: HandedBook) {
+        engine.unload()
+        open(fileIds, spotOf(move.to, book.files.parts))
+        speed = usableRate(move.record.speed)
+        applySettings()
+        pausedAtMs = timeOf(move.to.listenedAt).takeIf { it > 0 }
+        changed()
+    }
+
+    /** Somebody pauses, or goes elsewhere: that counts, also when the look has moved just now. */
+    private fun endLook() {
+        val look = looking ?: return
+        looking = null
+        if (look.end() is Look.Move) keep.undo(look)
     }
 
     private fun makeSound(rewinds: Boolean) {
@@ -648,6 +709,8 @@ class Playback(
 
     /** No sound is wanted any more. */
     private fun wantNoSound() {
+        endLook()
+        stayAwake(false)
         starting?.cancel()
         starting = null
         ticker?.cancel()
@@ -815,12 +878,14 @@ class Playback(
         follow()
         sounding = on && wants
         if (sounding) {
+            stayAwake(false)
             before = null
             heard = true
             heardAtMs = clock.nowMs()
             started = true
             fromRest = false
             pausedAtMs = null
+            loadedAtMs = null
         }
         changed()
     }

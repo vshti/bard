@@ -29,6 +29,8 @@ class ChapterPlayer(
     private val playback: Playback,
     private val coverOf: (bookId: String) -> ByteArray?,
     private val textOf: (Trouble) -> String,
+    /** The title while the book can't be read from the phone, and only the trouble can be shown. */
+    private val appName: String,
 ) : SimpleBasePlayer(Looper.getMainLooper()), PlaybackListener {
     init {
         playback.add(this)
@@ -42,7 +44,8 @@ class ChapterPlayer(
             .setPlayWhenReady(playback.wantsSound, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackParameters(PlaybackParameters(playback.rate.toFloat()))
         playback.settings?.run { state.setSeekBackIncrementMs(maxOf(1, skipBackMs)).setSeekForwardIncrementMs(maxOf(1, skipForwardMs)) }
-        val (book, spot) = playback.shown ?: return state.setPlaybackState(STATE_IDLE).build()
+        val (book, spot) = playback.shown ?: return playback.problem?.let { state.showing(it) }
+            ?: state.setPlaybackState(STATE_IDLE).build()
 
         val chapter = book.shownAt(spot)
         val line = playback.problem?.let(textOf) ?: book.title
@@ -76,6 +79,13 @@ class ChapterPlayer(
                 else PositionSupplier.getConstant(chapter.positionMs),
             )
             .build()
+    }
+
+    private fun State.Builder.showing(trouble: Trouble): State {
+        val about = MediaMetadata.Builder().setTitle(appName).setArtist(textOf(trouble)).setIsBrowsable(false).setIsPlayable(true).build()
+        val item = MediaItemData.Builder("trouble")
+            .setMediaItem(MediaItem.Builder().setMediaId("trouble").setMediaMetadata(about).build()).setMediaMetadata(about).build()
+        return setPlaylist(listOf(item)).setPlaybackState(STATE_READY).build()
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> =
