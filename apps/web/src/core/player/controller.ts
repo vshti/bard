@@ -221,6 +221,12 @@ export interface ControllerDeps {
   ownsPlace?: () => Promise<boolean>;
   /** Plan 3.1 (R12), with `ownsPlace`: the same for commands to the player and looks in Drive, which need a real yes. */
   mayCommand?: () => Promise<boolean>;
+  /**
+   * Plan 3.1 (R22): whether to ask this, though following is on. The bar can
+   * hold one place, and following would put another in the place of the one it
+   * has now.
+   */
+  mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
 }
 
 /** Waits for `p`, which never rejects, but no longer than `ms`. */
@@ -293,6 +299,7 @@ export class PlayerController {
   private readonly lookAgain?: (bookId: string) => Promise<FreshParts | null>;
   private readonly ownsPlace?: () => Promise<boolean>;
   private readonly mayCommand?: () => Promise<boolean>;
+  private readonly mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
   /** Plan 3.1: `Session.goTo`. */
   private goTo: FilePlace | null = null;
   /** An Undo that has yet to be applied, and found the place known. */
@@ -377,6 +384,7 @@ export class PlayerController {
     this.artworkFor = deps.artworkFor;
     this.lookAgain = deps.lookAgain?.bind(deps);
     this.ownsPlace = deps.ownsPlace;
+    this.mustAsk = deps.mustAsk?.bind(deps);
     if (deps.mayCommand) {
       this.mayCommand = async () => {
         const gen = this.openGen;
@@ -1104,6 +1112,20 @@ export class PlayerController {
         if (this.pendingDecision || (pending && this.isUsers(pending))) {
           if (pending) this.ask(pending, result !== question);
           return result;
+        }
+        if (pending && this.mustAsk) {
+          const must = await this.mustAsk(pending, bookId);
+          if (gen !== this.openGen || this.undoing) return overtaken;
+          if (answers !== this.answers) {
+            result = null;
+            tries--;
+            continue;
+          }
+          if (must) {
+            if (this.playing) this.unanswered = true; // R4: nothing pauses. The pause asks.
+            else this.ask(pending, result !== question);
+            return result;
+          }
         }
         if (pending) asked = pending;
 

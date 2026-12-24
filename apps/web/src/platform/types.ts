@@ -12,6 +12,7 @@
  */
 
 import type { TokenProvider } from '../core/drive/driveClient';
+import type { PendingOpenResult } from '../core/sync/records';
 import type { Book } from '../core/types';
 
 /**
@@ -130,6 +131,8 @@ export interface Handover {
    * at. Unlike `owns`, no answer is a no: then the place is taken back again.
    */
   mayCommand(): Promise<boolean>;
+  /** Whether following the answer to this would drop the only copy of a place that was left. */
+  mustAsk(question: PendingOpenResult, bookId: string): Promise<boolean>;
   dispose(): void;
 }
 

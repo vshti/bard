@@ -197,6 +197,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       ? {
           ownsPlace: async () => (await ctx.handover?.owns()) ?? false,
           mayCommand: async () => (await ctx.handover?.mayCommand()) ?? false,
+          mustAsk: async (question, bookId) => (await ctx.handover?.mustAsk(question, bookId)) ?? false,
         }
       : {}),
     now: deps.now && (() => deps.now!().getTime()),

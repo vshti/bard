@@ -1730,6 +1730,129 @@ describe('a place that was chosen is followed only once', () => {
   });
 });
 
+/**
+ * Ruling R22: natively, Play went from minute 40 to the iPad's 90, and that was heard on to 130, not in
+ * Drive. Then the iPad was at 200. A second move would have dropped the 130, so native stayed, and sends
+ * nothing more.
+ */
+describe('a second move that native did not make, as it held unsent listening', () => {
+  /** Off screen, just before Bard is opened. */
+  async function left(follow = true, playing = false): Promise<void> {
+    await started(follow);
+    await phone.leave();
+    phone.native.play();
+    phone.native.hear(40 * MIN);
+    phone.native.stop();
+    const from = phone.native.kept!;
+    await wait(2 * MIN);
+    ipad(90);
+    phone.native.known = { record: remoteRecord(drive)!, version: drive.appData(NAME)!.version, heard: false };
+    phone.native.kept = null;
+    phone.native.moved = { from, toMs: 90 * MIN, deviceName: 'iPad' };
+    await wait(1_000);
+    phone.native.play();
+    phone.native.hear(130 * MIN);
+    phone.native.stop();
+    await wait(2 * MIN);
+    ipad(200);
+    await wait(MIN);
+    if (!playing) return;
+    phone.native.play();
+    phone.native.hear(131 * MIN);
+  }
+  /** What the question offers, in minutes. */
+  const offered = (): number[] => {
+    const places = [...JSON.stringify(get(openResult) ?? null).matchAll(/"partOffsetMs":(\d+)/g)].map((m) => Number(m[1]) / MIN);
+    return [...new Set(places)].sort((a, b) => a - b);
+  };
+  const bar40 = { previous: { partOffsetMs: 40 * MIN } };
+
+  test.each([true, false])('it asks, and Undo still leads to the place before the first move; following: %s', async (follow) => {
+    await left(follow);
+    await phone.comeBack();
+    await wait(3_000);
+    expect(offered()).toEqual([130, 200]);
+    expect(get(positionMove)).toMatchObject(bar40);
+    expect(phone.kv.map.get(`moved/${BOOK}`)).toMatchObject({ move: bar40 });
+  });
+
+  test('while it plays the sound goes on; the pause asks', async () => {
+    await left(true, true);
+    phone.player.calls.length = 0;
+    await phone.comeBack();
+    await wait(3_000);
+    expect(phone.player.calls.filter((c) => /load|play|pause|seek/.test(c))).toEqual([]);
+    expect(state()).toMatchObject({ bookMs: 131 * MIN, playing: true });
+    phone.player.reach(132 * MIN);
+    await wait(MIN);
+    // The bar has been on screen long enough by now, and nobody wanted it.
+    expect(get(positionMove)).toBeNull();
+    phone.player.pause();
+    await wait(3_000);
+    expect(offered()).toEqual(expect.arrayContaining([132, 200]));
+  });
+
+  test('the page ends while it plays: it asks next time', async () => {
+    await left(true, true);
+    await phone.comeBack();
+    await wait(MIN);
+    phone.kill();
+    phone.player.loaded = null;
+    phone.player.state = 'idle';
+    phone.native.onScreenNow = true;
+    await phone.boot();
+    await phone.open();
+    await wait(3_000);
+    expect(offered()).toEqual(expect.arrayContaining([131, 200]));
+  });
+
+  test('answered: the place that was not chosen is not asked about again, and Undo still leads back', async () => {
+    await left();
+    await phone.comeBack();
+    await wait(3_000);
+    const question = get(openResult)!;
+    if (question.kind === 'conflict') await phone.ctx.controller.chooseEntry(question.entries.find((e) => e.deviceId === 'ipad')!);
+    else if (question.kind === 'other-device') await phone.ctx.controller.choose(question.remote);
+    await wait(3_000);
+    expect([get(openResult), state().bookMs / MIN, drivePlace()]).toEqual([null, 200, 200]);
+    expect(get(positionMove)).toMatchObject(bar40);
+    await phone.ctx.controller.recheck();
+    await rest();
+    expect(get(openResult)).toBeNull();
+  });
+
+  test('the page ends before Drive has answered: it asks next time', async () => {
+    await left();
+    phone.offline = true;
+    await phone.comeBack();
+    phone.kill();
+    phone.player.loaded = null;
+    phone.native.onScreenNow = true;
+    phone.offline = false;
+    await phone.boot();
+    await phone.open();
+    await wait(3_000);
+    expect(offered()).toEqual([130, 200]);
+    expect(phone.kv.map.get(`moved/${BOOK}`)).toMatchObject({ move: bar40 });
+  });
+
+  test('once what was heard is in Drive, Bard follows again', async () => {
+    await left();
+    const theirs = remoteRecord(drive)!;
+    drive.writeAppData(NAME, JSON.stringify(phone.native.known!.record));
+    phone.native.known = { ...phone.native.known!, version: drive.appData(NAME)!.version };
+    phone.native.kept = { ...phone.native.kept!, base: phone.native.known.version };
+    await phone.comeBack();
+    await wait(3_000);
+    expect(drivePlace()).toBe(130);
+    await wait(2 * MIN);
+    ipad(theirs.partOffsetMs / MIN);
+    await phone.ctx.controller.recheck();
+    await rest();
+    expect([get(openResult), state().bookMs / MIN]).toEqual([null, 200]);
+  });
+});
+
 describe('an Undo nobody had time to use', () => {
   const from40 = { previous: { partOffsetMs: 40 * MIN } };
   /** Natively, Play went from minute 40 to the iPad's 90 and goes on. */

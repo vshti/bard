@@ -116,7 +116,14 @@ export interface NativeReturn {
    * the last place before it. That is no longer in `kept`, which is null until
    * something is heard at the new place. After another move before `returned`
    * accepts, `from` stays the first one there was, and `toMs` and `deviceName`
-   * are the new ones.
+   * are the new ones. If that first one was null, the place left now becomes it.
+   *
+   * A move never drops a place that is not in Drive (R22). With a `from` there
+   * is no room for `kept`, so then the native part does not move: it plays on
+   * from `kept` and sends nothing for this book until the next hand-off. All of
+   * it comes back here, and the screens find the newer place in Drive, as it is
+   * on another version than `kept.base`. They ask then, also with
+   * `followLastPosition`, as the bar has room for `from` only.
    */
   moved: { from: KeptPlace | null; toMs: number; deviceName: string } | null;
   /** The player as it is now; null when it has nothing loaded. */

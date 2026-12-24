@@ -12,7 +12,7 @@ import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
-import { entryOf, type ProgressRecord } from '../../core/sync/records';
+import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
@@ -59,7 +59,15 @@ interface KeptMove {
   handed?: true;
   /** The user has closed or used its bar, but the native part may still give the move again. */
   done?: true;
+  /**
+   * R22: it came with listening that Drive lacked, so native did not move again, and Bard doesn't either: it
+   * asks. That outlasts the bar, until the place here is settled. These are the times of the places that native
+   * knew in Drive: what it went to is no news.
+   */
+  asks?: string[];
 }
+/** The places in a record, with their times. */
+const timesOf = (r: ProgressRecord): ConflictEntry[] => [entryOf(r), ...(r.pendingConflict ?? [])];
 /** The last `goTo.n` that was given out. */
 const CHOICE_KEY = 'handover/choice';
 /** Where a part of a native return goes that can't be read: nothing is thrown away. */
@@ -323,7 +331,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return { bookId, toMs, deviceName, previous };
   }
 
-  async function keepMove(move: PositionMove): Promise<KeptMove> {
+  async function keepMove(move: PositionMove, asks?: string[]): Promise<KeptMove> {
     const before = await local.get<KeptMove>(moveKey(move.bookId));
     // The same one again, except when the user chose it just now and was cut short.
     const goesOn = !!before && sameMove(before.move, move) && (!move.cut || !!before.move.cut);
@@ -333,6 +341,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       shownMs: goesOn ? (before.shownMs ?? 0) : 0,
       ...(move.cut && headed === move.bookId ? { handed: true } : {}),
       ...(goesOn && before.done ? { done: true } : {}),
+      ...(asks ? { asks } : goesOn && before.asks ? { asks: before.asks } : {}),
     };
     await local.set<KeptMove>(moveKey(move.bookId), kept);
     return kept;
@@ -384,8 +393,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     dropping = bookId;
     void inMoves(async () => {
       if (!(await owns())) return;
-      const kept = phase === 'stored' ? await local.get<KeptMove>(moveKey(bookId)) : undefined;
-      if (kept) await local.set<KeptMove>(moveKey(bookId), { ...kept, done: true });
+      const kept = await local.get<KeptMove>(moveKey(bookId));
+      if (kept && (phase === 'stored' || (await stillAsks(kept)))) await local.set<KeptMove>(moveKey(bookId), { ...kept, done: true });
       else await local.del(moveKey(bookId));
     })
       .catch(() => {})
@@ -404,16 +413,34 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       const { atMs, shownMs = 0, handed } = kept;
       // Not when the book was listened to since: the native part may just have played on, with nobody looking.
       const seen = shownMs >= SHOW_WHILE_PLAYING_MS || Date.now() - atMs > MOVE_KEPT_MS;
-      if (seen || (cut && (handed || isThere(move)))) await local.del(moveKey(bookId));
+      if (seen && (await stillAsks(kept))) await local.set<KeptMove>(moveKey(bookId), { ...kept, done: true });
+      else if (seen || (cut && (handed || isThere(move)))) await local.del(moveKey(bookId));
       else controller.showMove(move, shownMs);
     }).catch(() => {});
+  }
+
+  /** Whether the place here is still not settled in Drive; after that a move is like any other. */
+  async function stillAsks({ asks, atMs, move: { bookId } }: KeptMove): Promise<boolean> {
+    if (!asks || Date.now() - atMs > MOVE_KEPT_MS) return false;
+    if ((await local.get(`syncq/progress/${bookId}.json`)) !== undefined) return true;
+    return !!(await local.get<ProgressRecord>(`progress/${bookId}`))?.pendingConflict?.length;
+  }
+
+  /** R22: following would put the place here in the bar, over the one that a move of the native part left. */
+  async function mustAsk(question: PendingOpenResult, bookId: string): Promise<boolean> {
+    const kept = await inMoves(() => local.get<KeptMove>(moveKey(bookId))).catch(() => undefined);
+    if (!kept?.asks) return false;
+    const places = question.kind === 'conflict' ? question.entries : timesOf(question.remote);
+    const isNew = places.some((p) => p.deviceId !== sync.deviceId && !kept.asks!.includes(p.listenedAt));
+    return isNew && (question.kind === 'conflict' || (await stillAsks(kept)));
   }
 
   /** The native part has accepted, so it won't give an answered move again. */
   function dropDone(): void {
     void inMoves(async () => {
       for (const key of await local.keys(moveKey(''))) {
-        if ((await local.get<KeptMove>(key))?.done && phase === 'here') await local.del(key);
+        const kept = await local.get<KeptMove>(key);
+        if (kept?.done && !(await stillAsks(kept)) && phase === 'here') await local.del(key);
       }
     }).catch(() => {});
   }
@@ -502,8 +529,9 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const moved = JSON.stringify(place?.moved ?? null);
     let move = place && !(again && moved === lastMoved) ? moveOf(place) : null;
     let kept: KeptMove | null = null;
+    const asks = place?.kept && place.moved?.from ? (place.known ? timesOf(place.known.record).map((p) => p.listenedAt) : []) : undefined;
     // First: it may be the only copy of the place that was left.
-    const keep = async (m: PositionMove): Promise<void> => void (kept = await inMoves(() => keepMove(m)));
+    const keep = async (m: PositionMove): Promise<void> => void (kept = await inMoves(() => keepMove(m, asks)));
     if (move?.previous) await keep(move);
     if (place) {
       await sync.takeBack(place, {
@@ -713,7 +741,10 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),
     settings.subscribe(refresh),
-    sync.onDriveSeen(refresh),
+    sync.onDriveSeen(() => {
+      refresh();
+      dropDone(); // one that had to ask until now
+    }),
     sync.onChange((c) => {
       if (c.kind === 'forget') void inMoves(() => local.del(moveKey(c.bookId))).catch(() => {});
       refresh();
@@ -730,6 +761,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     ready: () => (usable ? Promise.resolve(visits) : new Promise((resolve, reject) => waiters.push({ resolve, reject }))),
     owns,
     mayCommand,
+    mustAsk,
     dispose() {
       disposed = true;
       for (const stop of stops) stop();
