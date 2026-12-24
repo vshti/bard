@@ -54,6 +54,26 @@ test('opens at the newest position, and Undo goes back', async ({ page }) => {
   await expect(chapter(page)).toHaveText('0:12');
 });
 
+test('tapped while another book plays, a book opens where it was left', async ({ page }) => {
+  const inDrive = (): Promise<number> =>
+    page.evaluate(() => {
+      const { drive } = (window as unknown as { __demo: { drive: { appData(n: string): { text: string } } } }).__demo;
+      return (JSON.parse(drive.appData('progress/demo-lantern-m4b.json').text) as { bookPositionMs: number }).bookPositionMs;
+    });
+  await gotoDemo(page, { scenario: 'follow' });
+  await openBook(page, BOOK);
+  await expect(chapter(page)).toHaveText('0:20');
+  await openBook(page, 'The Quiet Engine');
+  await page.getByRole('button', { name: 'Play', exact: true }).first().dispatchEvent('click');
+  await expect(page.getByRole('button', { name: 'Pause', exact: true }).first()).toBeAttached();
+  await page.waitForTimeout(1_500); // some sound, so there is a place to save
+  await openBook(page, BOOK);
+  await expect(page.locator('.player')).toContainText(BOOK);
+  await page.waitForTimeout(1_000); // a wrong place would be saved by now
+  await expect(chapter(page)).toHaveText('0:20');
+  expect(await inDrive()).toBe(140_000);
+});
+
 test('a place whose file is gone: about the same time, and says so', async ({ page }) => {
   await gotoDemo(page, { scenario: 'gone' });
   await openBook(page, BOOK);

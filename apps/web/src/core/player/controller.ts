@@ -420,16 +420,23 @@ export class PlayerController {
    * later `open()` has overtaken returns `superseded` and touches nothing.
    */
   async open(book: Book, entry: IndexEntry): Promise<ControllerOpenResult> {
-    const gen = ++this.openGen;
+    const asked = ++this.openGen;
     const incoming = (this.incoming = { book, entry });
     this.starting = null;
     // m1: the previous book never plays behind a prompt, and its `ended`
     // can't mark the new book finished. Its position is saved first.
     if (this.bookId !== null) {
       this.player.pause();
-      await this.saveIfChanged(); // the pause event usually saved it already
-      if (gen !== this.openGen) return { kind: 'superseded' };
+      try {
+        await this.saveIfChanged(); // the pause event usually saved it already
+      } catch (e) {
+        if (this.incoming === incoming) this.incoming = null; // the previous book stays
+        throw e;
+      }
+      if (asked !== this.openGen) return { kind: 'superseded' };
     }
+    // Until here all was about the previous book: its last save, or an Undo tapped meanwhile, must not count for this one.
+    const gen = ++this.openGen;
     ({ book, entry } = incoming); // renamed meanwhile
     this.incoming = null;
     this.stopSaveTicker();
@@ -995,7 +1002,8 @@ export class PlayerController {
   // ------------------------------------------------------------ transport
 
   async togglePlay(): Promise<void> {
-    if (this.bookId === null || !this.positionKnown) return;
+    const { bookId } = this;
+    if (bookId === null || !this.positionKnown) return;
     if (this.playing) {
       this.player.pause();
       return;
@@ -1016,6 +1024,7 @@ export class PlayerController {
       const rewind = rewindAmountMs(pausedMs);
       if (rewind > 0) await this.moveTo(this.spotAfter(-rewind), this.rewoundFrom ?? this.at);
     }
+    if (this.incoming || bookId !== this.bookId) return; // another one was tapped
     try {
       await this.player.play();
     } catch (err) {
@@ -1208,7 +1217,7 @@ export class PlayerController {
     this.finished = finished;
     this.finishedHere = true;
     await this.saveNow();
-    if (finished && this.onFinished) this.onFinished(this.bookId);
+    if (finished && this.onFinished) this.onFinished(bookId);
   }
 
   // --------------------------------------------------------------- saving
