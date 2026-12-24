@@ -489,4 +489,21 @@ class PlaceStoreTest {
         assertEquals(before, store.state)
         assertEquals(before, store().state)
     }
+
+    // ---- the book is not open on the screens
+
+    @Test fun playStaysAtTheFollowedPlaceUntilTheScreensHaveAnother() {
+        val store = with(record()) { put("unsent", true).put("goTo", goTo(4)) }
+        assertTrue(store.followGoTo())
+        store.stop()
+        store.accept(store.nextId())
+        assertTrue(store.state.stopped)
+        assertTrue(store.update("b1", handoffJson(JSONObject(record().toJson()), "v1"), loaded = false))
+        assertEquals("f3", store.state.place!!.partFileId)
+        assertFalse(store.state.stopped)
+        val later = record("f2", listenedAt = isoOf(NOON))
+        assertTrue(store.update("b1", handoffJson(JSONObject(later.toJson()), "v2"), loaded = false))
+        assertEquals("f2", store.state.place!!.partFileId)
+        assertEquals("v2", store().state.base)
+    }
 }
