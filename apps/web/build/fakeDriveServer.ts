@@ -3,10 +3,11 @@
  * emulator has a Drive to reach (`pnpm -C apps/web fake-drive`). It runs in the
  * Vite dev server of that mode only and is part of no build.
  *
- * Besides Drive's paths it has three routes for tests, all `POST` with JSON:
+ * Besides Drive's paths it has four routes for tests, all `POST` with JSON:
  *   /__test/offline         {"offline": true}  drops every Drive request
  *   /__test/latency         {"ms": 500}        delays every Drive answer
  *   /__test/write-progress  a progress record  writes it as another device would
+ *   /__test/replace-file    {"fileId", "from"}  gives a file the bytes of another one
  *
  * As Drive does, it answers 401 to a request without a Bearer token; any token
  * will do, and none is logged.
@@ -88,6 +89,13 @@ const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unkno
     else drive.addFile('appDataFolder', { name, text });
     return { version: drive.appData(name)!.version };
   },
+  'replace-file': (drive, { fileId, from }) => {
+    const [file, other] = [fileId, from].map((id) => (typeof id === 'string' ? drive.getFileRecord(id) : undefined));
+    if (!file || !other?.bytes) return undefined;
+    file.bytes = other.bytes;
+    file.size = String(other.bytes.length);
+    return {};
+  },
 };
 
 async function testRoute(drive: FakeDrive, name: string, req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -111,7 +119,9 @@ async function testRoute(drive: FakeDrive, name: string, req: IncomingMessage, r
 async function driveRequest(drive: FakeDrive, req: IncomingMessage, res: ServerResponse): Promise<void> {
   // Offline, nothing is answered at all.
   if (!drive.offline && !BEARER.test(req.headers.authorization ?? '')) return send(res, 401);
-  const method = req.method ?? 'GET';
+  // Android's own HTTP client has no PATCH, and Google takes it this way too.
+  const patch = req.method === 'POST' && req.headers['x-http-method-override'] === 'PATCH';
+  const method = patch ? 'PATCH' : (req.method ?? 'GET');
   let body: string | undefined;
   if (method === 'POST' || method === 'PATCH') {
     const text = await bodyOf(req, MOST_UPLOAD_BYTES);

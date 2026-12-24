@@ -63,6 +63,21 @@ describe('Drive over HTTP', () => {
     expect(past.headers.get('content-range')).toBe(`bytes */${file.length}`);
   });
 
+  /** Android's own HTTP client has no PATCH. */
+  it('takes a POST that says it is a PATCH, as Google does', async () => {
+    const drive = new DriveClient({ getToken: async () => 'demo-token' }, toFakeDrive(base));
+    await drive.appDataPut('progress/y.json', '1');
+    const list = (await (await get('/drive/v3/files?spaces=appDataFolder&fields=files(id,name)')).json()) as { files: { id: string; name: string }[] };
+    const { id } = list.files.find((f) => f.name === 'progress/y.json')!;
+    const update = (headers: Record<string, string>) =>
+      fetch(`${base}/upload/drive/v3/files/${id}?uploadType=media`, {
+        method: 'POST', body: '2', headers: { Authorization: 'Bearer any', 'Content-Type': 'application/json', ...headers },
+      });
+    expect((await update({ 'X-HTTP-Method-Override': 'PATCH' })).status).toBe(200);
+    expect((await drive.appDataGet('progress/y.json'))!.text).toBe('2');
+    expect((await update({ 'X-HTTP-Method-Override': 'DELETE' })).status).toBe(400);
+  });
+
   it('serves the library and takes writes, to the app Drive client', async () => {
     const drive = new DriveClient({ getToken: async () => 'demo-token' }, toFakeDrive(base));
     expect((await drive.listChildren('root')).map((n) => n.name)).toEqual(['Audiobooks']);
@@ -158,6 +173,17 @@ describe('test routes', () => {
     const second = (await (await test('write-progress', { ...record, partOffsetMs: 6 })).json()) as { version: string };
     expect(second.version).not.toBe(first.version);
     expect(await drive.appDataList('progress/demo-salt')).toHaveLength(1);
+  });
+
+  it('replace-file puts the bytes of another file in its place', async () => {
+    const whole = async (path: string) => Buffer.from(await (await get(path)).arrayBuffer());
+    const [before, other] = [await whole(AUDIO), await whole(AUDIO.replace('demo-lantern-m4b', 'demo-salt-audio'))];
+    expect(before.equals(other)).toBe(false);
+    expect((await test('replace-file', { fileId: 'demo-lantern-m4b', from: 'demo-salt-audio' })).status).toBe(200);
+    expect((await whole(AUDIO)).equals(other)).toBe(true);
+    expect((await get(AUDIO, { Range: 'bytes=0-1' })).headers.get('content-range')).toBe(`bytes 0-1/${other.length}`);
+    expect((await test('replace-file', { fileId: 'demo-lantern-m4b', from: 'nothing' })).status).toBe(400);
+    expect((await test('replace-file', { fileId: 5 })).status).toBe(400);
   });
 
   it('refuses input that is not what a route takes', async () => {
