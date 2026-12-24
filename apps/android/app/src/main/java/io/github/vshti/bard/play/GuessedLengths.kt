@@ -66,6 +66,10 @@ class GuessedLengths {
         }
     }
 
+    /** The length to go by when ExoPlayer tells [toldMs]; null when that is unset or 0, as nobody knows it then. */
+    fun lengthOf(fileId: String, toldMs: Long): Long? =
+        if (toldMs < 0) null else (realOf(fileId) ?: toldMs).takeIf { it > 0 }
+
     fun realOf(fileId: String) = guesses[fileId]?.realMs
 
     /** Where to go when the file was read to its end and [offsetMs] isn't in it; null when it is, or isn't known. */

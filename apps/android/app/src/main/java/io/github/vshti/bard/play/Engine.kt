@@ -23,6 +23,9 @@ interface Engine {
     fun load(fileIds: List<String>, at: Spot, play: Boolean)
     fun play()
     fun pause()
+
+    /** False when the place can't be found in the file that is open, though the audio may be there. */
+    fun canSeek(to: Spot): Boolean
     fun seek(to: Spot)
     fun unload()
 

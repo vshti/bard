@@ -50,6 +50,9 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
         val guess = unreachableFrom[files[partIndex]] ?: return real(partIndex)
         return guess.takeUnless { partIndex == at.partIndex && spot!!.offsetMs > it }
     }
+    /** That a place can't be found shows only once it is sought. */
+    var tellsTooLate = false
+    override fun canSeek(to: Spot) = tellsTooLate || to.partIndex !in known || !isUnreachable(to)
     private fun isUnreachable(to: Spot) = unreachableFrom[files[to.partIndex]]?.let { to.offsetMs > it } == true
     override val spot: Spot?
         get() = if (!loaded) null else Spot(at.partIndex, at.offsetMs + (sinceMs?.let { ((clock.elapsedMs() - it) * rate).toLong() } ?: 0))

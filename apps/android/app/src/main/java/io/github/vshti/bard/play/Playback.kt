@@ -623,7 +623,9 @@ class Playback(
             rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let { spotAfter(-it) }
             else -> null
         }
-        if (to != null) jumpForPlay(to)
+        // The audio can stand where nothing finds it again: then it goes on right there.
+        if (to != null && (!engine.loaded || engine.canSeek(to))) jumpForPlay(to)
+        if (!wants) return // the jump failed, and that was a pause
         atEnd = false
         fromRest = true
         newsAtMs = clock.elapsedMs()

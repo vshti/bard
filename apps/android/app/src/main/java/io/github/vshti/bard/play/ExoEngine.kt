@@ -85,9 +85,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     private fun lengthToldOf(partIndex: Int): Long? {
         val files = player.currentTimeline
         if (partIndex >= files.windowCount) return null
-        val told = files.getWindow(partIndex, Timeline.Window()).durationMs.takeIf { it != C.TIME_UNSET } ?: return null
-        // ExoPlayer says 0 when everything was skipped on the way to a place.
-        return lengths.realOf(this.files[partIndex]) ?: told
+        return lengths.lengthOf(this.files[partIndex], files.getWindow(partIndex, Timeline.Window()).durationMs)
     }
 
     override fun load(fileIds: List<String>, at: Spot, play: Boolean) {
@@ -105,11 +103,16 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     override fun play() = player.play()
     override fun pause() = player.pause()
+
+    private fun leavesPastGuess(to: Spot) =
+        to.partIndex == player.currentMediaItemIndex && lengthToldOf(to.partIndex) != null && isPastGuess()
+
+    override fun canSeek(to: Spot) =
+        !leavesPastGuess(to) || lengths.canReadUpTo(files[to.partIndex]) || !lengths.doubts(files[to.partIndex], to.offsetMs)
+
     override fun seek(to: Spot) {
-        if (to.partIndex == player.currentMediaItemIndex && lengthToldOf(to.partIndex) != null && isPastGuess()) {
-            if (lengths.canReadUpTo(files[to.partIndex])) return readUpTo(to)
-            if (lengths.doubts(files[to.partIndex], to.offsetMs)) return cantFind(to)
-        }
+        if (!canSeek(to)) return cantFind(to)
+        if (leavesPastGuess(to) && lengths.canReadUpTo(files[to.partIndex])) return readUpTo(to)
         goesTo(to)
         player.seekTo(to.partIndex, to.offsetMs)
     }

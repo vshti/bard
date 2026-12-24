@@ -19,6 +19,21 @@ class GuessedLengthsTest {
         assertFalse(lengths.doubts("f2", 100_000))
     }
 
+    /** ExoPlayer says 0 when everything was skipped on the way to a place: as a length it would pull the place to 0. */
+    @Test fun aLengthOfNothingIsUnknown() {
+        assertNull(lengths.lengthOf("f1", 0))
+        assertNull(lengths.lengthOf("f1", Long.MIN_VALUE + 1)) // not told yet
+        assertEquals(1L, lengths.lengthOf("f1", 1))
+        lengths.guessed("f1", GUESS, canReadUpTo = true)
+        lengths.wrong("f1")
+        lengths.wasRead("f1", 180_000)
+        assertEquals(180_000L, lengths.lengthOf("f1", 0))
+        assertEquals(180_000L, lengths.lengthOf("f1", GUESS))
+        assertNull(lengths.lengthOf("f1", Long.MIN_VALUE + 1))
+        lengths.wasRead("f1", 0)
+        assertNull(lengths.lengthOf("f1", 0))
+    }
+
     /** ExoPlayer guesses anew each time it opens the file. */
     @Test fun aWrongGuessStaysWrong() {
         lengths.guessed("f1", GUESS, canReadUpTo = true)

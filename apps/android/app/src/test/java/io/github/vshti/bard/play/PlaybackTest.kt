@@ -571,6 +571,38 @@ class PlaybackTest {
         assertAt("f1", 10 * MIN - SECOND) // with the step back after a minute
     }
 
+    /** The audio stands past the guess, where it can't be found again: so there is no step back after the pause. */
+    @Test fun whereItCantSeekItPlaysOnWithoutAStepBack() = bard {
+        engine.unreachableFrom["f1"] = 10 * MIN + 5 * SECOND
+        plays(30 * SECOND)
+        session.pause()
+        pass(2 * MIN)
+        engine.log.clear()
+        session.play()
+        pass(5 * SECOND)
+        assertEquals(PlayState.Playing to null, state to playback.problem)
+        assertEquals(emptyList<String>(), engine.log)
+        assertAt("f1", 10 * MIN + 25 * SECOND)
+    }
+
+    @Test fun whenTheStepBackFailsItStaysSilentAtItsPlace() = bard {
+        engine.unreachableFrom["f1"] = 10 * MIN + 5 * SECOND
+        engine.tellsTooLate = true
+        plays(30 * SECOND)
+        session.pause()
+        pass(2 * MIN)
+        engine.log.clear()
+        val heard = engine.heard.size
+        session.play()
+        pass(MIN)
+        assertEquals(PlayState.Error to Trouble.CantPlay, state to playback.problem)
+        assertFalse(playback.wantsSound)
+        assertFalse("opened anew", engine.log.any { it.startsWith("load") })
+        assertEquals(heard, engine.heard.size)
+        assertAt("f1", 10 * MIN + 20 * SECOND)
+        assertKept("f1", 10 * MIN + 20 * SECOND)
+    }
+
     /** The listener skips on while the file is still being opened: it ends before that. */
     @Test fun aSkipPastTheEndOnTheWayGoesToTheRealEnd() = bard {
         engine.lengths["f1"] = 10 * MIN + 5 * SECOND
