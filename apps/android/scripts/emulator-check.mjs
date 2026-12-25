@@ -812,12 +812,18 @@ const CHECKS = {
     /** Takes the book out of the fake Drive, so it goes last. */
     removes: FROST.id,
     async run(note) {
-      if (!(await placeOf(FROST)) && !(await library()).some((f) => f.id === FROST.id)) throw new NotRun('the book is gone from an earlier run: start the fake Drive anew');
       await start(FROST);
-      await sleep(12 * SECOND);
-      await press('Pause');
+      await screenOff();
+      await playsFor(10 * SECOND);
+      await airplane(true);
+      await sleep(3 * SECOND);
+      await key('MEDIA_PAUSE');
       const { ms } = await untilPaused();
-      note(await inDrive(FROST, ms));
+      await until('the retry job', 15 * SECOND, async () => /RetryJob/.test(await shell(`dumpsys jobscheduler ${APP}`)));
+      await airplane(false);
+      await show();
+      note(`paused offline, with a retry job set, then opened online: ${await inDrive(FROST, ms, 40 * SECOND)}`);
+      await sleep(3 * SECOND);
       for (const id of [`${FROST.id}-audio`, `${FROST.id}-cover`, FROST.id]) await drive(`/${id}`, { method: 'DELETE' });
       await go('#/library');
       await press('Refresh library');
@@ -914,6 +920,7 @@ async function preparePhone() {
 
 /** An empty app, an empty place list, a connection, and the first start gone through. */
 async function fresh() {
+  if (!(await library()).some((f) => f.id === FROST.id)) throw new Error('"forget" has taken a book out of this fake Drive: stop it, and run this again');
   await calm();
   await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
@@ -1018,7 +1025,8 @@ async function main() {
   if (strange.length) throw new Error(`emulator-check.mjs: no check called ${strange.join(', ')}; --list shows them`);
   mkdirSync(LOGS, { recursive: true });
 
-  const chosen = names.length ? names : Object.keys(CHECKS);
+  const last = (name) => (CHECKS[name].removes ? 1 : 0);
+  const chosen = (names.length ? names : Object.keys(CHECKS)).toSorted((a, b) => last(a) - last(b));
   const results = [];
   try {
     const stopDrive = await findFakeDrive();
