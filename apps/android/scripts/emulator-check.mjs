@@ -118,8 +118,10 @@ async function session() {
   if (!state) return null;
   const [, name, position, speed, updated] = state;
   const from = Number(position);
-  const moves = name === 'PLAYING' ? Math.max(0, now - Number(updated)) * Number(speed) : 0;
-  return { state: name, from, ms: Math.round(from + moves), moves: moves > 0, title: /description=(.*?), /.exec(block)?.[1] };
+  // Bard may tell the session anew between the clock and the session: then no time has passed since.
+  const moves = name === 'PLAYING' && Number(speed) > 0;
+  const since = moves ? Math.max(0, now - Number(updated)) * Number(speed) : 0;
+  return { state: name, from, ms: Math.round(from + since), moves, title: /description=(.*?), /.exec(block)?.[1] };
 }
 
 const isPlaying = (s) => s?.state === 'PLAYING' && s.moves;
@@ -534,6 +536,7 @@ const CHECKS = {
     title: 'Ended by Android (am kill) 15 minutes after a pause, then Play',
     async run(note, watch) {
       await start(LONG);
+      await key('HOME'); // `am kill` leaves the app on the screen alone, also under the lock
       await screenOff();
       await playsFor(25 * SECOND);
       await key('HEADSETHOOK');
