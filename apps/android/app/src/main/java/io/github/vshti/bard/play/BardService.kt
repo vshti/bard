@@ -1,5 +1,6 @@
 package io.github.vshti.bard.play
 
+import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.PowerManager
@@ -109,7 +111,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = changed()
     }
-    private val lyre by lazy { resources.openRawResource(R.drawable.launcher_art).use { it.readBytes() } }
+    private val lyre by lazy { jpegOf(BitmapFactory.decodeResource(resources, R.drawable.launcher_art)) }
 
     override fun onCreate() {
         super.onCreate()
@@ -165,6 +167,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
         return START_NOT_STICKY
     }
 
+    @SuppressLint("InlinedApi") // The type is of Android 10. Before that `ServiceCompat` leaves it out.
     private fun goInFront() {
         val starting = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_lyre).setContentTitle(getString(R.string.app_name)).build()

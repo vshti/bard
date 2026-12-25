@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Android asks for it when a job waits for a connection. -->
@@ -29,11 +30,13 @@
             </intent-filter>
         </activity>
 
-        <!-- Open to other apps, as Android's own controls are some. It says itself who may connect. -->
+        <!-- Open to other apps, as Android's own controls are some. It says itself who may connect (`mayConnect`), so
+             it asks for no permission, which those don't have. -->
         <service
             android:name=".play.BardService"
             android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
+            android:foregroundServiceType="mediaPlayback"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="androidx.media3.session.MediaSessionService" />

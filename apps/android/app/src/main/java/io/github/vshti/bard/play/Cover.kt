@@ -75,8 +75,11 @@ private fun shrinkPicture(image: ByteArray): ByteArray? {
     val small = Bitmap.createScaledBitmap(
         picture, maxOf(1, (picture.width * scale).toInt()), maxOf(1, (picture.height * scale).toInt()), true,
     )
-    return ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+    return jpegOf(small)
 }
+
+fun jpegOf(picture: Bitmap): ByteArray =
+    ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
 
 private var shared: Cover? = null
 
