@@ -363,7 +363,9 @@ class Watch {
 
   async listen() {
     const s = await session();
-    this.samples.push({ atMs: Date.now(), state: s?.state ?? 'none', ms: s?.ms ?? null });
+    const before = this.samples.at(-1);
+    const now = { atMs: Date.now(), state: s?.state ?? 'none', ms: s?.ms ?? null, title: s?.title, plays: !!isPlaying(s) };
+    this.samples.push(now);
     if (this.asksBard) {
       if (!s) return;
       const { offsetMs, sound } = await native();
@@ -371,7 +373,10 @@ class Watch {
       if (sound && last?.live && offsetMs >= last.to) last.to = offsetMs;
       else this.heard.push({ from: offsetMs, to: offsetMs, live: sound });
     } else if (s) {
-      this.heard.push({ title: s.title, from: s.from, to: s.ms });
+      // The session tells since when it has played on. Two looks that lie as far apart in the book as by the
+      // clock had sound all the way between them.
+      const joins = before?.plays && now.plays && before.title === now.title && Math.abs(now.ms - before.ms - (now.atMs - before.atMs)) < SECOND;
+      this.heard.push({ title: s.title, from: joins ? Math.min(before.ms, s.from) : s.from, to: s.ms });
     }
   }
 
