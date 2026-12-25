@@ -57,7 +57,13 @@ interface Press {
  * start takes it. That is the innermost: its node and window listeners were
  * reached first.
  */
-let owner: object | null = null;
+let owner: { cancel(): void } | null = null;
+/** Cancels the running drag, as if its finger had been lost; what the finger still does counts for nothing. False without one. */
+export function cancelDrag(): boolean {
+  const running = owner;
+  running?.cancel();
+  return running !== null;
+}
 /** A second pointer's press, which ended another and starts nothing on any node. */
 let spent: PointerEvent | null = null;
 
@@ -128,7 +134,12 @@ function swallowClickOnRelease(id: number): void {
 
 /** Svelte action. */
 export function drag(node: HTMLElement, options: DragOptions): { update(o: DragOptions): void; destroy(): void } {
-  const self = {};
+  const self = {
+    cancel(): void {
+      if (press) swallowClickOnRelease(press.id);
+      cancel();
+    },
+  };
   let press: Press | null = null;
 
   function down(e: PointerEvent): void {

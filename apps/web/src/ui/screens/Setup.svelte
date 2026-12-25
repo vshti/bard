@@ -6,6 +6,7 @@ import type { DriveNode } from '../stores/app';
 import { getAppContext, platformHas, signInError } from '../stores/app';
 import { describeFolderError, describeSignInError, type SignInError } from '../signInErrors';
 import { parseRoute, setupStepFor } from '../router';
+import { openLayer } from '../openLayers';
 import type { Credentials } from '../../platform/types';
 import Icon from '../icons/Icon.svelte';
 
@@ -148,6 +149,9 @@ function goCrumb(index: number): void {
   path = path.slice(0, index + 1);
   void reloadFolders();
 }
+
+// Android's Back goes up a folder first.
+$effect(() => (step === 3 && path.length > 1 ? openLayer(() => goCrumb(path.length - 2)) : undefined));
 
 async function useFolder(): Promise<void> {
   const ctx = getAppContext();

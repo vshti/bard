@@ -1,6 +1,7 @@
 <script lang="ts">
   // Plan 1.3 Task 2: a position:fixed popover anchored to an element.
   import { tick } from 'svelte';
+  import { openLayer } from '../openLayers';
   import { placePopover, type DOMRectLike } from '../popover';
 
   let {
@@ -31,6 +32,8 @@
     const result = placePopover(a, s, vp);
     pos = { top: result.top, left: result.left };
   }
+
+  $effect(() => (open ? openLayer(() => onClose?.()) : undefined));
 
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;

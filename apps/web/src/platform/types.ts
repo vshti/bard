@@ -167,6 +167,14 @@ export interface Handover {
   dispose(): void;
 }
 
+/** Plan 3.1: Android's Back, which is no Back of the browser's. */
+export interface BackButton {
+  /** `cb` hears of each press until what this returns is called. While nobody does, Bard goes to the background. */
+  handle(cb: () => void): () => void;
+  /** Bard goes to the background, as with Home. Nothing ends. */
+  leaveScreen(): void;
+}
+
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
 export interface ScreenLock {
   /** False where the platform cannot do it: the button is hidden there. */

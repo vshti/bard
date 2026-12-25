@@ -34,7 +34,15 @@ function startAnew(): void {
 export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = startAnew): PlatformImpl {
   // One for the page, made when the app is put together: from then on native knows that the page is there.
   let link: NativeLink | null = null;
-  const theLink = (): NativeLink => (link ??= new NativeLink(plugin));
+  const theLink = (): NativeLink => {
+    if (!link) {
+      link = new NativeLink(plugin);
+      link.on('back', () => (onBack ?? leaveScreen)());
+    }
+    return link;
+  };
+  let onBack: (() => void) | null = null;
+  const leaveScreen = (): void => void plugin.leaveScreen().catch(() => {});
   let auth: NativeAuth | null = null;
   return {
     createStore: () => new IdbStore(),
@@ -51,6 +59,15 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     usesServiceWorker: false,
     createScreenLock,
     prepareCover,
+    backButton: {
+      handle(cb) {
+        onBack = cb;
+        return () => {
+          if (onBack === cb) onBack = null;
+        };
+      },
+      leaveScreen,
+    },
     createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
   };
 }

@@ -18,6 +18,7 @@
   import { orderedSeriesBooks } from '../../libraryView';
   import { sheetAnchor } from '../../stores/layout';
   import { holdBackKey, panelDrag } from '../../gestures/panelDrag';
+  import { openLayer } from '../../openLayers';
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
   import Icon from '../../icons/Icon.svelte';
@@ -32,6 +33,8 @@
   function close(): void {
     if (!drag.closing()) onClose();
   }
+
+  $effect(() => (open ? openLayer(close) : undefined));
 
   // Primitives, so a playback tick re-runs none of the effects below.
   const bookId = $derived($controllerState?.bookId);

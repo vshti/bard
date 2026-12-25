@@ -13,6 +13,7 @@
   // Plan 1.7 Task 4: dragged down it closes, by the same `onClose`.
   import { tick } from 'svelte';
   import { holdBackKey, panelDrag } from '../gestures/panelDrag';
+  import { openLayer } from '../openLayers';
   import Icon from '../icons/Icon.svelte';
 
   let {
@@ -66,6 +67,8 @@
       if (back && document.contains(back)) back.focus();
     };
   });
+
+  $effect(() => (open ? openLayer(close) : undefined));
 
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;

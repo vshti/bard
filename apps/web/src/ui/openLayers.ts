@@ -1,0 +1,22 @@
+/** Plan 3.1 Task 11: what lies open over the screen, the last one on top, so that Android's Back finds it. */
+interface Layer {
+  close: () => void;
+}
+const layers: Layer[] = [];
+
+/** `close` is what the layer's own close button does; it may refuse. Call what this returns once the layer is gone. */
+export function openLayer(close: () => void): () => void {
+  const layer = { close };
+  layers.push(layer);
+  return () => {
+    const i = layers.indexOf(layer);
+    if (i >= 0) layers.splice(i, 1);
+  };
+}
+
+/** False when nothing is open. */
+export function closeTopLayer(): boolean {
+  const top = layers.at(-1);
+  top?.close();
+  return top !== undefined;
+}

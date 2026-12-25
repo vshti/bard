@@ -23,6 +23,7 @@ import Icon from './ui/icons/Icon.svelte';
 import type { IconName } from './ui/icons/paths';
 import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
+import { installAndroidBack } from './ui/androidBack';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, type LayerPhase } from './ui/playerLayer';
 
@@ -117,8 +118,15 @@ onMount(() => {
   window.addEventListener('hashchange', follow);
   window.addEventListener('resize', onResize);
   const stop = phase.subscribe(onPhase);
-  void boot();
+  let stopBack = (): void => {};
+  let gone = false;
+  void boot().then(() => {
+    const ctx = getAppContext();
+    if (ctx && !gone) stopBack = installAndroidBack(ctx);
+  });
   return () => {
+    gone = true;
+    stopBack();
     stop();
     window.removeEventListener('hashchange', follow);
     window.removeEventListener('resize', onResize);

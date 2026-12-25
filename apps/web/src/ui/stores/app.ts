@@ -26,6 +26,7 @@ import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
 import type {
   Auth,
   AuthState,
+  BackButton,
   DownloadStatus,
   Downloads,
   Handover,
@@ -219,6 +220,8 @@ export interface AppContext {
   controller: PlayerController;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
+  /** Plan 3.1: only on Android. */
+  backButton?: BackButton;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */

@@ -22,6 +22,7 @@ import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
   Auth,
+  BackButton,
   Downloads,
   FileSinkFactory,
   Handover,
@@ -87,6 +88,8 @@ export interface PlatformImpl {
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
   /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
   createHandover?(ctx: AppContext): Handover;
+  /** Plan 3.1: only on Android. */
+  backButton?: BackButton;
 }
 
 /**
@@ -350,6 +353,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       books.retryCovers();
     },
     createScreenLock: platform.createScreenLock,
+    backButton: platform.backButton,
     prepareCover: platform.prepareCover,
     getRootId: () => get(settings).libraryRootId ?? rootIdCache,
     setRootId: async (requested) => {
