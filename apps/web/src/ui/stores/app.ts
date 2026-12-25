@@ -35,12 +35,13 @@ import type {
   ScreenLock,
   Silence,
 } from '../../platform/types';
-import type {
-  ControllerOpenResult,
-  ControllerState,
-  PendingOpenResult,
-  PlayerController,
-  PositionMove,
+import {
+  PlaceNotSavedError,
+  type ControllerOpenResult,
+  type ControllerState,
+  type PendingOpenResult,
+  type PlayerController,
+  type PositionMove,
 } from '../../core/player/controller';
 import type { DriveClient } from '../../core/drive/driveClient';
 import type { LibraryScanner } from '../../core/library/scan';
@@ -187,8 +188,8 @@ export const platformHas: Writable<PlatformFeatures> = writable(
 export const playerTrouble: Writable<PlayerTrouble | null> = writable(null);
 /** The place does not come back from the player, so no book can be opened. `disk`: this phone can't store or read it. */
 export const placeAway: Writable<'late' | 'disk' | null> = writable(null);
-/** The last book the listener opened, when that failed. */
-export const openFailed: Writable<Book | null> = writable(null);
+/** The last book the listener opened, when that failed. `unsavedIn`: because the place in the open book, of that title, can't be stored. */
+export const openFailed: Writable<{ book: Book; unsavedIn?: string } | null> = writable(null);
 export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle');
 /** Play was asked for, but nothing is heard; null again in a pause. */
 export const silence: Writable<Silence | null> = writable(null);
@@ -344,7 +345,7 @@ export async function openAndShow(book: Book): Promise<void> {
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
       // Plan 3.1: said where the listener is, unless the book is there after all.
-      if (ctx.handover && !isReady(book)) return;
+      if ((ctx.handover || err instanceof PlaceNotSavedError) && !isReady(book)) return;
       // Other failures: the player screen shows its empty/error state.
     } finally {
       window.removeEventListener('hashchange', onHashChange);

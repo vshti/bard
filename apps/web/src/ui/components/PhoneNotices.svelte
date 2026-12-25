@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Plan 3.1 Task 11: what went wrong with the player of this phone, its place, or the account on it. Every message
-   * comes with the way on. Empty on the web, which has no such player.
+   * comes with the way on. The web has no such player: there it only says that a place could not be stored.
    */
   import {
     authState,
@@ -30,7 +30,7 @@
   /** The open book, when the player could not load it. */
   const stuck = $derived(st?.stuck && st.bookId ? $library.books[st.bookId] : undefined);
   /** Another one that the listener wanted. It may have got there since, by itself. */
-  const failed = $derived($openFailed && !(st?.bookId === $openFailed.id && !st.awaitingDecision) ? $openFailed : undefined);
+  const failed = $derived($openFailed && !(st?.bookId === $openFailed.book.id && !st.awaitingDecision) ? $openFailed : undefined);
 
   /** Play, not the button that may say Pause by now. */
   function play(): void {
@@ -41,7 +41,7 @@
   const again = $derived(st?.bookId ? { button: 'Try again', act: play } : {});
 
   const notice = $derived.by((): Notice | null => {
-    if (!$platformHas.phoneSettings) return null;
+    if (!$platformHas.phoneSettings) return failed ? notOpened(failed.book, failed.unsavedIn) : null;
     if ($signOutState === 'failed') {
       return {
         text: "Bard couldn't sign out completely. After a restart you may still be signed in. If this phone is full, free some space, then try again.",
@@ -59,13 +59,17 @@
         act: () => ctx()?.handover?.tryAgain(),
       };
     }
-    // What stopped the open book comes before another one that did not open.
-    if (stuck) return notOpened(stuck);
-    return failed ? notOpened(failed) : troubleOf($playerTrouble);
+    // The newest first: `openFailed` is taken back when something stops the open book after that tap.
+    if (failed) return notOpened(failed.book, failed.unsavedIn);
+    return stuck ? notOpened(stuck) : troubleOf($playerTrouble);
   });
 
-  function notOpened(book: Book): Notice {
-    return { text: `“${book.title}” couldn't be opened. Your place is saved.`, button: 'Try again', act: () => openAndShow(book) };
+  function notOpened(book: Book, unsavedIn?: string): Notice {
+    const text =
+      unsavedIn === undefined
+        ? `“${book.title}” couldn't be opened. Your place is saved.`
+        : `“${book.title}” wasn't opened, because your place in “${unsavedIn}” couldn't be saved. If this device is full, free some space, then try again.`;
+    return { text, button: 'Try again', act: () => openAndShow(book) };
   }
 
   function troubleOf(trouble: PlayerTrouble | null): Notice | null {

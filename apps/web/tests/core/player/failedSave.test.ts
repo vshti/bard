@@ -13,14 +13,14 @@ class FullKv extends Kv {
   refuses = false;
   afterMs = 0;
   tried = 0;
-  override set = async <T>(key: string, v: T): Promise<void> => {
+  override set = async <T>(key: string, v: T) => {
     if (key.startsWith('progress/')) {
       this.tried++;
       const { refuses } = this;
       if (this.afterMs) await new Promise((resolve) => setTimeout(resolve, this.afterMs));
       if (refuses) throw new DOMException('full', 'QuotaExceededError');
     }
-    this.map.set(key, v);
+    return void this.map.set(key, v);
   };
 }
 

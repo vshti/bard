@@ -16,7 +16,7 @@ import { CoverCache } from '../core/library/covers';
 import { LibraryIndex, needsReading } from '../core/library/index';
 import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
-import { PlayerController, type FreshParts } from '../core/player/controller';
+import { PlaceNotSavedError, PlayerController, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
@@ -487,7 +487,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   ctx.services = createServices(ctx);
   ctx.handover = platform.createHandover?.(ctx);
-  if (ctx.handover) tellFailedOpens(ctx);
+  tellFailedOpens(ctx);
   playerTrouble.set(null);
   silence.set(null);
   // A new one is newer than a book that did not open. Native says an old one again with every change of state.
@@ -533,7 +533,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   return ctx;
 }
 
-/** Plan 3.1: a tapped book that can't be opened is named in `openFailed`, unless the reason is said already. */
+/**
+ * Plan 3.1: a tapped book that can't be opened is named in `openFailed`, unless the reason is said already. On the web
+ * only when the place in the open book is what stops it: other failures show on the player.
+ */
 function tellFailedOpens(ctx: AppContext): void {
   const { openBook } = ctx;
   let taps = 0;
@@ -542,10 +545,14 @@ function tellFailedOpens(ctx: AppContext): void {
   openFailed.set(null);
   // They go on with another book, or elsewhere: it is no news any more.
   let played = false;
+  /** The open book, once it did not load: that is newer than a tap on another one that failed before. */
+  let stuck: string | null = null;
   const stopPlays = controllerState.subscribe((st) => {
     const plays = !!st?.playing;
-    if (plays && !played) openFailed.set(null);
+    const stuckNow = st?.stuck ? st.bookId : null;
+    if ((plays && !played) || (stuckNow !== null && stuckNow !== stuck)) openFailed.set(null);
     played = plays;
+    stuck = stuckNow;
   });
   const onHashChange = (): void => {
     if (location.hash !== toldAt) openFailed.set(null);
@@ -561,9 +568,10 @@ function tellFailedOpens(ctx: AppContext): void {
     try {
       return await openBook(book);
     } catch (err) {
-      if (tap === taps && !get(placeAway)) {
+      const unsavedIn = err instanceof PlaceNotSavedError ? err.title : undefined;
+      if (tap === taps && !get(placeAway) && (ctx.handover || unsavedIn !== undefined)) {
         toldAt = globalThis.location?.hash ?? '';
-        openFailed.set(book);
+        openFailed.set({ book, unsavedIn });
       }
       throw err;
     }
