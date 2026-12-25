@@ -42,6 +42,8 @@ export class FakeBard implements BardPlugin {
    * when the page has given up on it.
    */
   readonly fails: Partial<Record<Method, NativeCode | 'never' | 'late'>> = {};
+  /** Signing out goes wrong before anything is forgotten. */
+  signOutFails = false;
   /** The page is there no more: nothing reaches it, and nothing it says is heard. */
   dead = false;
 
@@ -125,6 +127,19 @@ export class FakeBard implements BardPlugin {
     this.event({ type: 'state', state: 'paused', wants: false, trouble });
   }
 
+  /** What the listener hears of a playing book, or not. */
+  silence(why: 'waiting' | 'held' | null): void {
+    this.event({ type: 'silence', why });
+  }
+  /** What native knew before there was a page. */
+  troubleBefore(trouble: Trouble): void {
+    this.event({ type: 'trouble', trouble });
+  }
+  /** Android's Back. */
+  back(): void {
+    this.event({ type: 'back' });
+  }
+
   /** A button of a headset or the notification. */
   press(action: 'play' | 'pause' | 'forward'): void {
     const { native } = this;
@@ -199,6 +214,9 @@ export class FakeBard implements BardPlugin {
   leave(): Promise<void> {
     return this.call('leave', () => this.native.leave());
   }
+  leaveScreen(): Promise<void> {
+    return this.call('leaveScreen', () => {});
+  }
   private offScreen(e: unknown): never {
     throw this.native.onScreenNow ? e : rejection('not-on-screen');
   }
@@ -231,6 +249,7 @@ export class FakeBard implements BardPlugin {
   }
   signOut(): Promise<void> {
     return this.call('signOut', () => {
+      if (this.signOutFails) throw rejection('failed');
       this.account.signedIn = false;
       this.native.forget();
       this.account.covers.push({ bookId: '', base64: null });

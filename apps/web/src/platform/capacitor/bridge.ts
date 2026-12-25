@@ -2,7 +2,7 @@
 import { registerPlugin } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { PlayerState } from '../types';
+import type { PlayerState, PlayerTrouble, Silence } from '../types';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
 export interface ChosenPlace extends FilePlace {
@@ -271,8 +271,8 @@ export interface BardNative {
   onGiven(cb: () => void): () => void;
 }
 
-/** Why the player stopped by itself. Play tries again after any of them. */
-export type Trouble = 'NoConnection' | 'SignInNeeded' | 'FileChanged' | 'CantPlay';
+/** Why the player stopped by itself. `Trouble.kt` has the same names. */
+export type Trouble = PlayerTrouble;
 
 /** What the page hears of the native part, in the order in which it happened. */
 export type NativeEvent =
@@ -283,6 +283,12 @@ export type NativeEvent =
   | { type: 'state'; state: PlayerState; wants: boolean; trouble: Trouble | null }
   | { type: 'partEnded'; partIndex: number }
   | { type: 'given' }
+  /** It plays, but nothing is heard; null once there is sound, or when it no longer plays. */
+  | { type: 'silence'; why: Silence | null }
+  /** What went wrong before the page listened. */
+  | { type: 'trouble'; trouble: Trouble }
+  /** Android's Back. */
+  | { type: 'back' }
   /** Somebody pressed a button elsewhere, and the player is the screens'. */
   | { type: 'action'; action: 'play'; atMs: number }
   | { type: 'action'; action: 'pause'; atMs: number }
@@ -319,6 +325,8 @@ export interface BardPlugin {
   putProgress(options: { bookId: string; progress: Progress }): Promise<void>;
   letGo(): Promise<void>;
   leave(): Promise<void>;
+  /** Puts Bard in the background, as Home does. Nothing ends. */
+  leaveScreen(): Promise<void>;
   takeBack(): Promise<GivenBack>;
   returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
   /** For the notification. Null: the book has none any more. */

@@ -6,7 +6,7 @@
    * the document in `settings.json` (last-write-wins across devices).
    */
   import { onMount } from 'svelte';
-  import { getAppContext, library, platformHas, settings, type Settings } from '../stores/app';
+  import { getAppContext, library, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
 
@@ -41,13 +41,7 @@
   async function signOutToSetup(target: '#/setup/key' | '#/setup/signin' = '#/setup/signin'): Promise<void> {
     if (!ctx) return;
     if (target === '#/setup/signin' && !window.confirm('Sign out of Google on this device? Your progress stays in Drive.')) return;
-    try {
-      await ctx.handover?.beforeSignOut().catch(() => {});
-      await ctx.auth.signOut();
-    } catch {
-      // The user is heading to Setup regardless; sign-in state clears there.
-    }
-    location.hash = target;
+    if (await ctx.services.signOut()) location.hash = target;
   }
 
   /** An explicit step keeps the guard from bouncing a configured device home. */
@@ -190,8 +184,13 @@
       {#if $platformHas.ownKey}
         <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
       {/if}
-      <button onclick={() => void signOutToSetup()}>Sign out</button>
+      <button disabled={$signOutState === 'busy'} onclick={() => void signOutToSetup()}>{$signOutState === 'busy' ? 'Signing out…' : 'Sign out'}</button>
       <button onclick={() => void clearCache()}>Clear cache</button>
+    </div>
+    <div role="status">
+      {#if $signOutState === 'busy'}
+        <p class="notice">Bard stores your place first. This can take up to half a minute.</p>
+      {/if}
     </div>
   </section>
 </main>

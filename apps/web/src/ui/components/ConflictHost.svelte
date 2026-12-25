@@ -16,6 +16,8 @@
     busy = true;
     try {
       await fn();
+    } catch {
+      // Not stored: the question is up again. Not loaded: the player has no place, and the screens say so.
     } finally {
       busy = false;
     }

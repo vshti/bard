@@ -7,16 +7,12 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ConflictEntry, ProgressRecord } from '../../src/core/sync/records';
-import { createAndroidPlatform } from '../../src/platform/capacitor/platform';
-import type { Method } from '../fakes/fakeBard';
-import { authState, controllerState, library, openResult, positionMove, resetAppContext, settings } from '../../src/ui/stores/app';
+import type { FakeBard, Method } from '../fakes/fakeBard';
+import { authState, controllerState, library, openResult, positionMove, settings } from '../../src/ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
-import { Kv } from '../core/player/placeDevices';
-import { FakeBard, newAccount } from '../fakes/fakeBard';
-import { FakeNative, SharedPlayer } from '../fakes/fakeNative';
-import { BOOK, bootDevice, remoteRecord, type Device } from './devices';
+import { Phone, rest, wait } from './androidPhone';
+import { BOOK, remoteRecord } from './devices';
 import { FakeDrive } from './fakeDrive';
-import type { BootedApp } from './harness';
 
 const MIN = 60_000;
 const START = Date.parse('2026-12-24T10:00:00.000Z');
@@ -26,79 +22,6 @@ const OTHER = 'f-wok-file';
 let drive: FakeDrive;
 let phone: Phone;
 
-class Phone {
-  readonly kv = new Kv();
-  readonly player = new SharedPlayer();
-  readonly native = new FakeNative(this.player, drive);
-  readonly account = newAccount();
-  app!: BootedApp;
-  page!: FakeBard;
-  /** Pages that asked to start anew. */
-  restarts = 0;
-  /** Requests to Drive: method and token. */
-  requests: string[] = [];
-
-  async boot(before: (page: FakeBard) => void = () => {}): Promise<void> {
-    const page = (this.page = new FakeBard(this.native, this.account));
-    if (!this.native.onScreenNow) this.native.showAgain(); // the start of the activity comes first
-    before(page);
-    const never = new Promise<never>(() => {});
-    const while_ = <A extends unknown[], T>(fn: (...a: A) => Promise<T>) => (...a: A) => (page.dead ? never : fn(...a));
-    const { kv } = this;
-    const store = { get: while_(kv.get), set: while_(kv.set), del: while_(kv.del), keys: while_(kv.keys) };
-    const fetch = while_(async (input: RequestInfo | URL, init?: RequestInit) => {
-      this.requests.push(`${init?.method ?? 'GET'} ${new Headers(init?.headers).get('Authorization')}`);
-      return drive.fetch(input, init);
-    });
-    const online = new Proxy(drive, {
-      get: (d, k) => {
-        const value: unknown = Reflect.get(d, k, d);
-        return k === 'fetch' ? fetch : typeof value === 'function' ? value.bind(d) : value;
-      },
-    });
-    this.app = await bootDevice(online, { kv: store, name: 'phone' } as unknown as Device, {
-      platform: createAndroidPlatform(page, () => void this.restarts++),
-      ownPlayer: true,
-      settings: { followLastPosition: true },
-    });
-    await rest();
-  }
-  /** Android ends the page. The service and its sound go on. */
-  kill(): void {
-    this.page.end();
-    resetAppContext();
-  }
-  get ctx() {
-    return this.app.ctx;
-  }
-  local = () => this.kv.map.get(`progress/${BOOK}`) as ProgressRecord;
-  async open(id = BOOK): Promise<void> {
-    await this.ctx.openBook(get(library).books[id]!);
-    await rest();
-  }
-  async toggle(): Promise<void> {
-    await this.ctx.controller.togglePlay();
-    await rest();
-  }
-  async leave(): Promise<void> {
-    this.native.leaveScreen();
-    await rest();
-  }
-  async comeBack(): Promise<void> {
-    this.native.showAgain();
-    await rest();
-  }
-}
-
-/** `ms` pass; the bridge needs real turns in between. */
-async function wait(ms: number): Promise<void> {
-  const steps = Math.min(40, Math.max(10, Math.ceil(ms / 500)));
-  for (let i = 0; i < steps; i++) {
-    await vi.advanceTimersByTimeAsync(Math.floor((ms * (i + 1)) / steps) - Math.floor((ms * i) / steps));
-    for (let turn = 0; turn < 8; turn++) await new Promise((resolve) => setImmediate(resolve));
-  }
-}
-const rest = (): Promise<void> => wait(50);
 const state = () => get(controllerState)!;
 const minOf = (r: { partOffsetMs: number } | null | undefined): number => (r ? r.partOffsetMs / MIN : NaN);
 const onScreen = (): number => state().bookMs / MIN;
@@ -120,7 +43,7 @@ beforeEach(() => {
   unhandled.length = 0;
   process.on('unhandledRejection', onUnhandled);
   drive = new FakeDrive();
-  phone = new Phone();
+  phone = new Phone(drive);
 });
 afterEach(async () => {
   phone.kill();
@@ -281,7 +204,7 @@ describe('off the screen', () => {
     const wrong: string[] = [];
     for (let turns = 0; turns <= 45; turns++) {
       drive = new FakeDrive();
-      phone = new Phone();
+      phone = new Phone(drive);
       await playing();
       if (how === 'paused') await phone.toggle();
       if (anew) {
@@ -309,7 +232,7 @@ describe('off the screen', () => {
     const wrong: string[] = [];
     for (let turns = 0; turns <= 30; turns++) {
       drive = new FakeDrive();
-      phone = new Phone();
+      phone = new Phone(drive);
       await paused();
       ipad(40);
       void phone.ctx.controller.recheck();
@@ -374,7 +297,7 @@ describe('off the screen', () => {
     const lost: string[] = [];
     for (let turns = 0; turns <= 40; turns++) {
       drive = new FakeDrive();
-      phone = new Phone();
+      phone = new Phone(drive);
       await paused();
       vi.setSystemTime(Date.now() + min * MIN); // then it looks in Drive first
       phone.native.leaveScreen();
@@ -919,7 +842,7 @@ describe('a book whose progress the listener deletes', () => {
     for (let moment = 0; moment < 40; moment++) {
       if (moment) phone.kill();
       drive = new FakeDrive();
-      phone = new Phone();
+      phone = new Phone(drive);
       await paused();
       phone.native.latencyMs = moment % 2;
       const forgotten = phone.ctx.services.forget(BOOK).then(() => 'forgotten', () => 'refused');
@@ -1109,7 +1032,7 @@ describe('a book that native can still send, and that is not open on the page', 
   async function neverHeard(laterMs: number): Promise<void> {
     phone.kill();
     drive = new FakeDrive();
-    phone = new Phone();
+    phone = new Phone(drive);
     await neverSent();
     ipadSent(laterMs);
     await starts((page) => (page.fails.putProgress = 'never'));

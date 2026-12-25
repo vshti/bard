@@ -137,6 +137,8 @@ export interface ControllerState {
    * Plan 1.5: also while the controller answers by itself (then `decision` is null).
    */
   awaitingDecision: boolean;
+  /** Plan 3.1: the player could not load the book, and nothing is on its way that would: only opening it again helps. */
+  stuck?: true;
 }
 
 export type { PendingOpenResult, PositionMove };
@@ -356,6 +358,8 @@ export class PlayerController {
   private finished = false;
   /** Finding #6: false while a prompt decides where this book resumes. */
   private positionKnown = true;
+  /** The last load failed; only of interest while no place is known. */
+  private loadFailed = false;
   /** Plan 1.1 Task 4: skip re-saving an identical record (lifecycle saves fire often). */
   private lastSavedKey: string | null = null;
   /** The record sync holds for the place in the player, once saved, opened or followed. */
@@ -896,6 +900,7 @@ export class PlayerController {
     this.lookedAtMs = NEVER;
     this.lastPlayerState = 'idle';
     this.positionKnown = false;
+    this.loadFailed = false;
     this.lastSavedKey = null;
     this.lastRecord = null;
     this.unanswered = false;
@@ -1358,6 +1363,7 @@ export class PlayerController {
       this.publishMetadata();
     }
     this.positionKnown = true;
+    this.loadFailed = false;
     this.pushState();
   }
 
@@ -1653,7 +1659,10 @@ export class PlayerController {
     try {
       await this.player.load(this.sources, partIndex, offsetMs);
     } catch (err) {
-      if (gen === this.openGen) Object.assign(this, { sources, timeline, chapters, book });
+      if (gen === this.openGen) {
+        Object.assign(this, { sources, timeline, chapters, book, loadFailed: true });
+        this.pushState();
+      }
       throw err;
     }
     if (gen !== this.openGen) return false;
@@ -1666,6 +1675,7 @@ export class PlayerController {
     this.goTo = null;
     this.noteSpot({ partIndex, offsetMs });
     this.positionKnown = true;
+    this.loadFailed = false;
     if (missing) this.notice.set({ bookId, toMs: bookMs, deviceName: '', previous: null, missing });
     else if (this.notice.current?.missing) this.notice.set(null);
     this.pushState();
@@ -2192,6 +2202,7 @@ export class PlayerController {
   }
 
   private snapshot(): ControllerState {
+    const stuck = this.loadFailed && !this.positionKnown && !this.hold && !this.pendingDecision;
     return {
       bookId: this.bookId,
       bookMs: this.currentBookMs,
@@ -2202,6 +2213,7 @@ export class PlayerController {
       sleepRemainingMs: this.sleepRemainingMs(),
       sleep: this.sleep,
       awaitingDecision: this.bookId !== null && !(this.hold?.known ?? this.positionKnown),
+      ...(stuck ? { stuck } : {}),
     };
   }
 

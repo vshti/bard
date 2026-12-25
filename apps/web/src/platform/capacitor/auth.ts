@@ -10,6 +10,14 @@ const TOKEN_MS = 60_000;
 /** The native part drops the account at once; only Google's own memory of the token can take longer. */
 const SIGN_OUT_MS = 10_000;
 
+/** The phone still has the account, or will have it again after a restart. */
+export class SignOutError extends Error {
+  constructor() {
+    super('not signed out');
+    this.name = 'SignOutError';
+  }
+}
+
 type Calls = Pick<BardPlugin, 'getToken' | 'isSignedIn' | 'signIn' | 'signOut'>;
 
 /**
@@ -83,8 +91,13 @@ export class NativeAuth implements Auth {
   }
 
   async signOut(): Promise<void> {
-    // What fails there is done at the next start: nobody is signed in from the first moment on.
-    await inTime(this.plugin.signOut(), SIGN_OUT_MS).catch(() => {});
+    try {
+      await inTime(this.plugin.signOut(), SIGN_OUT_MS);
+    } catch (e) {
+      // `disk`: signed out until Android ends the app, and nobody knows of it after that. Anything else that
+      // fails there is done at the next start, once nobody is signed in.
+      if (codeOf(e) === 'disk' || (await this.isSignedIn())) throw new SignOutError();
+    }
     this.set('signed-out');
     this.startAnew();
   }

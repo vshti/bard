@@ -124,7 +124,7 @@ async function forget(id: string): Promise<void> {
     await ctx.services.forget(id);
   } catch (err) {
     forgetError =
-      err instanceof Error && err.name === 'ForgetOfflineError'
+      err instanceof Error && ['ForgetOfflineError', 'PlaceAwayError'].includes(err.name)
         ? err.message
         : "Couldn't forget this book. Try again.";
   }

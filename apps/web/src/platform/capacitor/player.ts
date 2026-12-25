@@ -1,5 +1,5 @@
 import type { SleepTimer } from '../../core/player/rules';
-import type { MediaMeta, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource } from '../types';
+import type { MediaMeta, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource, Silence } from '../types';
 import type { Handoff, NativeEvent, Trouble } from './bridge';
 import type { NativeLink } from './nativeLink';
 
@@ -30,6 +30,7 @@ export class NativePlayer implements PlatformPlayer {
   private readonly stateCbs = new Set<StateCb>();
   private readonly partEndedCbs = new Set<PartCb>();
   private readonly troubleCbs = new Set<(t: Trouble | null) => void>();
+  private readonly silenceCbs = new Set<(why: Silence | null) => void>();
   private handlers: PlayerActionHandlers | null = null;
   private last: PlayerState = 'idle';
   private spot: { partIndex: number; offsetMs: number } | null = null;
@@ -48,6 +49,8 @@ export class NativePlayer implements PlatformPlayer {
       if (this.moving === 0) for (const cb of this.positionCbs) cb(partIndex, offsetMs, atMs);
     });
     link.on('state', (e) => this.onState(e));
+    link.on('trouble', ({ trouble }) => this.troubleCbs.forEach((cb) => cb(trouble)));
+    link.on('silence', ({ why }) => this.silenceCbs.forEach((cb) => cb(why)));
     link.on('partEnded', ({ partIndex }) => this.partEndedCbs.forEach((cb) => cb(partIndex)));
     link.on('action', (e) => this.onAction(e));
     // Until then it had those of the last hand-off.
@@ -144,6 +147,11 @@ export class NativePlayer implements PlatformPlayer {
   onTrouble(cb: (t: Trouble | null) => void): () => void {
     this.troubleCbs.add(cb);
     return () => this.troubleCbs.delete(cb);
+  }
+
+  onSilence(cb: (why: Silence | null) => void): () => void {
+    this.silenceCbs.add(cb);
+    return () => this.silenceCbs.delete(cb);
   }
 
   on(ev: 'position', cb: PositionCb): () => void;

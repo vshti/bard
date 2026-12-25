@@ -45,6 +45,7 @@
     library,
     platformHas,
     progressByBook,
+    silenceText,
   } from '../stores/app';
 
   let { phase = 'open' }: { phase?: LayerPhase } = $props();
@@ -474,7 +475,7 @@
               <!-- Plan 1.3 Task 7/8: focus view (chapter + book percentage)
                    crossfade over the controls while they hide. -->
               <div class="focus-info" aria-hidden="true">
-                <p class="fi-chapter">{chapterLine}</p>
+                <p class="fi-chapter">{$silenceText || chapterLine}</p>
                 <div class="fi-hair"><span style={`--p: ${chPct}%`}></span></div>
                 <p class="fi-pct">{bookPct}% of book</p>
               </div>
@@ -483,7 +484,7 @@
                   <BookProgress locked={!opened} onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
                   <div class="player-pill-row">
                     <button class="player-pill" aria-label="Chapters" onclick={(e) => openChapters(e.currentTarget)}>
-                      <span class="pill-text">{pillText}</span>
+                      <span class="pill-text">{$silenceText || pillText}</span>
                       <Icon name="chevron-down" size={14} />
                     </button>
                   </div>

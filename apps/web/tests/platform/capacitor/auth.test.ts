@@ -83,13 +83,26 @@ test('signing in starts the page anew; closing the screen of Google does not', a
   expect(anew).toHaveBeenCalledOnce();
 });
 
-test.each(['disk', 'never'])('signing out counts, whatever native says (%s)', async (what) => {
+test.each(['failed', 'never'])('signing out counts once native has no account, whatever it says (%s)', async (what) => {
   vi.useFakeTimers();
   await auth.reload();
+  plugin.isSignedIn.mockResolvedValue({ signedIn: false });
   plugin.signOut.mockImplementation(what === 'never' ? () => new Promise(() => {}) : failing(what));
   const out = auth.signOut();
   await vi.advanceTimersByTimeAsync(10_000);
   await out;
   expect(auth.state()).toBe('signed-out');
   expect(anew).toHaveBeenCalledOnce();
+});
+
+test.each([
+  ['the phone did not store it', 'disk', false],
+  ['native has the account still', 'failed', true],
+])('not signed out when %s', async (_, code, signedIn) => {
+  await auth.reload();
+  plugin.isSignedIn.mockResolvedValue({ signedIn });
+  plugin.signOut.mockImplementation(failing(code));
+  await expect(auth.signOut()).rejects.toMatchObject({ name: 'SignOutError' });
+  expect(auth.state()).toBe('signed-in');
+  expect(anew).not.toHaveBeenCalled();
 });

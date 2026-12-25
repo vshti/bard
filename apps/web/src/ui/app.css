@@ -1437,6 +1437,13 @@ html:has(.player-open .player.flat),
   border: 1px solid transparent;
 }
 
+/* Plan 3.1: it plays, but nothing is heard. Pause works, so it stays a button; it just doesn't look like playing. */
+.no-sound {
+  background: transparent;
+  color: var(--text);
+  border: 2px dashed currentColor;
+}
+
 /* Plan 1.2 Task 11: sliders take the accent. */
 input[type='range'] {
   accent-color: var(--accent);

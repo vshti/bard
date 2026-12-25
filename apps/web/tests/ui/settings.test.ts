@@ -375,11 +375,11 @@ describe('Settings screen', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     expect(ctxObj.auth.signOut).toHaveBeenCalledTimes(1);
-    expect(location.hash).toBe('#/setup/signin');
+    await vi.waitFor(() => expect(location.hash).toBe('#/setup/signin'));
 
     await fireEvent.click(screen.getByRole('button', { name: /^Google key/ }));
     expect(ctxObj.auth.signOut).toHaveBeenCalledTimes(2);
-    expect(location.hash).toBe('#/setup/key');
+    await vi.waitFor(() => expect(location.hash).toBe('#/setup/key'));
 
     await fireEvent.click(screen.getByRole('button', { name: /^Library folder/ }));
     // An explicit step: the guard must not bounce a configured device home.

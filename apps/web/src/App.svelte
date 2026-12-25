@@ -8,6 +8,7 @@ import SeriesScreen from './ui/screens/Series.svelte';
 import SetupScreen from './ui/screens/Setup.svelte';
 import DownloadsScreen from './ui/screens/Downloads.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
+import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
@@ -218,6 +219,8 @@ $effect(() => {
       {#if !$streamingAvailable}
         <div class="banner" role="alert">{STREAMING_UNAVAILABLE_MESSAGE}</div>
       {/if}
+
+      <PhoneNotices />
 
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->

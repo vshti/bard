@@ -2,7 +2,7 @@
   // Plan 1.3 Task 7: the five transport buttons, drawn with the Bard icon
   // set. The accessible names stay exactly as the phone layout had them;
   // the skip buttons draw their seconds inside the icon.
-  import { controllerState, getAppContext, settings } from '../../stores/app';
+  import { controllerState, getAppContext, settings, silenceText } from '../../stores/app';
   import Icon from '../../icons/Icon.svelte';
 
   const ctx = getAppContext();
@@ -27,7 +27,7 @@
     <Icon name="back" size={28} seconds={skipBackSec} />
   </button>
   <button
-    class="ctl ctl-play"
+    class={['ctl ctl-play', $silenceText ? 'no-sound' : '']}
     aria-label={st?.playing ? 'Pause' : 'Play'}
     disabled={st?.awaitingDecision ?? false}
     onclick={() => void ctx?.controller.togglePlay()}

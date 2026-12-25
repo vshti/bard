@@ -20,6 +20,7 @@ export function fakePlugin() {
     putProgress: done(),
     letGo: done(),
     leave: done(),
+    leaveScreen: done(),
     takeBack: vi.fn(async () => ({ id: 1, place: null })),
     returned: vi.fn(async (): Promise<{ back: { id: number; place: null } | null }> => ({ back: null })),
     putCover: done(),

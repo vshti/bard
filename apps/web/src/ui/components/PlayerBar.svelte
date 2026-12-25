@@ -14,6 +14,7 @@
     library,
     placeholderGradient,
     settings,
+    silenceText,
   } from '../stores/app';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
@@ -71,7 +72,7 @@
         style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
       ></span>
       <span class="pbar-text">
-        <span class="pbar-chapter">{chapterTitle}</span>
+        <span class="pbar-chapter">{$silenceText || chapterTitle}</span>
         <span class="pbar-book">{book.title}</span>
       </span>
     </button>
@@ -85,7 +86,7 @@
           onclick={() => void ctx?.controller.skip(-$settings.skipBackMs)}
         ><Icon name="back" size={24} seconds={Math.round($settings.skipBackMs / 1000)} /></button>
         <button
-          class="ctl ctl-play"
+          class={['ctl ctl-play', $silenceText ? 'no-sound' : '']}
           aria-label={st.playing ? 'Pause' : 'Play'}
           disabled={st.awaitingDecision}
           onclick={() => void ctx?.controller.togglePlay()}

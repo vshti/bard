@@ -41,13 +41,17 @@ import {
   indexEntries,
   library,
   libraryStatus,
+  openFailed,
   openResult,
+  placeAway,
+  playerTrouble,
   positionMove,
   platformHas,
   progressByBook,
   replaceDisposer,
   setAppContext,
   settings,
+  silence,
   type AppContext,
 } from '../ui/stores/app';
 import { describeSignInError } from '../ui/signInErrors';
@@ -479,6 +483,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   ctx.services = createServices(ctx);
   ctx.handover = platform.createHandover?.(ctx);
+  if (ctx.handover) tellFailedOpens(ctx);
+  playerTrouble.set(null);
+  silence.set(null);
+  replaceDisposer('trouble', player.onTrouble?.((t) => playerTrouble.set(t)) ?? (() => {}));
+  replaceDisposer('silence', player.onSilence?.((why) => silence.set(why)) ?? (() => {}));
   platformHas.set({
     downloads: downloads.available,
     ownKey: auth.needsCredentials,
@@ -513,6 +522,23 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   if (ctx.getRootId()) rootIdCache = ctx.getRootId();
 
   return ctx;
+}
+
+/** Plan 3.1: a tapped book that can't be opened is named in `openFailed`, unless the reason is said already. */
+function tellFailedOpens(ctx: AppContext): void {
+  const { openBook } = ctx;
+  let taps = 0;
+  openFailed.set(null);
+  ctx.openBook = async (book) => {
+    const tap = ++taps;
+    openFailed.set(null);
+    try {
+      return await openBook(book);
+    } catch (err) {
+      if (tap === taps && !get(placeAway)) openFailed.set(book);
+      throw err;
+    }
+  };
 }
 
 async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>): Promise<void> {

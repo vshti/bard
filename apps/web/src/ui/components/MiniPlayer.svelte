@@ -1,5 +1,5 @@
 <script lang="ts">
-import { controllerState, coverUrls, getAppContext, indexEntries, library, placeholderGradient } from '../stores/app';
+import { controllerState, coverUrls, getAppContext, indexEntries, library, placeholderGradient, silenceText } from '../stores/app';
 import Icon from '../icons/Icon.svelte';
 import { draggable } from '../gestures/drag';
 import { playerDrag } from '../gestures/playerDrag';
@@ -45,12 +45,12 @@ function goPlayer(): void {
         style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
       ></span>
       <span class="mini-text">
-        <span class="mini-title">{chapterTitle}</span>
+        <span class="mini-title">{$silenceText || chapterTitle}</span>
         <span class="mini-bar"><span class="mini-fill" style="width: {(pct * 100).toFixed(2)}%"></span></span>
       </span>
     </button>
     <button
-      class="mini-toggle"
+      class={['mini-toggle', $silenceText ? 'no-sound' : '']}
       aria-label={st.playing ? 'Pause' : 'Play'}
       disabled={st.awaitingDecision}
       onclick={() => void toggle()}

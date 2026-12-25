@@ -19,12 +19,21 @@ import {
   controllerState,
   library,
   progressByBook,
+  signOutState,
   type AppContext,
   type ConflictEntry,
 } from '../ui/stores/app';
 
 export { ForgetOfflineError } from '../core/sync/syncEngine';
 export type { BookForEdit };
+
+/** Plan 3.1: the player on this phone keeps the place still, so nothing may be deleted: it would come back. */
+export class PlaceAwayError extends Error {
+  constructor() {
+    super("Bard's player still has this book's place, so nothing was deleted. Try again in a moment.");
+    this.name = 'PlaceAwayError';
+  }
+}
 
 /** How long the edit sheet waits for Drive, like the other reads that decide something. */
 const EDIT_LOOK_MS = 15_000;
@@ -53,9 +62,14 @@ export interface AppServices {
   addBookmark(bookId: string, atMs: number, note?: string): Promise<Bookmark[]>;
   editBookmark(bookId: string, id: string, note: string): Promise<Bookmark[]>;
   deleteBookmark(bookId: string, id: string): Promise<Bookmark[]>;
-  /** Throws `ForgetOfflineError` when Drive can't be reached. */
+  /** Throws `ForgetOfflineError` when Drive can't be reached, and `PlaceAwayError`. */
   forget(bookId: string): Promise<void>;
   clearCache(): Promise<void>;
+  /**
+   * Plan 3.1: gets the place back first, which can take a while; `signOutState` shows it. False when the phone still
+   * has the account. A second call while one is under way does nothing more.
+   */
+  signOut(): Promise<boolean>;
   saveOverrides(mutate: (o: Overrides) => void): Promise<void>;
   /** Plan 1.2 Task 13 (M9): renames this device; later saves carry the new name. */
   renameDevice(name: string): Promise<DeviceIdentity>;
@@ -80,6 +94,23 @@ export interface AppServices {
 }
 
 export function createServices(ctx: AppContext): AppServices {
+  signOutState.set('idle');
+  let signingOut: Promise<boolean> | null = null;
+  const signOut = async (): Promise<boolean> => {
+    if (ctx.handover) signOutState.set('busy');
+    await ctx.handover?.beforeSignOut().catch(() => {});
+    try {
+      await ctx.auth.signOut();
+    } catch (err) {
+      if (err instanceof Error && err.name === 'SignOutError') {
+        signOutState.set('failed');
+        return false;
+      }
+      // The user is heading to Setup regardless; sign-in state clears there.
+    }
+    return true; // with a hand-over the page starts anew now
+  };
+
   const editBookmarks = async (bookId: string, edit: (list: Bookmark[]) => Bookmark[]) => {
     const list = edit(await ctx.sync.loadBookmarks(bookId));
     await ctx.sync.saveBookmarks(bookId, list);
@@ -131,14 +162,21 @@ export function createServices(ctx: AppContext): AppServices {
       editBookmarks(bookId, (list) => list.map((b) => (b.id === id ? { ...b, deleted: true } : b))),
 
     async forget(bookId) {
-      await ctx.handover?.allBack(); // or what it has would come back later
-      await ctx.sync.forget(bookId);
+      const back = (await ctx.handover?.allBack()) ?? true; // or what it has would come back later
+      try {
+        await ctx.sync.forget(bookId);
+      } catch (err) {
+        if (!back || (ctx.handover && !(await ctx.handover.owns()))) throw new PlaceAwayError();
+        throw err;
+      }
       progressByBook.update((m) => {
         const next = { ...m };
         delete next[bookId];
         return next;
       });
     },
+
+    signOut: () => (signingOut ??= signOut().finally(() => (signingOut = null))),
 
     async clearCache() {
       for (const key of CACHE_KEYS) await ctx.local.del(key);

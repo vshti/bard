@@ -76,6 +76,18 @@ export interface MediaMeta {
 /** Player lifecycle states (Task 12). */
 export type PlayerState = 'idle' | 'loading' | 'playing' | 'paused' | 'ended' | 'error';
 
+/** Plan 3.1: why a player stopped by itself. Play tries again after any of them. */
+export type PlayerTrouble =
+  | 'NoConnection'
+  | 'SignInNeeded'
+  | 'FileChanged'
+  | 'CantPlay'
+  /** Its own data on this phone can't be read. */
+  | 'PhoneFile';
+
+/** Plan 3.1: it plays, but nothing is heard: the sound is still on its way, or another app has it. */
+export type Silence = 'waiting' | 'held';
+
 /** OS media-key / lock-screen action handlers (Task 12). `seekTo` is a time in ms in this part, or in the one that plays. */
 export interface PlayerActionHandlers {
   play(): void;
@@ -112,6 +124,10 @@ export interface PlatformPlayer {
   on(ev: 'position', cb: (partIndex: number, offsetMs: number, atMs?: number) => void): () => void;
   on(ev: 'state', cb: (s: PlayerState) => void): () => void;
   on(ev: 'partEnded', cb: (partIndex: number) => void): () => void;
+  /** Plan 3.1: why it stopped by itself, with each state; null when it did not. */
+  onTrouble?(cb: (t: PlayerTrouble | null) => void): () => void;
+  /** Plan 3.1: whenever sound comes or goes while it plays; null when there is sound. */
+  onSilence?(cb: (why: Silence | null) => void): () => void;
   /** Plan 1.3 Task 4: turn the visualizer on/off; no-op on platforms without Web Audio. */
   setVisualizer?(on: boolean): void;
   /** Plan 1.3 Task 4: fill `into` with frequency data; returns sampleRate or 0. */
@@ -139,8 +155,10 @@ export interface Handover {
   mayCommand(): Promise<boolean>;
   /** Whether following the answer to this would drop the only copy of a place that was left. */
   mustAsk(question: PendingOpenResult, bookId: string): Promise<boolean>;
-  /** Resolves once the other part has nothing left that the screens lack, or after a few seconds. */
-  allBack(): Promise<void>;
+  /** Resolves once the other part has nothing left that the screens lack, with true; or with false after a few seconds. */
+  allBack(): Promise<boolean>;
+  /** The listener wants the place back now: the next try doesn't wait. */
+  tryAgain(): void;
   /**
    * Before signing out: takes back what was heard elsewhere, stops the sound and stores its place. Sends it too if
    * that goes fast. What can't be sent stays stored on this device until the next sign-in, as on the web.

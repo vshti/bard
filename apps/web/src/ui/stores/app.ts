@@ -6,7 +6,7 @@
  * service-worker gate and settings sync have their own `src/app/*` modules,
  * and the pure view helpers live in `src/ui/libraryView.ts`.
  */
-import { writable, type Writable } from 'svelte/store';
+import { derived, get, writable, type Readable, type Writable } from 'svelte/store';
 
 // ------------------------------------------------------------------ re-exports
 // The UI layer imports its types from here (single import surface, A15).
@@ -23,7 +23,17 @@ import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
 import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
-import type { Auth, AuthState, DownloadStatus, Downloads, Handover, KeyValueStore, ScreenLock } from '../../platform/types';
+import type {
+  Auth,
+  AuthState,
+  DownloadStatus,
+  Downloads,
+  Handover,
+  KeyValueStore,
+  PlayerTrouble,
+  ScreenLock,
+  Silence,
+} from '../../platform/types';
 import type {
   ControllerOpenResult,
   ControllerState,
@@ -171,6 +181,29 @@ export const platformHas: Writable<PlatformFeatures> = writable(
   import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,
 );
 
+// Plan 3.1 Task 11: what can go wrong where another part of Bard plays. `PhoneNotices` says it.
+/** Why the player stopped by itself; null once it plays on, or was told to. */
+export const playerTrouble: Writable<PlayerTrouble | null> = writable(null);
+/** The place does not come back from the player, so no book can be opened. `disk`: this phone can't store or read it. */
+export const placeAway: Writable<'late' | 'disk' | null> = writable(null);
+/** The last book the listener opened, when that failed. */
+export const openFailed: Writable<Book | null> = writable(null);
+export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle');
+/** The player says that it plays, but nothing is heard. */
+export const silence: Writable<Silence | null> = writable(null);
+/** So long nothing is said of that: a start or a seek is no silence. */
+const SILENCE_SHOWS_MS = 600;
+/** What to show in place of a chapter while Bard plays without a sound; empty otherwise. */
+export const silenceText: Readable<string> = derived(
+  derived([controllerState, silence], ([state, why]) => (state?.playing ? why : null)),
+  (why, set) => {
+    if (!why) return set('');
+    const timer = setTimeout(() => set(why === 'held' ? 'Another app has the sound' : 'Waiting for sound…'), SILENCE_SHOWS_MS);
+    return () => clearTimeout(timer);
+  },
+  '',
+);
+
 // ------------------------------------------------------------------ app context
 
 export interface AppContext {
@@ -278,6 +311,12 @@ export function resetAppContext(): void {
   disposers.clear();
 }
 
+/** Whether this book is open, with its place. */
+export function isReady(book: Book): boolean {
+  const state = get(controllerState);
+  return state?.bookId === book.id && !state.awaitingDecision;
+}
+
 /**
  * Opens a book from any tile (cover grid, Continue hero) and goes to the
  * player. Other-device / conflict results raise the modal prompt; when no
@@ -301,6 +340,8 @@ export async function openAndShow(book: Book): Promise<void> {
       if (result.kind === 'superseded') return;
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
+      // Plan 3.1: said where the listener is, unless the book is there after all.
+      if (ctx.handover && !isReady(book)) return;
       // Other failures: the player screen shows its empty/error state.
     } finally {
       window.removeEventListener('hashchange', onHashChange);

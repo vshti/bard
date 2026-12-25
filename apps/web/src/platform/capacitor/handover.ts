@@ -13,10 +13,11 @@ import type { ControllerState, PositionMove, Session } from '../../core/player/c
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
-import { controllerState, indexEntries, library, openResult, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
+import { codeOf } from './nativeLink';
 import { readReturn } from './nativeReturn';
 
 /** The native part takes over by itself this long after Bard left the screen. */
@@ -112,6 +113,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   /** The controller has the place, so books may be opened. */
   let usable = false;
   let failures = 0;
+  /** Ends the wait before the next try. */
+  let hurry: () => void = () => {};
   /** The last answer of the native part that is stored, for `returned`. */
   let given = 0;
   /** The book that was open once that was stored: another one since is the user's doing. */
@@ -492,6 +495,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         newerTimes = 0;
         if (!(await store(await answer(native.takeBack()), false, stale))) return;
         usable = true;
+        placeAway.set(null);
         const ready = waiters;
         waiters = [];
         for (const w of ready) w.resolve(visits);
@@ -520,12 +524,13 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       refresh();
       notify();
       void done.then(afterReturn);
-    } catch {
+    } catch (e) {
       if (stale()) return dropHold();
       failures++;
       if (!usable) {
         await dropHold();
         if (failures > 1) {
+          placeAway.set(codeOf(e) === 'disk' ? 'disk' : 'late');
           const waiting = waiters;
           waiters = [];
           for (const w of waiting) w.reject(new Error('The place is not back from the player yet.'));
@@ -534,7 +539,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       report('taking the place back');
       if (usable) void finishReturn(); // stored, only not confirmed: the book can be used
       notify();
-      await orChange(pause(RETRY_MS));
+      await orChange(Promise.race([pause(RETRY_MS), new Promise<void>((resolve) => (hurry = resolve))]));
     }
   }
 
@@ -745,7 +750,10 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     }
     shown = e.shown;
     controller.setOnScreen(shown);
-    if (!shown) noteShown(true);
+    if (!shown) {
+      noteShown(true);
+      placeAway.set(null); // it is where it belongs
+    }
     notify();
     if (started) kick();
   });
@@ -796,9 +804,10 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     }),
   ];
 
-  async function allBack(): Promise<void> {
+  async function allBack(): Promise<boolean> {
     const until = Date.now() + SIGN_OUT_MS;
     while (phase !== 'here' && !disposed && Date.now() < until) await orChange(pause(until - Date.now()));
+    return phase === 'here';
   }
 
   return {
@@ -813,6 +822,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     mayCommand,
     mustAsk,
     allBack,
+    tryAgain: () => hurry(),
     async beforeSignOut() {
       await allBack();
       const playing = get(controllerState)?.playing;
@@ -823,6 +833,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     },
     dispose() {
       disposed = true;
+      placeAway.set(null);
       for (const stop of stops) stop();
       notify();
     },
