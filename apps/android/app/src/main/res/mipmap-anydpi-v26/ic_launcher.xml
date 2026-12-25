@@ -5,4 +5,8 @@
     <foreground>
         <inset android:drawable="@drawable/launcher_art" android:inset="16.7%" />
     </foreground>
+    <!-- For icons in the colours of the wallpaper; the lyre as large as above. -->
+    <monochrome>
+        <inset android:drawable="@drawable/ic_lyre" android:inset="33%" />
+    </monochrome>
 </adaptive-icon>

@@ -14,6 +14,7 @@ import SettingsScreen from '../../src/ui/screens/Settings.svelte';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
 import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
 import { DEFAULT_SETTINGS, WEB_FEATURES, authState, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
+import { updateReady } from '../../src/app/serviceWorker';
 import { pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -85,6 +86,18 @@ describe('the first run, with no key to enter', () => {
     expect(await screen.findByRole('button', { name: /Audiobooks/ })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
     expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+  });
+
+  it('says nothing of an update, which the phone brings by itself', async () => {
+    h.ctx = makeCtx('signed-in', 'root');
+    authState.set('signed-in');
+    updateReady.set(true);
+    render(App);
+    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy());
+    expect(screen.queryByText('Update ready')).toBeNull();
+    platformHas.set(WEB_FEATURES);
+    expect(await screen.findByText('Update ready')).toBeTruthy();
+    updateReady.set(false);
   });
 
   it('the app sends a new listener to the sign-in', async () => {

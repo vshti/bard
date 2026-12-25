@@ -273,5 +273,6 @@ $effect(() => {
   {/if}
   {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
   {#if !booting}<EditHost /><ConflictHost /><TintHost />{/if}
-  <UpdateToast />
+  <!-- A phone brings the new version of an app by itself. -->
+  {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>
