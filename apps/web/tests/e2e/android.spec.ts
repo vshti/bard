@@ -3,13 +3,14 @@
  * The app, its platform and Capacitor's bridge are the real ones; the native part and Drive are scripted, in the page.
  */
 import { expect, test, type Page } from '@playwright/test';
+import type { BardPlugin } from '../../src/platform/capacitor/bridge';
 import type { PagePhone } from './androidPage';
 import { dragBy, openBook, playerSettled, wakePhone } from './helpers';
 
 declare const phone: PagePhone;
 
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
-const METHODS = [
+const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'mayWrite', 'putHandoff', 'putProgress',
   'letGo', 'leave', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'isSignedIn', 'getToken', 'signIn', 'signOut',
 ];
