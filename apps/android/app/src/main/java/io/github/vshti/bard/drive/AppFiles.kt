@@ -1,5 +1,6 @@
 package io.github.vshti.bard.drive
 
+import io.github.vshti.bard.place.timeOf
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -125,6 +126,13 @@ private const val WRITTEN_FIELDS = "fields=id,modifiedTime"
 class AppFiles(private val tokens: Tokens, private val http: Http) {
     private class Entry(val id: String, val version: String)
 
+    /**
+     * Drive allows two files of one name, as when two devices store a new book at once. Every device must then use
+     * the same one: the one written last (without a time: the oldest), and of equal ones that with the later id.
+     * As in the web app's Drive client.
+     */
+    private val byAge = compareBy<Entry>({ timeOf(it.version) }, { it.id })
+
     private val entries = ConcurrentHashMap<String, Entry>()
 
     /** Why there is no result; it goes no further than this class. */
@@ -165,6 +173,7 @@ class AppFiles(private val tokens: Tokens, private val http: Http) {
 
     /** Lists the whole folder, as Drive finds names only by their beginnings. */
     private suspend fun listed(name: String): Entry? {
+        val newest = mutableMapOf<String, Entry>()
         var page: String? = null
         do {
             val next = page?.let { "&pageToken=${URLEncoder.encode(it, "UTF-8")}" } ?: ""
@@ -172,10 +181,13 @@ class AppFiles(private val tokens: Tokens, private val http: Http) {
             val answer = JSONObject(ask("GET", "$FILES?spaces=appDataFolder&pageSize=1000&fields=$fields$next"))
             val files = answer.optJSONArray("files") ?: JSONArray()
             for (file in (0 until files.length()).map(files::getJSONObject)) {
-                entries[file.getString("name")] = Entry(file.getString("id"), file.getString("modifiedTime"))
+                newest.merge(file.getString("name"), Entry(file.getString("id"), file.optString("modifiedTime"))) { a, b ->
+                    maxOf(a, b, byAge)
+                }
             }
             page = if (answer.isNull("nextPageToken")) null else answer.getString("nextPageToken")
         } while (page != null)
+        entries += newest
         return entries[name]
     }
 

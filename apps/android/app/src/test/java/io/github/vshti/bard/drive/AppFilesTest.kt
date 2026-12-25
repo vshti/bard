@@ -8,6 +8,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,6 +61,49 @@ class AppFilesTest {
         drive.entries.clear()
         drive.put("three")
         assertEquals("three", found().text)
+    }
+
+    /** Two devices can make a file of one name at once. As in the web app's `driveClient.test.ts`. */
+    private suspend fun chosen(vararg listed: Pair<String, String>, http: Http = drive): String {
+        drive.entries.clear()
+        for ((id, version) in listed) drive.entries += MemoryDrive.Entry(id, NAME, id, version)
+        return (AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false }) { 0 }, http).read(NAME) as Remote.Found).text
+    }
+
+    @Test fun ofTwoFilesOfOneNameTheNewestCounts() = runTest {
+        val old = "a-old" to "2026-12-24T10:00:00Z"
+        val new = "b-new" to "2026-12-24T10:00:00.500Z"
+        assertEquals("b-new", chosen(old, new))
+        assertEquals("b-new", chosen(new, old))
+        // A page has two files.
+        val others = Array(3) { "x$it" to "2026-12-01T00:00:00Z" }
+        assertEquals("b-new", chosen(new, *others, old))
+        assertEquals("b-new", chosen(old, *others, new))
+    }
+
+    @Test fun ofEquallyNewFilesItIsTheSameOneInAnyOrder() = runTest {
+        val at = "2026-12-24T10:00:00Z"
+        assertEquals("b", chosen("a" to at, "b" to at))
+        assertEquals("b", chosen("b" to at, "a" to at))
+    }
+
+    @Test fun aListedFileWithoutATimeCountsAsTheOldest() = runTest {
+        val untimed = object : Http {
+            override suspend fun ask(request: HttpRequest): HttpAnswer {
+                val answer = drive.ask(request)
+                if ("spaces=" !in request.url) return answer
+                val list = JSONObject(answer.body)
+                list.getJSONArray("files").let { files ->
+                    for (i in 0 until files.length()) files.getJSONObject(i).run { if (getString("id") == "z") remove("modifiedTime") }
+                }
+                return HttpAnswer(200, list.toString())
+            }
+        }
+        val timed = "a" to "2026-12-24T10:00:00Z"
+        val other = "z" to "2026-12-24T11:00:00Z"
+        assertEquals("a", chosen(timed, other, http = untimed))
+        assertEquals("a", chosen(other, timed, http = untimed))
+        assertEquals("z", chosen(other, http = untimed))
     }
 
     @Test fun createsAndThenUpdatesTheSameFile() = runTest {
