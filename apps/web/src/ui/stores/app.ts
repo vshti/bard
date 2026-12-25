@@ -190,13 +190,13 @@ export const placeAway: Writable<'late' | 'disk' | null> = writable(null);
 /** The last book the listener opened, when that failed. */
 export const openFailed: Writable<Book | null> = writable(null);
 export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle');
-/** The player says that it plays, but nothing is heard. */
+/** Play was asked for, but nothing is heard; null again in a pause. */
 export const silence: Writable<Silence | null> = writable(null);
 /** So long nothing is said of that: a start or a seek is no silence. */
 const SILENCE_SHOWS_MS = 600;
-/** What to show in place of a chapter while Bard plays without a sound; empty otherwise. */
+/** What to show in place of a chapter while Play has brought no sound; empty otherwise. */
 export const silenceText: Readable<string> = derived(
-  derived([controllerState, silence], ([state, why]) => (state?.playing ? why : null)),
+  silence,
   (why, set) => {
     if (!why) return set('');
     const timer = setTimeout(() => set(why === 'held' ? 'Another app has the sound' : 'Waiting for sound…'), SILENCE_SHOWS_MS);

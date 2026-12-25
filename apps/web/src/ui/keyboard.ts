@@ -6,13 +6,16 @@ const MIN_KEYBOARD_PX = 120;
 const TYPED_INTO = 'textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button])';
 
 export function keepFieldInView(): () => void {
-  let { innerWidth: width, innerHeight: height } = window;
+  let width = window.innerWidth;
+  /** Without a keyboard. */
+  let full = window.innerHeight;
   const onResize = (): void => {
-    const came = window.innerWidth === width && height - window.innerHeight > MIN_KEYBOARD_PX;
-    ({ innerWidth: width, innerHeight: height } = window);
+    full = window.innerWidth === width ? Math.max(full, window.innerHeight) : window.innerHeight;
+    width = window.innerWidth;
     const field = document.activeElement;
-    // A frame later: a sheet has its new height by then.
-    if (came && field?.matches(TYPED_INTO)) requestAnimationFrame(() => field.scrollIntoView({ block: 'center' }));
+    // Not only the first time: Android says it twice, and the page is laid out anew by the second. A frame later
+    // a sheet has its new height too.
+    if (full - window.innerHeight > MIN_KEYBOARD_PX && field?.matches(TYPED_INTO)) requestAnimationFrame(() => field.scrollIntoView({ block: 'center' }));
   };
   window.addEventListener('resize', onResize);
   return () => window.removeEventListener('resize', onResize);

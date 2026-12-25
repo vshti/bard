@@ -90,3 +90,10 @@
     </div>
   {/key}
 {/if}
+
+<style>
+  button {
+    flex: none;
+    white-space: nowrap;
+  }
+</style>

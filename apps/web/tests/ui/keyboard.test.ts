@@ -29,6 +29,13 @@ it('brings the field to the middle when the keyboard comes', () => {
   expect(seen.mock.contexts[0]).toBe(document.getElementById('name'));
 });
 
+it('does so again when Android says it twice: the page has its new height only the second time', () => {
+  document.getElementById('name')!.focus();
+  resize(527);
+  resize(527);
+  expect(seen).toHaveBeenCalledTimes(2);
+});
+
 it('does nothing when it goes, when the phone is turned, or without a field', () => {
   document.getElementById('name')!.focus();
   resize(527);

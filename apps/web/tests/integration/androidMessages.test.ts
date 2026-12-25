@@ -254,6 +254,18 @@ describe('playing without a sound', () => {
     phone.page.silence(why);
     await wait(1_000);
     await phone.toggle();
+    phone.page.silence(null); // as native does in a pause
+    await rest();
     expect([state().playing, screen.queryByText(words)]).toEqual([false, null]);
+  });
+
+  test('a book that loads for long after Play says so too, before it counts as playing', async () => {
+    await phone.boot();
+    await phone.open();
+    render(MiniPlayer);
+    phone.page.silence('waiting');
+    await wait(1_000);
+    expect(state().playing).toBe(false);
+    expect(screen.getByText('Waiting for sound…')).toBeInTheDocument();
   });
 });
