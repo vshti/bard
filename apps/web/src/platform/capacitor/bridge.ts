@@ -311,8 +311,8 @@ export type NativeEvent =
 export type NativeCode = 'refused' | 'not-on-screen' | 'disk' | 'bad-call' | 'failed' | 'needs-ui' | 'network';
 
 /**
- * The plugin as it is; `Calls.kt` and `Stage.kt` are the other side, and `NativeLink` the only user but for the
- * check screen. Every command to the player rejects with `refused` while the player is not the page's.
+ * The plugin as it is; `Calls.kt` and `Stage.kt` are the other side, and `NativeLink` the only user. Every command
+ * to the player rejects with `refused` while the player is not the page's.
  */
 export interface BardPlugin {
   /**
@@ -366,5 +366,3 @@ export interface BardPlugin {
 }
 
 export const Bard = registerPlugin<BardPlugin>('Bard');
-
-export { registerPlugin };

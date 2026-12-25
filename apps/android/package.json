@@ -5,7 +5,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "sync": "pnpm -C ../web build:android && pnpm -C ../web build:android-check && node scripts/sync.mjs normal",
+    "sync": "pnpm -C ../web build:android && node scripts/sync.mjs normal",
     "sync-demo": "pnpm -C ../web build:android-demo && node scripts/sync.mjs demo",
     "test": "node scripts/gradle.mjs testNormalDebugUnitTest",
     "apk": "pnpm run sync && node scripts/apk.mjs normal",
