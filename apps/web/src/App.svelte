@@ -24,6 +24,7 @@ import type { IconName } from './ui/icons/paths';
 import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
+import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, type LayerPhase } from './ui/playerLayer';
 
@@ -118,15 +119,17 @@ onMount(() => {
   window.addEventListener('hashchange', follow);
   window.addEventListener('resize', onResize);
   const stop = phase.subscribe(onPhase);
-  let stopBack = (): void => {};
+  let stopPhone = (): void => {};
   let gone = false;
   void boot().then(() => {
     const ctx = getAppContext();
-    if (ctx && !gone) stopBack = installAndroidBack(ctx);
+    if (!ctx?.backButton || gone) return;
+    const stops = [installAndroidBack(ctx), keepFieldInView()];
+    stopPhone = () => stops.forEach((s) => s());
   });
   return () => {
     gone = true;
-    stopBack();
+    stopPhone();
     stop();
     window.removeEventListener('hashchange', follow);
     window.removeEventListener('resize', onResize);
