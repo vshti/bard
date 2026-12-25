@@ -479,8 +479,10 @@ export class SyncEngine {
     const updatedAt = this.now().toISOString();
     const listenedAt = (native ? p.listenedAt : this.placeTime(p, base)) ?? this.later(p.bookId, this.now().getTime());
     this.knowTime(p.bookId, listenedAt);
+    // Without its time: the fields' order must not depend on it, or the same save made twice is uploaded twice.
+    const { listenedAt: _given, ...place } = p;
     const record: ProgressRecord = {
-      ...p,
+      ...place,
       schemaVersion: 1,
       updatedAt,
       listenedAt,

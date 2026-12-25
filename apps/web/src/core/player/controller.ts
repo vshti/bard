@@ -39,6 +39,7 @@ import {
   bookMsAt,
   bookMsOf,
   equalPlace,
+  filePlaceOf,
   findPlace,
   partsOfEntry,
   placeDistance,
@@ -376,6 +377,11 @@ export class PlayerController {
   private lastSavedKey: string | null = null;
   /** The record sync holds for the place in the player, once saved, opened or followed. */
   private lastRecord: ProgressRecord | null = null;
+  /**
+   * Web: the place last given to sync as heard just then, and when that was. Should that save fail, the next one is
+   * no new listening. Null once the player has moved on.
+   */
+  private firstTry: (FilePlace & { listenedAt: string }) | null = null;
   /** The latest save; settles without rejecting. */
   private saving: Promise<void> = Promise.resolve();
   private lastPlayerState: PlayerState = 'idle';
@@ -921,6 +927,7 @@ export class PlayerController {
     this.loadFailed = false;
     this.lastSavedKey = null;
     this.lastRecord = null;
+    this.firstTry = null;
     this.unanswered = false;
     this.finishedHere = false;
     this.returns = 0;
@@ -1990,6 +1997,10 @@ export class PlayerController {
     if (!this.positionKnown) return;
     const save = this.currentPlace();
     if (!save) return;
+    // Before the save: sync may learn of later listening elsewhere until it fails.
+    if (save.listenedAt === undefined) {
+      this.firstTry = { ...filePlaceOf(save), listenedAt: this.sync.later(save.bookId, this.now()) };
+    }
     const gen = this.openGen;
     const key = (this.lastSavedKey = this.saveKey());
     const run = this.ownsPlace ? this.saveIfMine(save) : this.sync.save(save);
@@ -2026,7 +2037,8 @@ export class PlayerController {
     // C1: the time belongs to this player's place, whatever heads the local record by now.
     const recordedAt = this.lastRecord ? listenedAtOf(this.lastRecord) : NEVER_LISTENED;
     // Plan 3.1: the save may be late by minutes, and must not pass for newer than what was heard natively since.
-    const heardAt = this.ownsPlace ? new Date(this.atSinceMs).toISOString() : undefined;
+    const tried = this.firstTry && equalPlace(this.firstTry, place) ? this.firstTry.listenedAt : undefined;
+    const heardAt = this.ownsPlace ? new Date(this.atSinceMs).toISOString() : tried;
     const listenedAt = this.atRecordedPlace() ? recordedAt : heardAt;
     return {
       bookId: this.bookId,
@@ -2121,6 +2133,7 @@ export class PlayerController {
   private noteSpot(spot: Spot, atMs?: number): void {
     if (this.ownsPlace && !sameSpot(spot, this.at)) this.atSinceMs = this.heardNow(atMs);
     this.at = spot;
+    if (this.firstTry && !equalPlace(this.firstTry, this.place())) this.firstTry = null;
     const bookMs = (this.currentBookMs = this.bookMsOfSpot(spot));
     if (
       this.sleep?.kind === 'endOfChapter' &&

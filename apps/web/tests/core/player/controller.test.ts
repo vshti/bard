@@ -111,6 +111,9 @@ class FakeSync {
     return this.openResult;
   }
   async answered(): Promise<void> {}
+  later(_bookId: string, ms: number): string {
+    return new Date(ms).toISOString();
+  }
   lookFailed(): boolean {
     return false;
   }

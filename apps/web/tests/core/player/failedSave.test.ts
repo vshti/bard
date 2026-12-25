@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Book } from '../../../src/core/types';
 import { PlaceNotSavedError } from '../../../src/core/player/controller';
-import type { ProgressRecord } from '../../../src/core/sync/records';
+import { NEVER_LISTENED, type ProgressRecord } from '../../../src/core/sync/records';
 import { BOOK, Drive, Kv, MIN, START, at, device, real, savedAt } from './placeDevices';
 
 /** Storage that refuses places while `refuses`, after `afterMs`. */
@@ -162,5 +162,221 @@ describe.each(['web', 'android'])('%s', (where) => {
     expect(d.state().bookId).toBe('book-2');
     await tapped;
     expect([d.place(BOOK), Date.now() - START]).toEqual(['f1@25', 0]);
+  });
+
+  /**
+   * Re-review N1: the save fails at 10:20, f1@25 by then. The iPad hears on to f1@40 at 11:00, and at 12:00 storage
+   * works again. What was heard at 10:20 must not pass for heard at 12:00.
+   */
+  describe('a place saved at a second try keeps the time it was heard at', () => {
+    const iso = (min: number) => new Date(START + min * MIN).toISOString();
+    const stored = (d: Phone, id = BOOK) => d.kv.map.get(`progress/${id}`) as ProgressRecord;
+
+    async function failedAt20(drive: Drive): Promise<Phone> {
+      const d = await listening(drive);
+      at(20);
+      d.player.hear(0, 24);
+      d.player.hear(0, 25);
+      d.kv.refuses = true;
+      d.player.pause();
+      await later(0);
+      expect(d.place(BOOK)).toBe('f1@10');
+      return d;
+    }
+    async function iPadAt60(drive: Drive) {
+      at(60);
+      const iPad = device(drive, 'ipad');
+      await iPad.open(real(['f1', 'f2']));
+      await iPad.hear(0, 40);
+      expect(savedAt(drive.record())).toBe('f1@40');
+    }
+    /** Where a device that never had the book opens it. */
+    async function opensAt(drive: Drive) {
+      const other = device(drive, 'new');
+      await other.open(real(['f1', 'f2']));
+      await later(0);
+      return other.player.where();
+    }
+    const ways: Array<[string, (d: Phone) => Promise<unknown>]> = [
+      ['another book is tapped', (d) => d.tapB()],
+      ['the page is hidden', (d) => d.controller.saveIfChanged()],
+    ];
+
+    describe.each(ways)('%s', (_way, again) => {
+      async function secondTry(d: Phone) {
+        at(120);
+        d.kv.refuses = false;
+        await again(d);
+        await later(0);
+      }
+
+      test('the iPad heard further in between: its place wins, and stays in Drive', async () => {
+        const drive = new Drive();
+        const d = await failedAt20(drive);
+        await iPadAt60(drive);
+        await secondTry(d);
+        expect(savedAt(drive.record())).toBe('f1@40');
+        expect(await opensAt(drive)).toBe('f1@40');
+        expect([savedAt(drive.record()), drive.record().listenedAt]).toEqual(['f1@40', iso(60)]);
+      });
+
+      test('nobody else heard it: the place is stored, as heard at 10:20', async () => {
+        const drive = new Drive();
+        const d = await failedAt20(drive);
+        await secondTry(d);
+        expect([savedAt(stored(d)), stored(d).listenedAt]).toEqual(['f1@25', iso(20)]);
+        expect([savedAt(drive.record()), drive.record().listenedAt]).toEqual(['f1@25', iso(20)]);
+      });
+
+      test('several tries fail', async () => {
+        const drive = new Drive();
+        const d = await failedAt20(drive);
+        for (const min of [30, 40]) {
+          at(min);
+          await d.controller.saveNow().catch(() => {});
+        }
+        await iPadAt60(drive);
+        at(70);
+        await d.controller.saveIfChanged().catch(() => {});
+        await secondTry(d);
+        expect(await opensAt(drive)).toBe('f1@40');
+      });
+
+      test('back at the start of the book: that is a place as any other', async () => {
+        const drive = new Drive();
+        const d = await listening(drive);
+        d.player.pause();
+        await later(0);
+        at(20);
+        await d.controller.seekBook(0);
+        d.kv.refuses = true;
+        await d.controller.saveNow().catch(() => {});
+        await iPadAt60(drive);
+        await secondTry(d);
+        expect(await opensAt(drive)).toBe('f1@40');
+      });
+
+      test('the clock was set back before it was heard: later than the place before, earlier than the iPad', async () => {
+        const drive = new Drive();
+        const d = await listening(drive);
+        at(-60);
+        d.player.hear(0, 24);
+        d.player.hear(0, 25);
+        d.kv.refuses = true;
+        d.player.pause();
+        await later(0);
+        await iPadAt60(drive);
+        await secondTry(d);
+        expect(await opensAt(drive)).toBe('f1@40');
+      });
+
+      test('the clock was set back, and nobody else heard it: the place wins over the one before', async () => {
+        const drive = new Drive();
+        const d = await listening(drive);
+        at(-60);
+        d.player.hear(0, 24);
+        d.player.hear(0, 25);
+        d.kv.refuses = true;
+        d.player.pause();
+        await later(0);
+        at(-30);
+        d.kv.refuses = false;
+        await again(d);
+        await later(0);
+        expect([savedAt(drive.record()), Date.parse(drive.record().listenedAt!)]).toEqual(['f1@25', START + 1]);
+        expect(await opensAt(drive)).toBe('f1@25');
+      });
+
+      test('played on since: that is new listening, with its own time', async () => {
+        const drive = new Drive();
+        const d = await listening(drive);
+        at(20);
+        d.kv.refuses = true;
+        await d.controller.saveNow().catch(() => {});
+        await iPadAt60(drive);
+        at(120);
+        d.player.hear(0, 26);
+        d.player.pause();
+        await later(0);
+        await secondTry(d);
+        expect(await opensAt(drive)).toBe('f1@26');
+        expect(drive.record().listenedAt).toBe(iso(120));
+      });
+
+      test('gone elsewhere, and back to the very same place since: new as well', async () => {
+        const drive = new Drive();
+        const d = await failedAt20(drive);
+        await iPadAt60(drive);
+        at(120);
+        await d.controller.seekBook(30 * MIN);
+        await d.controller.seekBook(25 * MIN);
+        await secondTry(d);
+        expect(await opensAt(drive)).toBe('f1@25');
+        expect(drive.record().listenedAt).toBe(iso(120));
+      });
+    });
+
+    test('a second try while the first is still under way', async () => {
+      const drive = new Drive();
+      const d = await listening(drive);
+      at(20);
+      d.kv.refuses = true;
+      d.kv.afterMs = 50;
+      d.player.pause();
+      await later(10);
+      d.kv.refuses = false;
+      await iPadAt60(drive); // the first one ended at the start of this
+      at(120);
+      const second = d.controller.saveNow();
+      await later(1_000);
+      await second;
+      expect(await opensAt(drive)).toBe('f1@40');
+    });
+
+    test('a book opened and never heard stays never heard', async () => {
+      const d = phone();
+      await d.open(real(['f1', 'f2']));
+      d.kv.refuses = true;
+      await d.controller.saveNow().catch(() => {});
+      at(120);
+      d.kv.refuses = false;
+      await d.controller.saveNow();
+      expect([savedAt(stored(d)), stored(d).listenedAt]).toEqual(['f1@0', NEVER_LISTENED]);
+    });
+
+    test('the same file and offset in another book has its own time', async () => {
+      const d = await failedAt20(new Drive());
+      at(120);
+      d.kv.refuses = false;
+      await d.tap('book-2', 'f1');
+      await d.hear(0, 25);
+      expect([d.place('book-2'), stored(d, 'book-2').listenedAt]).toEqual(['f1@25', iso(120)]);
+      expect([d.place(BOOK), stored(d).listenedAt]).toEqual(['f1@25', iso(20)]);
+    });
+
+    test('marked as finished, or another speed, after the failed save: stored with it', async () => {
+      const drive = new Drive();
+      const d = await failedAt20(drive);
+      at(30);
+      d.kv.refuses = false;
+      d.controller.setSpeed(1.5);
+      await d.controller.saveIfChanged();
+      await later(0);
+      expect(drive.record()).toMatchObject({ partOffsetMs: 25 * MIN, speed: 1.5, finished: false, listenedAt: iso(20) });
+      await d.controller.markFinished(true);
+      await later(0);
+      expect(drive.record()).toMatchObject({ partOffsetMs: 25 * MIN, speed: 1.5, finished: true, listenedAt: iso(20) });
+    });
+
+    test('marked as finished after the iPad heard further: its place stays', async () => {
+      const drive = new Drive();
+      const d = await failedAt20(drive);
+      await iPadAt60(drive);
+      at(120);
+      d.kv.refuses = false;
+      await d.controller.markFinished(true);
+      await later(0);
+      expect(savedAt(drive.record())).toBe('f1@40');
+    });
   });
 });
