@@ -1,0 +1,52 @@
+/**
+ * Plan 3.1 Task 11: the phone behind the screens, in the page itself: `FakeNative` with its player, and a `FakeDrive`
+ * with the demo library. `installPhone` in `android.spec.ts` puts it behind Capacitor's own bridge. Served by the dev
+ * server for that test only; no build has it.
+ */
+import { FAKE_DRIVE_URL } from '../../src/dev/androidDemo';
+import { buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../../src/dev/demoLibrary';
+import { FakeDrive, MY_DRIVE_ID } from '../../src/dev/fakeDrive';
+import { FakeBard, newAccount } from '../fakes/fakeBard';
+import { FakeNative, SharedPlayer } from '../fakes/fakeNative';
+
+const bytesOf = async (url: string): Promise<Uint8Array> => new Uint8Array(await (await fetch(url)).arrayBuffer());
+
+/** `FakeBard` answers in tasks, by Node's name for them. */
+const { port1, port2 } = new MessageChannel();
+const tasks: Array<() => void> = [];
+port1.onmessage = () => tasks.shift()!();
+Object.assign(globalThis, {
+  setImmediate: (task: () => void) => {
+    tasks.push(task);
+    port2.postMessage(null);
+  },
+});
+
+export async function startPhone(signedIn: boolean) {
+  const audio = new Map<DemoAudio, Uint8Array>();
+  for (const name of DEMO_AUDIO) audio.set(name, await bytesOf(`/demo/audio/${name}`));
+  const cover = await bytesOf('/icons/icon-192.png');
+  const sizes = Object.fromEntries([...audio].map(([n, b]) => [n, b.length])) as Record<DemoAudio, number>;
+  const { tree, audioFor, coverHues } = buildDemoTree(sizes, () => cover.length);
+  const bytes = new Map([...audioFor].map(([fileId, name]) => [fileId, audio.get(name)!]));
+  for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
+  const drive = new FakeDrive({ tree, bytes });
+  drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
+  const putAppData = (name: string, text: string): void => {
+    if (drive.appData(name)) drive.writeAppData(name, text);
+    else drive.addFile('appDataFolder', { name, text });
+  };
+
+  const native = new FakeNative(new SharedPlayer(), { appData: (name) => drive.appData(name), putAppData });
+  // The app starts anew after a sign-in, and the phone still knows of it then.
+  const account = Object.defineProperty(newAccount(), 'signedIn', {
+    get: () => (sessionStorage.getItem('signed-in') ?? String(signedIn)) === 'true',
+    set: (now: boolean) => sessionStorage.setItem('signed-in', String(now)),
+  });
+  const bard = new FakeBard(native, account);
+  /** What the app asks of the address of the fake Drive. */
+  const request = (url: string, init?: RequestInit): Promise<Response> =>
+    drive.fetch(url.replace(FAKE_DRIVE_URL, 'https://www.googleapis.com'), init);
+  return { drive, native, bard, request };
+}
+export type PagePhone = Awaited<ReturnType<typeof startPhone>>;

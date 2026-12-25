@@ -1,0 +1,195 @@
+/**
+ * Plan 3.1 Task 11: the screens of the Android app (mode `android-demo`) in Chromium, at the size they have on a phone.
+ * The app, its platform and Capacitor's bridge are the real ones; the native part and Drive are scripted, in the page.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import type { PagePhone } from './androidPage';
+import { dragBy, openBook, playerSettled, wakePhone } from './helpers';
+
+declare const phone: PagePhone;
+
+/** Every method of `BardPlugin`; `listen` is the only one with a callback. */
+const METHODS = [
+  'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'mayWrite', 'putHandoff', 'putProgress',
+  'letGo', 'leave', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'isSignedIn', 'getToken', 'signIn', 'signOut',
+];
+
+/** What Android puts into the page before the app runs. */
+async function installPhone(page: Page, signedIn: boolean): Promise<void> {
+  await page.addInitScript(
+    ({ methods, signedIn }) => {
+      const w = window as unknown as Record<string, unknown>;
+      const ready = import(/* @vite-ignore */ `${location.origin}/tests/e2e/androidPage.ts`)
+        .then((m: typeof import('./androidPage')) => m.startPhone(signedIn))
+        .then((started) => (w.phone = started));
+      const call = async (_plugin: string, method: string, ...args: unknown[]) =>
+        ((await ready).bard as unknown as Record<string, (...a: unknown[]) => unknown>)[method]!(...args);
+      w.androidBridge = {};
+      w.Capacitor = {
+        PluginHeaders: [
+          { name: 'Bard', methods: [{ name: 'listen', rtype: 'callback' }, ...methods.map((name) => ({ name, rtype: 'promise' }))] },
+        ],
+        nativePromise: call,
+        nativeCallback: call,
+      };
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        return url.startsWith('http://10.0.2.2:') ? (await ready).request(url, init) : real(input, init);
+      };
+    },
+    { methods: METHODS, signedIn },
+  );
+}
+
+/** A signed-in phone whose listener chooses the folder, as at the first start. */
+async function gotoLibrary(page: Page): Promise<void> {
+  await installPhone(page, true);
+  await page.goto('/');
+  await chooseFolder(page);
+}
+async function chooseFolder(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Audiobooks', exact: true }).click();
+  await page.getByRole('button', { name: 'Use “Audiobooks”' }).click();
+  await page.getByRole('button', { name: 'Go to library' }).click();
+  await expect(page.getByRole('button', { name: /^The Lantern Road,/ })).toBeVisible();
+}
+const back = (page: Page): Promise<void> => page.evaluate(() => phone.bard.back());
+const timesLeft = (page: Page): Promise<number> => page.evaluate(() => phone.bard.calls.filter((c) => c === 'leaveScreen').length);
+const playPause = (page: Page) => page.locator('.ctl-play');
+
+test('the first start: sign in, choose the folder, no key', async ({ page }) => {
+  await installPhone(page, false);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByText('Step 1 of 3')).toBeVisible();
+  await expect(page.getByText(/key|redirect|Client ID/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page.getByText('Step 2 of 3')).toBeVisible();
+  await chooseFolder(page);
+});
+
+test('nothing for downloads, and the two switches of the phone', async ({ page }) => {
+  await gotoLibrary(page);
+  await expect(page.getByText(/download/i)).toHaveCount(0);
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await page.getByRole('button', { name: 'Book menu' }).click();
+  await expect(page.getByRole('button', { name: /Mark finished/ })).toBeVisible();
+  await expect(page.getByText(/download/i)).toHaveCount(0);
+  await back(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await expect(page.getByText(/download/i)).toHaveCount(0);
+  await expect(page.getByLabel('Pause when headphones disconnect')).toBeChecked();
+  const afterCall = page.getByLabel('Resume after a call');
+  await expect(afterCall).toBeChecked();
+  await afterCall.uncheck();
+  await expect.poll(() => page.evaluate(() => phone.native.handoffs.at(-1)?.settings)).toMatchObject({ pauseOnUnplug: true, resumeAfterCall: false });
+});
+
+test('it plays through the native part, and shows what was heard with the screens away', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await playPause(page).click();
+  await expect(playPause(page)).toHaveAccessibleName('Pause');
+  await page.evaluate(() => phone.native.player.reach(20_000));
+  await expect(page.locator('.cp-elapsed')).toHaveText('0:20');
+  await page.evaluate(async () => {
+    phone.native.leaveScreen();
+    await phone.native.leave();
+    phone.native.hear(45_000);
+    phone.native.showAgain();
+  });
+  await expect(page.locator('.cp-elapsed')).toHaveText('0:45');
+  const place = () => page.evaluate(() => JSON.parse(phone.drive.appData('progress/demo-lantern-m4b.json')?.text ?? '{}').partOffsetMs);
+  await expect.poll(place, { timeout: 20_000 }).toBe(45_000);
+});
+
+test('Back: the menu, the player, Home, and then the background', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await page.getByRole('navigation', { name: 'Player options' }).getByRole('button', { name: 'Speed' }).click();
+  await expect(page.getByRole('dialog', { name: 'Speed' })).toBeVisible();
+  await back(page);
+  await expect(page.getByRole('dialog', { name: 'Speed' })).toBeHidden();
+  await playerSettled(page, 'open');
+  await back(page);
+  await playerSettled(page, 'closed');
+  await expect(page).toHaveURL(/#\/library$/);
+  await back(page);
+  await expect(page).toHaveURL(/#\/$/);
+  expect(await timesLeft(page)).toBe(0);
+  await back(page);
+  await expect.poll(() => timesLeft(page)).toBe(1);
+});
+
+test('Back during a drag lets the player go back to where it was', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Lantern Road');
+  const top = () => page.locator('.player-scene').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const held = await dragBy(page, { x: 205, y: 250 }, { x: 0, y: 300 }, { with: 'touch', ms: 300, release: false });
+  expect(await top()).toBeGreaterThan(100);
+  await back(page);
+  await expect.poll(top).toBe(0);
+  await held.by({ x: 0, y: 100 }, 100);
+  await held.release();
+  await playerSettled(page, 'open');
+  expect([await top(), await timesLeft(page)]).toEqual([0, 0]);
+});
+
+test('the keyboard does not cover the field, nor do the bars that rise with it', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Lantern Road');
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await playerSettled(page, 'closed');
+  const field = page.getByLabel('Device name');
+  await field.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await page.evaluate(() => scrollBy(0, 160)); // just above the small player
+  await field.click();
+  await page.setViewportSize({ width: 411, height: 527 });
+  const free = () =>
+    page.evaluate(() => {
+      const { top, bottom, left } = document.activeElement!.getBoundingClientRect();
+      return [top, bottom].every((y) => document.elementFromPoint(left + 20, y === top ? y + 4 : y - 4) === document.activeElement);
+    });
+  await expect.poll(free).toBe(true);
+});
+
+test('what goes wrong is said, with a way on, clear of the player and its buttons', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await playPause(page).click();
+  await expect(playPause(page)).toHaveAccessibleName('Pause');
+  await page.evaluate(() => phone.bard.silence('waiting'));
+  await expect(page.locator('.player').getByText('Waiting for sound…').filter({ visible: true }).first()).toBeVisible();
+  await page.evaluate(() => {
+    phone.bard.silence(null);
+    phone.bard.stopFor('NoConnection');
+  });
+  const notice = page.getByRole('alert');
+  await expect(notice).toHaveText(/^No connection, so the sound stopped\. Your place is saved\./);
+  const box = (await notice.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(411);
+  const again = notice.getByRole('button', { name: 'Try again' });
+  expect((await again.boundingBox())!.height).toBeLessThan(50); // on one line
+  await page.getByRole('button', { name: 'Book menu' }).click({ trial: true }); // not under the notice
+  await again.click();
+  await expect(notice).toBeHidden();
+  await expect(playPause(page)).toHaveAccessibleName('Pause');
+});
+
+for (const width of [360, 411]) {
+  test(`no screen is wider than a phone of ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await gotoLibrary(page);
+    for (const hash of ['#/', '#/library', '#/series', '#/finished', '#/settings', '#/player']) {
+      await page.evaluate((h) => (location.hash = h), hash);
+      await expect(page).toHaveURL(new RegExp(`${hash}$`));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), hash).toBeLessThanOrEqual(0);
+    }
+  });
+}

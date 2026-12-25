@@ -10,7 +10,8 @@ import { startAppWith } from '../../src/app/compose';
 import { webPlatform } from '../../src/app/web';
 import { resetAppContext } from '../../src/ui/stores/app';
 import { FakeDrive } from '../integration/fakeDrive';
-import { FakePlayer, freshIndexedDB } from '../integration/harness';
+import { FakePlayer } from '../fakes/fakePlayer';
+import { freshIndexedDB } from '../integration/harness';
 import { MemFs } from '../fakes/memFs';
 
 afterEach(() => {

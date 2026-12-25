@@ -29,6 +29,9 @@ const isAndroid = (mode: string): boolean => mode === 'android' || mode === 'and
 export default defineConfig(({ mode }) => ({
   base: process.env.GITHUB_PAGES && !isAndroid(mode) ? '/bard/' : '/',
   // `--mode fake-drive` is only the fake Drive for the emulator, on this PC only.
+  // The e2e suite runs both kinds side by side, and each prepares other dependencies. The Android platform is loaded
+  // late, and a dependency that is found then reloads the page.
+  ...(isAndroid(mode) ? { cacheDir: 'node_modules/.vite-android', optimizeDeps: { include: ['@capacitor/core'] } } : {}),
   server: mode === 'fake-drive' ? FAKE_DRIVE_SERVER : {},
   plugins: [
     mode === 'fake-drive' && fakeDriveServer(),

@@ -8,7 +8,7 @@ import type { PlayerState, PlaySource } from '../../src/platform/types';
 import { listenedAtOf, type ConflictEntry, type ProgressRecord } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
 import type { FakeDrive } from '../integration/fakeDrive';
-import { FakePlayer } from '../integration/harness';
+import { FakePlayer } from './fakePlayer';
 
 const isPlaceOf = (e: ConflictEntry, r: ProgressRecord): boolean =>
   e.deviceId === r.deviceId && Date.parse(e.listenedAt) === Date.parse(listenedAtOf(r)) &&
@@ -122,7 +122,7 @@ export class FakeNative implements BardNative {
 
   constructor(
     readonly player: SharedPlayer,
-    readonly drive: FakeDrive,
+    readonly drive: Pick<FakeDrive, 'appData' | 'putAppData'>,
   ) {
     player.onCommand = (command) => {
       if (!this.obeys) this.trespasses.push(command);
