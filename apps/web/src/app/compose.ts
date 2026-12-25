@@ -490,7 +490,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   if (ctx.handover) tellFailedOpens(ctx);
   playerTrouble.set(null);
   silence.set(null);
-  replaceDisposer('trouble', player.onTrouble?.((t) => playerTrouble.set(t)) ?? (() => {}));
+  // A new one is newer than a book that did not open. Native says an old one again with every change of state.
+  const stopTrouble = player.onTrouble?.((t) => {
+    if (t && t !== get(playerTrouble)) openFailed.set(null);
+    playerTrouble.set(t);
+  });
+  replaceDisposer('trouble', stopTrouble ?? (() => {}));
   replaceDisposer('silence', player.onSilence?.((why) => silence.set(why)) ?? (() => {}));
   platformHas.set({
     downloads: downloads.available,

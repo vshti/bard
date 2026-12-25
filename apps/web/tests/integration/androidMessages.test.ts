@@ -241,6 +241,38 @@ describe('a book that does not load', () => {
     expect([state().bookId, state().playing, state().bookMs, alerts()]).toEqual([BOOK, true, 10 * MIN, []]);
   });
 
+  test('tapped after the open book stopped, it is said, and Try again is for it', async () => {
+    await playing();
+    phone.page.stopFor('NoConnection');
+    await rest();
+    await anotherFails();
+    vi.mocked(phone.ctx.index.ensure).mockRestore();
+    await press('Try again');
+    await rest();
+    expect([location.hash, state().bookId, alerts()]).toEqual(['#/player', 'f-wok-file', []]);
+  });
+
+  test('native saying the old trouble once more does not take its message away', async () => {
+    await playing();
+    phone.page.stopFor('NoConnection');
+    await rest();
+    const title = await anotherFails();
+    phone.page.stopFor('NoConnection'); // every change of the player's state comes with the trouble it still has
+    await rest();
+    expect(alerts()).toEqual([expect.stringContaining(`“${title}” couldn't be opened`)]);
+  });
+
+  test('the open book plays on and stops the same way: that is news again', async () => {
+    await playing();
+    phone.page.stopFor('NoConnection');
+    await rest();
+    await anotherFails();
+    await phone.toggle();
+    phone.page.stopFor('NoConnection');
+    await rest();
+    expect(alerts()).toEqual([expect.stringMatching(/^No connection, so the sound stopped/)]);
+  });
+
   test('its message goes when the listener plays the open book', async () => {
     await playing();
     await phone.toggle();

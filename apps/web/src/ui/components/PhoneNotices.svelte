@@ -61,7 +61,7 @@
     }
     // What stopped the open book comes before another one that did not open.
     if (stuck) return notOpened(stuck);
-    return troubleOf($playerTrouble) ?? (failed ? notOpened(failed) : null);
+    return failed ? notOpened(failed) : troubleOf($playerTrouble);
   });
 
   function notOpened(book: Book): Notice {

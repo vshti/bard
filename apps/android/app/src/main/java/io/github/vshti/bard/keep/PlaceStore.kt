@@ -468,9 +468,9 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     /**
      * The move that made [after] of [before] is called off. Not when something came on top of it: the screens may
-     * have been told. The times that were read count on, and
-     * so does a setting of the phone. [Stored.sending] is back as well: that write may be in
-     * Drive by now. If it isn't, [moves] holds it back, as it must not go over what the move had found.
+     * have been told. The times that were read count on, and so does a setting of the phone. [Stored.sending] is
+     * back as well: that write may be in Drive by now. If it isn't, [moves] holds it back, as it must not go over
+     * what the move had found.
      */
     @Synchronized
     fun unmove(before: Stored, after: Stored) {
