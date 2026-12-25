@@ -18,7 +18,8 @@
   } from '../stores/app';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
-  import { draggable } from '../gestures/drag';
+  import { onDestroy } from 'svelte';
+  import { draggable, sliderHold } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
   import { playerLayer, sceneOpacity } from '../playerLayer';
 
@@ -47,14 +48,21 @@
   let dragMs = $state<number | null>(null);
   const shownMs = $derived(dragMs ?? Math.max(0, (st?.bookMs ?? 0) - chStart));
 
+  /** Android's Back lets go of the thumb. */
+  const hold = sliderHold(() => (dragMs = null));
+  onDestroy(hold.release);
+
   /** The thumb is let go. Without a `change` when it is back where it was; else that comes first. */
   function letGo(): void {
+    hold.release();
     setTimeout(() => (dragMs = null));
   }
 
   // The player takes over: a thumb still held here seeks nothing.
   $effect(() => {
-    if ($phase !== 'closed') dragMs = null;
+    if ($phase === 'closed') return;
+    dragMs = null;
+    hold.release();
   });
 
   const drag = playerDrag('up');
@@ -107,15 +115,16 @@
           max={Math.max(1, chEnd - chStart)}
           step="1000"
           value={shownMs}
+          onpointerdown={hold.press}
           onpointerup={letGo}
           onpointercancel={letGo}
           onblur={letGo}
           oninput={(e) => {
-            if ($phase === 'closed') dragMs = Number(e.currentTarget.value);
+            if ($phase === 'closed' && !hold.cancelled) dragMs = Number(e.currentTarget.value);
             else e.currentTarget.value = String(shownMs);
           }}
           onchange={(e) => {
-            if ($phase !== 'closed') return;
+            if ($phase !== 'closed' || hold.cancelled) return;
             const v = Number(e.currentTarget.value);
             dragMs = null;
             void ctx?.controller.seekBook(chStart + v);

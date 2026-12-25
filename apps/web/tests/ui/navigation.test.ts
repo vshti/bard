@@ -22,6 +22,7 @@ import {
   settings,
 } from '../../src/ui/stores/app';
 import App from '../../src/App.svelte';
+import { cancelDrag } from '../../src/ui/gestures/drag';
 import { playerLayer } from '../../src/ui/playerLayer';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -221,6 +222,18 @@ describe('desktop bar scrubber (plan 1.2 Task 9, L4)', () => {
     await Promise.resolve(); // as between two events of one release
     scrubber.dispatchEvent(new Event('change', { bubbles: true }));
     expect(seekBook.mock.calls).toEqual([[30_000]]);
+  });
+
+  it("Android's Back takes it from the finger, and the late release seeks nothing", async () => {
+    const { bar, scrubber, seekBook } = await dragged();
+    await fireEvent.pointerDown(scrubber);
+    expect(cancelDrag()).toBe(true);
+    await vi.waitFor(() => expect(within(bar).getByText('0:10')).toBeInTheDocument());
+    await fireEvent.input(scrubber, { target: { value: '31000' } });
+    scrubber.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+    scrubber.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(seekBook).not.toHaveBeenCalled();
+    expect(cancelDrag()).toBe(false);
   });
 
   it('a player that opens takes the time back, and the late release seeks nothing', async () => {

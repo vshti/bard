@@ -2,6 +2,8 @@
   // Plan 1.3 Task 3: chapter-level scrubber (restyled from the old player-times).
   // 4 px track, white knob, labels: elapsed · Chapter · −remaining.
   // Seeks on change (release); shows dragged value on input without seeking.
+  import { onDestroy } from 'svelte';
+  import { sliderHold } from '../../gestures/drag';
   import { controllerState, indexEntries, formatClock, getAppContext } from '../../stores/app';
   import { chapterBounds } from '../../progress';
 
@@ -32,14 +34,21 @@
   const elapsed = $derived(formatClock(shownOffset));
   const remaining = $derived(formatClock(Math.max(0, chDuration - shownOffset)));
 
+  /** Android's Back lets go of the thumb. */
+  const hold = sliderHold(() => (dragOffsetMs = null));
+  onDestroy(hold.release);
+
   function handleInput(e: Event): void {
     const slider = e.currentTarget as HTMLInputElement;
-    if (locked) slider.value = String(shownOffset);
+    if (locked || hold.cancelled) slider.value = String(shownOffset);
     else dragOffsetMs = Number(slider.value);
   }
 
   function handleChange(e: Event): void {
-    if (locked) return;
+    if (locked || hold.cancelled) {
+      (e.currentTarget as HTMLInputElement).value = String(shownOffset);
+      return;
+    }
     const v = Number((e.currentTarget as HTMLInputElement).value);
     dragOffsetMs = null;
     void ctx?.controller.seekBook(bounds.startMs + v);
@@ -47,15 +56,19 @@
 
   // A thumb still held gives the bar back to the book.
   $effect(() => {
-    if (locked) dragOffsetMs = null;
+    if (!locked) return;
+    dragOffsetMs = null;
+    hold.release();
   });
 
   /** The thumb is let go. Without a `change` when it is back where it was; else that comes first. */
   function letGo(): void {
+    hold.release();
     setTimeout(() => (dragOffsetMs = null));
   }
 
   function handlePointerDown(): void {
+    if (!locked) hold.press();
     onDragStart?.();
   }
 

@@ -100,6 +100,71 @@ test('a drag under way is only cancelled', async () => {
   expect([get(phase), location.hash]).toEqual(['open', '#/player']);
 });
 
+test.each(['Book position', 'Chapter position'])('a held slider is only let go, and nothing is sought (%s)', async (name) => {
+  await player();
+  const slider = screen.getByRole('slider', { name }) as HTMLInputElement;
+  const before = slider.value;
+  await fireEvent.pointerDown(slider);
+  await fireEvent.input(slider, { target: { value: slider.max } });
+  await back();
+  expect([get(phase), location.hash, slider.value]).toEqual(['open', '#/player', before]);
+  // The finger is still there, moves on, and lets go.
+  await fireEvent.input(slider, { target: { value: slider.max } });
+  await fireEvent.pointerUp(slider);
+  await fireEvent.change(slider, { target: { value: slider.max } });
+  await wait(1_000);
+  expect([slider.value, get(controllerState)!.bookMs, phone.page.calls.includes('seek')]).toEqual([before, 0, false]);
+  // The next press counts again.
+  await fireEvent.pointerDown(slider);
+  await fireEvent.input(slider, { target: { value: Number(slider.max) / 2 } });
+  await fireEvent.pointerUp(slider);
+  await fireEvent.change(slider);
+  await rest();
+  expect(phone.page.calls).toContain('seek');
+  await back();
+  expect(get(phase)).toBe('closed');
+});
+
+test('two quick presses: the player goes once, and Bard stays', async () => {
+  await player();
+  phone.page.back();
+  phone.page.back();
+  await wait(3_000);
+  expect([get(phase), location.hash, left(), phone.page.leftAlone]).toEqual(['closed', '#/library', 0, 0]);
+});
+
+test('Back while a sheet closes does nothing more', async () => {
+  await player();
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never; // it takes its time
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400);
+  playerSheet.set('sleep');
+  await rest();
+  const at = (name: string, y: number): void => {
+    const e = new PointerEvent(name, { bubbles: true, cancelable: true, clientX: 50, clientY: y, pointerId: 1, pointerType: 'touch', buttons: 1 });
+    document.querySelector('.sheet-head')!.dispatchEvent(e);
+  };
+  // Dragged out: it is on its way.
+  for (const y of [100, 130, 400]) at(y === 100 ? 'pointerdown' : 'pointermove', y);
+  at('pointerup', 400);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  phone.page.back();
+  await wait(3_000);
+  expect([screen.queryByRole('dialog'), get(phase), location.hash, left()]).toEqual([null, 'open', '#/player', 0]);
+});
+
+test('a page that hangs: Bard goes to the background, and the press does nothing later', async () => {
+  await player();
+  phone.page.fails.actOnBack = 'late';
+  phone.page.back();
+  await wait(1_500);
+  expect(phone.page.leftAlone).toBe(1);
+  await wait(10_000);
+  expect([get(phase), location.hash, left(), phone.page.leftAlone]).toEqual(['open', '#/player', 0, 1]);
+  delete phone.page.fails.actOnBack;
+  await back();
+  expect([get(phase), phone.page.leftAlone]).toEqual(['closed', 1]);
+});
+
 test('the question "which place?" stays, and Bard goes to the background', async () => {
   await phone.open();
   await phone.toggle();

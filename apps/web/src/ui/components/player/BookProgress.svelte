@@ -2,6 +2,8 @@
   // Plan 1.3 Task 3: book-level progress bar with chapter ticks.
   // Accessible range input, accent knob (--book-accent), labels: elapsed · Book · N% · −left.
   // Seeks on change (release); shows dragged value on input without seeking.
+  import { onDestroy } from 'svelte';
+  import { sliderHold } from '../../gestures/drag';
   import { controllerState, indexEntries, formatClock, getAppContext } from '../../stores/app';
   import { bookFraction, chapterTicks, bookMsAt } from '../../progress';
 
@@ -32,14 +34,21 @@
 
   const ticks = $derived(chapterTicks(chapters, totalMs));
 
+  /** Android's Back lets go of the thumb. */
+  const hold = sliderHold(() => (dragFraction = null));
+  onDestroy(hold.release);
+
   function handleInput(e: Event): void {
     const slider = e.currentTarget as HTMLInputElement;
-    if (locked) slider.value = String(shownFraction);
+    if (locked || hold.cancelled) slider.value = String(shownFraction);
     else dragFraction = Number(slider.value);
   }
 
   function handleChange(e: Event): void {
-    if (locked) return;
+    if (locked || hold.cancelled) {
+      (e.currentTarget as HTMLInputElement).value = String(shownFraction);
+      return;
+    }
     const v = Number((e.currentTarget as HTMLInputElement).value);
     dragFraction = null;
     void ctx?.controller.seekBook(bookMsAt(v, totalMs));
@@ -47,15 +56,19 @@
 
   // A thumb still held gives the bar back to the book.
   $effect(() => {
-    if (locked) dragFraction = null;
+    if (!locked) return;
+    dragFraction = null;
+    hold.release();
   });
 
   /** The thumb is let go. Without a `change` when it is back where it was; else that comes first. */
   function letGo(): void {
+    hold.release();
     setTimeout(() => (dragFraction = null));
   }
 
   function handlePointerDown(): void {
+    if (!locked) hold.press();
     onDragStart?.();
   }
 

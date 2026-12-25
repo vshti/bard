@@ -58,14 +58,52 @@ interface Press {
  * reached first.
  */
 let owner: { cancel(): void } | null = null;
+/** The slider that a finger holds: it keeps no other drag from starting. */
+let held: { cancel(): void } | null = null;
 /** Cancels the running drag, as if its finger had been lost; what the finger still does counts for nothing. False without one. */
 export function cancelDrag(): boolean {
-  const running = owner;
+  const running = owner ?? held;
   running?.cancel();
   return running !== null;
 }
 /** A second pointer's press, which ended another and starts nothing on any node. */
 let spent: PointerEvent | null = null;
+
+export interface SliderHold {
+  /** A finger is on the slider. */
+  press(): void;
+  /** It is lifted, or the slider is taken from it. A `change` for that comes right after. */
+  release(): void;
+  /** Whether what the slider says counts for nothing: the drag was cancelled, and its finger may still be there. */
+  readonly cancelled: boolean;
+}
+
+/** Lets `cancelDrag` cancel the drag of a range input, which the browser runs by itself. `reset` shows the old value again. */
+export function sliderHold(reset: () => void): SliderHold {
+  let cancelled = false;
+  const self = {
+    cancel(): void {
+      held = null;
+      cancelled = true;
+      reset();
+    },
+  };
+  return {
+    press() {
+      cancelled = false;
+      held = self;
+    },
+    release() {
+      if (held === self) held = null;
+      setTimeout(() => {
+        if (held !== self) cancelled = false;
+      });
+    },
+    get cancelled() {
+      return cancelled;
+    },
+  };
+}
 
 /** The elements from `target` up to `node` that scroll on the gesture's axis. */
 function scrollersOf(target: Element, node: Element, direction: DragDirection): Element[] {
