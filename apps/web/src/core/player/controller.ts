@@ -172,7 +172,7 @@ export class PlaceNotSavedError extends Error {
     readonly title: string,
     options?: ErrorOptions,
   ) {
-    super(`The place in ${title} could not be stored.`, options);
+    super('The place of the open book could not be stored.', options);
     this.name = 'PlaceNotSavedError';
   }
 }
