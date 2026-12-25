@@ -7,6 +7,7 @@ const BOOK = { id: 'b' } as Book;
 
 let finish: (result: { kind: string }) => void;
 let fail: (err: Error) => void;
+const playOpened = vi.fn(async () => {});
 const openBook = vi.fn(() => new Promise((resolve, reject) => ((finish = resolve), (fail = reject))));
 
 /** Goes there as a link or Back does: the address changes, then `hashchange` comes. */
@@ -30,7 +31,8 @@ function announced(hash: string): Promise<void> {
 
 beforeEach(async () => {
   if (location.hash !== '#/library') await goTo('#/library');
-  setAppContext({ openBook } as unknown as AppContext);
+  playOpened.mockClear();
+  setAppContext({ openBook, controller: { playOpened } } as unknown as AppContext);
 });
 afterEach(() => resetAppContext());
 
@@ -91,4 +93,29 @@ it('does not take the late notice of an earlier change for a new one', async () 
   finish({ kind: 'local' });
   await done;
   expect(location.hash).toBe('#/player');
+});
+
+it('plays the book, also when the user has gone elsewhere meanwhile', async () => {
+  const done = openAndShow(BOOK);
+  await goTo('#/settings');
+  expect(playOpened).not.toHaveBeenCalled();
+  finish({ kind: 'ok' });
+  await done;
+  expect(playOpened).toHaveBeenCalledExactlyOnceWith('b');
+});
+
+it('does not wait for the sound before it shows the player', async () => {
+  playOpened.mockReturnValueOnce(new Promise(() => {}));
+  const done = openAndShow(BOOK);
+  finish({ kind: 'ok' });
+  await done;
+  expect(location.hash).toBe('#/player');
+});
+
+it.each(['superseded', 'fails'])('plays nothing when the book did not open (%s)', async (how) => {
+  const done = openAndShow(BOOK);
+  if (how === 'fails') fail(new Error('no'));
+  else finish({ kind: how });
+  await done;
+  expect(playOpened).not.toHaveBeenCalled();
 });

@@ -43,11 +43,15 @@ async function showUpdateToast(page: Page): Promise<void> {
   });
 }
 
+/** Chapter times shortly after a tap: last heard long ago, so the sound began 10 s before the place, and was paused at once. */
+const FROM_20 = /^0:1[0-3]$/;
+const FROM_12 = /^0:0[2-5]$/;
+
 test('opens at the newest position, and Undo goes back', async ({ page }) => {
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);
   await expect(bar(page)).toContainText('Moved to 2:20 from iPad');
-  await expect(chapter(page)).toHaveText('0:20');
+  await expect(chapter(page)).toHaveText(FROM_20);
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   await bar(page).getByRole('button', { name: 'Undo' }).click();
   await expect(bar(page)).toHaveCount(0);
@@ -62,7 +66,7 @@ test('tapped while another book plays, a book opens where it was left', async ({
     });
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);
-  await expect(chapter(page)).toHaveText('0:20');
+  await expect(chapter(page)).toHaveText(FROM_20);
   await openBook(page, 'The Quiet Engine');
   await page.getByRole('button', { name: 'Play', exact: true }).first().dispatchEvent('click');
   await expect(page.getByRole('button', { name: 'Pause', exact: true }).first()).toBeAttached();
@@ -70,8 +74,10 @@ test('tapped while another book plays, a book opens where it was left', async ({
   await openBook(page, BOOK);
   await expect(page.locator('.player')).toContainText(BOOK);
   await page.waitForTimeout(1_000); // a wrong place would be saved by now
-  await expect(chapter(page)).toHaveText('0:20');
-  expect(await inDrive()).toBe(140_000);
+  await expect(chapter(page)).toHaveText(FROM_20);
+  const place = await inDrive(); // 2:20 is where it was left first
+  expect(place).toBeGreaterThanOrEqual(130_000);
+  expect(place).toBeLessThan(134_000);
 });
 
 test('a place whose file is gone: about the same time, and says so', async ({ page }) => {
@@ -79,7 +85,7 @@ test('a place whose file is gone: about the same time, and says so', async ({ pa
   await openBook(page, BOOK);
   await wakePhone(page);
   await expect(bar(page)).toHaveText(/^\s*The file you were in is gone\. This is about the same place\.\s*$/);
-  await expect(chapter(page)).toHaveText('0:12');
+  await expect(chapter(page)).toHaveText(FROM_12);
   await expect(bar(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);
   const text = bar(page).locator('.moved-text');
   expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'all of it can be read').toBe(true);
@@ -95,7 +101,7 @@ test('closing the bar keeps the position', async ({ page }) => {
   await openBook(page, BOOK);
   await bar(page).getByRole('button', { name: 'Dismiss' }).click();
   await expect(bar(page)).toHaveCount(0);
-  await expect(chapter(page)).toHaveText('0:20');
+  await expect(chapter(page)).toHaveText(FROM_20);
 });
 
 test('the conflict demo still asks', async ({ page }) => {

@@ -322,8 +322,8 @@ export function isReady(book: Book): boolean {
 }
 
 /**
- * Opens a book from any tile (cover grid, Continue hero) and goes to the
- * player. Other-device / conflict results raise the modal prompt; when no
+ * Opens a book from any tile (cover grid, Continue hero), plays it and goes to
+ * the player. Other-device / conflict results raise the modal prompt; when no
  * service worker can serve audio the user stays put — the banner says why.
  */
 export async function openAndShow(book: Book): Promise<void> {
@@ -342,6 +342,7 @@ export async function openAndShow(book: Book): Promise<void> {
       const result = await ctx.openBook(book);
       // C1: a later tap overtook this open; that tap navigates.
       if (result.kind === 'superseded') return;
+      void ctx.controller.playOpened(book.id);
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
       // Plan 3.1: said where the listener is, unless the book is there after all.

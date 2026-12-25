@@ -11,7 +11,7 @@ export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?
 }
 
 /**
- * Opens a book from its Library tile and waits for the full player. Plan 1.2
+ * Opens a book from its Library tile, paused, and waits for the full player. Plan 1.2
  * Task 10: tiles are named "{title}, {status}, {downloaded|streaming}", and
  * Home shows only recent books, so this goes through Library.
  */
@@ -19,6 +19,20 @@ export async function openBook(page: Page, title: string): Promise<void> {
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
   await playerSettled(page, 'open');
+  await hush(page);
+}
+
+/**
+ * A tap on a book plays it: pauses it again, without a click that would wake the player or take the focus.
+ * Nothing plays while Bard asks for the place.
+ */
+export async function hush(page: Page): Promise<void> {
+  const play = page.locator('.player .ctl-play');
+  const question = page.getByRole('alertdialog');
+  await expect(page.locator('.player .ctl-play[aria-label="Pause"]').or(question)).toBeVisible();
+  if (await question.isVisible()) return;
+  await play.dispatchEvent('click');
+  await expect(play).toHaveAttribute('aria-label', 'Play');
 }
 
 /** Waits until the player has stopped moving: it takes no clicks before that. */

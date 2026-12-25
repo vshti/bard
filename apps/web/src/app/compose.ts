@@ -16,7 +16,7 @@ import { CoverCache } from '../core/library/covers';
 import { LibraryIndex, needsReading } from '../core/library/index';
 import { LibraryScanner, TREE_KEY } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
-import { PlaceNotSavedError, PlayerController, type FreshParts } from '../core/player/controller';
+import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
@@ -325,6 +325,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
 
   /** C1: bumped by every `openBook` call, before any await. */
   let openTicket = 0;
+  /** What `openBook` says of a book that is open already. */
+  const standing = async (bookId: string): Promise<ControllerOpenResult> => {
+    const { record } = await sync.standing(bookId);
+    return record ? { kind: 'ok', record } : { kind: 'none' };
+  };
 
   const ctx: AppContext = {
     // Plan 1.2 Task 4: filled in just below, once the context exists.
@@ -418,6 +423,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (ticket !== openTicket) return { kind: 'superseded' as const };
       if (platform.usesServiceWorker && !get(streamingAvailable)) throw new StreamingUnavailableError();
       // Plan 1.6 Task 3: the screens hand over edited books; the index never gets one.
+      if (controller.isPlaying(book.id)) return standing(book.id); // opening it again would stop it
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
       const entry = await index.ensure(raw);
@@ -432,8 +438,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           if (tries > 1) {
             // The controller took hold of it, or is opening it: again would stop what plays.
             if (controller.currentBookId === book.id) {
-              const { record } = await ctx.sync.standing(book.id);
-              return record ? { kind: 'ok' as const, record } : { kind: 'none' as const };
+              return standing(book.id);
             }
             // Bard was away: what the listener did there came after this tap.
             if (now !== visit) return { kind: 'superseded' as const };

@@ -313,8 +313,7 @@ describe('a book that does not load', () => {
     await press('Try again');
     await rest();
     expect([get(openResult), alerts(), state().awaitingDecision, state().bookMs]).toEqual([null, [], false, 20 * MIN]);
-    await phone.toggle();
-    expect(state().playing).toBe(true);
+    expect(state().playing).toBe(true); // as a tap on the book does
   });
 
   test('the open book did not load, then another one is tapped and fails: that one is said', async () => {

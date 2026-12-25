@@ -126,6 +126,8 @@ const NOTICE_STEP_MS = 1_000;
 
 /** A time longer ago than any other. */
 const NEVER = -Infinity;
+/** So close to its end a book counts as heard to the end. */
+const AT_END_MS = 1_000;
 
 /** What the UI subscribes to (plan Task 13 interface). */
 export interface ControllerState {
@@ -348,6 +350,8 @@ export class PlayerController {
   private incoming: { book: Book; entry: IndexEntry } | null = null;
   /** What an `open` under way is storing the last place of (`saveHeard`): a later tap must see to it too. */
   private storing: Hold | null = null;
+  /** The book was tapped, and a question about its place came before the sound. */
+  private playsOnceAnswered = false;
   /** A look was asked for while `incoming` was set. */
   private lookSkipped = false;
 
@@ -540,6 +544,7 @@ export class PlayerController {
   /** What is under way stops at its next step. */
   private overtake(): number {
     this.starting = null;
+    this.playsOnceAnswered = false;
     this.chosenMove = null;
     this.undoing = false;
     return ++this.openGen;
@@ -1581,6 +1586,10 @@ export class PlayerController {
       }
     }
     if (refused) await this.askAgain();
+    if (this.playsOnceAnswered && gen === this.openGen && !this.pendingDecision) {
+      this.playsOnceAnswered = false;
+      void this.playOpened(this.bookId!);
+    }
   }
 
   /**
@@ -1753,6 +1762,25 @@ export class PlayerController {
     return run;
   }
 
+  /**
+   * Plays the open book, as a tap on it asks for. A question about its place is answered first. At the very end of
+   * the book it stays there: the last file would begin anew, and that would be its place. Never rejects.
+   */
+  async playOpened(bookId: string): Promise<void> {
+    if (bookId !== this.bookId || this.incoming || this.starting || this.shownPlaying) return;
+    if (this.pendingDecision) {
+      this.playsOnceAnswered = true;
+      return;
+    }
+    if (this.timeline && this.currentBookMs >= this.timeline.totalMs - AT_END_MS) return;
+    await this.togglePlay().catch(() => {}); // a browser may want a tap of its own for sound: Play is there
+  }
+
+  /** Whether this book is heard, and no other one is being opened. */
+  isPlaying(bookId: string): boolean {
+    return bookId === this.bookId && !this.incoming && this.shownPlaying;
+  }
+
   private get shownPlaying(): boolean {
     return this.hold?.wants.play ?? this.playing;
   }
@@ -1761,6 +1789,7 @@ export class PlayerController {
     const { bookId } = this;
     const looks = this.looksBeforePlay();
     this.refusedAtMs = NEVER;
+    this.playsOnceAnswered = false;
     if (looks) {
       const start = (this.starting = {});
       await this.lookFirst();

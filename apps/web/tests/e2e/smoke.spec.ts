@@ -96,7 +96,9 @@ test('a double tap on two books on a slow network opens the second at its own po
   // Give the first open's late network replies time to land: nothing changes.
   await page.waitForTimeout(2_000);
   await expect(page.locator('.player')).toContainText('The Quiet Engine');
-  await expect(page.locator('.cp-elapsed')).toHaveText('0:00');
+  // It plays since the tap, from its beginning; the first book was left at 0:12.
+  await expect(page.locator('.cp-elapsed')).toHaveText(/^0:0[0-9]$/);
+  await expect(page.locator('.player .ctl-play')).toHaveAttribute('aria-label', 'Pause');
 });
 
 test('an offline relaunch still shows the Continue hero', async ({ page }) => {
