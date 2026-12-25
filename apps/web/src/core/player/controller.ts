@@ -165,6 +165,18 @@ type ConflictQuestion = Extract<PendingOpenResult, { kind: 'conflict' }>;
  */
 export type ControllerOpenResult = OpenResult | { kind: 'superseded' };
 
+/** `open()` failed as this device could not store the place of the book that is open. That one stays open. */
+export class PlaceNotSavedError extends Error {
+  constructor(
+    /** Of the book that is open. */
+    readonly title: string,
+    options?: ErrorOptions,
+  ) {
+    super(`The place in ${title} could not be stored.`, options);
+    this.name = 'PlaceNotSavedError';
+  }
+}
+
 /** What `choose` needs from a progress record or a conflict choice. */
 export interface PositionChoice extends Place {
   speed?: number;
@@ -866,7 +878,13 @@ export class PlayerController {
       if (this.bookId !== null) {
         const paused: unknown = this.player.pause();
         if (this.mayCommand) await paused;
-        await this.saveIfChanged(); // the pause event usually saved it already
+        await this.savesEnded(); // the pause event's, mostly; one that failed is made again below
+        if (asked !== this.openGen) return { kind: 'superseded' };
+        try {
+          await this.saveIfChanged();
+        } catch (err) {
+          if (asked === this.openGen) throw new PlaceNotSavedError(this.bookTitle, { cause: err });
+        }
         if (asked !== this.openGen) return { kind: 'superseded' };
       }
       left = true;
@@ -1973,7 +1991,7 @@ export class PlayerController {
     const save = this.currentPlace();
     if (!save) return;
     const gen = this.openGen;
-    this.lastSavedKey = this.saveKey();
+    const key = (this.lastSavedKey = this.saveKey());
     const run = this.ownsPlace ? this.saveIfMine(save) : this.sync.save(save);
     this.saving = run.then(
       (record) => {
@@ -1981,9 +1999,19 @@ export class PlayerController {
         const here = !!record && equalPlace(record, save);
         if (gen === this.openGen && here) this.lastRecord = record;
       },
-      () => {},
+      () => {
+        // Not saved after all. By the key: a tap on another book changes `openGen` before this place is stored.
+        if (this.lastSavedKey === key) this.lastSavedKey = null;
+      },
     );
     await run;
+  }
+
+  /** Until no save is on its way. They go to this device's storage only, never to Drive. */
+  private async savesEnded(): Promise<void> {
+    let last: Promise<void>;
+    do await (last = this.saving);
+    while (last !== this.saving);
   }
 
   private async saveIfMine(save: SavedPosition): Promise<ProgressRecord | null> {
