@@ -107,12 +107,18 @@ interface Hold {
   known: boolean;
   over: Promise<void>;
   end: () => void;
-  /** The last the player said since `listen`. */
-  heard: { spot?: Spot; atMs?: number; state?: PlayerState } | null;
+  /** The last the player said since `listen`. `listenedAt`: what `spot` counts as, once there was a try to store it. */
+  heard: { spot?: Spot; atMs?: number; listenedAt?: string; state?: PlayerState } | null;
   /** Something plays that nobody has taken hold of yet: `heard` is all there is of it. */
-  loose?: { bookId: string; live: Live; record: ProgressRecord | null };
+  loose?: { bookId: string; title: string; live: Live; record: ProgressRecord | null };
   /** What the user asked for meanwhile. */
   wants: { play?: boolean; speed?: number; sleep?: { timer: SleepTimer } };
+}
+
+function untilEnd(): Pick<Hold, 'over' | 'end'> {
+  let end!: () => void;
+  const over = new Promise<void>((resolve) => (end = resolve));
+  return { over, end };
 }
 
 /** Plan 3.1: with a hand-over, what the bar was shown for is counted in steps of this. */
@@ -340,6 +346,8 @@ export class PlayerController {
   private artworkAsked: object | null = null;
   /** Plan 1.6 Task 3: what `open` was given, until it takes over from the previous book. */
   private incoming: { book: Book; entry: IndexEntry } | null = null;
+  /** What an `open` under way is storing the last place of (`saveHeard`): a later tap must see to it too. */
+  private storing: Hold | null = null;
   /** A look was asked for while `incoming` was set. */
   private lookSkipped = false;
 
@@ -427,7 +435,7 @@ export class PlayerController {
     this.player.on('position', (partIndex, offsetMs, atMs = this.now()) => {
       const spot = { partIndex, offsetMs };
       if (!this.hold) this.onPosition(spot, atMs);
-      else if (this.hold.heard) Object.assign(this.hold.heard, { spot, atMs });
+      else if (this.hold.heard) Object.assign(this.hold.heard, { spot, atMs, listenedAt: undefined });
     });
     this.player.on('state', (s) => {
       if (!this.hold) this.onPlayerState(s);
@@ -516,9 +524,8 @@ export class PlayerController {
 
   private letGo(): void {
     if (this.hold) return;
-    let end!: () => void;
-    const over = new Promise<void>((resolve) => (end = resolve));
-    this.hold = { known: this.positionKnown, over, end, heard: null, wants: {} };
+    this.storing = null; // the native part has that place, and newer ones
+    this.hold = { known: this.positionKnown, ...untilEnd(), heard: null, wants: {} };
     const { chosenMove } = this;
     this.overtake();
     this.positionKnown = false;
@@ -592,7 +599,7 @@ export class PlayerController {
       this.goTo = null;
       this.pushState();
     }
-    const loose = live?.playing ? { bookId: book.id, live, record } : undefined;
+    const loose = live?.playing ? { bookId: book.id, title: entry.meta.title || book.title, live, record } : undefined;
     if (live && !kept && !fits(entry.parts) && fresh === undefined) {
       hold.loose = loose;
       return async () => {
@@ -691,7 +698,8 @@ export class PlayerController {
     const since = record?.partFileId === partFileId ? partOffsetMs - record.partOffsetMs : 0;
     const bookPositionMs = Math.max(0, (record?.bookPositionMs ?? 0) + since);
     const place = { partFileId, partOffsetMs, bookPositionMs };
-    const listenedAt = this.sync.later(bookId, heard.atMs ?? 0);
+    // Kept for the next try, should this one fail: later listening elsewhere may be known by then.
+    const listenedAt = (heard.listenedAt ??= this.sync.later(bookId, heard.atMs ?? 0));
     await this.sync.save({ bookId, ...place, speed: live.speed, finished: record?.finished ?? false, listenedAt });
   }
 
@@ -871,14 +879,28 @@ export class PlayerController {
   }
 
   private async openNow(book: Book, entry: IndexEntry, apart: ProgressRecord | null): Promise<ControllerOpenResult> {
-    const { hold } = this;
+    const hold = this.hold ?? this.storing;
     hold?.end();
     this.hold = null;
     const asked = this.overtake();
     const incoming = (this.incoming = { book, entry });
     let left = false;
     try {
-      if (hold?.loose) await this.saveHeard(hold);
+      if (hold?.loose) {
+        this.storing = hold;
+        try {
+          await this.saveHeard(hold);
+        } catch (err) {
+          if (asked === this.openGen) {
+            // As before the tap: the player is heard on, and the next tap tries again.
+            this.hold = Object.assign(hold, untilEnd());
+            throw new PlaceNotSavedError(hold.loose.title, { cause: err });
+          }
+        } finally {
+          if (asked === this.openGen) this.storing = null;
+        }
+        if (asked !== this.openGen) return { kind: 'superseded' };
+      }
       // m1: the previous book never plays behind a prompt, and its `ended`
       // can't mark the new book finished. Its position is saved first.
       if (this.bookId !== null) {
