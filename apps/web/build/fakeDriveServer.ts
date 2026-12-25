@@ -7,7 +7,8 @@
  *   /__test/offline         {"offline": true}  drops every Drive request
  *   /__test/latency         {"ms": 500}        delays every Drive answer
  *   /__test/write-progress  a progress record  writes it as another device would
- *   /__test/replace-file    {"fileId", "from"}  gives a file the bytes of another one
+ *   /__test/replace-file    {"fileId", "from"}  gives a file the bytes of another one, with "times"
+ *                           that many copies of them: an MP3 goes on that much longer
  *
  * As Drive does, it answers 401 to a request without a Bearer token; any token
  * will do, and none is logged.
@@ -33,6 +34,7 @@ const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MOST_TEST_BYTES = 64 * 1024;
 const MOST_UPLOAD_BYTES = 1024 * 1024;
 const MOST_LATENCY_MS = 30_000;
+const MOST_COPIES = 20;
 
 const fileAt = (path: string): Promise<Buffer> => readFile(fileURLToPath(new URL(path, import.meta.url)));
 
@@ -89,11 +91,12 @@ const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unkno
     else drive.addFile('appDataFolder', { name, text });
     return { version: drive.appData(name)!.version };
   },
-  'replace-file': (drive, { fileId, from }) => {
+  'replace-file': (drive, { fileId, from, times = 1 }) => {
     const [file, other] = [fileId, from].map((id) => (typeof id === 'string' ? drive.getFileRecord(id) : undefined));
     if (!file || !other?.bytes) return undefined;
-    file.bytes = other.bytes;
-    file.size = String(other.bytes.length);
+    if (!Number.isInteger(times) || (times as number) < 1 || (times as number) > MOST_COPIES) return undefined;
+    file.bytes = Buffer.concat(Array<Uint8Array>(times as number).fill(other.bytes));
+    file.size = String(file.bytes.length);
     return {};
   },
 };

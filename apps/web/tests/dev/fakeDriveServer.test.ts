@@ -186,6 +186,15 @@ describe('test routes', () => {
     expect((await test('replace-file', { fileId: 5 })).status).toBe(400);
   });
 
+  it('replace-file makes a longer file of several copies', async () => {
+    const whole = async (id: string) => Buffer.from(await (await get(AUDIO.replace('demo-lantern-m4b', id))).arrayBuffer());
+    const once = await whole('demo-frost-audio');
+    const longer = { fileId: 'demo-ember-1-audio', from: 'demo-frost-audio' };
+    expect((await test('replace-file', { ...longer, times: 3 })).status).toBe(200);
+    expect((await whole('demo-ember-1-audio')).equals(Buffer.concat([once, once, once]))).toBe(true);
+    for (const times of [0, 1.5, 21, '2']) expect((await test('replace-file', { ...longer, times })).status, `${times}`).toBe(400);
+  });
+
   it('refuses input that is not what a route takes', async () => {
     const bad: Array<[string, unknown]> = [
       ['offline', { offline: 'yes' }], ['offline', 'not json'], ['offline', null],
