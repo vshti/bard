@@ -195,6 +195,20 @@ describe('test routes', () => {
     for (const times of [0, 1.5, 21, '2']) expect((await test('replace-file', { ...longer, times })).status, `${times}`).toBe(400);
   });
 
+  it('has a book of two files, the first of one minute, beside the demo library', async () => {
+    const whole = async (id: string) => Buffer.from(await (await get(AUDIO.replace('demo-lantern-m4b', id))).arrayBuffer());
+    const books = (await (await get(`/drive/v3/files?q=${encodeURIComponent("'demo-root' in parents and trashed=false")}&fields=files(id)`)).json()).files;
+    expect(books.map((f: { id: string }) => f.id)).toEqual(expect.arrayContaining(['demo-lantern', 'demo-harbour']));
+    const inside = (await (await get(`/drive/v3/files?q=${encodeURIComponent("'demo-harbour' in parents and trashed=false")}&fields=files(id,name,size)`)).json()).files;
+    inside.sort((a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name));
+    expect(inside.map((f: { name: string }) => f.name)).toEqual(['Far Harbour - Part 1.mp3', 'Far Harbour - Part 2.mp3']);
+    const mp3 = await whole('demo-frost-audio');
+    // 128 kbit/s: a minute is 960,000 bytes.
+    expect((await whole('demo-harbour-1')).equals(mp3.subarray(0, 960_000))).toBe(true);
+    expect((await whole('demo-harbour-2')).equals(mp3)).toBe(true);
+    expect(inside.map((f: { size: string }) => f.size)).toEqual(['960000', String(mp3.length)]);
+  });
+
   it('refuses input that is not what a route takes', async () => {
     const bad: Array<[string, unknown]> = [
       ['offline', { offline: 'yes' }], ['offline', 'not json'], ['offline', null],

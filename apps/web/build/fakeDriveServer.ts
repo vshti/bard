@@ -38,7 +38,17 @@ const MOST_COPIES = 20;
 
 const fileAt = (path: string): Promise<Buffer> => readFile(fileURLToPath(new URL(path, import.meta.url)));
 
-/** The demo library with its audio, in the Drive's top folder. Every cover is Bard's icon. */
+/** Every book of the demo library is one file. This one goes on in a second file after its first minute. */
+function addBookOfTwoFiles(drive: FakeDrive, mp3: Uint8Array): void {
+  const id = 'demo-harbour';
+  const minute = (128_000 / 8) * 60;
+  drive.addFile(DEMO_ROOT, { id, name: 'Far Harbour', mimeType: 'application/vnd.google-apps.folder' });
+  [mp3.subarray(0, minute), mp3].forEach((bytes, i) =>
+    drive.addFile(id, { id: `${id}-${i + 1}`, name: `Far Harbour - Part ${i + 1}.mp3`, mimeType: 'audio/mpeg', bytes }),
+  );
+}
+
+/** The demo library with its audio and a book of two files, in the Drive's top folder. Every cover is Bard's icon. */
 export async function demoDrive(): Promise<FakeDrive> {
   const audio = new Map<DemoAudio, Uint8Array>();
   for (const name of DEMO_AUDIO) audio.set(name, await fileAt(`../demo/audio/${name}`));
@@ -50,6 +60,7 @@ export async function demoDrive(): Promise<FakeDrive> {
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
   const drive = new FakeDrive({ tree, bytes });
   drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
+  addBookOfTwoFiles(drive, audio.get('cbr-no-xing.mp3')!);
   return drive;
 }
 
