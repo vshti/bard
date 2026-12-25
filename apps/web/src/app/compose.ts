@@ -532,14 +532,34 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
 function tellFailedOpens(ctx: AppContext): void {
   const { openBook } = ctx;
   let taps = 0;
+  /** Where the listener was told. */
+  let toldAt = '';
   openFailed.set(null);
+  // They go on with another book, or elsewhere: it is no news any more.
+  let played = false;
+  const stopPlays = controllerState.subscribe((st) => {
+    const plays = !!st?.playing;
+    if (plays && !played) openFailed.set(null);
+    played = plays;
+  });
+  const onHashChange = (): void => {
+    if (location.hash !== toldAt) openFailed.set(null);
+  };
+  globalThis.window?.addEventListener('hashchange', onHashChange);
+  replaceDisposer('failed-opens', () => {
+    stopPlays();
+    globalThis.window?.removeEventListener('hashchange', onHashChange);
+  });
   ctx.openBook = async (book) => {
     const tap = ++taps;
     openFailed.set(null);
     try {
       return await openBook(book);
     } catch (err) {
-      if (tap === taps && !get(placeAway)) openFailed.set(book);
+      if (tap === taps && !get(placeAway)) {
+        toldAt = globalThis.location?.hash ?? '';
+        openFailed.set(book);
+      }
       throw err;
     }
   };

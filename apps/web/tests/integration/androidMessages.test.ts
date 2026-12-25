@@ -7,6 +7,7 @@ import { get } from 'svelte/store';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Trouble } from '../../src/platform/capacitor/bridge';
+import App from '../../src/App.svelte';
 import ConflictHost from '../../src/ui/components/ConflictHost.svelte';
 import MiniPlayer from '../../src/ui/components/MiniPlayer.svelte';
 import PhoneNotices from '../../src/ui/components/PhoneNotices.svelte';
@@ -89,6 +90,33 @@ describe('the place does not come back from the player', () => {
     expect(alerts()).toEqual([expect.stringMatching(/on this phone, so no book can be opened\. Free some space/)]);
   });
 
+  test('so has a page that can store nothing itself', async () => {
+    await phone.boot();
+    await phone.open();
+    await phone.toggle();
+    await phone.leave();
+    await wait(16_000);
+    phone.native.hear(12 * MIN);
+    phone.kill();
+    const { set } = phone.kv;
+    // The rest of the app gets its small things stored: this is about the place.
+    phone.kv.set = async (key, v) => {
+      if (/^(progress|syncq|taken)\//.test(key)) throw new DOMException('full', 'QuotaExceededError');
+      return set(key, v);
+    };
+    const booted = phone.boot();
+    await wait(8_000);
+    await booted;
+    render(PhoneNotices);
+    expect(alerts()).toEqual([expect.stringMatching(/on this phone, so no book can be opened\. Free some space/)]);
+    expect(phone.native.kept!.partOffsetMs).toBe(12 * MIN); // native keeps it
+    phone.kill();
+    cleanup();
+    phone.kv.set = set;
+    await phone.boot();
+    expect(phone.local()!.partOffsetMs).toBe(12 * MIN);
+  });
+
   test('says nothing for a first try that fails', async () => {
     const booted = phone.boot((page) => (page.fails.takeBack = 'failed'));
     await wait(1_000);
@@ -130,6 +158,36 @@ describe('the player stops by itself', () => {
     expect([get(authState), alerts()]).toEqual(['expired', []]); // App has the banner for that
   });
 
+  test('signing in again to the end: the message is gone, and Play works', async () => {
+    await playing();
+    phone.account.token = 'needs-ui';
+    phone.page.stopFor('SignInNeeded');
+    await rest();
+    expect(get(authState)).toBe('expired');
+    await phone.ctx.auth.signIn();
+    expect(phone.restarts).toBe(1);
+    cleanup();
+    phone.kill();
+    await phone.boot();
+    render(PhoneNotices);
+    await rest();
+    expect([get(authState), alerts()]).toEqual(['signed-in', []]);
+    await phone.toggle();
+    expect([state().playing, state().bookMs]).toEqual([true, 10 * MIN]);
+  });
+
+  test('another trouble is still told to the next page', async () => {
+    await playing();
+    phone.page.stopFor('CantPlay');
+    await rest();
+    cleanup();
+    phone.kill();
+    await phone.boot();
+    render(PhoneNotices);
+    await rest();
+    expect(alerts()).toEqual([expect.stringMatching(/^This file can't be played/)]);
+  });
+
   test('what went wrong before there was a page is told too', async () => {
     await phone.boot();
     render(PhoneNotices);
@@ -154,6 +212,49 @@ describe('a book that does not load', () => {
     await rest();
     expect(alerts()).toEqual([]);
     expect([location.hash, state().bookId, state().awaitingDecision, state().bookMs]).toEqual(['#/player', BOOK, false, 10 * MIN]);
+  });
+
+  /** One that was never read, so it fails before the player hears of it. */
+  async function anotherFails(): Promise<string> {
+    const other = get(library).books['f-wok-file']!;
+    const { index } = phone.ctx;
+    const ensure = index.ensure.bind(index);
+    vi.spyOn(index, 'ensure').mockImplementation(async (b) => {
+      if (b.id === other.id) throw new TypeError('Failed to fetch');
+      return ensure(b);
+    });
+    await openAndShow(other).then(rest);
+    expect(alerts()).toEqual([expect.stringContaining(`“${other.title}” couldn't be opened`)]);
+    expect(state().bookId).toBe(BOOK);
+    return other.title;
+  }
+
+  test('its message does not hide why the open book stops, and Try again is for the one it names', async () => {
+    await playing();
+    await anotherFails();
+    expect(state().playing).toBe(true);
+    phone.page.stopFor('NoConnection');
+    await rest();
+    expect(alerts()).toEqual([expect.stringMatching(/^No connection, so the sound stopped/)]);
+    await press('Try again');
+    await rest();
+    expect([state().bookId, state().playing, state().bookMs, alerts()]).toEqual([BOOK, true, 10 * MIN, []]);
+  });
+
+  test('its message goes when the listener plays the open book', async () => {
+    await playing();
+    await phone.toggle();
+    await anotherFails();
+    await phone.toggle();
+    expect([state().playing, alerts()]).toEqual([true, []]);
+  });
+
+  test('its message goes with the screen it came up on', async () => {
+    await playing();
+    await anotherFails();
+    location.hash = '#/player';
+    await rest();
+    expect([state().bookId, state().playing, alerts()]).toEqual([BOOK, true, []]);
   });
 
   test('after the answer to "which place?": the answer holds, and Try again gets there', async () => {
@@ -197,19 +298,42 @@ describe('signing out', () => {
     expect(phone.local()!.partOffsetMs).toBe(10 * MIN);
   });
 
-  test('a phone that did not store it: says so, does not claim it, and tries again', async () => {
+  test('a phone that did not store it: signed out as native is, says so, and tries again', async () => {
     await playing();
-    phone.page.fails.signOut = 'disk';
+    drive.offline = true; // the last place is not in Drive
+    phone.page.signOutNotStored = true;
     render(SettingsScreen);
     await press('Sign out');
     await wait(3_000);
     expect(alerts()).toEqual([expect.stringMatching(/^Bard couldn't sign out completely\. After a restart you may still be signed in\./)]);
-    expect([location.hash, phone.restarts]).toEqual(['#/library', 0]);
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled();
-    delete phone.page.fails.signOut;
+    expect([get(authState), phone.restarts]).toEqual(['signed-out', 0]);
+    phone.page.signOutNotStored = false;
     await press('Try again');
-    await wait(3_000);
+    await wait(15_000);
     expect([get(authState), phone.restarts]).toEqual(['signed-out', 1]);
+    expect(phone.local()!.partOffsetMs).toBe(10 * MIN);
+    // The same listener comes back, and nothing is lost.
+    drive.offline = false;
+    phone.account.signedIn = true;
+    cleanup();
+    phone.kill();
+    await phone.boot();
+    await wait(10_000);
+    expect(remoteRecord(drive)!.partOffsetMs).toBe(10 * MIN);
+  });
+
+  test('the message stays when Sign in takes the place of the screen', async () => {
+    await phone.boot();
+    render(App);
+    await rest();
+    phone.page.signOutNotStored = true;
+    location.hash = '#/settings';
+    await rest();
+    await press('Sign out');
+    await wait(3_000);
+    expect(location.hash).toBe('#/setup/signin');
+    expect(alerts()).toEqual([expect.stringMatching(/^Bard couldn't sign out completely/)]);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   test('native still has the account: not signed out', async () => {

@@ -95,13 +95,22 @@ test.each(['failed', 'never'])('signing out counts once native has no account, w
   expect(anew).toHaveBeenCalledOnce();
 });
 
-test.each([
-  ['the phone did not store it', 'disk', false],
-  ['native has the account still', 'failed', true],
-])('not signed out when %s', async (_, code, signedIn) => {
+test('signed out, but the phone did not store it: as native has it, and it says so', async () => {
   await auth.reload();
-  plugin.isSignedIn.mockResolvedValue({ signedIn });
-  plugin.signOut.mockImplementation(failing(code));
+  plugin.isSignedIn.mockResolvedValue({ signedIn: false });
+  plugin.signOut.mockImplementation(failing('disk'));
+  await expect(auth.signOut()).rejects.toMatchObject({ name: 'SignOutError' });
+  expect(auth.state()).toBe('signed-out');
+  expect(anew).not.toHaveBeenCalled(); // the message would go with the page
+  plugin.signOut.mockResolvedValue(undefined);
+  await auth.signOut();
+  expect(anew).toHaveBeenCalledOnce();
+});
+
+test('not signed out when native has the account still', async () => {
+  await auth.reload();
+  plugin.isSignedIn.mockResolvedValue({ signedIn: true });
+  plugin.signOut.mockImplementation(failing('failed'));
   await expect(auth.signOut()).rejects.toMatchObject({ name: 'SignOutError' });
   expect(auth.state()).toBe('signed-in');
   expect(anew).not.toHaveBeenCalled();

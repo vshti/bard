@@ -41,7 +41,9 @@
   async function signOutToSetup(target: '#/setup/key' | '#/setup/signin' = '#/setup/signin'): Promise<void> {
     if (!ctx) return;
     if (target === '#/setup/signin' && !window.confirm('Sign out of Google on this device? Your progress stays in Drive.')) return;
-    if (await ctx.services.signOut()) location.hash = target;
+    const done = await ctx.services.signOut();
+    // Also when the phone could not store it: nobody is signed in now, and the message stays.
+    if (done || ctx.auth.state() === 'signed-out') location.hash = target;
   }
 
   /** An explicit step keeps the guard from bouncing a configured device home. */

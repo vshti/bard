@@ -16,6 +16,7 @@
     signOutState,
     type Book,
   } from '../stores/app';
+  import type { PlayerTrouble } from '../../platform/types';
 
   interface Notice {
     text: string;
@@ -26,12 +27,10 @@
   const ctx = getAppContext;
   const st = $derived($controllerState);
 
-  /** A book the player could not load. It may have got there since, by itself. */
-  const failed = $derived.by((): Book | undefined => {
-    if (st?.stuck && st.bookId) return $library.books[st.bookId];
-    const book = $openFailed;
-    return book && !(st?.bookId === book.id && !st.awaitingDecision) ? book : undefined;
-  });
+  /** The open book, when the player could not load it. */
+  const stuck = $derived(st?.stuck && st.bookId ? $library.books[st.bookId] : undefined);
+  /** Another one that the listener wanted. It may have got there since, by itself. */
+  const failed = $derived($openFailed && !(st?.bookId === $openFailed.id && !st.awaitingDecision) ? $openFailed : undefined);
 
   /** Play, not the button that may say Pause by now. */
   function play(): void {
@@ -60,11 +59,17 @@
         act: () => ctx()?.handover?.tryAgain(),
       };
     }
-    if (failed) {
-      const book = failed;
-      return { text: `“${book.title}” couldn't be opened. Your place is saved.`, button: 'Try again', act: () => openAndShow(book) };
-    }
-    switch ($playerTrouble) {
+    // What stopped the open book comes before another one that did not open.
+    if (stuck) return notOpened(stuck);
+    return troubleOf($playerTrouble) ?? (failed ? notOpened(failed) : null);
+  });
+
+  function notOpened(book: Book): Notice {
+    return { text: `“${book.title}” couldn't be opened. Your place is saved.`, button: 'Try again', act: () => openAndShow(book) };
+  }
+
+  function troubleOf(trouble: PlayerTrouble | null): Notice | null {
+    switch (trouble) {
       case 'NoConnection':
         return { text: 'No connection, so the sound stopped. Your place is saved.', ...again };
       case 'SignInNeeded':
@@ -79,7 +84,7 @@
       default:
         return null;
     }
-  });
+  }
 </script>
 
 {#if notice}
