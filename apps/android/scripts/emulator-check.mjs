@@ -360,6 +360,8 @@ class Watch {
   async stop() {
     this.#stopped = true;
     await this.running;
+    // The end may have come between two looks.
+    await this.listen().catch(() => this.faults++);
     await this.readDrive();
   }
 
