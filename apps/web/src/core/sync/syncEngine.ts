@@ -379,9 +379,15 @@ export class SyncEngine {
    * read says nothing, and stops nothing.
    */
   private async knowForgetting(bookId: string): Promise<void> {
-    const at = await this.local.get<unknown>(`forgot/${bookId}`).catch(() => undefined);
+    const at = await this.forgottenAt(bookId).catch(() => null);
+    if (at !== null) this.knowTime(bookId, new Date(at).toISOString());
+  }
+
+  /** When the book was forgotten here. Null too for a damaged note: the native part would refuse the whole hand-off for it. */
+  private async forgottenAt(bookId: string): Promise<number | null> {
+    const at = await this.local.get<unknown>(`forgot/${bookId}`);
     // `toJSON` is null when no date can come after it.
-    if (typeof at === 'number' && at > 0 && new Date(at + 1).toJSON()) this.knowTime(bookId, new Date(at).toISOString());
+    return typeof at === 'number' && Number.isInteger(at) && at > 0 && new Date(at + 1).toJSON() ? at : null;
   }
 
   /** Whether the last `open()` of this book could not read Drive. */
@@ -1927,7 +1933,7 @@ export class SyncEngine {
       const chosen = await this.local.get<boolean>(chosenKey(`progress/${bookId}.json`));
       const question = !!record?.pendingConflict?.length || !!chosen;
       const latest = this.latest.get(bookId);
-      const forgottenAt = record ? null : ((await this.local.get<number>(`forgot/${bookId}`)) ?? null);
+      const forgottenAt = record ? null : await this.forgottenAt(bookId);
       const latestAt = latest === undefined ? null : new Date(latest).toISOString();
       return { record, base, unsent: queued !== undefined, question, latestAt, forgottenAt };
     });

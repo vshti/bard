@@ -147,6 +147,12 @@ describe('handOver', () => {
     expect(await sync.handOver(BOOK)).toMatchObject({ ...nothing, forgottenAt: START + 1 });
   });
 
+  test.each([['text', '2026-12-24'], ['an object', {}], ['no number', NaN], ['null', null], ['zero', 0], ['a fraction', 1.5], ['no date', 9e15]])('a damaged note of a forgetting (%s) says nothing, and native can take the hand-off', async (_what, note) => {
+    const { sync, kv } = phone(drive);
+    kv.map.set(`forgot/${BOOK}`, note);
+    expect(await sync.handOver(BOOK)).toEqual({ record: null, base: null, unsent: false, question: false, latestAt: null, forgottenAt: null });
+  });
+
   test('forgotten with the clock set back: never before the place that is deleted', async () => {
     const { sync, handed } = await handedOver(drive);
     sync.setUploadGate(async () => true);
