@@ -12,7 +12,8 @@
     "demo-apk": "pnpm run sync-demo && node scripts/apk.mjs demo",
     "phone": "pnpm run sync && node scripts/apk.mjs normal --install",
     "gradle": "node scripts/gradle.mjs",
-    "emulator-check": "node scripts/emulator-check.mjs"
+    "emulator-check": "node scripts/emulator-check.mjs",
+    "test-emulator-check": "node --test scripts/emulator-watch.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.2.1",

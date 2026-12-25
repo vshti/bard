@@ -4,20 +4,24 @@
  * `--install` puts the demo APK on the emulator first (`pnpm run demo-apk` builds it).
  *
  * Only ever an emulator: the owner's phone may be plugged in, and every command names the emulator it is for.
- * An emulator and a fake Drive that run already are used and left running; what this starts, it stops.
+ * An emulator and a fake Drive that run already are used and left running; what this starts, it stops. Ctrl-C
+ * stops it and puts the phone's settings back; a second one leaves everything as it is.
  *
- * The app starts empty for each check. While one runs, this notes what Android's media session says is playing
- * and every version of every place in the fake Drive. After each check: the phone's places in Drive are places
- * that were heard, none is older than the one before it, no library file has changed, and the phone's log holds
- * no token, title, file id or email address. The logs are in `.superpowers/logs/emulator-check/`.
+ * The app starts empty for each check. While one runs, this notes where Bard stands, by Android's media session
+ * or by Bard itself, and every version of every place in the fake Drive. `emulator-watch.mjs` has the rules for
+ * them. Each check ends with Bard on the screen again, as that is when an older place could be written over the
+ * last one. After each check: the places are right, no library file has changed, and the phone's log holds no
+ * token, title, file id or email address. Every run has a folder in `.superpowers/logs/emulator-check/`.
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
+import { setTimeout as timer } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { bookMsAt, bookMsOf, clock, NEAR_MS, Watch } from './emulator-watch.mjs';
 
 const APP = 'io.github.vshti.bard.demo';
 const DRIVE = 'http://127.0.0.1:5190';
@@ -25,21 +29,25 @@ const TOKEN = 'demo-token';
 const AVD = process.env.BARD_AVD || 'bard37';
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
-/** How far a place may be from what was heard. */
-const NEAR_MS = 2 * SECOND;
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
-const LOGS = at('../../../.superpowers/logs/emulator-check/');
+/** One for each run, so that a second run leaves the logs of a failure alone. */
+const LOGS = join(at('../../../.superpowers/logs/emulator-check/'), new Date().toLocaleString('sv').replace(' ', 'T').replaceAll(':', '-'));
 const SDK = process.env.ANDROID_HOME || join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk');
 const exe = process.platform === 'win32' ? '.exe' : '';
 const ADB = join(SDK, 'platform-tools', `adb${exe}`);
 
-/** Books whose files have no chapters, so that the session's time is the time in the file. */
-const LONG = { id: 'demo-ember-1', title: 'Book 1 - Kindling', series: 'The Ember Trilogy' };
-const SHORT = { id: 'demo-ember-3', title: 'Book 3 - Ash', series: 'The Ember Trilogy' };
-const FROST = { id: 'demo-frost', title: 'Book 1 - Frost', series: 'Winter Cycle' };
-/** This one has chapters. */
-const LANTERN = { id: 'demo-lantern-m4b', title: 'The Lantern Road' };
+/** One file without chapters: the session's title is the book's, and its time is the time in the book. */
+const oneFile = (id, title, series) => ({ id, title, series, files: [`${id}-audio`], lengths: [0] });
+const LONG = oneFile('demo-ember-1', 'Book 1 - Kindling', 'The Ember Trilogy');
+const SHORT = oneFile('demo-ember-3', 'Book 3 - Ash', 'The Ember Trilogy');
+const FROST = oneFile('demo-frost', 'Book 1 - Frost', 'Winter Cycle');
+/** Of these the session tells only the time in the chapter, so Bard itself is asked. */
+const LANTERN = { id: 'demo-lantern-m4b', title: 'The Lantern Road', files: ['demo-lantern-m4b'], lengths: [0], asks: true };
+const HARBOUR = { id: 'demo-harbour', title: 'Far Harbour', files: ['demo-harbour-1', 'demo-harbour-2'], lengths: [MINUTE, 3 * MINUTE], asks: true };
+const BOOKS = [LONG, SHORT, FROST, LANTERN, HARBOUR];
+/** Where the first chapter of the Lantern book ends. */
+const CHAPTER_ENDS_MS = MINUTE;
 /** Of the three minutes of the demo file: longer than every wait here. */
 const LONG_COPIES = 8;
 
@@ -49,7 +57,20 @@ function expect(good, what) {
   if (!good) throw new Error(what);
 }
 
-const clock = (ms) => `${(ms / SECOND).toFixed(1)} s`;
+/** Ctrl-C ends every wait and every command. */
+let halt = new AbortController();
+const sleep = (ms) => timer(ms, undefined, { signal: halt.signal });
+
+/** What puts the phone and this PC back as they were, the last thing first. */
+const undo = [];
+/** The same for what one check has changed. */
+const undoCheck = [];
+
+async function putBack(list) {
+  for (const back of list.splice(0).reverse()) {
+    await Promise.resolve().then(back).catch((error) => console.error(`Not put back: ${error.message}`));
+  }
+}
 
 /** Asks until the answer is something, and fails after `ms`. */
 async function until(what, ms, ask, every = 500) {
@@ -68,7 +89,7 @@ let serial = '';
 
 function run(file, args, ms = 60 * SECOND) {
   return new Promise((done, failed) => {
-    execFile(file, args, { timeout: ms, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) =>
+    execFile(file, args, { signal: halt.signal, timeout: ms, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) =>
       error ? failed(new Error(`${args.slice(0, 5).join(' ')}: ${(stderr || error.message).trim()}`)) : done(stdout.replaceAll('\r', '')),
     );
   });
@@ -87,17 +108,15 @@ async function emulators() {
   return lines.filter(([name, state]) => /^emulator-\d+$/.test(name) && state === 'device').map(([name]) => name);
 }
 
-/** Returns how to stop it, or null for one that ran already. */
 async function findEmulator() {
-  let stop = null;
   let running = await emulators();
   if (running.length === 0) {
     console.log(`Starting the emulator ${AVD}`);
     const args = ['-avd', AVD, '-no-window', '-cores', '2', '-no-boot-anim', '-no-snapshot-save'];
     const child = spawn(join(SDK, 'emulator', `emulator${exe}`), args, { stdio: 'ignore', windowsHide: true });
     child.on('error', (error) => console.error(`The emulator: ${error.message}`));
+    undo.push(() => stopEmulator(child));
     if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-    stop = () => adb('emu', 'kill');
     running = await until('the emulator', 5 * MINUTE, async () => ((await emulators()).length ? emulators() : null), 2 * SECOND);
   }
   const wanted = process.env.ANDROID_SERIAL;
@@ -105,35 +124,56 @@ async function findEmulator() {
   if (!wanted && running.length > 1) throw new Error(`More than one emulator: set ANDROID_SERIAL to one of ${running.join(', ')}`);
   serial = wanted || running[0];
   if ((await shell('getprop ro.boot.qemu')).trim() !== '1') throw new Error(`${serial} is no emulator`);
-  await until('Android on the emulator', 5 * MINUTE, async () => (await ask('getprop sys.boot_completed')).trim() === '1', 2 * SECOND);
-  return stop;
+  await untilReady();
 }
+/** It may not have come so far that adb knows it; then its processes are ended. */
+async function stopEmulator(child) {
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
+  if (serial) await adb('emu', 'kill').catch(() => {});
+  await until('', 20 * SECOND, gone).catch(() =>
+    process.platform === 'win32' ? run('taskkill', ['/PID', String(child.pid), '/T', '/F']) : child.kill());
+}
+const untilReady = () =>
+  until('Android on the emulator', 5 * MINUTE, async () => {
+    const out = await ask('getprop sys.boot_completed; dumpsys user').catch(() => '');
+    return out.startsWith('1') && out.includes('RUNNING_UNLOCKED');
+  }, 2 * SECOND);
 
-/** What Android's media session says of Bard; null without one. It doesn't wake or ask the app. */
-async function session() {
-  const out = await ask(`cat /proc/uptime; dumpsys media_session`);
-  const now = Number(out.split(' ')[0]) * SECOND;
+/** The book that this opened last. */
+let opened = null;
+
+/** Where Bard stands, by Android's media session. For most books this doesn't wake or ask the app. */
+async function look() {
+  const out = await ask('echo $EPOCHREALTIME; cat /proc/uptime; dumpsys media_session');
+  const [epoch, uptime] = out.split('\n', 2).map((line) => Number(line.split(' ')[0]) * SECOND);
+  const nothing = { atMs: epoch, state: 'none' };
   const block = out.split(/\n(?= {4}\S)/).find((part) => part.includes(`package=${APP}\n`));
-  const state = /state=PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+), .*? speed=([\d.]+), updated=(\d+)/.exec(block ?? '');
-  if (!state) return null;
-  const [, name, position, speed, updated] = state;
-  const from = Number(position);
+  const found = /state=PlaybackState \{state=(\w+)\(\d+\), position=(-?\d+), .*? speed=([\d.]+), updated=(\d+)/.exec(block ?? '');
+  if (!found) return nothing;
+  const [state, position, speed, updated] = [found[1], ...found.slice(2).map(Number)];
+  const plays = state === 'PLAYING' && speed > 0;
+  if (opened?.asks) {
+    const { atMs, part, offsetMs, sound } = await native();
+    return offsetMs === undefined ? nothing : { atMs, state, plays: plays && sound, speed, bookId: opened.id, ms: bookMsAt(opened, part, offsetMs), from: 0 };
+  }
+  const title = /description=(.*?), /.exec(block)?.[1];
   // Bard may tell the session anew between the clock and the session: then no time has passed since.
-  const moves = name === 'PLAYING' && Number(speed) > 0;
-  const since = moves ? Math.max(0, now - Number(updated)) * Number(speed) : 0;
-  return { state: name, from, ms: Math.round(from + since), moves, title: /description=(.*?), /.exec(block)?.[1] };
+  const since = plays ? Math.max(0, uptime - updated) * speed : 0;
+  return { atMs: epoch, state, plays, speed, bookId: BOOKS.find((book) => book.title === title)?.id, ms: Math.round(position + since), from: position };
 }
+/** The same, or null when Bard has no session. */
+const session = async () => { const s = await look(); return s.state === 'none' ? null : s; };
 
-const isPlaying = (s) => s?.state === 'PLAYING' && s.moves;
+const isPlaying = (s) => !!s?.plays;
 const untilPlaying = (ms = 20 * SECOND) => until('sound', ms, async () => { const s = await session(); return isPlaying(s) ? s : null; });
 const untilPaused = (ms = 15 * SECOND) => until('a pause', ms, async () => { const s = await session(); return s?.state === 'PAUSED' ? s : null; });
 
 /** What the native part itself says. This does ask the app, and starts it when it isn't running. */
 async function native() {
-  const out = await shell(`am broadcast -f 0x10000000 -n ${APP}/io.github.vshti.bard.play.DemoDoor --es do status`);
+  const out = await shell(`echo $EPOCHREALTIME; am broadcast -f 0x10000000 -n ${APP}/io.github.vshti.bard.play.DemoDoor --es do status`);
   const data = /data="(.*)"/.exec(out)?.[1];
   if (!data?.startsWith('{')) throw new Error('the demo door gave no answer');
-  return JSON.parse(data);
+  return { atMs: Number(out.split('\n', 1)[0]) * SECOND, ...JSON.parse(data) };
 }
 
 const pid = async () => (await ask(`pidof ${APP}`)).trim();
@@ -254,6 +294,7 @@ async function open(book) {
   if (book.series && book !== FROST) await press(`Open series ${book.series}`);
   if (book === FROST) await press(book.series);
   await press(book.title);
+  opened = book;
   const settled = `!!document.querySelector('.app-shell.player-open') && document.querySelector('.player').innerText.includes(${JSON.stringify(book.title)})`;
   await until(`${book.title} in the player`, 15 * SECOND, () => page(settled));
   await sleep(SECOND); // the player takes no press before it has the book's place
@@ -318,126 +359,102 @@ async function onIpad(book, ms) {
   });
 }
 
-/** Returns how to stop it, or null for one that ran already. */
 async function findFakeDrive() {
   const isThere = () => appFiles().then(() => true, () => false);
-  if (await isThere()) return null;
+  if (await isThere()) return;
   const web = at('../../web/');
   const log = openSync(join(LOGS, 'fake-drive.log'), 'w');
   const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'fake-drive'], { cwd: web, stdio: ['ignore', log, log], windowsHide: true });
+  undo.push(() => child.kill());
   closeSync(log);
   await until('the fake Drive', 60 * SECOND, async () => {
     if (child.exitCode !== null) throw new Error('the fake Drive has ended: see fake-drive.log');
     return isThere();
   });
-  return () => child.kill();
 }
 
 // ---- what was heard, and what came to Drive
 
-/** Follows the session and the places in Drive while a check runs. */
-class Watch {
-  heard = [];
-  samples = [];
-  places = [];
-  faults = 0;
+/** Of the check that runs. */
+let watch = null;
+
+/** Follows Bard and the places in Drive while a check runs. */
+class Follower extends Watch {
+  /** Between two looks at the phone. Drive is on this PC, and is always looked at every two seconds. */
   every = 2 * SECOND;
-  /** Set for a book with chapters, whose times the session doesn't tell. */
-  asksBard = false;
+  /** While the phone restarts there is nothing to look at. */
+  isAway = false;
   #seen = new Map();
   #stopped = false;
 
-  start() {
-    const loop = async (look) => {
-      while (!this.#stopped) {
-        // An emulator that is changing its network can miss an answer.
-        await look().catch(() => this.faults++);
-        await sleep(this.every);
+  async start() {
+    this.begin(Number(await shell('echo $EPOCHREALTIME')) * SECOND);
+    const loop = async (kind, once) => {
+      while (!this.#stopped && !halt.signal.aborted) {
+        if (!this.isAway) await once().catch(() => { if (!this.isAway) this.missed[kind]++; });
+        // `every` can change during the wait.
+        for (const from = Date.now(); Date.now() - from < (kind === 'looks' ? this.every : 2 * SECOND) && !this.#stopped;) {
+          await sleep(SECOND / 4).catch(() => {});
+          if (halt.signal.aborted) return;
+        }
       }
     };
-    this.running = Promise.all([loop(() => this.listen()), loop(() => this.readDrive())]);
+    this.running = Promise.all([loop('looks', () => this.lookNow()), loop('drive', () => this.readDrive())]);
   }
+  /** The last look is at what is there when the check ends. */
   async stop() {
     this.#stopped = true;
     await this.running;
-    // The end may have come between two looks.
-    await this.listen().catch(() => this.faults++);
+    await this.lookNow();
     await this.readDrive();
   }
-
-  async listen() {
-    const s = await session();
-    const before = this.samples.at(-1);
-    const now = { atMs: Date.now(), state: s?.state ?? 'none', ms: s?.ms ?? null, title: s?.title, plays: !!isPlaying(s) };
-    this.samples.push(now);
-    if (this.asksBard) {
-      if (!s) return;
-      const { offsetMs, sound } = await native();
-      const last = this.heard.at(-1);
-      if (sound && last?.live && offsetMs >= last.to) last.to = offsetMs;
-      else this.heard.push({ from: offsetMs, to: offsetMs, live: sound });
-    } else if (s) {
-      // The session tells since when it has played on. Two looks that lie as far apart in the book as by the
-      // clock had sound all the way between them.
-      const joins = before?.plays && now.plays && before.title === now.title && Math.abs(now.ms - before.ms - (now.atMs - before.atMs)) < SECOND;
-      this.heard.push({ title: s.title, from: joins ? Math.min(before.ms, s.from) : s.from, to: s.ms });
-    }
+  async lookNow() {
+    const now = await look();
+    this.look(now.bookId ? now : { atMs: now.atMs, state: 'none' });
   }
-
   async readDrive() {
-    for (const file of await appFiles()) {
-      if (!file.name.startsWith('progress/') || this.#seen.get(file.id) === file.modifiedTime) continue;
-      this.#seen.set(file.id, file.modifiedTime);
-      this.places.push(JSON.parse(await textOf(file.id)));
+    const files = (await appFiles()).filter((file) => file.name.startsWith('progress/'));
+    for (const [id, { bookId }] of this.#seen) {
+      if (files.some((file) => file.id === id)) continue;
+      this.#seen.delete(id);
+      this.gone(bookId);
     }
-  }
-
-  wasHeard(place) {
-    const title = [LONG, SHORT, FROST].find((b) => b.id === place.bookId)?.title;
-    return this.heard.some((h) => (h.title === undefined || h.title === title) && place.partOffsetMs >= h.from - NEAR_MS && place.partOffsetMs <= h.to + NEAR_MS);
-  }
-
-  /** What is wrong with the places that came to Drive. */
-  wrong() {
-    const wrong = [];
-    const last = new Map();
-    for (const place of this.places) {
-      if (place.deviceId !== 'ipad' && !this.wasHeard(place)) wrong.push(`Drive got ${clock(place.partOffsetMs)}, which nobody heard`);
-      const before = last.get(place.bookId);
-      if (before && Date.parse(place.listenedAt) < Date.parse(before.listenedAt)) {
-        wrong.push(`the older place ${clock(place.partOffsetMs)} replaced the newer ${clock(before.partOffsetMs)}`);
-      }
-      last.set(place.bookId, place);
+    for (const file of files) {
+      if (this.#seen.get(file.id)?.modifiedTime === file.modifiedTime) continue;
+      const place = JSON.parse(await textOf(file.id));
+      this.#seen.set(file.id, { modifiedTime: file.modifiedTime, bookId: place.bookId });
+      this.place(place);
     }
-    return wrong;
   }
 }
 
-/** Waits until Drive has the place where it stopped, and says both. */
+/** The book stopped at `ms`. Waits until Drive has that very place, and says both. */
 async function inDrive(book, ms, wait = 20 * SECOND) {
-  let place = null;
-  const near = async () => {
-    place = await placeOf(book);
-    return place && place.deviceId !== 'ipad' && Math.abs(place.partOffsetMs - ms) <= NEAR_MS;
+  watch.expects(book.id, ms);
+  let has = null;
+  const isWithin = async (near) => {
+    const place = await placeOf(book);
+    has = place && place.deviceId !== 'ipad' ? bookMsOf(book, place) : null;
+    return has !== null && Math.abs(has - ms) <= near;
   };
-  await until('', wait, near, SECOND).catch(() => {
-    throw new Error(`heard up to ${clock(ms)}, but Drive has ${place ? clock(place.partOffsetMs) : 'nothing'}`);
+  await until('', wait, () => isWithin(SECOND / 4), SECOND).catch(async (error) => {
+    if (!halt.signal.aborted && (await isWithin(NEAR_MS))) return;
+    throw halt.signal.aborted ? error : new Error(`heard up to ${clock(ms)}, but Drive has ${has === null ? 'nothing' : clock(has)}`);
   });
-  return `heard up to ${clock(ms)}, Drive has ${clock(place.partOffsetMs)}`;
+  return `heard up to ${clock(ms)}, Drive has ${clock(has)}`;
 }
 
 /** Waits, and fails when it was silent meanwhile. */
 async function playsFor(ms, every = 2 * SECOND) {
   const first = await untilPlaying();
-  const began = Date.now();
-  while (Date.now() - began < ms) {
-    await sleep(Math.min(every, ms - (Date.now() - began)) + 1);
-    const s = await session();
-    expect(isPlaying(s), `silent after ${clock(Date.now() - began)}: ${s?.state ?? 'no session'}`);
+  let last = first;
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    await sleep(Math.min(every, Math.max(1, end - Date.now())));
+    last = await session();
+    expect(isPlaying(last), `silent after ${clock(ms - (end - Date.now()))}: ${last?.state ?? 'no session'}`);
   }
-  const last = await session();
-  const [heard, passed] = [last.ms - first.ms, Date.now() - began];
-  expect(Math.abs(heard - passed) < 3 * SECOND, `${clock(heard)} heard in ${clock(passed)}`);
+  const [heard, passed] = [last.ms - first.ms, (last.atMs - first.atMs) * last.speed];
+  expect(Math.abs(heard - passed) < SECOND, `${clock(heard)} heard, but there was time for ${clock(passed)}`);
   return last.ms;
 }
 
@@ -463,7 +480,7 @@ async function start(book) {
 const CHECKS = {
   lock: {
     title: 'Locked for 10 minutes while it plays',
-    async run(note, watch) {
+    async run(note) {
       await start(LONG);
       await sleep(5 * SECOND);
       await screenOff();
@@ -506,8 +523,10 @@ const CHECKS = {
       await press('Pause');
       const { ms } = await untilPaused();
       await swipeAway();
-      await until('the end of the service', 20 * SECOND, async () => !(await session()));
-      note('service and notification gone');
+      await until('the end of the service', 20 * SECOND, async () =>
+        !(await session()) && !(await shell(`dumpsys activity services ${APP}`)).includes('.play.BardService'));
+      await until('the end of the notification', 5 * SECOND, async () => !(await shell('dumpsys notification')).includes(`pkg=${APP} `));
+      note('session, service and notification gone');
       note(await inDrive(LONG, ms));
       await openBard();
       await open(LONG);
@@ -521,6 +540,7 @@ const CHECKS = {
       await start(LONG);
       await screenOff();
       const heard = await playsFor(40 * SECOND);
+      watch.mayRepeat(17 * SECOND);
       await shell(`run-as ${APP} kill -9 ${await pid()}`);
       await until('the end of the process', 5 * SECOND, async () => !(await pid()));
       await sleep(2 * SECOND);
@@ -534,31 +554,8 @@ const CHECKS = {
     },
   },
 
-  'kill-later': {
-    title: 'Ended by Android (am kill) 15 minutes after a pause, then Play',
-    async run(note, watch) {
-      await start(LONG);
-      await key('HOME'); // `am kill` leaves the app on the screen alone, also under the lock
-      await screenOff();
-      await playsFor(25 * SECOND);
-      await key('HEADSETHOOK');
-      const { ms } = await untilPaused();
-      watch.every = 20 * SECOND;
-      note(await inDrive(LONG, ms));
-      await sleep(15 * MINUTE);
-      note(`after 15 min: ${(await session()) ? 'the service is still there' : 'the service has gone by itself'}`);
-      await shell(`am kill ${APP}`);
-      await until('the end of the process', 10 * SECOND, async () => !(await pid()));
-      watch.every = 2 * SECOND;
-      await key('MEDIA_PLAY');
-      const again = await untilPlaying();
-      note(`Play goes on from ${clock(again.from)}`);
-      expect(Math.abs(again.from - (ms - 2 * SECOND)) <= NEAR_MS, `it should be 2 s before ${clock(ms)}`);
-      await sleep(8 * SECOND);
-      await key('MEDIA_PAUSE');
-      note(await inDrive(LONG, (await untilPaused()).ms));
-    },
-  },
+  'play-later': { title: 'Paused under the lock with Bard on top, and Play 15 minutes later', run: (note) => playLater(note, false) },
+  'kill-later': { title: 'Ended by Android (am kill) 15 minutes after a pause, then Play', run: (note) => playLater(note, true) },
 
   'call-on': { title: 'A call, with "Resume after a call" on', run: (note) => call(note, true) },
   'call-off': { title: 'A call, with "Resume after a call" off', run: (note) => call(note, false) },
@@ -573,7 +570,9 @@ const CHECKS = {
       // later ones of many, which is off for this.
       const beeps = async () => (await adb('logcat', '-d', '-b', 'events', '-s', 'notification_alert')).match(/apps\.messaging.*,\d,1,\d,\d+,\d+\]/g)?.length ?? 0;
       const sender = 5_550_000 + (Date.now() % 9_000);
-      await keepSetting('system', 'notification_cooldown_enabled');
+      const cooldown = (await shell('settings get system notification_cooldown_enabled')).trim();
+      undoCheck.push(() => putSetting('system', 'notification_cooldown_enabled', cooldown));
+      undoCheck.push(() => shell(`su 0 content delete --uri content://sms --where "body='check'"`));
       await shell('settings put system notification_cooldown_enabled 0');
       let silent = 0;
       for (const n of [1, 2]) {
@@ -596,7 +595,7 @@ const CHECKS = {
 
   offline: {
     title: 'Offline while it plays, and back',
-    async run(note, watch) {
+    async run(note) {
       await start(LONG);
       await screenOff();
       await playsFor(20 * SECOND);
@@ -627,7 +626,7 @@ const CHECKS = {
 
   sleep: {
     title: 'Sleep timer of 15 minutes with the screen off',
-    async run(note, watch) {
+    async run(note) {
       await start(LONG);
       await press('Sleep timer');
       await press('15 min');
@@ -647,16 +646,16 @@ const CHECKS = {
 
   'sleep-chapter': {
     title: 'Sleep timer to the end of the chapter with the screen off',
-    async run(note, watch) {
-      watch.asksBard = true;
+    async run(note) {
       await start(LANTERN);
       await press('Sleep timer');
       await press('End of chapter');
       await screenOff();
-      await untilPaused(3 * MINUTE);
-      const { offsetMs } = await native();
-      note(`paused at ${clock(offsetMs)}`);
-      note(await inDrive(LANTERN, offsetMs));
+      await playsFor(CHAPTER_ENDS_MS - 10 * SECOND);
+      const { ms } = await untilPaused(30 * SECOND);
+      note(`paused at ${clock(ms)}, the chapter ends at ${clock(CHAPTER_ENDS_MS)}`);
+      expect(Math.abs(ms - CHAPTER_ENDS_MS) <= SECOND, "that is not the chapter's end");
+      note(await inDrive(LANTERN, ms));
     },
   },
 
@@ -709,6 +708,115 @@ const CHECKS = {
     },
   },
 
+  files: {
+    title: 'Locked, from the first file of a book into the second',
+    async run(note) {
+      await start(HARBOUR);
+      await screenOff();
+      await playsFor(75 * SECOND);
+      await key('MEDIA_PAUSE');
+      const { ms } = await untilPaused();
+      note(await inDrive(HARBOUR, ms));
+      const place = await placeOf(HARBOUR);
+      expect(place.partFileId === HARBOUR.files[1], 'the record names the first file');
+      expect(Math.abs(place.bookPositionMs - ms) <= NEAR_MS, `the record says ${clock(place.bookPositionMs)} of the book`);
+      note(`the record names the second file, ${clock(place.partOffsetMs)} into it, and ${clock(place.bookPositionMs)} of the book`);
+      await key('MEDIA_PLAY');
+      await playsFor(8 * SECOND);
+      await key('MEDIA_PAUSE');
+      note(`Play goes on there: ${await inDrive(HARBOUR, (await untilPaused()).ms)}`);
+    },
+  },
+
+  speed: {
+    title: 'Two minutes locked at speed 1.5',
+    async run(note) {
+      await start(LONG);
+      await press('Speed');
+      await press('1.5×');
+      await until('speed 1.5', 5 * SECOND, async () => (await session())?.speed === 1.5);
+      await screenOff();
+      const from = (await session()).ms;
+      const to = await playsFor(2 * MINUTE);
+      note(`${clock(to - from)} of the book in 2 min`);
+      await key('MEDIA_PAUSE');
+      const { ms } = await untilPaused();
+      note(await inDrive(LONG, ms));
+      const place = await placeOf(LONG);
+      expect(place.speed === 1.5, `the record says speed ${place.speed}`);
+      await show();
+      note(await onPage(ms));
+    },
+  },
+
+  'other-app': {
+    title: 'Another app takes the sound for good',
+    async run(note) {
+      if (!(await ask('pm path com.android.chrome')).trim()) throw new NotRun('there is no Chrome on this emulator');
+      const url = await otherSound();
+      await start(LONG);
+      await playsFor(10 * SECOND);
+      await shell(`am start -n com.android.chrome/com.google.android.apps.chrome.Main -a android.intent.action.VIEW -d ${url}`);
+      const { ms } = await untilPaused(40 * SECOND);
+      const taken = (await shell('dumpsys audio')).match(/Audio Focus stack[^]*?\n\n/)?.[0] ?? '';
+      expect(/com\.android\.chrome.*gain: GAIN /.test(taken), 'it was not Chrome that took the sound for good');
+      note('Chrome plays, and Bard has paused');
+      note(await inDrive(LONG, ms));
+      const staysSilent = async (what) => {
+        for (const end = Date.now() + 15 * SECOND; Date.now() < end; await sleep(SECOND)) {
+          expect(!isPlaying(await session()), `Bard plays by itself ${what}`);
+        }
+      };
+      await staysSilent('while Chrome does');
+      await shell('am force-stop com.android.chrome');
+      await staysSilent('after Chrome has ended');
+      note('stays paused for 15 s beside it, and for 15 s after it has ended');
+      await openBard();
+      await press('Play');
+      const again = await untilPlaying();
+      expect(Math.abs(again.from - ms) <= NEAR_MS, `Play goes on from ${clock(again.from)}`);
+      await playsFor(5 * SECOND);
+      await press('Pause');
+      note(`Play goes on from ${clock(again.from)}: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+    },
+  },
+
+  restart: {
+    title: 'The phone restarted after a pause: Play from a headset key, and from Bard',
+    async run(note) {
+      await start(LONG);
+      await screenOff();
+      await playsFor(20 * SECOND);
+      await key('MEDIA_PAUSE');
+      let { ms } = await untilPaused();
+      note(await inDrive(LONG, ms));
+      await restart();
+      // Android asks Bard for its last book, to offer it on the lock screen. That starts the process, and no sound.
+      expect(!isPlaying(await session()), 'Bard plays by itself after the restart');
+      await key('HEADSETHOOK');
+      const again = await untilPlaying(30 * SECOND).catch((error) => { if (halt.signal.aborted) throw error; return null; });
+      if (again) {
+        expect(Math.abs(again.from - (ms - 2 * SECOND)) <= NEAR_MS, `the key plays from ${clock(again.from)}, not from 2 s before ${clock(ms)}`);
+        await playsFor(8 * SECOND);
+        await key('HEADSETHOOK');
+        ({ ms } = await untilPaused());
+        note(`after a restart the key plays from ${clock(again.from)}: ${await inDrive(LONG, ms)}`);
+        await restart();
+      } else {
+        note(`after a restart Android starts nothing for the key (${(await ask('settings get secure media_button_receiver')).trim()})`);
+      }
+      await show();
+      await open(LONG);
+      note(`Bard opened after a restart: ${await onPage(ms)}`);
+      await press('Play');
+      const from = (await untilPlaying(30 * SECOND)).from;
+      expect(Math.abs(from - (ms - 2 * SECOND)) <= NEAR_MS, `Play goes on from ${clock(from)}`);
+      await playsFor(8 * SECOND);
+      await press('Pause');
+      note(`Play there goes on from ${clock(from)}: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+    },
+  },
+
   'to-drive': {
     title: 'Played and paused locked: the place comes to Drive',
     async run(note) {
@@ -725,7 +833,7 @@ const CHECKS = {
 
   'from-drive': {
     title: 'The iPad was further on: Play on the lock screen goes there, with Undo',
-    async run(note, watch) {
+    async run(note) {
       await start(LONG);
       await sleep(12 * SECOND);
       await screenOff();
@@ -735,6 +843,7 @@ const CHECKS = {
       const paused = Date.now();
       note(await inDrive(LONG, ms));
       await sleep(5 * SECOND);
+      watch.chose(LONG.id, 300 * SECOND);
       await onIpad(LONG, 300 * SECOND);
       await sleep(paused + 61 * SECOND - Date.now());
       await wake();
@@ -748,6 +857,7 @@ const CHECKS = {
       const bar = await until('the bar', 10 * SECOND, async () => /Moved to \S+ from iPad/.exec(await text())?.[0]);
       await shot('from-drive-bar');
       note(`the bar says "${bar}"`);
+      watch.chose(LONG.id, ms);
       await press('Undo');
       await until('the place before', 10 * SECOND, async () => { const s = await session(); return s && Math.abs(s.ms - ms) <= 15 * SECOND; });
       const s = await session();
@@ -770,6 +880,7 @@ const CHECKS = {
       const before = (await session()).ms;
       await open(SHORT);
       const one = await until('the first place', 15 * SECOND, async () => { const p = await placeOf(LONG); return p && Math.abs(p.partOffsetMs - before) < 8 * SECOND ? p : null; });
+      watch.expects(LONG.id, one.partOffsetMs);
       note(`the first book: playing at ${clock(before)} before the tap, Drive has ${clock(one.partOffsetMs)}`);
       expect((await shownMs()) === 0, 'the second book does not begin at 0');
       expect(!isPlaying(await session()) || (await session()).title === SHORT.title, 'the first book plays on');
@@ -789,7 +900,7 @@ const CHECKS = {
 
   doze: {
     title: 'A place that could not be sent, and the retry job in forced Doze',
-    async run(note, watch) {
+    async run(note) {
       await start(LONG);
       await screenOff();
       await playsFor(20 * SECOND);
@@ -832,8 +943,10 @@ const CHECKS = {
       await until('the retry job', 15 * SECOND, async () => /RetryJob/.test(await shell(`dumpsys jobscheduler ${APP}`)));
       await airplane(false);
       await show();
-      note(`paused offline, with a retry job set, then opened online: ${await inDrive(FROST, ms, 40 * SECOND)}`);
+      // Forget needs Drive, and Bard on the screen sends first: no job can still wait when a book is forgotten.
+      note(`paused offline, with a retry job set; opened online, which sends the place itself: ${await inDrive(FROST, ms, 40 * SECOND)}`);
       await sleep(3 * SECOND);
+      watch.expects(FROST.id, null);
       for (const id of [`${FROST.id}-audio`, `${FROST.id}-cover`, FROST.id]) await drive(`/${id}`, { method: 'DELETE' });
       await go('#/library');
       await press('Refresh library');
@@ -853,26 +966,83 @@ const CHECKS = {
   },
 };
 
+/** With `killed`, Bard is in the background and Android has ended it; without, it was left open under the lock. */
+async function playLater(note, killed) {
+  await start(LONG);
+  if (killed) await key('HOME'); // `am kill` leaves the app on the screen alone, also under the lock
+  await screenOff();
+  await playsFor(25 * SECOND);
+  await key('HEADSETHOOK');
+  const { ms } = await untilPaused();
+  note(await inDrive(LONG, ms));
+  watch.every = 20 * SECOND;
+  await sleep(15 * MINUTE);
+  expect(await isAsleep(), 'the screen came on');
+  note(`after 15 min: ${(await session()) ? 'the service is still there' : 'the service has gone by itself'}, the process ${(await pid()) ? 'lives' : 'is gone'}`);
+  if (killed) {
+    await shell(`am kill ${APP}`);
+    await until('the end of the process', 10 * SECOND, async () => !(await pid()));
+  }
+  watch.every = 2 * SECOND;
+  await key('HEADSETHOOK');
+  const again = await untilPlaying();
+  note(`Play goes on from ${clock(again.from)}`);
+  expect(Math.abs(again.from - (ms - 2 * SECOND)) <= SECOND, `it should be 2 s before ${clock(ms)}`);
+  await playsFor(8 * SECOND);
+  await key('HEADSETHOOK');
+  note(await inDrive(LONG, (await untilPaused()).ms));
+}
+
+/** Restarts Android, and waits until it can be used. The emulator itself runs on. */
+async function restart() {
+  watch.isAway = true;
+  await adb('reboot').catch(() => {});
+  await until('the end of Android', MINUTE, async () => !(await emulators()).includes(serial));
+  await until('the emulator', 5 * MINUTE, async () => (await emulators()).includes(serial), 2 * SECOND);
+  startLog();
+  await untilReady();
+  forwarded = { pid: '', port: '' };
+  await sleep(20 * SECOND); // Android still starts much of its own
+  watch.isAway = false;
+}
+
+/** A page for Chrome that plays the demo file over and over; returns its address on the phone. */
+async function otherSound() {
+  const sound = readFileSync(at('../../web/demo/audio/cbr-no-xing.mp3'));
+  const server = createServer((request, answer) => {
+    const isSound = request.url === '/sound.mp3';
+    answer.writeHead(200, { 'Content-Type': isSound ? 'audio/mpeg' : 'text/html' });
+    answer.end(isSound ? sound : '<title>Another app</title><audio src="/sound.mp3" autoplay loop></audio>');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address();
+  const flags = '/data/local/tmp/chrome-command-line';
+  undoCheck.push(() => { server.close(); server.closeAllConnections(); });
+  undoCheck.push(() => adb('reverse', '--remove', `tcp:${port}`));
+  undoCheck.push(() => shell(`am force-stop com.android.chrome; am clear-debug-app; rm -f ${flags}`));
+  await adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  await shell(`am force-stop com.android.chrome; echo 'chrome --disable-fre --no-first-run --autoplay-policy=no-user-gesture-required' > ${flags}; am set-debug-app --persistent com.android.chrome`);
+  return `http://127.0.0.1:${port}/`;
+}
+
 async function call(note, resumes) {
   await setSwitch('Resume after a call', resumes);
   await start(LONG);
   await screenOff();
   await playsFor(10 * SECOND);
   const number = '5551234';
+  undoCheck.push(() => adb('emu', 'gsm', 'cancel', number).catch(() => {})); // refused when it has ended
   await adb('emu', 'gsm', 'call', number);
-  try {
-    await until('silence while it rings', 10 * SECOND, async () => !(await native()).sound);
-    const rang = await native();
-    await sleep(3 * SECOND);
-    await adb('emu', 'gsm', 'accept', number);
-    await sleep(8 * SECOND);
-    const during = await native();
-    expect(!during.sound, 'it plays during the call');
-    expect(Math.abs(during.offsetMs - rang.offsetMs) <= 500, 'the place moved during the call');
-    note(`silent at ${clock(rang.offsetMs)} while it rings and during the call`);
-  } finally {
-    await adb('emu', 'gsm', 'cancel', number);
-  }
+  await until('silence while it rings', 10 * SECOND, async () => !(await native()).sound);
+  const rang = await native();
+  await sleep(3 * SECOND);
+  await adb('emu', 'gsm', 'accept', number);
+  await sleep(8 * SECOND);
+  const during = await native();
+  expect(!during.sound, 'it plays during the call');
+  expect(Math.abs(during.offsetMs - rang.offsetMs) <= 500, 'the place moved during the call');
+  note(`silent at ${clock(rang.offsetMs)} while it rings and during the call`);
+  await adb('emu', 'gsm', 'cancel', number);
   if (resumes) {
     const again = await untilPlaying();
     note(`goes on by itself at ${clock(again.from)}`);
@@ -911,26 +1081,33 @@ async function unplug(note, pauses) {
 
 // ---- running them
 
-const undo = [];
+const putSetting = (space, name, was) => shell(was === 'null' ? `settings delete ${space} ${name}` : `settings put ${space} ${name} ${was}`);
 
-/** Keeps a setting of the phone as it is now, to be put back at the end. */
-async function keepSetting(space, name) {
-  const was = (await shell(`settings get ${space} ${name}`)).trim();
-  undo.push(() => shell(was === 'null' ? `settings delete ${space} ${name}` : `settings put ${space} ${name} ${was}`));
-}
-
+/** Notes everything of the phone that a check changes, in the folder of the run too, and then sets it for the checks. */
 async function preparePhone() {
-  await keepSetting('system', 'accelerometer_rotation');
-  await keepSetting('system', 'user_rotation');
-  await keepSetting('secure', 'lock_screen_lock_after_timeout');
-  const noLock = (await shell('locksettings get-disabled')).trim() === 'true';
-  if (noLock) undo.push(() => shell('locksettings set-disabled true'));
-  await shell('settings put system accelerometer_rotation 0; settings put secure lock_screen_lock_after_timeout 0; locksettings set-disabled false');
+  const settings = [
+    ['system', 'accelerometer_rotation', '0'], ['system', 'user_rotation', '0'], ['system', 'screen_off_timeout', String(30 * MINUTE)],
+    ['system', 'notification_cooldown_enabled'], ['secure', 'lock_screen_lock_after_timeout', '0'], ['global', 'airplane_mode_on'],
+  ];
+  const was = {};
+  for (const [space, name] of settings) was[name] = (await shell(`settings get ${space} ${name}`)).trim();
+  was.lockDisabled = (await shell('locksettings get-disabled')).trim();
+  writeFileSync(join(LOGS, 'settings-before.json'), JSON.stringify(was, null, 1));
+
+  undo.push(() => shell(`locksettings set-disabled ${was.lockDisabled}`));
+  undo.push(() => airplane(was.airplane_mode_on === '1'));
+  for (const [space, name, value] of settings) {
+    if (value === undefined) continue;
+    undo.push(() => putSetting(space, name, was[name]));
+    await shell(`settings put ${space} ${name} ${value}`);
+  }
+  await shell('locksettings set-disabled false');
 }
 
 /** An empty app, an empty place list, a connection, and the first start gone through. */
 async function fresh() {
   if (!(await library()).some((f) => f.id === FROST.id)) throw new Error('"forget" has taken a book out of this fake Drive: stop it, and run this again');
+  opened = null;
   await calm();
   await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
@@ -945,6 +1122,7 @@ async function fresh() {
 
 /** Whatever a check left behind on the phone or in the fake Drive. */
 async function calm() {
+  await putBack(undoCheck);
   await fake('offline', { offline: false });
   await fake('latency', { ms: 0 });
   await airplane(false);
@@ -972,11 +1150,21 @@ function leaks(log, secrets) {
   return lines.filter((line) => any.test(line) || (isOurs(line) && EMAIL.test(line)));
 }
 
+/** Android's log, into the file of the check. It ends when the phone restarts, and is then started anew. */
+let logging = null;
+function startLog(file = logging?.file) {
+  logging?.child.kill();
+  const out = openSync(file, 'a');
+  const child = spawn(ADB, ['-s', serial, 'logcat', '-b', 'all', '-v', 'threadtime'], { stdio: ['ignore', out, 'ignore'], windowsHide: true });
+  closeSync(out);
+  logging = { file, child };
+}
+
 async function runCheck(name, check) {
   const lines = [];
   const note = (line) => lines.push(line);
   const logFile = join(LOGS, `${name}.logcat.txt`);
-  const watch = new Watch();
+  watch = new Follower(BOOKS);
   let result = 'PASS';
   let reason = '';
   const fail = (why) => {
@@ -985,23 +1173,25 @@ async function runCheck(name, check) {
   };
 
   await adb('logcat', '-b', 'all', '-c').catch(() => {});
-  const out = openSync(logFile, 'w');
-  const logcat = spawn(ADB, ['-s', serial, 'logcat', '-b', 'all', '-v', 'threadtime'], { stdio: ['ignore', out, 'ignore'], windowsHide: true });
+  startLog(logFile);
   let before = [];
   try {
     await fresh();
     before = await library();
-    watch.start();
-    await check.run(note, watch);
+    await watch.start();
+    await check.run(note);
+    await show();
+    await sleep(6 * SECOND);
   } catch (error) {
     if (error instanceof NotRun) [result, reason] = ['NOT RUN', error.message];
     else fail(error.message);
   }
+  watch.isAway = false;
+  await watch.stop().catch((error) => fail(`the last look: ${error.message}`));
   await calm().catch((error) => fail(`cleaning up: ${error.message}`));
-  await watch.stop().catch((error) => fail(`the fake Drive: ${error.message}`));
-  await sleep(SECOND);
-  logcat.kill();
-  closeSync(out);
+  await sleep(SECOND).catch(() => {});
+  logging.child.kill();
+  if (halt.signal.aborted) return { name, title: check.title, result: 'NOT RUN', reason: 'stopped', lines };
 
   for (const wrong of watch.wrong()) fail(wrong);
   const gone = check.removes;
@@ -1020,10 +1210,12 @@ async function runCheck(name, check) {
   if (crashes) fail(`Bard crashed or hung (${name}.logcat.txt)`);
 
   lines.push(
-    `${watch.places.length} versions of places came to Drive, the phone's all heard: ${watch.wrong().length ? 'NO' : 'yes'}; library ${isSame ? 'unchanged' : 'CHANGED'}; `
+    `${watch.places.length} versions of places came to Drive, places right: ${watch.wrong().length ? 'NO' : 'yes'}; `
+    + `looks that failed: ${watch.missed.looks} of ${watch.looks.length + watch.missed.looks} at the phone, ${watch.missed.drive} at Drive`,
+    `library ${isSame ? 'unchanged' : 'CHANGED'}; `
     + `log of ${log.split('\n').length} lines searched for ${secrets.length} words and email addresses: ${found.length} found`,
   );
-  writeFileSync(join(LOGS, `${name}.json`), JSON.stringify({ name, result, reason, lines, places: watch.places, samples: watch.samples, heard: watch.heard }, null, 1));
+  writeFileSync(join(LOGS, `${name}.json`), JSON.stringify({ name, result, reason, lines, places: watch.places, looks: watch.looks }, null, 1));
   return { name, title: check.title, result, reason, lines };
 }
 
@@ -1038,11 +1230,20 @@ async function main() {
   const last = (name) => (CHECKS[name].removes ? 1 : 0);
   const chosen = (names.length ? names : Object.keys(CHECKS)).toSorted((a, b) => last(a) - last(b));
   const results = [];
+  const say = (line) => {
+    console.log(line);
+    appendFileSync(join(LOGS, 'results.txt'), `${line}\n`);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+    process.on(signal, () => {
+      if (halt.signal.aborted) process.exit(130);
+      console.error('Stopping, and putting everything back.');
+      halt.abort();
+    });
+  }
   try {
-    const stopDrive = await findFakeDrive();
-    if (stopDrive) undo.push(stopDrive);
-    const stopEmulator = await findEmulator();
-    if (stopEmulator) undo.push(stopEmulator);
+    await findFakeDrive();
+    await findEmulator();
     if (args.includes('--install')) {
       const apk = at('../app/build/outputs/apk/demo/debug/app-demo-debug.apk');
       if (!existsSync(apk)) throw new Error('there is no demo APK: run `pnpm run demo-apk` first');
@@ -1051,23 +1252,32 @@ async function main() {
     if (!(await ask(`pm path ${APP}`)).trim()) throw new Error('the demo app is not on the emulator: use --install');
     await preparePhone();
     for (const name of chosen) {
+      if (halt.signal.aborted) break;
       const began = Date.now();
       const done = await runCheck(name, CHECKS[name]);
       results.push(done);
-      console.log(`${done.result.padEnd(8)}${name}: ${done.title} (${Math.round((Date.now() - began) / SECOND)} s)`);
-      if (done.reason) console.log(`        ${done.result === 'FAIL' ? 'because' : 'as'} ${done.reason}`);
-      for (const line of done.lines) console.log(`        ${line}`);
+      say(`${done.result.padEnd(8)}${name}: ${done.title} (${Math.round((Date.now() - began) / SECOND)} s)`);
+      if (done.reason) say(`        ${done.result === 'FAIL' ? 'because' : 'as'} ${done.reason}`);
+      for (const line of done.lines) say(`        ${line}`);
     }
   } finally {
-    if (forwarded.port) await adb('forward', '--remove', `tcp:${forwarded.port}`).catch(() => {});
-    for (const back of undo.reverse()) await Promise.resolve().then(back).catch((error) => console.error(`Not put back: ${error.message}`));
+    const stopped = halt.signal.aborted;
+    halt = new AbortController();
+    process.exitCode = stopped ? 130 : 1;
+    if (serial) {
+      await untilReady().catch(() => {});
+      await calm().catch((error) => console.error(`Not put back: ${error.message}`));
+      if (forwarded.port) await adb('forward', '--remove', `tcp:${forwarded.port}`).catch(() => {});
+    }
+    await putBack(undo);
   }
   const count = (result) => results.filter((r) => r.result === result).length;
-  console.log(`${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT RUN')} not run`);
-  process.exitCode = count('FAIL') ? 1 : 0;
+  say(`${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT RUN')} not run`);
+  console.log(`The logs are in ${LOGS}`);
+  if (process.exitCode !== 130) process.exitCode = count('FAIL') ? 1 : 0;
 }
 
 main().catch((error) => {
   console.error(error.message);
-  process.exitCode = 1;
+  process.exitCode ||= 1;
 });
