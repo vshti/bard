@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   AuthExpiredError,
   DriveApiError,
@@ -462,4 +462,128 @@ test('a file that is created has a version, as Drive sends modifiedTime only whe
   expect(version).toBe(fake.appData('progress/b.json')!.version);
   expect(await drive.appDataGet('progress/b.json')).toEqual({ text: '{}', version });
   expect((await drive.appDataPut('progress/b.json', '{"a":1}')).version).toBe(fake.appData('progress/b.json')!.version);
+});
+
+// ---- plan 3.1, final review I2: Drive allows two files of one name --------------
+
+type Listed = { id: string; name: string; modifiedTime?: string };
+const NAME = 'progress/b.json';
+const file = (id: string, modifiedTime?: string): Listed => ({ id, name: NAME, ...(modifiedTime ? { modifiedTime } : {}) });
+const OLD = file('a-old', '2026-12-24T10:00:00Z');
+const NEW = file('b-new', '2026-12-24T10:00:00.500Z');
+
+/** An app folder that lists these pages; each file's text is its id. */
+function folder(pages: Listed[][]) {
+  const all = () => pages.flat();
+  const { fetchImpl, calls } = makeFetch((url, init) => {
+    const { pathname, searchParams } = new URL(url);
+    if (searchParams.get('spaces')) {
+      const at = Number(searchParams.get('pageToken') ?? 0);
+      return json({ files: pages[at] ?? [], ...(at + 1 < pages.length ? { nextPageToken: String(at + 1) } : {}) });
+    }
+    const id = pathname.split('/').pop()!;
+    const found = all().find((f) => f.id === id);
+    if (!found) return json({}, 404);
+    if (init?.method === 'DELETE') {
+      pages = pages.map((page) => page.filter((f) => f.id !== id));
+      return new Response(null, { status: 204 });
+    }
+    return searchParams.get('alt') === 'media' ? new Response(id) : json(found);
+  });
+  const deleted = () => calls.filter((c) => c.init?.method === 'DELETE').map((c) => c.url.split('/').pop());
+  return { client: new DriveClient(noTokens, fetchImpl), calls, deleted, ids: () => all().map((f) => f.id) };
+}
+
+test.each<[string, Listed[][], string]>([
+  ['the newest last', [[OLD, NEW]], 'b-new'],
+  ['the newest first', [[NEW, OLD]], 'b-new'],
+  ['the newest on the first of several pages', [[NEW], [file('x', '2026-12-01T00:00:00Z')], [OLD]], 'b-new'],
+  ['the newest on the last page', [[OLD], [], [NEW]], 'b-new'],
+  ['equal times: the same one in any order', [[file('a', OLD.modifiedTime), file('b', OLD.modifiedTime)]], 'b'],
+  ['equal times, the other way round', [[file('b', OLD.modifiedTime), file('a', OLD.modifiedTime)]], 'b'],
+  ['one without a time counts as the oldest', [[OLD, file('z')]], 'a-old'],
+  ['one without a time, listed first', [[file('z'), OLD]], 'a-old'],
+])('of two files of one name the newest counts: %s', async (_what, pages, id) => {
+  const { client } = folder(pages);
+  const list = await client.appDataList('progress/');
+  expect(list).toEqual([{ name: NAME, version: pages.flat().find((f) => f.id === id)!.modifiedTime }]);
+  expect((await client.appDataGet(NAME))!.text).toBe(id);
+});
+
+test.each([[[[OLD, NEW]]], [[[NEW], [OLD]]]])('deleting a name deletes every file of it, the newest last: what is left after a failure is that one', async (pages) => {
+  const { client, deleted, ids } = folder([...pages, [{ id: 'other', name: 'progress/c.json', modifiedTime: OLD.modifiedTime }]]);
+  await client.appDataGet(NAME); // one of the two is known already
+  await client.appDataDelete(NAME);
+  expect(deleted()).toEqual(['a-old', 'b-new']);
+  expect(ids()).toEqual(['other']);
+  expect(await client.appDataGet(NAME)).toBeNull();
+});
+
+test('deleting one version leaves the other files of that name', async () => {
+  const { client, deleted } = folder([[OLD, NEW]]);
+  await client.appDataDelete(NAME, OLD.modifiedTime);
+  expect(deleted()).toEqual(['a-old']);
+  await client.appDataDelete(NAME, OLD.modifiedTime); // written over or gone by now
+  expect(deleted()).toEqual(['a-old']);
+  expect((await client.appDataGet(NAME))!.text).toBe('b-new');
+});
+
+test('a file that somebody else deletes just then is no failure', async () => {
+  const { client } = folder([[OLD]]);
+  await client.appDataList('');
+  const [one, two] = [client.appDataDelete(NAME), client.appDataDelete(NAME)];
+  await expect(Promise.all([one, two])).resolves.toEqual([undefined, undefined]);
+});
+
+describe('a file that the listing does not show yet (re-review N3)', () => {
+  /** Its id is known, as when it was just written; then the folder is listed as `pages`. */
+  async function unlisted(entry: Listed, pages: Listed[][], gone = false) {
+    let written = false;
+    const { fetchImpl, calls } = makeFetch((url, init) => {
+      const { searchParams, pathname } = new URL(url);
+      if (init?.method === 'POST') return json({ id: entry.id, modifiedTime: entry.modifiedTime });
+      if (searchParams.get('spaces')) return json({ files: written ? pages.flat() : [] });
+      if (init?.method === 'DELETE') return new Response(null, { status: gone && pathname.endsWith(`/${entry.id}`) ? 404 : 204 });
+      return json({}, 404);
+    });
+    const client = new DriveClient(noTokens, fetchImpl);
+    await client.appDataPut(NAME, '{}');
+    written = true;
+    const deleted = () => calls.filter((c) => c.init?.method === 'DELETE').map((c) => c.url.split('/').pop());
+    return { client, deleted };
+  }
+
+  test('forgotten seconds after its first save, it is deleted by the id known here', async () => {
+    const { client, deleted } = await unlisted(NEW, [[]]);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['b-new']);
+    expect(await client.appDataGet(NAME)).toBeNull();
+  });
+
+  test('with an older one that is listed: both, the newest last', async () => {
+    const { client, deleted } = await unlisted(NEW, [[OLD]]);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['a-old', 'b-new']);
+  });
+
+  test('gone already: that is deleted too, and its id is known no longer', async () => {
+    const { client, deleted } = await unlisted(NEW, [[]], true);
+    await client.appDataDelete(NAME);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['b-new']);
+  });
+
+  test('listed as well: deleted once', async () => {
+    const { client, deleted } = await unlisted(NEW, [[NEW]]);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['b-new']);
+  });
+
+  test('with a version only what is listed with it goes', async () => {
+    const { client, deleted } = await unlisted(NEW, [[OLD]]);
+    await client.appDataDelete(NAME, NEW.modifiedTime);
+    expect(deleted()).toEqual([]);
+    await client.appDataDelete(NAME, OLD.modifiedTime);
+    expect(deleted()).toEqual(['a-old']);
+  });
 });

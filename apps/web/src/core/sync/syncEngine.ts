@@ -49,7 +49,8 @@ export interface AppDataStore {
   get(name: string): Promise<{ text: string; version: string } | null>;
   /** A store that tries more than once asks `mayWrite` before each attempt, and throws `WriteHeldBackError` on a no. */
   put(name: string, text: string, mayWrite?: () => Promise<boolean>): Promise<{ version: string }>;
-  del(name: string): Promise<void>;
+  /** Drive can have several files of one name: all of them go, or with `version` only the one that still has it. */
+  del(name: string, version?: string): Promise<void>;
   list(prefix: string): Promise<Array<{ name: string; version: string }>>;
 }
 
@@ -57,7 +58,7 @@ export function driveAppDataStore(drive: DriveClient): AppDataStore {
   return {
     get: (name) => drive.appDataGet(name),
     put: (name, text, mayWrite) => drive.appDataPut(name, text, mayWrite),
-    del: (name) => drive.appDataDelete(name),
+    del: (name, version) => drive.appDataDelete(name, version),
     list: (prefix) => drive.appDataList(prefix),
   };
 }
@@ -378,9 +379,15 @@ export class SyncEngine {
    * read says nothing, and stops nothing.
    */
   private async knowForgetting(bookId: string): Promise<void> {
-    const at = await this.local.get<unknown>(`forgot/${bookId}`).catch(() => undefined);
+    const at = await this.forgottenAt(bookId).catch(() => null);
+    if (at !== null) this.knowTime(bookId, new Date(at).toISOString());
+  }
+
+  /** When the book was forgotten here. Null too for a damaged note: the native part would refuse the whole hand-off for it. */
+  private async forgottenAt(bookId: string): Promise<number | null> {
+    const at = await this.local.get<unknown>(`forgot/${bookId}`);
     // `toJSON` is null when no date can come after it.
-    if (typeof at === 'number' && at > 0 && new Date(at + 1).toJSON()) this.knowTime(bookId, new Date(at).toISOString());
+    return typeof at === 'number' && Number.isInteger(at) && at > 0 && new Date(at + 1).toJSON() ? at : null;
   }
 
   /** Whether the last `open()` of this book could not read Drive. */
@@ -416,11 +423,11 @@ export class SyncEngine {
   }
 
   /** Deletes a file in Drive, with the limit reads have: it is waited for in a turn. */
-  private deleteRemote(fileName: string): Promise<void> {
+  private deleteRemote(fileName: string, version?: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new TypeError(`Drive did not answer in time: ${fileName}`)), READ_LIMIT_MS);
       this.remote
-        .del(fileName)
+        .del(fileName, version)
         .then(resolve, reject)
         .finally(() => clearTimeout(timer));
     });
@@ -472,8 +479,10 @@ export class SyncEngine {
     const updatedAt = this.now().toISOString();
     const listenedAt = (native ? p.listenedAt : this.placeTime(p, base)) ?? this.later(p.bookId, this.now().getTime());
     this.knowTime(p.bookId, listenedAt);
+    // Without its time: the fields' order must not depend on it, or the same save made twice is uploaded twice.
+    const { listenedAt: _given, ...place } = p;
     const record: ProgressRecord = {
-      ...p,
+      ...place,
       schemaVersion: 1,
       updatedAt,
       listenedAt,
@@ -741,10 +750,12 @@ export class SyncEngine {
     const returns = this.returnsOf(fileName);
     try {
       if (!(await this.gateOpen(fileName))) throw new WriteHeldBackError();
-      if ((await this.readRemote(fileName))?.text === text) {
+      const file = await this.readRemote(fileName);
+      if (file?.text === text) {
         await this.requeueOver(fileName);
         if (!(await this.gateOpen(fileName)) || returns !== this.returnsOf(fileName)) throw new WriteHeldBackError();
-        await this.deleteRemote(fileName);
+        // Not another file of that name: it can hold a place that a device wrote since.
+        await this.deleteRemote(fileName, file.version);
       }
       await this.local.del(leftKey);
     } catch (err) {
@@ -1924,7 +1935,7 @@ export class SyncEngine {
       const chosen = await this.local.get<boolean>(chosenKey(`progress/${bookId}.json`));
       const question = !!record?.pendingConflict?.length || !!chosen;
       const latest = this.latest.get(bookId);
-      const forgottenAt = record ? null : ((await this.local.get<number>(`forgot/${bookId}`)) ?? null);
+      const forgottenAt = record ? null : await this.forgottenAt(bookId);
       const latestAt = latest === undefined ? null : new Date(latest).toISOString();
       return { record, base, unsent: queued !== undefined, question, latestAt, forgottenAt };
     });

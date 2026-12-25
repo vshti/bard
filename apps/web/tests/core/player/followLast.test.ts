@@ -494,7 +494,7 @@ describe('while another book is being opened', () => {
     vi.spyOn(d.sync, 'save').mockRejectedValueOnce(new Error('full'));
     const opening = d.open(OTHER);
     await (what === 'a look' ? d.controller.recheck() : d.controller.requestDecision(asked(d as D)));
-    await expect(opening).rejects.toThrow('full');
+    await expect(opening).rejects.toMatchObject({ name: 'PlaceNotSavedError', cause: { message: 'full' } });
     await settle();
     expect(get.mock.calls.map(([id]) => id)).toEqual([BOOK]);
     get.mockClear();
@@ -602,7 +602,7 @@ describe('another book is opened', () => {
     await d.open();
     d.controller.setSpeed(1.5); // not saved yet
     vi.spyOn(d.sync, 'save').mockRejectedValueOnce(new Error('full'));
-    await expect(d.open(OTHER)).rejects.toThrow('full');
+    await expect(d.open(OTHER)).rejects.toMatchObject({ name: 'PlaceNotSavedError', cause: { message: 'full' } });
     await d.controller.togglePlay();
     expect(d.state()).toMatchObject({ bookId: BOOK, playing: true });
   });

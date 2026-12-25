@@ -1,6 +1,7 @@
 package io.github.vshti.bard.bridge
 
 import android.Manifest.permission.POST_NOTIFICATIONS
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
@@ -28,6 +29,7 @@ class AskOnce(
 
 private const val ASKED = "asked-notifications"
 
+@SuppressLint("InlinedApi") // The permission is of Android 13, and `onPlay` does nothing before that.
 fun notificationsOnce(activity: Activity): AskOnce {
     val notes = activity.getSharedPreferences("bard-asked", Context.MODE_PRIVATE)
     return AskOnce(

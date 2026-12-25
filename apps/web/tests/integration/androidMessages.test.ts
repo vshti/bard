@@ -289,7 +289,8 @@ describe('a book that does not load', () => {
     expect([state().bookId, state().playing, alerts()]).toEqual([BOOK, true, []]);
   });
 
-  test('after the answer to "which place?": the answer holds, and Try again gets there', async () => {
+  /** The iPad was further on in the book, and the listener is asked which place they want. */
+  async function asked(): Promise<void> {
     await playing();
     await phone.toggle();
     await phone.open('f-wok-file');
@@ -300,6 +301,10 @@ describe('a book that does not load', () => {
     render(ConflictHost);
     await openAndShow(book()).then(rest);
     expect(get(openResult)?.kind).toBe('other-device');
+  }
+
+  test('after the answer to "which place?": the answer holds, and Try again gets there', async () => {
+    await asked();
     phone.page.fails.load = 'failed';
     await press('Resume there');
     await rest();
@@ -310,6 +315,59 @@ describe('a book that does not load', () => {
     expect([get(openResult), alerts(), state().awaitingDecision, state().bookMs]).toEqual([null, [], false, 20 * MIN]);
     await phone.toggle();
     expect(state().playing).toBe(true);
+  });
+
+  test('the open book did not load, then another one is tapped and fails: that one is said', async () => {
+    await playing();
+    await phone.toggle();
+    await phone.open('f-wok-file');
+    phone.page.fails.load = 'failed';
+    await openAndShow(book()).then(rest);
+    expect([state().bookId, state().stuck]).toEqual([BOOK, true]);
+    delete phone.page.fails.load;
+    const other = await anotherFails();
+    expect(state().stuck).toBe(true);
+    vi.mocked(phone.ctx.index.ensure).mockRestore();
+    await press('Try again');
+    await rest();
+    expect([get(library).books[state().bookId!]!.title, alerts()]).toEqual([other, []]);
+  });
+
+  test('another one fails, then the open book does not load: that is said', async () => {
+    await asked();
+    await anotherFails();
+    phone.page.fails.load = 'failed';
+    await press('Resume there');
+    await rest();
+    expect([state().bookId, state().stuck]).toEqual([BOOK, true]);
+    expect(alerts()).toEqual([expect.stringContaining(`“${book().title}” couldn't be opened`)]);
+    delete phone.page.fails.load;
+    await press('Try again');
+    await rest();
+    expect([state().bookId, state().bookMs, alerts()]).toEqual([BOOK, 20 * MIN, []]);
+  });
+
+  test('storage refuses the place of the open book: that is why, and it is not called saved', async () => {
+    const { set } = phone.kv;
+    let full = false;
+    phone.kv.set = async (key, v) => {
+      if (full && key.startsWith('progress/')) throw new DOMException('full', 'QuotaExceededError');
+      return set(key, v);
+    };
+    await playing();
+    phone.player.reach(12 * MIN);
+    full = true;
+    const swallow = vi.spyOn(phone.ctx.controller, 'saveNow').mockImplementation(async () => {});
+    await phone.toggle(); // else its save, which nobody waits for, is an unhandled rejection
+    swallow.mockRestore();
+    const other = get(library).books['f-wok-file']!;
+    await openAndShow(other).then(rest);
+    expect(alerts()).toEqual([expect.stringContaining(`“${other.title}” wasn't opened, because your place in “${book().title}” couldn't be saved.`)]);
+    expect([location.hash, state().bookId, state().bookMs]).toEqual(['#/library', BOOK, 12 * MIN]);
+    full = false;
+    await press('Try again');
+    await rest();
+    expect([state().bookId, phone.local().partOffsetMs, alerts()]).toEqual(['f-wok-file', 12 * MIN, []]);
   });
 });
 

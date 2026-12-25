@@ -18,6 +18,7 @@
  *   the page token raises `SyncTokenGoneError` so the scanner falls back to a
  *   full scan (plan 1.1 Task 1 finding #3 — Drive v3 has no `syncToken`).
  */
+import { timeOf } from '../sync/records';
 import type { DriveNode } from '../types';
 
 export interface TokenProvider {
@@ -113,6 +114,22 @@ interface RawChange {
 interface AppFileEntry {
   fileId: string;
   modifiedTime?: string;
+}
+
+/** A file in Bard's own folder, as it is listed. */
+interface ListedFile {
+  id: string;
+  name: string;
+  modifiedTime: string;
+}
+
+/**
+ * Plan 3.1: Drive allows two files of one name, as when two devices store a new book at once. Every device must then
+ * use the same one: the one written last (without a time: the oldest), and of equal ones that with the later id. As
+ * in AppFiles.kt.
+ */
+function byAge(a: ListedFile, b: ListedFile): number {
+  return timeOf(a.modifiedTime) - timeOf(b.modifiedTime) || (a.id < b.id ? -1 : 1);
 }
 
 function toNode(raw: RawFile): DriveNode {
@@ -322,10 +339,24 @@ export class DriveClient {
 
   /**
    * Lists the whole app folder (A3) and filters by `name.startsWith(prefix)` on
-   * the client, because Drive's `contains` only matches token prefixes.
+   * the client, because Drive's `contains` only matches token prefixes. Each
+   * name comes once: of several files of one name the newest counts.
    */
   async appDataList(prefix: string): Promise<Array<{ name: string; version: string }>> {
-    const out: Array<{ name: string; version: string }> = [];
+    const newest = new Map<string, ListedFile>();
+    for (const f of await this.listAppFolder()) {
+      const other = newest.get(f.name);
+      if (!other || byAge(f, other) > 0) newest.set(f.name, f);
+    }
+    for (const f of newest.values()) this.appFiles.set(f.name, { fileId: f.id, modifiedTime: f.modifiedTime });
+    return [...newest.values()]
+      .filter((f) => f.name.startsWith(prefix))
+      .map((f) => ({ name: f.name, version: f.modifiedTime }));
+  }
+
+  /** Every file in the app folder, all pages. */
+  private async listAppFolder(): Promise<ListedFile[]> {
+    const out: ListedFile[] = [];
     let pageToken: string | undefined;
     do {
       const params = new URLSearchParams({
@@ -334,29 +365,37 @@ export class DriveClient {
         fields: 'nextPageToken,files(id,name,modifiedTime)',
       });
       if (pageToken) params.set('pageToken', pageToken);
-      const page = await this.json<{
-        files?: Array<{ id: string; name: string; modifiedTime: string }>;
-        nextPageToken?: string;
-      }>(`${FILES_URL}?${params}`);
-      for (const f of page.files ?? []) {
-        this.appFiles.set(f.name, { fileId: f.id, modifiedTime: f.modifiedTime });
-        if (f.name.startsWith(prefix)) out.push({ name: f.name, version: f.modifiedTime });
-      }
+      const page = await this.json<{ files?: ListedFile[]; nextPageToken?: string }>(`${FILES_URL}?${params}`);
+      out.push(...(page.files ?? []));
       pageToken = page.nextPageToken;
     } while (pageToken);
     return out;
   }
 
   /**
-   * A3: only files whose parent is `appDataFolder` can be deleted — resolution
-   * below only ever returns ids that came from appDataFolder listings or puts.
+   * Deletes every file of this name, or it would be back with the next listing;
+   * with `version` only the one that still has it. The newest goes last: should
+   * this fail halfway, no older one takes its place. Without `version` also the
+   * file known here, should the listing not show it yet.
+   * A3: only files whose parent is `appDataFolder` can be deleted — the ids
+   * come from a listing of that folder, or from a file created in it.
    */
-  async appDataDelete(name: string): Promise<void> {
-    await this.withRelist(name, async (entry) => {
-      if (!entry) return;
-      await this.request(`${FILES_URL}/${entry.fileId}`, { method: 'DELETE' });
-      this.appFiles.delete(name);
-    });
+  async appDataDelete(name: string, version?: string): Promise<void> {
+    const files = (await this.listAppFolder()).filter(
+      (f) => f.name === name && (version === undefined || f.modifiedTime === version),
+    );
+    const known = version === undefined ? this.appFiles.get(name) : undefined;
+    if (known && !files.some((f) => f.id === known.fileId)) {
+      files.push({ id: known.fileId, name, modifiedTime: known.modifiedTime ?? '' });
+    }
+    for (const { id } of files.sort(byAge)) {
+      try {
+        await this.request(`${FILES_URL}/${id}`, { method: 'DELETE' });
+      } catch (err) {
+        if (!(err instanceof DriveApiError && err.status === 404)) throw err; // else it is gone already
+      }
+      if (this.appFiles.get(name)?.fileId === id) this.appFiles.delete(name);
+    }
   }
 
   /**
