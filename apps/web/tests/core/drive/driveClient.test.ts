@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
   AuthExpiredError,
   DriveApiError,
@@ -533,4 +533,57 @@ test('a file that somebody else deletes just then is no failure', async () => {
   await client.appDataList('');
   const [one, two] = [client.appDataDelete(NAME), client.appDataDelete(NAME)];
   await expect(Promise.all([one, two])).resolves.toEqual([undefined, undefined]);
+});
+
+describe('a file that the listing does not show yet (re-review N3)', () => {
+  /** Its id is known, as when it was just written; then the folder is listed as `pages`. */
+  async function unlisted(entry: Listed, pages: Listed[][], gone = false) {
+    let written = false;
+    const { fetchImpl, calls } = makeFetch((url, init) => {
+      const { searchParams, pathname } = new URL(url);
+      if (init?.method === 'POST') return json({ id: entry.id, modifiedTime: entry.modifiedTime });
+      if (searchParams.get('spaces')) return json({ files: written ? pages.flat() : [] });
+      if (init?.method === 'DELETE') return new Response(null, { status: gone && pathname.endsWith(`/${entry.id}`) ? 404 : 204 });
+      return json({}, 404);
+    });
+    const client = new DriveClient(noTokens, fetchImpl);
+    await client.appDataPut(NAME, '{}');
+    written = true;
+    const deleted = () => calls.filter((c) => c.init?.method === 'DELETE').map((c) => c.url.split('/').pop());
+    return { client, deleted };
+  }
+
+  test('forgotten seconds after its first save, it is deleted by the id known here', async () => {
+    const { client, deleted } = await unlisted(NEW, [[]]);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['b-new']);
+    expect(await client.appDataGet(NAME)).toBeNull();
+  });
+
+  test('with an older one that is listed: both, the newest last', async () => {
+    const { client, deleted } = await unlisted(NEW, [[OLD]]);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['a-old', 'b-new']);
+  });
+
+  test('gone already: that is deleted too, and its id is known no longer', async () => {
+    const { client, deleted } = await unlisted(NEW, [[]], true);
+    await client.appDataDelete(NAME);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['b-new']);
+  });
+
+  test('listed as well: deleted once', async () => {
+    const { client, deleted } = await unlisted(NEW, [[NEW]]);
+    await client.appDataDelete(NAME);
+    expect(deleted()).toEqual(['b-new']);
+  });
+
+  test('with a version only what is listed with it goes', async () => {
+    const { client, deleted } = await unlisted(NEW, [[OLD]]);
+    await client.appDataDelete(NAME, NEW.modifiedTime);
+    expect(deleted()).toEqual([]);
+    await client.appDataDelete(NAME, OLD.modifiedTime);
+    expect(deleted()).toEqual(['a-old']);
+  });
 });

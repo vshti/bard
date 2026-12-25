@@ -375,15 +375,20 @@ export class DriveClient {
   /**
    * Deletes every file of this name, or it would be back with the next listing;
    * with `version` only the one that still has it. The newest goes last: should
-   * this fail halfway, no older one takes its place.
+   * this fail halfway, no older one takes its place. Without `version` also the
+   * file known here, should the listing not show it yet.
    * A3: only files whose parent is `appDataFolder` can be deleted — the ids
-   * come from a listing of that folder.
+   * come from a listing of that folder, or from a file created in it.
    */
   async appDataDelete(name: string, version?: string): Promise<void> {
-    const files = (await this.listAppFolder())
-      .filter((f) => f.name === name && (version === undefined || f.modifiedTime === version))
-      .sort(byAge);
-    for (const { id } of files) {
+    const files = (await this.listAppFolder()).filter(
+      (f) => f.name === name && (version === undefined || f.modifiedTime === version),
+    );
+    const known = version === undefined ? this.appFiles.get(name) : undefined;
+    if (known && !files.some((f) => f.id === known.fileId)) {
+      files.push({ id: known.fileId, name, modifiedTime: known.modifiedTime ?? '' });
+    }
+    for (const { id } of files.sort(byAge)) {
       try {
         await this.request(`${FILES_URL}/${id}`, { method: 'DELETE' });
       } catch (err) {
