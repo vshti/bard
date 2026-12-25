@@ -122,8 +122,10 @@ async function findEmulator() {
   const wanted = process.env.ANDROID_SERIAL;
   if (wanted && !running.includes(wanted)) throw new Error(`ANDROID_SERIAL is no running emulator: ${running.join(', ')}`);
   if (!wanted && running.length > 1) throw new Error(`More than one emulator: set ANDROID_SERIAL to one of ${running.join(', ')}`);
-  serial = wanted || running[0];
-  if ((await shell('getprop ro.boot.qemu')).trim() !== '1') throw new Error(`${serial} is no emulator`);
+  const found = wanted || running[0];
+  // A phone that is forwarded to a port of this PC can have an emulator's name. It is never chosen, so nothing changes it.
+  if ((await run(ADB, ['-s', found, 'shell', 'getprop ro.boot.qemu'])).trim() !== '1') throw new Error(`${found} is no emulator`);
+  serial = found;
   await untilReady();
 }
 /** It may not have come so far that adb knows it; then its processes are ended. */
@@ -476,6 +478,9 @@ async function start(book) {
 
 // ---- the checks
 
+/** Looks are close together again for so long before a pause, as a loss is only seen from the look before it. */
+const LAST_MS = 30 * SECOND;
+
 /** Each gets the watch and `note`, for what is worth reading in the result. */
 const CHECKS = {
   lock: {
@@ -486,7 +491,9 @@ const CHECKS = {
       await screenOff();
       watch.every = 10 * SECOND;
       const before = watch.places.length;
-      await playsFor(10 * MINUTE, 10 * SECOND);
+      await playsFor(10 * MINUTE - LAST_MS, 10 * SECOND);
+      watch.every = 2 * SECOND;
+      await playsFor(LAST_MS);
       expect(await isAsleep(), 'the screen came on');
       const sent = watch.places.length - before;
       expect(sent >= 4, `only ${sent} places came to Drive in 10 minutes`);
@@ -633,7 +640,9 @@ const CHECKS = {
       const set = Date.now();
       await screenOff();
       watch.every = 10 * SECOND;
-      await playsFor(14 * MINUTE + 45 * SECOND, 10 * SECOND);
+      await playsFor(14 * MINUTE + 45 * SECOND - LAST_MS, 10 * SECOND);
+      watch.every = 2 * SECOND;
+      await playsFor(LAST_MS);
       const { ms } = await untilPaused(30 * SECOND);
       const after = Date.now() - set;
       note(`paused ${clock(after)} after it was set`);
@@ -948,7 +957,7 @@ const CHECKS = {
       await until('the retry job', 15 * SECOND, async () => /RetryJob/.test(await shell(`dumpsys jobscheduler ${APP}`)));
       await airplane(false);
       await show();
-      // Forget needs Drive, and Bard on the screen sends first: no job can still wait when a book is forgotten.
+      // Bard on the screen takes the place back, which ends the job. One that is set again after Forget isn't tried here.
       note(`paused offline, with a retry job set; opened online, which sends the place itself: ${await inDrive(FROST, ms, 40 * SECOND)}`);
       await sleep(3 * SECOND);
       watch.expects(FROST.id, null);
@@ -1099,6 +1108,9 @@ const setForChecks = async () => {
   for (const [space, name, value] of SETTINGS) if (value !== undefined) await putSetting(space, name, value);
 };
 
+/** Only then is there anything to put back. */
+let isPrepared = false;
+
 /** Notes everything of the phone that a check changes, in the folder of the run too, and then sets it. */
 async function preparePhone() {
   const was = {};
@@ -1109,6 +1121,7 @@ async function preparePhone() {
   undo.push(() => shell(`locksettings set-disabled ${was.lockDisabled}`));
   undo.push(() => airplane(was.airplane_mode_on === '1'));
   for (const [space, name, value] of SETTINGS) if (value !== undefined) undo.push(() => putSetting(space, name, was[name]));
+  isPrepared = true;
   await setForChecks();
   await shell('locksettings set-disabled false');
 }
@@ -1202,7 +1215,10 @@ async function runCheck(name, check) {
   logging.child.kill();
   if (halt.signal.aborted) return { name, title: check.title, result: 'NOT RUN', reason: 'stopped', lines };
 
-  for (const wrong of watch.wrong()) fail(wrong);
+  for (const wrong of watch.wrong()) {
+    fail(wrong);
+    result = 'FAIL'; // Also when the check could not be done to its end.
+  }
   const gone = check.removes;
   const kept = (files) => files.filter((f) => !gone || !f.id.startsWith(gone)).map((f) => f.is).join('\n');
   const isSame = kept(before) === kept(await library().catch(() => []));
@@ -1273,7 +1289,7 @@ async function main() {
     const stopped = halt.signal.aborted;
     halt = new AbortController();
     process.exitCode = stopped ? 130 : 1;
-    if (serial) {
+    if (isPrepared) {
       await untilReady().catch(() => {});
       await calm().catch((error) => console.error(`Not put back: ${error.message}`));
       if (forwarded.port) await adb('forward', '--remove', `tcp:${forwarded.port}`).catch(() => {});
