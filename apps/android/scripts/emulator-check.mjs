@@ -473,7 +473,7 @@ async function onPage(ms) {
 async function start(book) {
   await open(book);
   // The session tells of the book before for a moment longer.
-  if (!book.asks) await until(`the session of ${book.title}`, 15 * SECOND, async () => (await session())?.title === book.title);
+  await until(`the session of ${book.title}`, 15 * SECOND, async () => (await session())?.bookId === book.id);
   return untilPlaying();
 }
 
