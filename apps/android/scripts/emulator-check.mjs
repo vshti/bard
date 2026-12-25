@@ -789,17 +789,21 @@ const CHECKS = {
       await playsFor(20 * SECOND);
       await key('MEDIA_PAUSE');
       let { ms } = await untilPaused();
+      // Longer than the minute after which Play goes back 2 s.
+      let rested = Date.now() + 65 * SECOND;
       note(await inDrive(LONG, ms));
       await restart();
+      await sleep(Math.max(1, rested - Date.now()));
       // Android asks Bard for its last book, to offer it on the lock screen. That starts the process, and no sound.
       expect(!isPlaying(await session()), 'Bard plays by itself after the restart');
       await key('HEADSETHOOK');
       const again = await untilPlaying(30 * SECOND).catch((error) => { if (halt.signal.aborted) throw error; return null; });
       if (again) {
-        expect(Math.abs(again.from - (ms - 2 * SECOND)) <= NEAR_MS, `the key plays from ${clock(again.from)}, not from 2 s before ${clock(ms)}`);
+        expect(Math.abs(again.from - (ms - 2 * SECOND)) <= SECOND, `the key plays from ${clock(again.from)}, not from 2 s before ${clock(ms)}`);
         await playsFor(8 * SECOND);
         await key('HEADSETHOOK');
         ({ ms } = await untilPaused());
+        rested = Date.now() + 65 * SECOND;
         note(`after a restart the key plays from ${clock(again.from)}: ${await inDrive(LONG, ms)}`);
         await restart();
       } else {
@@ -808,9 +812,10 @@ const CHECKS = {
       await show();
       await open(LONG);
       note(`Bard opened after a restart: ${await onPage(ms)}`);
+      await sleep(Math.max(1, rested - Date.now()));
       await press('Play');
       const from = (await untilPlaying(30 * SECOND)).from;
-      expect(Math.abs(from - (ms - 2 * SECOND)) <= NEAR_MS, `Play goes on from ${clock(from)}`);
+      expect(Math.abs(from - (ms - 2 * SECOND)) <= SECOND, `Play goes on from ${clock(from)}`);
       await playsFor(8 * SECOND);
       await press('Pause');
       note(`Play there goes on from ${clock(from)}: ${await inDrive(LONG, (await untilPaused()).ms)}`);
@@ -1003,6 +1008,7 @@ async function restart() {
   await untilReady();
   forwarded = { pid: '', port: '' };
   await sleep(20 * SECOND); // Android still starts much of its own
+  await setForChecks();
   watch.isAway = false;
 }
 
@@ -1083,24 +1089,27 @@ async function unplug(note, pauses) {
 
 const putSetting = (space, name, was) => shell(was === 'null' ? `settings delete ${space} ${name}` : `settings put ${space} ${name} ${was}`);
 
-/** Notes everything of the phone that a check changes, in the folder of the run too, and then sets it for the checks. */
+/** For the checks; without a value, only a check changes it. */
+const SETTINGS = [
+  ['system', 'accelerometer_rotation', '0'], ['system', 'user_rotation', '0'], ['system', 'screen_off_timeout', String(30 * MINUTE)],
+  ['system', 'notification_cooldown_enabled'], ['secure', 'lock_screen_lock_after_timeout', '0'], ['global', 'airplane_mode_on'],
+];
+/** Again after a restart, as the emulator sets some of them itself then. */
+const setForChecks = async () => {
+  for (const [space, name, value] of SETTINGS) if (value !== undefined) await putSetting(space, name, value);
+};
+
+/** Notes everything of the phone that a check changes, in the folder of the run too, and then sets it. */
 async function preparePhone() {
-  const settings = [
-    ['system', 'accelerometer_rotation', '0'], ['system', 'user_rotation', '0'], ['system', 'screen_off_timeout', String(30 * MINUTE)],
-    ['system', 'notification_cooldown_enabled'], ['secure', 'lock_screen_lock_after_timeout', '0'], ['global', 'airplane_mode_on'],
-  ];
   const was = {};
-  for (const [space, name] of settings) was[name] = (await shell(`settings get ${space} ${name}`)).trim();
+  for (const [space, name] of SETTINGS) was[name] = (await shell(`settings get ${space} ${name}`)).trim();
   was.lockDisabled = (await shell('locksettings get-disabled')).trim();
   writeFileSync(join(LOGS, 'settings-before.json'), JSON.stringify(was, null, 1));
 
   undo.push(() => shell(`locksettings set-disabled ${was.lockDisabled}`));
   undo.push(() => airplane(was.airplane_mode_on === '1'));
-  for (const [space, name, value] of settings) {
-    if (value === undefined) continue;
-    undo.push(() => putSetting(space, name, was[name]));
-    await shell(`settings put ${space} ${name} ${value}`);
-  }
+  for (const [space, name, value] of SETTINGS) if (value !== undefined) undo.push(() => putSetting(space, name, was[name]));
+  await setForChecks();
   await shell('locksettings set-disabled false');
 }
 
@@ -1108,6 +1117,8 @@ async function preparePhone() {
 async function fresh() {
   if (!(await library()).some((f) => f.id === FROST.id)) throw new Error('"forget" has taken a book out of this fake Drive: stop it, and run this again');
   opened = null;
+  await fake('offline', { offline: false });
+  await fake('latency', { ms: 0 });
   await calm();
   await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
@@ -1120,11 +1131,9 @@ async function fresh() {
   await until('the library', 15 * SECOND, () => page(`location.hash === '#/library'`));
 }
 
-/** Whatever a check left behind on the phone or in the fake Drive. */
+/** Whatever a check left behind on the phone. */
 async function calm() {
   await putBack(undoCheck);
-  await fake('offline', { offline: false });
-  await fake('latency', { ms: 0 });
   await airplane(false);
   await shell('dumpsys deviceidle unforce; dumpsys battery reset; settings put system user_rotation 0');
 }
