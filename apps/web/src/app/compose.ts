@@ -423,6 +423,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (ticket !== openTicket) return { kind: 'superseded' as const };
       if (platform.usesServiceWorker && !get(streamingAvailable)) throw new StreamingUnavailableError();
       // Plan 1.6 Task 3: the screens hand over edited books; the index never gets one.
+      if (ctx.handover) {
+        // What the controller knows of the sound is old until the place is back.
+        await ctx.handover.ready();
+        if (ticket !== openTicket) return { kind: 'superseded' as const };
+      }
       if (controller.isPlaying(book.id)) return standing(book.id); // opening it again would stop it
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
@@ -436,12 +441,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           const now = await ctx.handover.ready();
           if (ticket !== openTicket) return { kind: 'superseded' as const };
           if (tries > 1) {
-            // The controller took hold of it, or is opening it: again would stop what plays.
-            if (controller.currentBookId === book.id) {
-              return standing(book.id);
-            }
             // Bard was away: what the listener did there came after this tap.
             if (now !== visit) return { kind: 'superseded' as const };
+            // The controller took hold of it, or is opening it: again would stop what plays.
+            if (controller.currentBookId === book.id) return standing(book.id);
           }
           visit = now;
         }
@@ -450,10 +453,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
         // Plan 1.6.1: a guess is read again behind it, for the next opening.
         if (tries === 1 && needsReading(entry)) void readAgain(book.id);
-        if (!ctx.handover) return opened;
         // Plan 3.1: without another tap, the place was taken away meanwhile. See above, once it is back.
         const result = await opened;
-        if (result.kind !== 'superseded' || ticket !== openTicket) return result;
+        // Another book was tapped, which may not have come to the controller yet: this one must not play.
+        if (ticket !== openTicket) return { kind: 'superseded' as const };
+        if (!ctx.handover || result.kind !== 'superseded') return result;
         if (tries === OPEN_TRIES) throw new Error('The player does not say who has it.');
       }
     },

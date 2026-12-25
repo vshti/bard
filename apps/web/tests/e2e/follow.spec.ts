@@ -45,7 +45,6 @@ async function showUpdateToast(page: Page): Promise<void> {
 
 /** Chapter times shortly after a tap: last heard long ago, so the sound began 10 s before the place, and was paused at once. */
 const FROM_20 = /^0:1[0-3]$/;
-const FROM_12 = /^0:0[2-5]$/;
 
 test('opens at the newest position, and Undo goes back', async ({ page }) => {
   await gotoDemo(page, { scenario: 'follow' });
@@ -82,10 +81,11 @@ test('tapped while another book plays, a book opens where it was left', async ({
 
 test('a place whose file is gone: about the same time, and says so', async ({ page }) => {
   await gotoDemo(page, { scenario: 'gone' });
-  await openBook(page, BOOK);
+  await openBook(page, BOOK, { plays: false });
   await wakePhone(page);
+  await expect(page.locator('.player .ctl-play')).toHaveAttribute('aria-label', 'Play');
   await expect(bar(page)).toHaveText(/^\s*The file you were in is gone\. This is about the same place\.\s*$/);
-  await expect(chapter(page)).toHaveText(FROM_12);
+  await expect(chapter(page)).toHaveText('0:12');
   await expect(bar(page).getByRole('button', { name: 'Undo' })).toHaveCount(0);
   const text = bar(page).locator('.moved-text');
   expect(await text.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'all of it can be read').toBe(true);

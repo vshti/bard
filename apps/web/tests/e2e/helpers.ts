@@ -15,11 +15,11 @@ export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?
  * Task 10: tiles are named "{title}, {status}, {downloaded|streaming}", and
  * Home shows only recent books, so this goes through Library.
  */
-export async function openBook(page: Page, title: string): Promise<void> {
+export async function openBook(page: Page, title: string, opts: { plays?: boolean } = {}): Promise<void> {
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
   await playerSettled(page, 'open');
-  await hush(page);
+  if (opts.plays !== false) await hush(page);
 }
 
 /**

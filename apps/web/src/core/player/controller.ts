@@ -632,7 +632,8 @@ export class PlayerController {
         if (this.hold !== hold || (this.mayCommand && !(await this.mayCommand())) || this.hold !== hold) return;
         const playing = hold.heard?.state ? hold.heard.state === 'playing' : !!live?.playing;
         // As after a tap on the book: the screens show what went wrong. What came back is stored.
-        await this.openAt(book, entry, elsewhere ? record : null).catch(() => {});
+        const opened = await this.openAt(book, entry, elsewhere ? record : null).catch(() => null);
+        if (opened?.kind === 'superseded') return; // another one was tapped: it is not to be paused
         fresh?.opened();
         this.grant({ play: playing, ...hold.wants });
       };
@@ -1187,6 +1188,7 @@ export class PlayerController {
           // It offered this device's place, maybe the only one to do so: Undo does now.
           home ??= pickLatest(old, this.sync.deviceId, this.book).previous;
           closed = old;
+          this.playsOnceAnswered = false;
           this.setDecision(null);
         }
         if (this.pendingDecision || (pending && this.isUsers(pending))) {
@@ -1764,7 +1766,8 @@ export class PlayerController {
 
   /**
    * Plays the open book, as a tap on it asks for. A question about its place is answered first. At the very end of
-   * the book it stays there: the last file would begin anew, and that would be its place. Never rejects.
+   * the book it stays there: the last file would begin anew, and that would be its place. It is only shown, too, when
+   * its file is missing or Drive can't say where it is: sound would make a doubtful place the newest one. Never rejects.
    */
   async playOpened(bookId: string): Promise<void> {
     if (bookId !== this.bookId || this.incoming || this.starting || this.shownPlaying) return;
@@ -1772,8 +1775,21 @@ export class PlayerController {
       this.playsOnceAnswered = true;
       return;
     }
-    if (this.timeline && this.currentBookMs >= this.timeline.totalMs - AT_END_MS) return;
+    if (this.lost || this.isAtEnd()) return;
+    if (this.sync.lookFailed(bookId)) {
+      const gen = this.openGen;
+      await this.lookFirst();
+      if (gen !== this.openGen || this.starting || this.shownPlaying) return;
+      if (this.pendingDecision) this.playsOnceAnswered = true;
+      if (!this.positionKnown || this.lost || this.sync.lookFailed(bookId)) return;
+    }
     await this.togglePlay().catch(() => {}); // a browser may want a tap of its own for sound: Play is there
+  }
+
+  /** A place beyond the length of its file means that the length was guessed too short: there is more to hear. */
+  private isAtEnd(): boolean {
+    const past = this.at.offsetMs - (this.book.parts[this.at.partIndex]?.durationMs ?? 0);
+    return past <= PAST_LENGTH_MS && this.currentBookMs >= (this.timeline?.totalMs ?? 0) - AT_END_MS;
   }
 
   /** Whether this book is heard, and no other one is being opened. */

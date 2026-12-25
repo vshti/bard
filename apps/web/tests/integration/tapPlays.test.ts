@@ -47,3 +47,39 @@ test('it also calls off another book that was tapped just before, and is not ope
   await other;
   expect([get(controllerState)!.bookId, get(controllerState)!.playing, app.player.calls]).toEqual([BOOK, true, []]);
 });
+
+test('a book tapped by mistake, just before another one, makes no sound: its place here may be old', async () => {
+  location.hash = '#/library';
+  const app = await bootDevice(new FakeDrive(), { kv: new Kv(), name: 'PC' } as unknown as Device);
+  await app.ctx.index.ensure(app.ctx.books.rawBook(BOOK)!);
+  const { sync, index } = app.ctx;
+  const open = sync.open.bind(sync);
+  /** Waits until it is let go, however often it is asked for. */
+  const gate = () => {
+    let go!: () => void;
+    const run = new Promise<void>((resolve) => (go = resolve));
+    return { run, go, asked: false };
+  };
+  const [look, read] = [gate(), gate()];
+  sync.open = (async (id: string) => {
+    if (id === BOOK) await ((look.asked = true), look.run);
+    return open(id);
+  }) as typeof sync.open;
+  const { ensure } = index;
+  index.ensure = async (book) => {
+    if (book.id === 'f-wok-file') await ((read.asked = true), read.run);
+    return ensure.call(index, book);
+  };
+  const mistake = openAndShow(books()[BOOK]!);
+  await vi.waitFor(() => expect(look.asked).toBe(true));
+  const meant = openAndShow(books()['f-wok-file']!);
+  await vi.waitFor(() => expect(read.asked).toBe(true));
+  look.go();
+  await mistake;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect([app.player.calls.includes('play'), location.hash]).toEqual([false, '#/library']);
+  read.go();
+  await meant;
+  await vi.waitFor(() => expect(app.player.calls).toContain('play'));
+  expect(get(controllerState)!.bookId).toBe('f-wok-file');
+});

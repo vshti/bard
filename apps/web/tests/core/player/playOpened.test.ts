@@ -1,6 +1,7 @@
 /** A tap on a book in the library plays it (owner, 2026-12-25): from its place, once that is known, and nothing else. */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Book } from '../../../src/core/types';
+import type { PendingOpenResult } from '../../../src/core/player/controller';
 import { BOOK, Drive, MIN, at, device, real, savedAt, settle } from './placeDevices';
 
 beforeEach(() => {
@@ -111,4 +112,75 @@ test('a browser that wants another tap gets one: the book is open, and Play work
   d.player.refuse = false;
   await d.controller.togglePlay();
   expect(d.state().playing).toBe(true);
+});
+
+test('a question that a look has settled leaves nothing behind: a later answer plays nothing', async () => {
+  const { drive, phone } = await heardElsewhere(false);
+  const theirs = drive.record();
+  await phone.open(FILES);
+  await phone.controller.playOpened(BOOK);
+  expect(phone.asked()).not.toBeNull();
+  await drive.put(`progress/${BOOK}.json`, JSON.stringify(phone.local()));
+  await phone.controller.recheck();
+  await settle();
+  expect(phone.asked()).toBeNull();
+  at(300);
+  const now = new Date().toISOString();
+  await drive.put(`progress/${BOOK}.json`, JSON.stringify({ ...theirs, partOffsetMs: 50 * MIN, bookPositionMs: 50 * MIN, listenedAt: now, updatedAt: now }));
+  await phone.controller.requestDecision((await phone.sync.open(BOOK)) as PendingOpenResult);
+  await settle();
+  const asked = phone.asked()!;
+  if (asked.kind !== 'other-device') throw new Error(asked.kind);
+  await phone.answer(asked.remote);
+  await settle();
+  expect([phone.state().bookMs, phone.state().playing]).toEqual([50 * MIN, false]);
+});
+
+test('beyond a length that was guessed too short there is more to hear, so it plays', async () => {
+  const d = device(new Drive(), 'phone');
+  const guessed = { ...FILES, unread: true };
+  await d.open(guessed);
+  await d.controller.seekBook(70 * MIN);
+  await d.hear(1, 75);
+  await d.open(guessed);
+  await d.controller.playOpened(BOOK);
+  expect([d.state().playing, d.player.where()]).toEqual([true, 'f2@75']);
+});
+
+test('a place whose file is missing is only shown: the first sound at about the same place would replace it', async () => {
+  const drive = new Drive();
+  const ipad = device(drive, 'ipad');
+  await ipad.open(real(['f1', 'f2', 'f3']));
+  await ipad.hear(2, 10);
+  await settle();
+  at(5);
+  const d = device(drive, 'phone', { lookAgain: async () => null });
+  await d.open(FILES);
+  await d.controller.playOpened(BOOK);
+  await settle();
+  expect([d.state().playing, d.moved()?.missing, savedAt(drive.record())]).toEqual([false, 'unknown', 'f3@10']);
+  await d.controller.togglePlay();
+  expect(d.state().playing).toBe(true);
+});
+
+test('while Drive can not say where the book is, it is only opened: an old place here must not become the newest', async () => {
+  const { drive, phone } = await heardElsewhere(true);
+  phone.net.offline = true;
+  await phone.open(FILES);
+  const tapped = phone.controller.playOpened(BOOK);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await tapped;
+  expect([phone.state().playing, savedAt(drive.record())]).toEqual([false, 'f1@40']);
+});
+
+test('when Drive answers at the second try, it plays from the newer place', async () => {
+  const { phone } = await heardElsewhere(true);
+  phone.net.offline = true;
+  await phone.open(FILES);
+  phone.net.offline = false;
+  const tapped = phone.controller.playOpened(BOOK);
+  await vi.advanceTimersByTimeAsync(10_000);
+  await tapped;
+  expect(phone.state().playing).toBe(true);
+  expect(phone.player.where()).toMatch(/^f1@(39\.|40)/);
 });

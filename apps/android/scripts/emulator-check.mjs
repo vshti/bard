@@ -469,11 +469,21 @@ async function onPage(ms) {
   return `the page shows ${clock(shown)}`;
 }
 
-/** The book plays, with Bard on screen. */
+/** The book plays, with Bard on screen: a tap on it does that. */
 async function start(book) {
   await open(book);
-  await press('Play');
-  await untilPlaying();
+  // The session tells of the book before for a moment longer.
+  if (!book.asks) await until(`the session of ${book.title}`, 15 * SECOND, async () => (await session())?.title === book.title);
+  return untilPlaying();
+}
+
+/** Tapped again after it was paused at `ms`, the book plays on from there, `back` earlier after a longer pause. */
+async function tapAgain(book, ms, back = 0) {
+  const { from } = await start(book);
+  expect(Math.abs(from - (ms - back)) <= NEAR_MS, `tapped again it plays from ${clock(from)}, not from ${clock(ms - back)}`);
+  await sleep(3 * SECOND);
+  await press('Pause');
+  return `tapped again it plays from ${clock(from)}: ${await inDrive(book, (await untilPaused()).ms)}`;
 }
 
 // ---- the checks
@@ -517,8 +527,7 @@ const CHECKS = {
       const { ms } = await untilPaused();
       note(await inDrive(LONG, ms));
       await openBard();
-      await open(LONG);
-      note(await onPage(ms));
+      note(await tapAgain(LONG, ms));
     },
   },
 
@@ -536,8 +545,7 @@ const CHECKS = {
       note('session, service and notification gone');
       note(await inDrive(LONG, ms));
       await openBard();
-      await open(LONG);
-      note(await onPage(ms));
+      note(await tapAgain(LONG, ms));
     },
   },
 
@@ -819,15 +827,9 @@ const CHECKS = {
         note(`after a restart Android starts nothing for the key (${(await ask('settings get secure media_button_receiver')).trim()})`);
       }
       await show();
-      await open(LONG);
-      note(`Bard opened after a restart: ${await onPage(ms)}`);
       await sleep(Math.max(1, rested - Date.now()));
-      await press('Play');
-      const from = (await untilPlaying(30 * SECOND)).from;
-      expect(Math.abs(from - (ms - 2 * SECOND)) <= SECOND, `Play goes on from ${clock(from)}`);
-      await playsFor(8 * SECOND);
-      await press('Pause');
-      note(`Play there goes on from ${clock(from)}: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+      expect(!isPlaying(await session()), 'Bard plays by itself when it is opened');
+      note(`Bard opened after a restart, ${await tapAgain(LONG, ms, 2 * SECOND)}`);
     },
   },
 
@@ -874,8 +876,8 @@ const CHECKS = {
       watch.chose(LONG.id, ms);
       await press('Undo');
       await until('the place before', 10 * SECOND, async () => { const s = await session(); return s && Math.abs(s.ms - ms) <= 15 * SECOND; });
-      const s = await session();
-      if (!isPlaying(s)) await press('Play');
+      // It is silent for a moment while it goes there, and then plays on.
+      await until('sound after Undo', 10 * SECOND, async () => isPlaying(await session())).catch(() => press('Play'));
       await untilPlaying();
       await sleep(5 * SECOND);
       await press('Pause');
@@ -892,14 +894,11 @@ const CHECKS = {
       await start(LONG);
       await sleep(12 * SECOND);
       const before = (await session()).ms;
-      await open(SHORT);
+      const second = await start(SHORT);
       const one = await until('the first place', 15 * SECOND, async () => { const p = await placeOf(LONG); return p && Math.abs(p.partOffsetMs - before) < 8 * SECOND ? p : null; });
       watch.expects(LONG.id, one.partOffsetMs);
       note(`the first book: playing at ${clock(before)} before the tap, Drive has ${clock(one.partOffsetMs)}`);
-      expect((await shownMs()) === 0, 'the second book does not begin at 0');
-      expect(!isPlaying(await session()) || (await session()).title === SHORT.title, 'the first book plays on');
-      if (!isPlaying(await session())) await press('Play');
-      await untilPlaying();
+      expect(second.from <= SECOND, `the second book begins at ${clock(second.from)}`);
       await screenOff();
       await playsFor(20 * SECOND);
       await key('MEDIA_PAUSE');
@@ -907,8 +906,7 @@ const CHECKS = {
       note(`the second book: ${await inDrive(SHORT, ms)}`);
       expect((await placeOf(LONG)).partOffsetMs === one.partOffsetMs, 'the first place has changed');
       await show();
-      await open(LONG);
-      note(`the first book again: ${await onPage(one.partOffsetMs)}`);
+      note(`the first book, ${await tapAgain(LONG, one.partOffsetMs)}`);
     },
   },
 

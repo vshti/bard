@@ -2050,7 +2050,7 @@ describe('a book whose opening was cut short', () => {
     await wait(5_000);
     expect(phone.player.calls).toEqual([]);
     expect([state().bookMs / MIN, state().playing, phone.player.state]).toEqual([41, true, 'playing']);
-    expect((await opened).kind).toBe('ok');
+    expect((await opened).kind).toBe('superseded'); // by what the listener did meanwhile
   });
 
   test('nor over another book that the listener started since', async () => {
