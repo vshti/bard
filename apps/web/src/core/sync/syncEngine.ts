@@ -49,7 +49,8 @@ export interface AppDataStore {
   get(name: string): Promise<{ text: string; version: string } | null>;
   /** A store that tries more than once asks `mayWrite` before each attempt, and throws `WriteHeldBackError` on a no. */
   put(name: string, text: string, mayWrite?: () => Promise<boolean>): Promise<{ version: string }>;
-  del(name: string): Promise<void>;
+  /** Drive can have several files of one name: all of them go, or with `version` only the one that still has it. */
+  del(name: string, version?: string): Promise<void>;
   list(prefix: string): Promise<Array<{ name: string; version: string }>>;
 }
 
@@ -57,7 +58,7 @@ export function driveAppDataStore(drive: DriveClient): AppDataStore {
   return {
     get: (name) => drive.appDataGet(name),
     put: (name, text, mayWrite) => drive.appDataPut(name, text, mayWrite),
-    del: (name) => drive.appDataDelete(name),
+    del: (name, version) => drive.appDataDelete(name, version),
     list: (prefix) => drive.appDataList(prefix),
   };
 }
@@ -416,11 +417,11 @@ export class SyncEngine {
   }
 
   /** Deletes a file in Drive, with the limit reads have: it is waited for in a turn. */
-  private deleteRemote(fileName: string): Promise<void> {
+  private deleteRemote(fileName: string, version?: string): Promise<void> {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new TypeError(`Drive did not answer in time: ${fileName}`)), READ_LIMIT_MS);
       this.remote
-        .del(fileName)
+        .del(fileName, version)
         .then(resolve, reject)
         .finally(() => clearTimeout(timer));
     });
@@ -741,10 +742,12 @@ export class SyncEngine {
     const returns = this.returnsOf(fileName);
     try {
       if (!(await this.gateOpen(fileName))) throw new WriteHeldBackError();
-      if ((await this.readRemote(fileName))?.text === text) {
+      const file = await this.readRemote(fileName);
+      if (file?.text === text) {
         await this.requeueOver(fileName);
         if (!(await this.gateOpen(fileName)) || returns !== this.returnsOf(fileName)) throw new WriteHeldBackError();
-        await this.deleteRemote(fileName);
+        // Not another file of that name: it can hold a place that a device wrote since.
+        await this.deleteRemote(fileName, file.version);
       }
       await this.local.del(leftKey);
     } catch (err) {
