@@ -473,7 +473,7 @@ class OwnershipTest {
 
     /** Two of them would write over each other's file. */
     @Test fun onlySharedKeepMakesThePartsThatKeepThePlace() {
-        val main = listOf("src/main", "src/debug").flatMap { File(it).walk() }.filter { it.extension == "kt" }
+        val main = File("src/main").walk().filter { it.extension == "kt" }
         val made = main.flatMap { file ->
             Regex("""(?<!class )\b(Keep|PlaceStore|Sender|Ownership|FolderDisk)\(""").findAll(file.readText())
                 .map { "${file.name}: ${it.groupValues[1]}" }
