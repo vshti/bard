@@ -3,7 +3,7 @@
  * screens. It keeps the rules of `BardNative` in `bridge.ts`; `attempt` decides
  * what it sends. `FakeBard` puts the bridge of Capacitor before it, as the real app has it.
  */
-import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn, Progress } from '../../src/platform/capacitor/bridge';
+import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
 import { listenedAtOf, type ConflictEntry, type ProgressRecord } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
@@ -61,12 +61,14 @@ export class SharedPlayer extends FakePlayer {
 }
 
 type Event = { shown: boolean; atMs: number } | 'given';
-type Call = 'letGo' | 'setSleep' | 'putHandoff' | 'putProgress' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause';
+type Call = 'letGo' | 'setSleep' | 'putHandoff' | 'putProgress' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause' | 'setPhone';
 
 export class FakeNative implements BardNative {
   onScreenNow = true;
   /** What it has on disk. */
   handoff: Handoff | null = null;
+  /** On disk, beside the hand-off. */
+  phone: PhoneSettings | null = null;
   known: NativeReturn['known'] = null;
   kept: KeptPlace | null = null;
   /** On disk: the highest `goTo.n` it followed, or that is void. */
@@ -81,7 +83,9 @@ export class FakeNative implements BardNative {
   sleep: Handoff['sleep'] = null;
   pausedAtMs: number | null = null;
   lookedAtMs: number | null = null;
-  /** Every call, in order; `mayWrite` is left out. */
+  /** Why the player stopped by itself: every new page hears it, until it plays on or loads. */
+  trouble: Trouble | null = null;
+  /** Every call, in order; `mayWrite` and `setPhone` are left out. */
   calls: string[] = [];
   handoffs: Handoff[] = [];
   /** Hand-offs that came when the place was native. */
@@ -128,6 +132,7 @@ export class FakeNative implements BardNative {
       if (!this.obeys) this.trespasses.push(command);
       if (command === 'load' || command === 'seek') this.settle();
       if (command === 'load') this.unsaved = null;
+      if (command === 'load' || command === 'play') this.trouble = null;
     };
     player.onDone = () => {
       if (this.ownsPlace) return this.save();
@@ -238,6 +243,7 @@ export class FakeNative implements BardNative {
     this.save();
   }
   play(): void {
+    this.trouble = null;
     this.follow();
     const { book, record } = this.handoff!;
     const loaded = this.player.loaded?.sources ?? [];
@@ -252,6 +258,10 @@ export class FakeNative implements BardNative {
     this.state('paused');
     this.pausedAtMs = Date.now();
     this.save();
+  }
+  /** The headphones are pulled out. */
+  unplug(): void {
+    if ((this.phone ?? this.handoff!.settings).pauseOnUnplug) this.stop();
   }
   private state(s: PlayerState): void {
     if (this.frozen) this.player.state = s;
@@ -302,7 +312,7 @@ export class FakeNative implements BardNative {
   // ---- BardNative
 
   private async answer(call: Call, entry: string = call): Promise<void> {
-    if (call !== 'mayWrite') this.calls.push(entry);
+    if (call !== 'mayWrite' && call !== 'setPhone') this.calls.push(entry);
     const failing = this.fails[call] ?? 0;
     if (failing > 0) this.fails[call] = failing - 1;
     if (this.latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, this.latencyMs));
@@ -322,6 +332,10 @@ export class FakeNative implements BardNative {
     const { id } = handoff.book;
     this.latestMs.set(id, Math.max(this.latestMs.get(id) ?? 0, handoff.latestAt ? Date.parse(handoff.latestAt) : 0));
     this.handoffs.push(this.handoff);
+  }
+  async setPhone(phone: PhoneSettings): Promise<void> {
+    await this.answer('setPhone');
+    this.phone = { ...phone };
   }
   async putProgress(bookId: string, progress: Progress): Promise<void> {
     await this.answer('putProgress');

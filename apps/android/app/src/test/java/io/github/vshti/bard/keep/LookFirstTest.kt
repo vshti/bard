@@ -507,6 +507,20 @@ class LookFirstTest {
         assertEquals(version, drive.entry!!.version)
     }
 
+    /** Else the player would stay at a place that the listener's pause had called off. */
+    @Test fun aSettingOfThePhoneMeanwhileKeepsNoMoveAlive() = runTest {
+        val phone = away()
+        phone.hears("f1", 20 * MIN)
+        val before = phone.store.state
+        drive.put(theirs(atMs = NOON + HOUR))
+        val turn = LookTurn()
+        phone.look.lookFirst(turn)
+        val setting = PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true)
+        assertTrue(phone.store.setPhone(setting))
+        phone.look.undo(turn)
+        assertEquals(before.copy(phone = setting), phone.store.state.copy(latest = before.latest))
+    }
+
     /** The iPad writes, a look finds that and moves, and a pause calls the move off, all in one moment. */
     private suspend fun Phone.movesAndIsCalledOff(files: AppFiles): String {
         val hooks = drive.takesMs to drive.after

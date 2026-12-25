@@ -21,6 +21,8 @@ export function fakePlugin() {
     letGo: done(),
     leave: done(),
     leaveScreen: done(),
+    actOnBack: vi.fn(async (_options: { id: number }) => ({ act: true })),
+    setPhone: done(),
     takeBack: vi.fn(async () => ({ id: 1, place: null })),
     returned: vi.fn(async (): Promise<{ back: { id: number; place: null } | null }> => ({ back: null })),
     putCover: done(),

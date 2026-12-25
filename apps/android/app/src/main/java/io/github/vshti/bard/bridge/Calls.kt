@@ -5,6 +5,7 @@ import io.github.vshti.bard.keep.Reader
 import io.github.vshti.bard.keep.Unusable
 import io.github.vshti.bard.keep.handoffOf
 import io.github.vshti.bard.keep.orNull
+import io.github.vshti.bard.keep.phoneOf
 import io.github.vshti.bard.keep.sleep
 import io.github.vshti.bard.play.Playback
 import java.io.IOException
@@ -80,7 +81,16 @@ class Calls(
         if (screen.isFront && !isSignedOut()) playback.putProgress(bookId, progress).await()
     }
 
+    /** Apart from the hand-off, as there may be no book open on the page. It is nothing of an account's. */
+    suspend fun setPhone(data: JSONObject) {
+        val phone = phoneOf(Reader(data))
+        if (screen.isFront) playback.setPhone(phone).await()
+    }
+
     fun letGo() = screen.letGo()
+
+    /** Whether this Back is still the page's to act on: not when it was so late that Bard has gone to the background. */
+    fun actOnBack(data: JSONObject): JSONObject = JSONObject().put("act", screen.actOnBack(Reader(data).count("id")))
 
     suspend fun leave() {
         if (screen.isFront) playback.leaveDone().join()

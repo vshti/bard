@@ -90,6 +90,9 @@ const sameMove = ({ cut: _a, ...a }: PositionMove, { cut: _b, ...b }: PositionMo
  */
 type Phase = 'taking' | 'stored' | 'here' | 'leaving' | 'away';
 
+/** The storage of the phone fails: the native part's, or the page's own, which throws nothing but these. */
+const isDisk = (e: unknown): boolean => codeOf(e) === 'disk' || e instanceof DOMException;
+
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Rejects when `p` takes longer. */
@@ -317,11 +320,39 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         skipSilence,
         volumeBoost,
         followLastPosition,
-        // Of this phone, so not in the synced settings.
+        // Of this phone, so not in the synced settings; `tellPhone` brings their changes.
         resumeAfterCall: get(resumeAfterCall),
         pauseOnUnplug: get(pauseOnUnplug),
       },
     };
+  }
+
+  // ------------------------------------------------- the settings of the phone
+
+  /** What native has of them. Not with the hand-off: there is none without an open book, or while the place is native. */
+  let toldPhone = '';
+  let tellingPhone = false;
+  async function tellPhone(): Promise<void> {
+    if (tellingPhone) return;
+    tellingPhone = true;
+    let failed = false;
+    // Off screen another try can wait: `tellPhone` runs again when Bard is back.
+    while (!disposed && (shown || !failed)) {
+      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug) };
+      const text = JSON.stringify(phone);
+      if (text === toldPhone) break;
+      try {
+        await within(native.setPhone(phone), CALL_MS);
+        toldPhone = text;
+        failed = false;
+      } catch {
+        toldPhone = '';
+        failed = true;
+        report('a setting of the phone');
+        await pause(RETRY_MS);
+      }
+    }
+    tellingPhone = false;
   }
 
   // ----------------------------------------------------------------- moves
@@ -530,7 +561,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       if (!usable) {
         await dropHold();
         if (failures > 1) {
-          placeAway.set(codeOf(e) === 'disk' ? 'disk' : 'late');
+          placeAway.set(isDisk(e) ? 'disk' : 'late');
           const waiting = waiters;
           waiters = [];
           for (const w of waiting) w.reject(new Error('The place is not back from the player yet.'));
@@ -750,7 +781,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     }
     shown = e.shown;
     controller.setOnScreen(shown);
-    if (!shown) {
+    if (shown) void tellPhone();
+    else {
       noteShown(true);
       placeAway.set(null); // it is where it belongs
     }
@@ -792,8 +824,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),
     settings.subscribe(refresh),
-    pauseOnUnplug.subscribe(refresh),
-    resumeAfterCall.subscribe(refresh),
+    pauseOnUnplug.subscribe(() => void tellPhone()),
+    resumeAfterCall.subscribe(() => void tellPhone()),
     sync.onDriveSeen(() => {
       refresh();
       dropDone(); // one that had to ask until now

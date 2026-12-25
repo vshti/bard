@@ -12,7 +12,7 @@ declare const phone: PagePhone;
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'mayWrite', 'putHandoff', 'putProgress',
-  'letGo', 'leave', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'isSignedIn', 'getToken', 'signIn', 'signOut',
+  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'isSignedIn', 'getToken', 'signIn', 'signOut',
 ];
 
 /** What Android puts into the page before the app runs. */
@@ -85,7 +85,7 @@ test('nothing for downloads, and the two switches of the phone', async ({ page }
   const afterCall = page.getByLabel('Resume after a call');
   await expect(afterCall).toBeChecked();
   await afterCall.uncheck();
-  await expect.poll(() => page.evaluate(() => phone.native.handoffs.at(-1)?.settings)).toMatchObject({ pauseOnUnplug: true, resumeAfterCall: false });
+  await expect.poll(() => page.evaluate(() => phone.native.phone)).toEqual({ pauseOnUnplug: true, resumeAfterCall: false });
 });
 
 test('it plays through the native part, and shows what was heard with the screens away', async ({ page }) => {

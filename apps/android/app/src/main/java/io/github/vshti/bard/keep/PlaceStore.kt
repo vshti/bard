@@ -53,6 +53,8 @@ data class Stored(
     val acceptedId: Long = 0,
     /** The listener has signed out, and the screens lack some of this: it goes as soon as they have it. */
     val forgets: Boolean = false,
+    /** Null until the screens said it once: then those of the hand-off count, and never again after that. */
+    val phone: PhoneSettings? = null,
 ) {
     /** The Drive version the next write builds on. */
     val base: String? get() = if (known != null) known.version else handoff?.base
@@ -121,10 +123,19 @@ data class Stored(
         .put("lastId", lastId)
         .put("acceptedId", acceptedId)
         .put("forgets", forgets)
+        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug) }.orNull())
         .toString()
 
-    /** Without anything about an account or its books. The counters go on, as none may be used twice. */
-    internal fun forgotten() = Stored(done = maxOf(done, handoff?.goTo?.n ?: 0), lastId = lastId, acceptedId = acceptedId)
+    /**
+     * Without anything about an account or its books. The counters go on, as none may be used twice; and the
+     * settings of the phone, which are no account's.
+     */
+    internal fun forgotten() =
+        Stored(done = maxOf(done, handoff?.goTo?.n ?: 0), lastId = lastId, acceptedId = acceptedId, phone = phone)
+
+    /** How to behave on this phone; null while nobody has said it. */
+    val onPhone: PhoneSettings?
+        get() = phone ?: handoff?.settings?.run { PhoneSettings(resumeAfterCall, pauseOnUnplug) }
 
     internal companion object {
         /** Throws [Unusable] or JSONException. What is left out has its first value. */
@@ -150,6 +161,7 @@ data class Stored(
                 lastId = orNull("lastId") { count(it) } ?: 0,
                 acceptedId = orNull("acceptedId") { count(it) } ?: 0,
                 forgets = orNull("forgets") { flag(it) } ?: false,
+                phone = orNull("thisDevice") { phoneOf(inner(it)) },
             )
         }
     }
@@ -330,6 +342,10 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         )
     }
 
+    /** Says nothing of a place, so it changes none, and it doesn't matter who owns it. False: only in memory. */
+    @Synchronized
+    fun setPhone(phone: PhoneSettings): Boolean = read() && change(state.copy(phone = phone))
+
     /**
      * The screens forgot the book [bookId], or sent it, without having it open. [loaded]: the player has it, so
      * the hand-off is still needed for what is heard. Only while native holds no places of its own.
@@ -452,12 +468,13 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
     /**
      * The move that made [after] of [before] is called off. Not when something came on top of it: the screens may
-     * have been told. The times that were read count on. [Stored.sending] is back as well: that write may be in
+     * have been told. The times that were read count on, and
+     * so does a setting of the phone. [Stored.sending] is back as well: that write may be in
      * Drive by now. If it isn't, [moves] holds it back, as it must not go over what the move had found.
      */
     @Synchronized
     fun unmove(before: Stored, after: Stored) {
-        if (state.copy(latest = after.latest) == after) change(before.copy(latest = state.latest))
+        if (state.copy(latest = after.latest, phone = after.phone) == after) change(before.copy(latest = state.latest, phone = state.phone))
     }
 
     /** Null for a book that was only marked, never listened to. */

@@ -65,6 +65,8 @@ class Keep(
     fun putHandoff(handoff: Handoff): Deferred<Boolean> = inTurn { ownership.putHandoff(handoff) }
     fun putProgress(bookId: String, progress: JSONObject, loaded: Boolean): Deferred<Boolean> =
         inTurn { ownership.putProgress(bookId, progress, loaded) }
+    /** See [PlaceStore.setPhone]. */
+    fun setPhone(phone: PhoneSettings): Deferred<Boolean> = inTurn { store.setPhone(phone) }
     fun takeBack(live: suspend () -> Live?): Deferred<GivenBack> = inTurn { ownership.takeBack(live) }
     fun returned(id: Long, live: suspend () -> Live?): Deferred<GivenBack?> = inTurn { ownership.returned(id, live) }
 

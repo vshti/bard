@@ -42,6 +42,9 @@ sealed interface Sleep {
     data object EndOfChapter : Sleep
 }
 
+/** What the listener chose for this phone. */
+data class PhoneSettings(val resumeAfterCall: Boolean, val pauseOnUnplug: Boolean)
+
 data class HandedSettings(
     val skipBackMs: Long,
     val skipForwardMs: Long,
@@ -291,6 +294,9 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
 
 // These throw [Unusable] too. They read what [PlaceStore] wrote, so they refuse nothing for its value: odd
 // ones can come from a record in Drive.
+
+internal fun phoneOf(from: Reader): PhoneSettings =
+    from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug")) }
 
 internal fun keptOf(from: Reader): KeptPlace = from.run {
     KeptPlace(

@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, Trouble, Progress } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -23,6 +23,9 @@ export interface Account {
 export const newAccount = (): Account => ({ signedIn: true, token: 'ok', grants: true, covers: [] });
 
 export type Method = keyof BardPlugin;
+
+/** How long the page may take to act on Back. */
+const BACK_MS = 1_000;
 
 /** Longer than the page waits for a command. */
 export const LATE_MS = 7_000;
@@ -44,6 +47,12 @@ export class FakeBard implements BardPlugin {
   readonly fails: Partial<Record<Method, NativeCode | 'never' | 'late'>> = {};
   /** Signing out goes wrong before anything is forgotten. */
   signOutFails = false;
+  /** Signing out is done, but the phone could not store it. */
+  signOutNotStored = false;
+  /** How often Back brought Bard to the background without the page. */
+  leftAlone = 0;
+  private readonly backs = new Map<number, ReturnType<typeof setTimeout>>();
+  private lastBack = 0;
   /** The page is there no more: nothing reaches it, and nothing it says is heard. */
   dead = false;
 
@@ -117,6 +126,7 @@ export class FakeBard implements BardPlugin {
   /** The page's end, whatever ended it. */
   end(): void {
     this.dead = true;
+    this.dropBacks();
     for (const stop of this.stops) stop();
     this.native.pageDied();
   }
@@ -124,6 +134,7 @@ export class FakeBard implements BardPlugin {
   /** The player stops by itself. */
   stopFor(trouble: Trouble): void {
     if (this.native.player.state === 'playing') this.native.player.pause();
+    this.native.trouble = trouble;
     this.event({ type: 'state', state: 'paused', wants: false, trouble });
   }
 
@@ -133,11 +144,28 @@ export class FakeBard implements BardPlugin {
   }
   /** What native knew before there was a page. */
   troubleBefore(trouble: Trouble): void {
+    this.native.trouble = trouble;
     this.event({ type: 'trouble', trouble });
   }
   /** Android's Back. */
   back(): void {
-    this.event({ type: 'back' });
+    const id = ++this.lastBack;
+    const limit = setTimeout(() => {
+      this.dropBacks();
+      this.leftAlone++;
+    }, BACK_MS);
+    this.backs.set(id, limit);
+    this.event({ type: 'back', id });
+  }
+  private dropBacks(): void {
+    for (const limit of this.backs.values()) clearTimeout(limit);
+    this.backs.clear();
+  }
+  actOnBack({ id }: { id: number }): Promise<{ act: boolean }> {
+    return this.call('actOnBack', () => {
+      clearTimeout(this.backs.get(id));
+      return { act: this.backs.delete(id) };
+    });
   }
 
   /** A button of a headset or the notification. */
@@ -163,6 +191,7 @@ export class FakeBard implements BardPlugin {
       native.onGiven(() => this.event({ type: 'given' })),
     ];
     if (!native.onScreenNow) this.event({ type: 'screen', shown: false, atMs: Date.now() });
+    if (native.trouble) this.event({ type: 'trouble', trouble: native.trouble });
     return 'callback';
   }
 
@@ -208,6 +237,9 @@ export class FakeBard implements BardPlugin {
   putProgress({ bookId, progress }: { bookId: string; progress: Progress }): Promise<void> {
     return this.call('putProgress', () => (this.account.signedIn ? this.native.putProgress(bookId, copy(progress)) : undefined));
   }
+  setPhone(phone: PhoneSettings): Promise<void> {
+    return this.call('setPhone', () => this.native.setPhone(copy(phone)));
+  }
   letGo(): Promise<void> {
     return this.call('letGo', () => this.native.letGo());
   }
@@ -243,7 +275,10 @@ export class FakeBard implements BardPlugin {
   }
   signIn(): Promise<{ granted: boolean }> {
     return this.call('signIn', () => {
-      if (this.account.grants) Object.assign(this.account, { signedIn: true, token: 'ok' });
+      if (this.account.grants) {
+        Object.assign(this.account, { signedIn: true, token: 'ok' });
+        if (this.native.trouble === 'SignInNeeded') this.native.trouble = null;
+      }
       return { granted: this.account.grants };
     });
   }
@@ -253,6 +288,7 @@ export class FakeBard implements BardPlugin {
       this.account.signedIn = false;
       this.native.forget();
       this.account.covers.push({ bookId: '', base64: null });
+      if (this.signOutNotStored) throw rejection('disk');
     });
   }
 }

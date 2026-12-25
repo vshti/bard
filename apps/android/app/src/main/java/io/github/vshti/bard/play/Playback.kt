@@ -13,6 +13,7 @@ import io.github.vshti.bard.keep.Look
 import io.github.vshti.bard.keep.LookTurn
 import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
+import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.Saving
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.forgettingOf
@@ -24,6 +25,7 @@ import io.github.vshti.bard.place.Place
 import io.github.vshti.bard.place.bookMsAt
 import io.github.vshti.bard.place.findPlace
 import io.github.vshti.bard.place.timeOf
+import java.io.IOException
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -455,6 +457,20 @@ class Playback(
         }
     }
 
+    /** Whoever owns the place, and with no book open too. Throws IOException when it is not on disk; it counts all the same. */
+    fun setPhone(phone: PhoneSettings): Deferred<Unit> = scope.async {
+        val onDisk = keep.setPhone(phone).await()
+        applySettings()
+        if (!onDisk) throw IOException("not on disk")
+    }
+
+    /** The listener has given access on Google's screen: nobody has to ask for that any more. */
+    fun signedIn() {
+        if (trouble != Trouble.SignInNeeded) return
+        trouble = null
+        changed()
+    }
+
     /** See [io.github.vshti.bard.keep.PlaceStore.update]. */
     fun putProgress(bookId: String, progress: JSONObject): Deferred<Boolean> = scope.async {
         try {
@@ -725,8 +741,8 @@ class Playback(
     }
 
     private fun applySettings() {
+        keep.state?.onPhone?.let { engine.pauseOnUnplug = it.pauseOnUnplug }
         val now = settings ?: return
-        engine.pauseOnUnplug = now.pauseOnUnplug
         if (isNative) {
             engine.rate = speed
             engine.setEffects(now.skipSilence, now.volumeBoost)
@@ -977,7 +993,7 @@ class Playback(
         noticeOwner()
         follow()
         if (sounding) tellPosition()
-        if (interruptions.becomesPause(audioMode(), settings?.resumeAfterCall ?: true)) return halt()
+        if (interruptions.becomesPause(audioMode(), keep.state?.onPhone?.resumeAfterCall ?: true)) return halt()
         if (sleepEnds()) return
         if (sounding && clock.elapsedMs() - savedAtMs >= SAVE_EVERY_MS) {
             save()

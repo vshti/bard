@@ -126,7 +126,7 @@ describe('the start', () => {
 
   test('the two settings of this phone reach the player at once, and Drive never', async () => {
     await paused();
-    const asked = () => [phone.native.handoff!.settings.pauseOnUnplug, phone.native.handoff!.settings.resumeAfterCall];
+    const asked = () => [phone.native.phone!.pauseOnUnplug, phone.native.phone!.resumeAfterCall];
     expect(asked()).toEqual([true, true]);
     pauseOnUnplug.set(false);
     await rest();

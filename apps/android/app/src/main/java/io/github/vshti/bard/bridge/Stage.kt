@@ -9,7 +9,14 @@ import io.github.vshti.bard.play.PlaybackListener
 import io.github.vshti.bard.play.Silence
 import io.github.vshti.bard.play.Spot
 import io.github.vshti.bard.play.Trouble
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
+
+/** How long the page may take to act on Back. A page that hangs must not hold the listener in Bard. */
+private const val BACK_MS = 1_000L
 
 /**
  * Tells [Playback] when Bard is on screen and when its page ends, and tells the page what happens in the
@@ -17,9 +24,12 @@ import org.json.JSONObject
  * listen last counts. Everything here is called on the player's thread, and the page hears of it in the same
  * order; the events are in `bridge.ts`.
  */
-class Stage(private val playback: Playback, private val clock: Clock) : PlaybackListener {
+class Stage(private val playback: Playback, private val clock: Clock, private val scope: CoroutineScope) : PlaybackListener {
     @Volatile
     private var front: Screen? = null
+
+    /** Counts on over the pages: an old one can't take the Back of a new one. */
+    private var lastBack = 0L
 
     init {
         playback.add(this)
@@ -40,6 +50,9 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
          * the page never said that it let go: Android had stopped it, or it had not even taken hold.
          */
         internal val rests: Boolean get() = !shown && !(acts && playback.mayWebWrite())
+
+        /** Each Back that the page has not acted on yet, with its limit. */
+        private val backs = mutableMapOf<Long, Job>()
 
         /** What this page was told of it. */
         private var toldSilence: Silence? = null
@@ -66,6 +79,7 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
         /** Android no longer shows it, since [elapsedMs] by `SystemClock.elapsedRealtime()`. */
         fun stop(elapsedMs: Long) {
             shown = false
+            dropBacks()
             if (!isFront) return
             playback.left(elapsedMs)
             tellShown()
@@ -101,6 +115,7 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             tell = null
             acts = false
             wasGiven = false
+            dropBacks()
             playback.pageGone()
         }
 
@@ -117,11 +132,29 @@ class Stage(private val playback: Playback, private val clock: Clock) : Playback
             tell(JSONObject().put("type", "silence").put("why", why?.name?.lowercase() ?: JSONObject.NULL))
         }
 
-        /** Android's Back is for the page to act on. False when no page is there. */
-        fun back(): Boolean {
-            if (!isFront) return false
-            tell(JSONObject().put("type", "back"))
+        /** Android's Back is for the page to act on. If there is none, or it takes too long, Bard goes to the background. */
+        fun back(toBackground: () -> Unit) {
+            if (!isFront) return toBackground()
+            val id = ++lastBack
+            backs[id] = scope.launch {
+                delay(BACK_MS)
+                backs.remove(id)
+                dropBacks() // one that was pressed since, at a page that hangs, meant the same
+                toBackground()
+            }
+            tell(JSONObject().put("type", "back").put("id", id))
+        }
+
+        /** The page is about to act on that Back. False when it is too late: it did its work without the page. */
+        fun actOnBack(id: Long): Boolean {
+            val limit = backs.remove(id) ?: return false
+            limit.cancel()
             return true
+        }
+
+        private fun dropBacks() {
+            backs.values.forEach(Job::cancel)
+            backs.clear()
         }
 
         private fun tellShown() = tell(JSONObject().put("type", "screen").put("shown", shown).put("atMs", clock.nowMs()))

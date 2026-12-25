@@ -37,7 +37,10 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
   const theLink = (): NativeLink => {
     if (!link) {
       link = new NativeLink(plugin);
-      link.on('back', () => (onBack ?? leaveScreen)());
+      link.on('back', ({ id }) => {
+        // Without an answer Bard goes to the background by itself.
+        void plugin.actOnBack({ id }).then(({ act }) => act && (onBack ?? leaveScreen)(), () => {});
+      });
     }
     return link;
   };

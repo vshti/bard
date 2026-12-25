@@ -65,13 +65,13 @@ class BardPlugin : Plugin() {
         tokens = sharedTokens(app)
         googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
         val playback = sharedPlayback(app)
-        screen = (shared ?: Stage(playback, PhoneClock).also { shared = it }).Screen()
+        screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
             screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut,
             { signOutIsOnDisk(app) },
         )
         notifications = notificationsOnce(activity)
-        activity.onBackPressedDispatcher.addCallback(activity) { if (!screen.back()) toBackground() }
+        activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) = screen.pageStarted()
 
@@ -136,6 +136,7 @@ class BardPlugin : Plugin() {
         activity.moveTaskToBack(true)
     }
 
+    @PluginMethod fun actOnBack(call: PluginCall) = answer(call) { calls.actOnBack(it) }
     @PluginMethod fun leaveScreen(call: PluginCall) = carryOut(call) { toBackground() }
 
     // ---- the player
@@ -154,6 +155,7 @@ class BardPlugin : Plugin() {
     @PluginMethod fun mayWrite(call: PluginCall) = call.resolve(JSObject().put("ours", calls.mayWrite()))
     @PluginMethod fun putHandoff(call: PluginCall) = carryOut(call, calls::putHandoff)
     @PluginMethod fun putProgress(call: PluginCall) = carryOut(call, calls::putProgress)
+    @PluginMethod fun setPhone(call: PluginCall) = carryOut(call, calls::setPhone)
     @PluginMethod fun letGo(call: PluginCall) = carryOut(call) { calls.letGo() }
     @PluginMethod fun leave(call: PluginCall) = carryOut(call) { calls.leave() }
     @PluginMethod fun takeBack(call: PluginCall) = answer(call) { calls.takeBack() }
@@ -221,7 +223,10 @@ class BardPlugin : Plugin() {
         finish(granted = result.toGrant().scopes.containsAll(SCOPES))
 
     private fun PluginCall?.finish(granted: Boolean) {
-        if (granted) tokens.signedIn()
+        if (granted) {
+            tokens.signedIn()
+            sharedPlayback(context.applicationContext).signedIn()
+        }
         this?.resolve(JSObject().put("granted", granted))
     }
 }

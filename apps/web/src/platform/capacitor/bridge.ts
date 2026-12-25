@@ -12,6 +12,12 @@ export interface ChosenPlace extends FilePlace {
 /** What of a hand-off changes without the book being open on the page. */
 export type Progress = Pick<Handoff, 'record' | 'base' | 'unsent' | 'question' | 'latestAt' | 'forgottenAt'>;
 
+/** What the listener chose for this phone alone. */
+export interface PhoneSettings {
+  resumeAfterCall: boolean;
+  pauseOnUnplug: boolean;
+}
+
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
 export interface Handoff {
   v: 1;
@@ -94,9 +100,7 @@ export interface Handoff {
     skipSilence: boolean;
     volumeBoost: boolean;
     followLastPosition: boolean;
-    resumeAfterCall: boolean;
-    pauseOnUnplug: boolean;
-  };
+  } & PhoneSettings; // these count only until `setPhone` was heard once
 }
 
 /** A place listened to natively. */
@@ -202,6 +206,12 @@ export interface BardNative {
    * says nothing about it.
    */
   putProgress(bookId: string, progress: Progress): Promise<void>;
+  /**
+   * Stored beside the hand-off, whoever owns the place and also without a book: it changes nothing about a place.
+   * From then on it counts, not what a hand-off says, and signing out leaves it. Rejects when it can't be stored; it
+   * counts all the same, as long as the process of the native part lives.
+   */
+  setPhone(phone: PhoneSettings): Promise<void>;
   /** The screens are done, so it needn't wait the 15 s. Means nothing when Bard is on screen again. */
   leave(): Promise<void>;
   /**
@@ -287,8 +297,8 @@ export type NativeEvent =
   | { type: 'silence'; why: Silence | null }
   /** What went wrong before the page listened. */
   | { type: 'trouble'; trouble: Trouble }
-  /** Android's Back. */
-  | { type: 'back' }
+  /** Android's Back: `actOnBack` with this `id` goes before anything is done for it. */
+  | { type: 'back'; id: number }
   /** Somebody pressed a button elsewhere, and the player is the screens'. */
   | { type: 'action'; action: 'play'; atMs: number }
   | { type: 'action'; action: 'pause'; atMs: number }
@@ -323,8 +333,14 @@ export interface BardPlugin {
   mayWrite(): Promise<{ ours: boolean }>;
   putHandoff(options: { handoff: Handoff }): Promise<void>;
   putProgress(options: { bookId: string; progress: Progress }): Promise<void>;
+  setPhone(options: PhoneSettings): Promise<void>;
   letGo(): Promise<void>;
   leave(): Promise<void>;
+  /**
+   * Whether that Back is still the page's to act on, once. False when it was not asked within a second: then Bard has
+   * gone to the background, as if there were no page.
+   */
+  actOnBack(options: { id: number }): Promise<{ act: boolean }>;
   /** Puts Bard in the background, as Home does. Nothing ends. */
   leaveScreen(): Promise<void>;
   takeBack(): Promise<GivenBack>;
@@ -344,7 +360,7 @@ export interface BardPlugin {
   /**
    * Stops the sound, and deletes the hand-off, the cover, the token and all else native has about the account and
    * its books. Places that the screens never got stay until `returned` accepts them. Rejects with `disk` when some
-   * of it may be left; the next start of Bard tries again.
+   * of it may be left: nobody is signed in then, but after a restart of the process somebody may be again.
    */
   signOut(): Promise<void>;
 }

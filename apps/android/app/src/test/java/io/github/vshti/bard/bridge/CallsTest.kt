@@ -8,6 +8,7 @@ import io.github.vshti.bard.keep.NOON
 import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
+import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.TestDisk
 import io.github.vshti.bard.keep.Unusable
 import io.github.vshti.bard.keep.goTo
@@ -87,7 +88,7 @@ class CallsTest {
     private fun bard(work: suspend Bard.(Window) -> Unit) = runTest {
         Bard(this, TestDisk(folder.newFolder())).run {
             page.takesActions = false
-            work(Window(this, Stage(playback, clock)))
+            work(Window(this, Stage(playback, clock, scope)))
         }
     }
 
@@ -186,7 +187,7 @@ class CallsTest {
     @Test fun withThePageGoneThePlaceIsNative() = runTest {
         val ends = listOf<Pair<String, (Window) -> Unit>>("closed" to { it.screen.end() }, "loads anew" to { it.screen.pageStarted() })
         for ((name, end) in ends) Bard(this, TestDisk(folder.newFolder())).run {
-            val page = Window(this, Stage(playback, clock))
+            val page = Window(this, Stage(playback, clock, scope))
             page.opens()
             page.takes()
             page.hands()
@@ -351,13 +352,111 @@ class CallsTest {
         assertEquals(listOf("CantPlay"), page.of("trouble").map { it.getString("trouble") })
     }
 
-    @Test fun backGoesToThePageThatIsThere() = bard { page ->
-        assertFalse(page.screen.back())
+    /** Signing in starts the page anew: the new one must not ask for what was just done. */
+    @Test fun afterSigningInNobodyHearsOfItAnyMore() = bard { old ->
+        ready()
+        session.play()
+        pass(SECOND)
+        old.opens()
+        engine.fail(Trouble.SignInNeeded)
+        pass(SECOND)
+        val place = keep.state!!.copy(lastId = 0)
+        playback.signedIn()
+        now()
+        assertTrue(old.of("state").last().isNull("trouble"))
+        val page = Window(this, old.stage)
         page.opens()
-        assertTrue(page.screen.back())
-        assertEquals(1, page.of("back").size)
+        assertEquals(emptyList<JSONObject>(), page.of("trouble"))
+        assertEquals(place, keep.state!!.copy(lastId = 0))
+        session.play()
+        pass(SECOND)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun signingInHidesNoOtherTrouble() = bard { page ->
+        ready()
+        session.play()
+        pass(SECOND)
+        engine.fail(Trouble.CantPlay)
+        playback.signedIn()
+        page.opens()
+        assertEquals("CantPlay", page.of("trouble").single().getString("trouble"))
+    }
+
+    // ---- Back
+
+    private fun Window.acts(back: Int): Boolean =
+        calls.actOnBack(json("id", of("back")[back].getLong("id"))).getBoolean("act")
+
+    @Test fun backGoesToThePageThatIsThere() = bard { page ->
+        var left = 0
+        page.screen.back { left++ }
+        assertEquals(1, left)
+        page.opens()
+        repeat(2) { page.screen.back { left++ } }
+        assertTrue(page.acts(0))
+        assertTrue(page.acts(1))
+        assertFalse(page.acts(1)) // once each
+        pass(10 * SECOND)
+        assertEquals(1, left)
         page.screen.end()
-        assertFalse(page.screen.back())
+        page.screen.back { left++ }
+        assertEquals(2, left)
+    }
+
+    @Test fun aPageThatHangsDoesNotKeepBack() = bard { page ->
+        var left = 0
+        page.opens()
+        repeat(2) { page.screen.back { left++ } }
+        pass(900)
+        assertEquals(0, left)
+        pass(200)
+        assertEquals(1, left)
+        assertFalse(page.acts(0)) // it wakes up: that press is used
+        assertFalse(page.acts(1))
+        pass(10 * SECOND)
+        assertEquals(1, left)
+    }
+
+    /** Bard is off screen already when the time is up: it must not go there again once it is back. */
+    @Test fun aBackThatLeavingOvertookIsOver() = bard { page ->
+        var left = 0
+        page.opens()
+        page.screen.back { left++ }
+        page.leaves()
+        page.screen.start()
+        pass(10 * SECOND)
+        assertEquals(0, left)
+        assertFalse(page.acts(0))
+    }
+
+    // ---- the settings of the phone
+
+    @Test fun thePhonesSettingsArriveWithNoBookAndOutlastTheProcess() {
+        val disk = TestDisk(folder.newFolder())
+        runTest {
+            Bard(this, disk).run {
+                val page = Window(this, Stage(playback, clock, scope))
+                page.opens()
+                page.signedOut = true
+                page.calls.setPhone(JSONObject().put("resumeAfterCall", false).put("pauseOnUnplug", true))
+                assertEquals("bad-call", code { page.calls.setPhone(json("resumeAfterCall", true)) })
+                page.calls.signOut() // nothing of the account's
+            }
+        }
+        runTest {
+            Bard(this, disk).run {
+                keep.read().await()
+                assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true), keep.state!!.phone)
+            }
+        }
+    }
+
+    @Test fun aFullPhoneSaysSoAndTheSettingCounts() = bard { page ->
+        page.opens()
+        testDisk.full = true
+        assertEquals("disk", code { page.calls.setPhone(JSONObject().put("resumeAfterCall", true).put("pauseOnUnplug", true)) })
+        assertTrue(engine.pauseOnUnplug)
     }
 
     /** Hours with the screen off: the page isn't woken four times a second for places that native keeps. */
@@ -643,7 +742,7 @@ class CallsTest {
         val last: Long
         Bard(this, disk).run {
             page.takesActions = false
-            val page = Window(this, Stage(playback, clock))
+            val page = Window(this, Stage(playback, clock, scope))
             ready { put("goTo", goTo(7)) }
             session.play()
             pass(SECOND)
@@ -655,7 +754,7 @@ class CallsTest {
             assertFalse(File(disk.dir, "unreadable-1.json").exists())
         }
         Bard(this, disk).run {
-            val page = Window(this, Stage(playback, clock))
+            val page = Window(this, Stage(playback, clock, scope))
             page.opens()
             assertTrue(page.takes().getLong("id") > last)
             assertEquals(7L, keep.state!!.done)
@@ -752,7 +851,7 @@ class CallsTest {
     /** The job of the first sending runs, at any moment of it, when Bard is opened and the book is forgotten. */
     @Test fun aBookForgottenWhileItIsSentStaysForgotten() = runTest {
         for (ms in 0L..60 step 3) Bard(this, TestDisk(folder.newFolder())).run {
-            val page = Window(this, Stage(playback, clock))
+            val page = Window(this, Stage(playback, clock, scope))
             neverSent(page)
             page.leaves()
             page.calls.leave()
@@ -833,7 +932,7 @@ class CallsTest {
     /** The page sent it into a conflict; the phone or the iPad listened last. Then another device forgot the book. */
     @Test fun whatThePageHasSentIntoAConflictIsNotSentAgain() = runTest {
         for (ipadAtMs in listOf(NOON - 4 * HOUR, NOON - 2 * HOUR)) Bard(this, TestDisk(folder.newFolder())).run {
-            val page = Window(this, Stage(playback, clock))
+            val page = Window(this, Stage(playback, clock, scope))
             neverSent(page)
             page.tells(conflict(ipadAtMs, entryOf(record()))) { put("base", "v1").put("question", true) }
             keep.state!!.handoff!!.run {

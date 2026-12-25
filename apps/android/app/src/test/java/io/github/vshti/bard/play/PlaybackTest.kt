@@ -16,6 +16,7 @@ import io.github.vshti.bard.keep.NOON
 import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
+import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.Phones
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.TestClock
@@ -86,7 +87,7 @@ internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = 
         StandardTestDispatcher(test.testScheduler),
     )
     /** As `MainScope`: what fails is in the answer to who asked for it. */
-    private val scope = test.backgroundScope.run { CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job)) }
+    val scope = test.backgroundScope.run { CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job)) }
     val engine = FakeEngine(scope, clock)
     var mode = 0
     var services = 0
@@ -1619,6 +1620,39 @@ class PlaybackTest {
         opens()
         playback.putHandoff(handoff { settings("pauseOnUnplug", false) }).await()
         assertFalse(engine.pauseOnUnplug)
+    }
+
+    /** The two settings of the phone, changed in Bard with no book open there: no hand-off tells of them. */
+    @Test fun aSettingOfThePhoneCountsWithoutABookOpen() = bard {
+        ready { settings("pauseOnUnplug", false) }
+        opens()
+        val before = keep.state!!
+        playback.setPhone(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true)).await()
+        assertEquals(before, keep.state!!.copy(phone = before.phone)) // the place and its owner are as they were
+        assertEquals(Owner.Screens, keep.owner)
+        leaves()
+        session.play() // on the headset
+        pass(5 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertTrue(engine.pauseOnUnplug) // the headphones are pulled: ExoPlayer stops it
+        engine.suspend(true)
+        mode = IN_CALL
+        pass(SECOND)
+        assertEquals(PlayState.Paused, state)
+    }
+
+    @Test fun aSettingOfThePhoneCountsAtOnceWhoeverHasThePlace() = bard {
+        plays()
+        assertEquals(Owner.Native, keep.owner)
+        playback.setPhone(PhoneSettings(resumeAfterCall = true, pauseOnUnplug = false)).await()
+        assertFalse(engine.pauseOnUnplug)
+        assertEquals(PlayState.Playing, state)
+        opens()
+        playback.setPhone(PhoneSettings(resumeAfterCall = true, pauseOnUnplug = true)).await()
+        assertTrue(engine.pauseOnUnplug)
+        // One that was made before the change, and arrives after it.
+        playback.putHandoff(handoff { settings("pauseOnUnplug", false) }).await()
+        assertTrue(engine.pauseOnUnplug)
     }
 
     /** The phone does not give the sound to Bard during a call: nothing was heard, so nothing moves. */
