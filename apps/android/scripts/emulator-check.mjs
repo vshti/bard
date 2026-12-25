@@ -1,7 +1,8 @@
 /**
  * `node emulator-check.mjs [--install] [names…]`: drives the demo app on the emulator the way a listener
  * would, and looks at what reaches the fake Drive. Without names it runs every check; `--list` shows them.
- * `--install` puts the demo APK on the emulator first (`pnpm run demo-apk` builds it).
+ * `--install` puts the demo APK on the emulator first (`pnpm run demo-apk` builds it). An emulator that this starts
+ * itself always gets it: it comes up as it was once saved, with the Bard of that day.
  *
  * Only ever an emulator: the owner's phone may be plugged in, and every command names the emulator it is for.
  * An emulator and a fake Drive that run already are used and left running; what this starts, it stops. Ctrl-C
@@ -108,9 +109,11 @@ async function emulators() {
   return lines.filter(([name, state]) => /^emulator-\d+$/.test(name) && state === 'device').map(([name]) => name);
 }
 
+let startedHere = false;
 async function findEmulator() {
   let running = await emulators();
   if (running.length === 0) {
+    startedHere = true;
     console.log(`Starting the emulator ${AVD}`);
     const args = ['-avd', AVD, '-no-window', '-cores', '2', '-no-boot-anim', '-no-snapshot-save'];
     const child = spawn(join(SDK, 'emulator', `emulator${exe}`), args, { stdio: 'ignore', windowsHide: true });
@@ -269,11 +272,12 @@ async function page(expression) {
 }
 
 /** Presses what is called `name`, or begins with it, and can be reached. */
+/** The bar at the bottom shows a book's title too, and only opens the player: use its label for that. */
 async function press(name, ms = 15 * SECOND) {
   const press = `(() => {
     const name = ${JSON.stringify(name)};
     const all = [...document.querySelectorAll('button, a, [role=button]')].filter((b) => b.getClientRects().length && !b.closest('[inert]') && !b.disabled);
-    const called = (b) => [b.getAttribute('aria-label'), b.innerText.trim()].filter(Boolean);
+    const called = (b) => [b.getAttribute('aria-label'), !b.matches('.mini-open') && b.innerText.trim()].filter(Boolean);
     const found = all.find((b) => called(b).includes(name)) ?? all.find((b) => called(b).some((c) => c.startsWith(name)));
     found?.click();
     return !!found;
@@ -1267,7 +1271,7 @@ async function main() {
   try {
     await findFakeDrive();
     await findEmulator();
-    if (args.includes('--install')) {
+    if (args.includes('--install') || startedHere) {
       const apk = at('../app/build/outputs/apk/demo/debug/app-demo-debug.apk');
       if (!existsSync(apk)) throw new Error('there is no demo APK: run `pnpm run demo-apk` first');
       await adb('install', '-r', '-g', apk);

@@ -1788,8 +1788,10 @@ export class PlayerController {
 
   /** A place beyond the length of its file means that the length was guessed too short: there is more to hear. */
   private isAtEnd(): boolean {
-    const past = this.at.offsetMs - (this.book.parts[this.at.partIndex]?.durationMs ?? 0);
-    return past <= PAST_LENGTH_MS && this.currentBookMs >= (this.timeline?.totalMs ?? 0) - AT_END_MS;
+    const length = this.book.parts[this.at.partIndex]?.durationMs;
+    if (!length) return false; // nobody knows
+    const past = this.at.offsetMs - length;
+    return past <= PAST_LENGTH_MS && this.currentBookMs >= (this.timeline?.totalMs ?? Infinity) - AT_END_MS;
   }
 
   /** Whether this book is heard, and no other one is being opened. */

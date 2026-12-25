@@ -184,3 +184,12 @@ test('when Drive answers at the second try, it plays from the newer place', asyn
   expect(phone.state().playing).toBe(true);
   expect(phone.player.where()).toMatch(/^f1@(39\.|40)/);
 });
+
+test('a book whose length nobody knows is not at its end', async () => {
+  const d = device(new Drive(), 'phone');
+  const unknown = { ...real(['f1']), unread: true };
+  unknown.parts = unknown.parts.map((part) => ({ ...part, durationMs: 0 }));
+  await d.open(unknown);
+  await d.controller.playOpened(BOOK);
+  expect(d.state().playing).toBe(true);
+});
