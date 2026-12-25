@@ -126,6 +126,29 @@ test('Back: the menu, the player, Home, and then the background', async ({ page 
   await expect.poll(() => timesLeft(page)).toBe(1);
 });
 
+test('Back while a slider is held: nothing is sought, and the player stays', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  const slider = page.getByRole('slider', { name: 'Book position' });
+  const box = (await slider.boundingBox())!;
+  const y = box.y + box.height / 2;
+  const seeks = () => page.evaluate(() => phone.bard.calls.filter((c) => c === 'seek').length);
+  await page.mouse.move(box.x + box.width * 0.3, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.6, y, { steps: 4 });
+  await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(0.5);
+  await back(page);
+  await expect(slider).toHaveValue('0');
+  await page.mouse.move(box.x + box.width * 0.8, y, { steps: 4 });
+  await page.mouse.up();
+  await playerSettled(page, 'open');
+  await expect(slider).toHaveValue('0');
+  expect(await seeks()).toBe(0);
+  await page.mouse.click(box.x + box.width * 0.5, y); // the next press counts
+  await expect.poll(seeks).toBe(1);
+});
+
 test('Back during a drag lets the player go back to where it was', async ({ page }) => {
   await gotoLibrary(page);
   await openBook(page, 'The Lantern Road');
