@@ -96,6 +96,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
     }
 }
 
+@SuppressLint("StaticFieldLeak") // It has the context of the app, which lives as long.
 private var painter: WidgetPainter? = null
 
 /** The one that draws the widgets, from the first [sharedPlayback] on. */

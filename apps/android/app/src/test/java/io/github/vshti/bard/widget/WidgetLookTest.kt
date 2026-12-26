@@ -53,7 +53,7 @@ class WidgetLookTest {
 
     @Test fun theSizeThatFits() {
         val sizes = mapOf(
-            (358 to 172) to Size.Wide, (358 to 80) to Size.Slim, (172 to 172) to Size.Small, (172 to 80) to Size.TinyBack,
+            (358 to 172) to Size.Wide, (280 to 172) to Size.Medium, (358 to 80) to Size.Slim, (172 to 172) to Size.Small, (172 to 80) to Size.TinyBack,
             // Two rows of a phone held sideways have no room for all of it.
             (500 to 110) to Size.Slim, (172 to 110) to Size.TinyBack,
             (140 to 60) to Size.Tiny, (60 to 40) to Size.Tiny,

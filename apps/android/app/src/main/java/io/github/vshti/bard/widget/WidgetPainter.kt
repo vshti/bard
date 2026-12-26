@@ -47,6 +47,9 @@ private const val COVER_PX = 420
 /** Of its shorter side: as the lyre has them. */
 private const val COVER_CORNER = 0.1f
 
+/** With letters larger than this four lines would lie under the buttons of the narrower one. */
+private const val LARGE_TEXT = 1.2f
+
 private const val POSITION_EVERY_MS = 1_000L
 
 /** [Styles] on the phone. */
@@ -158,6 +161,7 @@ fun widgetViews(
         app.packageName,
         when (size) {
             Size.Wide -> R.layout.widget_wide
+            Size.Medium -> R.layout.widget_medium
             Size.Slim -> R.layout.widget_slim
             Size.Small -> R.layout.widget_small
             Size.TinyBack -> R.layout.widget_tiny_back
@@ -179,7 +183,11 @@ fun widgetViews(
         else -> app.getString(textOf(state.trouble))
     }
     val text = RemoteViews(app.packageName, if (look.shadow) R.layout.widget_text_shadow else R.layout.widget_text)
-    for ((id, line) in listOf(R.id.widget_chapter to state.chapter, R.id.widget_book to state.book, R.id.widget_left to lastLine)) {
+    // Only the large ones have room for a fourth line. In the others a trouble is worth more than the title.
+    val hasLastLine = size == Size.Wide || (size == Size.Medium && app.resources.configuration.fontScale <= LARGE_TEXT)
+    val secondLine = if (state.trouble != null && !hasLastLine) lastLine else state.book
+    text.show(R.id.widget_left, hasLastLine)
+    for ((id, line) in listOf(R.id.widget_chapter to state.chapter, R.id.widget_book to secondLine, R.id.widget_left to lastLine)) {
         text.setTextViewText(id, line)
         text.setTextColor(id, if (id == R.id.widget_chapter) look.text else look.dimText)
     }
@@ -218,9 +226,15 @@ fun widgetViews(
 
 private class Skip(val button: Int, val ring: Int, val number: Int, val about: Int, val seconds: Int, val does: String)
 
-private fun emptyViews(app: Context, look: WidgetLook, size: Size) = RemoteViews(app.packageName, R.layout.widget_empty).apply {
+private fun emptyViews(app: Context, look: WidgetLook, size: Size) = RemoteViews(
+    app.packageName,
+    when (size) {
+        Size.Wide, Size.Slim -> R.layout.widget_empty
+        Size.Medium, Size.Small -> R.layout.widget_empty_small
+        Size.TinyBack, Size.Tiny -> R.layout.widget_starting
+    },
+).apply {
     show(R.id.widget_card, look.card != null)
-    show(R.id.widget_empty_text, size != Size.Tiny && size != Size.TinyBack)
     setTextColor(R.id.widget_empty_title, look.text)
     setTextColor(R.id.widget_empty_hint, look.dimText)
     setContentDescription(

@@ -37,7 +37,7 @@
         android:layout_marginTop="12dp"
         android:accessibilityHeading="true"
         android:text="@string/widget_button"
-        android:textAppearance="@style/TextAppearance.AppCompat.Title" />
+        android:textAppearance="@android:style/TextAppearance.Material.Title" />
 
     <RadioGroup
         android:id="@+id/widget_button"

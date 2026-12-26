@@ -20,12 +20,12 @@ private const val WORK_MS = 8_000L
 
 /** Android may end the process as soon as [work] is done, and not before that. */
 private fun BroadcastReceiver.whileAwake(work: suspend () -> Unit) {
-    val pending = goAsync()
+    val pending: BroadcastReceiver.PendingResult? = goAsync()
     MainScope().launch {
         try {
             withTimeoutOrNull(WORK_MS) { work() }
         } finally {
-            pending.finish()
+            pending?.finish()
         }
     }
 }

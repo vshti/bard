@@ -7,10 +7,10 @@
         <item name="android:windowBackground">@color/background</item>
     </style>
 
-    <style name="AppTheme.WidgetSettings" parent="Theme.AppCompat.Dialog">
-        <item name="android:windowNoTitle">false</item>
-        <item name="windowNoTitle">false</item>
+    <!-- Of Android itself: its screen is a plain activity, and those of AppCompat are white there. -->
+    <style name="AppTheme.WidgetSettings" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:colorBackground">#17171B</item>
+        <item name="android:colorAccent">#A99FF5</item>
         <item name="android:windowMinWidthMinor">85%</item>
-        <item name="colorAccent">#8376EF</item>
     </style>
 </resources>

@@ -63,7 +63,7 @@ fun lookOf(tint: Tint, style: Style, lightWallpaper: Boolean): WidgetLook {
 
 /** With the least room that each needs, in dp; the first that fits is the one. */
 enum class Size(val widthDp: Int, val heightDp: Int) {
-    Wide(250, 150), Slim(250, 40), Small(110, 130), TinyBack(164, 40), Tiny(110, 40)
+    Wide(310, 150), Medium(250, 150), Slim(250, 40), Small(110, 130), TinyBack(164, 40), Tiny(110, 40)
 }
 
 fun sizeFor(widthDp: Int, heightDp: Int): Size =
