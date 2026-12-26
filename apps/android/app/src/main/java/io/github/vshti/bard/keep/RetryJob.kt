@@ -62,7 +62,7 @@ object PhoneClock : Clock {
 
 private var shared: Keep? = null
 
-/** The one [Keep] of the process, for the service, the plugin and [RetryJob]. It waits for nothing. */
+/** The one [Keep] of the process, for the service, the plugin, the widget and [RetryJob]. It waits for nothing. */
 @Synchronized
 fun sharedKeep(context: Context): Keep = shared ?: context.applicationContext.let { app ->
     val disk = FolderDisk(File(app.noBackupFilesDir, "keep"))

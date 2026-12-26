@@ -11,9 +11,9 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * All there is to keeping and sending the place, for the service, the plugin and [RetryJob]. There must be
- * only one in the process, as two would write over each other's file and race for Drive: get it from
- * `sharedKeep`, and make no part of it yourself.
+ * All there is to keeping and sending the place, for the service, the plugin, the widget and [RetryJob].
+ * There must be only one in the process, as two would write over each other's file and race for Drive: get
+ * it from `sharedKeep`, and make no part of it yourself.
  *
  * What changes something takes effect in the order of the calls, one after the other in the background, so
  * it can be called from any thread, the main one too. A wait for Drive lets the next one go first. What
@@ -50,7 +50,7 @@ class Keep(
     fun save(place: HeardPlace): Deferred<Saving> = inTurn { ownership.save(place) }
     fun seek(place: HeardPlace): Deferred<Saving> = inTurn { ownership.seek(place) }
 
-    /** Before a late Play. Whoever stops waiting calls [LookTurn.end], and [undo] if that says it moved. */
+    /** Before a late Play or skip. Whoever stops waiting calls [LookTurn.end], and [undo] if that says it moved. */
     fun look(turn: LookTurn): Deferred<Look> = inTurn { lookFirst.lookFirst(turn) }
     fun undo(turn: LookTurn): Deferred<Unit> = inTurn { lookFirst.undo(turn) }
     fun settleGoTo(): Deferred<Boolean> = inTurn { store.settleGoTo() }

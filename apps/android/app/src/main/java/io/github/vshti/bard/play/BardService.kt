@@ -71,7 +71,7 @@ private const val AWAKE_MS = 10_000L
 
 private var shared: Playback? = null
 
-/** The one [Playback] of the process, for the service and the plugin. On the main thread, as all of it. */
+/** The one [Playback] of the process, for the service, the plugin and the widget. On the main thread, as all of it. */
 fun sharedPlayback(context: Context): Playback = shared ?: context.applicationContext.let { app ->
     val audio = app.getSystemService(AudioManager::class.java)
     val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bard:start")
