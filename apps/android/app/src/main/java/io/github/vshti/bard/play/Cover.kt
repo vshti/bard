@@ -3,6 +3,8 @@ package io.github.vshti.bard.play
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.widget.tintOfText
 import java.io.ByteArrayOutputStream
@@ -92,7 +94,11 @@ private fun shrinkPicture(image: ByteArray): ByteArray? {
     val small = Bitmap.createScaledBitmap(
         picture, maxOf(1, (picture.width * scale).toInt()), maxOf(1, (picture.height * scale).toInt()), true,
     )
-    return jpegOf(small)
+    if (!small.hasAlpha()) return jpegOf(small)
+    // JPEG has no transparency: see-through parts would turn black. White, as on the web (`coverImage.ts`).
+    val filled = Bitmap.createBitmap(small.width, small.height, Bitmap.Config.ARGB_8888)
+    Canvas(filled).apply { drawColor(Color.WHITE); drawBitmap(small, 0f, 0f, null) }
+    return jpegOf(filled)
 }
 
 fun jpegOf(picture: Bitmap): ByteArray =
