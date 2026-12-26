@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalCoroutinesApi::class)
+
 package io.github.vshti.bard.widget
 
 import io.github.vshti.bard.keep.Chapter
@@ -5,10 +7,16 @@ import io.github.vshti.bard.keep.HOUR
 import io.github.vshti.bard.keep.HandedBook
 import io.github.vshti.bard.keep.HandedSettings
 import io.github.vshti.bard.keep.MIN
+import io.github.vshti.bard.keep.Stored
 import io.github.vshti.bard.place.BookParts
 import io.github.vshti.bard.place.Part
 import io.github.vshti.bard.play.Spot
 import io.github.vshti.bard.play.Trouble
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -92,5 +100,72 @@ class WidgetStateTest {
         redraws.forget()
         redraws.offer(null)
         assertEquals(2, drawn)
+    }
+
+    /** The phone may not give what is stored, just after a restart: there may well be a book. */
+    @Test fun whatCantBeReadIsLeftAsItIsUnlessSignedOut() {
+        assertFalse(mayRedraw(null, signedOut = false))
+        assertTrue(mayRedraw(null, signedOut = true))
+        for (signedOut in listOf(false, true)) assertTrue(mayRedraw(Stored(), signedOut))
+    }
+
+    private var nowMs = 5_000L
+    private var screenIsOn = true
+    private var looked = 0
+    private val looks = Looks({ nowMs }, { screenIsOn }) { looked++ }
+
+    @Test fun thePlaceIsLookedAtOnceASecond() {
+        repeat(41) { // ten seconds
+            looks.position()
+            nowMs += 250
+        }
+        assertEquals(11, looked)
+    }
+
+    @Test fun withTheScreenOffThePlaceIsNotLookedAt() {
+        screenIsOn = false
+        repeat(100) {
+            looks.position()
+            nowMs += 250
+        }
+        assertEquals(0, looked)
+        screenIsOn = true
+        nowMs += 1_000
+        looks.position()
+        assertEquals(1, looked)
+    }
+
+    @Test fun aChangeIsAlwaysLookedAt() {
+        looks.position()
+        repeat(3) { looks.changed() }
+        screenIsOn = false
+        looks.changed()
+        assertEquals(5, looked)
+    }
+
+    /** What ends the process may only come once the widgets show what is now. */
+    @Test fun whoWaitsForADrawingWaitsForTheOneThatReplacedIt() = runTest {
+        val drawings = Drawings(backgroundScope)
+        val drawn = mutableListOf<Int>()
+        fun draw(n: Int) = drawings.start {
+            delay(100)
+            drawn += n
+        }
+        draw(1)
+        val waits = launch { drawings.done() }
+        for (n in 2..3) {
+            delay(50)
+            draw(n)
+        }
+        waits.join()
+        assertEquals(listOf(3), drawn)
+    }
+
+    @Test fun withNothingToDrawNobodyWaits() = runTest {
+        val drawings = Drawings(backgroundScope)
+        drawings.done()
+        drawings.start { awaitCancellation() }
+        drawings.stop()
+        drawings.done()
     }
 }

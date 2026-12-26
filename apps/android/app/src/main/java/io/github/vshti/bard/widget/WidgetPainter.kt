@@ -37,9 +37,7 @@ import io.github.vshti.bard.play.Trouble
 import io.github.vshti.bard.play.sharedCover
 import io.github.vshti.bard.play.textOf
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Sharp at the largest size, and small enough to go to the launcher. */
@@ -47,11 +45,6 @@ private const val COVER_PX = 420
 
 /** Of its shorter side: as the lyre has them. */
 private const val COVER_CORNER = 0.1f
-
-/** With letters larger than this four lines would lie under the buttons of the narrower one. */
-private const val LARGE_TEXT = 1.2f
-
-private const val POSITION_EVERY_MS = 1_000L
 
 /** [Styles] on the phone. */
 fun stylesOf(context: Context): Styles {
@@ -70,9 +63,12 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
 
     private val scope = MainScope()
     private val redraws = Redraws(::draw)
-    private var drawing: Job? = null
+    private val drawings = Drawings(scope)
+    private val looks = Looks(SystemClock::elapsedRealtime, { app.getSystemService(PowerManager::class.java).isInteractive }) {
+        // Until the disk has been read nobody knows whether there is a book.
+        if (sharedKeep(app).state != null) redraws.offer(state())
+    }
     private var cover: Cover? = null
-    private var positionAtMs: Long? = null
 
     /** Null on a phone that has no widgets. */
     private val manager: AppWidgetManager? = AppWidgetManager.getInstance(app)
@@ -86,37 +82,28 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
         }
     }
 
-    override fun changed() {
-        // Until the disk has been read nobody knows whether there is a book.
-        if (sharedKeep(app).state != null) redraws.offer(state())
-    }
+    override fun changed() = looks.changed()
+    override fun position(spot: Spot, atMs: Long) = looks.position()
 
-    override fun position(spot: Spot, atMs: Long) {
-        val now = SystemClock.elapsedRealtime()
-        if (positionAtMs.let { it != null && now - it < POSITION_EVERY_MS }) return
-        positionAtMs = now
-        // Nobody sees the bar move then. `BardService` tells when the screen is on again.
-        if (app.getSystemService(PowerManager::class.java).isInteractive) changed()
-    }
-
-    /**
-     * All of them, whether they look any different or not. The answer ends when they are drawn. When the phone doesn't
-     * give what is stored they stay as they are: there may well be a book.
-     */
-    fun redraw(): Job? {
-        if (sharedKeep(app).state == null && !isSignedOut(app)) return null
+    /** All of them, whether they look any different or not, if [mayRedraw]. */
+    fun redraw() {
+        if (!mayRedraw(sharedKeep(app).state, isSignedOut(app))) return
         redraws.forget()
         redraws.offer(state())
-        return drawing
+    }
+
+    /** As [redraw], and waits until they show what is now. */
+    suspend fun redrawn() {
+        redraw()
+        drawings.done()
     }
 
     private fun state() =
         widgetState(playback.lastBook, isSignedOut(app), playback.wantsSound, playback.problem, playback.settings)
 
     private fun draw(state: WidgetState?) {
-        drawing?.cancel()
-        if (ids.isEmpty()) return
-        drawing = scope.launch {
+        if (ids.isEmpty()) return drawings.stop()
+        drawings.start {
             val picture = state?.let { pictureOf(it.bookId) }
             val tint = state?.let { sharedCover(app).tintOf(it.bookId) } ?: DEFAULT_TINT
             val light = wallpaperIsLight()

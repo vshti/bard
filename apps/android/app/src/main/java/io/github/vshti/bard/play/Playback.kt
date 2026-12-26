@@ -15,6 +15,7 @@ import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.Saving
+import io.github.vshti.bard.keep.Sent
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.forgettingOf
 import io.github.vshti.bard.keep.TAKEOVER_MS
@@ -685,10 +686,10 @@ class Playback(
 
     /**
      * For a press with Bard closed, after which Android may end the process: the skip or the pause of just now is on
-     * disk, and in Drive if there is a connection. Without one [io.github.vshti.bard.keep.RetryJob] has it. While the
-     * screens own the place they see to that.
+     * disk. While the screens own the place they see to that. One gap is known: in the [TAKEOVER_MS] after Bard has left
+     * the screen without the page being done, a skip is only in memory, until native takes over.
      */
-    suspend fun placeSaved() {
+    suspend fun placeOnDisk() {
         moving?.join()
         // A save that came to nothing, as native took over just then, is followed by another one.
         while (true) {
@@ -696,8 +697,13 @@ class Playback(
             last.join()
             if (saving === last) break
         }
-        if (isNative) keep.sendNow().await()
     }
+
+    /**
+     * Sends it, if that is native's to do. It goes on whether anybody waits or not, and before Drive is asked
+     * [io.github.vshti.bard.keep.RetryJob] is set.
+     */
+    fun sendPlace(): Deferred<Sent>? = if (isNative) keep.sendNow() else null
 
     // ---- the book of the hand-off
 

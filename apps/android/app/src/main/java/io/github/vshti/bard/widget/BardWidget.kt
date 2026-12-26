@@ -8,22 +8,18 @@ import android.content.Intent
 import android.os.Bundle
 import io.github.vshti.bard.drive.isSignedOut
 import io.github.vshti.bard.keep.sharedKeep
-import io.github.vshti.bard.play.canStartPlaying
 import io.github.vshti.bard.play.sharedPainter
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** Android gives a broadcast ten seconds. */
-private const val WORK_MS = 8_000L
-
-/** Android may end the process as soon as [work] is done, and not before that. */
+/** Android may end the process as soon as [work] is done, and not before that. It must end within ten seconds. */
 private fun BroadcastReceiver.whileAwake(work: suspend () -> Unit) {
     val pending: BroadcastReceiver.PendingResult? = goAsync()
     MainScope().launch {
         try {
-            withTimeoutOrNull(WORK_MS) { work() }
+            work()
         } finally {
             pending?.finish()
         }
@@ -38,8 +34,10 @@ class BardWidget : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = draw(context)
 
     private fun draw(context: Context) = whileAwake {
-        sharedKeep(context).read().await()
-        sharedPainter(context).redraw()?.join()
+        withTimeoutOrNull(WORK_MS) {
+            sharedKeep(context).read().await()
+            sharedPainter(context).redrawn()
+        }
     }
 
     override fun onDeleted(context: Context, ids: IntArray) = stylesOf(context).forget(ids)
@@ -51,19 +49,17 @@ class BardWidget : AppWidgetProvider() {
  */
 class WidgetKeys : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = whileAwake {
-        val keep = sharedKeep(context)
-        keep.read().await()
-        val playback = sharedPlayback(context)
-        if (canStartPlaying(keep.state, isSignedOut(context))) {
-            when (intent.action) {
-                BACK -> playback.session.back()
-                FORWARD -> playback.session.forward()
-                PAUSE -> playback.session.pause()
-            }
-            playback.placeSaved()
-        }
-        // Also when nothing has changed: the widget may show what was before Android ended Bard.
-        sharedPainter(context).redraw()?.join()
+        pressed(
+            sharedKeep(context), sharedPlayback(context), { isSignedOut(context) },
+            act = {
+                when (intent.action) {
+                    BACK -> it.back()
+                    FORWARD -> it.forward()
+                    PAUSE -> it.pause()
+                }
+            },
+            redraw = sharedPainter(context)::redrawn,
+        )
     }
 
     companion object {

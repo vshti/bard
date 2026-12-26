@@ -2,11 +2,16 @@ package io.github.vshti.bard.widget
 
 import io.github.vshti.bard.keep.HandedBook
 import io.github.vshti.bard.keep.HandedSettings
+import io.github.vshti.bard.keep.Stored
 import io.github.vshti.bard.play.Spot
 import io.github.vshti.bard.play.Trouble
 import io.github.vshti.bard.play.shownAt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private const val MINUTE_MS = 60_000L
+private const val POSITION_EVERY_MS = 1_000L
 
 /** What the web app begins with, for a book that came without settings. */
 private const val BACK_MS = 15_000L
@@ -63,5 +68,49 @@ class Redraws(private val draw: (WidgetState?) -> Unit) {
     /** The next one is drawn whatever it is. */
     fun forget() {
         hasDrawn = false
+    }
+}
+
+/**
+ * Whether the widgets may be drawn anew. When the phone doesn't give what is stored they stay as they are, as there
+ * may well be a book; but nothing of it stays there after signing out.
+ */
+fun mayRedraw(stored: Stored?, signedOut: Boolean): Boolean = stored != null || signedOut
+
+/** When to look whether there is something new to draw: at once for a change, seldom for the place alone. */
+class Looks(private val elapsedMs: () -> Long, private val screenIsOn: () -> Boolean, private val look: () -> Unit) {
+    private var positionAtMs: Long? = null
+
+    fun changed() = look()
+
+    fun position() {
+        val now = elapsedMs()
+        if (positionAtMs.let { it != null && now - it < POSITION_EVERY_MS }) return
+        positionAtMs = now
+        // Nobody sees the bar move then. `BardService` tells when the screen is on again.
+        if (screenIsOn()) changed()
+    }
+}
+
+/** One drawing at a time: a newer one takes the place of the one before, which is of what was. */
+class Drawings(private val scope: CoroutineScope) {
+    private var latest: Job? = null
+
+    fun start(draw: suspend () -> Unit) {
+        stop()
+        latest = scope.launch { draw() }
+    }
+
+    fun stop() {
+        latest?.cancel()
+    }
+
+    /** Ends when the latest one is drawn, also if that began only during the wait. */
+    suspend fun done() {
+        while (true) {
+            val last = latest ?: return
+            last.join()
+            if (last === latest) return
+        }
     }
 }
