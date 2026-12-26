@@ -2,6 +2,7 @@
 
 package io.github.vshti.bard.widget
 
+import io.github.vshti.bard.keep.LOOK_MS
 import io.github.vshti.bard.keep.MIN
 import io.github.vshti.bard.keep.MemoryDrive
 import io.github.vshti.bard.keep.TestDisk
@@ -69,8 +70,8 @@ class WidgetPressTest {
         Bard(this, disk(), drive).run {
             stalls()
             val done = press { it.back() }
-            assertEquals(0L, done.drawnMs)
-            assertTrue("took ${done.tookMs}", done.tookMs <= 1_500)
+            assertEquals(LOOK_MS, done.drawnMs)
+            assertTrue("took ${done.tookMs}", done.tookMs <= LOOK_MS + 1_500)
             assertTrue("nothing would send it if the process ended now", retry.isSet)
         }
         // It did.
@@ -96,10 +97,10 @@ class WidgetPressTest {
     @Test fun eachOfSeveralPressesOnAStalledConnectionIsDrawnAndKept() = bard {
         ready()
         stalls()
-        repeat(3) {
+        for (looksMs in listOf(LOOK_MS, 0L, 0L)) {
             val done = press { it.back() }
-            assertEquals(0L, done.drawnMs)
-            assertTrue("took ${done.tookMs}", done.tookMs <= 1_500)
+            assertEquals(looksMs, done.drawnMs)
+            assertTrue("took ${done.tookMs}", done.tookMs <= looksMs + 1_500)
         }
         assertKept("f1", 10 * MIN - 30 * SECOND)
         assertTrue(retry.isSet)

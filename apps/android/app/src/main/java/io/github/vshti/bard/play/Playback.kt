@@ -197,8 +197,10 @@ class Playback(
     /** Heard while the screens owned the place, who may not have come to saving it. */
     private var unsaved: HeardPlace? = null
     private var saving: Job? = null
-    /** A skip that first has to load the book. */
+    /** Skips or a seek that first have to load the book, or look in Drive. */
     private var moving: Job? = null
+    /** Where they go, each from the one before. */
+    private val moves = ArrayDeque<() -> Spot>()
     private var savedAtMs = 0L
     private var newsAtMs = 0L
     private var newsBytes = 0L
@@ -213,7 +215,7 @@ class Playback(
     private val turnOfOwner = MutableStateFlow(0)
     private val undecided = MutableStateFlow(false)
 
-    /** The look in Drive that Play waits for. */
+    /** The look in Drive that Play waits for, or a skip. */
     private var looking: LookTurn? = null
 
     /** When the last look began that Drive answered, and that left nothing to the screens. */
@@ -291,6 +293,7 @@ class Playback(
     /** Loads, and stays paused. That is no listening, so nothing is saved for the new place. */
     fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long): Boolean = fromScreens {
         require(partIndex in fileIds.indices)
+        callOffMoves()
         endLook()
         if (wants) {
             follow()
@@ -353,14 +356,17 @@ class Playback(
             halt()
             if (keep.mayWebWrite()) listeners.any { it.action(Action.Pause) }
         }
-        fun back() = byOwner(Action.Back) { settings?.let { move { spotAfter(-it.skipBackMs) } } }
-        fun forward() = byOwner(Action.Forward) { settings?.let { move { spotAfter(it.skipForwardMs) } } }
+        fun back() = byOwner(Action.Back) { settings?.let { skipFromSession(-it.skipBackMs) } }
+        fun forward() = byOwner(Action.Forward) { settings?.let { skipFromSession(it.skipForwardMs) } }
 
         /** To a time in the chapter that is [shown]. */
         fun seekInChapter(positionMs: Long) {
             val (book, spot) = shown ?: return
             val to = book.spotIn(spot, positionMs)
-            byOwner(Action.Seek(to)) { move { to } }
+            byOwner(Action.Seek(to)) {
+                callOffMoves()
+                move(looks = false) { to }
+            }
         }
 
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { startSleep(it) } }
@@ -446,6 +452,7 @@ class Playback(
 
     /** As it was before anything was loaded. */
     private fun empty() {
+        callOffMoves()
         wantNoSound()
         rest?.cancel()
         letGo()
@@ -495,9 +502,10 @@ class Playback(
      * Play during that has a look of its own. Without the look it would play from here, and the screens take what
      * plays for the newest: another device's later place would be lost. And were native to move while it is asked
      * for the player and the places, the two would not belong together. A pause or a skip ends the look, and this
-     * wait.
+     * wait. The look of a skip is called off, and the skip with it, as from then on native can't look.
      */
     fun takeBack(): Deferred<GivenBack> {
+        callOffMoves()
         if (starting == null) return keep.takeBack(::liveAndSaved)
         val asked = visit
         return scope.async {
@@ -508,6 +516,7 @@ class Playback(
 
     /** It waits as [takeBack] does, as it may have to give what that gives. */
     fun returned(id: Long): Deferred<GivenBack?> {
+        callOffMoves()
         val asked = visit
         return scope.async {
             if (starting != null) afterPlay(asked)
@@ -675,13 +684,58 @@ class Playback(
         changed()
     }
 
-    /** For the session: there may be nothing loaded yet. */
-    private fun move(to: () -> Spot) {
-        if (toTake() == null) {
+    private fun skipFromSession(deltaMs: Long) = move(looks = true) { spotAfter(deltaMs) }
+
+    /**
+     * For the session: there may be nothing loaded yet. With [looks] it goes from the newer place that Drive may
+     * have, as Play does: from here it would count for more than another device's later one.
+     */
+    private fun move(looks: Boolean, to: () -> Spot) {
+        if (moving?.isActive == true) {
+            moves += to
+            return
+        }
+        // As it is at the press: a Play right after it waits for this look.
+        val mayLook = looks && !wants
+        if (toTake() == null && !(mayLook && skipLooks())) {
             if (fileIds.isNotEmpty()) moveTo(to())
             return
         }
-        moving = scope.launch { if (take()) moveTo(to()) }
+        moves += to
+        moving = scope.launch {
+            val goes = take() && (!mayLook || !skipLooks() || lookForSkip())
+            while (goes && moves.isNotEmpty()) moveTo(moves.removeFirst()())
+            moves.clear()
+        }
+    }
+
+    /**
+     * As Play, but not when this phone's place is of just now, though the pause is not: then a skip had no answer
+     * from Drive, and its place counts for more than what a look could find.
+     */
+    private fun skipLooks(): Boolean {
+        if (keep.mayWebWrite()) return false
+        val nowMs = clock.nowMs()
+        return wantsLook(nowMs) && looksFirst(keep.state, nowMs, keep.state?.lastHeardMs, lookedAtMs)
+    }
+
+    /** False when the screens are taking the place: native can't look then, and they do. */
+    private suspend fun lookForSkip(): Boolean {
+        stayAwake(true)
+        try {
+            lookFirst()
+        } finally {
+            if (!wants) stayAwake(false)
+        }
+        return !keep.screensMayCommand
+    }
+
+    /** Somebody else has the player or the place now, or the listener chose another one. */
+    private fun callOffMoves() {
+        if (moving?.isActive != true) return
+        moving?.cancel()
+        moves.clear()
+        endLook()
     }
 
     /**
@@ -806,6 +860,8 @@ class Playback(
         begin()
         starting = scope.launch {
             val hasRead = keep.read().await()
+            // Skips from just before this. With them it has started already where they lead, and this ends here.
+            moving?.join()
             noticeOwner()
             if (isForScreens()) return@launch
             if (!take()) {
@@ -857,8 +913,8 @@ class Playback(
     }
 
     /**
-     * After a long pause: is there newer listening in Drive? Then it plays from there. It takes [LOOK_MS] at
-     * most, and whatever goes wrong, it plays from here.
+     * After a long pause: is there newer listening in Drive? Then it plays, or skips, from there. It takes
+     * [LOOK_MS] at most, and whatever goes wrong, it goes on from here.
      */
     private suspend fun lookFirst() {
         val stored = keep.state
@@ -896,7 +952,7 @@ class Playback(
         changed()
     }
 
-    /** Somebody pauses, or goes elsewhere: that counts, also when the look has moved just now. */
+    /** Somebody pauses, goes elsewhere or takes the place: that counts, also when the look has moved just now. */
     private fun endLook() {
         val look = looking ?: return
         looking = null
@@ -941,7 +997,7 @@ class Playback(
 
     /** No sound is wanted any more. */
     private fun wantNoSound() {
-        endLook()
+        if (moving?.isActive != true) endLook() // else it is that of a skip, which a pause leaves alone
         stayAwake(false)
         starting?.cancel()
         starting = null
