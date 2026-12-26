@@ -247,7 +247,8 @@ export interface AppContext {
   loadCachedLibrary(opts?: { localOnly?: boolean }): Promise<boolean>;
   /** Refresh the cached tree (falls back to a full scan, A4); primes covers when changed. */
   refreshLibrary(): Promise<boolean>;
-  openBook(book: Book): Promise<ControllerOpenResult>;
+  /** `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
+  openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */
   primeCovers(): void;
   loadProgress(): Promise<void>;
@@ -342,15 +343,11 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
     };
     window.addEventListener('hashchange', onHashChange);
     try {
-      if (!plays) await ctx.handover?.ready();
-      // Only to look at it, an open book needs no answer from Drive.
-      if (plays || !isReady(book)) {
-        // The controller raises any prompt itself (plan 1.2 Task 2).
-        const result = await ctx.openBook(book);
-        // C1: a later tap overtook this open; that tap navigates.
-        if (result.kind === 'superseded') return;
-        if (plays) void ctx.controller.playOpened(book.id);
-      }
+      // The controller raises any prompt itself (plan 1.2 Task 2).
+      const result = await ctx.openBook(book, { toLook: !plays });
+      // C1: a later tap overtook this open; that tap navigates.
+      if (result.kind === 'superseded') return;
+      if (plays) void ctx.controller.playOpened(book.id);
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
       // Plan 3.1: said where the listener is, unless the book is there after all.

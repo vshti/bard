@@ -1805,6 +1805,11 @@ export class PlayerController {
     return bookId === this.bookId && !this.incoming && plays;
   }
 
+  /** Another book, or the same one anew, is about to take the place of the open one. */
+  get isSwitching(): boolean {
+    return this.incoming !== null;
+  }
+
   private get shownPlaying(): boolean {
     return this.hold?.wants.play ?? this.playing;
   }
