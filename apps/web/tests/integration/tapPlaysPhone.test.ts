@@ -113,3 +113,36 @@ test('the last book is still being opened when another one is tapped: that one i
   await wait(1_000);
   expect([state().bookId, state().playing]).toEqual([OTHER, true]);
 });
+
+test.each([100, 600, 5_000])('paused on the lock screen until the service ended, and tapped %d ms after unlocking: it plays', async (after) => {
+  await heard();
+  await phone.leave();
+  await wait(16_000);
+  phone.native.hear(20 * MIN);
+  phone.native.stop();
+  await wait(MIN);
+  phone.native.restart();
+  await wait(1_000);
+  phone.native.latencyMs = 400;
+  phone.native.showAgain();
+  await wait(after);
+  const tap = openAndShow(book());
+  await wait(8_000);
+  await tap;
+  expect([state().playing, phone.player.state, state().bookMs >= 19 * MIN]).toEqual([true, 'playing', true]);
+});
+
+test('it plays on natively, and is tapped before the place is back: the sound goes on', async () => {
+  await heard();
+  await phone.leave();
+  await wait(16_000);
+  phone.native.hear(20 * MIN);
+  phone.native.latencyMs = 400;
+  phone.player.calls.length = 0;
+  phone.native.showAgain();
+  await wait(100);
+  const tap = openAndShow(book());
+  await wait(8_000);
+  await tap;
+  expect([state().playing, phone.player.state, phone.player.calls]).toEqual([true, 'playing', []]);
+});

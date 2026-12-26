@@ -193,3 +193,40 @@ test('a book whose length nobody knows is not at its end', async () => {
   await d.controller.playOpened(BOOK);
   expect(d.state().playing).toBe(true);
 });
+
+test('beyond a length that was guessed too short, a book that was heard out stays at its end', async () => {
+  const d = device(new Drive(), 'phone');
+  const guessed = { ...FILES, unread: true };
+  await d.open(guessed);
+  await d.controller.seekBook(70 * MIN);
+  await d.hear(1, 75);
+  await d.controller.togglePlay();
+  d.player.emit('ended');
+  await settle();
+  await d.open(guessed);
+  await d.controller.playOpened(BOOK);
+  expect(d.state().playing).toBe(false);
+});
+
+test('what the listener does while Drive is asked again counts: a pause stays a pause', async () => {
+  const phone = device(new Drive(), 'phone', { follow: false });
+  await phone.open(FILES);
+  await phone.hear(0, 10);
+  await settle();
+  phone.net.offline = true;
+  await phone.open(FILES);
+  phone.net.offline = false;
+  const open = phone.sync.open.bind(phone.sync);
+  phone.sync.open = async (id) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return open(id);
+  };
+  const tapped = phone.controller.playOpened(BOOK);
+  await vi.advanceTimersByTimeAsync(200);
+  await phone.controller.togglePlay();
+  expect(phone.state().playing).toBe(true);
+  await phone.controller.togglePlay();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await tapped;
+  expect(phone.state().playing).toBe(false);
+});

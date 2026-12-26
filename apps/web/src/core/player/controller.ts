@@ -1777,26 +1777,30 @@ export class PlayerController {
     }
     if (this.lost || this.isAtEnd()) return;
     if (this.sync.lookFailed(bookId)) {
-      const gen = this.openGen;
+      const { openGen: gen, playStarted } = this;
       await this.lookFirst();
-      if (gen !== this.openGen || this.starting || this.shownPlaying) return;
+      if (playStarted !== this.playStarted || gen !== this.openGen || this.starting || this.shownPlaying) return;
       if (this.pendingDecision) this.playsOnceAnswered = true;
       if (!this.positionKnown || this.lost || this.sync.lookFailed(bookId)) return;
     }
     await this.togglePlay().catch(() => {}); // a browser may want a tap of its own for sound: Play is there
   }
 
-  /** A place beyond the length of its file means that the length was guessed too short: there is more to hear. */
+  /** A place beyond the length of its file means a length guessed too short: there is more to hear, unless it was heard out. */
   private isAtEnd(): boolean {
     const length = this.book.parts[this.at.partIndex]?.durationMs;
     if (!length) return false; // nobody knows
     const past = this.at.offsetMs - length;
-    return past <= PAST_LENGTH_MS && this.currentBookMs >= (this.timeline?.totalMs ?? Infinity) - AT_END_MS;
+    return (past <= PAST_LENGTH_MS || this.finished) && this.currentBookMs >= (this.timeline?.totalMs ?? Infinity) - AT_END_MS;
   }
 
-  /** Whether this book is heard, and no other one is being opened. */
+  /**
+   * Whether this book is heard, and no other one is being opened. After Bard was away, `playing` is what was true
+   * before: until the book is taken hold of or opened, what the native part gave back counts.
+   */
   isPlaying(bookId: string): boolean {
-    return bookId === this.bookId && !this.incoming && this.shownPlaying;
+    const plays = this.hold ? (this.hold.wants.play ?? !!this.hold.loose) : this.playing;
+    return bookId === this.bookId && !this.incoming && plays;
   }
 
   private get shownPlaying(): boolean {
