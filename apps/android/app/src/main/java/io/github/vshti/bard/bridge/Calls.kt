@@ -8,6 +8,8 @@ import io.github.vshti.bard.keep.orNull
 import io.github.vshti.bard.keep.phoneOf
 import io.github.vshti.bard.keep.sleep
 import io.github.vshti.bard.play.Playback
+import io.github.vshti.bard.widget.Tint
+import io.github.vshti.bard.widget.tintOf
 import java.io.IOException
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
@@ -38,7 +40,7 @@ class Calls(
     private val screen: Stage.Screen,
     private val playback: Playback,
     private val isSignedOut: () -> Boolean,
-    private val putCover: suspend (bookId: String, image: ByteArray?) -> Unit,
+    private val putCover: suspend (bookId: String, image: ByteArray?, tint: Tint?) -> Unit,
     private val dropToken: suspend () -> Unit,
     /** Resolves once it is on disk that nobody is signed in; false when that failed. */
     private val signOutIsOnDisk: suspend () -> Boolean,
@@ -110,7 +112,11 @@ class Calls(
     suspend fun putCover(data: JSONObject) {
         val bookId = Reader(data).id("bookId")
         val image = Reader(data).orNull("base64") { Base64.getDecoder().decode(text(it)) }
-        if (!isSignedOut()) putCover(bookId, image)
+        // Only looks: without it, or with something odd in it, the cover counts all the same.
+        val tint = data.optJSONObject("tint")?.run {
+            tintOf(optString("tint1"), optString("tint2"), optString("accent"), optString("accentOn"))
+        }
+        if (!isSignedOut()) putCover(bookId, image, tint)
     }
 
     // ---- the account
@@ -140,7 +146,7 @@ class Calls(
         try {
             playback.signOut(first).await()
         } finally {
-            putCover("", null)
+            putCover("", null, null)
         }
     }
 }

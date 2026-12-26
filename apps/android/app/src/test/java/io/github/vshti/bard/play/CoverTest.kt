@@ -1,5 +1,6 @@
 package io.github.vshti.bard.play
 
+import io.github.vshti.bard.widget.Tint
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -23,6 +24,27 @@ class CoverTest {
             assertNull(of("other"))
         }
         assertEquals(emptyList<String>(), dir.list()!!.filter { "secret" in it })
+    }
+
+    @Test fun itsColoursStayWithIt() {
+        val tint = Tint(1, -2, 3, -4)
+        cover().put("a", ByteArray(100), tint)
+        cover().run {
+            open("a")
+            assertEquals(tint, tintOf("a"))
+            assertNull(tintOf("b"))
+            put("a", ByteArray(100)) // an edited cover whose colours nobody could tell
+            assertNull(tintOf("a"))
+        }
+        cover().run {
+            open("a")
+            assertArrayEquals(small, of("a"))
+            assertNull(tintOf("a"))
+            put("a", ByteArray(100), tint)
+            put("", null)
+            assertNull(tintOf("a"))
+        }
+        assertEquals(0, dir.list()!!.size)
     }
 
     @Test fun oneAtATime() {

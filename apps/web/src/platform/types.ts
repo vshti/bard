@@ -175,6 +175,12 @@ export interface BackButton {
   leaveScreen(): void;
 }
 
+/** Android's widget (plan 3.3). */
+export interface WidgetTaps {
+  /** `cb` hears which book to show in the player, also of a tap from before, until what this returns is called. */
+  handle(cb: (bookId: string) => void): () => void;
+}
+
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
 export interface ScreenLock {
   /** False where the platform cannot do it: the button is hidden there. */

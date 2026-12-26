@@ -34,6 +34,7 @@ import type {
   PlayerTrouble,
   ScreenLock,
   Silence,
+  WidgetTaps,
 } from '../../platform/types';
 import {
   PlaceNotSavedError,
@@ -223,6 +224,8 @@ export interface AppContext {
   handover?: Handover;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
+  /** Plan 3.3: only on Android. */
+  widgetTaps?: WidgetTaps;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
@@ -323,10 +326,10 @@ export function isReady(book: Book): boolean {
 
 /**
  * Opens a book from any tile (cover grid, Continue hero), plays it and goes to
- * the player. Other-device / conflict results raise the modal prompt; when no
+ * the player. `plays: false` only opens it, for Android's widget: a book that plays goes on. Other-device / conflict results raise the modal prompt; when no
  * service worker can serve audio the user stays put — the banner says why.
  */
-export async function openAndShow(book: Book): Promise<void> {
+export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
   const ctx = getAppContext();
   if (ctx) {
     // Whoever goes to another screen while the book loads stays there.
@@ -342,7 +345,7 @@ export async function openAndShow(book: Book): Promise<void> {
       const result = await ctx.openBook(book);
       // C1: a later tap overtook this open; that tap navigates.
       if (result.kind === 'superseded') return;
-      void ctx.controller.playOpened(book.id);
+      if (plays) void ctx.controller.playOpened(book.id);
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
       // Plan 3.1: said where the listener is, unless the book is there after all.

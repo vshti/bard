@@ -196,6 +196,8 @@ class Playback(
     /** Heard while the screens owned the place, who may not have come to saving it. */
     private var unsaved: HeardPlace? = null
     private var saving: Job? = null
+    /** A skip that first has to load the book. */
+    private var moving: Job? = null
     private var savedAtMs = 0L
     private var newsAtMs = 0L
     private var newsBytes = 0L
@@ -265,6 +267,12 @@ class Playback(
                 next != null -> next.handoff.book to spotOf(next)
                 else -> stored?.handoff?.book?.takeIf(::isLoaded)?.to(placeNow())
             }
+        }
+
+    /** As [shown], and also while the screens have the place and nothing is loaded yet. */
+    val lastBook: Pair<HandedBook, Spot>?
+        get() = shown ?: keep.state?.takeUnless { it.forgets }?.let { stored ->
+            stored.handoff?.let { it.book to spotOf(Next(it, stored.goTo ?: stored.place, chosen = false)) }
         }
 
     /** The player as it is, for the screens. It may be called on any thread. */
@@ -672,7 +680,13 @@ class Playback(
             if (fileIds.isNotEmpty()) moveTo(to())
             return
         }
-        scope.launch { if (take()) moveTo(to()) }
+        moving = scope.launch { if (take()) moveTo(to()) }
+    }
+
+    /** Once the skip or the pause of just now is on disk, for whoever may end the process after that. */
+    suspend fun placeSaved() {
+        moving?.join()
+        saving?.join()
     }
 
     // ---- the book of the hand-off

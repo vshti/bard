@@ -1,4 +1,4 @@
-import type { BardNative, BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, PhoneSettings, Progress } from './bridge';
+import type { BardNative, BardPlugin, CoverTint, GivenBack, Handoff, NativeCode, NativeEvent, PhoneSettings, Progress } from './bridge';
 
 type Type = NativeEvent['type'];
 type EventOf<T extends Type> = Extract<NativeEvent, { type: T }>;
@@ -100,8 +100,8 @@ export class NativeLink implements BardNative {
   setSleep(sleep: Handoff['sleep']): Promise<void> {
     return this.plugin.setSleep({ sleep });
   }
-  putCover(bookId: string, base64: string | null): Promise<void> {
-    return this.plugin.putCover({ bookId, base64 });
+  putCover(bookId: string, base64: string | null, tint: CoverTint | null): Promise<void> {
+    return this.plugin.putCover({ bookId, base64, tint });
   }
   onScreen(cb: (e: { shown: boolean; atMs: number }) => void): () => void {
     const stop = this.on('screen', cb);

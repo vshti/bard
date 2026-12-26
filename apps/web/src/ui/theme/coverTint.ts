@@ -248,19 +248,30 @@ export function applyBookTint(c: { primary: string; secondary: string; accent?: 
 
 /** Plan 1.3 Task 0: extracts tint from a cover Blob into --book-* variables. */
 export async function applyBookTintFromBlob(blob: Blob, seed?: string): Promise<void> {
+  const colors = await colorsOfBlob(blob, seed);
+  if (colors) applyBookTint(colors);
+}
+
+/** Null when they can't be told; it never throws, as tinting is cosmetic. */
+async function colorsOfBlob(blob: Blob, seed?: string): Promise<CoverColors | null> {
   try {
-    if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return;
+    if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') return null;
     const bitmap = await createImageBitmap(blob);
     const canvas = new OffscreenCanvas(32, 32);
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return null;
     ctx.drawImage(bitmap, 0, 0, 32, 32);
     bitmap.close();
-    const { data } = ctx.getImageData(0, 0, 32, 32);
-    applyBookTint(dominantColors(data, seed));
+    return dominantColors(ctx.getImageData(0, 0, 32, 32).data, seed);
   } catch {
-    // Tinting is cosmetic; ignore decode failures.
+    return null;
   }
+}
+
+/** Plan 3.3: the colours the player shows for a cover, for Android's widget. */
+export async function tintOfBlob(blob: Blob, seed?: string): Promise<Tint | null> {
+  const colors = await colorsOfBlob(blob, seed);
+  return colors && tintFromColors(colors);
 }
 
 /**

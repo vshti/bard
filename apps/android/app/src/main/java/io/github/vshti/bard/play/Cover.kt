@@ -3,6 +3,8 @@ package io.github.vshti.bard.play
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import io.github.vshti.bard.widget.Tint
+import io.github.vshti.bard.widget.tintOfText
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -15,26 +17,32 @@ private const val MOST_BYTES = 12 * 1024 * 1024
 private const val LONG_SIDE = 512
 
 /**
- * The cover of the last book, for the notification. It is in the app's own folder, one at a time.
- * [put] and [open] use the disk, so not on the main thread; [of] doesn't.
+ * The cover of the last book and its colours, for the notification and the widget. It is in the app's own folder, one at a time.
+ * [put] and [open] use the disk, so not on the main thread; [of] and [tintOf] don't.
  */
 class Cover(private val folder: File, private val shrink: (ByteArray) -> ByteArray?) {
     @Volatile
-    private var current: Pair<String, ByteArray>? = null
+    private var current: Shown? = null
 
-    fun of(bookId: String): ByteArray? = current?.takeIf { it.first == bookId }?.second
+    private class Shown(val bookId: String, val image: ByteArray, val tint: Tint?)
+
+    fun of(bookId: String): ByteArray? = current?.takeIf { it.bookId == bookId }?.image
+
+    /** Null also for a cover that came without. */
+    fun tintOf(bookId: String): Tint? = current?.takeIf { it.bookId == bookId }?.tint
 
     /** Null, and what is no picture or far too large, takes the one that is there away. */
     @Synchronized
-    fun put(bookId: String, image: ByteArray?) {
+    fun put(bookId: String, image: ByteArray?, tint: Tint? = null) {
         clear()
         val small = image?.takeIf { it.size <= MOST_BYTES }?.let(shrink) ?: return
-        current = bookId to small
+        current = Shown(bookId, small, tint)
         try {
             folder.mkdirs()
             val new = File(folder, "new")
             new.writeBytes(small)
             if (!new.renameTo(fileOf(bookId))) new.delete()
+            if (tint != null) tintFileOf(bookId).writeText(tint.asText())
         } catch (_: IOException) {
             // Only without it after a restart.
         }
@@ -42,12 +50,19 @@ class Cover(private val folder: File, private val shrink: (ByteArray) -> ByteArr
 
     @Synchronized
     fun open(bookId: String) {
-        if (current?.first == bookId) return
+        if (current?.bookId == bookId) return
         current = try {
-            fileOf(bookId).takeIf { it.exists() }?.let { bookId to it.readBytes() }
+            fileOf(bookId).takeIf { it.exists() }?.let { Shown(bookId, it.readBytes(), readTint(bookId)) }
         } catch (_: IOException) {
             null
         }
+    }
+
+    /** Without its colours the cover still counts. */
+    private fun readTint(bookId: String): Tint? = try {
+        tintFileOf(bookId).takeIf { it.exists() }?.let { tintOfText(it.readText()) }
+    } catch (_: IOException) {
+        null
     }
 
     private fun clear() {
@@ -58,6 +73,8 @@ class Cover(private val folder: File, private val shrink: (ByteArray) -> ByteArr
     /** The id itself is a file id of Drive, so it isn't in a name. */
     private fun fileOf(bookId: String) =
         File(folder, MessageDigest.getInstance("SHA-256").digest(bookId.toByteArray()).joinToString("") { "%02x".format(it) })
+
+    private fun tintFileOf(bookId: String) = File(fileOf(bookId).path + ".tint")
 }
 
 /** A JPEG of at most [LONG_SIDE] pixels; null for what is no picture. */

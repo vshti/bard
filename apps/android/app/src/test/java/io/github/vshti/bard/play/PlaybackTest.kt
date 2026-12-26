@@ -1726,6 +1726,41 @@ class PlaybackTest {
         assertEquals(1, engine.log.size)
     }
 
+    // ---- the widget, with Bard closed
+
+    @Test fun aStepBackWithBardClosedIsOnDiskBeforeItEnds() {
+        bard { ready() }
+        bard {
+            keep.read().await()
+            session.back()
+            playback.placeSaved()
+            assertKept("f1", 10 * MIN - 10 * SECOND)
+            assertFalse(playback.wantsSound)
+            assertEquals(0, services)
+        }
+        bard {
+            keep.read().await()
+            assertKept("f1", 10 * MIN - 10 * SECOND)
+        }
+    }
+
+    @Test fun withNothingToMoveThereIsNothingToWaitFor() = bard {
+        keep.read().await()
+        session.back()
+        playback.placeSaved()
+        assertNull(playback.lastBook)
+    }
+
+    /** The page has the place and hasn't opened the book: it is still the last one. */
+    @Test fun theLastBookIsKnownWhileBardOpens() {
+        bard { ready() }
+        bard {
+            opens()
+            assertNull(playback.shown)
+            assertEquals("b1" to Spot(0, 10 * MIN), playback.lastBook!!.let { it.first.id to it.second })
+        }
+    }
+
     // ---- who owns the place
 
     @Test fun offScreenTheScreensCommandNothing() = bard {

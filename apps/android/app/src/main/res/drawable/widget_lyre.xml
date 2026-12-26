@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- docs/brand/bard-mark.svg, on the purple of the icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="140dp" android:height="140dp" android:viewportWidth="520" android:viewportHeight="520">
+    <path android:fillColor="#241D40" android:pathData="M52,0H468A52,52 0 0 1 520,52V468A52,52 0 0 1 468,520H52A52,52 0 0 1 0,468V52A52,52 0 0 1 52,0Z" />
+    <group android:translateX="4" android:translateY="-6">
+        <path android:strokeColor="#F2F0FA" android:strokeWidth="26" android:strokeLineCap="round" android:strokeLineJoin="round"
+            android:pathData="M208,396C150,378 124,300 158,236C176,202 168,166 136,138M304,396C362,378 388,300 354,236C336,202 344,166 376,138M198,398H314M150,204H362" />
+        <path android:strokeColor="#F0BD78" android:strokeWidth="11" android:strokeLineCap="round"
+            android:pathData="M220,206V386M256,206V384M292,206V386" />
+    </group>
+</vector>

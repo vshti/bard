@@ -51,6 +51,9 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
          */
         internal val rests: Boolean get() = !shown && !(acts && playback.mayWebWrite())
 
+        /** The book of a tap on the widget, for a page that isn't there yet. */
+        private var tapped: String? = null
+
         /** Each Back that the page has not acted on yet, with its limit. */
         private val backs = mutableMapOf<Long, Job>()
 
@@ -96,6 +99,13 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             toldSilence = null
             tellSilence()
             playback.problem?.let { tell(JSONObject().put("type", "trouble").put("trouble", it.name)) }
+            tapped?.let(::openPlayer)
+        }
+
+        /** The widget was tapped: the page is to show that book in the player, also when it is only on its way. */
+        fun openPlayer(bookId: String) {
+            tapped = bookId.takeUnless { isFront }
+            if (isFront) tell(JSONObject().put("type", "openPlayer").put("bookId", bookId))
         }
 
         /** Android loads a page. */

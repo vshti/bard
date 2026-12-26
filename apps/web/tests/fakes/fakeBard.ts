@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, GivenBack, Handoff, NativeCode, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, CoverTint, GivenBack, Handoff, NativeCode, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -147,6 +147,10 @@ export class FakeBard implements BardPlugin {
     this.native.trouble = trouble;
     this.event({ type: 'trouble', trouble });
   }
+  /** The widget was tapped. */
+  tapWidget(bookId: string): void {
+    this.event({ type: 'openPlayer', bookId });
+  }
   /** Android's Back. */
   back(): void {
     const id = ++this.lastBack;
@@ -258,7 +262,7 @@ export class FakeBard implements BardPlugin {
   returned({ id }: { id: number }): Promise<{ back: GivenBack | null }> {
     return this.call('returned', async () => ({ back: await this.native.returned(id).catch((e) => this.offScreen(e)) }));
   }
-  putCover(o: { bookId: string; base64: string | null }): Promise<void> {
+  putCover(o: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void> {
     return this.call('putCover', () => void this.account.covers.push(copy(o)));
   }
 

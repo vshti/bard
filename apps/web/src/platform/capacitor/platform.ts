@@ -41,10 +41,17 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
         // Without an answer Bard goes to the background by itself.
         void plugin.actOnBack({ id }).then(({ act }) => act && (onBack ?? leaveScreen)(), () => {});
       });
+      link.on('openPlayer', ({ bookId }) => {
+        if (onTap) onTap(bookId);
+        else tapped = bookId;
+      });
     }
     return link;
   };
   let onBack: (() => void) | null = null;
+  let onTap: ((bookId: string) => void) | null = null;
+  /** The widget can start Bard, so a tap comes before anybody is there to act on it. */
+  let tapped: string | null = null;
   const leaveScreen = (): void => void plugin.leaveScreen().catch(() => {});
   let auth: NativeAuth | null = null;
   return {
@@ -70,6 +77,17 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
         };
       },
       leaveScreen,
+    },
+    widgetTaps: {
+      handle(cb) {
+        onTap = cb;
+        const missed = tapped;
+        tapped = null;
+        if (missed !== null) cb(missed);
+        return () => {
+          if (onTap === cb) onTap = null;
+        };
+      },
     },
     createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
   };

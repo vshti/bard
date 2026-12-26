@@ -12,4 +12,21 @@
     <string name="trouble_file_changed">This file changed in Drive. Press play to go on.</string>
     <string name="trouble_cant_play">This file can’t be played. Your place is saved.</string>
     <string name="trouble_phone_file">Bard can’t read its own data on this phone. Nothing is wrong with your book.</string>
+    <string name="widget_about">The book you are listening to, with its buttons</string>
+    <string name="widget_left">%1$d min left in chapter</string>
+    <string name="widget_no_connection">No connection. Place saved.</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_back">Back %1$d seconds</string>
+    <string name="widget_forward">Forward %1$d seconds</string>
+    <string name="widget_empty_title">Nothing playing yet</string>
+    <string name="widget_empty_hint">Tap to choose a book in Bard.</string>
+    <string name="widget_background">Widget background</string>
+    <string name="widget_background_cover">Colours from the cover</string>
+    <string name="widget_background_none">None</string>
+    <string name="widget_button">Play button</string>
+    <string name="widget_button_cover">Coloured</string>
+    <string name="widget_button_muted">Muted</string>
+    <string name="widget_button_clear">Icon only</string>
+    <string name="widget_done">Done</string>
 </resources>

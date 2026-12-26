@@ -299,6 +299,8 @@ export type NativeEvent =
   | { type: 'trouble'; trouble: Trouble }
   /** Android's Back: `actOnBack` with this `id` goes before anything is done for it. */
   | { type: 'back'; id: number }
+  /** The widget was tapped: Bard is to show this book in the player. It plays, or rests, as before. */
+  | { type: 'openPlayer'; bookId: string }
   /** Somebody pressed a button elsewhere, and the player is the screens'. */
   | { type: 'action'; action: 'play'; atMs: number }
   | { type: 'action'; action: 'pause'; atMs: number }
@@ -306,6 +308,14 @@ export type NativeEvent =
   | { type: 'action'; action: 'forward'; atMs: number }
   | { type: 'action'; action: 'seek'; partIndex: number; offsetMs: number; atMs: number }
   | { type: 'action'; action: 'sleep'; sleep: Handoff['sleep']; atMs: number };
+
+/** The colours of a cover for the widget, each as `#rrggbb`. */
+export interface CoverTint {
+  tint1: string;
+  tint2: string;
+  accent: string;
+  accentOn: string;
+}
 
 /** Why the native part rejects a call, as the `code` of the error. It never says more. */
 export type NativeCode = 'refused' | 'not-on-screen' | 'disk' | 'bad-call' | 'failed' | 'needs-ui' | 'network';
@@ -346,7 +356,7 @@ export interface BardPlugin {
   takeBack(): Promise<GivenBack>;
   returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
   /** For the notification. Null: the book has none any more. */
-  putCover(options: { bookId: string; base64: string | null }): Promise<void>;
+  putCover(options: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void>;
 
   /** False after a sign-out and before the first sign-in. It asks nobody. */
   isSignedIn(): Promise<{ signedIn: boolean }>;
