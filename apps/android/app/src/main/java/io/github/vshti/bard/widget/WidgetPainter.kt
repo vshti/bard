@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
@@ -59,7 +60,8 @@ fun stylesOf(context: Context): Styles {
  * [widgetState] and [lookOf].
  */
 class WidgetPainter(private val app: Context, private val playback: Playback) : PlaybackListener {
-    private class Cover(val from: ByteArray, val picture: Bitmap?)
+    /** With its corners cut off for the look that has it on a card, and as it is. */
+    private class Pictures(val from: ByteArray, val rounded: Bitmap?, val whole: Bitmap?)
 
     private val scope = MainScope()
     private val redraws = Redraws(::draw)
@@ -68,7 +70,7 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
         // Until the disk has been read nobody knows whether there is a book.
         if (sharedKeep(app).state != null) redraws.offer(state())
     }
-    private var cover: Cover? = null
+    private var pictures: Pictures? = null
 
     /** Null on a phone that has no widgets. */
     private val manager: AppWidgetManager? = AppWidgetManager.getInstance(app)
@@ -104,20 +106,22 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
     private fun draw(state: WidgetState?) {
         if (ids.isEmpty()) return drawings.stop()
         drawings.start {
-            val picture = state?.let { pictureOf(it.bookId) }
+            val pictures = state?.let { picturesOf(it.bookId) }
             val tint = state?.let { sharedCover(app).tintOf(it.bookId) } ?: DEFAULT_TINT
             val light = wallpaperIsLight()
             val styles = stylesOf(app)
-            for (id in ids) manager?.updateAppWidget(id, widget(id, state, picture, tint, styles.of(id), light))
+            for (id in ids) manager?.updateAppWidget(id, widget(id, state, pictures, tint, styles.of(id), light))
         }
     }
 
     /** Null: the book has none. It is opened once. */
-    private suspend fun pictureOf(bookId: String): Bitmap? {
+    private suspend fun picturesOf(bookId: String): Pictures? {
         val all = sharedCover(app)
         val image = all.of(bookId) ?: withContext(Dispatchers.IO) { all.open(bookId); all.of(bookId) } ?: return null
-        cover?.takeIf { it.from === image }?.let { return it.picture }
-        return withContext(Dispatchers.IO) { rounded(image) }.also { cover = Cover(image, it) }
+        pictures?.takeIf { it.from === image }?.let { return it }
+        return withContext(Dispatchers.IO) {
+            Pictures(image, rounded(image), BitmapFactory.decodeByteArray(image, 0, image.size))
+        }.also { pictures = it }
     }
 
     private fun wallpaperIsLight(): Boolean = Build.VERSION.SDK_INT >= 31 &&
@@ -126,19 +130,20 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
 
     // ---- one widget
 
-    private fun widget(id: Int, state: WidgetState?, picture: Bitmap?, tint: Tint, style: Style, light: Boolean): RemoteViews {
-        fun at(size: Size) = widgetViews(app, state, picture, tint, style, light, size)
-        if (Build.VERSION.SDK_INT >= 31) {
-            return RemoteViews(LEAST.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to at(it.size) })
-        }
+    private fun widget(id: Int, state: WidgetState?, pictures: Pictures?, tint: Tint, style: Style, light: Boolean): RemoteViews {
+        val isFull = state != null && style.background == Background.Full
+        fun at(size: Size) = widgetViews(app, state, pictures?.rounded, tint, style, light, size)
+        if (Build.VERSION.SDK_INT >= 31) return RemoteViews(
+            if (isFull) FULL.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to fullViews(app, state!!, pictures?.whole, tint, it) }
+            else LEAST.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to at(it.size) },
+        )
         // Upright the phone gives it the least width and the most height, sideways the other way round.
-        val room = manager!!.getAppWidgetOptions(id)
-        val upright = sizeFor(
-            room.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH), room.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT),
-        )
-        val sideways = sizeFor(
-            room.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH), room.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT),
-        )
+        val options = manager!!.getAppWidgetOptions(id)
+        val upright = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH) to options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        val sideways = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH) to options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+        fun at(room: Pair<Int, Int>) =
+            if (isFull) fullViews(app, state!!, pictures?.whole, tint, fullFor(room.first, room.second), room)
+            else at(sizeFor(room.first, room.second))
         return if (upright == sideways) at(upright) else RemoteViews(at(sideways), at(upright))
     }
 }
@@ -170,13 +175,7 @@ fun widgetViews(
     if (picture != null) views.setImageViewBitmap(R.id.widget_cover, picture)
     else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_lyre)
 
-    fun wordsOf(line: Line): String = when (line) {
-        Line.Chapter -> state.chapter
-        Line.Book -> state.book
-        Line.Left -> app.getString(R.string.widget_left, state.minutesLeft)
-        Line.Trouble -> app.getString(if (state.trouble == Trouble.NoConnection) R.string.widget_no_connection else textOf(state.trouble!!))
-        Line.Blank -> ""
-    }
+    fun wordsOf(line: Line) = wordsOf(app, state, line)
     val shown = shownOn(size, state, app.resources.configuration.fontScale)
     val text = RemoteViews(app.packageName, if (look.shadow) R.layout.widget_text_shadow else R.layout.widget_text)
     listOf(R.id.widget_chapter, R.id.widget_book, R.id.widget_left).forEachIndexed { i, id ->
@@ -190,6 +189,24 @@ fun widgetViews(
     views.removeAllViews(R.id.widget_text)
     views.addView(R.id.widget_text, text)
 
+    views.skips(app, state, shown.controls, look.text)
+    views.show(R.id.widget_play_circle, look.button != null)
+    look.button?.let { views.paint(R.id.widget_play_circle, it) }
+    views.play(app, state, look.onButton)
+    views.about(app, listOf(state.chapter, state.book, wordsOf(state.lastLine)))
+    return views
+}
+
+private fun wordsOf(app: Context, state: WidgetState, line: Line): String = when (line) {
+    Line.Chapter -> state.chapter
+    Line.Book -> state.book
+    Line.Left -> app.getString(R.string.widget_left, state.minutesLeft)
+    Line.Trouble -> app.getString(if (state.trouble == Trouble.NoConnection) R.string.widget_no_connection else textOf(state.trouble!!))
+    Line.Blank -> ""
+}
+
+/** Those of [controls], in that colour. */
+private fun RemoteViews.skips(app: Context, state: WidgetState, controls: List<Control>, colour: Int) {
     val skips = listOf(
         Skip(
             Control.Back, R.id.widget_back, R.id.widget_back_ring, R.id.widget_back_seconds, R.string.widget_back,
@@ -200,30 +217,120 @@ fun widgetViews(
             state.forwardSeconds, WidgetKeys.FORWARD,
         ),
     )
-    for (skip in skips.filter { it.control in shown.controls }) {
-        views.paint(skip.ring, look.text)
-        views.setTextColor(skip.number, look.text)
-        views.setTextViewText(skip.number, skip.seconds.toString())
-        views.setContentDescription(skip.button, app.getString(skip.about, skip.seconds))
-        views.setOnClickPendingIntent(skip.button, widgetKey(app, skip.does))
+    for (skip in skips.filter { it.control in controls }) {
+        paint(skip.ring, colour)
+        setTextColor(skip.number, colour)
+        setTextViewText(skip.number, skip.seconds.toString())
+        setContentDescription(skip.button, app.getString(skip.about, skip.seconds))
+        setOnClickPendingIntent(skip.button, widgetKey(app, skip.does))
     }
-    views.show(R.id.widget_play_circle, look.button != null)
-    look.button?.let { views.paint(R.id.widget_play_circle, it) }
-    views.setImageViewResource(R.id.widget_play_icon, if (state.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
-    views.paint(R.id.widget_play_icon, look.onButton)
-    views.setContentDescription(R.id.widget_play, app.getString(if (state.playing) R.string.widget_pause else R.string.widget_play))
-    views.setOnClickPendingIntent(R.id.widget_play, if (state.playing) widgetKey(app, WidgetKeys.PAUSE) else playKey(app))
+}
 
-    views.setContentDescription(
-        android.R.id.background, listOf(state.chapter, state.book, wordsOf(state.lastLine)).filter { it.isNotEmpty() }.joinToString(". "),
-    )
-    views.setOnClickPendingIntent(android.R.id.background, openBard(app, OPEN_PLAYER))
-    return views
+private fun RemoteViews.play(app: Context, state: WidgetState, colour: Int) {
+    setImageViewResource(R.id.widget_play_icon, if (state.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
+    paint(R.id.widget_play_icon, colour)
+    setContentDescription(R.id.widget_play, app.getString(if (state.playing) R.string.widget_pause else R.string.widget_play))
+    setOnClickPendingIntent(R.id.widget_play, if (state.playing) widgetKey(app, WidgetKeys.PAUSE) else playKey(app))
+}
+
+/** What is read out for the widget itself, and a tap on it. */
+private fun RemoteViews.about(app: Context, words: List<String>) {
+    setContentDescription(android.R.id.background, words.filter { it.isNotEmpty() }.joinToString(". "))
+    setOnClickPendingIntent(android.R.id.background, openBard(app, OPEN_PLAYER))
 }
 
 private class Skip(
     val control: Control, val button: Int, val ring: Int, val number: Int, val about: Int, val seconds: Int, val does: String,
 )
+
+/**
+ * [Background.Full]. From Android 12 on the layout cuts off the corners; before it [roomDp], the size of the widget, is
+ * needed for a [picture] that has the shape already.
+ */
+@SuppressLint("RemoteViewLayout")
+fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, full: Full, roomDp: Pair<Int, Int>? = null): RemoteViews {
+    val views = RemoteViews(
+        app.packageName,
+        when (full.layout) {
+            FullLayout.Row -> R.layout.widget_full_row
+            FullLayout.Across -> R.layout.widget_full_across
+            FullLayout.Side -> R.layout.widget_full_side
+        },
+    )
+    val density = app.resources.displayMetrics.density
+    val across = full.layout == FullLayout.Across
+    views.paint(R.id.widget_card, tint.tint1)
+    views.paint(R.id.widget_card_fade, tint.tint2)
+    if (across) {
+        views.show(R.id.widget_cover, picture != null)
+        views.show(R.id.widget_scrim, picture != null)
+        // The cover says which book it is.
+        views.show(R.id.widget_book, picture == null)
+        views.setTextViewText(R.id.widget_book, state.book)
+    } else views.setInt(R.id.widget_cover, "setMaxWidth", (full.coverDp * density).toInt())
+    val shaped = if (picture != null && roomDp != null) shaped(picture, full, roomDp, app.resources.getDimension(R.dimen.widget_corner) / density) else picture
+    if (shaped != null) views.setImageViewBitmap(R.id.widget_cover, shaped)
+    else if (!across) views.setImageViewResource(R.id.widget_cover, R.drawable.widget_lyre)
+
+    val trouble = if (state.trouble != null) wordsOf(app, state, Line.Trouble) else null
+    val (first, second) = state.bookMinutesLeft?.let { timeLeft(app, it) } ?: ("" to "")
+    val left = "$first $second".trim()
+    views.show(R.id.widget_words, full.words)
+    if (across) {
+        views.show(R.id.widget_hours, trouble == null)
+        views.setTextViewText(R.id.widget_hours, first)
+        views.setTextViewText(R.id.widget_left, trouble ?: second)
+    } else {
+        views.setTextViewText(R.id.widget_chapter, state.chapter)
+        views.setTextViewText(R.id.widget_left, trouble ?: left)
+        if (full.layout == FullLayout.Side) {
+            views.setTextViewText(R.id.widget_book, state.book)
+            views.show(R.id.widget_book, app.resources.configuration.fontScale <= LARGE_TEXT)
+        }
+    }
+
+    views.show(R.id.widget_back, full.back)
+    views.show(R.id.widget_forward, full.forward)
+    views.skips(app, state, listOfNotNull(Control.Back.takeIf { full.back }, Control.Forward.takeIf { full.forward }), Color.WHITE)
+    views.paint(R.id.widget_play_circle, DISC)
+    views.paint(R.id.widget_track, RING_REST)
+    views.paint(R.id.widget_bar, tint.accent)
+    views.setInt(R.id.widget_bar, "setImageLevel", state.bookPercent * 100)
+    views.play(app, state, Color.WHITE)
+    views.about(
+        app, listOf(state.chapter, state.book, if (left.isEmpty()) "" else app.getString(R.string.widget_left_in_book, left), wordsOf(app, state, state.lastLine)),
+    )
+    return views
+}
+
+/** On two lines: "9 hr" and "35 min left", or "35 min" and "left". */
+private fun timeLeft(app: Context, all: Int): Pair<String, String> {
+    val (hours, minutes) = hoursAndMinutes(all)
+    val left = app.getString(R.string.widget_time_left)
+    val rest = minutes?.let { app.getString(R.string.widget_minutes, it) }
+    return if (hours == null) rest.orEmpty() to left
+    else app.getString(R.string.widget_hours, hours) to listOfNotNull(rest, left).joinToString(" ")
+}
+
+/** Cut to the place it gets in a widget of [roomDp], with the corners of the widget off. */
+private fun shaped(picture: Bitmap, full: Full, roomDp: Pair<Int, Int>, cornerDp: Float): Bitmap {
+    val (room, high) = maxOf(roomDp.first, 1).toFloat() to maxOf(roomDp.second, 1).toFloat()
+    val across = full.layout == FullLayout.Across
+    val wide = if (across) room else minOf(high * picture.width / picture.height, full.coverDp.toFloat())
+    // No more pixels than the picture has.
+    val scale = minOf(picture.width / wide, picture.height / high)
+    val cut = Bitmap.createBitmap(maxOf(1, (wide * scale).toInt()), maxOf(1, (high * scale).toInt()), Bitmap.Config.ARGB_8888)
+    val corner = cornerDp * scale
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply { setTranslate((cut.width - picture.width) / 2f, (cut.height - picture.height) / 2f) })
+        }
+    }
+    // At the side only its left corners are those of the widget: the right ones fall outside.
+    val end = if (across) cut.width.toFloat() else cut.width + corner
+    Canvas(cut).drawRoundRect(0f, 0f, end, cut.height.toFloat(), corner, corner, paint)
+    return cut
+}
 
 /** Without a book to show. */
 fun emptyLayout(size: Size, shadow: Boolean): Int = when (size) {

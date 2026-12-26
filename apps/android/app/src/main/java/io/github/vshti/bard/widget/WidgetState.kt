@@ -6,6 +6,7 @@ import io.github.vshti.bard.keep.Stored
 import io.github.vshti.bard.play.Spot
 import io.github.vshti.bard.play.Trouble
 import io.github.vshti.bard.play.shownAt
+import io.github.vshti.bard.play.totalMs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -26,6 +27,9 @@ data class WidgetState(
     val percent: Int,
     /** In the chapter, at normal speed; null when nobody knows its length. */
     val minutesLeft: Int?,
+    /** Of the whole book, as the two before it. */
+    val bookPercent: Int,
+    val bookMinutesLeft: Int?,
     val playing: Boolean,
     val trouble: Trouble?,
     val backSeconds: Int,
@@ -40,18 +44,25 @@ fun widgetState(
     val (book, spot) = shown
     val chapter = book.shownAt(spot)
     val known = chapter.lengthMs > 0
+    val total = book.totalMs
+    val at = (chapter.startMs + chapter.positionMs).coerceIn(0, total)
     return WidgetState(
         bookId = book.id,
         chapter = chapter.title,
         book = book.title,
         percent = if (known) (chapter.positionMs * 100 / chapter.lengthMs).toInt() else 0,
-        minutesLeft = if (known) ((chapter.lengthMs - chapter.positionMs + MINUTE_MS - 1) / MINUTE_MS).toInt() else null,
+        minutesLeft = if (known) minutesOf(chapter.lengthMs - chapter.positionMs) else null,
+        bookPercent = if (total > 0) (at * 100 / total).toInt() else 0,
+        bookMinutesLeft = if (total > 0) minutesOf(total - at) else null,
         playing = wantsSound,
         trouble = trouble,
         backSeconds = ((settings?.skipBackMs ?: BACK_MS) / 1_000).toInt(),
         forwardSeconds = ((settings?.skipForwardMs ?: FORWARD_MS) / 1_000).toInt(),
     )
 }
+
+/** Begun ones count. */
+private fun minutesOf(ms: Long): Int = ((ms + MINUTE_MS - 1) / MINUTE_MS).toInt()
 
 /** Lets through only what differs from the last. The place comes four times a second, and a drawing goes to another app. */
 class Redraws(private val draw: (WidgetState?) -> Unit) {

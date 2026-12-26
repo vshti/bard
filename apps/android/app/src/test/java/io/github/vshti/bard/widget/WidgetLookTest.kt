@@ -15,7 +15,7 @@ class WidgetLookTest {
     private val tint = Tint(0xFF17535A.toInt(), 0xFF123C49.toInt(), 0xFFF3A65F.toInt(), 0xFF14121F.toInt())
 
     @Test fun theColoursOfTheCover() {
-        for (light in listOf(false, true)) lookOf(tint, Style(Background.Cover), light).run {
+        for (background in listOf(Background.Cover, Background.Full)) for (light in listOf(false, true)) lookOf(tint, Style(background), light).run {
             assertEquals(tint.tint1 to tint.tint2, card)
             assertEquals(WHITE, text)
             assertEquals(tint.accent, bar)
@@ -92,7 +92,7 @@ class WidgetLookTest {
 
     // ---- what a size shows
 
-    private val state = WidgetState("b", "One", "The book", 40, 20, playing = false, trouble = null, backSeconds = 15, forwardSeconds = 30)
+    private val state = WidgetState("b", "One", "The book", 40, 20, 30, 575, playing = false, trouble = null, backSeconds = 15, forwardSeconds = 30)
     private fun lines(size: Size, state: WidgetState = this.state, fontScale: Float = 1f) = shownOn(size, state, fontScale).lines
 
     @Test fun theLinesOfEachSize() {

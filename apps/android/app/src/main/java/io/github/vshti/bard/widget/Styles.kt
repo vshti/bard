@@ -6,7 +6,7 @@ class Styles(private val read: (key: String) -> String?, private val write: (key
     fun of(id: Int): Style {
         val parts = read(id.toString())?.split(' ').orEmpty()
         return Style(
-            Background.entries.find { it.name == parts.getOrNull(0) } ?: Background.Cover,
+            Background.entries.find { it.name == parts.getOrNull(0) } ?: Background.Full,
             PlayButton.entries.find { it.name == parts.getOrNull(1) } ?: PlayButton.Cover,
         )
     }

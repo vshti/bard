@@ -68,7 +68,10 @@ class WidgetSettings : Activity() {
         (entries.find { it.value == group.checkedRadioButtonId } ?: entries.first()).key
 
     private companion object {
-        val BACKGROUNDS = mapOf(Background.Cover to R.id.widget_background_cover, Background.None to R.id.widget_background_none)
+        val BACKGROUNDS = mapOf(
+            Background.Full to R.id.widget_background_full, Background.Cover to R.id.widget_background_cover,
+            Background.None to R.id.widget_background_none,
+        )
         val BUTTONS = mapOf(
             PlayButton.Cover to R.id.widget_button_cover, PlayButton.Muted to R.id.widget_button_muted,
             PlayButton.Clear to R.id.widget_button_clear,

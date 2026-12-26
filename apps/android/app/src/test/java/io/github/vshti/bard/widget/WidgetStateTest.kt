@@ -45,6 +45,13 @@ class WidgetStateTest {
         }
     }
 
+    @Test fun andHowFarTheBookIs() {
+        at(Spot(1, 10 * MIN)).run { assertEquals(38 to 110, bookPercent to bookMinutesLeft) }
+        at(Spot(0, 0)).run { assertEquals(0 to 180, bookPercent to bookMinutesLeft) }
+        at(Spot(2, HOUR - 1)).run { assertEquals(99 to 1, bookPercent to bookMinutesLeft) }
+        at(Spot(2, HOUR)).run { assertEquals(100 to 0, bookPercent to bookMinutesLeft) }
+    }
+
     @Test fun minutesRoundUp() {
         assertEquals(1, at(Spot(2, HOUR - 1)).minutesLeft)
         assertEquals(0, at(Spot(2, HOUR)).minutesLeft)
@@ -57,6 +64,8 @@ class WidgetStateTest {
         at(Spot(0, 5 * MIN), odd).run {
             assertEquals(0, percent)
             assertNull(minutesLeft)
+            assertEquals(0, bookPercent)
+            assertNull(bookMinutesLeft)
         }
     }
 

@@ -390,6 +390,8 @@ async function widgetLook() {
   const end = bar.findIndex((colour) => colour !== bar[0]);
   return {
     picture, box, parts, about: partOf(parts, 'background').about, bar: end < 0 ? 1 : end / bar.length,
+    // Only the whole cover begins at the edge.
+    isFull: partOf(parts, 'widget_cover').box[0] === box[0],
     hasCard: !!partOf(parts, 'widget_card'), hasCircle: !!partOf(parts, 'widget_play_circle'),
     button: colours(partOf(parts, 'widget_play').box, 0.12, 0.13)[0],
   };
@@ -1262,25 +1264,27 @@ const CHECKS = {
   },
 
   'widget-look': {
-    title: "The widget's settings: no background with each play button, and the cover's colours again",
+    title: "The widget's settings: the cover's colours, no background with each play button, and the whole cover again",
     async run(note) {
       await pausedBesideWidget(note);
       const first = await widgetLook();
-      await shot('widget-look-cover');
-      expect(first.hasCard && first.hasCircle, 'it has no background or no play button to begin with');
+      await shot('widget-look-first');
+      expect(first.isFull && first.hasCircle, 'it has not the whole cover or no play button to begin with');
       await setLook('widget_background_none', 'widget_button_clear');
       await key('BACK');
       expect((await widgetLook()).picture.equals(first.picture), 'Back out of the settings has changed the widget');
       await widgetMenu('Settings');
-      expect((await untilSettings()).some((n) => n.id === 'widget_background_cover' && n.isChecked), 'Back out of the settings has kept the choice');
+      expect((await untilSettings()).some((n) => n.id === 'widget_background_full' && n.isChecked), 'Back out of the settings has kept the choice');
       await key('BACK');
       note('Back out of the settings changes nothing');
 
+      let colour; // of the play button on the cover's colours
       const styles = [
-        ['None, Coloured', ['widget_background_none', 'widget_button_cover'], (now) => !now.hasCard && now.hasCircle && now.button === first.button],
-        ['None, Muted', ['widget_background_none', 'widget_button_muted'], (now) => !now.hasCard && now.hasCircle && now.button !== first.button],
+        ['Colours from the cover', ['widget_background_cover'], (now) => now.hasCard && !now.isFull && now.hasCircle && (colour = now.button)],
+        ['None, Coloured', ['widget_background_none', 'widget_button_cover'], (now) => !now.hasCard && now.hasCircle && now.button === colour],
+        ['None, Muted', ['widget_background_none', 'widget_button_muted'], (now) => !now.hasCard && now.hasCircle && now.button !== colour],
         ['None, Icon only', ['widget_background_none', 'widget_button_clear'], (now) => !now.hasCard && !now.hasCircle],
-        ['Colours from the cover', ['widget_background_cover'], (now) => now.hasCard && now.hasCircle && now.button === first.button],
+        ['Whole cover', ['widget_background_full'], (now) => now.isFull && now.hasCircle && now.button === first.button],
       ];
       for (const [name, ids, isRight] of styles) {
         await setLook(...ids);
@@ -1303,7 +1307,9 @@ const CHECKS = {
       watch.chose(LONG.id, 600 * SECOND);
       await onIpad(LONG, 600 * SECOND);
       const { ms } = await pausedBesideWidget(note);
-      const { button } = await widgetLook();
+      await setLook('widget_background_cover');
+      await lookDone();
+      const { button } = await until('the colours of the cover', MINUTE, async () => { const now = await widgetLook(); return !now.isFull && now; });
       await setLook('widget_background_none', 'widget_button_muted');
       await lookDone();
       const isRight = (now) => {

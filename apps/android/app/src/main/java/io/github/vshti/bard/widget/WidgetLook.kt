@@ -25,13 +25,14 @@ fun tintOfText(text: String): Tint? {
     return if (colours.size == 4) Tint(colours[0], colours[1], colours[2], colours[3]) else null
 }
 
-enum class Background { Cover, None }
+/** [Full]: the cover itself, up to the edges. [Cover]: its colours, and the cover on them. */
+enum class Background { Full, Cover, None }
 
 /** Only for a widget without a background: the accent of the cover, a see-through circle, or just the icon. */
 enum class PlayButton { Cover, Muted, Clear }
 
 /** What the listener chose for one widget. */
-data class Style(val background: Background = Background.Cover, val button: PlayButton = PlayButton.Cover)
+data class Style(val background: Background = Background.Full, val button: PlayButton = PlayButton.Cover)
 
 private const val WHITE = 0xFFFFFFFF.toInt()
 private const val INK = 0xFF16202B.toInt()
@@ -43,7 +44,7 @@ data class WidgetLook(
 )
 
 fun lookOf(tint: Tint, style: Style, lightWallpaper: Boolean): WidgetLook {
-    if (style.background == Background.Cover) return WidgetLook(
+    if (style.background != Background.None) return WidgetLook(
         card = tint.tint1 to tint.tint2, text = WHITE, dimText = 0xC7FFFFFF.toInt(), bar = tint.accent, track = 0x3DFFFFFF,
         button = tint.accent, onButton = tint.onAccent, shadow = false,
     )
@@ -80,7 +81,7 @@ fun sizeFor(widthDp: Int, heightDp: Int): Size =
     Size.entries.firstOrNull { widthDp >= it.widthDp && heightDp >= it.heightDp } ?: Size.Tiny
 
 /** With letters larger than this four lines would lie under the buttons of the narrower one. */
-private const val LARGE_TEXT = 1.2f
+const val LARGE_TEXT = 1.2f
 
 /** [Blank] is there and empty: nobody knows the length of the chapter. */
 enum class Line { Chapter, Book, Left, Trouble, Blank }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A size, so that it stays round. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <size android:width="60dp" android:height="60dp" />
+    <solid android:color="#FFF" />
+</shape>

@@ -13,4 +13,9 @@
         <item name="android:colorAccent">#A99FF5</item>
         <item name="android:windowMinWidthMinor">85%</item>
     </style>
+
+    <!-- Before Android 12 it comes in the shape that it gets. -->
+    <style name="WidgetCover">
+        <item name="android:scaleType">fitXY</item>
+    </style>
 </resources>

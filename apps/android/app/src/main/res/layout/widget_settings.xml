@@ -16,6 +16,13 @@
         android:layout_height="wrap_content">
 
         <RadioButton
+            android:id="@+id/widget_background_full"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/widget_background_full" />
+
+        <RadioButton
             android:id="@+id/widget_background_cover"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
