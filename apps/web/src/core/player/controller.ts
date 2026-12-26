@@ -1749,7 +1749,7 @@ export class PlayerController {
   // ------------------------------------------------------------ transport
 
   /** While the place is with the native part, a tap shows at once and counts when it is back. */
-  async togglePlay(): Promise<void> {
+  async togglePlay(looked = false): Promise<void> {
     if (this.hold && this.bookId !== null) return this.want({ play: !this.shownPlaying });
     if (this.bookId === null || !this.positionKnown) return;
     if (this.playing) {
@@ -1759,7 +1759,7 @@ export class PlayerController {
       return;
     }
     if (this.starting) return; // a second tap while the first one looks
-    const run = this.startPlaying();
+    const run = this.startPlaying(!looked && this.looksBeforePlay());
     this.playStarted = run.catch(() => {});
     return run;
   }
@@ -1767,7 +1767,8 @@ export class PlayerController {
   /**
    * Plays the open book, as a tap on it asks for. A question about its place is answered first. At the very end of
    * the book it stays there: the last file would begin anew, and that would be its place. It is only shown, too, when
-   * its file is missing or Drive can't say where it is: sound would make a doubtful place the newest one. Never rejects.
+   * its file is missing: sound would replace that place. When Drive couldn't say where the book is, it is asked once
+   * more; without an answer the book plays from the place here (owner, 2026-12-26). Never rejects.
    */
   async playOpened(bookId: string): Promise<void> {
     if (bookId !== this.bookId || this.incoming || this.starting || this.shownPlaying) return;
@@ -1776,14 +1777,15 @@ export class PlayerController {
       return;
     }
     if (this.lost || this.isAtEnd()) return;
-    if (this.sync.lookFailed(bookId)) {
+    const looks = this.sync.lookFailed(bookId) && !this.isOffline();
+    if (looks) {
       const { openGen: gen, playStarted } = this;
       await this.lookFirst();
       if (playStarted !== this.playStarted || gen !== this.openGen || this.starting || this.shownPlaying) return;
       if (this.pendingDecision) this.playsOnceAnswered = true;
-      if (!this.positionKnown || this.lost || this.sync.lookFailed(bookId)) return;
+      if (!this.positionKnown || this.lost) return;
     }
-    await this.togglePlay().catch(() => {}); // a browser may want a tap of its own for sound: Play is there
+    await this.togglePlay(looks).catch(() => {}); // a browser may want a tap of its own for sound: Play is there
   }
 
   /** A place beyond the length of its file means a length guessed too short: there is more to hear, unless it was heard out. */
@@ -1807,9 +1809,8 @@ export class PlayerController {
     return this.hold?.wants.play ?? this.playing;
   }
 
-  private async startPlaying(): Promise<void> {
+  private async startPlaying(looks: boolean): Promise<void> {
     const { bookId } = this;
-    const looks = this.looksBeforePlay();
     this.refusedAtMs = NEVER;
     this.playsOnceAnswered = false;
     if (looks) {
@@ -1846,9 +1847,13 @@ export class PlayerController {
     if (this.bookId === null || !this.getSettings().followLastPosition) return false;
     const recent = (ms: number): boolean => this.now() - ms <= FRESH_MS;
     if (recent(this.refusedAtMs)) return false;
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    if (this.isOffline()) return false;
     if (this.answering.has(this.bookId) || this.sync.lookFailed(this.bookId)) return true;
     return !recent(this.idleSinceMs) && !recent(this.lookedAtMs);
+  }
+
+  private isOffline(): boolean {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
   }
 
   /**

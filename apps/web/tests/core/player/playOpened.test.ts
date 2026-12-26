@@ -163,14 +163,40 @@ test('a place whose file is missing is only shown: the first sound at about the 
   expect(d.state().playing).toBe(true);
 });
 
-test('while Drive can not say where the book is, it is only opened: an old place here must not become the newest', async () => {
-  const { drive, phone } = await heardElsewhere(true);
+// Owner, 2026-12-26: "Play anyway", as for the listener's own Play.
+test.each([true, false])('without a network it plays from the place on this device (following: %s)', async (follow) => {
+  const { drive, phone } = await heardElsewhere(follow);
   phone.net.offline = true;
   await phone.open(FILES);
   const tapped = phone.controller.playOpened(BOOK);
-  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(3_000);
   await tapped;
-  expect([phone.state().playing, savedAt(drive.record())]).toEqual([false, 'f1@40']);
+  expect([phone.state().playing, savedAt(drive.record())]).toEqual([true, 'f1@40']);
+  expect(phone.player.where()).toMatch(/^f1@9\.96/); // 2 s back after a pause
+});
+
+test('when Drive gives no answer at all, the tap waits for one look, not for two', async () => {
+  const { phone } = await heardElsewhere(true);
+  phone.net.offline = true;
+  await phone.open(FILES);
+  phone.sync.open = () => new Promise(() => {});
+  void phone.controller.playOpened(BOOK);
+  await vi.advanceTimersByTimeAsync(2_500);
+  expect(phone.state().playing).toBe(true);
+});
+
+test('a device that knows it is offline plays at once', async () => {
+  const { phone } = await heardElsewhere(true);
+  phone.net.offline = true;
+  await phone.open(FILES);
+  phone.sync.open = () => new Promise(() => {});
+  vi.stubGlobal('navigator', { onLine: false });
+  try {
+    await phone.controller.playOpened(BOOK);
+    expect(phone.state().playing).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('when Drive answers at the second try, it plays from the newer place', async () => {
