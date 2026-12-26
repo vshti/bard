@@ -1,6 +1,8 @@
 package io.github.vshti.bard.play
 
+import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -9,6 +11,7 @@ import android.os.SystemClock
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.handoffOf
 import io.github.vshti.bard.keep.sharedKeep
+import io.github.vshti.bard.widget.BardWidget
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -60,6 +63,8 @@ class DemoDoor : BroadcastReceiver() {
             // A large picture, to see it made small.
             "cover" -> putCover(context, playback.shown!!.first.id, picture(intent.getIntExtra("ms", 0)))
             "no-cover" -> putCover(context, "", null)
+            // The launcher asks whether it may, but only while Bard is on the screen.
+            "pin-widget" -> AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, BardWidget::class.java), null, null)
             "sign-out" -> sharedTokens(context).signOut()
             "sign-in" -> sharedTokens(context).signedIn()
         }
