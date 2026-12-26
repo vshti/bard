@@ -632,7 +632,7 @@ async function inDrive(book, ms, wait = 20 * SECOND) {
   };
   await until('', wait, () => isWithin(SECOND / 4), SECOND).catch(async (error) => {
     if (!halt.signal.aborted && (await isWithin(NEAR_MS))) return;
-    throw halt.signal.aborted ? error : new Error(`heard up to ${clock(ms)}, but Drive has ${has === null ? 'nothing' : clock(has)}`);
+    throw halt.signal.aborted ? error : new Error(`heard up to ${clock(ms)}, but Drive has ${has === null ? 'nothing from this phone' : clock(has)}`);
   });
   return `heard up to ${clock(ms)}, Drive has ${clock(has)}`;
 }
@@ -1173,6 +1173,43 @@ const CHECKS = {
       await sleep(5 * SECOND);
       expect((await lastSound()) === before && !isPlaying(await session()), 'there was sound');
       note('no sound, and Bard was not opened');
+    },
+  },
+
+  'widget-late': {
+    title: 'The iPad was further on: Back on the widget goes from there, with Bard ended by Android',
+    async run(note) {
+      const { ms } = await pausedBesideWidget(note);
+      const paused = Date.now();
+      const before = await lastSound();
+      const minutesAt = (at) => `${Math.ceil((LONG_MS - at) / MINUTE)} min left in chapter`;
+      await endBard(); // it must not hear of the iPad before the press
+      const there = 300 * SECOND;
+      watch.chose(LONG.id, there);
+      await onIpad(LONG, there);
+      await sleep(paused + 65 * SECOND - Date.now());
+      const { about } = await untilWidget('background');
+      expect(about.endsWith(minutesAt(ms)), `before the press the widget says "${about}"`);
+
+      const to = there - 15 * SECOND;
+      watch.chose(LONG.id, to);
+      // Bard has 2 s for the look in Drive, and goes from its own place after that: a very slow emulator fails here too.
+      await tapWidget('Back 15 seconds', true);
+      note(`the iPad was at ${clock(there)}; after Back on the widget: ${await inDrive(LONG, to)}`);
+      const { partOffsetMs } = await placeOf(LONG);
+      expect(Math.abs(partOffsetMs - to) <= SECOND / 4, `Drive has ${clock(partOffsetMs)}`);
+      const { savedMs } = await native();
+      expect(Math.abs(savedMs - to) <= SECOND / 4, `the phone itself has ${clock(savedMs)}`);
+      await until(`"${minutesAt(to)}" on the widget`, 10 * SECOND, async () => partOf(await widgetParts(), 'background')?.about.endsWith(minutesAt(to)));
+      await sleep(5 * SECOND);
+      expect((await lastSound()) === before && !isPlaying(await session()), 'there was sound');
+      expect(!(await isInFront()), 'Bard has opened');
+      note(`the phone has ${clock(savedMs)} too, and the widget "${minutesAt(to)}"; no sound, and Bard was not opened`);
+
+      note(await playsFromWidget(to));
+      await playsFor(8 * SECOND);
+      await tapWidget('Pause');
+      note(await inDrive(LONG, (await untilPaused()).ms));
     },
   },
 
