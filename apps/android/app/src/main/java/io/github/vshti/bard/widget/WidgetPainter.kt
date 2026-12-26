@@ -142,7 +142,7 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
     private fun widget(id: Int, state: WidgetState?, picture: Bitmap?, tint: Tint, style: Style, light: Boolean): RemoteViews {
         fun at(size: Size) = widgetViews(app, state, picture, tint, style, light, size)
         if (Build.VERSION.SDK_INT >= 31) {
-            return RemoteViews(Size.entries.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to at(it) })
+            return RemoteViews(LEAST.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to at(it.size) })
         }
         // Upright the phone gives it the least width and the most height, sideways the other way round.
         val room = manager!!.getAppWidgetOptions(id)
@@ -183,33 +183,37 @@ fun widgetViews(
     if (picture != null) views.setImageViewBitmap(R.id.widget_cover, picture)
     else views.setImageViewResource(R.id.widget_cover, R.drawable.widget_lyre)
 
-    val lastLine = when (state.trouble) {
-        null -> state.minutesLeft?.let { app.getString(R.string.widget_left, it) }.orEmpty()
-        Trouble.NoConnection -> app.getString(R.string.widget_no_connection)
-        else -> app.getString(textOf(state.trouble))
+    fun wordsOf(line: Line): String = when (line) {
+        Line.Chapter -> state.chapter
+        Line.Book -> state.book
+        Line.Left -> app.getString(R.string.widget_left, state.minutesLeft)
+        Line.Trouble -> app.getString(if (state.trouble == Trouble.NoConnection) R.string.widget_no_connection else textOf(state.trouble!!))
+        Line.Blank -> ""
     }
+    val shown = shownOn(size, state, app.resources.configuration.fontScale)
     val text = RemoteViews(app.packageName, if (look.shadow) R.layout.widget_text_shadow else R.layout.widget_text)
-    // Only the large ones have room for a fourth line. In the others a trouble is worth more than the title.
-    val hasLastLine = size == Size.Wide || (size == Size.Medium && app.resources.configuration.fontScale <= LARGE_TEXT)
-    val secondLine = if (state.trouble != null && !hasLastLine) lastLine else state.book
-    text.show(R.id.widget_left, hasLastLine)
-    for ((id, line) in listOf(R.id.widget_chapter to state.chapter, R.id.widget_book to secondLine, R.id.widget_left to lastLine)) {
-        text.setTextViewText(id, line)
-        text.setTextColor(id, if (id == R.id.widget_chapter) look.text else look.dimText)
+    listOf(R.id.widget_chapter, R.id.widget_book, R.id.widget_left).forEachIndexed { i, id ->
+        val line = shown.lines.getOrNull(i)
+        text.show(id, line != null)
+        if (line != null) text.setTextViewText(id, wordsOf(line))
+        text.setTextColor(id, if (line == Line.Chapter) look.text else look.dimText)
     }
     text.bar(state, look)
     views.bar(state, look) // the smallest sizes have it without the text
     views.removeAllViews(R.id.widget_text)
     views.addView(R.id.widget_text, text)
 
-    val seconds = listOf(
-        Skip(R.id.widget_back, R.id.widget_back_ring, R.id.widget_back_seconds, R.string.widget_back, state.backSeconds, WidgetKeys.BACK),
+    val skips = listOf(
         Skip(
-            R.id.widget_forward, R.id.widget_forward_ring, R.id.widget_forward_seconds, R.string.widget_forward,
+            Control.Back, R.id.widget_back, R.id.widget_back_ring, R.id.widget_back_seconds, R.string.widget_back,
+            state.backSeconds, WidgetKeys.BACK,
+        ),
+        Skip(
+            Control.Forward, R.id.widget_forward, R.id.widget_forward_ring, R.id.widget_forward_seconds, R.string.widget_forward,
             state.forwardSeconds, WidgetKeys.FORWARD,
         ),
     )
-    for (skip in seconds) {
+    for (skip in skips.filter { it.control in shown.controls }) {
         views.paint(skip.ring, look.text)
         views.setTextColor(skip.number, look.text)
         views.setTextViewText(skip.number, skip.seconds.toString())
@@ -224,22 +228,24 @@ fun widgetViews(
     views.setOnClickPendingIntent(R.id.widget_play, if (state.playing) widgetKey(app, WidgetKeys.PAUSE) else playKey(app))
 
     views.setContentDescription(
-        android.R.id.background, listOf(state.chapter, state.book, lastLine).filter { it.isNotEmpty() }.joinToString(". "),
+        android.R.id.background, listOf(state.chapter, state.book, wordsOf(state.lastLine)).filter { it.isNotEmpty() }.joinToString(". "),
     )
     views.setOnClickPendingIntent(android.R.id.background, openBard(app, OPEN_PLAYER))
     return views
 }
 
-private class Skip(val button: Int, val ring: Int, val number: Int, val about: Int, val seconds: Int, val does: String)
+private class Skip(
+    val control: Control, val button: Int, val ring: Int, val number: Int, val about: Int, val seconds: Int, val does: String,
+)
 
-private fun emptyViews(app: Context, look: WidgetLook, size: Size) = RemoteViews(
-    app.packageName,
-    when (size) {
-        Size.Wide, Size.Slim -> R.layout.widget_empty
-        Size.Medium, Size.Small -> R.layout.widget_empty_small
-        Size.TinyBack, Size.Tiny -> R.layout.widget_starting
-    },
-).apply {
+/** Without a book to show. */
+fun emptyLayout(size: Size, shadow: Boolean): Int = when (size) {
+    Size.Wide, Size.Slim -> if (shadow) R.layout.widget_empty_shadow else R.layout.widget_empty
+    Size.Medium, Size.Small -> if (shadow) R.layout.widget_empty_small_shadow else R.layout.widget_empty_small
+    Size.TinyBack, Size.Tiny -> R.layout.widget_starting
+}
+
+private fun emptyViews(app: Context, look: WidgetLook, size: Size) = RemoteViews(app.packageName, emptyLayout(size, look.shadow)).apply {
     show(R.id.widget_card, look.card != null)
     setTextColor(R.id.widget_empty_title, look.text)
     setTextColor(R.id.widget_empty_hint, look.dimText)
