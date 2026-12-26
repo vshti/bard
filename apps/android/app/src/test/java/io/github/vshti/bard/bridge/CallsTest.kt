@@ -694,6 +694,16 @@ class CallsTest {
         assertEquals(1, page.of("openPlayer").size)
     }
 
+    /** What is stored may still be there for a moment. */
+    @Test fun aTapShowsTheBookThatIsKeptButNotAfterSigningOut() = bard {
+        assertNull(bookToOpen(null, signedOut = false))
+        keep.read().await()
+        assertNull(bookToOpen(keep.state, signedOut = false))
+        ready()
+        assertEquals("b1", bookToOpen(keep.state, signedOut = false))
+        assertNull(bookToOpen(keep.state, signedOut = true))
+    }
+
     // ---- signing out
 
     @Test fun signingOutStopsAndForgets() = bard { page ->

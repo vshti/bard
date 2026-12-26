@@ -1,6 +1,7 @@
 package io.github.vshti.bard.bridge
 
 import io.github.vshti.bard.keep.Clock
+import io.github.vshti.bard.keep.Stored
 import io.github.vshti.bard.keep.toJson
 import io.github.vshti.bard.play.Action
 import io.github.vshti.bard.play.PlayState
@@ -17,6 +18,9 @@ import org.json.JSONObject
 
 /** How long the page may take to act on Back. A page that hangs must not hold the listener in Bard. */
 private const val BACK_MS = 1_000L
+
+/** The book that a tap on the widget shows; null when there is none, or none to show any more. */
+fun bookToOpen(stored: Stored?, signedOut: Boolean): String? = if (signedOut) null else stored?.handoff?.book?.id
 
 /**
  * Tells [Playback] when Bard is on screen and when its page ends, and tells the page what happens in the

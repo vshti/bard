@@ -105,7 +105,7 @@ class BardPlugin : Plugin() {
         scope.launch {
             val keep = sharedKeep(context)
             keep.read().await()
-            if (!isSignedOut(context)) keep.state?.handoff?.let { screen.openPlayer(it.book.id) }
+            bookToOpen(keep.state, isSignedOut(context))?.let(screen::openPlayer)
         }
     }
 
