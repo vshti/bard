@@ -326,8 +326,9 @@ export function isReady(book: Book): boolean {
 
 /**
  * Opens a book from any tile (cover grid, Continue hero), plays it and goes to
- * the player. `plays: false` only opens it, for Android's widget: a book that plays goes on. Other-device / conflict results raise the modal prompt; when no
- * service worker can serve audio the user stays put — the banner says why.
+ * the player. `plays: false` only shows it, for Android's widget: a book that
+ * plays goes on. Other-device / conflict results raise the modal prompt; when
+ * no service worker can serve audio the user stays put — the banner says why.
  */
 export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
   const ctx = getAppContext();
@@ -341,11 +342,15 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
     };
     window.addEventListener('hashchange', onHashChange);
     try {
-      // The controller raises any prompt itself (plan 1.2 Task 2).
-      const result = await ctx.openBook(book);
-      // C1: a later tap overtook this open; that tap navigates.
-      if (result.kind === 'superseded') return;
-      if (plays) void ctx.controller.playOpened(book.id);
+      if (!plays) await ctx.handover?.ready();
+      // Only to look at it, an open book needs no answer from Drive.
+      if (plays || !isReady(book)) {
+        // The controller raises any prompt itself (plan 1.2 Task 2).
+        const result = await ctx.openBook(book);
+        // C1: a later tap overtook this open; that tap navigates.
+        if (result.kind === 'superseded') return;
+        if (plays) void ctx.controller.playOpened(book.id);
+      }
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
       // Plan 3.1: said where the listener is, unless the book is there after all.

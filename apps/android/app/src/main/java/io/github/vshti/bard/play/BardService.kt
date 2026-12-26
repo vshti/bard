@@ -134,7 +134,10 @@ class BardService : MediaLibraryService(), PlaybackListener {
     private var openedCover: String? = null
     private var nextMinute: Job? = null
     private val screenOn = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = changed()
+        override fun onReceive(context: Context, intent: Intent) {
+            changed()
+            sharedPainter(context).changed()
+        }
     }
     private val lyre by lazy { jpegOf(BitmapFactory.decodeResource(resources, R.drawable.launcher_art)) }
 

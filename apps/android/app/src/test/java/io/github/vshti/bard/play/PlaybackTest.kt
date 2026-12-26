@@ -1728,20 +1728,32 @@ class PlaybackTest {
 
     // ---- the widget, with Bard closed
 
-    @Test fun aStepBackWithBardClosedIsOnDiskBeforeItEnds() {
-        bard { ready() }
-        bard {
+    @Test fun aStepBackWithBardClosedIsOnDiskAndInDriveBeforeItEnds() = runTest {
+        val drive = MemoryDrive()
+        Bard(this, disk(), drive).ready()
+        Bard(this, disk(), drive).run {
             keep.read().await()
             session.back()
             playback.placeSaved()
             assertKept("f1", 10 * MIN - 10 * SECOND)
+            assertNull(keep.state!!.kept) // the other devices have it too
             assertFalse(playback.wantsSound)
             assertEquals(0, services)
         }
-        bard {
+        Bard(this, disk(), drive).run {
             keep.read().await()
             assertKept("f1", 10 * MIN - 10 * SECOND)
         }
+    }
+
+    /** Without a connection Android sends it later. */
+    @Test fun aStepBackThatCantBeSentIsTriedAgain() = bard {
+        ready()
+        drive.before = { throw java.io.IOException("no connection") }
+        session.back()
+        playback.placeSaved()
+        assertKept("f1", 10 * MIN - 10 * SECOND)
+        assertTrue(retry.isSet)
     }
 
     @Test fun withNothingToMoveThereIsNothingToWaitFor() = bard {

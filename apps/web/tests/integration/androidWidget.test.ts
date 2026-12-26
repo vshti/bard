@@ -45,6 +45,18 @@ test('the book that is open comes up, and plays on', async () => {
   expect([location.hash, get(phase), state().playing]).toEqual(['#/player', 'open', true]);
 });
 
+/** Drive may take its time to answer, and there is nothing to ask it. */
+test('the open book in a pause comes up without being opened again', async () => {
+  await phone.boot();
+  await show();
+  await phone.open();
+  const opens = vi.spyOn(phone.ctx, 'openBook');
+  phone.page.tapWidget(BOOK);
+  await wait(1_000);
+  expect([location.hash, get(phase), state().playing]).toEqual(['#/player', 'open', false]);
+  expect(opens).not.toHaveBeenCalled();
+});
+
 test('a book that is not open is opened, and stays paused', async () => {
   await phone.boot();
   await show();

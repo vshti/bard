@@ -18,6 +18,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.SizeF
 import android.view.KeyEvent
@@ -94,11 +95,16 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
         val now = SystemClock.elapsedRealtime()
         if (positionAtMs.let { it != null && now - it < POSITION_EVERY_MS }) return
         positionAtMs = now
-        changed()
+        // Nobody sees the bar move then. `BardService` tells when the screen is on again.
+        if (app.getSystemService(PowerManager::class.java).isInteractive) changed()
     }
 
-    /** All of them, whether they look any different or not. The answer ends when they are drawn. */
+    /**
+     * All of them, whether they look any different or not. The answer ends when they are drawn. When the phone doesn't
+     * give what is stored they stay as they are: there may well be a book.
+     */
     fun redraw(): Job? {
+        if (sharedKeep(app).state == null && !isSignedOut(app)) return null
         redraws.forget()
         redraws.offer(state())
         return drawing

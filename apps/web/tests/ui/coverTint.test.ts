@@ -7,7 +7,7 @@
  * `--tint-1` / `--tint-2` on `:root` for the immersive radial background.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_TINT, applyTint, dominantColors, tintFromColors, tintOfBlob } from '../../src/ui/theme/coverTint';
+import { DEFAULT_TINT, applyTint, dominantColors, tintOfBlob } from '../../src/ui/theme/coverTint';
 
 function rgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');

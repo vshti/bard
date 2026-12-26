@@ -683,10 +683,20 @@ class Playback(
         moving = scope.launch { if (take()) moveTo(to()) }
     }
 
-    /** Once the skip or the pause of just now is on disk, for whoever may end the process after that. */
+    /**
+     * For a press with Bard closed, after which Android may end the process: the skip or the pause of just now is on
+     * disk, and in Drive if there is a connection. Without one [io.github.vshti.bard.keep.RetryJob] has it. While the
+     * screens own the place they see to that.
+     */
     suspend fun placeSaved() {
         moving?.join()
-        saving?.join()
+        // A save that came to nothing, as native took over just then, is followed by another one.
+        while (true) {
+            val last = saving ?: break
+            last.join()
+            if (saving === last) break
+        }
+        if (isNative) keep.sendNow().await()
     }
 
     // ---- the book of the hand-off
