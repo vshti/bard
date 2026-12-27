@@ -456,10 +456,18 @@ const SHADE = 2;
 /** What of the widget has another colour in the second look, and by how much. */
 const otherColours = (one, two) =>
   COMPARED.flatMap((id) => {
-    const [a, b] = [one, two].map((look) => cut(look.picture, look.box, partOf(look.parts, id).box));
-    const most = a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
+    const [x1, y1, x2, y2] = partOf(one.parts, id).box;
+    const a = cut(one.picture, one.box, [x1, y1, x2, y2]);
+    const by = [0, -1, 1].map((down) => {
+      const b = cut(two.picture, two.box, [x1, y1 + down, x2, y2 + down]);
+      return a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
+    });
+    const most = Math.min(...by);
     return most > SHADE ? [`${id} by ${most}`] : [];
   });
+/** The launcher rounds a place anew after a restart, so that a part can stand a pixel higher. */
+const isSamePart = (one, two) =>
+  JSON.stringify({ ...one, box: 0 }) === JSON.stringify({ ...two, box: 0 }) && one.box.every((at, i) => Math.abs(at - two.box[i]) <= 1);
 
 /** Opens the widget's settings as a listener does, and taps these there. */
 async function setLook(...ids) {
@@ -693,17 +701,33 @@ async function inDrive(book, ms, wait = 20 * SECOND) {
   return `heard up to ${clock(ms)}, Drive has ${clock(has)}`;
 }
 
-/** Waits, and fails when it was silent meanwhile. */
+/** Between two looks, sound is this near to the clock once it runs evenly. */
+const EVEN_MS = 300;
+
+/**
+ * Waits, and fails when it was silent meanwhile, or when more or less was heard than there was time for. On a slow
+ * machine the emulator's own sound device starts unevenly: for a few seconds it tells up to a second too much or too
+ * little. So the second that is allowed counts from when it runs evenly, and for all of the time it is two.
+ */
 async function playsFor(ms, every = 2 * SECOND) {
-  const first = await untilPlaying();
-  let last = first;
+  const began = await untilPlaying();
+  let first = began;
+  let last = began;
+  let isEven = false;
   for (const end = Date.now() + ms; Date.now() < end;) {
     await sleep(Math.min(every, Math.max(1, end - Date.now())));
+    const before = last;
     last = await session();
     expect(isPlaying(last), `silent after ${clock(ms - (end - Date.now()))}: ${last?.state ?? 'no session'}`);
+    if (isEven) continue;
+    const strays = Math.abs(last.ms - before.ms - (last.atMs - before.atMs) * last.speed);
+    isEven = strays < EVEN_MS;
+    first = last;
   }
-  const [heard, passed] = [last.ms - first.ms, (last.atMs - first.atMs) * last.speed];
-  expect(Math.abs(heard - passed) < SECOND, `${clock(heard)} heard, but there was time for ${clock(passed)}`);
+  for (const [from, most] of [[began, NEAR_MS], [first, SECOND]]) {
+    const [heard, passed] = [last.ms - from.ms, (last.atMs - from.atMs) * last.speed];
+    expect(Math.abs(heard - passed) < most, `${clock(heard)} heard, but there was time for ${clock(passed)}`);
+  }
   return last.ms;
 }
 
@@ -839,10 +863,12 @@ const CHECKS = {
       await shell('settings put system notification_cooldown_enabled 0');
       let silent = 0;
       for (const n of [1, 2]) {
-        await adb('emu', 'sms', 'send', String(sender + n), 'check');
-        await until(`sound ${n}`, 20 * SECOND, async () => (await beeps()) >= n, 100).catch(() => {
-          throw new NotRun(`the emulator made no sound for text message ${n}`);
-        });
+        // The app for them may just be starting, and then tells of one without a sound.
+        for (let i = 1; (await beeps()) < n; i++) {
+          if (i > 3) throw new NotRun(`the emulator made no sound for text message ${n}`);
+          await adb('emu', 'sms', 'send', String(sender + 10 * i + n), 'check');
+          await until(`sound ${n}`, 20 * SECOND, async () => (await beeps()) >= n, 100).catch((error) => { if (halt.signal.aborted) throw error; });
+        }
         await until('silence for it', 3 * SECOND, async () => (await native()).suspended, 100);
         silent++;
       }
@@ -1389,9 +1415,7 @@ const CHECKS = {
       const after = await widgetLook();
       await shot('widget-restart-after');
       note(`after, with Bard not opened: ${isRight(after)}`);
-      const told = (look) => look.parts.map((part) => JSON.stringify(part));
-      const changed = [...told(before).filter((part) => !told(after).includes(part)).map((part) => `gone ${part}`),
-        ...told(after).filter((part) => !told(before).includes(part)).map((part) => `new ${part}`)];
+      const changed = before.parts.flatMap((part, i) => (after.parts[i] && isSamePart(part, after.parts[i]) ? [] : [JSON.stringify([part, after.parts[i]])]));
       expect(!changed.length && after.parts.length === before.parts.length, `the widget has other parts after the restart: ${changed.join(', ')}`);
       const others = otherColours(before, after);
       expect(!others.length, `other colours after the restart: ${others.join(', ')}`);

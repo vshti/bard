@@ -13,6 +13,8 @@ on:
     paths:
       - 'apps/android/**'
       - '.github/workflows/android-emulator.yml'
+  push:
+    branches: [claude/project-thread-gsqlon]
 
 permissions:
   contents: read

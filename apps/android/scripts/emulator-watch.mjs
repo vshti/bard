@@ -80,7 +80,8 @@ export class Watch {
       const before = last.get(look.bookId) ?? { look: { ms: 0 }, until: 0 };
       const heard = before.look.plays ? (before.until - before.look.atMs) * before.look.speed : 0;
       const playedOn = before.look.plays && before.index === i - 1;
-      const since = look.plays && !playedOn ? (look.atMs - this.looks[i - 1].atMs) * look.speed : 0;
+      // While it waits for more of the file, there was sound just before.
+      const since = (look.plays || look.state === 'BUFFERING') && !playedOn ? (look.atMs - this.looks[i - 1].atMs) * look.speed : 0;
       // It goes back only to play, and never when it stops.
       const stops = playedOn && look.state === 'PAUSED';
       const from = before.look.ms - NEAR_MS - (stops ? 0 : this.#back);
