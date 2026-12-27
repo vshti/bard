@@ -2,12 +2,14 @@
  * Settings persistence and sync (plan 1.1 Task 9; plan 1.2 Task 0, split out
  * of `ui/stores/app.ts`).
  *
- * Settings are cached locally (`settings`). Until a remote read has succeeded
- * this session, a change stays local as a pending diff (`settings-pending`),
- * so cached or default values can never overwrite Drive (#24).
+ * Settings are cached locally (`settings`). A change is a pending diff
+ * (`settings-pending`) until it is in Drive, and is always laid over what Drive
+ * has just then: neither cached values (#24) nor those of a session that was
+ * open for long can overwrite what another device has changed.
  */
 import type { Writable } from 'svelte/store';
 import { get } from 'svelte/store';
+import { rootIdsOf, withRoots } from '../core/library/roots';
 import { loadSettings, saveSettings, type Settings } from '../core/sync/settingsStore';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import type { KeyValueStore } from '../platform/types';
@@ -16,8 +18,28 @@ export const SETTINGS_KEY = 'settings';
 export const SETTINGS_PENDING_KEY = 'settings-pending';
 export const OVERRIDES_KEY = 'overrides';
 
+/** Who waits for Drive waits no longer: a write has no limit of its own, and the start of the library waits for this. */
+const PATIENCE_MS = 60_000;
+
+/** Resolves or rejects with `work`, or resolves when that takes too long. The work goes on. */
+function patiently(work: Promise<void>): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, PATIENCE_MS);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/**
+ * Drive's settings, with the folders of this device when it has none of them: this version always writes the list, so
+ * an older Bard that was open has written the file. The folder picked there still counts, as in `rootIdsOf`.
+ */
+function withFolders(theirs: Settings, { libraryRootIds }: Settings): Settings {
+  if (theirs.libraryRootIds || !libraryRootIds) return theirs;
+  return withRoots(theirs, rootIdsOf({ libraryRootId: theirs.libraryRootId, libraryRootIds }));
+}
+
 export interface SettingsSync {
-  /** Applies and stores a settings change (pending diff until a remote read succeeded). */
+  /** Applies and stores a settings change, and sends it over Drive's settings; without an answer it stays pending. */
   persistSettings(next: Settings): Promise<void>;
   /** Reads Drive's settings, applies pending local changes over them, and writes once. */
   syncSettings(): Promise<void>;
@@ -29,8 +51,6 @@ export function createSettingsSync(deps: {
   settings: Writable<Settings>;
 }): SettingsSync {
   const { remote, local, settings } = deps;
-  /** `settings` has what Drive has, and the changes made here since. */
-  let settingsRead = false;
   /** Counts the changes made here. */
   let changesMade = 0;
 
@@ -58,29 +78,19 @@ export function createSettingsSync(deps: {
     });
 
   const readAndMerge = async (): Promise<void> => {
-    const fromRemote = await loadSettings(remote); // throws offline
+    const theirs = withFolders(await loadSettings(remote), get(settings)); // throws offline
     const at = changesMade;
     const pending = await pendingChanges();
-    const merged = { ...fromRemote, ...pending };
+    const merged = { ...theirs, ...pending };
+    // Before the write, which may take for ever. After a change made meanwhile it would undo that on
+    // screen: that one is still pending, and in line: it reads again, and goes over this.
+    if (changesMade === at) settings.set(merged);
     if (pending && Object.keys(pending).length > 0) await saveSettings(remote, merged);
-    // A change made meanwhile is still pending, and in line: it reads again, and goes over this.
-    settingsRead = changesMade === at;
-    if (!settingsRead) return;
-    settings.set(merged);
     await keepSent(merged, at);
   };
 
   const sendChanges = async (): Promise<void> => {
-    if (!settingsRead) return readAndMerge().catch(() => {});
-    const at = changesMade;
-    const now = get(settings);
-    if (!(await pendingChanges())) return; // went along with an earlier one
-    try {
-      await saveSettings(remote, now);
-      await keepSent(now, at);
-    } catch {
-      settingsRead = false; // re-read before the next write
-    }
+    if (await pendingChanges()) await readAndMerge().catch(() => {}); // or it went along with an earlier one
   };
 
   const persistSettings = async (next: Settings): Promise<void> => {
@@ -99,8 +109,8 @@ export function createSettingsSync(deps: {
       if (pending.libraryRootIds) pending.libraryRootId = next.libraryRootId;
       await local.set(SETTINGS_PENDING_KEY, pending);
     });
-    await send(sendChanges);
+    await patiently(send(sendChanges));
   };
 
-  return { persistSettings, syncSettings: () => send(readAndMerge) };
+  return { persistSettings, syncSettings: () => patiently(send(readAndMerge)) };
 }
