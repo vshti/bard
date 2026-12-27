@@ -159,6 +159,15 @@ class DriveStream(
     @Volatile private var waiting: Job? = null
     @Volatile private var connection: HttpURLConnection? = null
 
+    /** What is known of the file that was opened last. */
+    internal fun sizeOf(fileId: String): Long? = size.takeIf { fileId == this.fileId }
+
+    /** The reader has read of this file elsewhere: only one of this size is the same. */
+    internal fun expect(fileId: String, size: Long) {
+        this.fileId = fileId
+        this.size = size
+    }
+
     /**
      * [length] when one is set, though the file may end before it: the reads then say so. Otherwise how
      * many bytes there are from [position], or [LENGTH_UNKNOWN].

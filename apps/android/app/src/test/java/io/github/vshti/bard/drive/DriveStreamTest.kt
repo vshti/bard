@@ -57,7 +57,7 @@ private fun redirect(to: String, status: Int = 302) = Reply(status, ByteArray(0)
 
 private val Request.auth get() = header("Authorization")
 
-class DriveDataSourceTest {
+class DriveStreamTest {
     private val google = OneGoogle()
     private var signedOutMark = false
     private var clock = 0L
