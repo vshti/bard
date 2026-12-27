@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { coverUrls } from '../stores/app';
+  import CoverArt from './CoverArt.svelte';
+
   // One tile for a whole series (mockup §2): stacked-cover hint, title, book count.
   let {
     id,
     title,
     countText,
-    coverUrl = undefined,
+    coverBookId = undefined,
     /** Task 16: long-press / right-click opens the series book menu. */
     onMenu = undefined,
   }: {
@@ -12,7 +15,8 @@
     title: string;
     /** Plan 1.2 Task 10: "N books", plus " · M series" for a series of series. */
     countText: string;
-    coverUrl?: string;
+    /** The book whose cover the series shows. */
+    coverBookId?: string;
     onMenu?: (id: string, el?: HTMLElement) => void;
   } = $props();
 
@@ -69,10 +73,11 @@
   <span class="cover stack" aria-hidden="true">
     <span class="stack-back"></span>
     <span class="stack-mid"></span>
-    <span
-      class="stack-front"
-      style={coverUrl ? `background-image: url("${coverUrl}")` : ''}
-    ></span>
+    {#if coverBookId && $coverUrls[coverBookId]}
+      <CoverArt bookId={coverBookId} {title} class="stack-front" />
+    {:else}
+      <span class="stack-front"></span>
+    {/if}
   </span>
   <span class="tile-title">{title}</span>
   <span class="tile-sub">{countText}</span>

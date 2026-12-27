@@ -18,6 +18,7 @@
   import PlayerMenu from '../components/PlayerMenu.svelte';
   import BookMenu from '../components/BookMenu.svelte';
   import PlayerSheets from '../components/PlayerSheets.svelte';
+  import CoverArt from '../components/CoverArt.svelte';
   import PlayerBackdrop from '../components/player/PlayerBackdrop.svelte';
   import AudioWave from '../components/player/AudioWave.svelte';
   import BookProgress from '../components/player/BookProgress.svelte';
@@ -469,7 +470,7 @@
 
             <div class="player-cover-wrap" bind:this={coverEl}>
               {#if coverUrl}
-                <img class="player-cover" src={coverUrl} alt={`Cover of ${book?.title ?? 'the book'}`} draggable="false" />
+                <CoverArt bookId={st.bookId} title={book?.title ?? ''} class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
               {:else}
                 <div class="player-cover player-cover-placeholder">
                   <span>{book?.title ?? ''}</span>

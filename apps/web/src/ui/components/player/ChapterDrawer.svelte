@@ -8,11 +8,9 @@
   import { get } from 'svelte/store';
   import {
     controllerState,
-    coverUrls,
     indexEntries,
     library,
     openAndShow,
-    placeholderGradient,
     type Book,
   } from '../../stores/app';
   import { orderedSeriesBooks } from '../../libraryView';
@@ -22,6 +20,7 @@
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
   import Icon from '../../icons/Icon.svelte';
+  import CoverArt from '../CoverArt.svelte';
 
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();
 
@@ -50,7 +49,6 @@
     const next = idx >= 0 ? ordered[idx + 1] : undefined;
     return next && { book: next, number: idx + 2 };
   })());
-  const upNextCover = $derived(upNext ? ($coverUrls[upNext.book.id] as string | undefined) : undefined);
 
   function currentRow(): HTMLElement | null {
     return scroller?.querySelector<HTMLElement>('[aria-current="true"]') ?? null;
@@ -129,10 +127,7 @@
       <section class="drawer-next">
         <h2>Up next</h2>
         <button onclick={() => openNext(upNext.book)}>
-          <span
-            class="drawer-cover"
-            style={upNextCover ? `background-image: url("${upNextCover}")` : `background: ${placeholderGradient(upNext.book.id)}`}
-          ></span>
+          <CoverArt bookId={upNext.book.id} title={upNext.book.title} class="drawer-cover" />
           <span class="drawer-next-text">
             <span class="drawer-next-title">{upNext.book.title}</span>
             <span class="drawer-next-sub">Book {upNext.number}</span>

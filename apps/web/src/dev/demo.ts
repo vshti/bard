@@ -49,8 +49,8 @@ export interface DemoOptions {
   latencyMs?: number;
   /** Loads one static demo audio file (default: fetch `<base>demo/audio/<name>`). */
   loadAudio?: (name: DemoAudio) => Promise<Uint8Array>;
-  /** Renders a cover PNG of the given hue (default: a canvas gradient). */
-  makeCover?: (hue: number) => Promise<Uint8Array>;
+  /** Renders a cover PNG of the given hue (default: a canvas gradient), square or 2:3. */
+  makeCover?: (hue: number, shape?: 'tall') => Promise<Uint8Array>;
   /** Replaces the service-worker wait (default: none — demo audio bypasses the SW). */
   awaitReady?: () => Promise<void>;
   /** Player (default: `WebPlayer`). */
@@ -104,17 +104,17 @@ async function defaultLoadAudio(name: DemoAudio): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-/** A 96×96 two-stop gradient in the given hue: vivid enough to drive the cover tint. */
-async function defaultMakeCover(hue: number): Promise<Uint8Array> {
+/** A 96 px wide two-stop gradient in the given hue: vivid enough to drive the cover tint. */
+async function defaultMakeCover(hue: number, shape?: 'tall'): Promise<Uint8Array> {
   const canvas = document.createElement('canvas');
   canvas.width = 96;
-  canvas.height = 96;
+  canvas.height = shape === 'tall' ? 144 : 96;
   const g = canvas.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 96, 96);
+  const grad = g.createLinearGradient(0, 0, canvas.width, canvas.height);
   grad.addColorStop(0, `hsl(${hue} 75% 55%)`);
   grad.addColorStop(1, `hsl(${(hue + 25) % 360} 70% 35%)`);
   g.fillStyle = grad;
-  g.fillRect(0, 0, 96, 96);
+  g.fillRect(0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas.toBlob failed'))), 'image/png'),
   );

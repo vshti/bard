@@ -21,7 +21,9 @@
     type KeptNames,
   } from '../../editForm';
   import Icon from '../../icons/Icon.svelte';
-  import { coverUrls, getAppContext, library, placeholderGradient } from '../../stores/app';
+  import { coverLook, type CoverLook } from '../../coverLook';
+  import { getAppContext, library } from '../../stores/app';
+  import CoverArt from '../CoverArt.svelte';
   import Sheet from '../Sheet.svelte';
   import ChapterNames from './ChapterNames.svelte';
 
@@ -59,19 +61,26 @@
   /** `kept`: as it is; `original`: Reset; else the image chosen here. */
   let cover = $state.raw<'kept' | 'original' | CoverImage>('kept');
   /** An image chosen here, or the original after Reset. */
-  let previewUrl = $state('');
+  let previewed = $state.raw<{ url: string; look: CoverLook | null } | null>(null);
   let preparing = $state(false);
   let coverFailed = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
   /** Only the last choice counts, however long an earlier one takes. */
   let coverChoice = 0;
 
-  const coverUrl = $derived(cover === 'kept' ? $coverUrls[bookId] : previewUrl);
   const coverIsOriginal = $derived(cover === 'original' || (cover === 'kept' && !book?.coverEdited));
 
   function preview(image: Blob | null): void {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = image ? URL.createObjectURL(image) : '';
+    if (previewed) URL.revokeObjectURL(previewed.url);
+    if (!image) {
+      previewed = null;
+      return;
+    }
+    const url = URL.createObjectURL(image);
+    previewed = { url, look: null };
+    void coverLook(image).then((look) => {
+      if (previewed?.url === url) previewed = { url, look };
+    });
   }
 
   onDestroy(() => {
@@ -92,7 +101,7 @@
     if (!image) {
       coverFailed = true;
       // It may have overtaken the original that Reset was loading.
-      if (cover === 'original' && !previewUrl) await showOriginal(choice);
+      if (cover === 'original' && !previewed) await showOriginal(choice);
       return;
     }
     cover = image;
@@ -271,11 +280,7 @@
       <form bind:this={formEl} onsubmit={save} autocomplete="off" novalidate>
         <fieldset disabled={saving}>
           <div class="edit-cover-row">
-            {#if coverUrl}
-              <img class="edit-cover" src={coverUrl} alt="Current cover" />
-            {:else}
-              <div class="edit-cover" role="img" aria-label="Current cover" style={`background: ${placeholderGradient(bookId)}`}></div>
-            {/if}
+            <CoverArt {bookId} title={form.title} class="edit-cover" alt="Current cover" picture={cover === 'kept' ? undefined : previewed} />
             <div class="edit-cover-actions">
               <button type="button" onclick={() => fileInput?.click()}>Change cover</button>
               <input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => void chooseCover(e.currentTarget)} />

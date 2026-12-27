@@ -1,6 +1,7 @@
 <script lang="ts">
-import { controllerState, coverUrls, getAppContext, indexEntries, library, placeholderGradient, silenceText } from '../stores/app';
+import { controllerState, getAppContext, indexEntries, library, silenceText } from '../stores/app';
 import Icon from '../icons/Icon.svelte';
+import CoverArt from './CoverArt.svelte';
 import { draggable } from '../gestures/drag';
 import { playerDrag } from '../gestures/playerDrag';
 import { playerLayer, sceneOpacity } from '../playerLayer';
@@ -11,7 +12,6 @@ const { progress } = playerLayer;
 const st = $derived($controllerState);
 const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
 const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
-const url = $derived(st?.bookId ? ($coverUrls[st.bookId] as string | undefined) : undefined);
 const pct = $derived(st && st.totalMs > 0 ? Math.min(1, st.bookMs / st.totalMs) : 0);
 const chapterTitle = $derived(
   st && entry && entry.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : book?.title ?? '',
@@ -40,10 +40,7 @@ function goPlayer(): void {
 {#if st?.bookId && book}
   <div class="mini" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="mini-open" onclick={goPlayer} aria-label={`Open player for ${book.title}`}>
-      <span
-        class="mini-cover"
-        style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
-      ></span>
+      <CoverArt bookId={book.id} title={book.title} class="mini-cover" />
       <span class="mini-text">
         <span class="mini-title">{$silenceText || chapterTitle}</span>
         <span class="mini-bar"><span class="mini-fill" style="width: {(pct * 100).toFixed(2)}%"></span></span>

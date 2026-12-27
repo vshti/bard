@@ -11,7 +11,7 @@ import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
-import { COVER_KEY_PREFIX } from '../core/library/covers';
+import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
@@ -47,7 +47,7 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 }
 
 /** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
-const CACHE_KEYS = ['library-index', OVERRIDES_KEY];
+const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
 
 export interface AppServices {

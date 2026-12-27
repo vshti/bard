@@ -2,7 +2,7 @@
  * Plan 1.6 Task 3: what the app shows of the books. The scanned library, the
  * index entries and the last known titles are kept here as they are ("raw");
  * the stores get them with the edits laid over. Nothing else writes `library`,
- * `indexEntries`, `coverUrls` or `knownTitles`, so no raw name reaches a
+ * `indexEntries`, `coverUrls`, `coverLooks` or `knownTitles`, so no raw name reaches a
  * screen. The other way round, whatever goes to `LibraryIndex` must be a
  * `rawBook`: the screens hand back edited ones.
  *
@@ -15,7 +15,10 @@ import { applyToEntry, applyToLibrary, editedCover, type BookEdits } from '../co
 import type { IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
 import type { Book, Library } from '../core/types';
+import type { KeyValueStore } from '../platform/types';
+import type { CoverLook } from '../ui/coverLook';
 import { coverUrls, indexEntries, knownTitles, library } from '../ui/stores/app';
+import { createKeptLooks } from './keptLooks';
 import type { KnownTitle } from './progressView';
 
 /** How long an edited cover may take before the original shows in the meantime: longer than one kept on the device needs. */
@@ -34,10 +37,14 @@ export type ShownBooks = ReturnType<typeof createShownBooks>;
 export function createShownBooks(deps: {
   edits: EditStore;
   covers: CoverCache;
+  local: KeyValueStore;
+  /** The shape and the edge colours of an image; null when they can't be told. */
+  look: (image: Blob) => Promise<CoverLook | null>;
   /** An edited cover came or went. */
   onEditedCover: (bookId: string) => void;
 }) {
   const { edits, covers } = deps;
+  const looks = createKeptLooks(deps);
   let rawLibrary: Library | null = null;
   let rawEntries: Record<string, IndexEntry> = {};
   let rawTitles: Record<string, KnownTitle> = {};
@@ -87,6 +94,8 @@ export function createShownBooks(deps: {
     showEntries();
   }
 
+  const dropGone = (lib: Library): void => looks.keepOnly((id) => lib.books[id] !== undefined);
+
   async function originalCover(bookId: string): Promise<Blob | null> {
     const entry = rawEntries[bookId];
     return entry ? covers.getCover(entry).catch(() => null) : null;
@@ -94,15 +103,20 @@ export function createShownBooks(deps: {
 
   function putCovers(covers: Array<{ bookId: string; from: string; image: Blob }>): void {
     const urls: Record<string, string> = {};
-    for (const { bookId, from, image } of covers) {
+    const others: typeof covers = [];
+    for (const cover of covers) {
+      const { bookId, from, image } = cover;
       const now = coverImage.get(bookId);
       // The same one, read again: a new address would only make it blink.
       if (coverShown.get(bookId) === from && now?.size === image.size && now.type === image.type) continue;
       coverShown.set(bookId, from);
       coverImage.set(bookId, image);
       urls[bookId] = URL.createObjectURL(image);
+      others.push(cover);
     }
-    if (Object.keys(urls).length > 0) coverUrls.update((m) => ({ ...m, ...urls }));
+    if (others.length === 0) return;
+    looks.showing(others); // first: a cover whose look is kept shows with it
+    coverUrls.update((m) => ({ ...m, ...urls }));
   }
   const putCover = (bookId: string, from: string, image: Blob): void => putCovers([{ bookId, from, image }]);
 
@@ -113,11 +127,13 @@ export function createShownBooks(deps: {
   async function showKeptCovers(): Promise<void> {
     const ids = Object.keys(rawLibrary?.books ?? {});
     const originals = ids.filter((id) => !wantedCover(id));
-    const edited = ids.filter((id) => wantedCover(id)).map((id) => showCover(id));
+    const read = looks.read().then(() => rawLibrary && dropGone(rawLibrary));
+    const edited = read.then(() => Promise.all(ids.filter((id) => wantedCover(id)).map((id) => showCover(id))));
     const groups: string[][] = [];
     for (let i = 0; i < originals.length; i += KEPT_AT_ONCE) groups.push(originals.slice(i, i + KEPT_AT_ONCE));
     for (const group of groups) {
       const images = await Promise.all(group.map((id) => covers.kept(id).catch(() => null)));
+      await read;
       putCovers(
         group.flatMap((bookId, i) => {
           const image = images[i];
@@ -126,7 +142,7 @@ export function createShownBooks(deps: {
         }),
       );
     }
-    await Promise.all(edited);
+    await edited;
   }
 
   /** The original, if the edited cover `isLast` stands for is slow to come and nothing shows. */
@@ -157,6 +173,7 @@ export function createShownBooks(deps: {
       coverImage.delete(bookId);
       coverUrls.update(({ [bookId]: _, ...rest }) => rest);
     }
+    if (!coverShown.has(bookId)) looks.drop(bookId);
     if (from || before) deps.onEditedCover(bookId);
   }
 
@@ -188,6 +205,7 @@ export function createShownBooks(deps: {
   return {
     setLibrary(raw: Library): void {
       rawLibrary = raw;
+      dropGone(raw);
       showLibrary();
     },
     setEntries(raw: Record<string, IndexEntry>): void {

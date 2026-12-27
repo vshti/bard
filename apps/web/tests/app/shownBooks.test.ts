@@ -6,11 +6,13 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createShownBooks } from '../../src/app/shownBooks';
-import type { CoverCache } from '../../src/core/library/covers';
+import { COVER_LOOKS_KEY, type CoverCache } from '../../src/core/library/covers';
 import type { IndexEntry } from '../../src/core/library/index';
 import type { EditStore } from '../../src/core/sync/editStore';
 import type { Book } from '../../src/core/types';
-import { coverUrls, indexEntries, library } from '../../src/ui/stores/app';
+import type { CoverLook } from '../../src/ui/coverLook';
+import type { KeyValueStore } from '../../src/platform/types';
+import { coverLooks, coverUrls, indexEntries, library } from '../../src/ui/stores/app';
 
 const BOOK: Book = { id: 'b', kind: 'file', title: 'B', parts: [], seriesId: null, seriesIndex: null, sidecars: {} };
 const entry = (over: Partial<IndexEntry> = {}): IndexEntry => ({
@@ -23,6 +25,21 @@ const entry = (over: Partial<IndexEntry> = {}): IndexEntry => ({
 });
 const after = <T>(ms: number, value: T): Promise<T> => new Promise((r) => setTimeout(() => r(value), ms));
 
+/** What the device keeps, and each write to it. */
+function store(data: Record<string, unknown> = {}) {
+  const writes: string[] = [];
+  const kv: KeyValueStore = {
+    get: async <T>(key: string) => data[key] as T | undefined,
+    set: async (key, v) => {
+      writes.push(key);
+      data[key] = structuredClone(v);
+    },
+    del: async (key) => void delete data[key],
+    keys: async () => Object.keys(data),
+  };
+  return Object.assign(kv, { data, writes });
+}
+
 /** A book with an edited cover; each cover arrives after its own time. */
 function setup(ms: { edited: number; original: number }) {
   const edited = new Blob(['edited']);
@@ -34,7 +51,7 @@ function setup(ms: { edited: number; original: number }) {
     cover: () => after(ms.edited, edited),
   } as unknown as EditStore;
   const covers = { getCover: () => after(ms.original, original) } as unknown as CoverCache;
-  const books = createShownBooks({ edits, covers, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, onEditedCover: () => {} });
   books.setLibrary({ rootId: 'r', books: { b: BOOK }, series: {}, top: [{ type: 'book', id: 'b' }] });
   coverUrls.set({});
   stop = coverUrls.subscribe((m) => m.b && seen.push(m.b));
@@ -51,6 +68,7 @@ afterEach(() => {
   library.set({ rootId: '', books: {}, series: {}, top: [] });
   indexEntries.set({});
   coverUrls.set({});
+  coverLooks.set({});
 });
 
 it('a quick edited cover is the only one to show', async () => {
@@ -93,7 +111,7 @@ it('an open book keeps the entry it was opened with, until a book is opened agai
 });
 
 /** Books of which this device keeps the covers in `kept`; what Drive has comes from `getCover`. */
-function keptSetup(ids: string[], kept: Record<string, string>, getCover: (id: string) => Promise<Blob | null>, edited: string[] = []) {
+function keptSetup(ids: string[], kept: Record<string, string>, getCover: (id: string) => Promise<Blob | null>, edited: string[] = [], { local = store(), look = async (_: Blob): Promise<CoverLook | null> => null } = {}) {
   let made = 0;
   const shown: Record<string, Promise<string>> = {};
   Object.assign(URL, {
@@ -111,9 +129,9 @@ function keptSetup(ids: string[], kept: Record<string, string>, getCover: (id: s
     kept: async (id: string) => (kept[id] === undefined ? null : new Blob([kept[id]!])),
     getCover: (e: IndexEntry) => getCover(e.bookId),
   } as unknown as CoverCache;
-  const books = createShownBooks({ edits, covers, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local, look, onEditedCover: () => {} });
   books.setLibrary({ rootId: 'r', books: Object.fromEntries(ids.map((id) => [id, { ...BOOK, id }])), series: {}, top: [] });
-  return { books, textOf: (id: string) => shown[get(coverUrls)[id] ?? ''] };
+  return { books, local, edited, textOf: (id: string) => shown[get(coverUrls)[id] ?? ''] };
 }
 
 it('the covers kept on the device show without the books having been read, an edited one before the original', async () => {
@@ -144,4 +162,119 @@ it('a kept cover does not cover one that came meanwhile', async () => {
   await books.showCover('b', true);
   await kept;
   expect(await textOf('b')).toBe('newer');
+});
+
+// ---- Plan 4.1 Task 5: the looks of the covers -------------------------------
+
+const TALL: CoverLook = { ratio: 0.66, sides: ['#111111', '#222222'] };
+const WIDE: CoverLook = { ratio: 1.5, sides: ['#333333', '#444444'] };
+/** More than the looks need to be worked out and stored. */
+const LONG = 10_000;
+const keptLook = (text: string, look: CoverLook) => ({ size: text.length, type: '', look });
+
+it('a cover shows before its look is known, and the look comes after', async () => {
+  const { books } = keptSetup(['b'], { b: 'one' }, async () => null, [], { look: () => after(500, TALL) });
+  await books.showKeptCovers();
+  expect(get(coverUrls)).toHaveProperty('b');
+  expect(get(coverLooks)).toEqual({});
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(get(coverLooks)).toEqual({ b: TALL });
+});
+
+it('looks are worked out two at a time, and stored in one go', async () => {
+  let now = 0;
+  let most = 0;
+  const look = async (): Promise<CoverLook> => {
+    most = Math.max(most, ++now);
+    await after(10, null);
+    now -= 1;
+    return TALL;
+  };
+  const ids = Array.from({ length: 30 }, (_, i) => `b${i}`);
+  const { books, local } = keptSetup(ids, Object.fromEntries(ids.map((id) => [id, id])), async () => null, [], { look });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(most).toBe(2);
+  expect(Object.keys(get(coverLooks))).toHaveLength(30);
+  expect(Object.keys(local.data[COVER_LOOKS_KEY] as object)).toHaveLength(30);
+  expect(local.writes).toEqual([COVER_LOOKS_KEY]);
+});
+
+it('a look kept on the device is there when the cover first shows, and nothing is worked out or stored again', async () => {
+  const look = vi.fn(async () => WIDE);
+  const local = store({ [COVER_LOOKS_KEY]: { b: keptLook('one', TALL), c: keptLook('edited', WIDE) } });
+  const { books } = keptSetup(['b', 'c'], { b: 'one' }, async () => null, ['c'], { local, look });
+  const before: unknown[] = [];
+  const stopLooking = coverUrls.subscribe((urls) => urls.b && before.push(get(coverLooks).b));
+  await books.showKeptCovers();
+  stopLooking();
+  expect(before[0]).toEqual(TALL);
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(get(coverLooks)).toEqual({ b: TALL, c: WIDE });
+  expect(look).not.toHaveBeenCalled();
+  expect(local.writes).toEqual([]);
+});
+
+it('another cover takes the look of the one before it away at once, and gets its own', async () => {
+  let now = 'one';
+  const look = async (image: Blob): Promise<CoverLook> => ((await image.text()) === 'one' ? TALL : WIDE);
+  const { books, local } = keptSetup(['b'], { b: 'one' }, async () => new Blob([now]), [], { look });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(get(coverLooks)).toEqual({ b: TALL });
+  books.addEntry(entry());
+  now = 'another';
+  await books.showCover('b', true);
+  expect(get(coverLooks)).toEqual({});
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(get(coverLooks)).toEqual({ b: WIDE });
+  expect(local.data[COVER_LOOKS_KEY]).toEqual({ b: keptLook('another', WIDE) });
+});
+
+it('an older look that is slow never replaces a newer one', async () => {
+  let now = 'slow';
+  const look = async (image: Blob): Promise<CoverLook> => ((await image.text()) === 'slow' ? after(2_000, TALL) : WIDE);
+  const { books, local } = keptSetup(['b'], { b: 'slow' }, async () => new Blob([now]), [], { look });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(1_000); // it is being worked out
+  books.addEntry(entry());
+  now = 'quick!';
+  await books.showCover('b', true);
+  const seen: unknown[] = [];
+  const stopLooking = coverLooks.subscribe((m) => m.b && seen.push(m.b));
+  await vi.advanceTimersByTimeAsync(LONG);
+  stopLooking();
+  expect(seen).toEqual([WIDE]);
+  expect(local.data[COVER_LOOKS_KEY]).toEqual({ b: keptLook('quick!', WIDE) });
+});
+
+it('a cover whose look fails shows on, and the others get theirs', async () => {
+  const look = async (image: Blob): Promise<CoverLook> => {
+    if ((await image.text()) === 'one') throw new Error('no');
+    return TALL;
+  };
+  const { books } = keptSetup(['b', 'c'], { b: 'one', c: 'two' }, async () => null, [], { look });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(Object.keys(get(coverUrls))).toEqual(['b', 'c']);
+  expect(get(coverLooks)).toEqual({ c: TALL });
+});
+
+it('the looks of books that are gone, and of a cover that was removed, are dropped', async () => {
+  const local = store({ [COVER_LOOKS_KEY]: { b: keptLook('edited', TALL), c: keptLook('two', TALL), gone: keptLook('x', TALL) } });
+  const { books, edited } = keptSetup(['b', 'c'], { c: 'two' }, async () => null, ['b'], { local });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(Object.keys(local.data[COVER_LOOKS_KEY] as object)).toEqual(['b', 'c']);
+
+  edited.length = 0; // the edited cover is taken back, and there is no other
+  await books.showCover('b');
+  expect(get(coverUrls)).not.toHaveProperty('b');
+  expect(get(coverLooks)).toEqual({ c: TALL });
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(Object.keys(local.data[COVER_LOOKS_KEY] as object)).toEqual(['c']);
+
+  books.setLibrary({ rootId: 'r', books: {}, series: {}, top: [] }); // and now a book goes
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(local.data[COVER_LOOKS_KEY]).toEqual({});
 });

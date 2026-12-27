@@ -9,7 +9,7 @@
  *     The Ember Trilogy/         series of 3 (Book 1 - Kindling, 2 - Flame, 3 - Ash)
  *     Tales of the North/        series holding the nested series
  *       Winter Cycle/            (Book 1 - Frost, Book 2 - Thaw)
- *   Ebooks/                      a second library folder: three EPUBs with covers of their own (`buildDemoEbooks`)
+ *   Ebooks/                      a second library folder: three EPUBs with tall covers of their own (`buildDemoEbooks`)
  *
  * A file book's id is the audio file's id (m4b rule 1); a folder book's id is
  * its folder's id (mp3 rule 3). `DEMO_IDS` names the books with known states.
@@ -114,10 +114,10 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
 /** The folder with the three ebooks; puts their files into `bytes`. */
 export async function buildDemoEbooks(
   bytes: Map<string, Uint8Array>,
-  makeCover: (hue: number) => Promise<Uint8Array>,
+  makeCover: (hue: number, shape: 'tall') => Promise<Uint8Array>,
 ): Promise<DriveNode> {
   const add = async (id: string, hue: number, epub: EpubOptions): Promise<DriveNode> => {
-    const data = await makeEpub({ ...epub, cover: { mime: 'image/png', bytes: await makeCover(hue) } });
+    const data = await makeEpub({ ...epub, cover: { mime: 'image/png', bytes: await makeCover(hue, 'tall') } });
     bytes.set(id, data);
     return file(id, `${epub.title}.epub`, 'application/epub+zip', DEMO_EBOOKS_ROOT, data.length);
   };

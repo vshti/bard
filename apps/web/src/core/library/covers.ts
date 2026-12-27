@@ -14,6 +14,8 @@ import type { KeyValueStore } from '../../platform/types';
 import type { IndexEntry } from './index';
 
 export const COVER_KEY_PREFIX = 'cover/';
+/** The shapes and edge colours of the covers on this device, in one record. */
+export const COVER_LOOKS_KEY = 'cover-looks';
 export const COVER_APPDATA_PREFIX = 'covers/';
 
 const EXT_BY_MIME: Record<string, string> = {

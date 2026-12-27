@@ -1,17 +1,16 @@
 <script lang="ts">
   import type { Book } from '../stores/app';
   import {
-    coverUrls,
     downloadStates,
     downloadedIds,
     indexEntries,
-    placeholderGradient,
     placeMs,
     platformHas,
     progressByBook,
   } from '../stores/app';
   import { bookStatusText, bookTotalMs } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
+  import CoverArt from './CoverArt.svelte';
 
   // One book tile: cover (or title placeholder), progress ring, download
   // status. Split out of CoverGrid so the grid loop needs no deprecated
@@ -32,7 +31,6 @@
 
   let tileEl = $state<HTMLElement | null>(null);
 
-  const url = $derived($coverUrls[book.id]);
   const rec = $derived($progressByBook[book.id]);
   const totalMs = $derived(bookTotalMs({ index: $indexEntries }, book.id));
   const pct = $derived(rec && totalMs > 0 ? Math.min(1, Math.max(0, placeMs(rec, $indexEntries[book.id]?.parts) / totalMs)) : 0);
@@ -71,12 +69,7 @@
   ontouchmove={onPressEnd}
   aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ', streaming'}`}
 >
-  <span
-    class={['cover', !url ? 'placeholder' : '']}
-    style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
-    data-title={!url ? book.title : undefined}
-    data-initial={!url ? (book.title.trim()[0]?.toUpperCase() ?? '') : undefined}
-  >
+  <CoverArt bookId={book.id} title={book.title} class="cover">
     {#if rec && totalMs > 0 && !rec.finished}
       <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
         <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
@@ -92,7 +85,7 @@
         style={badge.pct !== undefined ? `--dl: ${badge.pct * 3.6}deg` : undefined}
         aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={15} />{:else}{badge.text}{/if}</span>
     {/if}
-  </span>
+  </CoverArt>
   <span class="tile-title">{book.title}</span>
   <span class="tile-sub">{caption}</span>
 </button>

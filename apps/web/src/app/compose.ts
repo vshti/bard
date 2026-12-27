@@ -60,6 +60,7 @@ import {
   sleepExtended,
   type AppContext,
 } from '../ui/stores/app';
+import { coverLook } from '../ui/coverLook';
 import { describeSignInError } from '../ui/signInErrors';
 import { loadDeviceIdentity } from './device';
 import { installLifecycle, startAutoRefresh } from './lifecycle';
@@ -230,7 +231,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     const entry = get(indexEntries)[bookId];
     if (book && entry) void controller.updateDetails(book, entry);
   };
-  const books = createShownBooks({ edits, covers, onEditedCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {

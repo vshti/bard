@@ -7,17 +7,16 @@
   import PlayerSheets from './PlayerSheets.svelte';
   import {
     controllerState,
-    coverUrls,
     formatClock,
     getAppContext,
     indexEntries,
     library,
-    placeholderGradient,
     settings,
     silenceText,
   } from '../stores/app';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
+  import CoverArt from './CoverArt.svelte';
   import { onDestroy } from 'svelte';
   import { draggable, sliderHold } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
@@ -28,7 +27,6 @@
   const st = $derived($controllerState);
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
-  const url = $derived(st?.bookId ? ($coverUrls[st.bookId] as string | undefined) : undefined);
   const chapterTitle = $derived(
     st && entry?.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : (book?.title ?? ''),
   );
@@ -75,10 +73,7 @@
 {#if st?.bookId && book}
   <section class="pbar" aria-label="Player bar" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="pbar-now" aria-label={`Open player for ${book.title}`} onclick={goPlayer}>
-      <span
-        class="pbar-cover"
-        style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
-      ></span>
+      <CoverArt bookId={book.id} title={book.title} class="pbar-cover" />
       <span class="pbar-text">
         <span class="pbar-chapter">{$silenceText || chapterTitle}</span>
         <span class="pbar-book">{book.title}</span>
