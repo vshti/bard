@@ -1576,7 +1576,7 @@ const CHECKS = {
     async run(note) {
       await beginDownload();
       // Android reads out no screen on which something moves all the time.
-      await fake('speed', { bytesPerSecond: 1_000 });
+      await fake('speed', { bytesPerSecond: 10 });
       await key('HOME');
       await shell('cmd statusbar expand-notifications');
       undoCheck.push(() => shell('cmd statusbar collapse'));
