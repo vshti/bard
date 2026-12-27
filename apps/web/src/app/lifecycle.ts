@@ -3,7 +3,7 @@
  * `ui/stores/app.ts`).
  */
 import { get } from 'svelte/store';
-import { controllerState, openResult, settings, type AppContext } from '../ui/stores/app';
+import { controllerState, libraryFolders, openResult, settings, type AppContext } from '../ui/stores/app';
 
 /** Library refresh cadence while the tab is visible (plan Task 15). */
 export const REFRESH_INTERVAL_MS = 15 * 60_000;
@@ -121,7 +121,14 @@ export function installLifecycle(ctx: AppContext): () => void {
     void ctx.requestFlush().then(() => {
       if (!disposed && canFollow()) look();
     });
-    void ctx.syncSettings().catch(() => {});
+    void ctx
+      .syncSettings()
+      .then(() => {
+        if (disposed) return;
+        // Plan 4.1 Task 7: chosen on another device, or here while offline.
+        for (const { id, root } of get(libraryFolders)) if (!root) void ctx.services.scanLibraryFolder(id);
+      })
+      .catch(() => {});
     void ctx.syncEdits();
   };
   const byPage = !ctx.handover;

@@ -383,6 +383,7 @@ export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
 }
 
 function locationOf(root: DriveNode): LibraryRoot['location'] {
+  if (root.ownedByMe === false) return 'Shared with me';
   if (root.parentId) return 'My Drive';
   // Only My Drive itself and what others share have no parent. Its name is in
   // the account's language; its id ends in "ROOT", as Base64.

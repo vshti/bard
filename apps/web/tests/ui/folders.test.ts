@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Book, IndexEntry } from '../../src/ui/stores/app';
-import { authState, folderProblems, folderScans, indexEntries, library } from '../../src/ui/stores/app';
+import { authState, folderProblems, folderScans, indexEntries, library, settings } from '../../src/ui/stores/app';
 import { closeTopLayer } from '../../src/ui/openLayers';
 import { folderCounts } from '../../src/ui/libraryView';
 import FoldersScreen from '../../src/ui/screens/Folders.svelte';
@@ -182,6 +182,10 @@ describe('Add a folder', () => {
     await choose('More books');
     expect(app.ctx.getRootIds()).toEqual(before);
     expect(get(folderScans)).toEqual({});
+    expect(screen.getByText('“More books” is in your library already.', { selector: '.notice' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('“More books” is in your library already.');
+    await openPicker(); // another try: it is no news any more
+    expect(screen.queryByText(/already/)).toBeNull();
   });
 
   it('My Drive itself goes by its real id', async () => {
@@ -211,6 +215,20 @@ describe('Add a folder', () => {
     await press('Use “My Drive”');
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach Google Drive");
     expect(app.ctx.getRootIds()).toEqual([ids.root]);
+  });
+
+  it('when a folder can not be chosen, it says that, keeps the list, and Try again chooses again', async () => {
+    render(FoldersScreen);
+    await openPicker();
+    await press('More books');
+    await screen.findByRole('button', { name: 'Inner' });
+    vi.spyOn(app.ctx.services, 'addLibraryFolder').mockRejectedValueOnce(new Error('QuotaExceededError'));
+    await press('Use “More books”');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("Couldn't choose this folder.");
+    expect(screen.getByRole('button', { name: 'Inner' })).toBeInTheDocument();
+    await fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(names()).toEqual(['Audiobooks', 'More books']));
   });
 
   it('without a connection or a session it says why, and the list still shows', async () => {
@@ -314,8 +332,11 @@ describe('a folder with a problem', () => {
     expect(row('More books')).toHaveTextContent('1 audiobook');
     drive['files'].set(SECOND, record);
     await press('Try again with More books');
-    await vi.waitFor(() => expect(row('More books')).toHaveTextContent('1 audiobook'));
-    expect(row('More books')).not.toHaveTextContent("can't be found");
+    await vi.waitFor(() => expect(row('More books')).not.toHaveTextContent("can't be found"));
+    expect(row('More books')).toContainElement(document.activeElement as HTMLElement);
+    await vi.waitFor(() => expect(row('More books')).not.toHaveTextContent('Scanning'));
+    expect(row('More books')).toHaveTextContent('1 audiobook');
+    expect(row('More books')).toContainElement(document.activeElement as HTMLElement);
   });
 
   it('one that never answered stays chosen under the name it was picked by, also after a new start', async () => {
@@ -337,5 +358,12 @@ describe('a folder with a problem', () => {
     render(FoldersScreen);
     expect(row('A folder in Google Drive')).toHaveTextContent("This folder can't be found in Drive.");
     expect(row('A folder in Google Drive')).not.toHaveTextContent('stay listed');
+  });
+
+  it('one that nobody has tried to read yet is not said to have failed', () => {
+    settings.update((all) => ({ ...all, libraryRootIds: [ids.root, SECOND] })); // from another device
+    render(FoldersScreen);
+    expect(row('A folder in Google Drive')).toHaveTextContent('Not scanned yet');
+    expect(row('A folder in Google Drive')).not.toHaveTextContent("couldn't");
   });
 });

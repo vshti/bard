@@ -1,6 +1,6 @@
 /** Plan 4.1 Task 7: Settings › Library folders in the demo, in a real layout and with a real Back. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo } from './helpers';
+import { gotoDemo, playerSettled } from './helpers';
 
 const row = (page: Page, name: string) => page.locator('.chosen li').filter({ hasText: name });
 const use = (page: Page, name: string) => page.getByRole('button', { name: `Use “${name}”` });
@@ -85,4 +85,32 @@ test('a folder that is gone: its books stay, and the library leads to it', async
   await expect(row(page, 'Ebooks')).toContainText("This folder can't be found in Drive. Its books stay listed.");
   await expect(row(page, 'Ebooks')).toContainText('3 ebooks');
   expect(await fits(page)).toBe(true);
+});
+
+test('leaving the picker by the menu or by the player, Back leads to the folder it was in', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await page.getByRole('button', { name: /^Salt and Starlight,/ }).click();
+  await expect(page).toHaveURL(/#\/player$/);
+  await page.goBack();
+  await page.evaluate(() => (location.hash = '#/settings/folders'));
+  await button(page, 'Add a folder').click();
+  await button(page, 'Audiobooks').click();
+  await expect(use(page, 'Audiobooks')).toBeEnabled();
+
+  await page.getByRole('link', { name: 'Library', exact: true }).filter({ visible: true }).click();
+  await expect(page).toHaveURL(/#\/library$/);
+  await page.goBack();
+  await expect(use(page, 'Audiobooks')).toBeEnabled();
+
+  await page.getByRole('button', { name: /^Open player/ }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/#\/player$/);
+  await playerSettled(page, 'open');
+  await expect(page.locator('.folders-screen :focus')).toHaveCount(0);
+  await page.goBack();
+  await playerSettled(page, 'closed');
+  await expect(use(page, 'Audiobooks')).toBeEnabled();
+  await page.goBack();
+  await expect(use(page, 'My Drive')).toBeEnabled();
+  await page.goBack();
+  await expect(button(page, 'Add a folder')).toBeFocused();
 });

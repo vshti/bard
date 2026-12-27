@@ -136,6 +136,34 @@ describe('scan step (plan 1.2 Task 10, M7)', () => {
   });
 });
 
+it.each([
+  ['gone', "This folder can't be found in Drive."],
+  ['later', "Bard couldn't read this folder just now."],
+] as const)('the only folder can not be read (%s): plain words, not those of Drive', async (problem, words) => {
+  h.ctx = {
+    ...makeCtx('signed-in'),
+    getRootId: () => 'a',
+    refreshLibrary: async () => {
+      folderProblems.set({ a: problem });
+      throw new Error('Drive API 404: notFound');
+    },
+  };
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(words);
+  expect(screen.queryByText(/404/)).toBeNull();
+  folderProblems.set({});
+});
+
+it('what an earlier scan met is not said of one that fails otherwise', async () => {
+  folderProblems.set({ a: 'gone' });
+  h.ctx = { ...makeCtx('signed-in'), getRootId: () => 'a', refreshLibrary: () => Promise.reject(new Error('Failed to fetch')) };
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
+  expect(await screen.findByRole('alert')).not.toHaveTextContent("can't be found");
+  folderProblems.set({});
+});
+
 describe('setup copy and errors (plan 1.2 Task 13)', () => {
   afterEach(() => {
     sessionStorage.clear();

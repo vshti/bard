@@ -83,7 +83,7 @@ const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const CHANGES_URL = 'https://www.googleapis.com/drive/v3/changes';
 /** A3: every file request includes `trashed` in its fields. */
 const FILE_FIELDS =
-  'id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed,shortcutDetails(targetId,targetMimeType)';
+  'id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed,ownedByMe,shortcutDetails(targetId,targetMimeType)';
 const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 /** Plan 1.2 Task 7 (m9): server errors back off like rate limits. */
 const RETRY_5XX = new Set([500, 502, 503, 504]);
@@ -102,6 +102,7 @@ interface RawFile {
   modifiedTime: string;
   parents?: string[];
   trashed?: boolean;
+  ownedByMe?: boolean;
   shortcutDetails?: { targetId?: string; targetMimeType?: string };
 }
 
@@ -160,6 +161,7 @@ function toNode(raw: RawFile): DriveNode {
     modifiedTime: raw.modifiedTime,
     parentId: raw.parents?.[0] ?? null,
     trashed: raw.trashed,
+    ...(raw.ownedByMe === false ? { ownedByMe: false as const } : {}),
   };
 }
 

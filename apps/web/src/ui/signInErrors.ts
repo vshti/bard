@@ -30,12 +30,12 @@ export function describeSignInError(raw: string): SignInError {
   return { message, detail: redact(raw) };
 }
 
-/** Plan 1.2 Task 13 (M8): a Drive error while browsing folders, phrased for people. */
-export function describeFolderError(raw: string): SignInError {
+/** Plan 1.2 Task 13 (M8): a Drive error while browsing folders, phrased for people. `otherwise`: when it isn't the connection. */
+export function describeFolderError(raw: string, otherwise = "Couldn't load your folders."): SignInError {
   const text = raw.toLowerCase();
   const message =
     text.includes('failed to fetch') || text.includes('offline') || text.includes('network')
       ? "Couldn't reach Google Drive. Check your connection."
-      : "Couldn't load your folders.";
+      : otherwise;
   return { message, detail: redact(raw) };
 }

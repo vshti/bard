@@ -24,6 +24,8 @@
   const picking = $derived(path !== null);
   /** Why no folder can be added now. */
   let refusal = $state('');
+  /** What came of the last choice, when it changed nothing. */
+  let note = $state('');
   let heading = $state<HTMLElement>();
   let addButton = $state<HTMLElement>();
 
@@ -31,8 +33,8 @@
     $libraryFolders.map(({ id, name, root }) => {
       const scanned = $folderScans[id];
       const scanning = scanned !== undefined || (!root && $libraryStatus === 'refreshing');
-      // One that was never read, and isn't being read now, waits for the next try.
-      const why = scanning ? undefined : ($folderProblems[id] ?? (root ? undefined : 'later'));
+      // The first refresh can fail as a whole: then nothing is told of each folder.
+      const why = scanning ? undefined : ($folderProblems[id] ?? (!root && $libraryStatus === 'error' ? 'later' : undefined));
       const outer = root?.inside && $libraryFolders.find((f) => f.id === root.inside)?.name;
       return {
         id,
@@ -41,6 +43,7 @@
         // The books of an outer folder may be made of what is in this one.
         books: root && !(outer && root.bookIds.length === 0) ? folderCounts({ library: $library, index: $indexEntries }, root.bookIds) : '',
         scan: scanning ? `Scanning…${scanned ? ` ${scanned} ${scanned === 1 ? 'folder' : 'folders'}` : ''}` : '',
+        waits: !root && !scanning && !why,
         problem:
           why === 'gone'
             ? `This folder can't be found in Drive.${root ? ' Its books stay listed.' : ''}`
@@ -55,9 +58,10 @@
     lastScanned = Object.keys($folderScans).at(-1) ?? lastScanned;
   });
   const said = $derived.by(() => {
+    if (note) return note;
     const row = rows.find((r) => r.id === lastScanned);
     if (!row) return '';
-    return row.scan ? `Scanning “${row.name}”` : `${row.name}: ${row.problem ?? (row.books || row.where)}`;
+    return row.scan ? `Scanning “${row.name}”` : `${row.name}: ${row.problem ?? (row.books || row.where || '')}`;
   });
 
   // ------------------------------------------------------------------ the picker
@@ -89,14 +93,16 @@
         : $authState !== 'signed-in'
           ? 'Your Google session expired. Sign in again to add a folder.'
           : '';
+    note = '';
     if (!refusal) go(START);
   }
 
   /** Until the folder is chosen. The scan goes on by itself, and shows in the list. */
   async function pick(id: string, name: string): Promise<void> {
-    await new Promise<void>((resolve, reject) => {
-      services?.addLibraryFolder(id, { name, onChosen: resolve }).then(resolve, reject);
+    const isNew = await new Promise<boolean>((resolve, reject) => {
+      services?.addLibraryFolder(id, { name, onChosen: () => resolve(true) }).then(resolve, reject);
     });
+    if (!isNew) note = `“${name}” is in your library already.`;
     const open = kept();
     if (open) goUp(open.length);
   }
@@ -129,15 +135,17 @@
 
   async function remove(id: string, name: string): Promise<void> {
     if (!window.confirm(`Remove “${name}”?\n\n${REMOVE_NOTE}`)) return;
+    note = '';
     void services?.removeLibraryFolder(id).catch(() => {});
     await tick();
     addButton?.focus();
   }
 
-  async function tryAgain(id: string): Promise<void> {
+  function tryAgain(id: string, pressed: HTMLElement): void {
+    note = '';
+    // It goes while the folder is scanned; its row stays.
+    pressed.closest('li')?.querySelector<HTMLElement>('.folder-name')?.focus({ preventScroll: true });
     void services?.scanLibraryFolder(id);
-    await tick();
-    addButton?.focus({ preventScroll: true }); // the pressed one has gone
   }
 </script>
 
@@ -156,12 +164,12 @@
         <li>
           <span class="picture"><Icon name="folder" size={26} /></span>
           <div class="about">
-            <div class="folder-name">{row.name}</div>
+            <div class="folder-name" tabindex="-1">{row.name}</div>
             {#if row.where}<div>{row.where}</div>{/if}
-            {#if row.scan}<div>{row.scan}</div>{:else if row.books}<div>{row.books}</div>{/if}
+            {#if row.scan}<div>{row.scan}</div>{:else if row.books}<div>{row.books}</div>{:else if row.waits}<div>Not scanned yet</div>{/if}
             {#if row.problem}
               <div class="problem">{row.problem}</div>
-              <button aria-label={`Try again with ${row.name}`} onclick={() => void tryAgain(row.id)}>Try again</button>
+              <button aria-label={`Try again with ${row.name}`} onclick={(e) => tryAgain(row.id, e.currentTarget)}>Try again</button>
             {/if}
           </div>
           {#if rows.length > 1}
@@ -171,6 +179,8 @@
       {/each}
     </ul>
     <button class="add" bind:this={addButton} onclick={add}><Icon name="folder" size={21} />Add a folder</button>
+    <!-- `said` tells it to screen readers. -->
+    {#if note}<p class="notice" aria-hidden="true">{note}</p>{/if}
     {#if refusal}<p class="notice error" role="alert">{refusal}</p>{/if}
     <p class="dim note">{REMOVE_NOTE}</p>
   {/if}

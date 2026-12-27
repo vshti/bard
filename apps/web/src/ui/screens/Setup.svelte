@@ -129,13 +129,18 @@ async function scan(): Promise<void> {
   error = '';
   foldersDone = 0;
   booksFound = null;
+  // Or it would still be said when this scan fails for another reason.
+  folderProblems.update(({ [rootId]: _, ...others }) => others);
   try {
-    await ctx.refreshLibrary((done) => {
-      foldersDone = done;
-    });
-    // With other folders beside it, the refresh goes on without this one.
+    // With other folders beside it, the refresh goes on without this one; else it throws what Drive said.
+    const failed = await ctx
+      .refreshLibrary((done) => {
+        foldersDone = done;
+      })
+      .then(() => null, (e: unknown) => ({ e }));
     const problem = $folderProblems[rootId];
     if (problem) throw new Error(problem === 'gone' ? "This folder can't be found in Drive." : "Bard couldn't read this folder just now.");
+    if (failed) throw failed.e;
     booksFound = Object.keys($library.books).length;
     await ctx.loadProgress();
   } catch (e) {

@@ -75,13 +75,14 @@ export interface AppServices {
   saveOverrides(mutate: (o: Overrides) => void): Promise<void>;
   /**
    * Plan 4.1: adds a library folder (`root`: My Drive) and resolves once its books show. When it can't be read now,
-   * `folderProblems` says so and a later refresh tries again. Does nothing for one that is chosen already.
+   * `folderProblems` says so and a later refresh tries again.
    * `name`: what it goes by until it is read. `onChosen`: it is in the list, and its scan begins.
+   * False for one that is chosen already.
    */
-  addLibraryFolder(id: string, opts?: { name?: string; onChosen?: () => void }): Promise<void>;
+  addLibraryFolder(id: string, opts?: { name?: string; onChosen?: () => void }): Promise<boolean>;
   /** Asks Drive again for a folder that couldn't be read; `folderScans` counts meanwhile. Never rejects. */
   scanLibraryFolder(id: string): Promise<void>;
-  /** Hides the folder's books at once; nothing else is touched. Rejects for the only folder. */
+  /** Hides the folder's books at once, and pauses one that plays: no control would be left. Rejects for the only folder. */
   removeLibraryFolder(id: string): Promise<void>;
   /** Plan 1.2 Task 13 (M9): renames this device; later saves carry the new name. */
   renameDevice(name: string): Promise<DeviceIdentity>;
@@ -229,12 +230,13 @@ export function createServices(ctx: AppContext): AppServices {
 
     async addLibraryFolder(requested, { name, onChosen } = {}) {
       const id = requested === 'root' ? (await ctx.drive.getFile('root')).id : requested; // A4, as in `setRootId`
-      if (ctx.getRootIds().includes(id)) return;
+      if (ctx.getRootIds().includes(id)) return false;
       const stored = ctx.setRootIds([...ctx.getRootIds(), id], name ? { [id]: name } : {});
       const scan = scanLibraryFolder(id);
       onChosen?.();
       await scan;
       await stored;
+      return true;
     },
 
     async removeLibraryFolder(id) {
@@ -245,6 +247,8 @@ export function createServices(ctx: AppContext): AppServices {
       folderProblems.update(({ [id]: _, ...others }) => others);
       // From what is kept here, so that it needs no connection. The next refresh drops the folder's tree.
       if (!(await ctx.loadCachedLibrary({ localOnly: true }))) await ctx.buildFromTrees([], { localOnly: true });
+      const open = ctx.controller.currentBookId;
+      if (open !== null && !get(library).books[open]) await ctx.controller.pausePlaying().catch(() => {});
       await stored;
     },
 

@@ -1775,6 +1775,14 @@ export class PlayerController {
     return run;
   }
 
+  /** Pauses, also a Play that is still on its way, and stores the place. While the place is native, that comes with it. */
+  async pausePlaying(): Promise<void> {
+    this.starting = null;
+    this.playsOnceAnswered = false;
+    if (this.shownPlaying || this.hold?.loose) await (this.hold ? this.want({ play: false }) : this.togglePlay());
+    await this.savesDone();
+  }
+
   /**
    * Plays the open book, as a tap on it asks for. A question about its place is answered first. At the very end of
    * the book it stays there: the last file would begin anew, and that would be its place. It is only shown, too, when

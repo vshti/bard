@@ -34,18 +34,21 @@
   let folders = $state<DriveNode[]>([]);
   let loading = $state(true);
   let error = $state<SignInError | null>(null);
+  /** Of choosing the folder that shows. */
+  let pickError = $state<SignInError | null>(null);
   let busy = $state(false);
   let here = $state<HTMLElement>();
 
   const current = $derived(path[path.length - 1]!);
   const isShared = $derived(current.id === SHARED.id);
-  const say = (e: unknown): SignInError => describeFolderError(e instanceof Error ? e.message : String(e));
+  const say = (e: unknown, otherwise?: string): SignInError => describeFolderError(e instanceof Error ? e.message : String(e), otherwise);
 
   async function load(): Promise<void> {
     const drive = getAppContext()?.drive;
     if (!drive) return;
     const { id } = current;
     error = null;
+    pickError = null;
     loading = true;
     try {
       const nodes = await (id === SHARED.id ? drive.listSharedFolders() : drive.listChildren(id));
@@ -71,16 +74,29 @@
   $effect(() => (path.length > 1 ? openLayer(() => onGo(path.slice(0, -1))) : undefined));
 
   async function pick(): Promise<void> {
+    if (busy) return;
+    const { id, name } = current;
     busy = true;
     try {
-      await onPick(current.id, current.name);
+      await onPick(id, name);
     } catch (e) {
-      error = say(e);
+      if (current.id === id) pickError = say(e, "Couldn't choose this folder.");
     } finally {
       busy = false;
     }
   }
 </script>
+
+{#snippet failure({ message, detail }: SignInError, again: () => void)}
+  <div class="notice error" role="alert">
+    <p>{message}</p>
+    <details>
+      <summary>Details</summary>
+      <p>{detail}</p>
+    </details>
+    <button onclick={again}>Try again</button>
+  </div>
+{/snippet}
 
 {#snippet row(folder: PickedFolder)}
   <li>
@@ -102,14 +118,7 @@
 {#if loading}
   <p class="notice" role="status">Loading folders…</p>
 {:else if error}
-  <div class="notice error" role="alert">
-    <p>{error.message}</p>
-    <details>
-      <summary>Details</summary>
-      <p>{error.detail}</p>
-    </details>
-    <button onclick={() => void load()}>Try again</button>
-  </div>
+  {@render failure(error, () => void load())}
 {:else}
   {#if folders.length === 0}
     <p class="notice">{isShared ? 'No one has shared a folder with you.' : 'No subfolders here. You can still use this folder.'}</p>
@@ -118,6 +127,9 @@
     {#if path.length === 1}{@render row(SHARED)}{/if}
     {#each folders as folder (folder.id)}{@render row(folder)}{/each}
   </ul>
+{/if}
+{#if pickError}
+  {#key pickError}{@render failure(pickError, () => void pick())}{/key}
 {/if}
 {#if !isShared}
   <button class="primary" disabled={busy || loading || error !== null} onclick={pick}>Use “{current.name}”</button>

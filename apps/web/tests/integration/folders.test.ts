@@ -6,7 +6,7 @@ import { SETTINGS_KEY } from '../../src/app/settingsSync';
 import { OLD_TOKEN_KEY, OLD_TREE_KEY, TREES_KEY, type KeptTrees } from '../../src/core/library/scan';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/core/sync/settingsStore';
 import type { DriveNode } from '../../src/core/types';
-import { downloadedIds, folderNames, folderProblems, folderScans, library, libraryStatus, progressByBook, settings } from '../../src/ui/stores/app';
+import { controllerState, downloadedIds, folderNames, folderProblems, folderScans, library, libraryStatus, progressByBook, settings } from '../../src/ui/stores/app';
 import { unavailableIds } from '../../src/ui/libraryView';
 import { ids } from '../fixtures/library-tree';
 import { BOOK, bootDevice, CREDS, newDevice, openPlain, remoteRecord, tokens, type Device } from './devices';
@@ -539,4 +539,105 @@ it('adding says when the folder is chosen, and counts the folders that are scann
   await ctx.services.addLibraryFolder(SECOND, { onChosen: () => seen.push(ctx.getRootIds().length) });
   stop();
   expect(seen).toEqual([undefined, 0, 2, 1, 2, undefined]);
+});
+
+it('a folder of someone else inside another one is not in My Drive', async () => {
+  Object.assign(drive.addFolder('nowhere', 'Shared shelf', 'f-shelf'), { parents: [], sharedWithMe: true });
+  drive.addFolder('f-shelf', 'Crime', 'f-crime');
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  await ctx.services.addLibraryFolder('f-crime');
+  await ctx.services.addLibraryFolder(SECOND);
+  expect(get(library).roots!.slice(1).map((r) => [r.name, r.location])).toEqual([['Crime', 'Shared with me'], ['More books', 'My Drive']]);
+});
+
+describe('removing the folder of the book that plays', () => {
+  /** The book of `SECOND` plays and is 4 s in. */
+  async function playing(device: Device, id = LOOSE): Promise<BootedApp> {
+    const app = await bootDevice(drive, device, { settings: { followLastPosition: true } });
+    await app.ctx.services.addLibraryFolder(SECOND);
+    await app.ctx.openBook(get(library).books[id]!);
+    await app.ctx.controller.togglePlay();
+    app.player.emitState('playing');
+    app.player.emitPosition(0, 4000);
+    app.player.calls.length = 0;
+    return app;
+  }
+
+  it('pauses it and saves its place, which is there when the folder is back', async () => {
+    const device = newDevice('A');
+    const { ctx, player } = await playing(device);
+    await ctx.services.removeLibraryFolder(SECOND);
+    expect(player.calls).toContain('pause');
+    player.emitState('paused');
+    await vi.waitFor(() => expect(get(controllerState)!.playing).toBe(false));
+    await ctx.sync.flush();
+    const again = await boot(device);
+    await again.ctx.services.addLibraryFolder(SECOND);
+    expect(await again.ctx.openBook(get(library).books[LOOSE]!)).toMatchObject({ kind: 'ok', record: { partFileId: LOOSE, partOffsetMs: 4000 } });
+  });
+
+  it('it plays on when another chosen folder has it too, or when it is not of that folder', async () => {
+    drive.addFolder(SECOND, 'Inner', 'f-inner');
+    drive.addFolder('f-inner', 'Deep', 'f-deep');
+    drive.addFile('f-deep', { id: 'f-deep-1', name: 'Deep.mp3', mimeType: 'audio/mpeg', bytes: drive.getFileRecord('f-tww')!.bytes });
+    const { ctx, player } = await playing(newDevice('A'), 'f-deep');
+    await ctx.services.addLibraryFolder('f-inner');
+    await ctx.services.removeLibraryFolder(SECOND);
+    expect([shown(LOOSE), shown('f-deep')]).toEqual([false, true]);
+    await ctx.services.removeLibraryFolder(ids.root);
+    expect(player.calls).not.toContain('pause');
+    expect(get(controllerState)!.playing).toBe(true);
+  });
+
+  it('a Play that still looks for its place does not start any more', async () => {
+    const { ctx, player } = await playing(newDevice('A'));
+    await ctx.controller.togglePlay();
+    player.emitState('paused');
+    player.calls.length = 0;
+    const real = ctx.sync.open.bind(ctx.sync);
+    let answer!: () => void;
+    const until = new Promise<void>((resolve) => (answer = resolve));
+    const asked = vi.spyOn(ctx.sync, 'open').mockImplementation(async (id) => {
+      await until;
+      return real(id);
+    });
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now + 60 * 60_000); // long enough ago to look first
+    const play = ctx.controller.togglePlay();
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    await ctx.services.removeLibraryFolder(SECOND);
+    answer();
+    await play;
+    vi.mocked(Date.now).mockRestore();
+    expect(player.calls).not.toContain('play');
+  });
+});
+
+describe('a folder that another device added while this one was offline', () => {
+  async function addedElsewhere(): Promise<BootedApp> {
+    const app = await bootDevice(drive, newDevice('B'));
+    drive.writeAppData('settings.json', JSON.stringify({ ...inDrive(), libraryRootId: ids.root, libraryRootIds: [ids.root, SECOND] }));
+    return app;
+  }
+  const online = () => window.dispatchEvent(new Event('online'));
+
+  it('is scanned once the settings are here', async () => {
+    await addedElsewhere();
+    const seen: unknown[] = [];
+    const stop = folderScans.subscribe((s) => seen.push(s[SECOND]));
+    online();
+    await vi.waitFor(() => expect(shown(LOOSE)).toBe(true));
+    stop();
+    expect([seen.includes(0), get(folderProblems)]).toEqual([true, {}]);
+  });
+
+  it('with all folders read, coming back scans nothing', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    const refresh = vi.spyOn(ctx, 'refreshLibrary');
+    const synced = vi.spyOn(ctx, 'syncSettings');
+    online();
+    await synced.mock.results[0]!.value;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(refresh).not.toHaveBeenCalled();
+  });
 });

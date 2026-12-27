@@ -550,11 +550,19 @@ export class FakeDrive {
       modifiedTime: file.modifiedTime,
       parents: file.parents,
       trashed: file.trashed,
+      ownedByMe: !this.isOfOthers(file),
     };
     if (file.size) out.size = file.size;
     if (file.md5) out.md5Checksum = file.md5;
     if (file.shortcutDetails) out.shortcutDetails = file.shortcutDetails;
     return out;
+  }
+
+  /** Shared itself, or somewhere in a folder that is. */
+  private isOfOthers(file: FakeFile): boolean {
+    if (file.sharedWithMe) return true;
+    const parent = this.files.get(file.parents[0] ?? '');
+    return !!parent && this.isOfOthers(parent);
   }
 
   private jsonResponse(body: unknown, status = 200): Response {

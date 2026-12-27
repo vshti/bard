@@ -26,6 +26,8 @@ export interface DriveNode {
   parentId: string | null;
   /** A4: a change with file.trashed === true counts as a removal. */
   trashed?: boolean;
+  /** Set when it is someone else's. Not known of a shortcut, nor of what was kept before Bard 4.1. */
+  ownedByMe?: false;
   /**
    * Plan 1.2 Task 7: set when this node is a Drive shortcut. `id`, `mimeType`
    * and `isFolder` are the target's; this is the shortcut file's own id.
