@@ -928,6 +928,8 @@ const CHECKS = {
     },
   },
 
+  'find-cover': { title: 'A cover from Open Library, which needs the internet, and one pasted', run: findCover },
+
   'swipe-paused': {
     title: 'Swiped away while it is paused',
     async run(note) {
@@ -1756,6 +1758,108 @@ const CHECKS = {
     },
   },
 };
+
+/** The sheet that changes a cover, as it is now. */
+const coverSheet = () =>
+  page(`(() => {
+    const sheet = document.querySelector('.sheet:has(.cover-ways)');
+    const said = (which) => sheet?.querySelector(which)?.textContent.trim() ?? '';
+    return {
+      isOpen: !!sheet,
+      state: said('.edit-cover-actions .edit-note'),
+      alert: said('[role=alert]'),
+      link: sheet?.querySelector('[role=alert] a')?.href ?? '',
+      results: sheet?.querySelectorAll('.cover-results button').length ?? 0,
+      pictures: [...(sheet?.querySelectorAll('.cover-results img') ?? [])].filter((img) => img.complete && img.naturalWidth > 1).length,
+      nothing: said('.cover-results > .notice').startsWith('No covers found'),
+    };
+  })()`);
+
+async function openCoverSheet(book) {
+  await go('#/library');
+  const menu = `(() => {
+    const tile = [...document.querySelectorAll('.tile')].find((t) => t.innerText.includes(${JSON.stringify(book.title)}));
+    tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 400 }));
+    return !!tile;
+  })()`;
+  await until(`${book.title} in the library`, 30 * SECOND, () => page(menu));
+  await press('Edit book');
+  await press('Change cover', 30 * SECOND);
+  await until('the ways to another cover', 10 * SECOND, async () => (await coverSheet()).isOpen);
+}
+
+/**
+ * Open Library is the real one, and whether it lets a page keep its pictures is up to it: this tells which of the two
+ * happened. A picture can't be put on Android's clipboard with adb, so the page tries that itself.
+ */
+async function findCover(note) {
+  const book = LANTERN;
+  const onTile = () => page(`(() => {
+    const tile = [...document.querySelectorAll('.tile')].find((t) => t.innerText.includes(${JSON.stringify(book.title)}));
+    return /url\\("(blob:[^"]+)"\\)/.exec(tile?.querySelector('.cover')?.style.backgroundImage ?? '')?.[1] ?? null;
+  })()`);
+  await go('#/library');
+  const before = await until('the cover on the tile', MINUTE, onTile);
+  await openCoverSheet(book);
+  await page(`(() => {
+    const field = document.querySelector('#cover-words');
+    field.value = 'Pride and Prejudice Jane Austen';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return 1;
+  })()`);
+  await press('Search');
+  const found = await until('an answer to the search', 30 * SECOND, async () => {
+    const now = await coverSheet();
+    return (now.results || now.nothing || now.alert) && now;
+  });
+  if (found.alert) {
+    const answersHere = await fetch('https://openlibrary.org/search.json?q=emma&fields=cover_i&limit=1', { signal: AbortSignal.timeout(20 * SECOND) }).then((a) => a.ok, () => false);
+    throw new Error(answersHere ? `Open Library answers this PC, but Bard says "${found.alert}"` : "Open Library didn't answer");
+  }
+  expect(found.results, 'Open Library knows no cover of a well-known book');
+  const { pictures } = await until('the pictures', 40 * SECOND, async () => { const now = await coverSheet(); return now.pictures && now; });
+  note(`${found.results} covers found, ${pictures} of them drawn so far`);
+
+  await page(`[...document.querySelectorAll('.cover-results button')].find((b) => b.querySelector('img')?.naturalWidth > 1).click(); 1`);
+  const chosen = await until('the chosen picture', 45 * SECOND, async () => { const now = await coverSheet(); return (now.alert || now.state.startsWith('New cover')) && now; });
+  if (chosen.alert) {
+    expect(chosen.alert.includes("can't be saved from here"), `Bard says "${chosen.alert}"`);
+    expect(/^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-L\.jpg$/.test(chosen.link), 'the message has no link to the picture');
+    note('NOT SAVED: Open Library does not let Bard keep the picture. The message and its link are there');
+  } else {
+    await press('Save');
+    await until('the new cover on the tile', 20 * SECOND, async () => { const now = await onTile(); return !(await coverSheet()).isOpen && now && now !== before; });
+    await until('the new cover in Drive', 20 * SECOND, async () => (await appFiles()).some((f) => f.name.startsWith(`edit-covers/${book.id}`)));
+    note('SAVED: Open Library lets Bard keep the picture. It is on the tile and in Drive');
+    await openCoverSheet(book);
+  }
+
+  const copied = await page(`(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 90 });
+    canvas.getContext('2d').fillRect(0, 0, 60, 90);
+    const picture = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+    const late = new Promise((done) => setTimeout(done, 5000, 'no answer'));
+    try {
+      return await Promise.race([navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => ''), late]);
+    } catch (error) {
+      return error.name;
+    }
+  })()`);
+  await press('Paste image');
+  const isSettled = (now) => now.state.startsWith('New cover') || /No picture to paste/.test(now.alert);
+  const pasted = await until('an answer to Paste image', 20 * SECOND, async () => { const now = await coverSheet(); return isSettled(now) && now; });
+  if (pasted.alert) {
+    note(copied
+      ? `PASTE NOT TRIED with a picture: the page can't put one on the clipboard here (${copied}), nor can adb. Bard says that there is none`
+      : 'PASTE REFUSED: a picture is on the clipboard, but the web view does not give it to Bard, which says that there is none');
+  } else {
+    expect(!copied, 'Paste image brought a picture that nobody copied');
+    note('PASTED: the picture on the clipboard is the new cover');
+  }
+  await page('window.confirm = () => true; 1');
+  await press('Back');
+  await press('Cancel');
+}
 
 /** With `killed`, Bard is in the background and Android has ended it; without, it was left open under the lock. */
 async function playLater(note, killed) {

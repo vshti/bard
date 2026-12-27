@@ -11,6 +11,7 @@ import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
+import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
@@ -94,6 +95,10 @@ export interface AppServices {
   bookForEdit(bookId: string): Promise<BookForEdit>;
   /** Plan 1.6 Task 4: the book's cover without the edit, for the sheet's Reset. Null when there is none to show. */
   originalCover(bookId: string): Promise<Blob | null>;
+  /** Plan 4.1 Task 8: asks openlibrary.org for covers, with these words. Rejects without an answer. */
+  findCovers(query: string, signal?: AbortSignal): Promise<FoundCover[]>;
+  /** The picture itself. Rejects when there is none (`NoPictureError`), or when the site doesn't let Bard have it. */
+  fetchCover(c: FoundCover, signal?: AbortSignal): Promise<Blob>;
   /**
    * Whether a series can be merged into one book: only a folder can. With
    * `bookId`, from that book's menu: only the folder the book really is in.
@@ -105,6 +110,9 @@ export interface AppServices {
    */
   saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
 }
+
+/** The browser's own, also in the demo: the injected one is for Drive. */
+const webFetch: typeof fetch = (input, init) => fetch(input, init);
 
 export function createServices(ctx: AppContext): AppServices {
   signOutState.set('idle');
@@ -283,6 +291,10 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     originalCover: (bookId) => ctx.books.originalCover(bookId),
+
+    findCovers: (query, signal) => findCovers(query, webFetch, signal),
+
+    fetchCover: (c, signal) => fetchCover(c, webFetch, signal),
 
     canMerge(seriesId, bookId) {
       const raw = ctx.books.rawLibrary();

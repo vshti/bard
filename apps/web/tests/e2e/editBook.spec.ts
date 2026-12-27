@@ -243,9 +243,141 @@ test('the whole sheet fits a phone without scrolling, on top of everything', asy
   }
 });
 
+/** Plan 4.1 Task 8: the ways to another cover, with a made-up Open Library. */
+test.describe('another cover', () => {
+  const view = (page: Page) => page.getByRole('dialog', { name: 'Change cover' });
+  const result = (page: Page, n: number) => view(page).getByRole('button', { name: `Cover ${n}, Ann Author, ${1990 + n}` });
+  const preview = (page: Page) => view(page).getByRole('img', { name: 'Current cover' });
+
+  /** Pictures are blue and tall; `refuses`: the site lets no page read them. */
+  async function openLibrary(page: Page, opts: { results?: number; refuses?: boolean; status?: number } = {}) {
+    const asked: Array<{ url: string; headers: Record<string, string> }> = [];
+    const blue = await picture(page, 200, 300, '#0000ff');
+    const cors = { 'access-control-allow-origin': '*' };
+    const refusal = { 'access-control-allow-origin': 'https://openlibrary.org' }; // without any, Playwright allows it
+    await page.route(/openlibrary\.org/, async (route) => {
+      const url = route.request().url();
+      asked.push({ url, headers: await route.request().allHeaders() });
+      if (url.includes('/search.json')) {
+        const docs = Array.from({ length: opts.results ?? 12 }, (_, i) => ({ cover_i: i + 1, title: `Cover ${i + 1}`, author_name: ['Ann Author'], first_publish_year: 1991 + i }));
+        await route.fulfill({ status: opts.status ?? 200, headers: cors, json: { docs } });
+      } else await route.fulfill({ contentType: 'image/png', body: blue, headers: opts.refuses || url.endsWith('-M.jpg') ? refusal : cors });
+    });
+    return asked;
+  }
+  async function openCovers(page: Page, title = BOOK): Promise<void> {
+    await openSheet(page, title);
+    await sheet(page).getByRole('button', { name: 'Change cover' }).click();
+    await expect(view(page)).toBeVisible();
+  }
+  const search = (page: Page) => view(page).getByRole('button', { name: 'Search', exact: true }).click();
+
+  test('found, chosen and saved: it is on the tile, and the site was told no more than the words', async ({ page }) => {
+    await gotoDemo(page, { hash: '#/library' });
+    const asked = await openLibrary(page);
+    await openCovers(page);
+    expect(asked).toEqual([]);
+    await view(page).getByRole('searchbox').fill('quiet engine');
+    await view(page).getByRole('searchbox').press('Enter');
+    await expect(result(page, 1)).toBeVisible();
+    await expect(result(page, 1).locator('img')).toHaveJSProperty('naturalWidth', 200); // though the site doesn't allow reading it
+    await result(page, 2).click();
+    await expect.poll(async () => isBlue(await imageOf(preview(page)))).toBe(true);
+    await expect(result(page, 2)).toBeFocused();
+    await view(page).getByRole('button', { name: 'Save' }).click();
+    await expect(view(page)).toHaveCount(0);
+    await expect.poll(async () => isBlue(await imageOf(tile(page, BOOK).locator('.cover')))).toBe(true);
+    expect(new URL(asked[0]!.url).searchParams.get('q')).toBe('quiet engine');
+    expect(asked.filter((a) => a.headers.referer || a.headers.cookie)).toEqual([]);
+  });
+
+  test('a picture that the site keeps to itself opens in a tab of its own', async ({ page, context }) => {
+    await gotoDemo(page, { hash: '#/library' });
+    await openLibrary(page, { refuses: true });
+    await openCovers(page);
+    await search(page);
+    await result(page, 1).click();
+    await expect(view(page).getByRole('alert')).toContainText("This picture can't be saved from here. Open it, copy it, then choose Paste image.");
+    await context.route(/openlibrary\.org/, (route) => route.fulfill({ contentType: 'text/html', body: '<p id="opener"></p>' }));
+    const [tab] = await Promise.all([context.waitForEvent('page'), view(page).getByRole('link', { name: 'Open the picture' }).click()]);
+    await tab.waitForLoadState();
+    expect(tab.url()).toBe('https://covers.openlibrary.org/b/id/1-L.jpg');
+    expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, '']);
+    await expect(view(page)).toBeVisible();
+  });
+
+  test('a copied picture: with Paste image, and with Ctrl+V', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await gotoDemo(page, { hash: '#/library' });
+    const copy = (colour: string | null) =>
+      page.evaluate(async (c) => {
+        if (!c) return navigator.clipboard.writeText('words');
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 60;
+        const g = canvas.getContext('2d')!;
+        g.fillStyle = c;
+        g.fillRect(0, 0, 60, 60);
+        const blob = await new Promise<Blob>((r) => canvas.toBlob((b) => r(b!), 'image/png'));
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      }, colour);
+    await openCovers(page);
+    await copy(null);
+    await view(page).getByRole('button', { name: 'Paste image' }).click();
+    await expect(view(page).getByRole('alert')).toHaveText('No picture to paste. Copy one first, or choose From device.');
+    await copy('#0000ff');
+    await view(page).getByRole('button', { name: 'Paste image' }).click();
+    await expect.poll(async () => isBlue(await imageOf(preview(page)))).toBe(true);
+    await expect(view(page).getByRole('alert')).toHaveCount(0);
+    await copy('#ff0000');
+    await page.keyboard.press('Control+V');
+    await expect.poll(async () => (await imageOf(preview(page))).rgb[0]).toBeGreaterThan(200);
+  });
+
+  for (const title of [BOOK, 'Tidewater']) test(`layout for ${title}: everything fits, and nothing moves while the pictures come`, async ({ page }) => {
+    await gotoDemo(page, { hash: '#/library' });
+    await openLibrary(page);
+    await openCovers(page, title);
+    const height = page.viewportSize()!.height;
+    for (const width of [page.viewportSize()!.width, 360]) {
+      await page.setViewportSize({ width, height });
+      await search(page);
+      await expect(result(page, 1)).toBeVisible();
+      const first = (await result(page, 1).boundingBox())!;
+      expect(first.height / first.width).toBeCloseTo(1.5, 1);
+      await expect(result(page, 1).locator('img')).toHaveJSProperty('naturalWidth', 200);
+      expect(await result(page, 1).boundingBox()).toEqual(first);
+      expect(await view(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      const panel = (await view(page).boundingBox())!;
+      for (const control of await view(page).locator('button:visible, a:visible, input:visible').all()) {
+        const b = (await control.boundingBox())!;
+        expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(40);
+        expect(b.x).toBeGreaterThanOrEqual(panel.x);
+        expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width);
+        expect(await control.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      }
+    }
+    expect(await view(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0); // Save in sight
+  });
+
+  test('with the keyboard open, field and results can be reached', async ({ page }) => {
+    await gotoDemo(page, { hash: '#/library' });
+    await openLibrary(page);
+    await openCovers(page);
+    await search(page);
+    await expect(result(page, 1)).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 340 });
+    await view(page).getByRole('searchbox').focus();
+    await expect(view(page).getByRole('searchbox')).toBeInViewport({ ratio: 1 });
+    await result(page, 12).click();
+    await expect.poll(async () => isBlue(await imageOf(preview(page)))).toBe(true);
+    await view(page).getByRole('button', { name: 'Save' }).click();
+    await expect(view(page)).toHaveCount(0);
+  });
+});
+
 /** The module itself, through the dev server: both ways of decoding, in a real browser. */
 test.describe('prepareCover', () => {
-  type Kind = 'wide' | 'small' | 'clear' | 'turned' | 'svg' | 'text' | 'empty';
+  type Kind = 'wide' | 'small' | 'dot' | 'clear' | 'turned' | 'svg' | 'text' | 'empty';
   async function prepare(page: Page, kind: Kind, viaImg: boolean) {
     return page.evaluate(
       async ([kind, viaImg]) => {
@@ -264,6 +396,7 @@ test.describe('prepareCover', () => {
         let file: Blob;
         if (kind === 'wide') file = await draw(2400, 1200, 'image/png', (g) => fill(g, '#00f', 0, 0, 2400, 1200));
         else if (kind === 'small') file = await draw(300, 200, 'image/png', (g) => fill(g, '#00f', 0, 0, 300, 200));
+        else if (kind === 'dot') file = await draw(1, 1, 'image/png', (g) => fill(g, '#00f', 0, 0, 1, 1));
         else if (kind === 'clear') file = await draw(100, 100, 'image/png', () => {});
         else if (kind === 'turned') {
           // Left half red, right half blue, and "turn a quarter clockwise": red ends on top.
@@ -315,6 +448,7 @@ test.describe('prepareCover', () => {
       expect(await prepare(page, 'clear', viaImg)).toEqual({ ...ok, size: [100, 100], top: '111', bottom: '111' });
       expect(await prepare(page, 'turned', viaImg)).toEqual({ ...ok, size: [100, 200], top: '100', bottom: '001' });
       expect(await prepare(page, 'svg', viaImg)).toEqual({ ...ok, size: [80, 40], top: '001', bottom: '001' });
+      expect(await prepare(page, 'dot', viaImg)).toBe('threw');
       expect(await prepare(page, 'text', viaImg)).toBe('threw');
       expect(await prepare(page, 'empty', viaImg)).toBe('threw');
     });

@@ -306,6 +306,26 @@ describe('covers', () => {
     expect((await ctx.services.bookForEdit(ALLOY)).coverEdited).toBe(false);
   });
 
+  it('a cover found on Open Library shows on another device too, and the site hears nothing of the account', async () => {
+    const asked = vi.fn(async (url: string, _init: RequestInit) =>
+      url.includes('/search.json')
+        ? new Response(JSON.stringify({ docs: [{ cover_i: 11, title: 'Alloy' }] }))
+        : new Response(new Uint8Array([4, 5, 6]), { headers: { 'content-type': 'image/jpeg' } }),
+    );
+    vi.stubGlobal('fetch', asked);
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    expect(asked).not.toHaveBeenCalled(); // before a press
+    const [found] = await ctx.services.findCovers('alloy');
+    const picture = await ctx.services.fetchCover(found!);
+    expect(asked.mock.calls.map(([url]) => new URL(url).host)).toEqual(['openlibrary.org', 'covers.openlibrary.org']);
+    expect(asked.mock.calls.some(([, init]) => 'headers' in init)).toBe(false);
+    await ctx.services.saveBookEdit(ALLOY, {}, image(...new Uint8Array(await picture.arrayBuffer())));
+    await ctx.syncEdits();
+
+    await bootDevice(drive, newDevice('B'));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([4, 5, 6]));
+  });
+
   it('gives the original while the edited one shows (plan 1.6 Task 4)', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await primed();

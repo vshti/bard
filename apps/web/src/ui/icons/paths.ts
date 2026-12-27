@@ -43,7 +43,10 @@ export type IconName =
   | 'folder'
   | 'edit'
   | 'book'
-  | 'headphones';
+  | 'headphones'
+  | 'search'
+  | 'paste'
+  | 'picture';
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
@@ -85,6 +88,9 @@ export const ICON_NAMES = [
   'edit',
   'book',
   'headphones',
+  'search',
+  'paste',
+  'picture',
 ] as const satisfies readonly IconName[];
 
 /**
@@ -229,6 +235,10 @@ export const ICON_PATHS: Record<IconName, string[]> = {
     'M4.5 14 H7 V19.5 H6 C5.2 19.5 4.5 18.8 4.5 18 Z',
     'M19.5 14 H17 V19.5 H18 C18.8 19.5 19.5 18.8 19.5 18 Z',
   ],
+  // A magnifier, a clipboard, and a framed picture with hills and a sun.
+  search: ['M10.5 4.5 A6 6 0 1 1 10.5 16.5 A6 6 0 1 1 10.5 4.5 Z', 'M15 15 L19.5 19.5'],
+  paste: ['M8 5.5 H6 V20 H18 V5.5 H16', 'M9 4 H15 V7.5 H9 Z'],
+  picture: ['M4 6 H20 V18 H4 Z', 'M4 15.5 L9 11 L13 14.8 L15.5 12.5 L20 16.5', 'M15.5 9.2 H15.6'],
 };
 
 /** Icons drawn as a filled shape rather than a stroke outline. */

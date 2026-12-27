@@ -45,7 +45,7 @@
     return drag.closing();
   }
 
-  const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+  const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled], [hidden]), select, textarea, [tabindex]:not([tabindex="-1"])';
 
   function focusables(): HTMLElement[] {
     return panel ? [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)] : [];

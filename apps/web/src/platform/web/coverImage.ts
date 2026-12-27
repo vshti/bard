@@ -38,11 +38,11 @@ async function throughImg(file: Blob): Promise<Decoded> {
   return { image, width: image.naturalWidth, height: image.naturalHeight, release };
 }
 
-/** Rejects when the browser can't open the image. */
+/** Rejects when the browser can't open the image. One dot is no picture: some sites send that when they have none. */
 export async function prepareCover(file: Blob): Promise<CoverImage> {
   const from = await throughBitmap(file).catch(() => throughImg(file));
   try {
-    if (!from.width || !from.height) throw new Error('an image without a size');
+    if (from.width * from.height <= 1) throw new Error('no picture in it');
     const scale = Math.min(1, LONG_SIDE / Math.max(from.width, from.height));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(from.width * scale));
