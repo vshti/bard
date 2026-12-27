@@ -9,7 +9,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Asked for once, at the first Play. Bard plays the same without it. -->
+    <!-- The short answer to a shake. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Downloads that the listener asked for go on with Bard closed, without a limit of minutes. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <!-- Asked for once, at the first Play or download. Bard plays the same without it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
@@ -85,5 +89,15 @@
             android:name=".keep.RetryJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".books.DownloadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Only from the notification of a download. -->
+        <receiver
+            android:name=".books.DownloadKeys"
+            android:exported="false" />
     </application>
 </manifest>

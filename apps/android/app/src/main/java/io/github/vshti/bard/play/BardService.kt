@@ -39,9 +39,10 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.vshti.bard.R
+import io.github.vshti.bard.books.sharedShelf
 import io.github.vshti.bard.bridge.MainActivity
 import io.github.vshti.bard.drive.DRIVE_BASE
-import io.github.vshti.bard.drive.DriveDataSource
+import io.github.vshti.bard.drive.DriveStream
 import io.github.vshti.bard.drive.isSignedOut
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.PhoneClock
@@ -77,7 +78,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
     val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bard:start")
         .apply { setReferenceCounted(false) }
     Playback(
-        engine = ExoEngine(app, DriveDataSource.Factory(sharedTokens(app), DRIVE_BASE)),
+        engine = ExoEngine(app, BookSource.Factory(sharedShelf(app)::wholeFile) { DriveStream(sharedTokens(app), DRIVE_BASE) }),
         keep = sharedKeep(app),
         clock = PhoneClock,
         scope = MainScope(),
@@ -93,6 +94,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
     ).also {
         shared = it
         painter = WidgetPainter(app, it).also(it::add)
+        it.add(ShakeSensor(app, it))
     }
 }
 

@@ -25,6 +25,9 @@ class SignInNeeded : FileNotFoundException("sign in again")
 /** A byte beyond the end of the file was asked for. */
 class OutOfRange : IOException("beyond the end of the file")
 
+/** Drive won't give the file, and asking again hardly helps. */
+class DriveRefused(val status: Int) : IOException("Drive answered $status")
+
 /** A length that nothing tells; the same number as Media3's `C.LENGTH_UNSET`. */
 const val LENGTH_UNKNOWN = -1L
 
@@ -156,6 +159,15 @@ class DriveStream(
     @Volatile private var waiting: Job? = null
     @Volatile private var connection: HttpURLConnection? = null
 
+    /** What is known of the file that was opened last. */
+    internal fun sizeOf(fileId: String): Long? = size.takeIf { fileId == this.fileId }
+
+    /** The reader has read of this file elsewhere: only one of this size is the same. */
+    internal fun expect(fileId: String, size: Long) {
+        this.fileId = fileId
+        this.size = size
+    }
+
     /**
      * [length] when one is set, though the file may end before it: the reads then say so. Otherwise how
      * many bytes there are from [position], or [LENGTH_UNKNOWN].
@@ -260,6 +272,9 @@ class DriveStream(
                 end = next
             }
             404 -> throw FileNotFoundException("no such file").also { drop() }
+            // Too slow, or too much at once: later is another matter.
+            408, 429 -> throw IOException("Drive answered $status").also { drop() }
+            in 400..499 -> throw DriveRefused(status).also { drop() }
             else -> throw IOException("Drive answered $status").also { drop() }
         }
     }

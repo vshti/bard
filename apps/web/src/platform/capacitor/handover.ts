@@ -14,7 +14,7 @@ import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
-import { pauseOnUnplug, resumeAfterCall } from '../../ui/stores/playerPrefs';
+import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
 import { codeOf } from './nativeLink';
@@ -338,7 +338,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     let failed = false;
     // Off screen another try can wait: `tellPhone` runs again when Bard is back.
     while (!disposed && (shown || !failed)) {
-      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug) };
+      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend) };
       const text = JSON.stringify(phone);
       if (text === toldPhone) break;
       try {
@@ -598,6 +598,11 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const keep = async (m: PositionMove): Promise<void> => void (kept = await inMoves(() => keepMove(m, asks)));
     if (move?.previous) await keep(move);
     else if (isSame && native && asks) await inMoves(() => addAsks(native, asks));
+    // Plan 3.2: it ended without the screens, whose controller would have seen to its download.
+    const ended =
+      place &&
+      (place.kept ? place.kept.finished : !!place.known?.heard && place.known.record.finished) &&
+      !(await local.get<ProgressRecord>(`progress/${place.bookId}`))?.finished;
     if (place) {
       await sync.takeBack(place, {
         again,
@@ -610,6 +615,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     if (stale()) return again ? (await dropHold(), false) : false;
     given = back.id;
     lastMoved = moved;
+    if (ended && get(settings).autoDeleteFinished) void ctx.downloads.remove(place.bookId).catch(() => {});
     phase = 'stored';
     tookAtMs = Date.now();
     if (anew) {
@@ -826,6 +832,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     settings.subscribe(refresh),
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
+    shakeToExtend.subscribe(() => void tellPhone()),
     sync.onDriveSeen(() => {
       refresh();
       dropDone(); // one that had to ask until now

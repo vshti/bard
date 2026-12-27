@@ -11,6 +11,7 @@
     formatBytes,
     getAppContext,
     library,
+    platformHas,
     settings,
     type Settings,
   } from '../stores/app';
@@ -76,6 +77,15 @@
     return total > 0 ? Math.floor((done / total) * 100) : 0;
   }
 
+  // Plan 3.2: only Android gives these.
+  const WAITS = { wifi: 'Waiting for Wi-Fi', connection: 'Waiting for a connection', turn: 'Waiting' };
+  const WHY = {
+    full: 'Not enough room on this phone',
+    signin: 'Sign in again, then retry',
+    gone: 'This file is no longer in Drive',
+    changed: 'This file changed in Drive. Refresh your library, then retry',
+  };
+
   function retry(bookId: string): void {
     const book = $library.books[bookId];
     if (!ctx || !book) return;
@@ -108,14 +118,20 @@
   {#if active.length > 0}
     <ul class="dl-list">
       {#each active as [bookId, s] (bookId)}
-        <li class="dl-row">
+        <li class={['dl-row', $platformHas.phoneSettings && 'dl-said']}>
           <span class="dl-title">{titleOf(bookId)}</span>
           {#if s.state === 'downloading'}
-            <span class="dl-size">{formatBytes(s.bytesDone)} of {formatBytes(s.bytesTotal)} · {pct(s.bytesDone, s.bytesTotal)}%</span>
+            <span class="dl-size">{formatBytes(s.bytesDone)} of {formatBytes(s.bytesTotal)} · {s.waits ? WAITS[s.waits] : `${pct(s.bytesDone, s.bytesTotal)}%`}</span>
             <button class="dl-remove" onclick={() => ctx?.downloads.cancel(bookId)}>Cancel</button>
           {:else}
-            <span class="dl-size dl-error">Download failed</span>
-            <button class="dl-remove" onclick={() => retry(bookId)}>Retry</button>
+            <span class="dl-size dl-error">{s.state === 'error' && s.why ? WHY[s.why] : 'Download failed'}</span>
+            <span class="dl-actions">
+              <button class="dl-remove" onclick={() => retry(bookId)}>Retry</button>
+              <!-- What is there of it stays on the phone, for the retry. -->
+              {#if $platformHas.phoneSettings}
+                <button class="dl-remove" onclick={() => ctx?.downloads.cancel(bookId)}>Cancel</button>
+              {/if}
+            </span>
           {/if}
         </li>
       {/each}
@@ -140,6 +156,10 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if $platformHas.phoneSettings}
+    <p class="set-note">Downloads are removed if you uninstall Bard.</p>
   {/if}
 
   <label class="set-check dl-autodelete">

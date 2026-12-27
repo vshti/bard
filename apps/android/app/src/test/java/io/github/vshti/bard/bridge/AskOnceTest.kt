@@ -11,18 +11,18 @@ class AskOnceTest {
         sdk, isGranted = { granted }, wasAsked = { stored }, noteAsked = { stored = true; log += "noted" }, ask = { log += "asked" },
     )
 
-    @Test fun itAsksAtTheFirstPlayAndNeverAgain() {
+    @Test fun itAsksAtTheFirstUseAndNeverAgain() {
         val once = once()
         assertEquals(emptyList<String>(), log)
-        once.onPlay()
-        once.onPlay()
-        once().onPlay() // Bard was started again
+        once.onUse()
+        once.onUse()
+        once().onUse() // Bard was started again
         assertEquals(listOf("noted", "asked"), log)
     }
 
     @Test fun thereIsNothingToAskWhereItIsAllowed() {
-        once(granted = true).onPlay()
-        once(sdk = 32).onPlay()
+        once(granted = true).onUse()
+        once(sdk = 32).onUse()
         assertEquals(emptyList<String>(), log)
     }
 }

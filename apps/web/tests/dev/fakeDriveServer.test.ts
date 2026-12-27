@@ -2,6 +2,7 @@
  * Plan 3.1 Task 7: FakeDrive over HTTP, for the demo app in the emulator.
  * The servers here take a free port: 5190 may be in use.
  */
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -47,6 +48,7 @@ const test = (route: string, body: unknown, type = 'application/json') =>
 beforeEach(async () => {
   await test('offline', { offline: false });
   await test('latency', { ms: 0 });
+  await test('speed', { bytesPerSecond: 0 });
 });
 
 describe('Drive over HTTP', () => {
@@ -209,10 +211,39 @@ describe('test routes', () => {
     expect(inside.map((f: { size: string }) => f.size)).toEqual(['960000', String(mp3.length)]);
   });
 
+  it('sends a file as slowly as it is told, and all of it', async () => {
+    const FROST = '/drive/v3/files/demo-frost-audio?alt=media';
+    const file = await readFile(join(process.cwd(), 'demo', 'audio', 'cbr-no-xing.mp3'));
+    expect((await test('speed', { bytesPerSecond: 500_000 })).status).toBe(200);
+    const began = performance.now();
+    const res = await get(FROST, { Range: 'bytes=100-200099' });
+    expect([res.status, res.headers.get('content-length')]).toEqual([206, '200000']);
+    expect(Buffer.from(await res.arrayBuffer()).equals(file.subarray(100, 200_100))).toBe(true);
+    expect(performance.now() - began).toBeGreaterThan(250);
+    // Whoever has enough of it can go, and the others don't wait for that.
+    const left = new AbortController();
+    await fetch(base + FROST, { headers: SIGNED_IN, signal: left.signal });
+    left.abort();
+    await test('speed', { bytesPerSecond: 0 });
+    expect((await (await get(FROST)).arrayBuffer()).byteLength).toBe(file.length);
+  });
+
+  /** As Drive does, and Bard compares it with what it downloaded. */
+  it('says the md5 of a file, also of a replaced one', async () => {
+    const md5 = async (id: string) => ((await (await get(`/drive/v3/files/${id}?fields=md5Checksum`)).json()) as { md5Checksum?: string }).md5Checksum;
+    const sum = async (id: string) =>
+      createHash('md5').update(Buffer.from(await (await get(`/drive/v3/files/${id}?alt=media`)).arrayBuffer())).digest('hex');
+    expect(await md5('demo-frost-audio')).toBe(await sum('demo-frost-audio'));
+    expect(await md5('demo-harbour-1')).toBe(await sum('demo-harbour-1'));
+    await test('replace-file', { fileId: 'demo-thaw-audio', from: 'demo-frost-audio', times: 2 });
+    expect(await md5('demo-thaw-audio')).toBe(await sum('demo-thaw-audio'));
+  });
+
   it('refuses input that is not what a route takes', async () => {
     const bad: Array<[string, unknown]> = [
       ['offline', { offline: 'yes' }], ['offline', 'not json'], ['offline', null],
       ['latency', { ms: -1 }], ['latency', { ms: 1.5 }], ['latency', { ms: 3_600_000 }], ['latency', { ms: '5' }],
+      ['speed', { bytesPerSecond: -1 }], ['speed', { bytesPerSecond: 'x' }],
       ['write-progress', []], ['write-progress', {}], ['write-progress', { bookId: '../settings' }],
       ['write-progress', { bookId: 'a/b' }], ['write-progress', { bookId: 5 }],
     ];

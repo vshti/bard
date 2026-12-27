@@ -9,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
-import { controllerState } from '../../src/ui/stores/app';
+import { controllerState, sleepExtended } from '../../src/ui/stores/app';
 import { animatedPlayer, keepScreenOn } from '../../src/ui/stores/playerPrefs';
 import PlayerScreen from '../../src/ui/screens/Player.svelte';
 
@@ -195,4 +195,20 @@ it('the place for that message is there, and empty, from the start', async () =>
   refuse();
   await tick();
   expect(places[0]).toHaveTextContent("Your device didn't allow this");
+});
+
+it('says that a shake gave the sleep timer more, once, and nothing of one from before (plan 3.2)', async () => {
+  sleepExtended.set(40 * MIN);
+  render(PlayerScreen);
+  await tick();
+  expect(screen.queryByText(/Sleep timer \+/)).toBeNull();
+  sleepExtended.set(14 * MIN + 5_000);
+  await tick();
+  expect(screen.getByText('Sleep timer +10 min · 14:05 left')).toBeInTheDocument();
+  vi.advanceTimersByTime(3_000);
+  await tick();
+  expect(screen.queryByText(/Sleep timer \+/)).toBeNull();
+  sleepExtended.set(24 * MIN + 1);
+  await tick();
+  expect(screen.getByText('Sleep timer +10 min · 24:00 left')).toBeInTheDocument();
 });

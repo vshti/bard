@@ -2959,6 +2959,21 @@ html.sheet-open {
   padding: 12px 14px;
 }
 
+/* Plan 3.2: what a download waits for, or why it failed, has a line of its own. */
+.dl-said {
+  grid-template-columns: 1fr auto;
+  row-gap: 4px;
+}
+
+.dl-said .dl-size {
+  grid-area: 2 / 1 / auto / -1;
+}
+
+.dl-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .dl-title {
   overflow-wrap: anywhere;
 }
