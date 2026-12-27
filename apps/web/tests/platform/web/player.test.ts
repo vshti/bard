@@ -188,6 +188,18 @@ describe('WebPlayer', () => {
     expect(stub.playCalls).toBe(2);
   });
 
+  it('a pause while the next file loads counts', async () => {
+    const states: PlayerState[] = [];
+    await player.load(sources, 0, 0);
+    stub.emit('loadedmetadata');
+    await player.play();
+    stub.emit('ended'); // and the next file begins to load
+    player.on('state', (s) => states.push(s));
+    player.pause();
+    stub.emit('loadedmetadata');
+    expect([stub.playCalls, states]).toEqual([1, ['paused']]);
+  });
+
   it('seek within the current part only moves currentTime', async () => {
     const states: PlayerState[] = [];
     player.on('state', (s) => states.push(s));

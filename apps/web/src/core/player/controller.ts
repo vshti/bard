@@ -357,6 +357,8 @@ export class PlayerController {
   private storing: Hold | null = null;
   /** The book was tapped, and a question about its place came before the sound. */
   private playsOnceAnswered = false;
+  /** Counts the calls of `pausePlaying`: a Play that began before one makes no sound after it. */
+  private callsOff = 0;
   /** A look was asked for while `incoming` was set. */
   private lookSkipped = false;
 
@@ -1763,12 +1765,7 @@ export class PlayerController {
   async togglePlay(looked = false): Promise<void> {
     if (this.hold && this.bookId !== null) return this.want({ play: !this.shownPlaying });
     if (this.bookId === null || !this.positionKnown) return;
-    if (this.playing) {
-      const paused: unknown = this.player.pause();
-      if (this.mayCommand) await paused;
-      if (this.hold) this.want({ play: false }); // no answer who has the player: it counts once there is one
-      return;
-    }
+    if (this.playing) return this.pausePlayer();
     if (this.starting) return; // a second tap while the first one looks
     const run = this.startPlaying(!looked && this.looksBeforePlay());
     this.playStarted = run.catch(() => {});
@@ -1779,8 +1776,16 @@ export class PlayerController {
   async pausePlaying(): Promise<void> {
     this.starting = null;
     this.playsOnceAnswered = false;
-    if (this.shownPlaying || this.hold?.loose) await (this.hold ? this.want({ play: false }) : this.togglePlay());
+    this.callsOff += 1;
+    if (this.hold) this.want({ play: false });
+    else if (this.bookId !== null) await this.pausePlayer();
     await this.savesDone();
+  }
+
+  private async pausePlayer(): Promise<void> {
+    const paused: unknown = this.player.pause();
+    if (this.mayCommand) await paused;
+    if (this.hold) this.want({ play: false }); // no answer who has the player: it counts once there is one
   }
 
   /**
@@ -1834,7 +1839,7 @@ export class PlayerController {
   }
 
   private async startPlaying(looks: boolean): Promise<void> {
-    const { bookId } = this;
+    const { bookId, callsOff } = this;
     this.refusedAtMs = NEVER;
     this.playsOnceAnswered = false;
     if (looks) {
@@ -1850,12 +1855,14 @@ export class PlayerController {
       const rewind = rewindAmountMs(pausedMs);
       if (rewind > 0) await this.moveTo(this.spotAfter(-rewind), this.rewoundFrom ?? this.at);
     }
+    if (callsOff !== this.callsOff) return;
     if (this.hold) return this.want({ play: true });
     if (this.incoming || bookId !== this.bookId) return; // another one was tapped
     try {
       await this.player.play();
-      if (this.hold) this.want({ play: true });
+      if (this.hold && callsOff === this.callsOff) this.want({ play: true });
     } catch (err) {
+      if (callsOff !== this.callsOff) return; // the pause ended it
       if ((err as { name?: unknown } | null)?.name === 'NotAllowedError') this.refusedAtMs = this.now();
       throw err;
     }

@@ -231,6 +231,22 @@ describe('Add a folder', () => {
     await vi.waitFor(() => expect(names()).toEqual(['Audiobooks', 'More books']));
   });
 
+  it('when Try again fails too, that is said anew, and Try again keeps the focus', async () => {
+    render(FoldersScreen);
+    await openPicker();
+    await press('More books');
+    await screen.findByRole('button', { name: 'Inner' });
+    const add = vi.spyOn(app.ctx.services, 'addLibraryFolder').mockRejectedValue(new Error('QuotaExceededError'));
+    await press('Use “More books”');
+    const words = await screen.findByText("Couldn't choose this folder.");
+    const again = screen.getByRole('button', { name: 'Try again' });
+    again.focus();
+    await fireEvent.click(again);
+    await vi.waitFor(() => expect(screen.getByText("Couldn't choose this folder.")).not.toBe(words));
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(again).toHaveFocus();
+  });
+
   it('without a connection or a session it says why, and the list still shows', async () => {
     render(FoldersScreen);
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

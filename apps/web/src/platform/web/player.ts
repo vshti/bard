@@ -93,6 +93,7 @@ export class WebPlayer implements PlatformPlayer {
   }
 
   pause(): void {
+    this.autoResume = false; // or the next file, which may be loading, would play
     this.audio.pause();
     this.setState('paused');
   }

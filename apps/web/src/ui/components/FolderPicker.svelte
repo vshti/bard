@@ -87,12 +87,13 @@
   }
 </script>
 
-{#snippet failure({ message, detail }: SignInError, again: () => void)}
+{#snippet failure(why: SignInError, again: () => void)}
   <div class="notice error" role="alert">
-    <p>{message}</p>
+    <!-- Its words anew each time, so that they are read out again; Try again stays, and keeps the focus. -->
+    {#key why}<p>{why.message}</p>{/key}
     <details>
       <summary>Details</summary>
-      <p>{detail}</p>
+      <p>{why.detail}</p>
     </details>
     <button onclick={again}>Try again</button>
   </div>
@@ -129,7 +130,7 @@
   </ul>
 {/if}
 {#if pickError}
-  {#key pickError}{@render failure(pickError, () => void pick())}{/key}
+  {@render failure(pickError, () => void pick())}
 {/if}
 {#if !isShared}
   <button class="primary" disabled={busy || loading || error !== null} onclick={pick}>Use “{current.name}”</button>
