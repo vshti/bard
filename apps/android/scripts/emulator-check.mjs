@@ -223,9 +223,9 @@ async function look() {
     return offsetMs === undefined ? nothing : { atMs, state, plays: plays && sound, speed, bookId: opened.id, ms: bookMsAt(opened, part, offsetMs), from: 0 };
   }
   const title = /description=(.*?), /.exec(block)?.[1];
-  // Bard may tell the session anew between the clock and the session: then no time has passed since.
+  // Bard may tell the session anew between the clock and the session: then this look is of that moment, not of the clock's.
   const since = plays ? Math.max(0, uptime - updated) * speed : 0;
-  return { atMs: epoch, state, plays, speed, bookId: BOOKS.find((book) => book.title === title)?.id, ms: Math.round(position + since), from: position };
+  return { atMs: epoch + (plays ? Math.max(0, updated - uptime) : 0), state, plays, speed, bookId: BOOKS.find((book) => book.title === title)?.id, ms: Math.round(position + since), from: position };
 }
 /** The same, or null when Bard has no session. */
 const session = async () => { const s = await look(); return s.state === 'none' ? null : s; };
@@ -914,7 +914,9 @@ const CHECKS = {
       await press('Sleep timer');
       await press('End of chapter');
       await screenOff();
-      await playsFor(CHAPTER_ENDS_MS - 10 * SECOND);
+      // A slow emulator has used up some of the chapter by now.
+      const { ms: begins } = await untilPlaying();
+      await playsFor(CHAPTER_ENDS_MS - 10 * SECOND - begins);
       const { ms } = await untilPaused(30 * SECOND);
       note(`paused at ${clock(ms)}, the chapter ends at ${clock(CHAPTER_ENDS_MS)}`);
       expect(Math.abs(ms - CHAPTER_ENDS_MS) <= SECOND, "that is not the chapter's end");
@@ -1384,7 +1386,10 @@ const CHECKS = {
       const after = await widgetLook();
       await shot('widget-restart-after');
       note(`after, with Bard not opened: ${isRight(after)}`);
-      expect(JSON.stringify(after.parts) === JSON.stringify(before.parts), 'the widget has other parts after the restart');
+      const told = (look) => look.parts.map((part) => JSON.stringify(part));
+      const changed = [...told(before).filter((part) => !told(after).includes(part)).map((part) => `gone ${part}`),
+        ...told(after).filter((part) => !told(before).includes(part)).map((part) => `new ${part}`)];
+      expect(!changed.length && after.parts.length === before.parts.length, `the widget has other parts after the restart: ${changed.join(', ')}`);
       const others = otherColours(before, after);
       expect(!others.length, `other colours after the restart: ${others.join(', ')}`);
       note(await playsFromWidget(ms));
@@ -1519,9 +1524,9 @@ async function restart() {
   expect(DRIVE_PORT === APP_PORT || !(await pid()), "Bard ran before its address led to this emulator's own fake Drive");
   await untilReady();
   expect(await hasRule(), NO_RULE); // Android starts its network meanwhile
-  await startFilm();
   forwarded = { pid: '', port: '' };
   await sleep(20 * SECOND); // Android still starts much of its own
+  await startFilm();
   await setForChecks();
   watch.isAway = false;
 }
@@ -1707,9 +1712,14 @@ async function stopFilm() {
 }
 async function putFilmAway(name, isKept) {
   await stopFilm();
-  for (const [i, part] of film.entries()) if (isKept) await adb('pull', part, join(LOGS, `${name}.failed${i ? `-${i + 1}` : ''}.mp4`));
-  if (film.length) await shell(`rm -f ${film.join(' ')}`);
+  const parts = film;
   film = [];
+  const failed = [];
+  for (const [i, part] of parts.entries()) {
+    if (isKept) await adb('pull', part, join(LOGS, `${name}.failed${i ? `-${i + 1}` : ''}.mp4`)).catch(() => failed.push(i + 1));
+  }
+  if (parts.length) await shell(`rm -f ${parts.join(' ')}`);
+  if (failed.length) throw new Error(`part ${failed.join(', ')} of ${parts.length} is missing`);
 }
 
 async function runCheck(name, check) {
