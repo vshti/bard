@@ -2965,17 +2965,12 @@ html.sheet-open {
 
 .set-row {
   display: grid;
-  grid-template-columns: 110px 1fr 48px;
+  /* Not the width a field would like, which is more than a narrow phone has. */
+  grid-template-columns: 110px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   margin: 14px 0;
   font-size: 14px;
-}
-
-.set-row output {
-  text-align: right;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
 }
 
 .set-check {

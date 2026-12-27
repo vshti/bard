@@ -108,7 +108,14 @@ describe('buildLibraryOf', () => {
     const lib = buildLibraryOf([inner, folder('outer', [inner, file('2')])], NONE);
     expect(lib.rootId).toBe('inner');
     expect(Object.keys(lib.books).sort()).toEqual(['1', '2']);
-    expect(lib.roots!.map((r) => [r.id, r.bookIds.sort()])).toEqual([['inner', ['1']], ['outer', ['1', '2']]]);
+    expect(lib.roots!.map((r) => [r.id, r.bookIds.sort(), r.inside])).toEqual([['inner', ['1'], 'outer'], ['outer', ['1', '2'], undefined]]);
+  });
+
+  it('a folder in a book has no books of its own, and says where it is; of a chain, the outermost', () => {
+    const disc = folder('disc', [file('1', 'one.mp3')]);
+    const book = folder('book', [disc, folder('disc2', [file('2', 'two.mp3')])]);
+    const lib = buildLibraryOf([disc, book, folder('all', [book])], NONE);
+    expect(lib.roots!.map((r) => [r.id, r.inside])).toEqual([['disc', 'all'], ['book', 'all'], ['all', undefined]]);
   });
 
   it('a book folder that went from a deleted folder to another shows as it is now', () => {

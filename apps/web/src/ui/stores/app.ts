@@ -46,6 +46,7 @@ import {
 } from '../../core/player/controller';
 import type { DriveClient } from '../../core/drive/driveClient';
 import type { FolderProblem, LibraryScanner } from '../../core/library/scan';
+import type { LibraryRoot } from '../../core/types';
 import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
@@ -157,6 +158,29 @@ export const libraryStatus: Writable<LibraryStatus> = writable('ok');
 /** Plan 4.1: the library folders that the last refresh couldn't read, by id. Their books stay listed. */
 export const folderProblems: Writable<Record<string, FolderProblem>> = writable({});
 
+/** Plan 4.1 Task 7: the library folders whose books are being fetched, by id, with how many folders were listed so far. */
+export const folderScans: Writable<Record<string, number>> = writable({});
+/** The names that the library folders had when they were picked on this device, by id: some may never answer. */
+export const folderNames: Writable<Record<string, string>> = writable({});
+
+export interface LibraryFolder {
+  id: string;
+  name: string;
+  /** Missing for one that was never read. */
+  root?: LibraryRoot;
+}
+/** The chosen library folders, in their order. */
+export const libraryFolders: Readable<LibraryFolder[]> = derived(
+  [settings, library, folderNames],
+  ([$settings, { roots = [] }, $names]) => {
+    const chosen = rootIdsOf($settings);
+    return (chosen.length > 0 ? chosen : roots.map((r) => r.id)).map((id) => {
+      const root = roots.find((r) => r.id === id);
+      return { id, name: root?.name ?? $names[id] ?? 'A folder in Google Drive', root };
+    });
+  },
+);
+
 /** Whether a library folder is chosen, also one that couldn't be read yet. */
 export const hasLibraryFolder: Readable<boolean> = derived(
   [library, settings],
@@ -251,9 +275,9 @@ export interface AppContext {
   /** The first library folder, or null on first run. */
   getRootId(): string | null;
   /** Setup's choice: it becomes the first library folder, in place of the one that was; the rest stay. */
-  setRootId(id: string): Promise<void>;
-  /** Applies the list at once, then stores it. Never empty. */
-  setRootIds(ids: string[]): Promise<void>;
+  setRootId(id: string, name?: string): Promise<void>;
+  /** Applies the list at once, then stores it. Never empty. `picked`: the name of a new one, to go by until it is read. */
+  setRootIds(ids: string[], picked?: Record<string, string>): Promise<void>;
   /**
    * Applies and stores a settings change. Until a remote read has succeeded
    * this session, the change stays local (as a pending diff) so cached or

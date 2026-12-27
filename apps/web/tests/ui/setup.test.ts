@@ -26,7 +26,7 @@ const TREE: Record<string, ReturnType<typeof folder>[]> = {
 function makeCtx(state: string, rootId: string | null = null) {
   return {
     auth: { state: () => state, setCredentials: vi.fn(), signIn: vi.fn() },
-    drive: { listChildren: vi.fn(async (id: string) => TREE[id] ?? []) },
+    drive: { listChildren: vi.fn(async (id: string) => TREE[id] ?? []), listSharedFolders: vi.fn(async () => [folder('c', 'Book club')]) },
     getRootId: () => rootId,
     setRootId: vi.fn(async () => {}),
   };
@@ -68,7 +68,17 @@ it('choosing My Drive passes the root alias for the app to resolve', async () =>
   h.ctx = ctx;
   render(SetupScreen);
   await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
-  expect(ctx.setRootId).toHaveBeenCalledWith('root');
+  expect(ctx.setRootId).toHaveBeenCalledWith('root', 'My Drive');
+});
+
+it('a folder shared by someone else can be the first one', async () => {
+  const ctx = makeCtx('signed-in');
+  h.ctx = ctx;
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Shared with me' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Book club' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Use “Book club”' }));
+  expect(ctx.setRootId).toHaveBeenCalledWith('c', 'Book club');
 });
 
 it('Back returns to the previous step', async () => {

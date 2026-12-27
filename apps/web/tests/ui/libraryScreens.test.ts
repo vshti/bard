@@ -20,6 +20,7 @@ import {
   libraryStatus,
   progressByBook,
   settings,
+  folderProblems,
 } from '../../src/ui/stores/app';
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SeriesScreen from '../../src/ui/screens/Series.svelte';
@@ -51,6 +52,7 @@ beforeEach(() => {
   settings.set({ ...DEFAULT_SETTINGS });
   authState.set('signed-in');
   libraryStatus.set('ok');
+  folderProblems.set({});
   h.ctx = makeCtx();
 });
 
@@ -123,7 +125,7 @@ describe('library states', () => {
     // Plan 1.2 Task 15: the Bard wording.
     expect(card).toHaveTextContent('No tales found in Audiobooks yet.');
     expect(card).toHaveTextContent('.m4b, .m4a, .mp3 and .epub');
-    expect(within(card).getByRole('link', { name: 'Choose a different folder' })).toHaveAttribute('href', '#/setup/folder');
+    expect(within(card).getByRole('link', { name: 'Library folders' })).toHaveAttribute('href', '#/settings/folders');
     await fireEvent.click(within(card).getByRole('button', { name: 'Scan again' }));
     expect((h.ctx as ReturnType<typeof makeCtx>).refreshLibrary).toHaveBeenCalled();
     expect(screen.queryByText(/No books match/)).toBeNull();
@@ -157,6 +159,56 @@ describe('library states', () => {
     render(LibraryScreen, { mode: 'library' });
     expect(screen.queryByText(/Your library is empty/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Scan again' })).toBeInTheDocument();
+  });
+
+  describe('a folder that cannot be read', () => {
+    const roots = ['a', 'b'].map((id) => ({ id, name: id, location: null, bookIds: [] }));
+    const link = () => screen.queryByRole('link', { name: 'See library folders' });
+
+    it('one line links to the folders, and the books show', () => {
+      library.set({ ...nestedLibrary(), roots });
+      folderProblems.set({ b: 'gone' });
+      render(LibraryScreen, { mode: 'library' });
+      expect(link()).toHaveAttribute('href', '#/settings/folders');
+      expect(link()!.closest('p')).toHaveTextContent("Bard can't read one of your library folders.");
+      expect(screen.getByRole('button', { name: /^The Lantern Road,/ })).toBeInTheDocument();
+      cleanup();
+      folderProblems.set({ a: 'later', b: 'gone' });
+      render(LibraryScreen, { mode: 'library' });
+      expect(link()!.closest('p')).toHaveTextContent("Bard can't read 2 of your library folders.");
+    });
+
+    it('with no books at all there is nothing to search, but a way to scan again', async () => {
+      library.set({ rootId: '', books: {}, series: {}, top: [] });
+      settings.set({ ...DEFAULT_SETTINGS, libraryRootId: 'a', libraryRootIds: ['a'] });
+      folderProblems.set({ a: 'later' });
+      render(LibraryScreen, { mode: 'library' });
+      expect(link()!.closest('p')).toHaveTextContent("Bard can't read your library folder.");
+      expect(screen.queryByText(/No books match|No tales found/)).toBeNull();
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name: 'Scan again' }));
+      expect((h.ctx as ReturnType<typeof makeCtx>).refreshLibrary).toHaveBeenCalled();
+    });
+
+    it('offline keeps its own message, and is not said twice', () => {
+      library.set({ rootId: '', books: {}, series: {}, top: [] });
+      settings.set({ ...DEFAULT_SETTINGS, libraryRootId: 'a', libraryRootIds: ['a'] });
+      libraryStatus.set('offline');
+      folderProblems.set({ a: 'later' });
+      render(LibraryScreen, { mode: 'library' });
+      expect(screen.getByText(/You're offline/)).toBeInTheDocument();
+      expect(screen.getByText(/No cached books yet/)).toBeInTheDocument();
+      expect(link()).toBeNull();
+    });
+
+    it('when Drive did not answer, a library without books is not told to try another filter', () => {
+      library.set({ rootId: '', books: {}, series: {}, top: [] });
+      settings.set({ ...DEFAULT_SETTINGS, libraryRootId: 'a', libraryRootIds: ['a'] });
+      libraryStatus.set('error');
+      render(LibraryScreen, { mode: 'library' });
+      expect(screen.getByRole('alert')).toHaveTextContent("Couldn't reach Google Drive.");
+      expect(screen.queryByText(/No books match/)).toBeNull();
+    });
   });
 
   it('the search field has a label', () => {

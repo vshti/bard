@@ -99,6 +99,17 @@ export function seriesCountText(summary: { bookCount: number; childCount: number
   return summary.childCount > 0 ? `${books} · ${summary.childCount} series` : books;
 }
 
+/** Plan 4.1 Task 7: the books of a library folder by their kind: "42 audiobooks · 31 ebooks, 29 with narration". */
+export function folderCounts(state: Pick<LibraryState, 'library' | 'index'>, bookIds: string[]): string {
+  const ebooks = bookIds.filter((id) => state.library.books[id]?.epub);
+  const audiobooks = bookIds.length - ebooks.length;
+  const narrated = ebooks.filter((id) => state.index[id]?.ebook?.narrated).length;
+  const kinds: string[] = [];
+  if (audiobooks > 0) kinds.push(`${audiobooks} ${audiobooks === 1 ? 'audiobook' : 'audiobooks'}`);
+  if (ebooks.length > 0) kinds.push(`${ebooks.length} ${ebooks.length === 1 ? 'ebook' : 'ebooks'}${narrated > 0 ? `, ${narrated} with narration` : ''}`);
+  return kinds.join(' · ') || 'No books found';
+}
+
 /** Titles of a series and every series enclosing it, for search. */
 function seriesTrail(lib: Library, seriesId: string | null): string[] {
   const out: string[] = [];

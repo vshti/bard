@@ -17,6 +17,7 @@ import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
   folderProblems,
+  folderScans,
   library,
   progressByBook,
   signOutState,
@@ -75,8 +76,11 @@ export interface AppServices {
   /**
    * Plan 4.1: adds a library folder (`root`: My Drive) and resolves once its books show. When it can't be read now,
    * `folderProblems` says so and a later refresh tries again. Does nothing for one that is chosen already.
+   * `name`: what it goes by until it is read. `onChosen`: it is in the list, and its scan begins.
    */
-  addLibraryFolder(id: string): Promise<void>;
+  addLibraryFolder(id: string, opts?: { name?: string; onChosen?: () => void }): Promise<void>;
+  /** Asks Drive again for a folder that couldn't be read; `folderScans` counts meanwhile. Never rejects. */
+  scanLibraryFolder(id: string): Promise<void>;
   /** Hides the folder's books at once; nothing else is touched. Rejects for the only folder. */
   removeLibraryFolder(id: string): Promise<void>;
   /** Plan 1.2 Task 13 (M9): renames this device; later saves carry the new name. */
@@ -124,6 +128,19 @@ export function createServices(ctx: AppContext): AppServices {
     await ctx.sync.saveBookmarks(bookId, list);
     void ctx.requestFlush();
     return list.filter((b) => !b.deleted);
+  };
+
+  const scanLibraryFolder = async (id: string): Promise<void> => {
+    if (get(folderScans)[id] !== undefined) return;
+    const count = (done: number): void => folderScans.update((s) => ({ ...s, [id]: done }));
+    count(0);
+    try {
+      await ctx.refreshLibrary(count);
+    } catch {
+      if (ctx.getRootIds().includes(id)) folderProblems.update((p) => ({ [id]: 'later', ...p }));
+    } finally {
+      folderScans.update(({ [id]: _, ...others }) => others);
+    }
   };
 
   return {
@@ -208,15 +225,15 @@ export function createServices(ctx: AppContext): AppServices {
       await saveOverridesRemote(ctx.remote, mutate);
     },
 
-    async addLibraryFolder(requested) {
+    scanLibraryFolder,
+
+    async addLibraryFolder(requested, { name, onChosen } = {}) {
       const id = requested === 'root' ? (await ctx.drive.getFile('root')).id : requested; // A4, as in `setRootId`
       if (ctx.getRootIds().includes(id)) return;
-      const stored = ctx.setRootIds([...ctx.getRootIds(), id]);
-      try {
-        await ctx.refreshLibrary();
-      } catch {
-        if (ctx.getRootIds().includes(id)) folderProblems.update((p) => ({ ...p, [id]: 'later' }));
-      }
+      const stored = ctx.setRootIds([...ctx.getRootIds(), id], name ? { [id]: name } : {});
+      const scan = scanLibraryFolder(id);
+      onChosen?.();
+      await scan;
       await stored;
     },
 

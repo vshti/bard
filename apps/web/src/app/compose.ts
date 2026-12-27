@@ -15,8 +15,8 @@ import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
 import { hasOwnNames, LibraryIndex, needsReading } from '../core/library/index';
 import { rootIdsOf, withRoots } from '../core/library/roots';
-import { LibraryScanner } from '../core/library/scan';
-import { DriveClient } from '../core/drive/driveClient';
+import { LibraryScanner, NothingReadError, type ScanResult } from '../core/library/scan';
+import { AuthExpiredError, DriveClient } from '../core/drive/driveClient';
 import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { partsOfEntry } from '../core/sync/place';
@@ -40,7 +40,9 @@ import {
   controllerState,
   downloadStates,
   downloadedIds,
+  folderNames,
   folderProblems,
+  folderScans,
   getAppContext,
   indexEntries,
   isReady,
@@ -130,6 +132,8 @@ export interface StartAppOptions {
 }
 
 export { runPool } from './pool';
+
+const FOLDER_NAMES_KEY = 'library-folder-names';
 
 /**
  * The books in the library now, with their best title (M6's `lastTitle`).
@@ -394,18 +398,21 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       return ids.length > 0 ? ids : lastRootIds;
     },
     getRootId: () => ctx.getRootIds()[0] ?? null,
-    setRootId: async (requested) => {
+    setRootId: async (requested, name) => {
       // A4: never store Drive's `root` alias; resolve it to My Drive's real id.
       const id = requested === 'root' ? (await drive.getFile('root')).id : requested;
       const ids = ctx.getRootIds();
-      await ctx.setRootIds([id, ...(ids.includes(id) ? ids.filter((other) => other !== id) : ids.slice(1))]);
+      await ctx.setRootIds([id, ...(ids.includes(id) ? ids.filter((other) => other !== id) : ids.slice(1))], name ? { [id]: name } : {});
     },
-    setRootIds: async (ids) => {
+    setRootIds: async (ids, picked = {}) => {
       const next = withRoots(get(settings), ids);
       lastRootIds = ids;
+      const names = Object.fromEntries(Object.entries({ ...get(folderNames), ...picked }).filter(([id]) => ids.includes(id)));
+      folderNames.set(names);
       // Offline write: kept locally; syncSettings sends it later.
       const stored = ctx.persistSettings(next).catch(() => {});
       await local.set('library-root', ids[0]);
+      await local.set(FOLDER_NAMES_KEY, names);
       await stored;
     },
     persistSettings: settingsSync.persistSettings,
@@ -421,11 +428,19 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     refreshLibrary: async (onProgress) => {
       const rootIds = ctx.getRootIds();
       if (rootIds.length === 0) return false;
-      const { trees, old, problems, changed } = await scanner.refresh(rootIds, onProgress);
       // A folder may have been removed meanwhile.
-      const chosen = new Set(ctx.getRootIds());
-      const still = trees.filter((t) => chosen.has(t.id));
-      folderProblems.set(Object.fromEntries(Object.entries(problems).filter(([id]) => chosen.has(id))));
+      const isChosen = (id: string): boolean => ctx.getRootIds().includes(id);
+      const tell = (problems: ScanResult['problems']): void =>
+        folderProblems.set(Object.fromEntries(Object.entries(problems).filter(([id]) => isChosen(id))));
+      const { trees, old, problems, changed } = await scanner.refresh(rootIds, onProgress).catch((e: unknown) => {
+        if (!(e instanceof NothingReadError)) throw e;
+        // Without a connection or a session it is not about the folders.
+        if (isNetworkError(e.cause) || e.cause instanceof AuthExpiredError) throw e.cause;
+        tell(e.problems);
+        throw e;
+      });
+      const still = trees.filter((t) => isChosen(t.id));
+      tell(problems);
       // Rebuild on changes, and whenever the store doesn't hold these folders yet
       // (first build, or a cache miss at startup): finding #4.
       const shown = get(library).roots?.map((r) => r.id) ?? [];
@@ -567,6 +582,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   settings.set({ ...DEFAULT_SETTINGS, ...((await local.get<Settings>(SETTINGS_KEY)) ?? {}) });
   lastRootIds = ctx.getRootIds();
   folderProblems.set({});
+  folderScans.set({});
+  folderNames.set((await local.get<Record<string, string>>(FOLDER_NAMES_KEY)) ?? {});
 
   return ctx;
 }
@@ -647,7 +664,8 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
     changed = await ctx.refreshLibrary();
   } catch (e) {
     failed = true;
-    libraryStatus.set(isNetworkError(e) ? 'offline' : 'error');
+    // Drive answered, only not with these folders: `folderProblems` says so.
+    libraryStatus.set(e instanceof NothingReadError ? 'ok' : isNetworkError(e) ? 'offline' : 'error');
   }
   if (!failed) libraryStatus.set('ok');
   // The first paint used the cached overrides; apply Drive's if they moved.

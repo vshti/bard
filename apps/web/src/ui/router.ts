@@ -15,6 +15,7 @@ export type Route =
   | { name: 'series'; seriesId?: string }
   | { name: 'downloads' }
   | { name: 'settings' }
+  | { name: 'folders' }
   | { name: 'player' };
 
 const SETUP_STEPS: readonly SetupStepName[] = ['key', 'signin', 'folder'];
@@ -35,7 +36,7 @@ export function parseRoute(hash: string): Route {
     case 'downloads':
       return { name: 'downloads' };
     case 'settings':
-      return { name: 'settings' };
+      return { name: parts[1] === 'folders' ? 'folders' : 'settings' };
     case 'player':
       return { name: 'player' };
     case 'series':

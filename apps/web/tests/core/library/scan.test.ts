@@ -7,7 +7,7 @@ import {
 import type { DriveNode } from '../../../src/core/types';
 import type { KeyValueStore } from '../../../src/platform/types';
 import {
-  LibraryScanner,
+  LibraryScanner, NothingReadError,
   OLD_TOKEN_KEY,
   OLD_TREE_KEY,
   TREES_KEY,
@@ -683,7 +683,9 @@ test('a tree that missed changes, and could not be scanned again, is scanned wit
 test('a failure with nothing to show at all is thrown, and nothing is stored', async () => {
   const { drive, store, scanner } = twoFolders();
   drive.failing.set('a', new DriveApiError(404, 'x'));
-  await expect(scanner.refresh(['a'])).rejects.toThrow(DriveApiError);
+  const failure = await scanner.refresh(['a']).catch((e: unknown) => e);
+  expect(failure).toBeInstanceOf(NothingReadError);
+  expect(failure).toMatchObject({ message: 'x', problems: { a: 'gone' }, cause: expect.any(DriveApiError) });
   expect(store.data.size).toBe(0);
 });
 

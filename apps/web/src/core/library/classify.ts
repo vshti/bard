@@ -391,12 +391,22 @@ function locationOf(root: DriveNode): LibraryRoot['location'] {
 
 /** Plan 4.1 Task 2: the library of several folders. `buildLibrary` per folder, and one top level. `old`: see `joinTrees`. */
 export function buildLibraryOf(trees: DriveNode[], overrides: Overrides, old: string[] = []): Library {
-  const libraries = joinTrees(trees, old).map((tree) => buildLibrary(tree, overrides));
+  const joined = joinTrees(trees, old);
+  const libraries = joined.map((tree) => buildLibrary(tree, overrides));
   const books: Library['books'] = Object.assign({}, ...libraries.map((l) => l.books));
   const series: Library['series'] = Object.assign({}, ...libraries.map((l) => l.series));
+  const idsOf = new Map(trees.map((tree) => [tree.id, idsIn(tree)]));
   const roots = trees.map((tree): LibraryRoot => {
-    const ids = idsIn(tree);
-    return { id: tree.id, name: tree.name, location: locationOf(tree), bookIds: Object.keys(books).filter((id) => ids.has(id)) };
+    const ids = idsOf.get(tree.id)!;
+    // `joinTrees` left it out because of one that it kept.
+    const outer = joined.some((j) => j.id === tree.id) ? undefined : joined.find((j) => idsOf.get(j.id)!.has(tree.id));
+    return {
+      id: tree.id,
+      name: tree.name,
+      location: locationOf(tree),
+      bookIds: Object.keys(books).filter((id) => ids.has(id)),
+      ...(outer ? { inside: outer.id } : {}),
+    };
   });
   const top = sortTop(libraries.flatMap((l) => l.top), books, series);
   return { rootId: trees[0]?.id ?? '', rootName: trees[0]?.name, books, series, top, roots };

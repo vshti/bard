@@ -92,6 +92,8 @@ export interface LibraryRoot {
   location: 'My Drive' | 'Shared with me' | null;
   /** Every book in it, also one that another chosen folder has too. */
   bookIds: string[];
+  /** Set when it is inside another chosen folder: the id of that one. */
+  inside?: string;
 }
 
 export interface Library {

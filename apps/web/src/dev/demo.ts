@@ -29,6 +29,7 @@ import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
 import { MemFs } from './memFs';
 import {
+  addDemoFolders,
   buildDemoEbooks,
   buildDemoTree,
   chapterBook,
@@ -198,6 +199,11 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       if (b && !n.isFolder) n.size = String(b.length);
     });
     drive = new FakeDrive({ tree: [tree, ebooks], bytes });
+    for (const folder of [tree, ebooks]) {
+      folder.parentId = 'root';
+      drive.getFileRecord(folder.id)!.parents = ['root'];
+    }
+    await addDemoFolders(drive, audio.get('cbr-no-xing.mp3')!);
 
     if (opts.scenario !== 'first-run') {
       // Plan 1.5: the `conflict` scenario shows the prompt.

@@ -279,13 +279,16 @@ describe('Settings screen (plan 1.2 Task 13, M9)', () => {
     await vi.waitFor(() => expect(steps).toEqual(['place', 'signed out']));
   });
 
-  it('advanced rows show the folder name and the end of the client id', async () => {
-    library.set({ rootId: 'r', rootName: 'Audiobooks', books: {}, series: {}, top: [] });
+  it('advanced rows show the folder, or how many there are, and the end of the client id', async () => {
+    const root = (name: string) => ({ id: name, name, location: null, bookIds: [] });
+    library.set({ rootId: 'r', roots: [root('Audiobooks')], books: {}, series: {}, top: [] });
     const ctx = { ...makeSettingsCtx(fakeRemote({})) };
     (ctx.auth as Record<string, unknown>).clientIdSuffix = async () => 'w3xq';
     h.ctx = ctx;
     render(SettingsScreen);
-    expect(screen.getByRole('button', { name: 'Library folder: Audiobooks' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Library folders: Audiobooks' })).toBeInTheDocument();
+    library.update((l) => ({ ...l, roots: [root('Audiobooks'), root('Ebooks')] }));
+    expect(await screen.findByRole('button', { name: 'Library folders: 2' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Google key: …w3xq' })).toBeInTheDocument();
   });
 });
@@ -371,7 +374,7 @@ describe('Settings screen', () => {
 
     // Plan 1.2 Task 13 (M9): rows name the folder and the key; sign out asks first.
     expect(screen.getByRole('button', { name: /^Google key/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Library folder/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Library folders/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear cache' })).toBeInTheDocument();
 
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -383,9 +386,8 @@ describe('Settings screen', () => {
     expect(ctxObj.auth.signOut).toHaveBeenCalledTimes(2);
     await vi.waitFor(() => expect(location.hash).toBe('#/setup/key'));
 
-    await fireEvent.click(screen.getByRole('button', { name: /^Library folder/ }));
-    // An explicit step: the guard must not bounce a configured device home.
-    expect(location.hash).toBe('#/setup/folder');
+    await fireEvent.click(screen.getByRole('button', { name: /^Library folders/ }));
+    expect(location.hash).toBe('#/settings/folders');
 
     await fireEvent.click(screen.getByRole('button', { name: 'Clear cache' }));
     // Plan 1.2 Task 4 (M9): only the rebuildable library cache goes; progress stays.

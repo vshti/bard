@@ -8,6 +8,7 @@ import SeriesScreen from './ui/screens/Series.svelte';
 import SetupScreen from './ui/screens/Setup.svelte';
 import DownloadsScreen from './ui/screens/Downloads.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
+import FoldersScreen from './ui/screens/Folders.svelte';
 import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
@@ -51,6 +52,9 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
   { href: '#/finished', name: 'finished', label: 'Finished', icon: 'finished' },
   { href: '#/settings', name: 'settings', label: 'Settings', icon: 'settings' },
 ];
+
+/** The entry of the menu that a screen belongs to. */
+const menuName = (r: Route): Route['name'] => (r.name === 'folders' ? 'settings' : r.name);
 
 const { phase } = playerLayer;
 
@@ -209,8 +213,8 @@ $effect(() => {
     {#each NAV_ITEMS.filter((i) => i.name !== 'downloads' || $platformHas.downloads) as item (item.href)}
       <a
         href={item.href}
-        class={['nav-item', route.name === item.name ? 'active' : '']}
-        aria-current={route.name === item.name ? 'page' : undefined}
+        class={['nav-item', menuName(route) === item.name ? 'active' : '']}
+        aria-current={menuName(route) === item.name ? 'page' : undefined}
       >
         <Icon name={item.icon} size={20} /><span class="nav-label">{item.label}</span>
       </a>
@@ -259,6 +263,8 @@ $effect(() => {
         <SeriesScreen seriesId={under.seriesId} />
       {:else if under.name === 'downloads'}
         <DownloadsScreen />
+      {:else if under.name === 'folders'}
+        <FoldersScreen />
       {:else}
         <SettingsScreen />
       {/if}
@@ -272,7 +278,7 @@ $effect(() => {
         {#if !booting}<PlayerBar />{/if}
       {:else}
         <MiniPlayer />
-        <TabBar current={under.name} />
+        <TabBar current={menuName(under)} />
       {/if}
     </div>
   {/if}

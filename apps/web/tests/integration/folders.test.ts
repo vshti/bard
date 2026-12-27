@@ -6,7 +6,7 @@ import { SETTINGS_KEY } from '../../src/app/settingsSync';
 import { OLD_TOKEN_KEY, OLD_TREE_KEY, TREES_KEY, type KeptTrees } from '../../src/core/library/scan';
 import { DEFAULT_SETTINGS, type Settings } from '../../src/core/sync/settingsStore';
 import type { DriveNode } from '../../src/core/types';
-import { downloadedIds, folderProblems, library, libraryStatus, progressByBook, settings } from '../../src/ui/stores/app';
+import { downloadedIds, folderNames, folderProblems, folderScans, library, libraryStatus, progressByBook, settings } from '../../src/ui/stores/app';
 import { unavailableIds } from '../../src/ui/libraryView';
 import { ids } from '../fixtures/library-tree';
 import { BOOK, bootDevice, CREDS, newDevice, openPlain, remoteRecord, tokens, type Device } from './devices';
@@ -481,4 +481,62 @@ it('writes nothing to Drive but its own files', async () => {
   const writes = drive.requests.filter((r) => r.method !== 'GET' && !r.url.includes('oauth2'));
   expect(writes.every((r) => r.url.includes('/upload/'))).toBe(true);
   expect(remoteRecord(drive)).toBeNull();
+});
+
+describe('no chosen folder can be read, and nothing is kept of them', () => {
+  let fixed = (): void => {};
+  /** A device that knows the settings of the account, and nothing else. */
+  async function freshDevice(break_: () => void): Promise<BootedApp> {
+    await bootDevice(drive, newDevice('A'));
+    break_();
+    return boot(newDevice('B'));
+  }
+
+  it('gone: the problem is told, and not that Drive could not be reached', async () => {
+    await freshDevice(() => drive.deleteFile(ids.root));
+    expect([get(folderProblems), get(libraryStatus), get(library).books]).toEqual([{ [ids.root]: 'gone' }, 'ok', {}]);
+  });
+
+  it('an error of Drive for the folder alone: it is told too, and goes once it answers', async () => {
+    const app = await freshDevice(() => {
+      const real = drive.fetch;
+      let fails = true;
+      const fetch: typeof real = async (input, init) =>
+        fails && String(input).includes(`/files/${ids.root}?`) ? new Response('{}', { status: 400 }) : real(input, init);
+      Object.defineProperty(drive, 'fetch', { value: fetch });
+      fixed = () => (fails = false);
+    });
+    expect([get(folderProblems), get(libraryStatus)]).toEqual([{ [ids.root]: 'later' }, 'ok']);
+    fixed();
+    await app.ctx.refreshLibrary();
+    expect([get(folderProblems), shown(BOOK)]).toEqual([{}, true]);
+  });
+  it('without a connection it is only offline', async () => {
+    const device = newDevice('A');
+    const { ctx } = await bootDevice(drive, device);
+    await ctx.local.del(TREES_KEY);
+    drive.offline = true;
+    await boot(device);
+    expect([get(folderProblems), get(libraryStatus)]).toEqual([{}, 'offline']);
+  });
+});
+
+it('the name a folder was picked by is kept on the device until it is removed', async () => {
+  const device = newDevice('A');
+  const { ctx } = await bootDevice(drive, device);
+  await ctx.services.addLibraryFolder('f-nowhere', { name: 'Old shelf' });
+  await boot(device);
+  expect(get(folderNames)).toEqual({ 'f-nowhere': 'Old shelf' });
+  await ctx.services.removeLibraryFolder('f-nowhere');
+  expect(await device.kv.get('library-folder-names')).toEqual({});
+});
+
+it('adding says when the folder is chosen, and counts the folders that are scanned', async () => {
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  for (const id of ['f-in-1', 'f-in-2']) drive.addFolder(SECOND, id, id);
+  const seen: unknown[] = [];
+  const stop = folderScans.subscribe((s) => seen.push(s[SECOND]));
+  await ctx.services.addLibraryFolder(SECOND, { onChosen: () => seen.push(ctx.getRootIds().length) });
+  stop();
+  expect(seen).toEqual([undefined, 0, 2, 1, 2, undefined]);
 });

@@ -50,6 +50,17 @@ export interface ScanResult extends ShownTrees {
   changed: boolean;
 }
 
+/** None of the folders could be read, and nothing is kept of them. `cause` is what the first one met. */
+export class NothingReadError extends Error {
+  constructor(
+    readonly problems: ScanResult['problems'],
+    override readonly cause: unknown,
+  ) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'NothingReadError';
+  }
+}
+
 /** Drive says that this file is not there for us. */
 function isRefusal(e: unknown): boolean {
   return e instanceof DriveApiError && (e.status === 403 || e.status === 404);
@@ -84,7 +95,7 @@ export class LibraryScanner {
   /**
    * Brings the trees of these folders up to date, and drops all others.
    * `onProgress` counts the folders listed by scans. Throws, with nothing
-   * stored, when the changes can't be had or applied, or when there is nothing to show at all.
+   * stored, when the changes can't be had or applied, or when there is nothing to show at all (`NothingReadError`).
    */
   refresh(rootIds: string[], onProgress?: (foldersDone: number) => void): Promise<ScanResult> {
     return this.inTurn(() => this.refreshNow(rootIds, onProgress));
@@ -154,7 +165,7 @@ export class LibraryScanner {
     }
 
     const shown = rootIds.flatMap((id) => trees.get(id) ?? []);
-    if (shown.length === 0 && errors.length > 0) throw errors[0];
+    if (shown.length === 0 && errors.length > 0) throw new NothingReadError(problems, errors[0]);
     const old = withTree(Object.keys(problems));
     if (old.some((id) => !kept.gone.includes(id))) changed = true; // it gives way to the others now
     await this.keep({ token, trees: Object.fromEntries(trees), gone: old });

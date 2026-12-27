@@ -24,7 +24,8 @@ export function installAndroidBack(ctx: AppContext): () => void {
     if (get(playerLayer.phase) !== 'closed') return playerLayer.cancel(true); // on its way up
     // Without a folder there is no Home yet.
     const hasHome = name !== 'setup' || (ctx.auth.state() === 'signed-in' && ctx.getRootId() !== null);
-    if (name !== 'home' && hasHome) location.hash = '#/';
+    if (name === 'folders') location.hash = '#/settings';
+    else if (name !== 'home' && hasHome) location.hash = '#/';
     else backButton.leaveScreen();
   });
 }

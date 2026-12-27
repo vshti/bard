@@ -7,9 +7,11 @@ import {
   downloadedIds,
   filterBooks,
   getAppContext,
+  folderProblems,
   hasLibraryFolder,
   indexEntries,
   library,
+  libraryFolders,
   libraryStatus,
   platformHas,
   progressByBook,
@@ -73,12 +75,15 @@ const recent = $derived(isHome ? recentBooks(libState, cont?.id) : []);
 const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
 const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
+const hasBooks = $derived(Object.keys($library.books).length > 0);
+/** Plan 4.1 Task 7: how many library folders can't be read. Offline has a message of its own. */
+const unread = $derived(isOffline ? 0 : Object.keys($folderProblems).length);
 /** M7: a scanned folder with no books at all (not a filter with no match). */
 const emptyLibrary = $derived(
-  $hasLibraryFolder && Object.keys($library.books).length === 0 && !isOffline && $libraryStatus !== 'error' && $libraryStatus !== 'refreshing',
+  $hasLibraryFolder && !hasBooks && !isOffline && $libraryStatus !== 'error' && $libraryStatus !== 'refreshing',
 );
 const nothingMatches = $derived(
-  !emptyLibrary && (seriesIds ? seriesIds.length === 0 : visible.length === 0) && unavailable.length === 0,
+  (hasBooks || isOffline) && (seriesIds ? seriesIds.length === 0 : visible.length === 0) && unavailable.length === 0,
 );
 
 // Plan 1.2 Task 11: the tint is TintHost's (the open book, else the hero).
@@ -153,6 +158,12 @@ async function forget(id: string): Promise<void> {
         <button class="primary" onclick={refresh} disabled={refreshing}>Retry</button>
       </div>
     {/if}
+    {#if unread > 0}
+      <p class="notice" role="status">
+        Bard can't read {unread > 1 ? `${unread} of your library folders` : $libraryFolders.length > 1 ? 'one of your library folders' : 'your library folder'}.
+        <a href="#/settings/folders">See library folders</a>
+      </p>
+    {/if}
     {#if busy}
       <!-- Plan 1.2 Task 8: out of the flow, so the refresh finishing never shifts the page. -->
       <p class="refresh-pill" role="status">Refreshing…</p>
@@ -166,15 +177,17 @@ async function forget(id: string): Promise<void> {
       <p class="notice">
         Your library is empty. <a href="#/setup/folder">Choose a library folder</a> in Setup.
       </p>
+    {:else if unread > 0 && !hasBooks}
+      <button class="primary" onclick={refresh} disabled={refreshing}>Scan again</button>
     {:else if emptyLibrary}
       <section class="welcome" aria-label="Welcome">
         <h2>Welcome</h2>
         <p>
-          No tales found in <strong>{$library.rootName ?? 'your library folder'}</strong> yet. {APP_NAME} looks for
+          No tales found in <strong>{$libraryFolders.length > 1 ? 'your library folders' : ($library.rootName ?? 'your library folder')}</strong> yet. {APP_NAME} looks for
           .m4b, .m4a, .mp3 and .epub files, one book per file or per folder, with series as folders of books.
         </p>
         <div class="welcome-actions">
-          <a class="button" href="#/setup/folder">Choose a different folder</a>
+          <a class="button" href="#/settings/folders">Library folders</a>
           <button class="primary" onclick={refresh} disabled={refreshing}>Scan again</button>
         </div>
       </section>
