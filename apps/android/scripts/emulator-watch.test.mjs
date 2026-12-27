@@ -101,8 +101,15 @@ test('many looks that failed', () => {
   run.wrong(/4 looks at Drive failed/);
 });
 
+test('further on than there was time for, waiting for more of the file', () => {
+  new Run().nothing(2).look(4, 6, { state: 'BUFFERING' }).plays(6, 20, 6).drive(20, 20).expects(20).wrong(/jumps from 0\.0 s to 6\.0 s/);
+});
+
 // ---- what is right, and must not be reported
 
+test('a first sound between two looks, and then a wait for more of the file', () => {
+  new Run().nothing(2).look(4.2, 2.1, { state: 'BUFFERING' }).plays(8, 20, 4.5).drive(20, 16.5).expects(16.5).right();
+});
 test('ten minutes with a look every ten seconds', () => {
   new Run().plays(0, 600, 0, { every: 10 }).paused(608, 606).drive(123, 123).drive(244.5, 244.5).drive(606, 606).expects(606).right();
 });

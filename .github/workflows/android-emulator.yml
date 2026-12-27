@@ -1,0 +1,176 @@
+# The checks of apps/android/scripts/emulator-check.mjs, on GitHub's machines instead of the owner's PC.
+# By hand: Actions > android emulator > Run workflow. By itself: on a pull request that changes the Android app.
+# A check that fails leaves a picture and the phone's log under Artifacts of the run, and at its second try a film too.
+# It uses the demo app and the fake Drive, so it needs no key and no Google account.
+name: android emulator
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: 'Which checks: empty for all, "quick" without the long waits, or their names'
+        default: ''
+  pull_request:
+    paths:
+      - 'apps/android/**'
+      - '.github/workflows/android-emulator.yml'
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run before it.
+concurrency:
+  group: android-emulator-${{ github.event_name }}-${{ github.ref }}-${{ inputs.checks }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      jobs: ${{ steps.share.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Share the checks out
+        id: share
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          jobs=$(node apps/android/scripts/emulator-jobs.mjs "$CHECKS")
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C apps/android run test-emulator-check
+      - run: pnpm -C apps/android run demo-apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-apk
+          path: apps/android/app/build/outputs/apk/demo/debug/app-demo-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  check:
+    needs: build
+    name: ${{ matrix.checks }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: ${{ fromJSON(needs.build.outputs.jobs) }}
+    env:
+      IMAGE: system-images;android-37.0;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-apk
+          path: apps/android/app/build/outputs/apk/demo/debug
+      - name: Let the emulator use the processor's own virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get Android 17 and make the phone
+        run: |
+          # avdmanager and the emulator look in different places when they are not told.
+          export ANDROID_AVD_HOME="$HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name bard37 --package "$IMAGE" --device pixel_6
+          printf '%s\n' hw.ramSize=4096 disk.dataPartition.size=6G hw.keyboard=yes >> "$ANDROID_AVD_HOME/bard37.avd/config.ini"
+      - name: Start the emulator
+        run: |
+          # Without a sound device the emulator takes sound at any speed, and Bard's clock jumps. This one plays into nothing.
+          sudo apt-get update -qq && sudo apt-get install -y -qq pulseaudio pulseaudio-utils > /dev/null
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=nothing
+          pactl set-default-sink nothing
+          mkdir -p .superpowers/logs
+          nohup "$ANDROID_HOME/emulator/emulator" -avd bard37 -no-window -gpu swiftshader_indirect \
+            -no-boot-anim -no-snapshot -cores 3 > .superpowers/logs/emulator.log 2>&1 &
+          emulator=$!
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for _ in $(seq 120); do
+            [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 "$emulator" 2>/dev/null || break
+            sleep 5
+          done
+          [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -50 .superpowers/logs/emulator.log; exit 1; }
+          # A new phone still sets much up, and Bard's sound stumbles meanwhile.
+          sleep 60
+          for _ in $(seq 24); do
+            load=$("$adb" shell cat /proc/loadavg | cut -d. -f1)
+            [ "$load" -lt 3 ] && break
+            sleep 10
+          done
+          "$adb" shell uptime
+      - name: Run the checks
+        env:
+          CHECKS: ${{ matrix.checks }}
+        # A check that doesn't pass gets a second try, and the run says so: a machine of GitHub can falter for a moment.
+        # Only that one is filmed: filming takes much of the machine, and Bard's sound then stops more often.
+        run: |
+          set +e
+          check=apps/android/scripts/emulator-check.mjs
+          left() { # those of "$@" that have not passed in the last try
+            logs=$(ls -d .superpowers/logs/emulator-check/*/ | tail -1)
+            for name in "$@"; do grep -q '"result": "PASS"' "$logs$name.json" 2>/dev/null || echo "$name"; done | xargs
+          }
+          node $check --install $CHECKS
+          again=$(left $CHECKS)
+          [ -z "$again" ] && exit 0
+          echo "::warning title=Second try::Not passed at first: $again"
+          node $check --film $again
+          again=$(left $again)
+          [ -z "$again" ] && exit 0
+          echo "::error title=Not passed::$again"
+          exit 1
+      - name: Show the results
+        if: always()
+        run: |
+          { echo '```'; tail -n +1 .superpowers/logs/emulator-check/*/results.txt || echo 'No check has run: see the log.'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # `node apps/android/scripts/emulator-logs.mjs <run>` reads it from here.
+      - name: What the checks that failed left, for scripts
+        if: always()
+        run: |
+          cd .superpowers/logs
+          bad=$(grep -LE '"result": "PASS"' emulator-check/*/*.json 2>/dev/null | grep -v settings-before || true)
+          if [ -z "$bad" ] && [ "${{ job.status }}" = success ]; then exit 0; fi
+          files="emulator.log $(ls emulator-check/*/results.txt emulator-check/*/fake-drive.log 2>/dev/null || true) $(for one in $bad; do ls "${one%.json}".*; done)"
+          tar -czf /tmp/logs.tgz $files
+          [ "$(stat -c %s /tmp/logs.tgz)" -lt 40000000 ] || tar -czf /tmp/logs.tgz --exclude='*.mp4' $files
+          echo '-----BEGIN BARD LOGS-----'
+          base64 -w 4000 /tmp/logs.tgz
+          echo '-----END BARD LOGS-----'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: .superpowers/logs
+          include-hidden-files: true
+          retention-days: 14

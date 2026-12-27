@@ -14,11 +14,12 @@ const CORES = 4;
 export function optionsOf(args, checks) {
   const refuse = (why) => { throw new Error(`emulator-check.mjs: ${why}`); };
   const names = [];
-  let [emulators, installs, isQuick] = [1, false, false];
+  let [emulators, installs, films, isQuick] = [1, false, false, false];
   const rest = [...args];
   while (rest.length) {
     const arg = rest.shift();
     if (arg === '--install') installs = true;
+    else if (arg === '--film') films = true;
     else if (arg === '--quick') isQuick = true;
     else if (arg === '--emulators' || arg.startsWith('--emulators=')) {
       const number = arg.includes('=') ? arg.split('=')[1] : rest.shift();
@@ -31,7 +32,7 @@ export function optionsOf(args, checks) {
   const leftOut = isQuick ? wanted.filter((name) => checks[name].waits) : [];
   const left = wanted.filter((name) => !leftOut.includes(name));
   if (!left.length) refuse('nothing is left to check');
-  return { names: left, leftOut, emulators, installs };
+  return { names: left, leftOut, emulators, installs, films };
 }
 
 /** With several emulators the longest waits come first, so that none of them is left for the end. */

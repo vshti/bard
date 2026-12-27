@@ -14,7 +14,8 @@
     "gradle": "node scripts/gradle.mjs",
     "lint": "node scripts/gradle.mjs lintNormalDebug lintNormalRelease",
     "emulator-check": "node scripts/emulator-check.mjs",
-    "test-emulator-check": "node --test scripts/emulator-watch.test.mjs scripts/emulator-lanes.test.mjs"
+    "emulator-logs": "node scripts/emulator-logs.mjs",
+    "test-emulator-check": "node --test scripts/emulator-watch.test.mjs scripts/emulator-lanes.test.mjs scripts/emulator-jobs.test.mjs scripts/emulator-logs.test.mjs"
   },
   "dependencies": {
     "@capacitor/android": "9.2.1",

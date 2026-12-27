@@ -17,8 +17,8 @@ test('several begin with the longest waits', () => {
 });
 
 test('the options: names, --install, --quick and --emulators', () => {
-  assert.deepEqual(optionsOf([], CHECKS), { names: Object.keys(CHECKS), leftOut: [], emulators: 1, installs: false });
-  assert.deepEqual(optionsOf(['--emulators', '2', 'short', '--install'], CHECKS), { names: ['short'], leftOut: [], emulators: 2, installs: true });
+  assert.deepEqual(optionsOf([], CHECKS), { names: Object.keys(CHECKS), leftOut: [], emulators: 1, installs: false, films: false });
+  assert.deepEqual(optionsOf(['--emulators', '2', 'short', '--install', '--film'], CHECKS), { names: ['short'], leftOut: [], emulators: 2, installs: true, films: true });
   assert.equal(optionsOf(['--emulators=3'], CHECKS).emulators, 3);
   const quick = optionsOf(['--quick'], CHECKS);
   assert.deepEqual([quick.names, quick.leftOut], [['short', 'forget', 'other'], ['lock', 'later', 'sleep']]);

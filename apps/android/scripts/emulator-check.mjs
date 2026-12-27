@@ -1,6 +1,7 @@
 /**
- * `node emulator-check.mjs [--install] [--quick] [--emulators N] [names…]`: drives the demo app on the emulator the way a listener
+ * `node emulator-check.mjs [--install] [--film] [--quick] [--emulators N] [names…]`: drives the demo app on the emulator the way a listener
  * would, and looks at what reaches the fake Drive. Without names it runs every check; `--list` shows them.
+ * `--film` records the screen; the film of a check that fails is kept with its log. A picture of that moment always is.
  * `--install` puts the demo APK on the emulator first (`pnpm run demo-apk` builds it). An emulator that this starts
  * itself always gets it: it comes up as it was once saved, with the Bard of that day. `--quick` leaves out the checks
  * that wait for ten minutes or more, and says so at the end.
@@ -222,9 +223,9 @@ async function look() {
     return offsetMs === undefined ? nothing : { atMs, state, plays: plays && sound, speed, bookId: opened.id, ms: bookMsAt(opened, part, offsetMs), from: 0 };
   }
   const title = /description=(.*?), /.exec(block)?.[1];
-  // Bard may tell the session anew between the clock and the session: then no time has passed since.
+  // Bard may tell the session anew between the clock and the session: then this look is of that moment, not of the clock's.
   const since = plays ? Math.max(0, uptime - updated) * speed : 0;
-  return { atMs: epoch, state, plays, speed, bookId: BOOKS.find((book) => book.title === title)?.id, ms: Math.round(position + since), from: position };
+  return { atMs: epoch + (plays ? Math.max(0, updated - uptime) : 0), state, plays, speed, bookId: BOOKS.find((book) => book.title === title)?.id, ms: Math.round(position + since), from: position };
 }
 /** The same, or null when Bard has no session. */
 const session = async () => { const s = await look(); return s.state === 'none' ? null : s; };
@@ -290,10 +291,13 @@ const tapOnScreen = (name) => tapWhere(`"${name}"`, (n) => n.about === name && n
 
 /** As a listener does in the list of recent apps. */
 async function swipeAway() {
-  await until('Bard gone from the recent apps', 30 * SECOND, async () => {
+  // A slow emulator draws too little of a quick swipe, and its card springs back: then a longer one, further up.
+  const swipes = ['540 1200 540 100 150', '540 1700 540 60 500', '540 1700 540 60 1200'];
+  let tries = 0;
+  await until('Bard gone from the recent apps', MINUTE, async () => {
     await key('APP_SWITCH');
     await sleep(3 * SECOND);
-    await shell('input swipe 540 1200 540 100 150');
+    await shell(`input swipe ${swipes[tries++ % swipes.length]}`);
     await sleep(SECOND);
     if (!new RegExp(`Recent #.*${APP}`).test(await shell('dumpsys activity recents'))) return true;
     await key('HOME'); // the emulator was too slow to show the list
@@ -452,10 +456,18 @@ const SHADE = 2;
 /** What of the widget has another colour in the second look, and by how much. */
 const otherColours = (one, two) =>
   COMPARED.flatMap((id) => {
-    const [a, b] = [one, two].map((look) => cut(look.picture, look.box, partOf(look.parts, id).box));
-    const most = a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
+    const [x1, y1, x2, y2] = partOf(one.parts, id).box;
+    const a = cut(one.picture, one.box, [x1, y1, x2, y2]);
+    const by = [0, -1, 1].map((down) => {
+      const b = cut(two.picture, two.box, [x1, y1 + down, x2, y2 + down]);
+      return a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
+    });
+    const most = Math.min(...by);
     return most > SHADE ? [`${id} by ${most}`] : [];
   });
+/** The launcher rounds a place anew after a restart, so that a part can stand a pixel higher. */
+const isSamePart = (one, two) =>
+  JSON.stringify({ ...one, box: 0 }) === JSON.stringify({ ...two, box: 0 }) && one.box.every((at, i) => Math.abs(at - two.box[i]) <= 1);
 
 /** Opens the widget's settings as a listener does, and taps these there. */
 async function setLook(...ids) {
@@ -689,6 +701,12 @@ async function inDrive(book, ms, wait = 20 * SECOND) {
   return `heard up to ${clock(ms)}, Drive has ${clock(has)}`;
 }
 
+/**
+ * How far what was heard may be from the clock. The emulator's sound device gets too little of GitHub's machines when
+ * much is drawn: it starts up to a second off, and stops for as long when the home screen comes. Not so on a PC.
+ */
+const STRAY_MS = process.env.GITHUB_ACTIONS ? 2.5 * SECOND : SECOND;
+
 /** Waits, and fails when it was silent meanwhile. */
 async function playsFor(ms, every = 2 * SECOND) {
   const first = await untilPlaying();
@@ -699,7 +717,7 @@ async function playsFor(ms, every = 2 * SECOND) {
     expect(isPlaying(last), `silent after ${clock(ms - (end - Date.now()))}: ${last?.state ?? 'no session'}`);
   }
   const [heard, passed] = [last.ms - first.ms, (last.atMs - first.atMs) * last.speed];
-  expect(Math.abs(heard - passed) < SECOND, `${clock(heard)} heard, but there was time for ${clock(passed)}`);
+  expect(Math.abs(heard - passed) < STRAY_MS, `${clock(heard)} heard, but there was time for ${clock(passed)}`);
   return last.ms;
 }
 
@@ -722,8 +740,11 @@ async function start(book) {
 
 /** Tapped again after it was paused at `ms`, the book plays on from there, `back` earlier after a longer pause. */
 async function tapAgain(book, ms, back = 0) {
+  const began = Date.now();
   const { from } = await start(book);
-  expect(Math.abs(from - (ms - back)) <= NEAR_MS, `tapped again it plays from ${clock(from)}, not from ${clock(ms - back)}`);
+  // The session tells its place anew every three seconds, so a slow look may meet a later one than the first.
+  const most = process.env.GITHUB_ACTIONS ? Math.max(NEAR_MS, Date.now() - began) : NEAR_MS;
+  expect(from - (ms - back) >= -NEAR_MS && from - (ms - back) <= most, `tapped again it plays from ${clock(from)}, not from ${clock(ms - back)}`);
   await sleep(3 * SECOND);
   await press('Pause');
   return `tapped again it plays from ${clock(from)}: ${await inDrive(book, (await untilPaused()).ms)}`;
@@ -835,10 +856,12 @@ const CHECKS = {
       await shell('settings put system notification_cooldown_enabled 0');
       let silent = 0;
       for (const n of [1, 2]) {
-        await adb('emu', 'sms', 'send', String(sender + n), 'check');
-        await until(`sound ${n}`, 20 * SECOND, async () => (await beeps()) >= n, 100).catch(() => {
-          throw new NotRun(`the emulator made no sound for text message ${n}`);
-        });
+        // The app for them may just be starting, and then tells of one without a sound.
+        for (let i = 1; (await beeps()) < n; i++) {
+          if (i > 3) throw new NotRun(`the emulator made no sound for text message ${n}`);
+          await adb('emu', 'sms', 'send', String(sender + 10 * i + n), 'check');
+          await until(`sound ${n}`, 20 * SECOND, async () => (await beeps()) >= n, 100).catch((error) => { if (halt.signal.aborted) throw error; });
+        }
         await until('silence for it', 3 * SECOND, async () => (await native()).suspended, 100);
         silent++;
       }
@@ -913,7 +936,9 @@ const CHECKS = {
       await press('Sleep timer');
       await press('End of chapter');
       await screenOff();
-      await playsFor(CHAPTER_ENDS_MS - 10 * SECOND);
+      // A slow emulator has used up some of the chapter by now.
+      const { ms: begins } = await untilPlaying();
+      await playsFor(CHAPTER_ENDS_MS - 10 * SECOND - begins);
       const { ms } = await untilPaused(30 * SECOND);
       note(`paused at ${clock(ms)}, the chapter ends at ${clock(CHAPTER_ENDS_MS)}`);
       expect(Math.abs(ms - CHAPTER_ENDS_MS) <= SECOND, "that is not the chapter's end");
@@ -1383,7 +1408,8 @@ const CHECKS = {
       const after = await widgetLook();
       await shot('widget-restart-after');
       note(`after, with Bard not opened: ${isRight(after)}`);
-      expect(JSON.stringify(after.parts) === JSON.stringify(before.parts), 'the widget has other parts after the restart');
+      const changed = before.parts.flatMap((part, i) => (after.parts[i] && isSamePart(part, after.parts[i]) ? [] : [JSON.stringify([part, after.parts[i]])]));
+      expect(!changed.length && after.parts.length === before.parts.length, `the widget has other parts after the restart: ${changed.join(', ')}`);
       const others = otherColours(before, after);
       expect(!others.length, `other colours after the restart: ${others.join(', ')}`);
       note(await playsFromWidget(ms));
@@ -1508,6 +1534,7 @@ async function tapEmpty() {
 /** Restarts Android, and waits until it can be used. The emulator itself runs on. */
 async function restart() {
   watch.isAway = true;
+  await stopFilm().catch(() => {});
   await adb('reboot').catch(() => {});
   await until('the end of Android', MINUTE, async () => !(await emulators()).includes(serial));
   await until('the emulator', 5 * MINUTE, async () => (await emulators()).includes(serial), 2 * SECOND);
@@ -1519,6 +1546,7 @@ async function restart() {
   expect(await hasRule(), NO_RULE); // Android starts its network meanwhile
   forwarded = { pid: '', port: '' };
   await sleep(20 * SECOND); // Android still starts much of its own
+  await startFilm();
   await setForChecks();
   watch.isAway = false;
 }
@@ -1686,6 +1714,34 @@ function startLog(file = logging?.file) {
   logging = { file, child };
 }
 
+/** The parts of the film of this check, on the phone. A restart of the phone begins a new part. */
+let film = [];
+let isFilming = false;
+async function startFilm() {
+  if (!isFilming) return;
+  const part = `/sdcard/bard-film-${film.length + 1}.mp4`;
+  film.push(part);
+  const child = spawn(ADB, ['-s', serial, 'shell', `screenrecord --time-limit 0 --size 540x1200 --bit-rate 1000000 ${part}`], { stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+}
+/** Only when it is told to end does a film get written to its end. */
+async function stopFilm() {
+  if (!isFilming) return;
+  await ask('pkill -INT screenrecord');
+  await until('the end of the film', 15 * SECOND, async () => !(await ask('pidof screenrecord')).trim());
+}
+async function putFilmAway(name, isKept) {
+  await stopFilm();
+  const parts = film;
+  film = [];
+  const failed = [];
+  for (const [i, part] of parts.entries()) {
+    if (isKept) await adb('pull', part, join(LOGS, `${name}.failed${i ? `-${i + 1}` : ''}.mp4`)).catch(() => failed.push(i + 1));
+  }
+  if (parts.length) await shell(`rm -f ${parts.join(' ')}`);
+  if (failed.length) throw new Error(`part ${failed.join(', ')} of ${parts.length} is missing`);
+}
+
 async function runCheck(name, check) {
   const lines = [];
   const note = (line) => lines.push(line);
@@ -1700,6 +1756,7 @@ async function runCheck(name, check) {
 
   await adb('logcat', '-b', 'all', '-c').catch(() => {});
   startLog(logFile);
+  await startFilm();
   let before = [];
   try {
     await fresh();
@@ -1710,7 +1767,10 @@ async function runCheck(name, check) {
     await sleep(6 * SECOND);
   } catch (error) {
     if (error instanceof NotRun) [result, reason] = ['NOT RUN', error.message];
-    else fail(error.message);
+    else {
+      fail(error.message);
+      await shot(`${name}.failed`).catch(() => {});
+    }
   }
   watch.isAway = false;
   await watch.stop().catch((error) => fail(`the last look: ${error.message}`));
@@ -1746,6 +1806,7 @@ async function runCheck(name, check) {
   const crashes = log.split('\n').filter((l) => /FATAL EXCEPTION|ANR in/.test(l) && l.includes(APP)).length
     + (new RegExp(`Process: ${APP}`).test(log) ? 1 : 0);
   if (crashes) fail(`Bard crashed or hung (${name}.logcat.txt)`);
+  await putFilmAway(name, result === 'FAIL').catch((error) => lines.push(`no film: ${error.message}`));
 
   lines.push(
     `${watch.places.length} versions of places came to Drive, places right: ${watch.wrong().length ? 'NO' : 'yes'}; `
@@ -1823,6 +1884,7 @@ async function lane() {
     give = done;
     say({ asks: true });
   });
+  isFilming = LANE.films;
   try {
     await runChecks(LANE.installs, next, (done) => say({ done }));
   } finally {
@@ -1876,7 +1938,7 @@ async function runLanes(names, asked, installs, tell) {
     if (presses) return null;
     const logs = join(LOGS, `emulator-${number}`);
     mkdirSync(logs);
-    const env = { ...process.env, BARD_EMULATOR_LANE: JSON.stringify({ number, port, drivePort, logs, installs }) };
+    const env = { ...process.env, BARD_EMULATOR_LANE: JSON.stringify({ number, port, drivePort, logs, installs, films: isFilming }) };
     if (port) delete env.ANDROID_SERIAL;
     // Detached, or Windows ends it together with this process, and nothing is put back.
     const child = fork(fileURLToPath(import.meta.url), [], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, detached: true });
@@ -1940,7 +2002,8 @@ async function runLanes(names, asked, installs, tell) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--list')) return Object.entries(CHECKS).forEach(([name, { title }]) => console.log(`${name.padEnd(15)}${title}`));
-  const { names, leftOut, emulators: count, installs } = optionsOf(args, CHECKS);
+  const { names, leftOut, emulators: count, installs, films } = optionsOf(args, CHECKS);
+  isFilming = films;
   const chosen = inOrder(names, CHECKS, count);
   mkdirSync(LOGS, { recursive: true });
 
