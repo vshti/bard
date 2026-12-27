@@ -4,7 +4,7 @@
  * everything whenever Bard is back.
  */
 import { get } from 'svelte/store';
-import type { Book, Part } from '../../core/types';
+import { isEbook, type Book, type Part } from '../../core/types';
 import { library } from '../../ui/stores/app';
 import { downloadOnWifiOnly } from '../../ui/stores/playerPrefs';
 import type { DownloadStatus, Downloads } from '../types';
@@ -89,6 +89,7 @@ export class NativeDownloads implements Downloads {
   }
 
   async download(book: Book): Promise<void> {
+    if (isEbook(book)) throw new Error('An ebook is not downloaded');
     if (book.parts.some((p) => p.sizeUnknown)) {
       const message = 'The size of a file is not known yet';
       this.put(book.id, { state: 'error', message });

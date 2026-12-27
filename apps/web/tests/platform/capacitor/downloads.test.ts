@@ -48,6 +48,12 @@ test('a book goes over with its files as Drive last listed them', async () => {
   });
 });
 
+test('an ebook never goes over', async () => {
+  const { plugin, downloads, told } = make();
+  await expect(downloads.download({ ...WOK, parts: [], epub: { fileId: 'wok', name: 'a.epub', size: 1 } })).rejects.toThrow('ebook');
+  expect([plugin.download.mock.calls, told]).toEqual([[], []]);
+});
+
 test('a call that fails shows on the book', async () => {
   const { plugin, downloads, told } = make();
   plugin.download.mockImplementation(failing('disk'));

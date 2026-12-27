@@ -273,6 +273,8 @@ export interface AppContext {
   refreshLibrary(onProgress?: (foldersDone: number) => void): Promise<boolean>;
   /** Rejects for an ebook. `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
   openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
+  /** Something else was tapped: a book that is still on its way to the player does not come to it. */
+  dropOpening(): void;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */
   primeCovers(): void;
   loadProgress(): Promise<void>;
@@ -349,6 +351,9 @@ export function isReady(book: Book): boolean {
   return state?.bookId === book.id && !state.awaitingDecision;
 }
 
+/** Counts the calls of `openAndShow`: the last one is what the listener wants to see. */
+let lastTap = 0;
+
 /**
  * Opens a book from any tile (cover grid, Continue hero), plays it and goes to
  * the player. `plays: false` only shows it, for Android's widget: a book that
@@ -357,8 +362,12 @@ export function isReady(book: Book): boolean {
  * An ebook only shows its sheet.
  */
 export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
-  if (isEbook(book)) return shownEbook.set(book.id);
+  const tap = ++lastTap;
   const ctx = getAppContext();
+  if (isEbook(book)) {
+    ctx?.dropOpening();
+    return shownEbook.set(book.id);
+  }
   if (ctx) {
     // Whoever goes to another screen while the book loads stays there.
     const from = location.hash;
@@ -372,7 +381,7 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
       // The controller raises any prompt itself (plan 1.2 Task 2).
       const result = await ctx.openBook(book, { toLook: !plays });
       // C1: a later tap overtook this open; that tap navigates.
-      if (result.kind === 'superseded') return;
+      if (result.kind === 'superseded' || tap !== lastTap) return;
       if (plays) void ctx.controller.playOpened(book.id);
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
@@ -382,7 +391,7 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
     } finally {
       window.removeEventListener('hashchange', onHashChange);
     }
-    if (left || location.hash !== from) return;
+    if (tap !== lastTap || left || location.hash !== from) return;
   }
   location.hash = '#/player';
 }

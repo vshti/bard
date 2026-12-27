@@ -168,67 +168,67 @@
   {#if book && isEbook(book)}
     {@render editItem(book.id)}
   {:else}
-  {#if book}
-    {#if !$platformHas.downloads}
-      <!-- Plan 3.1: nothing can be kept here. -->
-    {:else if downloaded}
-      <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
-    {:else}
-      {#if dlState?.state === 'error'}
-        <button class="bm-item" onclick={doDownload}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
-      {:else if dlState?.state === 'downloading'}
-        <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
+    {#if book}
+      {#if !$platformHas.downloads}
+        <!-- Plan 3.1: nothing can be kept here. -->
+      {:else if downloaded}
+        <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
       {:else}
-        <button class="bm-item" onclick={doDownload}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
+        {#if dlState?.state === 'error'}
+          <button class="bm-item" onclick={doDownload}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
+        {:else if dlState?.state === 'downloading'}
+          <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
+        {:else}
+          <button class="bm-item" onclick={doDownload}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
+        {/if}
       {/if}
+      {#if finished}
+        <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
+      {:else}
+        <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
+      {/if}
+      {@render editItem(book.id)}
     {/if}
-    {#if finished}
-      <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
-    {:else}
-      <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
+    {#if series}
+      <p class="bm-sub">{seriesCountText}</p>
     {/if}
-    {@render editItem(book.id)}
-  {/if}
-  {#if series}
-    <p class="bm-sub">{seriesCountText}</p>
-  {/if}
-  {#if playerControls}
-    <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
-         controls-mode choice. Selecting keeps the menu open so the user can
-         watch the controls change behind it. -->
-    <p class="bm-sub">Player controls</p>
-    <label class="bm-radio">
-      <input type="radio" name="controls-mode" value="auto" checked={$controlsMode === 'auto'} onchange={() => controlsMode.set('auto')} />
-      Auto-hide
-    </label>
-    <label class="bm-radio">
-      <input type="radio" name="controls-mode" value="pin" checked={$controlsMode === 'pin'} onchange={() => controlsMode.set('pin')} />
-      Always show
-    </label>
-    <label class="bm-radio">
-      <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
-      Hidden
-    </label>
-  {/if}
-  <button class="bm-item" disabled={!splitApplies} onclick={() => void doSplit()}>
-    <span class="bm-icon"><Icon name="split" size={18} /></span>Split into separate books
-  </button>
-  <button class="bm-item" disabled={!mergeApplies} onclick={() => void doMerge()}>
-    <span class="bm-icon"><Icon name="merge" size={18} /></span>Merge into one book
-  </button>
-  {#if overrideError}
-    <p class="notice error" role="alert">{overrideError}</p>
-  {/if}
-  {#if book}
-    <details class="bm-more">
-      <summary><Icon name="info" size={16} /> Details</summary>
-      <dl class="bm-details">
-        <div class="bm-row"><dt>Drive path</dt><dd>{drivePath}</dd></div>
-        <div class="bm-row"><dt>Files</dt><dd>{fileCountText}</dd></div>
-        <div class="bm-row"><dt>Size</dt><dd>{formatBytes(totalSize)}</dd></div>
-        <div class="bm-row"><dt>Metadata</dt><dd>{metadataSource}</dd></div>
-      </dl>
-    </details>
-  {/if}
+    {#if playerControls}
+      <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
+           controls-mode choice. Selecting keeps the menu open so the user can
+           watch the controls change behind it. -->
+      <p class="bm-sub">Player controls</p>
+      <label class="bm-radio">
+        <input type="radio" name="controls-mode" value="auto" checked={$controlsMode === 'auto'} onchange={() => controlsMode.set('auto')} />
+        Auto-hide
+      </label>
+      <label class="bm-radio">
+        <input type="radio" name="controls-mode" value="pin" checked={$controlsMode === 'pin'} onchange={() => controlsMode.set('pin')} />
+        Always show
+      </label>
+      <label class="bm-radio">
+        <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
+        Hidden
+      </label>
+    {/if}
+    <button class="bm-item" disabled={!splitApplies} onclick={() => void doSplit()}>
+      <span class="bm-icon"><Icon name="split" size={18} /></span>Split into separate books
+    </button>
+    <button class="bm-item" disabled={!mergeApplies} onclick={() => void doMerge()}>
+      <span class="bm-icon"><Icon name="merge" size={18} /></span>Merge into one book
+    </button>
+    {#if overrideError}
+      <p class="notice error" role="alert">{overrideError}</p>
+    {/if}
+    {#if book}
+      <details class="bm-more">
+        <summary><Icon name="info" size={16} /> Details</summary>
+        <dl class="bm-details">
+          <div class="bm-row"><dt>Drive path</dt><dd>{drivePath}</dd></div>
+          <div class="bm-row"><dt>Files</dt><dd>{fileCountText}</dd></div>
+          <div class="bm-row"><dt>Size</dt><dd>{formatBytes(totalSize)}</dd></div>
+          <div class="bm-row"><dt>Metadata</dt><dd>{metadataSource}</dd></div>
+        </dl>
+      </details>
+    {/if}
   {/if}
 </nav>

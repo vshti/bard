@@ -4,12 +4,12 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeEpub } from '../../src/dev/makeEpub';
 import { isEbook } from '../../src/core/types';
-import { controllerState, coverUrls, downloadedIds, filterBooks, indexEntries, library, placeAway, progressByBook } from '../../src/ui/stores/app';
+import { controllerState, coverUrls, downloadedIds, filterBooks, indexEntries, knownTitles, library, placeAway, positionMove, progressByBook } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { Phone, rest, wait } from './androidPhone';
 import { BOOK, bootDevice, newDevice, openPlain } from './devices';
 import { FakeDrive } from './fakeDrive';
-import { freshIndexedDB } from './harness';
+import { freshIndexedDB, type BootedApp } from './harness';
 
 const EBOOK = 'e-emma';
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -202,4 +202,39 @@ it('is never opened as audio, also not by an old copy of the book from before it
   await expect(app.ctx.openBook({ ...book, epub: undefined })).rejects.toThrow('ebook');
   expect(app.ctx.controller.currentBookId).toBe(BOOK);
   expect(places().filter((name) => name.includes(EBOOK))).toEqual([]);
+});
+
+it('the open audiobook whose file is an ebook by now keeps its files when its place is looked up again', async () => {
+  const { ctx, player } = await bootDevice(drive, newDevice('A'));
+  await openPlain({ ctx, player } as BootedApp);
+  const { chapters, parts } = get(indexEntries)[BOOK]!;
+  const totalMs = get(controllerState)!.totalMs;
+  drive.renameFile(BOOK, 'Tress of the Emerald Sea.epub');
+  const at = new Date(Date.now() + 60_000).toISOString();
+  const place = { partFileId: 'f-other', partOffsetMs: 600_000, bookPositionMs: 600_000, updatedAt: at, listenedAt: at };
+  const record = { schemaVersion: 1, bookId: BOOK, speed: 1, finished: false, deviceId: 'other', deviceName: 'iPad', ...place };
+  drive.addFile('appDataFolder', { name: `progress/${BOOK}.json`, text: JSON.stringify(record) });
+  await ctx.controller.recheck();
+  expect(isEbook(get(library).books[BOOK]!)).toBe(true);
+  expect(get(positionMove)?.missing).toBe('unknown');
+  expect(get(controllerState)).toMatchObject({ bookId: BOOK, bookMs: 600_000, totalMs });
+  expect(get(indexEntries)[BOOK]).toMatchObject({ chapters, parts });
+});
+
+it('a remembered title is the one it has in the library, also while its file cannot be read', async () => {
+  const record = { schemaVersion: 1, bookId: EBOOK, partFileId: '', partOffsetMs: 0, bookPositionMs: 5, speed: 1, finished: false, updatedAt: '2026-01-01T00:00:00Z', deviceId: 'x', deviceName: 'x' };
+  drive.addFile('appDataFolder', { name: `progress/${EBOOK}.json`, text: JSON.stringify(record) });
+  const real = drive.fetch;
+  const fetch: typeof real = async (input, init) => {
+    if (String(input).includes(`${EBOOK}?alt=media`)) throw new TypeError('Failed to fetch');
+    return real(input, init);
+  };
+  Object.defineProperty(drive, 'fetch', { value: fetch });
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  await vi.waitFor(() => expect(get(indexEntries)[EBOOK]).toMatchObject({ unread: true, meta: { title: 'emma_v2' } }));
+  drive.renameFile(EBOOK, 'Emma, final.epub');
+  await ctx.refreshLibrary();
+  expect(get(library).books[EBOOK]!.title).toBe('Emma, final');
+  await ctx.loadProgress();
+  expect(get(knownTitles)[EBOOK]!.title).toBe('Emma, final');
 });

@@ -17,7 +17,7 @@
  * (Step 3 of the plan), tests use an in-memory fake.
  */
 import type { DriveClient } from '../../core/drive/driveClient';
-import type { Book } from '../../core/types';
+import { isEbook, type Book } from '../../core/types';
 import type { DownloadStatus, Downloads, FileSink, FileSinkFactory } from '../types';
 import type { OpfsRequest, OpfsResult } from './downloadWorker';
 import { BOOKS_DIR, MANIFEST_NAME } from './opfsPaths';
@@ -153,6 +153,7 @@ export class WebDownloads implements Downloads {
   }
 
   async download(book: Book): Promise<void> {
+    if (isEbook(book)) throw new Error('An ebook is not downloaded');
     if (this.isDownloaded(book.id)) return;
     const active = this.active.get(book.id);
     if (active) return active;

@@ -133,14 +133,15 @@ export { runPool } from './pool';
 
 /**
  * The books in the library now, with their best title (M6's `lastTitle`).
- * Without edits: `ShownBooks` lays those over what is remembered, so they can
- * still change, or be reset, once the book has gone.
+ * An ebook's is the one it has in the library. Without edits: `ShownBooks`
+ * lays those over what is remembered, so they can still change, or be reset,
+ * once the book has gone.
  */
 function currentTitles(books: ShownBooks): Record<string, KnownTitle> {
   const current: Record<string, KnownTitle> = {};
-  for (const b of Object.values(books.rawLibrary()?.books ?? {})) {
+  for (const b of Object.values(books.unedited()?.books ?? {})) {
     const meta = books.rawEntry(b.id)?.meta;
-    current[b.id] = { title: meta?.title || b.title, ...(meta?.author ? { author: meta.author } : {}) };
+    current[b.id] = { title: (!isEbook(b) && meta?.title) || b.title, ...(meta?.author ? { author: meta.author } : {}) };
   }
   return current;
 }
@@ -487,6 +488,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         if (tries === OPEN_TRIES) throw new Error('The player does not say who has it.');
       }
     },
+    dropOpening: () => void openTicket++,
     loadProgress: async () => {
       const { records, titles } = await loadProgressView(remote, local, currentTitles(books));
       progressByBook.set(records);
@@ -574,7 +576,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
  * only when the place in the open book is what stops it: other failures show on the player.
  */
 function tellFailedOpens(ctx: AppContext): void {
-  const { openBook } = ctx;
+  const { openBook, dropOpening } = ctx;
   let taps = 0;
   /** Where the listener was told. */
   let toldAt = '';
@@ -598,6 +600,11 @@ function tellFailedOpens(ctx: AppContext): void {
     stopPlays();
     globalThis.window?.removeEventListener('hashchange', onHashChange);
   });
+  ctx.dropOpening = () => {
+    taps++;
+    openFailed.set(null);
+    dropOpening();
+  };
   ctx.openBook = async (book, opts) => {
     const tap = ++taps;
     openFailed.set(null);

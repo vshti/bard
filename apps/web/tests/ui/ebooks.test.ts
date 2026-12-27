@@ -76,7 +76,9 @@ const state = (): LibraryState => ({
   downloaded: get(downloadedIds),
 });
 
-const openBook = vi.fn(async () => ({ kind: 'none' as const }));
+const openBook = vi.fn(async (): Promise<{ kind: string }> => ({ kind: 'none' }));
+const dropOpening = vi.fn();
+const playOpened = vi.fn(async () => {});
 beforeEach(async () => {
   location.hash = '#/library';
   await new Promise((r) => setTimeout(r)); // its `hashchange` comes late
@@ -91,8 +93,9 @@ beforeEach(async () => {
   shownEbook.set(null);
   const services = { canMerge: () => true, loadBookmarks: async () => [] };
   const scanner = { cached: async () => ({ trees: [], old: [] }) };
-  setAppContext({ openBook, services, scanner, getRootIds: () => [], controller: { playOpened: async () => {} } } as unknown as AppContext);
+  setAppContext({ openBook, dropOpening, services, scanner, getRootIds: () => [], controller: { playOpened } } as unknown as AppContext);
   openBook.mockClear();
+  playOpened.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -242,6 +245,21 @@ describe('nothing takes one for an audiobook', () => {
   });
 });
 
+describe('a tap on one while an audiobook is still opening', () => {
+  it.each(['opens', 'fails'])('counts: the book that then %s neither plays nor covers the sheet', async (how) => {
+    let answer!: { opens: () => void; fails: () => void };
+    openBook.mockImplementationOnce(
+      () => new Promise((resolve, reject) => (answer = { opens: () => resolve({ kind: 'ok' }), fails: () => reject(new Error('no')) })),
+    );
+    const slow = openAndShow(LANTERN);
+    await openAndShow(get(library).books.plain!);
+    expect(dropOpening).toHaveBeenCalled();
+    answer[how as 'opens' | 'fails']();
+    await slow;
+    expect([get(shownEbook), location.hash, playOpened.mock.calls]).toEqual(['plain', '#/library', []]);
+  });
+});
+
 describe('in a series', () => {
   it('it counts as a book, gives the cover when it is the first, and its row says what it is', async () => {
     intoEmber('narrated', 0);
@@ -327,6 +345,18 @@ describe('the sheet', () => {
     expect(location.hash).toBe('#/library');
     expect(heard).not.toHaveBeenCalled();
     window.removeEventListener('hashchange', heard);
+  });
+
+  it('a step that a reload left behind goes, and one of a sheet that is open stays', async () => {
+    history.replaceState({ here: true }, '');
+    history.pushState({ ebookSheet: true }, '');
+    render(EbookSheet);
+    await vi.waitFor(() => expect(history.state).toEqual({ here: true }));
+    cleanup();
+    await show('plain');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(history.state).toEqual({ ebookSheet: true });
+    expect(sheet()).toBeInTheDocument();
   });
 
   it('focus goes back to the tile', async () => {

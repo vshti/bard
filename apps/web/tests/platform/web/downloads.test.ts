@@ -68,6 +68,17 @@ afterEach(() => {
 });
 
 describe('WebDownloads', () => {
+  it('refuses an ebook, also one that is an audiobook on the device: nothing is asked or stored', async () => {
+    const drive = new FakeDrive();
+    const fs = new MemFs();
+    const dl = new WebDownloads(drive, fs);
+    const seen = vi.fn();
+    dl.subscribe(seen);
+    const ebook: Book = { ...makeBook('p1', []), epub: { fileId: 'p1', name: 'Emma.epub', size: 100 } };
+    await expect(dl.download(ebook)).rejects.toThrow('ebook');
+    expect([drive.calls, [...fs.store.keys()], seen.mock.calls, dl.isDownloaded('p1')]).toEqual([[], [], [], false]);
+  });
+
   it('downloads a 20 MiB file in three 8 MiB-chunk calls and reports downloading → done', async () => {
     const drive = new FakeDrive();
     const data = new Uint8Array(20 * MIB).fill(7);

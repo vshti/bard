@@ -2,6 +2,7 @@
   // Plan 4.1 Task 6: what a tap on an ebook shows, once at the app root, until
   // Bard can open one. Like a page it takes a step of the browser's history,
   // so that Back closes it there too.
+  import { onMount } from 'svelte';
   import { indexEntries, library, shownEbook } from '../stores/app';
   import { ebookLockText, formatLength } from '../libraryView';
   import CoverArt from './CoverArt.svelte';
@@ -19,6 +20,14 @@
   /** The book left the library: it must not open by itself when it comes back. */
   $effect(() => {
     if ($shownEbook !== null && !open) close();
+  });
+
+  /**
+   * A reload with the sheet open left its step, which Back would only take away. One is left too when another
+   * screen is opened from outside the sheet; coming back to that is harmless, for it shows the screen it was opened on.
+   */
+  onMount(() => {
+    if (history.state?.ebookSheet && $shownEbook === null) history.back();
   });
 
   $effect(() => {
