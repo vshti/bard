@@ -284,8 +284,31 @@ export interface BardNative {
 /** Why the player stopped by itself. `Trouble.kt` has the same names. */
 export type Trouble = PlayerTrouble;
 
+export type DownloadWaits = 'wifi' | 'connection' | 'turn';
+export type DownloadWhy = 'signin' | 'full' | 'gone' | 'changed' | 'other';
+
+/** How a download goes. `done` and `total` in bytes. `DownloadCalls.kt` has the same names. */
+export interface NativeDownload {
+  bookId: string;
+  state: 'downloading' | 'done' | 'none' | 'error';
+  done?: number;
+  total?: number;
+  waits?: DownloadWaits | null;
+  why?: DownloadWhy;
+}
+
+/** All downloads there are. `freeBytes`: what more of them fits; some room is left to the phone. */
+export interface NativeDownloads {
+  whole: { bookId: string; fileIds: string[]; bytes: number }[];
+  loading: NativeDownload[];
+  freeBytes: number;
+}
+
 /** What the page hears of the native part, in the order in which it happened. */
 export type NativeEvent =
+  | ({ type: 'download' } & NativeDownload)
+  /** The notification of a download was tapped. */
+  | { type: 'openDownloads' }
   | { type: 'screen'; shown: boolean; atMs: number }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
   | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }
@@ -357,6 +380,19 @@ export interface BardPlugin {
   returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
   /** For the notification. Null: the book has none any more. */
   putCover(options: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void>;
+
+  /** Queues the book, or tries it again. The rest comes as events. */
+  download(options: {
+    bookId: string;
+    title: string;
+    parts: { fileId: string; size: number; md5?: string; modified?: string }[];
+  }): Promise<void>;
+  /** Ends it, and deletes what is there of it. */
+  cancelDownload(options: { bookId: string }): Promise<void>;
+  /** Resolves once the files are gone. */
+  removeDownload(options: { bookId: string }): Promise<void>;
+  setDownloads(options: { wifiOnly: boolean }): Promise<void>;
+  downloads(): Promise<NativeDownloads>;
 
   /** False after a sign-out and before the first sign-in. It asks nobody. */
   isSignedIn(): Promise<{ signedIn: boolean }>;

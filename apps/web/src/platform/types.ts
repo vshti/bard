@@ -175,10 +175,10 @@ export interface BackButton {
   leaveScreen(): void;
 }
 
-/** Android's widget (plan 3.3). */
-export interface WidgetTaps {
-  /** `cb` hears which book to show in the player, also of a tap from before, until what this returns is called. */
-  handle(cb: (bookId: string) => void): () => void;
+/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), and the notification of a download (plan 3.2). */
+export interface OutsideTaps {
+  /** `on` hears what to show, also of a tap from before, until what this returns is called. */
+  handle(on: { book: (bookId: string) => void; downloads: () => void }): () => void;
 }
 
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
@@ -193,9 +193,9 @@ export interface ScreenLock {
 /** Download lifecycle states (Task 14). */
 export type DownloadStatus =
   | { state: 'none' }
-  | { state: 'downloading'; bytesDone: number; bytesTotal: number }
+  | { state: 'downloading'; bytesDone: number; bytesTotal: number; waits?: 'wifi' | 'connection' | 'turn' }
   | { state: 'done'; bytes: number }
-  | { state: 'error'; message: string };
+  | { state: 'error'; message: string; why?: 'signin' | 'full' | 'gone' | 'changed' };
 
 /** One downloadable file in the injected filesystem (Task 14). */
 export interface FileSink {

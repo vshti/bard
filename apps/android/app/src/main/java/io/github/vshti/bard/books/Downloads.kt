@@ -26,14 +26,18 @@ data class Wanted(val bookId: String, val title: String, val parts: List<PartFil
 /** What a book waits for: Wi-Fi, any connection, or the books before it. */
 enum class Waits { Wifi, Connection, Turn }
 
-/** Of a book that isn't whole. */
+/** How a book stands. */
 sealed interface Loading {
+    /** All of it is here. */
+    data object Whole : Loading
+
+    /** Nothing of it is here any more, or won't be in a moment. */
+    data object Gone : Loading
     data class Going(val done: Long, val total: Long, val waits: Waits?) : Loading
     data class Failed(val why: Failure) : Loading
 }
 
-/** [state] is null once the book is whole, or gone. */
-typealias DownloadListener = (bookId: String, state: Loading?) -> Unit
+typealias DownloadListener = (bookId: String, state: Loading) -> Unit
 
 private const val TELL_EVERY_MS = 500L
 
@@ -72,6 +76,9 @@ class Downloads(
 
     /** Until Retry, Cancel or the end of the process. */
     private val failed = LinkedHashMap<String, Pair<Wanted, Failure>>()
+
+    /** Their files are about to be deleted. */
+    private val leaving = mutableSetOf<String>()
     private val listeners = mutableListOf<DownloadListener>()
     private val oneAtATime = Mutex()
 
@@ -117,13 +124,14 @@ class Downloads(
     @Synchronized
     fun add(book: Wanted) {
         failed -= book.bookId
+        leaving -= book.bookId
         try {
             shelf.put(book.bookId, book.parts)
             val at = queue.indexOfFirst { it.bookId == book.bookId }
             if (shelf.isWhole(book.bookId)) {
                 queue.removeAll { it.bookId == book.bookId }
                 save()
-                return tellAll(book.bookId, null)
+                return tellAll(book.bookId, Loading.Whole)
             }
             if (at < 0) queue += book else if (queue[at] != book) {
                 queue[at] = book
@@ -171,11 +179,12 @@ class Downloads(
         failed -= bookId
         if (queue.removeAll { it.bookId == bookId }) quietly(::save)
         old?.cancel()
-        tellAll(bookId, null)
+        leaving += bookId
+        tellAll(bookId, Loading.Gone)
         if (queue.isEmpty() && !running) runner.stop()
         return scope.launch {
             old?.join()
-            synchronized(this@Downloads) { if (!isWanted(bookId)) quietly { shelf.remove(bookId) } }
+            synchronized(this@Downloads) { if (leaving.remove(bookId)) quietly { shelf.remove(bookId) } }
         }
     }
 
@@ -192,6 +201,14 @@ class Downloads(
     @Synchronized
     fun states(): Map<String, Loading> =
         queue.associate { it.bookId to goingOf(it) } + failed.mapValues { Loading.Failed(it.value.second) }
+
+    /** The books that are here with all their files. */
+    @Synchronized
+    fun whole(): List<String> = shelf.books().filter { it !in leaving && !isWanted(it) && shelf.isWhole(it) }
+
+    /** Nothing is told while [work] runs: what it hands on can't be older than what is told after it. */
+    @Synchronized
+    fun inOrder(work: () -> Unit) = work()
 
     /** The book that is loading, or that will be the first to; for the notification. */
     val current: Pair<Wanted, Loading.Going>?
@@ -219,9 +236,11 @@ class Downloads(
         listeners -= listener
     }
 
-    private fun tell(bookId: String) = tellAll(bookId, states()[bookId])
+    private fun tell(bookId: String) {
+        states()[bookId]?.let { tellAll(bookId, it) }
+    }
 
-    private fun tellAll(bookId: String, state: Loading?) {
+    private fun tellAll(bookId: String, state: Loading) {
         toldAtMs = clock.elapsedMs()
         listeners.toList().forEach { it(bookId, state) }
     }
@@ -269,7 +288,7 @@ class Downloads(
                     if (queue.none { it == book }) return@synchronized // cancelled in the last moment
                     queue -= book
                     quietly(::save)
-                    if (failure == null) tellAll(book.bookId, null) else fail(book, failure)
+                    if (failure == null) tellAll(book.bookId, Loading.Whole) else fail(book, failure)
                 }
             }
             synchronized(this@Downloads) {

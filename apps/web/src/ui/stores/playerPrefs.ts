@@ -7,6 +7,7 @@
 import { writable, type Writable } from 'svelte/store';
 import {
   ANIMATED_PLAYER_KEY,
+  DOWNLOAD_ON_WIFI_ONLY_KEY,
   KEEP_SCREEN_ON_KEY,
   PAUSE_ON_UNPLUG_KEY,
   PLAYER_BACKGROUND_KEY,
@@ -70,6 +71,8 @@ export const keepScreenOn: Writable<boolean> = persistedStore<boolean>(KEEP_SCRE
 /** Plan 3.1 Task 11: of the phone, so not synced. The hand-over tells them to the part that plays. */
 export const pauseOnUnplug: Writable<boolean> = persistedStore<boolean>(PAUSE_ON_UNPLUG_KEY, true, parseBoolean);
 export const resumeAfterCall: Writable<boolean> = persistedStore<boolean>(RESUME_AFTER_CALL_KEY, true, parseBoolean);
+/** Plan 3.2: of the phone too; the downloads tell it to the part that makes them. */
+export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOWNLOAD_ON_WIFI_ONLY_KEY, true, parseBoolean);
 
 export const tapHintCount: Writable<number> = persistedStore<number>(TAP_HINT_KEY, 0, (raw) => {
   const n = Number(raw);

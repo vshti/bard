@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 3.1 Task 11: the screens on a platform without a key of one's own, downloads, or a sound to draw. The web's
+ * Plan 3.1 Task 11: the screens on a platform without a key of one's own or a sound to draw, and with downloads made by the phone (plan 3.2). The web's
  * own are in the tests of each screen.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,13 +9,15 @@ import App from '../../src/App.svelte';
 import BookMenu from '../../src/ui/components/BookMenu.svelte';
 import BookTile from '../../src/ui/components/BookTile.svelte';
 import TabBar from '../../src/ui/components/TabBar.svelte';
+import DownloadsScreen from '../../src/ui/screens/Downloads.svelte';
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SettingsScreen from '../../src/ui/screens/Settings.svelte';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
 import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
-import { DEFAULT_SETTINGS, WEB_FEATURES, authState, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
+import { DEFAULT_SETTINGS, WEB_FEATURES, authState, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
 import { updateReady } from '../../src/app/serviceWorker';
-import { pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
+import type { DownloadStatus } from '../../src/platform/types';
+import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {
@@ -23,7 +25,7 @@ vi.mock('../../src/ui/stores/app', async (importOriginal) => {
   return { ...actual, startApp: vi.fn(async () => {}), getAppContext: () => h.ctx };
 });
 
-const ANDROID = { downloads: false, ownKey: false, wave: false, phoneSettings: true };
+const ANDROID = { downloads: true, ownKey: false, wave: false, phoneSettings: true };
 const WOK: Book = {
   id: 'wok', kind: 'folder', title: 'The Way of Kings', seriesId: null, seriesIndex: null, sidecars: {},
   parts: [{ fileId: 'f', name: 'a.m4b', ext: 'm4b', size: 9 }],
@@ -50,6 +52,7 @@ beforeEach(() => {
   library.set({ rootId: 'root', rootName: 'Audiobooks', books: { wok: WOK }, series: {}, top: [{ type: 'book', id: 'wok' }] });
   pauseOnUnplug.set(true);
   resumeAfterCall.set(true);
+  downloadOnWifiOnly.set(true);
 });
 afterEach(() => {
   cleanup();
@@ -109,6 +112,8 @@ describe('the first run, with no key to enter', () => {
 });
 
 describe('without downloads', () => {
+  beforeEach(() => platformHas.set({ ...ANDROID, downloads: false }));
+
   it('there is no Downloads in the tabs or the sidebar, and its address leads home', async () => {
     const tabs = render(TabBar, { current: 'home' });
     expect(tabs.container.querySelectorAll('a')).toHaveLength(3);
@@ -142,7 +147,68 @@ describe('without downloads', () => {
   });
 });
 
+describe('downloads on the phone', () => {
+  const show = (state: Record<string, DownloadStatus>) => {
+    const downloads = {
+      usage: async () => ({ perBook: {}, totalBytes: 0, quotaBytes: null }),
+      cancel: vi.fn(),
+      download: vi.fn(async () => {}),
+    };
+    h.ctx = { ...makeCtx('signed-in', 'root'), downloads };
+    downloadStates.set(state);
+    return { downloads, ...render(DownloadsScreen) };
+  };
+  const row = () => screen.getByText('The Way of Kings').closest('li')!;
+  afterEach(() => downloadStates.set({}));
+
+  it.each([
+    ['wifi', 'Waiting for Wi-Fi'],
+    ['connection', 'Waiting for a connection'],
+    ['turn', 'Waiting'],
+  ] as const)('says what a download waits for: %s', (waits, text) => {
+    show({ wok: { state: 'downloading', bytesDone: 1_000_000, bytesTotal: 4_000_000, waits } });
+    expect(row().querySelector('.dl-size')!.textContent).toBe(`1 MB of 4 MB · ${text}`);
+  });
+
+  it.each([
+    ['full', 'Not enough room on this phone'],
+    ['signin', 'Sign in again, then retry'],
+    ['gone', 'This file is no longer in Drive'],
+    ['changed', 'This file changed in Drive. Refresh your library, then retry'],
+    [undefined, 'Download failed'],
+  ] as const)('says why a download failed: %s', async (why, text) => {
+    const { downloads } = show({ wok: { state: 'error', message: 'm', why } });
+    expect(row()).toHaveTextContent(text);
+    await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(downloads.download).toHaveBeenCalledWith(WOK);
+    // What is there of it stays on the phone until this.
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(downloads.cancel).toHaveBeenCalledWith('wok');
+  });
+
+  it('says that they go with Bard, and on the web neither that nor a way to cancel what failed', () => {
+    show({ wok: { state: 'error', message: 'm' } });
+    expect(screen.getByText('Downloads are removed if you uninstall Bard.')).toBeTruthy();
+    cleanup();
+    platformHas.set(WEB_FEATURES);
+    show({ wok: { state: 'error', message: 'm' } });
+    expect(screen.queryByText(/uninstall/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+});
+
 describe('Settings on the phone', () => {
+  it('downloads on Wi-Fi only, unless chosen otherwise on this phone', async () => {
+    const ctx = makeCtx('signed-in', 'root');
+    h.ctx = ctx;
+    render(SettingsScreen);
+    const wifi = screen.getByRole('checkbox', { name: 'Download on Wi-Fi only' }) as HTMLInputElement;
+    expect(wifi.checked).toBe(true);
+    await fireEvent.click(wifi);
+    expect(localStorage.getItem('bard-download-on-wifi-only')).toBe('false');
+    expect(ctx.persistSettings).not.toHaveBeenCalled();
+  });
+
   it('has the two switches of the phone, both on, and keeps them out of what is synced', async () => {
     const ctx = makeCtx('signed-in', 'root');
     h.ctx = ctx;
@@ -168,7 +234,7 @@ describe('Settings on the phone', () => {
     platformHas.set(WEB_FEATURES);
     h.ctx = makeCtx('signed-in', 'root');
     const { container } = render(SettingsScreen);
-    expect(screen.queryByRole('checkbox', { name: /headphones|call/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /headphones|call|Wi-Fi/ })).toBeNull();
     expect(container.textContent).toMatch(/Google key/);
   });
 });

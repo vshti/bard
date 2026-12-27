@@ -598,6 +598,11 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const keep = async (m: PositionMove): Promise<void> => void (kept = await inMoves(() => keepMove(m, asks)));
     if (move?.previous) await keep(move);
     else if (isSame && native && asks) await inMoves(() => addAsks(native, asks));
+    // Plan 3.2: it ended without the screens, whose controller would have seen to its download.
+    const ended =
+      place &&
+      (place.kept ? place.kept.finished : !!place.known?.heard && place.known.record.finished) &&
+      !(await local.get<ProgressRecord>(`progress/${place.bookId}`))?.finished;
     if (place) {
       await sync.takeBack(place, {
         again,
@@ -610,6 +615,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     if (stale()) return again ? (await dropHold(), false) : false;
     given = back.id;
     lastMoved = moved;
+    if (ended && get(settings).autoDeleteFinished) void ctx.downloads.remove(place.bookId).catch(() => {});
     phase = 'stored';
     tookAtMs = Date.now();
     if (anew) {

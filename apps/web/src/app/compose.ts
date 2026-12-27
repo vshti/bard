@@ -30,7 +30,7 @@ import type {
   PlatformPlayer,
   PlaySource,
   ScreenLock,
-  WidgetTaps,
+  OutsideTaps,
 } from '../platform/types';
 import { continueBook, sourcesFor } from '../ui/libraryView';
 import {
@@ -93,7 +93,7 @@ export interface PlatformImpl {
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
   /** Plan 3.3: only on Android. */
-  widgetTaps?: WidgetTaps;
+  outsideTaps?: OutsideTaps;
 }
 
 /**
@@ -363,7 +363,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,
-    widgetTaps: platform.widgetTaps,
+    outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
     getRootId: () => get(settings).libraryRootId ?? rootIdCache,
     setRootId: async (requested) => {

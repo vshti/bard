@@ -44,6 +44,8 @@ class Calls(
     private val dropToken: suspend () -> Unit,
     /** Resolves once it is on disk that nobody is signed in; false when that failed. */
     private val signOutIsOnDisk: suspend () -> Boolean,
+    /** Downloads that are under way end, and leave nothing. Whole books stay. */
+    private val forgetDownloads: () -> Unit,
 ) {
     // ---- the player
 
@@ -146,6 +148,7 @@ class Calls(
         try {
             playback.signOut(first).await()
         } finally {
+            forgetDownloads()
             putCover("", null, null)
         }
     }

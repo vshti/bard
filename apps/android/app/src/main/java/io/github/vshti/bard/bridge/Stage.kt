@@ -55,8 +55,8 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
          */
         internal val rests: Boolean get() = !shown && !(acts && playback.mayWebWrite())
 
-        /** The book of a tap on the widget, for a page that isn't there yet. */
-        private var tapped: String? = null
+        /** What a tap on the widget or a notification asks for, for a page that isn't there yet. */
+        private var tapped: JSONObject? = null
 
         /** Each Back that the page has not acted on yet, with its limit. */
         private val backs = mutableMapOf<Long, Job>()
@@ -103,13 +103,23 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             toldSilence = null
             tellSilence()
             playback.problem?.let { tell(JSONObject().put("type", "trouble").put("trouble", it.name)) }
-            tapped?.let(::openPlayer)
+            tapped?.let(::open)
         }
 
         /** The widget was tapped: the page is to show that book in the player, also when it is only on its way. */
-        fun openPlayer(bookId: String) {
-            tapped = bookId.takeUnless { isFront }
-            if (isFront) tell(JSONObject().put("type", "openPlayer").put("bookId", bookId))
+        fun openPlayer(bookId: String) = open(JSONObject().put("type", "openPlayer").put("bookId", bookId))
+
+        /** The notification of a download was tapped. */
+        fun openDownloads() = open(JSONObject().put("type", "openDownloads"))
+
+        private fun open(event: JSONObject) {
+            tapped = event.takeUnless { isFront }
+            if (isFront) tell(event)
+        }
+
+        /** Off screen that would only wake the page: it asks how they all stand when it is back. */
+        fun download(event: JSONObject) {
+            if (isFront && shown) tell(event.put("type", "download"))
         }
 
         /** Android loads a page. */

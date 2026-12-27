@@ -42,7 +42,7 @@ class DownloadsTest {
         override fun stop() { stops++ }
         override fun waitsFor(wifiOnly: Boolean) = network
     }
-    private val told = Collections.synchronizedList(mutableListOf<Pair<String, Loading?>>())
+    private val told = Collections.synchronizedList(mutableListOf<Pair<String, Loading>>())
 
     private fun make() = Downloads(
         Shelf(root), File(folder.root, "downloads.json"), drive::open, { free },
@@ -85,7 +85,7 @@ class DownloadsTest {
         assertEquals(listOf("f1", "f2", "g1"), drive.asked().map { it.first })
         assertTrue(shelf.isWhole("b1") && shelf.isWhole("b2"))
         assertEquals(emptyMap<String, Loading>(), downloads.states())
-        assertEquals(listOf("b1", "b2"), told.filter { it.second == null }.map { it.first })
+        assertEquals(listOf("b1", "b2"), told.filter { it.second == Loading.Whole }.map { it.first })
         assertNull(downloads.current)
     }
 
@@ -98,7 +98,7 @@ class DownloadsTest {
         drive.serve { drive.whole(it).also { clockMs += 1_000 } }
         downloads.add(one)
         downloads.run()
-        val going = told.filter { it.first == "b1" }.mapNotNull { it.second?.going() }
+        val going = told.filter { it.first == "b1" }.mapNotNull { it.second as? Loading.Going }
         assertTrue(going.any { it.done == 1000L && it.waits == null })
         assertTrue(going.all { it.total == 1500L })
         assertEquals(going.map { it.done }.sorted(), going.map { it.done })
@@ -167,7 +167,7 @@ class DownloadsTest {
         assertFalse(withTimeout(3_000) { run.await() })
         until { !File(root, "b1").exists() }
         assertTrue(shelf.isWhole("b2"))
-        assertEquals("b1" to null, told.first { it.second == null })
+        assertEquals("b1" to Loading.Gone, told.first { it.second !is Loading.Going })
     }
 
     @Test fun cancelOfTheOnlyBookStopsTheRunner() = runBlocking {
@@ -196,7 +196,7 @@ class DownloadsTest {
         told.clear()
         downloads.remove("b2")
         assertFalse(File(root, "b2").exists())
-        assertEquals(listOf("b2" to null), told)
+        assertEquals(listOf("b2" to Loading.Gone), told)
 
         hang()
         downloads.add(one)
@@ -205,6 +205,30 @@ class DownloadsTest {
         downloads.remove("b1")
         assertFalse(File(root, "b1").exists())
         assertFalse(withTimeout(3_000) { run.await() })
+    }
+
+    /** Its files go a moment later: until then it must not pass for a book that is here. */
+    @Test fun aWholeBookThatIsRemovedIsGoneAtOnce() = runBlocking {
+        downloads.add(two)
+        downloads.run()
+        assertEquals(listOf("b2"), downloads.whole())
+        downloads.inOrder {
+            downloads.cancel("b2")
+            assertEquals(emptyList<String>(), downloads.whole())
+        }
+        until { !File(root, "b2").exists() }
+    }
+
+    @Test fun oneThatIsWantedAgainAtOnceStays() = runBlocking {
+        downloads.add(two)
+        downloads.run()
+        downloads.inOrder {
+            downloads.cancel("b2")
+            downloads.add(two)
+        }
+        delay(200)
+        assertTrue(shelf.isWhole("b2"))
+        assertEquals(listOf("b2"), downloads.whole())
     }
 
     @Test fun aBookThatFailsDoesNotHoldUpTheNext() = runBlocking {
@@ -334,7 +358,7 @@ class DownloadsTest {
         downloads.run()
         told.clear()
         downloads.add(two)
-        assertEquals(listOf("b2" to null), told)
+        assertEquals(listOf("b2" to Loading.Whole), told)
         assertEquals(1, runner.starts.size)
     }
 

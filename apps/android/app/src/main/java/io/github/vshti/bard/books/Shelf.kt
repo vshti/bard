@@ -19,7 +19,9 @@ private const val LIST = "parts.json"
 private const val HALF = ".part"
 private val ID = Regex("[A-Za-z0-9_-]+")
 
-private fun checked(id: String): String = id.also { require(ID.matches(it)) { "not an id" } }
+internal fun isId(text: String) = ID.matches(text)
+
+private fun checked(id: String): String = id.also { require(isId(it)) { "not an id" } }
 
 internal fun PartFile.toJson(): JSONObject = JSONObject()
     .put("fileId", fileId).put("size", size).put("md5", md5.orNull()).put("modified", modified.orNull())
@@ -27,7 +29,7 @@ internal fun PartFile.toJson(): JSONObject = JSONObject()
 /** Throws [Unusable]. */
 internal fun partOf(from: Reader): PartFile = from.run {
     val part = PartFile(id("fileId"), count("size"), orNull("md5") { text(it) }, orNull("modified") { text(it) })
-    if (!ID.matches(part.fileId)) bad("fileId")
+    if (!isId(part.fileId)) bad("fileId")
     part
 }
 
@@ -73,7 +75,7 @@ class Shelf(private val root: File) {
 
     @Synchronized
     fun books(): List<String> =
-        root.listFiles()?.filter { it.isDirectory && ID.matches(it.name) }?.map { it.name }.orEmpty()
+        root.listFiles()?.filter { it.isDirectory && isId(it.name) }?.map { it.name }.orEmpty()
 
     /** The file on this phone, when all of it is here. */
     @Synchronized
