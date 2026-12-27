@@ -1,8 +1,14 @@
 /**
- * `node emulator-check.mjs [--install] [names…]`: drives the demo app on the emulator the way a listener
+ * `node emulator-check.mjs [--install] [--quick] [--emulators N] [names…]`: drives the demo app on the emulator the way a listener
  * would, and looks at what reaches the fake Drive. Without names it runs every check; `--list` shows them.
  * `--install` puts the demo APK on the emulator first (`pnpm run demo-apk` builds it). An emulator that this starts
- * itself always gets it: it comes up as it was once saved, with the Bard of that day.
+ * itself always gets it: it comes up as it was once saved, with the Bard of that day. `--quick` leaves out the checks
+ * that wait for ten minutes or more, and says so at the end.
+ *
+ * `--emulators N` runs the checks on N emulators at once, each with a fake Drive and a process of this script of its
+ * own. A free one takes the next check. The first may use an emulator and a fake Drive that run already, the others
+ * never do. With too little free memory there are fewer of them, and it says so. The app has one address for its fake
+ * Drive, so each other emulator leads that address to its own.
  *
  * Only ever an emulator: the owner's phone may be plugged in, and every command names the emulator it is for.
  * An emulator and a fake Drive that run already are used and left running; what this starts, it stops. Ctrl-C
@@ -16,20 +22,31 @@
  * changed, and the phone's log holds no token, title, file id or email address. Every run has a folder in
  * `.superpowers/logs/emulator-check/`.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, fork, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { constants, setPriority } from 'node:os';
+import { createServer as createPort } from 'node:net';
+import { availableParallelism, constants, freemem, setPriority } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as timer } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { carried, inOrder, optionsOf, Shared } from './emulator-lanes.mjs';
 import { bookMsAt, bookMsOf, clock, NEAR_MS, Watch } from './emulator-watch.mjs';
 
 const APP = 'io.github.vshti.bard.demo';
 /** The emulator's own home screen. */
 const LAUNCHER = 'com.google.android.apps.nexuslauncher';
-const DRIVE = 'http://127.0.0.1:5190';
+/** Where the demo app looks for its fake Drive: on the PC, at this port. */
+const APP_PORT = 5190;
+/**
+ * One of several emulators at once: its `number`, the `port` to start it at (none: it runs already), its fake Drive's
+ * `drivePort` and its folder for `logs`. Null in the process that you start.
+ */
+const LANE = process.env.BARD_EMULATOR_LANE ? JSON.parse(process.env.BARD_EMULATOR_LANE) : null;
+const DRIVE_PORT = LANE?.drivePort ?? APP_PORT;
+const DRIVE = `http://127.0.0.1:${DRIVE_PORT}`;
 const TOKEN = 'demo-token';
 const AVD = process.env.BARD_AVD || 'bard37';
 const SECOND = 1_000;
@@ -37,7 +54,7 @@ const MINUTE = 60 * SECOND;
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 /** One for each run, so that a second run leaves the logs of a failure alone. */
-const LOGS = join(at('../../../.superpowers/logs/emulator-check/'), new Date().toLocaleString('sv').replace(' ', 'T').replaceAll(':', '-'));
+const LOGS = LANE?.logs ?? join(at('../../../.superpowers/logs/emulator-check/'), new Date().toLocaleString('sv').replace(' ', 'T').replaceAll(':', '-'));
 const SDK = process.env.ANDROID_HOME || join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk');
 const exe = process.platform === 'win32' ? '.exe' : '';
 const ADB = join(SDK, 'platform-tools', `adb${exe}`);
@@ -124,26 +141,56 @@ async function emulators() {
 
 let startedHere = false;
 async function findEmulator() {
-  let running = await emulators();
+  // With several, each looks only for its own.
+  const mine = LANE?.port ? `emulator-${LANE.port}` : null;
+  const known = async () => (await emulators()).filter((name) => !mine || name === mine);
+  let running = await known();
+  if (mine && running.length) throw new Error(`${mine} runs already`);
   if (running.length === 0) {
     startedHere = true;
     console.log(`Starting the emulator ${AVD}`);
     const args = ['-avd', AVD, '-no-window', '-cores', '2', '-no-boot-anim', '-no-snapshot-save'];
+    // Only so can one AVD run more than once. With the Wi-Fi address of another one, it would get no Wi-Fi.
+    if (mine) args.push('-read-only', '-port', String(LANE.port), '-wifi-mac-address', `02:15:b2:00:01:${String(LANE.number).padStart(2, '0')}`);
     const child = spawn(join(SDK, 'emulator', `emulator${exe}`), args, { stdio: 'ignore', windowsHide: true });
     child.on('error', (error) => console.error(`The emulator: ${error.message}`));
     undo.push(() => stopEmulator(child));
     if (child.pid) setPriority(child.pid, constants.priority.PRIORITY_BELOW_NORMAL);
-    running = await until('the emulator', 5 * MINUTE, async () => ((await emulators()).length ? emulators() : null), 2 * SECOND);
+    running = await until('the emulator', 5 * MINUTE, async () => {
+      if (mine && child.exitCode !== null) throw new Error(`the emulator has ended by itself: does another one of ${AVD} run without -read-only?`);
+      const found = await known();
+      return found.length ? found : null;
+    }, 2 * SECOND);
   }
-  const wanted = process.env.ANDROID_SERIAL;
+  const wanted = mine ?? process.env.ANDROID_SERIAL;
   if (wanted && !running.includes(wanted)) throw new Error(`ANDROID_SERIAL is no running emulator: ${running.join(', ')}`);
   if (!wanted && running.length > 1) throw new Error(`More than one emulator: set ANDROID_SERIAL to one of ${running.join(', ')}`);
   const found = wanted || running[0];
   // A phone that is forwarded to a port of this PC can have an emulator's name. It is never chosen, so nothing changes it.
   if ((await run(ADB, ['-s', found, 'shell', 'getprop ro.boot.qemu'])).trim() !== '1') throw new Error(`${found} is no emulator`);
   serial = found;
+  await leadToDrive(); // first of all: until then, the address leads to the first emulator's fake Drive
   await untilReady();
+  if (DRIVE_PORT !== APP_PORT) await shell(`am force-stop ${APP}`); // the Bard of the saved phone may have asked there
+  // The saved phone finds its Wi-Fi anew, and what Bard asks for before that gets no answer.
+  if (mine) await until('Wi-Fi on the emulator', MINUTE, async () => (await ask('cmd wifi status')).includes('Wifi is connected to'));
 }
+
+/**
+ * The app's one address for its fake Drive leads to this lane's: a rule of this emulator's own, which Android forgets
+ * when it restarts. The way there stays Android's network, so airplane mode cuts it.
+ */
+const RULE = `OUTPUT -p tcp -d 10.0.2.2 --dport ${APP_PORT} -j DNAT --to-destination 10.0.2.2:${DRIVE_PORT}`;
+const hasRule = async () => DRIVE_PORT === APP_PORT || (await ask(`su 0 iptables -w 5 -t nat -C ${RULE} 2>/dev/null && echo there`)).trim() === 'there';
+const NO_RULE = "Bard's address no longer leads to this emulator's own fake Drive";
+async function leadToDrive() {
+  await until("the way to this emulator's own fake Drive", 5 * MINUTE, async () => {
+    if (await hasRule().catch(() => false)) return true;
+    await ask(`su 0 iptables -w 5 -t nat -A ${RULE}`).catch(() => {}); // Android may still be starting
+    return false;
+  });
+}
+
 /** It may not have come so far that adb knows it; then its processes are ended. */
 async function stopEmulator(child) {
   const gone = () => child.exitCode !== null || child.signalCode !== null;
@@ -556,10 +603,13 @@ async function onIpad(book, ms) {
 
 async function findFakeDrive() {
   const isThere = () => appFiles().then(() => true, () => false);
-  if (await isThere()) return;
+  if (await isThere()) {
+    if (DRIVE_PORT !== APP_PORT) throw new Error(`something answers at port ${DRIVE_PORT} already`);
+    return;
+  }
   const web = at('../../web/');
   const log = openSync(join(LOGS, 'fake-drive.log'), 'w');
-  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'fake-drive'], { cwd: web, stdio: ['ignore', log, log], windowsHide: true });
+  const child = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'fake-drive', '--port', String(DRIVE_PORT)], { cwd: web, stdio: ['ignore', log, log], windowsHide: true });
   undo.push(() => child.kill());
   closeSync(log);
   await until('the fake Drive', 60 * SECOND, async () => {
@@ -687,6 +737,7 @@ const LAST_MS = 30 * SECOND;
 /** Each gets the watch and `note`, for what is worth reading in the result. */
 const CHECKS = {
   lock: {
+    waits: 10,
     title: 'Locked for 10 minutes while it plays',
     async run(note) {
       await start(LONG);
@@ -762,8 +813,8 @@ const CHECKS = {
     },
   },
 
-  'play-later': { title: 'Paused under the lock with Bard on top, and Play 15 minutes later', run: (note) => playLater(note, false) },
-  'kill-later': { title: 'Ended by Android (am kill) 15 minutes after a pause, then Play', run: (note) => playLater(note, true) },
+  'play-later': { waits: 15, title: 'Paused under the lock with Bard on top, and Play 15 minutes later', run: (note) => playLater(note, false) },
+  'kill-later': { waits: 15, title: 'Ended by Android (am kill) 15 minutes after a pause, then Play', run: (note) => playLater(note, true) },
 
   'call-on': { title: 'A call, with "Resume after a call" on', run: (note) => call(note, true) },
   'call-off': { title: 'A call, with "Resume after a call" off', run: (note) => call(note, false) },
@@ -833,6 +884,7 @@ const CHECKS = {
   },
 
   sleep: {
+    waits: 15,
     title: 'Sleep timer of 15 minutes with the screen off',
     async run(note) {
       await start(LONG);
@@ -1460,7 +1512,11 @@ async function restart() {
   await until('the end of Android', MINUTE, async () => !(await emulators()).includes(serial));
   await until('the emulator', 5 * MINUTE, async () => (await emulators()).includes(serial), 2 * SECOND);
   startLog();
+  await leadToDrive();
+  // Without the rule it would have asked the first emulator's fake Drive.
+  expect(DRIVE_PORT === APP_PORT || !(await pid()), "Bard ran before its address led to this emulator's own fake Drive");
   await untilReady();
+  expect(await hasRule(), NO_RULE); // Android starts its network meanwhile
   forwarded = { pid: '', port: '' };
   await sleep(20 * SECOND); // Android still starts much of its own
   await setForChecks();
@@ -1575,6 +1631,7 @@ async function preparePhone() {
 /** An empty app, an empty place list, a connection, and the first start gone through. */
 async function fresh() {
   if (!(await library()).some((f) => f.id === FROST.id)) throw new Error('"forget" has taken a book out of this fake Drive: stop it, and run this again');
+  if (!(await hasRule())) throw new Error(NO_RULE);
   opened = null;
   await fake('offline', { offline: false });
   await fake('latency', { ms: 0 });
@@ -1666,6 +1723,11 @@ async function runCheck(name, check) {
   logging.child.kill();
   if (halt.signal.aborted) return { name, title: check.title, result: 'NOT RUN', reason: 'stopped', lines };
 
+  // What came to another fake Drive meanwhile was not seen here.
+  if (!(await hasRule().catch(() => false))) {
+    fail(NO_RULE);
+    result = 'FAIL';
+  }
   for (const wrong of watch.wrong()) {
     fail(wrong);
     result = 'FAIL'; // Also when the check could not be done to its end.
@@ -1695,49 +1757,34 @@ async function runCheck(name, check) {
   return { name, title: check.title, result, reason, lines };
 }
 
-async function main() {
-  const args = process.argv.slice(2);
-  if (args.includes('--list')) return Object.entries(CHECKS).forEach(([name, { title }]) => console.log(`${name.padEnd(15)}${title}`));
-  const names = args.filter((a) => !a.startsWith('--'));
-  const strange = [...names.filter((n) => !Object.hasOwn(CHECKS, n)), ...args.filter((a) => a.startsWith('--') && a !== '--install')];
-  if (strange.length) throw new Error(`emulator-check.mjs: no check called ${strange.join(', ')}; --list shows them`);
-  mkdirSync(LOGS, { recursive: true });
+/** Fails when no check could pass here any more. */
+async function isFit() {
+  if (!(await emulators()).includes(serial)) throw new Error(`${serial} is gone`);
+  if (!(await hasRule())) throw new Error(NO_RULE);
+  if (!(await library()).some((f) => f.id === FROST.id)) throw new Error('a book is gone from the fake Drive');
+}
 
-  const last = (name) => (CHECKS[name].removes ? 1 : 0);
-  const chosen = (names.length ? names : Object.keys(CHECKS)).toSorted((a, b) => last(a) - last(b));
-  const results = [];
-  const say = (line) => {
-    console.log(line);
-    appendFileSync(join(LOGS, 'results.txt'), `${line}\n`);
-  };
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
-    process.on(signal, () => {
-      if (halt.signal.aborted) process.exit(130);
-      console.error('Stopping, and putting everything back.');
-      halt.abort();
-    });
-  }
+/** Prepares the phone, does the checks that `next` names until there is none, and puts everything back. */
+async function runChecks(installs, next, tell) {
   try {
     await findFakeDrive();
     await findEmulator();
-    if (args.includes('--install') || startedHere) {
-      const apk = at('../app/build/outputs/apk/demo/debug/app-demo-debug.apk');
-      if (!existsSync(apk)) throw new Error('there is no demo APK: run `pnpm run demo-apk` first');
-      await adb('install', '-r', '-g', apk);
+    if (installs || startedHere) {
+      if (!existsSync(APK)) throw new Error('there is no demo APK: run `pnpm run demo-apk` first');
+      await adb('install', '-r', '-g', APK);
     }
     if (!(await ask(`pm path ${APP}`)).trim()) throw new Error('the demo app is not on the emulator: use --install');
     await preparePhone();
-    for (const name of chosen) {
-      if (halt.signal.aborted) break;
+    for (let name; !halt.signal.aborted && (name = await next());) {
       const began = Date.now();
       const done = await runCheck(name, CHECKS[name]);
-      results.push(done);
-      say(`${done.result.padEnd(8)}${name}: ${done.title} (${Math.round((Date.now() - began) / SECOND)} s)`);
-      if (done.reason) say(`        ${done.result === 'FAIL' ? 'because' : 'as'} ${done.reason}`);
-      for (const line of done.lines) say(`        ${line}`);
+      tell({ ...done, seconds: Math.round((Date.now() - began) / SECOND) });
+      // A broken one must not take the checks that another one could do. After the one that takes a book there is no other.
+      if (LANE && !halt.signal.aborted && !CHECKS[name].removes) await isFit();
     }
   } finally {
     const stopped = halt.signal.aborted;
+    isEnding = true;
     halt = new AbortController();
     process.exitCode = stopped ? 130 : 1;
     if (isPrepared) {
@@ -1747,13 +1794,188 @@ async function main() {
     }
     for (const wrong of await putBack(undo)) console.error(wrong);
   }
-  const count = (result) => results.filter((r) => r.result === result).length;
-  say(`${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT RUN')} not run`);
-  console.log(`The logs are in ${LOGS}`);
-  if (process.exitCode !== 130) process.exitCode = count('FAIL') ? 1 : 0;
+  if (process.exitCode !== 130) process.exitCode = 0;
 }
 
-main().catch((error) => {
+const APK = at('../app/build/outputs/apk/demo/debug/app-demo-debug.apk');
+/** Everything is being put back: a first Ctrl-C has nothing more to stop. */
+let isEnding = false;
+const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGBREAK'];
+
+/** One of several: the process that started it names the checks, hears the results and says when to stop. */
+async function lane() {
+  for (const signal of SIGNALS) process.on(signal, () => {}); // where Ctrl-C comes here too, the other process still decides
+  for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {}); // nobody listens when that one is gone
+  let give = null;
+  const stop = () => {
+    if (!isEnding) halt.abort();
+    give?.(null);
+  };
+  process.on('message', ({ name, order }) => {
+    if (order === 'stop') stop();
+    else if (order === 'leave') process.exit(130);
+    else give?.(name);
+  });
+  process.on('disconnect', stop);
+  // The other process may be gone; this one still puts everything back.
+  const say = (message) => { if (process.connected) process.send(message, () => {}); };
+  const next = () => new Promise((done) => {
+    give = done;
+    say({ asks: true });
+  });
+  try {
+    await runChecks(LANE.installs, next, (done) => say({ done }));
+  } finally {
+    if (process.connected) process.disconnect(); // or it would never end
+  }
+}
+
+/** Free on this PC, so that nothing of somebody else is met there. */
+const isFree = (port) => new Promise((done) => {
+  const server = createPort().once('error', () => done(false));
+  server.listen(port, '127.0.0.1', () => server.close(() => done(true)));
+});
+/** The first of these where `width` ports in a row are free. */
+async function firstFree(ports, width) {
+  for (const port of ports) {
+    const row = await Promise.all(Array.from({ length: width }, (_, n) => isFree(port + n)));
+    if (row.every(Boolean)) return port;
+  }
+  throw new Error('no free port for another emulator');
+}
+
+/** Every emulator has its own process: a check knows one phone, one fake Drive and one folder. */
+async function runLanes(names, asked, installs, tell) {
+  const running = await emulators();
+  const wanted = process.env.ANDROID_SERIAL;
+  if (!wanted && running.length > 1) throw new Error(`More than one emulator: set ANDROID_SERIAL to one of ${running.join(', ')}`);
+  if (wanted && !running.includes(wanted)) throw new Error(`ANDROID_SERIAL is no running emulator: ${running.join(', ')}`);
+  const { emulators: count, warning } = carried({ emulators: asked, starts: asked - (running.length ? 1 : 0), cores: availableParallelism(), freeBytes: freemem() });
+  if (warning) console.error(warning);
+
+  const devices = await run(ADB, ['devices']);
+  const consoles = Array.from({ length: 16 }, (_, n) => 5554 + 2 * n);
+  const drives = Array.from({ length: 50 }, (_, n) => APP_PORT + 1 + n);
+  const shared = new Shared(names);
+  const children = new Set();
+  const failed = [];
+  const order = (what) => { for (const child of children) if (child.connected) child.send({ order: what }, () => {}); };
+  let presses = 0;
+  const onSignal = () => {
+    presses++;
+    if (presses === 1) console.error('Stopping, and putting everything back.');
+    order(presses === 1 ? 'stop' : 'leave');
+    if (presses > 1) setTimeout(() => process.exit(130), SECOND);
+  };
+  for (const signal of SIGNALS) process.on(signal, onSignal);
+
+  const begin = async (number) => {
+    // An emulator has a port for its console and the next one for adb.
+    const port = number === 1 && running.length ? null : await firstFree(consoles.filter((p) => !devices.includes(`emulator-${p}\t`)), 2);
+    const drivePort = number === 1 ? APP_PORT : await firstFree(drives, 1);
+    if (presses) return null;
+    const logs = join(LOGS, `emulator-${number}`);
+    mkdirSync(logs);
+    const env = { ...process.env, BARD_EMULATOR_LANE: JSON.stringify({ number, port, drivePort, logs, installs }) };
+    if (port) delete env.ANDROID_SERIAL;
+    // Detached, or Windows ends it together with this process, and nothing is put back.
+    const child = fork(fileURLToPath(import.meta.url), [], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, detached: true });
+    children.add(child);
+    for (const stream of [child.stdout, child.stderr]) {
+      createInterface({ input: stream }).on('line', (line) => {
+        if (line) console.log(`emulator ${number}: ${line}`);
+      });
+    }
+    let isReady;
+    const ready = new Promise((done) => { isReady = done; });
+    const ended = new Promise((done) => {
+      child.on('error', (error) => console.error(`emulator ${number}: ${error.message}`));
+      child.on('message', (message) => {
+        if (message.done) {
+          shared.done(number);
+          tell({ ...message.done, emulator: number });
+        } else {
+          isReady();
+          const name = presses ? null : shared.next(number);
+          if (child.connected) child.send({ name }, () => {});
+        }
+      });
+      child.on('close', (code) => {
+        children.delete(child);
+        for (const name of shared.ended(number)) {
+          tell({ name, title: CHECKS[name].title, result: 'NOT RUN', reason: presses ? 'stopped' : `emulator ${number} has failed`, lines: [], seconds: 0, emulator: number });
+        }
+        if (code !== 0 && !presses) failed.push(number); // null: ended from outside
+        isReady();
+        done();
+      });
+    });
+    return { ready, ended };
+  };
+
+  const all = [];
+  try {
+    // One after the other: a start takes much of the PC, and the first ones work meanwhile.
+    for (let number = 1; number <= Math.min(count, names.length) && !presses; number++) {
+      const begun = await begin(number).catch((error) => {
+        console.error(`emulator ${number}: ${error.message}`);
+        failed.push(number);
+      });
+      if (!begun) break; // the others do all of it
+      all.push(begun.ended);
+      await begun.ready;
+    }
+  } finally {
+    await Promise.all(all);
+    for (const signal of SIGNALS) process.off(signal, onSignal);
+  }
+  if (presses) process.exitCode = 130;
+  else {
+    for (const name of shared.left()) tell({ name, title: CHECKS[name].title, result: 'NOT RUN', reason: 'no emulator was left for it', lines: [], seconds: 0 });
+    if (failed.length) process.exitCode = 1;
+  }
+  return failed;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes('--list')) return Object.entries(CHECKS).forEach(([name, { title }]) => console.log(`${name.padEnd(15)}${title}`));
+  const { names, leftOut, emulators: count, installs } = optionsOf(args, CHECKS);
+  const chosen = inOrder(names, CHECKS, count);
+  mkdirSync(LOGS, { recursive: true });
+
+  const results = [];
+  const say = (line) => {
+    console.log(line);
+    appendFileSync(join(LOGS, 'results.txt'), `${line}\n`);
+  };
+  const tell = (done) => {
+    results.push(done);
+    say(`${done.result.padEnd(8)}${done.name}: ${done.title} (${done.seconds} s${done.emulator ? `, emulator ${done.emulator}` : ''})`);
+    if (done.reason) say(`        ${done.result === 'FAIL' ? 'because' : 'as'} ${done.reason}`);
+    for (const line of done.lines) say(`        ${line}`);
+  };
+  let failed = [];
+  if (count > 1) failed = await runLanes(chosen, count, installs, tell);
+  else {
+    for (const signal of SIGNALS) {
+      process.on(signal, () => {
+        if (halt.signal.aborted) process.exit(130);
+        console.error('Stopping, and putting everything back.');
+        halt.abort();
+      });
+    }
+    await runChecks(installs, async () => chosen.shift(), tell);
+  }
+  const total = (result) => results.filter((r) => r.result === result).length;
+  say(`${total('PASS')} passed, ${total('FAIL')} failed, ${total('NOT RUN')} not run`);
+  if (failed.length) say(`Emulator ${failed.join(' and ')} failed: see what it said above`);
+  if (leftOut.length) say(`Left out by --quick: ${leftOut.join(', ')}`);
+  console.log(`The logs are in ${LOGS}`);
+  if (process.exitCode !== 130 && total('FAIL')) process.exitCode = 1;
+}
+
+(LANE ? lane() : main()).catch((error) => {
   console.error(error.message);
   process.exitCode ||= 1;
 });
