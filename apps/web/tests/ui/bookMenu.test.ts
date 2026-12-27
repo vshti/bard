@@ -184,7 +184,7 @@ describe('BookMenu split', () => {
       local,
       remote,
       getRootIds: () => [TREE.id],
-      scanner: { cached: async () => [{ ...TREE, id: 'other', children: [] }, TREE] },
+      scanner: { cached: async () => ({ trees: [{ ...TREE, id: 'gone', name: 'Gone' }, { ...TREE, id: 'other', children: [] }, TREE], old: ['gone'] }) },
       loadCachedLibrary: async () => {
         library.set(buildLibrary(TREE, await loadOverrides(remote)));
         return true;

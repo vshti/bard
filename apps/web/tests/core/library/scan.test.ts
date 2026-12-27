@@ -489,13 +489,13 @@ describe('the tree and token from before there were several folders', () => {
     const old = { ...(await drive.getFile('a')), children: await drive.listChildren('a') };
     drive.asked = [];
     store.data.set(OLD_TREE_KEY, old).set(OLD_TOKEN_KEY, 'tok-old');
-    expect(await scanner.cached(['a'])).toEqual([old]);
+    expect(await scanner.cached(['a'])).toEqual({ trees: [old], old: [] });
     expect(drive.asked).toEqual([]);
     expect(Object.fromEntries(store.data)).toEqual({ [TREES_KEY]: { token: 'tok-old', trees: { a: old }, gone: [] } });
     // The next refresh goes on from that token.
     const listed = vi.spyOn(drive, 'listChanges');
     drive.changePages.push({ changes: [], newStartPageToken: 'tok-2' });
-    expect(await scanner.refresh(['a'])).toEqual({ trees: [old], problems: {}, changed: false });
+    expect(await scanner.refresh(['a'])).toEqual({ trees: [old], old: [], problems: {}, changed: false });
     expect(listed.mock.calls).toEqual([['tok-old']]);
     expect(drive.asked).toEqual([]);
   });
@@ -503,14 +503,14 @@ describe('the tree and token from before there were several folders', () => {
   test('a cached tree without a token shows, and is scanned again', async () => {
     const { drive, store, scanner } = twoFolders();
     store.data.set(OLD_TREE_KEY, { ...(await drive.getFile('a')), children: [] });
-    expect(await scanner.cached(['a'])).toHaveLength(1);
+    expect((await scanner.cached(['a'])).trees).toHaveLength(1);
     const { trees, changed } = await scanner.refresh(['a']);
     expect([names(trees[0]), changed]).toEqual([['one', 'sub'], true]);
   });
 
   test('nothing is cached on a first run', async () => {
     const { store, scanner } = twoFolders();
-    expect(await scanner.cached(['a'])).toEqual([]);
+    expect((await scanner.cached(['a'])).trees).toEqual([]);
     expect(store.data.size).toBe(0);
   });
 });
@@ -563,7 +563,7 @@ test('a new folder is scanned while the first is not listed again', async () => 
 test('a folder that is no longer chosen is dropped', async () => {
   const { drive, store, scanner, quiet } = twoFolders();
   await scanner.refresh(['a', 'b']);
-  expect((await scanner.cached(['b'])).map((t) => t.id)).toEqual(['b']);
+  expect((await scanner.cached(['b'])).trees.map((t) => t.id)).toEqual(['b']);
   quiet();
   expect((await scanner.refresh(['b'])).trees.map((t) => t.id)).toEqual(['b']);
   expect(Object.keys((await kept(store)).trees)).toEqual(['b']);
@@ -595,7 +595,9 @@ describe('a folder that is gone', () => {
       newStartPageToken: 'tok-2',
     });
     const first = await scanner.refresh(['a', 'b']);
-    expect(first.problems).toEqual({ b: 'gone' });
+    expect([first.problems, first.old]).toEqual([{ b: 'gone' }, ['b']]);
+    expect((await scanner.cached(['a', 'b'])).old).toEqual(['b']);
+    expect((await scanner.cached(['a'])).old).toEqual([]);
     expect([names(first.trees[1]), byId(first.trees, 'one')!.name]).toEqual([['two'], 'Uno.m4b']);
     expect((await kept(store)).gone).toEqual(['b']);
 
@@ -612,7 +614,7 @@ describe('a folder that is gone', () => {
     drive.add({ id: 'three', name: 'Three.epub', mimeType: EPUB, parents: ['b'] });
     quiet();
     const third = await scanner.refresh(['a', 'b']);
-    expect(third).toMatchObject({ problems: {}, changed: true });
+    expect(third).toMatchObject({ problems: {}, changed: true, old: [] });
     expect(names(third.trees[1])).toEqual(['two', 'three']);
     expect((await kept(store)).gone).toEqual([]);
   });
@@ -625,6 +627,14 @@ describe('a folder that is gone', () => {
     drive.failing.clear();
     quiet();
     expect((await scanner.refresh(['a', 'b'])).trees.map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
+  test('that it is gone is a change, also with nothing else', async () => {
+    const { drive, scanner } = twoFolders();
+    await scanner.refresh(['a', 'b']);
+    drive.failing.set('b', new DriveApiError(404, 'x'));
+    drive.changePages.push({ changes: [{ fileId: 'b', removed: true }], newStartPageToken: 'tok-2' });
+    expect(await scanner.refresh(['a', 'b'])).toMatchObject({ changed: true, old: ['b'] });
   });
 
   test('a stale token: it keeps its last tree through the full scan', async () => {
@@ -675,6 +685,16 @@ test('a failure with nothing to show at all is thrown, and nothing is stored', a
   drive.failing.set('a', new DriveApiError(404, 'x'));
   await expect(scanner.refresh(['a'])).rejects.toThrow(DriveApiError);
   expect(store.data.size).toBe(0);
+});
+
+test('nor when the only folder was changed for one that can not be scanned', async () => {
+  const { drive, store, scanner, quiet } = twoFolders();
+  await scanner.refresh(['a']);
+  const before = structuredClone(await kept(store));
+  quiet();
+  vi.spyOn(drive, 'listChildren').mockRejectedValue(lost());
+  await expect(scanner.refresh(['b'])).rejects.toThrow('Failed to fetch');
+  expect(await kept(store)).toEqual(before);
 });
 
 test('changes that fail halfway leave the stored record as it was', async () => {
@@ -781,6 +801,44 @@ describe('what a change says of a file', () => {
     expect((await kept(store)).token).toBe('tok-2');
   });
 
+  test.each([['2.epub', EPUB], ['2.m4b', AUDIO], ['Cover.JPG', 'image/jpeg'], ['metadata.opf', 'text/xml']])(
+    'a target that did not answer (%s) is asked again with each refresh, also without changes',
+    async (name, mimeType) => {
+      const { drive, scanner, change, quiet } = twoFolders();
+      await scanner.refresh(['a']);
+      drive.failing.set('lost', lost());
+      drive.add({ id: 'lost', name, mimeType, parents: ['elsewhere'], size: '30', md5: 'lost-1', modifiedTime: T2 });
+      drive.add({ id: 'sc', name, mimeType: SHORTCUT, parents: ['a'], modifiedTime: '2026-03-03T00:00:00Z', shortcut: { targetId: 'lost', targetMimeType: mimeType } });
+      change({ id: 'sc' });
+      // The shortcut's own time says nothing of the file.
+      expect(values(byId((await scanner.refresh(['a'])).trees, 'lost'))).toEqual([undefined, undefined, '']);
+      quiet();
+      const still = await scanner.refresh(['a']);
+      expect([still.changed, names(still.trees[0])]).toEqual([false, ['one', 'sub', 'lost']]);
+      drive.failing.clear();
+      quiet();
+      const { trees, changed } = await scanner.refresh(['a']);
+      expect([changed, values(byId(trees, 'lost'))]).toEqual([true, ['30', 'lost-1', T2]]);
+      drive.asked = [];
+      quiet();
+      expect((await scanner.refresh(['a'])).changed).toBe(false);
+      expect(drive.asked).toEqual([]);
+    },
+  );
+
+  test('a target that Bard has no use for is not asked for again', async () => {
+    const { drive, scanner, change, quiet } = twoFolders();
+    await scanner.refresh(['a']);
+    drive.failing.set('lost', lost());
+    drive.add({ id: 'sc', name: 'notes.txt', mimeType: SHORTCUT, parents: ['a'], shortcut: { targetId: 'lost', targetMimeType: 'text/plain' } });
+    change({ id: 'sc' });
+    await scanner.refresh(['a']);
+    drive.asked = [];
+    quiet();
+    await scanner.refresh(['a']);
+    expect(drive.asked).toEqual([]);
+  });
+
   describe('that is there through a shortcut', () => {
     async function withShortcut() {
       const all = twoFolders();
@@ -801,7 +859,7 @@ describe('what a change says of a file', () => {
 
     test('a changed shortcut gives name and place only', async () => {
       const { scanner, change } = await withShortcut();
-      const before = values(byId(await scanner.cached(['a']), 'far'));
+      const before = values(byId((await scanner.cached(['a'])).trees, 'far'));
       change({ id: 'sc', name: 'Near.epub', parents: ['sub'], modifiedTime: '2026-03-03T00:00:00Z', md5: 'own' });
       const { trees } = await scanner.refresh(['a']);
       expect(byId(trees, 'far')).toMatchObject({ name: 'Near.epub', parentId: 'sub' });
@@ -823,4 +881,165 @@ describe('what a change says of a file', () => {
     change({ id: 'sc' });
     expect(byId((await scanner.refresh(['b'])).trees, 'two')).toEqual(before);
   });
+});
+
+describe('a folder that comes into a tree', () => {
+  /** `book` with p1 to p3, in `a`. */
+  async function withBook() {
+    const all = twoFolders();
+    all.drive.add({ id: 'book', name: 'Book', mimeType: FOLDER, parents: ['a'] });
+    for (const id of ['p1', 'p2', 'p3']) all.drive.add({ id, name: `${id}.mp3`, mimeType: AUDIO, parents: ['book'], size: '5', md5: `${id}-1` });
+    await all.scanner.refresh(['a', 'b']);
+    return all;
+  }
+  const count = (tree: DriveNode, id: string): number => (tree.id === id ? 1 : 0) + (tree.children ?? []).reduce((n, c) => n + count(c, id), 0);
+
+  test('has all its files, when the change of one of them comes first', async () => {
+    const { scanner, change } = await withBook();
+    change({ id: 'p2', name: 'Two.mp3' }, { id: 'book', parents: ['b'] });
+    const { trees: [a, b] } = await scanner.refresh(['a', 'b']);
+    expect(names(a)).toEqual(['one', 'sub']);
+    expect(names(findNode(b!, 'book'))).toEqual(['p1', 'p2', 'p3']);
+    expect(findNode(b!, 'p2')!.name).toBe('Two.mp3');
+  });
+
+  test('is read from its topmost new folder down', async () => {
+    const { drive, scanner, change } = await withBook();
+    drive.add({ id: 'series', name: 'Series', mimeType: FOLDER, parents: ['b'] });
+    drive.add({ id: 'other', name: 'other.m4b', mimeType: AUDIO, parents: ['series'] });
+    change({ id: 'p2', name: 'Two.mp3' }, { id: 'book', parents: ['series'] }, { id: 'series' });
+    const { trees: [, b] } = await scanner.refresh(['a', 'b']);
+    expect(names(findNode(b!, 'series')).sort()).toEqual(['book', 'other']);
+    expect(names(findNode(b!, 'book'))).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  test.each([['the files first', ['p1', 'p2', 'new']], ['the folder first', ['new', 'p1', 'p2']]])(
+    'files moved into a new folder are there once, with what is known of them: %s',
+    async (_, order) => {
+      const { drive, scanner, change } = await withBook();
+      drive.add({ id: 'new', name: 'New', mimeType: FOLDER, parents: ['a'] });
+      drive.add({ id: 'p4', name: 'p4.mp3', mimeType: AUDIO, parents: ['new'] });
+      const moved = { parents: ['new'], md5: 'tagged' };
+      const files: Record<string, Partial<FakeFile>> = { p1: moved, p2: { ...moved, name: 'Two.mp3' }, new: {} };
+      for (const id of order) drive.add({ ...drive.files.get(id)!, ...files[id] });
+      change(...order.map((id) => ({ id })));
+      const { trees: [a] } = await scanner.refresh(['a', 'b']);
+      expect(names(findNode(a!, 'new')).sort()).toEqual(['p1', 'p2', 'p4']);
+      expect(names(findNode(a!, 'book'))).toEqual(['p3']);
+      expect(['p1', 'p2', 'new'].map((id) => count(a!, id))).toEqual([1, 1, 1]);
+      // Audio keeps the md5 of its scan: its index entry hangs on it.
+      expect(findNode(a!, 'p2')).toMatchObject({ name: 'Two.mp3', parentId: 'new', md5: 'p2-1' });
+    },
+  );
+
+  test('a folder moved into a new one keeps what is in it', async () => {
+    const { drive, scanner, change } = await withBook();
+    drive.add({ id: 'new', name: 'New', mimeType: FOLDER, parents: ['a'] });
+    change({ id: 'book', parents: ['new'] }, { id: 'new' });
+    const { trees: [a] } = await scanner.refresh(['a', 'b']);
+    expect(names(a)).toEqual(['one', 'sub', 'new']);
+    expect(names(findNode(a!, 'new'))).toEqual(['book']);
+    expect(names(findNode(a!, 'book'))).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  test('a shortcut in it to a file that is there already is left out', async () => {
+    const { drive, scanner, change } = await withBook();
+    drive.add({ id: 'new', name: 'New', mimeType: FOLDER, parents: ['a'] });
+    drive.add({ id: 'sc', name: 'Again.mp3', mimeType: SHORTCUT, parents: ['new'], shortcut: { targetId: 'p1', targetMimeType: AUDIO } });
+    change({ id: 'new' });
+    const { trees: [a] } = await scanner.refresh(['a', 'b']);
+    expect([names(findNode(a!, 'new')), names(findNode(a!, 'book'))]).toEqual([[], ['p1', 'p2', 'p3']]);
+  });
+
+  test('nothing is stored when it can not be listed', async () => {
+    const { drive, store, scanner, change, quiet } = await withBook();
+    const before = structuredClone(await kept(store));
+    change({ id: 'p2', name: 'Two.mp3' }, { id: 'book', parents: ['b'] });
+    const page = structuredClone(drive.changePages[0]!);
+    drive.failing.set('book', lost());
+    await expect(scanner.refresh(['a', 'b'])).rejects.toThrow('Failed to fetch');
+    expect(await kept(store)).toEqual(before);
+    drive.failing.clear();
+    drive.changePages.push(page);
+    expect(names(findNode((await scanner.refresh(['a', 'b'])).trees[1]!, 'book'))).toEqual(['p1', 'p2', 'p3']);
+    quiet();
+  });
+});
+
+describe('Bard is closed during the first scan of a new folder', () => {
+  test('the other folders have their changes, and the new one is scanned next time', async () => {
+    const { drive, store, scanner, change, quiet } = twoFolders();
+    await scanner.refresh(['a']);
+    change({ id: 'one', name: 'Uno.m4b' });
+    let listing = false;
+    const real = drive.listChildren.bind(drive);
+    vi.spyOn(drive, 'listChildren').mockImplementation((id) => {
+      listing = true;
+      return id === 'b' ? new Promise(() => {}) : real(id);
+    });
+    void scanner.refresh(['a', 'b']);
+    await vi.waitFor(() => expect(listing).toBe(true));
+    const record = await kept(store);
+    expect([record.token, Object.keys(record.trees), findNode(record.trees['a']!, 'one')!.name, record.gone]).toEqual(['tok-2', ['a'], 'Uno.m4b', []]);
+    vi.mocked(drive.listChildren).mockImplementation(real);
+    quiet();
+    const next = await new LibraryScanner(drive, store).refresh(['a', 'b']);
+    expect(next.trees.map(names)).toEqual([['one', 'sub'], ['two']]);
+  });
+
+  test('so is one that was removed and is there again', async () => {
+    const { drive, store, scanner } = twoFolders();
+    await scanner.refresh(['a', 'b']);
+    const list = vi.spyOn(drive, 'listChildren').mockImplementation(() => new Promise(() => {}));
+    drive.changePages.push({ changes: [{ fileId: 'b', removed: true }], newStartPageToken: 'tok-2' });
+    void scanner.refresh(['a', 'b']);
+    await vi.waitFor(() => expect(list).toHaveBeenCalled());
+    expect(await kept(store)).toMatchObject({ token: 'tok-2', gone: ['b'] });
+  });
+
+  test('a folder that is back, and has a tree from before, is scanned next time too', async () => {
+    const { drive, store, scanner, quiet } = twoFolders();
+    await scanner.refresh(['a', 'b']);
+    drive.failing.set('b', new DriveApiError(404, 'x'));
+    drive.changePages.push({ changes: [{ fileId: 'b', removed: true }], newStartPageToken: 'tok-2' });
+    await scanner.refresh(['a', 'b']);
+    drive.failing.clear();
+    const list = vi.spyOn(drive, 'listChildren').mockImplementation(() => new Promise(() => {}));
+    drive.changePages.push({ changes: [], newStartPageToken: 'tok-3' });
+    void scanner.refresh(['a', 'b']);
+    await vi.waitFor(() => expect(list).toHaveBeenCalled());
+    expect(await kept(store)).toMatchObject({ token: 'tok-3', gone: ['b'] });
+    list.mockRestore();
+    quiet();
+    expect((await new LibraryScanner(drive, store).refresh(['a', 'b'])).old).toEqual([]);
+  });
+});
+
+test('a chosen folder that is renamed has its new name', async () => {
+  const { scanner, change } = twoFolders();
+  await scanner.refresh(['a', 'b']);
+  change({ id: 'b', name: 'Books to read' });
+  const { trees, changed } = await scanner.refresh(['a', 'b']);
+  expect([trees.map((t) => t.name), names(trees[1]), changed]).toEqual([['Audiobooks', 'Books to read'], ['two'], true]);
+});
+
+test('clear waits for a refresh that runs, and leaves nothing', async () => {
+  const { drive, store, scanner, quiet } = twoFolders();
+  await scanner.refresh(['a']);
+  let go!: () => void;
+  const held = new Promise<void>((resolve) => (go = resolve));
+  const real = drive.listChanges.bind(drive);
+  vi.spyOn(drive, 'listChanges').mockImplementationOnce(async (token) => {
+    await held;
+    return real(token);
+  });
+  quiet();
+  const running = scanner.refresh(['a']);
+  const clearing = scanner.clear();
+  go();
+  await Promise.all([running, clearing]);
+  expect(store.data.size).toBe(0);
+  drive.asked = [];
+  await scanner.refresh(['a']);
+  expect(drive.asked).toEqual(['get a', 'list a', 'list sub']);
 });

@@ -36,6 +36,7 @@ const downloadedPart = ({ fileId, size, md5, modifiedTime }: Part): DownloadedPa
 /** Whether Drive has another file under this id now. One that was only touched has the same md5. */
 const isOther = (now: Part, was: DownloadedPart | undefined): boolean =>
   !!was &&
+  !now.sizeUnknown &&
   (now.size !== was.size ||
     (now.md5 && was.md5 ? now.md5 !== was.md5 : !!now.modifiedTime && !!was.modified && now.modifiedTime !== was.modified));
 
@@ -88,6 +89,11 @@ export class NativeDownloads implements Downloads {
   }
 
   async download(book: Book): Promise<void> {
+    if (book.parts.some((p) => p.sizeUnknown)) {
+      const message = 'The size of a file is not known yet';
+      this.put(book.id, { state: 'error', message });
+      throw new Error(message);
+    }
     this.files.set(book.id, new Map(book.parts.map((p) => [p.fileId, downloadedPart(p)])));
     try {
       await this.plugin.download({

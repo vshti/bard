@@ -39,6 +39,8 @@ export interface Part {
   name: string;
   ext: AudioExt;
   size: number;
+  /** Drive hasn't said it yet (a shortcut whose target didn't answer); `size` is 0 then. */
+  sizeUnknown?: true;
   durationMs?: number;
   /**
    * Task 9: content identity for the library index's `partsKey`. Copied

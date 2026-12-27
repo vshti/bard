@@ -167,6 +167,20 @@ test('a second ensure with an unchanged partsKey makes no probe calls', async ()
   expect(second).toBe(first);
 });
 
+test('an audio file of unknown size is a guess, which stays here until its size is known', async () => {
+  const unknown = makeBook({ parts: [{ fileId: 'p1', name: 'a.m4b', ext: 'm4b', size: 0, sizeUnknown: true, modifiedTime: '' }] });
+  const remote = new MemoryAppDataStore();
+  const index = new LibraryIndex(remote, new MemoryKeyValueStore(), new FakeDrive());
+  probeMock.mockResolvedValueOnce({ durationMs: null, chapters: [], tags: {} });
+  expect(await index.ensure(unknown)).toMatchObject({ unread: true });
+  await index.save();
+  expect(remote.files.size).toBe(0);
+  const known = await index.ensure(makeBook());
+  expect(known.parts[0]!.durationMs).toBe(60_000);
+  await index.save();
+  expect(remote.files.get('library-index.json')!.text).toContain('60000');
+});
+
 test('a changed md5 triggers a re-probe', async () => {
   const book = makeBook();
   const index = new LibraryIndex(new MemoryAppDataStore(), new MemoryKeyValueStore(), new FakeDrive());

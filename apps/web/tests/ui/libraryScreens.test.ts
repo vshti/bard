@@ -151,6 +151,14 @@ describe('library states', () => {
     expect(screen.getByRole('link', { name: /Choose a library folder/ })).toHaveAttribute('href', '#/setup/folder');
   });
 
+  it('a chosen folder that could not be read yet is no missing folder', () => {
+    library.set({ rootId: '', books: {}, series: {}, top: [] });
+    settings.set({ ...DEFAULT_SETTINGS, libraryRootId: 'a', libraryRootIds: ['a'] });
+    render(LibraryScreen, { mode: 'library' });
+    expect(screen.queryByText(/Your library is empty/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Scan again' })).toBeInTheDocument();
+  });
+
   it('the search field has a label', () => {
     render(LibraryScreen, { mode: 'library' });
     expect(screen.getByRole('searchbox', { name: 'Search books' })).toBeInTheDocument();

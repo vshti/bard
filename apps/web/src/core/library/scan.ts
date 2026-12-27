@@ -12,6 +12,7 @@
  */
 import { DriveApiError, DriveClient, SyncTokenGoneError } from '../drive/driveClient';
 import { isEpubName, type DriveNode } from '../types';
+import { isBookFile } from './classify';
 import type { KeyValueStore } from '../../platform/types';
 
 type ChangeEntry = { fileId: string; removed: boolean; file?: DriveNode };
@@ -36,9 +37,14 @@ export interface KeptTrees {
 /** `gone`: deleted, in the trash, or not shared any more. `later`: any other failure. */
 export type FolderProblem = 'gone' | 'later';
 
-export interface ScanResult {
+export interface ShownTrees {
   /** In the order of the chosen folders; one that was never read is missing. */
   trees: DriveNode[];
+  /** The ids of those that are only the last known tree of their folder. */
+  old: string[];
+}
+
+export interface ScanResult extends ShownTrees {
   /** By the id of the chosen folder. */
   problems: Record<string, FolderProblem>;
   changed: boolean;
@@ -61,9 +67,18 @@ export class LibraryScanner {
   ) {}
 
   /** The kept trees of these folders. Asks nothing of Drive. */
-  async cached(rootIds: string[]): Promise<DriveNode[]> {
-    const { trees } = await this.kept();
-    return rootIds.flatMap((id) => trees[id] ?? []);
+  async cached(rootIds: string[]): Promise<ShownTrees> {
+    const { trees, gone } = await this.kept();
+    const shown = rootIds.flatMap((id) => trees[id] ?? []);
+    return { trees: shown, old: gone.filter((id) => shown.some((t) => t.id === id)) };
+  }
+
+  /** Forgets all trees, once the refreshes that were asked for before are done. */
+  clear(): Promise<void> {
+    return this.inTurn(async () => {
+      await this.kept(); // or the old tree could still be taken over
+      for (const key of [TREES_KEY, OLD_TREE_KEY, OLD_TOKEN_KEY]) await this.store.del(key);
+    });
   }
 
   /**
@@ -72,7 +87,11 @@ export class LibraryScanner {
    * stored, when the changes can't be had or applied, or when there is nothing to show at all.
    */
   refresh(rootIds: string[], onProgress?: (foldersDone: number) => void): Promise<ScanResult> {
-    const run = this.running.then(() => this.refreshNow(rootIds, onProgress));
+    return this.inTurn(() => this.refreshNow(rootIds, onProgress));
+  }
+
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.running.then(work);
     this.running = run.catch(() => {});
     return run;
   }
@@ -92,8 +111,9 @@ export class LibraryScanner {
       for (const c of news.changes) if (trees.has(c.fileId) && (c.removed || c.file?.trashed)) toScan.add(c.fileId);
       const lookups: Lookups = new Map();
       for (const [id, tree] of trees) {
-        if (toScan.has(id) || news.changes.length === 0) continue;
+        if (toScan.has(id) || (news.changes.length === 0 && unsizedIn(tree).length === 0)) continue;
         const next = structuredClone(tree); // a failure halfway must not reach the stored one
+        if (await this.findSizes(next, lookups)) changed = true;
         if (await this.applyChanges(news.changes, next, lookups)) changed = true;
         trees.set(id, next);
       }
@@ -116,6 +136,11 @@ export class LibraryScanner {
     }
     // A4: before the scans, so that changes made meanwhile get replayed.
     token ||= await this.drive.getStartPageToken();
+    const withTree = (ids: Iterable<string>): string[] => [...ids].filter((id) => trees.has(id));
+    if (news && found.size > 0 && trees.size > 0) {
+      // A first scan can take long, and Bard be closed meanwhile: the other folders have their changes then.
+      await this.keep({ token, trees: Object.fromEntries(trees), gone: withTree(toScan) });
+    }
     let foldersDone = 0;
     for (const [id, root] of found) {
       try {
@@ -130,9 +155,14 @@ export class LibraryScanner {
 
     const shown = rootIds.flatMap((id) => trees.get(id) ?? []);
     if (shown.length === 0 && errors.length > 0) throw errors[0];
-    const record: KeptTrees = { token, trees: Object.fromEntries(trees), gone: Object.keys(problems).filter((id) => trees.has(id)) };
+    const old = withTree(Object.keys(problems));
+    if (old.some((id) => !kept.gone.includes(id))) changed = true; // it gives way to the others now
+    await this.keep({ token, trees: Object.fromEntries(trees), gone: old });
+    return { trees: shown, old, problems, changed };
+  }
+
+  private async keep(record: KeptTrees): Promise<void> {
     await this.store.set(TREES_KEY, record);
-    return { trees: shown, problems, changed };
   }
 
   /** Null when the token is no longer valid: everything is scanned again then (docs/decisions.md, Task 4). */
@@ -160,7 +190,7 @@ export class LibraryScanner {
     const tree = await this.store.get<DriveNode>(OLD_TREE_KEY);
     if (!tree) return;
     const token = await this.store.get<string>(OLD_TOKEN_KEY);
-    await this.store.set(TREES_KEY, { token, trees: { [tree.id]: tree }, gone: [] } satisfies KeptTrees);
+    await this.keep({ token, trees: { [tree.id]: tree }, gone: [] });
     await this.store.del(OLD_TREE_KEY);
     await this.store.del(OLD_TOKEN_KEY);
   }
@@ -233,6 +263,18 @@ export class LibraryScanner {
     return node;
   }
 
+  /** Asks again for the targets that didn't answer when their shortcuts came; returns whether one did now. */
+  private async findSizes(tree: DriveNode, lookups: Lookups): Promise<boolean> {
+    let found = false;
+    for (const node of unsizedIn(tree)) {
+      const target = await this.lookUp(node.id, lookups).catch(() => null); // the next refresh tries again
+      if (target?.size === undefined) continue;
+      takeContent(node, target);
+      found = true;
+    }
+    return found;
+  }
+
   /** Applies the changes to a tree; returns whether they changed anything. */
   private async applyChanges(changes: ChangeEntry[], tree: DriveNode, lookups: Lookups): Promise<boolean> {
     const byId = new Map<string, DriveNode>();
@@ -243,7 +285,14 @@ export class LibraryScanner {
     for (const n of byId.values()) if (n.shortcutId) byShortcut.set(n.shortcutId, n.id);
     let changed = false;
     for (const change of changes) {
-      if (change.fileId === tree.id) continue; // never patch the root itself
+      if (change.fileId === tree.id) {
+        // Of the root itself only the name: a tree is not moved, and one that is gone doesn't come here.
+        if (change.file && change.file.name !== tree.name) {
+          tree.name = change.file.name;
+          changed = true;
+        }
+        continue;
+      }
       const target = byShortcut.get(change.fileId);
       const mapped = target && (!change.file || change.file.trashed) ? { ...change, fileId: target } : change;
       if (await this.applyChange(mapped, tree, byId, lookups)) changed = true;
@@ -290,13 +339,20 @@ export class LibraryScanner {
           this.removeSubtree(existing.id, byId);
           return true;
         }
-        this.detach(existing, byId);
-        this.insertChain(chain, root, byId);
-        existing.parentId = parentId;
-        const parent = byId.get(parentId)!;
-        parent.children = parent.children ?? [];
-        parent.children.push(existing);
         changed = true;
+        await this.scanMissing(chain, root, byId);
+        // Else it came to its place with the folder.
+        if (existing.parentId !== parentId) {
+          const parent = byId.get(parentId);
+          if (!parent) {
+            // That folder went elsewhere since.
+            this.removeSubtree(existing.id, byId);
+            return true;
+          }
+          this.detach(existing, byId);
+          existing.parentId = parentId;
+          (parent.children ??= []).push(existing);
+        }
       }
       // A shortcut brings its own time and no size: those here are its target's.
       if (!file.shortcutId && replaceEpub(existing, file)) changed = true;
@@ -307,18 +363,20 @@ export class LibraryScanner {
     if (!parentId) return false;
     const chain = await this.resolveParentPath(parentId, root, byId, lookups);
     if (chain === null) return false; // not under the root — ignore (A4)
+    const grew = await this.scanMissing(chain, root, byId);
+    const parent = byId.get(parentId);
+    if (!parent || byId.has(file.id)) return grew;
     if (file.shortcutId && !file.isFolder) {
       // As in a scan: size, md5 and time are the target's.
       try {
         const real = await this.lookUp(file.id, lookups);
-        if (!real) return false;
+        if (!real) return grew;
         takeContent(file, real);
       } catch {
-        // No answer just now. The rest of the changes count, so it is listed without a size, as far as it is known.
+        // No answer just now. The rest of the changes count, so it is listed without a size until `findSizes` has it.
+        file.modifiedTime = ''; // this was the shortcut's own
       }
     }
-    this.insertChain(chain, root, byId);
-    if (byId.has(file.id)) return false;
     if (file.isFolder) {
       // Final review: a folder that appears (a shortcut added, a folder moved
       // in) is walked now. A shortcut's contents never arrive as changes of
@@ -326,9 +384,7 @@ export class LibraryScanner {
       // Folders already in the tree are skipped, as in a full scan.
       file.children = await this.scanNewFolder(file, byId);
     }
-    const parent = byId.get(parentId)!;
-    parent.children = parent.children ?? [];
-    parent.children.push(file);
+    (parent.children ??= []).push(file);
     indexTree(file, byId);
     return true;
   }
@@ -337,7 +393,7 @@ export class LibraryScanner {
   private async scanNewFolder(folder: DriveNode, byId: Map<string, DriveNode>): Promise<DriveNode[]> {
     const visited = new Set<string>([...byId.keys(), folder.id]);
     try {
-      return await this.scanFolder(folder.id, undefined, visited);
+      return this.withKnown(await this.scanFolder(folder.id, undefined, visited), byId);
     } catch (e) {
       if (folder.shortcutId && isRefusal(e)) return [];
       throw e;
@@ -345,8 +401,26 @@ export class LibraryScanner {
   }
 
   /**
+   * Scanned nodes, with those of files that the tree has already in the place
+   * of their new ones. A file is in the tree once, and audio keeps what is known of it.
+   */
+  private withKnown(scanned: DriveNode[], byId: Map<string, DriveNode>): DriveNode[] {
+    return scanned.flatMap((node) => {
+      if (node.children) node.children = this.withKnown(node.children, byId);
+      const known = node.isFolder ? undefined : byId.get(node.id);
+      if (!known) return node;
+      if (known.shortcutId !== node.shortcutId) return []; // the first way to it counts
+      this.detach(known, byId);
+      known.name = node.name;
+      known.parentId = node.parentId;
+      replaceEpub(known, node);
+      return known;
+    });
+  }
+
+  /**
    * A4: for a change whose parent is not in the cached tree, walk up with
-   * getFile (cached for the run) until reaching the root id (insert the path)
+   * getFile (cached for the run) until reaching the root id (scan the path)
    * or running out of parents (ignore the file). Returns the chain of folders
    * between the root and `parentId` (inclusive, root-first), or null when the
    * id is not under the root.
@@ -372,23 +446,20 @@ export class LibraryScanner {
     return null; // ran out of parents — not under the root
   }
 
-  /** Attaches chain folders (root-first) under the root, skipping cached ones. */
-  private insertChain(
-    chain: DriveNode[],
-    root: DriveNode,
-    byId: Map<string, DriveNode>,
-  ): void {
-    let parent = root;
-    for (const { id, ...rest } of chain) {
-      let node = byId.get(id);
-      if (!node) {
-        node = { id, ...rest, ...(rest.isFolder ? { children: [] } : {}) }; // each tree has its own
-        byId.set(id, node);
-        parent.children = parent.children ?? [];
-        parent.children.push(node);
-      }
-      parent = node;
-    }
+  /**
+   * Scans the first folder of the chain (root-first) that the tree doesn't
+   * have, and so all below it. Its own change comes later, finds it here, and
+   * would not fetch the files that didn't change. Returns whether there was one.
+   */
+  private async scanMissing(chain: DriveNode[], root: DriveNode, byId: Map<string, DriveNode>): Promise<boolean> {
+    const at = chain.findIndex((n) => !byId.has(n.id));
+    if (at < 0) return false;
+    const folder = { ...chain[at]! }; // each tree has its own
+    folder.children = await this.scanNewFolder(folder, byId);
+    const parent = at === 0 ? root : byId.get(chain[at - 1]!.id)!;
+    (parent.children ??= []).push(folder);
+    indexTree(folder, byId);
+    return true;
   }
 
   private detach(node: DriveNode, byId: Map<string, DriveNode>): void {
@@ -425,6 +496,12 @@ function replaceEpub(node: DriveNode, file: DriveNode): boolean {
   if (node.size === file.size && node.md5 === file.md5 && node.modifiedTime === file.modifiedTime) return false;
   takeContent(node, file);
   return true;
+}
+
+/** Files listed through a shortcut whose target didn't answer yet. */
+function unsizedIn(node: DriveNode): DriveNode[] {
+  if (node.shortcutId && !node.isFolder && node.size === undefined && isBookFile(node.name)) return [node];
+  return (node.children ?? []).flatMap(unsizedIn);
 }
 
 function indexTree(node: DriveNode, byId: Map<string, DriveNode>): void {

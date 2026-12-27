@@ -288,6 +288,18 @@ describe('WebDownloads', () => {
     expect(dl4.isDownloaded('book-1')).toBe(false);
   });
 
+  it('a file of unknown size is no download: it fails, and nothing counts as there', async () => {
+    const fs = new MemFs();
+    const dl = new WebDownloads(new FakeDrive(), fs);
+    const book = makeBook('b', [{ fileId: 'p1', size: 0 }]);
+    book.parts[0]!.sizeUnknown = true;
+    await expect(dl.download(book)).rejects.toThrow();
+    expect([dl.status('b').state, dl.isDownloaded('b'), dl.hasPart('b', 'p1')]).toEqual(['error', false, false]);
+    const later = new WebDownloads(new FakeDrive(), fs);
+    await later.hydrate();
+    expect(later.isDownloaded('b')).toBe(false);
+  });
+
   it('dedupes concurrent downloads of the same book', async () => {
     const drive = new FakeDrive();
     drive.files.set('p1', new Uint8Array(20 * MIB).fill(5));

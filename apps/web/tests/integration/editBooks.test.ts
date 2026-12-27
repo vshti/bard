@@ -201,7 +201,7 @@ describe('names', () => {
   it('a save during a rebuild, and two rebuilds at once: the latest of both shows', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await primed();
-    const tree = (await ctx.scanner.cached([ids.root]))[0]!;
+    const tree = (await ctx.scanner.cached([ids.root])).trees[0]!;
     const newer: DriveNode = { ...tree, children: tree.children!.filter((n) => n.id !== 'f-tww') };
     const held = gate();
     const get0 = ctx.remote.get.bind(ctx.remote);

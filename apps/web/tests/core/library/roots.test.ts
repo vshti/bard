@@ -73,6 +73,17 @@ describe('joinTrees', () => {
     expect(joinTrees([b, a])).toEqual([b, folder('a', [])]);
     expect(b).toEqual(before); // the kept trees are not touched
   });
+
+  it('what is known of a folder that is gone gives way to the others, in the chosen order', () => {
+    // `sub` was moved out of `a`, and got a book since.
+    const sub = folder('sub', [file('1'), file('new')]);
+    const a = folder('a', [folder('sub', [file('1'), file('deleted since')]), file('2')]);
+    expect(joinTrees([a, sub], ['a'])).toEqual([folder('a', [file('2')]), sub]);
+    expect(joinTrees([sub, a], ['a'])).toEqual([sub, folder('a', [file('2')])]);
+    // The other way round, the living folder has it all.
+    expect(joinTrees([sub, folder('a', [sub, file('2')])], ['sub'])).toEqual([folder('a', [sub, file('2')])]);
+    expect(joinTrees([a, folder('sub', [])], ['a', 'sub'])).toEqual([a]);
+  });
 });
 
 describe('buildLibraryOf', () => {
@@ -98,6 +109,21 @@ describe('buildLibraryOf', () => {
     expect(lib.rootId).toBe('inner');
     expect(Object.keys(lib.books).sort()).toEqual(['1', '2']);
     expect(lib.roots!.map((r) => [r.id, r.bookIds.sort()])).toEqual([['inner', ['1']], ['outer', ['1', '2']]]);
+  });
+
+  it('a book folder that went from a deleted folder to another shows as it is now', () => {
+    const a = folder('a', [folder('book', [file('p1')]), file('z')]);
+    const b = folder('b', [folder('book', [file('p1'), file('p2')])]);
+    const lib = buildLibraryOf([a, b], NONE, ['a']);
+    expect(lib.rootId).toBe('a');
+    expect(lib.roots!.map((r) => r.id)).toEqual(['a', 'b']);
+    const parts = Object.values(lib.books).flatMap((x) => x.parts.map((p) => p.fileId));
+    expect(parts.sort()).toEqual(['p1', 'p2', 'z']);
+  });
+
+  it('a file that Drive gave no size for says so; an empty one is just empty', () => {
+    const { books } = buildLibraryOf([folder('a', [file('1', '1.m4b', { shortcutId: 's' }), file('2', '2.m4b', { size: '0' })])], NONE);
+    expect(['1', '2'].map((id) => [books[id]!.parts[0]!.size, books[id]!.parts[0]!.sizeUnknown])).toEqual([[0, true], [0, undefined]]);
   });
 
   it('says where a folder is', () => {

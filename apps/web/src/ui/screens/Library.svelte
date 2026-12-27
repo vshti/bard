@@ -7,6 +7,7 @@ import {
   downloadedIds,
   filterBooks,
   getAppContext,
+  hasLibraryFolder,
   indexEntries,
   library,
   libraryStatus,
@@ -63,7 +64,7 @@ const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
 /** M7: a scanned folder with no books at all (not a filter with no match). */
 const emptyLibrary = $derived(
-  !!$library.rootId && Object.keys($library.books).length === 0 && !isOffline && $libraryStatus !== 'error' && $libraryStatus !== 'refreshing',
+  $hasLibraryFolder && Object.keys($library.books).length === 0 && !isOffline && $libraryStatus !== 'error' && $libraryStatus !== 'refreshing',
 );
 const nothingMatches = $derived(
   !emptyLibrary && (seriesIds ? seriesIds.length === 0 : visible.length === 0) && unavailable.length === 0,
@@ -150,7 +151,7 @@ async function forget(id: string): Promise<void> {
       <Hero book={cont} entry={contEntry} record={contRecord} />
     {/if}
 
-    {#if !$library.rootId}
+    {#if !$hasLibraryFolder}
       <p class="notice">
         Your library is empty. <a href="#/setup/folder">Choose a library folder</a> in Setup.
       </p>

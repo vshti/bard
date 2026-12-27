@@ -188,6 +188,33 @@ it('Setup picks another first folder; the rest stay', async () => {
   expect(roots()).toEqual([ids.dcc, SECOND]);
 });
 
+it('Setup picks a folder that is chosen already: it becomes the first', async () => {
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  await ctx.services.addLibraryFolder(SECOND);
+  await ctx.setRootId(SECOND);
+  expect([ctx.getRootIds(), ctx.getRootId()]).toEqual([[SECOND, ids.root], SECOND]);
+  expect(inDrive()).toMatchObject({ libraryRootId: SECOND, libraryRootIds: [SECOND, ids.root] });
+});
+
+it('a chosen folder inside another that is deleted shows what is in it now', async () => {
+  const device = newDevice('A');
+  const { ctx } = await bootDevice(drive, device);
+  drive.addFolder(SECOND, 'Inner', 'f-inner');
+  await ctx.services.addLibraryFolder(SECOND);
+  await ctx.services.addLibraryFolder('f-inner');
+  // Moved out, then the outer one is deleted, and a book comes.
+  drive.moveFile('f-inner', MY_DRIVE_ID);
+  drive.deleteFile(SECOND);
+  drive.addFile('f-inner', { id: 'f-new', name: 'New.mp3', mimeType: 'audio/mpeg', bytes: drive.getFileRecord('f-tww')!.bytes });
+  drive.renameFile('f-new', 'Newer.mp3'); // `addFile` alone is no change
+  await ctx.refreshLibrary();
+  expect([shown('f-new'), shown(LOOSE), roots()]).toEqual([true, true, [ids.root, SECOND, 'f-inner']]);
+  // Also at the next start, from what is kept.
+  drive.offline = true;
+  await boot(device);
+  expect([shown('f-new'), shown(LOOSE)]).toEqual([true, true]);
+});
+
 it('the first start after the update shows the books at once, asks Drive nothing first, and scans nothing again', async () => {
   const device = newDevice('A');
   const first = await bootDevice(drive, device);
@@ -349,12 +376,93 @@ describe('while a refresh runs', () => {
       return answer;
     });
     const syncing = ctx.syncSettings();
-    await ctx.services.removeLibraryFolder(SECOND);
+    const removing = ctx.services.removeLibraryFolder(SECOND);
+    await vi.waitFor(() => expect(shown(LOOSE)).toBe(false)); // doesn't wait for Drive
     go();
-    await syncing;
+    await Promise.all([syncing, removing]);
     expect([ctx.getRootIds(), inDrive().libraryRootIds]).toEqual([[ids.root], [ids.root]]);
     expect((await ctx.local.get<Settings>(SETTINGS_KEY))!.libraryRootIds).toEqual([ids.root]);
   });
+});
+
+describe('while settings are sent', () => {
+  /** Holds the next write of the settings, before or after Drive has it. */
+  function holdSettings(app: BootedApp): { go: () => void; waiting: () => boolean } {
+    const real = app.ctx.remote.put.bind(app.ctx.remote);
+    let go!: () => void;
+    const until = new Promise<void>((resolve) => (go = resolve));
+    let waiting = false;
+    vi.spyOn(app.ctx.remote, 'put').mockImplementationOnce(async (name, text) => {
+      waiting = true;
+      await until;
+      return real(name, text);
+    });
+    return { go, waiting: () => waiting };
+  }
+
+  it('a folder whose adding is only now sent, and that is removed meanwhile, does not come back', async () => {
+    const device = newDevice('A');
+    const app = await bootDevice(drive, device);
+    drive.offline = true;
+    await app.ctx.services.addLibraryFolder(SECOND);
+    drive.offline = false;
+    const held = holdSettings(app);
+    const syncing = app.ctx.syncSettings();
+    await vi.waitFor(() => expect(held.waiting()).toBe(true));
+    const removing = app.ctx.services.removeLibraryFolder(SECOND);
+    held.go();
+    await Promise.all([syncing, removing]);
+    expect([app.ctx.getRootIds(), inDrive().libraryRootIds]).toEqual([[ids.root], [ids.root]]);
+    expect((await device.kv.get<Settings>(SETTINGS_KEY))!.libraryRootIds).toEqual([ids.root]);
+    expect(await device.kv.get('settings-pending')).toBeUndefined();
+  });
+
+  it('two changes arrive in their order, and what another device changed stays', async () => {
+    const device = newDevice('A');
+    const app = await bootDevice(drive, device);
+    drive.offline = true;
+    await app.ctx.persistSettings({ ...get(settings), skipBackMs: 5000 });
+    drive.offline = false;
+    drive.writeAppData('settings.json', JSON.stringify({ ...inDrive(), autoDeleteFinished: true }));
+    const held = holdSettings(app);
+    const first = app.ctx.syncSettings();
+    await vi.waitFor(() => expect(held.waiting()).toBe(true));
+    const second = app.ctx.persistSettings({ ...get(settings), skipForwardMs: 45_000 });
+    const third = app.ctx.persistSettings({ ...get(settings), skipForwardMs: 60_000 });
+    held.go();
+    await Promise.all([first, second, third]);
+    const all = { skipBackMs: 5000, skipForwardMs: 60_000, autoDeleteFinished: true };
+    expect(inDrive()).toMatchObject(all);
+    expect(get(settings)).toMatchObject(all);
+    expect(await device.kv.get('settings-pending')).toBeUndefined();
+  });
+
+  it('a change is kept on the device though Drive does not answer', async () => {
+    const device = newDevice('A');
+    const app = await bootDevice(drive, device);
+    const held = holdSettings(app);
+    const first = app.ctx.persistSettings({ ...get(settings), skipBackMs: 5000 });
+    await vi.waitFor(() => expect(held.waiting()).toBe(true));
+    const second = app.ctx.persistSettings({ ...get(settings), skipForwardMs: 45_000 });
+    await vi.waitFor(async () => expect(await device.kv.get('settings-pending')).toMatchObject({ skipBackMs: 5000, skipForwardMs: 45_000 }));
+    held.go();
+    await Promise.all([first, second]);
+    expect(inDrive()).toMatchObject({ skipBackMs: 5000, skipForwardMs: 45_000 });
+  });
+});
+
+it('clearing the cache during a refresh scans all folders again too', async () => {
+  const app = await bootDevice(drive, newDevice('A'));
+  const held = hold((url) => url.includes('/changes?'));
+  const running = app.ctx.refreshLibrary();
+  await vi.waitFor(() => expect(held.waiting()).toBe(1));
+  drive.requests.length = 0;
+  const clearing = app.ctx.services.clearCache();
+  await new Promise((resolve) => setTimeout(resolve, 20)); // so that it has cleared, if it doesn't wait
+  held.open();
+  await Promise.all([running, clearing]);
+  expect(drive.requests.some((r) => /in(%20|\+)parents/.test(r.url))).toBe(true);
+  expect(shown(BOOK)).toBe(true);
 });
 
 it('clearing the cache scans all folders again', async () => {

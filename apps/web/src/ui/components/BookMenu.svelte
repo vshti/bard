@@ -59,7 +59,10 @@
     const ctx = getAppContext();
     if (!ctx || book === undefined) return;
     try {
-      for (const tree of await ctx.scanner.cached(ctx.getRootIds())) {
+      const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
+      const isOld = (tree: DriveNode): boolean => old.includes(tree.id);
+      // Of a folder that is gone, only where nothing else has the book.
+      for (const tree of [...trees.filter((t) => !isOld(t)), ...trees.filter(isOld)]) {
         const path = findPath(tree, book.id);
         if (!path) continue;
         drivePath = path.join(' / ');

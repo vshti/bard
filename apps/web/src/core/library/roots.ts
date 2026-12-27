@@ -34,17 +34,21 @@ function without(folder: DriveNode, ids: Set<string>): DriveNode {
 /**
  * The trees with everything in one of them only: one whose folder is inside
  * another tree is left out, and what an earlier one has is left out of the later.
+ * Those with an id in `old` are only the last known ones, and give way to all others.
  */
-export function joinTrees(trees: DriveNode[]): DriveNode[] {
-  let kept = trees.map((tree) => ({ tree, ids: idsIn(tree) }));
+export function joinTrees(trees: DriveNode[], old: string[] = []): DriveNode[] {
+  const all = trees.map((tree) => ({ tree, ids: idsIn(tree), isOld: old.includes(tree.id) }));
+  let kept = [...all.filter((k) => !k.isOld), ...all.filter((k) => k.isOld)];
   // From the last, so that of two that hold each other the earlier stays.
   for (const one of [...kept].reverse()) {
-    if (kept.some((other) => other !== one && other.ids.has(one.tree.id))) kept = kept.filter((k) => k !== one);
+    const holds = (other: typeof one): boolean => other !== one && (one.isOld || !other.isOld) && other.ids.has(one.tree.id);
+    if (kept.some(holds)) kept = kept.filter((k) => k !== one);
   }
   const seen = new Set<string>();
-  return kept.map(({ tree, ids }) => {
-    const rest = seen.size === 0 ? tree : without(tree, seen);
+  const joined = new Map<DriveNode, DriveNode>();
+  for (const { tree, ids } of kept) {
+    joined.set(tree, seen.size === 0 ? tree : without(tree, seen));
     for (const id of ids) seen.add(id);
-    return rest;
-  });
+  }
+  return trees.flatMap((tree) => joined.get(tree) ?? []);
 }

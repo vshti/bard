@@ -288,6 +288,11 @@ export class WebDownloads implements Downloads {
 
   private async runDownload(book: Book): Promise<void> {
     const bookId = book.id;
+    if (book.parts.some((p) => p.sizeUnknown)) {
+      const message = 'The size of a file is not known yet';
+      this.setStatus(bookId, { state: 'error', message });
+      throw new Error(message);
+    }
     this.cancelled.delete(bookId);
     const parts = book.parts.map((p) => ({
       fileId: p.fileId,

@@ -29,53 +29,78 @@ export function createSettingsSync(deps: {
   settings: Writable<Settings>;
 }): SettingsSync {
   const { remote, local, settings } = deps;
-  /** A remote settings read has succeeded this session. */
+  /** `settings` has what Drive has, and the changes made here since. */
   let settingsRead = false;
   /** Counts the changes made here. */
   let changesMade = 0;
 
-  const syncSettings = async (): Promise<void> => {
-    const before = changesMade;
-    const fromRemote = await loadSettings(remote); // throws offline
-    settingsRead = true;
-    const pending = await local.get<Partial<Settings>>(SETTINGS_PENDING_KEY);
-    // A change made and sent meanwhile is newer than this answer, which would bring a removed folder back.
-    if (changesMade !== before && !pending) return;
-    let merged = fromRemote;
-    if (pending && Object.keys(pending).length > 0) {
-      merged = { ...fromRemote, ...pending };
-      await saveSettings(remote, merged);
+  /** Runs what it is given one after another. */
+  const line = () => {
+    let last: Promise<unknown> = Promise.resolve();
+    return <T>(work: () => Promise<T>): Promise<T> => {
+      const run = last.then(work);
+      last = run.catch(() => {});
+      return run;
+    };
+  };
+  /** What is kept on this device. Never waits for Drive, so that a change is kept at once. */
+  const keep = line();
+  /** All that reads or writes Drive: a later change goes over an earlier one. */
+  const send = line();
+
+  const pendingChanges = () => keep(() => local.get<Partial<Settings>>(SETTINGS_PENDING_KEY));
+  /** Drive has these settings: nothing is pending, unless a change was made since (`changesMade` is no longer `at`). */
+  const keepSent = (sent: Settings, at: number) =>
+    keep(async () => {
+      if (changesMade !== at) return;
+      await local.set(SETTINGS_KEY, sent);
       await local.del(SETTINGS_PENDING_KEY);
-    }
+    });
+
+  const readAndMerge = async (): Promise<void> => {
+    const fromRemote = await loadSettings(remote); // throws offline
+    const at = changesMade;
+    const pending = await pendingChanges();
+    const merged = { ...fromRemote, ...pending };
+    if (pending && Object.keys(pending).length > 0) await saveSettings(remote, merged);
+    // A change made meanwhile is still pending, and in line: it reads again, and goes over this.
+    settingsRead = changesMade === at;
+    if (!settingsRead) return;
     settings.set(merged);
-    await local.set(SETTINGS_KEY, merged);
+    await keepSent(merged, at);
+  };
+
+  const sendChanges = async (): Promise<void> => {
+    if (!settingsRead) return readAndMerge().catch(() => {});
+    const at = changesMade;
+    const now = get(settings);
+    if (!(await pendingChanges())) return; // went along with an earlier one
+    try {
+      await saveSettings(remote, now);
+      await keepSent(now, at);
+    } catch {
+      settingsRead = false; // re-read before the next write
+    }
   };
 
   const persistSettings = async (next: Settings): Promise<void> => {
     const prev = get(settings);
     changesMade++;
     settings.set(next);
-    await local.set(SETTINGS_KEY, next);
     // Record what changed first, so a failed write is retried by
     // syncSettings (on `online` or the next launch) over Drive's copy.
-    const pending = { ...((await local.get<Partial<Settings>>(SETTINGS_PENDING_KEY)) ?? {}) };
-    for (const k of Object.keys(next) as Array<keyof Settings>) {
-      if (next[k] !== prev[k]) (pending as Record<string, unknown>)[k] = next[k];
-    }
-    // The folders are one setting: the first goes along, or another device's would be put in its place.
-    if (pending.libraryRootIds) pending.libraryRootId = next.libraryRootId;
-    await local.set(SETTINGS_PENDING_KEY, pending);
-    if (settingsRead) {
-      try {
-        await saveSettings(remote, next);
-        await local.del(SETTINGS_PENDING_KEY);
-      } catch {
-        settingsRead = false; // re-read before the next write
+    await keep(async () => {
+      await local.set(SETTINGS_KEY, next);
+      const pending = { ...((await local.get<Partial<Settings>>(SETTINGS_PENDING_KEY)) ?? {}) };
+      for (const k of Object.keys(next) as Array<keyof Settings>) {
+        if (next[k] !== prev[k]) (pending as Record<string, unknown>)[k] = next[k];
       }
-      return;
-    }
-    await syncSettings().catch(() => {});
+      // The folders are one setting: the first goes along, or another device's would be put in its place.
+      if (pending.libraryRootIds) pending.libraryRootId = next.libraryRootId;
+      await local.set(SETTINGS_PENDING_KEY, pending);
+    });
+    await send(sendChanges);
   };
 
-  return { persistSettings, syncSettings };
+  return { persistSettings, syncSettings: () => send(readAndMerge) };
 }

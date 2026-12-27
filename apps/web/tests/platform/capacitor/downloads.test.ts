@@ -190,3 +190,16 @@ test('a book that was asked for here and came whole is watched too', async () =>
   listed({ ...WOK, parts: [{ ...WOK.parts[0]!, size: 1200 }, WOK.parts[1]!] });
   expect(plugin.download).toHaveBeenCalledTimes(2);
 });
+
+test('a file of unknown size is not asked for, and what is there of the book stays', async () => {
+  const { plugin, downloads } = make();
+  const unknown: Book = { ...WOK, parts: [{ fileId: 'f1', name: 'a.m4b', ext: 'm4b', size: 0, sizeUnknown: true }, WOK.parts[1]!] };
+  await expect(downloads.download(unknown)).rejects.toThrow();
+  expect([plugin.download.mock.calls, downloads.status('wok').state, downloads.isDownloaded('wok')]).toEqual([[], 'error', false]);
+
+  plugin.downloads.mockResolvedValue({ whole: [{ bookId: 'wok', parts: here(WOK), bytes: 1500 }], loading: [], freeBytes: 0 });
+  await downloads.hydrate();
+  listed(unknown);
+  await settled();
+  expect([plugin.download.mock.calls, downloads.isDownloaded('wok')]).toEqual([[], true]);
+});

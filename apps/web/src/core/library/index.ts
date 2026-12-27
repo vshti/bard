@@ -304,6 +304,7 @@ export class LibraryIndex {
     const { json, opf } = await this.readSidecars(book);
     let unread = false;
     const probes = await this.pool(book.parts, this.probeConcurrency, async (part) => {
+      if (part.sizeUnknown) unread = true;
       const { size, read } = driveRangeReader(this.drive, { id: part.fileId, size: part.size });
       // `probe` never throws, so a failed read is noted on its way there.
       const noted: typeof read = (offset, length) =>

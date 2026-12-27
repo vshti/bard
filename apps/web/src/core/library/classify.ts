@@ -34,6 +34,7 @@ function toPart(node: DriveNode): Part {
     name: node.name,
     ext,
     size: node.size ? Number(node.size) : 0,
+    ...(node.size === undefined ? { sizeUnknown: true as const } : {}),
     // Task 9: carried through so the library index can key on content.
     md5: node.md5,
     modifiedTime: node.modifiedTime,
@@ -79,6 +80,14 @@ function comparePaths(a: string[], b: string[]): number {
   return a.length - b.length;
 }
 
+const isCover = (lowerName: string): boolean => ['cover.jpg', 'cover.png', 'folder.jpg'].includes(lowerName);
+
+/** Whether a file of this name can be of use for a book. */
+export function isBookFile(name: string): boolean {
+  const lower = name.toLowerCase();
+  return audioExt(name) !== null || isEpubName(name) || lower === 'metadata.json' || lower === 'metadata.opf' || isCover(lower);
+}
+
 /** Sidecars live in the book's folder and in direct child folders that contain no audio. */
 function findSidecars(folderNode: DriveNode, audioLessChildren: DriveNode[]): Book['sidecars'] {
   const sidecars: Book['sidecars'] = {};
@@ -87,11 +96,7 @@ function findSidecars(folderNode: DriveNode, audioLessChildren: DriveNode[]): Bo
       const lower = c.name.toLowerCase();
       if (lower === 'metadata.json' && sidecars.metadataJson === undefined) sidecars.metadataJson = c.id;
       else if (lower === 'metadata.opf' && sidecars.opf === undefined) sidecars.opf = c.id;
-      else if (
-        (lower === 'cover.jpg' || lower === 'cover.png' || lower === 'folder.jpg') &&
-        sidecars.cover === undefined
-      )
-        sidecars.cover = c.id;
+      else if (isCover(lower) && sidecars.cover === undefined) sidecars.cover = c.id;
     }
   }
   return sidecars;
@@ -384,9 +389,9 @@ function locationOf(root: DriveNode): LibraryRoot['location'] {
   return root.name === 'My Drive' || root.id.endsWith('Uk9PVA') ? null : 'Shared with me';
 }
 
-/** Plan 4.1 Task 2: the library of several folders. `buildLibrary` per folder, and one top level. */
-export function buildLibraryOf(trees: DriveNode[], overrides: Overrides): Library {
-  const libraries = joinTrees(trees).map((tree) => buildLibrary(tree, overrides));
+/** Plan 4.1 Task 2: the library of several folders. `buildLibrary` per folder, and one top level. `old`: see `joinTrees`. */
+export function buildLibraryOf(trees: DriveNode[], overrides: Overrides, old: string[] = []): Library {
+  const libraries = joinTrees(trees, old).map((tree) => buildLibrary(tree, overrides));
   const books: Library['books'] = Object.assign({}, ...libraries.map((l) => l.books));
   const series: Library['series'] = Object.assign({}, ...libraries.map((l) => l.series));
   const roots = trees.map((tree): LibraryRoot => {

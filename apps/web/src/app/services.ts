@@ -11,7 +11,6 @@ import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
-import { OLD_TOKEN_KEY, OLD_TREE_KEY, TREES_KEY } from '../core/library/scan';
 import { COVER_KEY_PREFIX } from '../core/library/covers';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
@@ -47,8 +46,8 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
   });
 }
 
-/** Keys `clearCache` removes: rebuildable library data only (M9). */
-const CACHE_KEYS = ['library-index', TREES_KEY, OLD_TREE_KEY, OLD_TOKEN_KEY, OVERRIDES_KEY];
+/** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
+const CACHE_KEYS = ['library-index', OVERRIDES_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
 
 export interface AppServices {
@@ -195,6 +194,8 @@ export function createServices(ctx: AppContext): AppServices {
           if (key.startsWith(prefix)) await ctx.local.del(key);
         }
       }
+      // In line with the refreshes: one that runs would put its trees back.
+      await ctx.scanner.clear();
       try {
         await ctx.refreshLibrary();
       } catch {

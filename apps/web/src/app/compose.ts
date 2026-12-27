@@ -331,7 +331,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   /** Builds are numbered as they start: an older one that ends later is dropped. */
   let buildsStarted = 0;
   let buildShown = 0;
-  const showTrees = async (build: number, trees: DriveNode[], opts?: { localOnly?: boolean }): Promise<Library> => {
+  const showTrees = async (build: number, trees: DriveNode[], opts?: { localOnly?: boolean; old?: string[] }): Promise<Library> => {
     // Plan 1.1 Task 9: overrides are cached locally, so an offline build
     // keeps merges/splits; a failed read never means "no overrides".
     let overrides: Overrides;
@@ -344,7 +344,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     }
     if (build > buildShown) {
       buildShown = build;
-      books.setLibrary(buildLibraryOf(trees, overrides));
+      books.setLibrary(buildLibraryOf(trees, overrides, opts?.old));
     }
     return get(library);
   };
@@ -395,7 +395,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     setRootId: async (requested) => {
       // A4: never store Drive's `root` alias; resolve it to My Drive's real id.
       const id = requested === 'root' ? (await drive.getFile('root')).id : requested;
-      await ctx.setRootIds(rootIdsOf({ libraryRootId: id, libraryRootIds: ctx.getRootIds() }));
+      const ids = ctx.getRootIds();
+      await ctx.setRootIds([id, ...(ids.includes(id) ? ids.filter((other) => other !== id) : ids.slice(1))]);
     },
     setRootIds: async (ids) => {
       const next = withRoots(get(settings), ids);
@@ -410,15 +411,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     buildFromTrees: (trees, opts) => showTrees(++buildsStarted, trees, opts),
     loadCachedLibrary: async (opts) => {
       const build = ++buildsStarted; // before the trees are read: a refresh meanwhile has newer ones
-      const trees = await scanner.cached(ctx.getRootIds());
+      const { trees, old } = await scanner.cached(ctx.getRootIds());
       if (trees.length === 0) return false;
-      await showTrees(build, trees, opts);
+      await showTrees(build, trees, { ...opts, old });
       return true;
     },
     refreshLibrary: async (onProgress) => {
       const rootIds = ctx.getRootIds();
       if (rootIds.length === 0) return false;
-      const { trees, problems, changed } = await scanner.refresh(rootIds, onProgress);
+      const { trees, old, problems, changed } = await scanner.refresh(rootIds, onProgress);
       // A folder may have been removed meanwhile.
       const chosen = new Set(ctx.getRootIds());
       const still = trees.filter((t) => chosen.has(t.id));
@@ -427,7 +428,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // (first build, or a cache miss at startup): finding #4.
       const shown = get(library).roots?.map((r) => r.id) ?? [];
       if (still.length > 0 && (changed || shown.join() !== still.map((t) => t.id).join())) {
-        await ctx.buildFromTrees(still);
+        await ctx.buildFromTrees(still, { old });
         ctx.primeCovers();
       }
       return changed;

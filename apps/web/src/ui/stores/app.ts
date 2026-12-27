@@ -46,6 +46,7 @@ import {
 } from '../../core/player/controller';
 import type { DriveClient } from '../../core/drive/driveClient';
 import type { FolderProblem, LibraryScanner } from '../../core/library/scan';
+import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
@@ -151,6 +152,12 @@ export const libraryStatus: Writable<LibraryStatus> = writable('ok');
 /** Plan 4.1: the library folders that the last refresh couldn't read, by id. Their books stay listed. */
 export const folderProblems: Writable<Record<string, FolderProblem>> = writable({});
 
+/** Whether a library folder is chosen, also one that couldn't be read yet. */
+export const hasLibraryFolder: Readable<boolean> = derived(
+  [library, settings],
+  ([$library, $settings]) => !!$library.rootId || rootIdsOf($settings).length > 0,
+);
+
 /**
  * The pending "which position?" decision (another device moved the position,
  * or two positions conflict). Plan 1.2 Task 2: owned by
@@ -251,7 +258,7 @@ export interface AppContext {
   /** Reads Drive's settings, applies pending local changes over them, and writes once. */
   syncSettings(): Promise<void>;
   /** Resolves to the library as it shows. `localOnly` (plan 1.2 Task 8): use the cached overrides, no Drive read. */
-  buildFromTrees(trees: DriveNode[], opts?: { localOnly?: boolean }): Promise<Library>;
+  buildFromTrees(trees: DriveNode[], opts?: { localOnly?: boolean; old?: string[] }): Promise<Library>;
   /** Builds the library from the cached trees of the chosen folders; false when nothing is cached. */
   loadCachedLibrary(opts?: { localOnly?: boolean }): Promise<boolean>;
   /**
