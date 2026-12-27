@@ -88,6 +88,10 @@ class Shelf(private val root: File) {
         return !parts.isNullOrEmpty() && parts.map { it.fileId }.all(wholeIn(bookId).map { it.name }::contains)
     }
 
+    /** Whether all of this file is here, in this book. */
+    @Synchronized
+    fun has(bookId: String, part: PartFile): Boolean = wholeIn(bookId).any { it.name == part.fileId }
+
     private fun wholeIn(bookId: String): List<File> = partsOf(bookId).orEmpty().mapNotNull { part ->
         File(folderOf(bookId), part.fileId).takeIf { it.isFile && it.length() == part.size }
     }
