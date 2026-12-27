@@ -47,7 +47,7 @@ jobs:
       - name: Share the checks out
         id: share
         env:
-          CHECKS: ${{ inputs.checks }}
+          CHECKS: ${{ inputs.checks || (github.event_name == 'push' && 'swipe-paused swipe-playing sleep-chapter widget-restart widget-closed forget') || '' }}
         run: |
           jobs=$(node apps/android/scripts/emulator-jobs.mjs "$CHECKS")
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
@@ -127,6 +127,19 @@ jobs:
         if: always()
         run: |
           { echo '```'; cat .superpowers/logs/emulator-check/*/results.txt || echo 'No check has run: see the log.'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # `node apps/android/scripts/emulator-logs.mjs <run>` reads it from here.
+      - name: What the failed checks left, for scripts
+        if: failure()
+        run: |
+          cd .superpowers/logs
+          files=$(cd emulator-check/* 2>/dev/null && for one in *.json; do grep -q '"result": "FAIL"' "$one" && ls "${one%.json}".*; done || true)
+          cp emulator.log emulator-check/* 2>/dev/null || true
+          cd emulator-check/* 2>/dev/null || exit 0
+          tar -czf ../logs.tgz emulator.log $(ls results.txt fake-drive.log 2>/dev/null) $files
+          [ "$(stat -c %s ../logs.tgz)" -lt 40000000 ] || tar -czf ../logs.tgz --exclude='*.mp4' emulator.log $files
+          echo '-----BEGIN BARD LOGS-----'
+          base64 -w 4000 ../logs.tgz
+          echo '-----END BARD LOGS-----'
       - uses: actions/upload-artifact@v4
         if: always()
         with:
