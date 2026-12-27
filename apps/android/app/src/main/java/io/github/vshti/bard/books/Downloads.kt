@@ -193,9 +193,9 @@ class Downloads(
     fun states(): Map<String, Loading> =
         queue.associate { it.bookId to goingOf(it) } + failed.mapValues { Loading.Failed(it.value.second) }
 
-    /** The book that is loading now, for the notification. */
+    /** The book that is loading, or that will be the first to; for the notification. */
     val current: Pair<Wanted, Loading.Going>?
-        @Synchronized get() = loading?.let { it to goingOf(it) }
+        @Synchronized get() = (loading ?: queue.firstOrNull())?.let { it to goingOf(it) }
 
     private fun goingOf(book: Wanted): Loading.Going {
         val isLoading = loading?.bookId == book.bookId

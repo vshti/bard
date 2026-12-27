@@ -114,13 +114,18 @@ class DownloadsTest {
 
     @Test fun showsWhichBookIsLoading() = runBlocking {
         hang()
+        downloads.add(two)
         downloads.add(one)
-        assertNull(downloads.current)
+        downloads.cancel("b2")
+        // The first in line, as a notification is due before anything loads.
+        assertEquals(one to Loading.Going(0, 1500, null), downloads.current)
         val run = launch(Dispatchers.Default) { downloads.run() }
         until { drive.asked().isNotEmpty() }
         assertEquals(one, downloads.current!!.first)
         assertEquals(1500L, downloads.current!!.second.total)
         run.cancelAndJoin()
+        assertEquals(one, downloads.current!!.first)
+        downloads.cancel("b1")
         assertNull(downloads.current)
     }
 

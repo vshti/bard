@@ -29,11 +29,13 @@ import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.drive.signOutIsOnDisk
 import io.github.vshti.bard.drive.toFailure
 import io.github.vshti.bard.drive.toGrant
+import io.github.vshti.bard.books.sharedDownloads
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -109,7 +111,11 @@ class BardPlugin : Plugin() {
         }
     }
 
-    override fun handleOnStart() = screen.start()
+    override fun handleOnStart() {
+        screen.start()
+        scope.launch(Dispatchers.IO) { sharedDownloads(context).resume() }
+    }
+
     override fun handleOnStop() = screen.stop(SystemClock.elapsedRealtime())
 
     override fun handleOnDestroy() {
