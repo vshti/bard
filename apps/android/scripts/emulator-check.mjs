@@ -826,7 +826,11 @@ const CHECKS = {
         return `books after ${(books / SECOND).toFixed(1)} s, covers after ${(covers / SECOND).toFixed(1)} s`;
       };
       for (const ms of [0, 300, 300, 1000]) note(`Drive takes ${ms} ms: ${await startAnew(ms, MINUTE)}`);
-      note(`Drive takes 25 s: ${await startAnew(25 * SECOND, 20 * SECOND)}`);
+      try {
+        note(`Drive takes 25 s: ${await startAnew(25 * SECOND, 20 * SECOND)}`);
+      } finally {
+        await fake('latency', { ms: 0 }); // what follows asks the fake Drive too
+      }
     },
   },
 
