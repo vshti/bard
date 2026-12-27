@@ -60,15 +60,15 @@
 
         <TextView
             android:id="@+id/widget_trouble"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="6dp"
+            android:background="@drawable/widget_note"
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="2"
-            android:shadowColor="#CC000000"
-            android:shadowDy="1"
-            android:shadowRadius="4"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="3dp"
             android:textColor="#FFF"
             android:textSize="12sp"
             android:visibility="gone" />
@@ -185,7 +185,7 @@
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
-                    android:maxLines="1"
+                    android:maxLines="2"
                     android:textColor="#FFF"
                     android:textSize="17sp" />
 

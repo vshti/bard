@@ -268,8 +268,8 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
     if (across) {
         views.show(R.id.widget_cover, picture != null)
         views.show(R.id.widget_scrim, picture != null)
-        // The cover says which book it is.
-        views.show(R.id.widget_book, picture == null)
+        // The cover says which book it is. Without one there is not always room for the title and what is wrong.
+        views.show(R.id.widget_book, picture == null && state.trouble == null)
         views.setTextViewText(R.id.widget_book, state.book)
     } else {
         // A launcher keeps the views when the widget gets another size, and a new maximum alone doesn't lay them out again.
