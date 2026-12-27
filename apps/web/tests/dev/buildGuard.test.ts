@@ -67,9 +67,10 @@ it('the android-demo build sends Drive to the PC and has no service worker', asy
   });
 }, 120_000);
 
-it('control: a demo-mode build does carry FakeDrive (so the check above can fail)', async () => {
+it('control: a demo-mode build does carry FakeDrive and makeEpub (so the check above can fail)', async () => {
   await withBuild('demo', async (files) => {
     const texts = await textOf(files);
     expect(texts.some(([, t]) => /FakeDrive/.test(t))).toBe(true);
+    expect(texts.some(([, t]) => /bard-make-epub/.test(t))).toBe(true);
   });
 }, 120_000);

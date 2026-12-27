@@ -1,6 +1,6 @@
 /**
- * The demo library (plan 1.2 Task 1): eight books, each a folder holding one
- * real fixture audio file and a generated `cover.png`.
+ * The demo library (plan 1.2 Task 1): eight audiobooks, each a folder holding
+ * one real fixture audio file and a generated `cover.png`, and three ebooks.
  *
  *   Audiobooks/
  *     The Lantern Road/          chapters.m4b   (book id = the m4b's file id)
@@ -9,11 +9,13 @@
  *     The Ember Trilogy/         series of 3 (Book 1 - Kindling, 2 - Flame, 3 - Ash)
  *     Tales of the North/        series holding the nested series
  *       Winter Cycle/            (Book 1 - Frost, Book 2 - Thaw)
+ *     Ebooks/                    three EPUBs with covers of their own (`addDemoEbooks`)
  *
  * A file book's id is the audio file's id (m4b rule 1); a folder book's id is
  * its folder's id (mp3 rule 3). `DEMO_IDS` names the books with known states.
  */
 import type { DriveNode } from '../core/types';
+import { makeEpub, type EpubOptions } from './makeEpub';
 
 export type DemoAudio = 'chapters.m4b' | 'id3-chap.mp3' | 'vbr-xing.mp3' | 'cbr-no-xing.mp3';
 export const DEMO_AUDIO: DemoAudio[] = ['chapters.m4b', 'id3-chap.mp3', 'vbr-xing.mp3', 'cbr-no-xing.mp3'];
@@ -32,6 +34,10 @@ export const DEMO_IDS = {
   unavailable: 'demo-gone',
   /** Only in the `chapters` scenario: 12 chapters, badly named. */
   chapters: 'demo-ribbonwood',
+  /** Ebooks: a plain one, one with narration, and one that is protected. */
+  ebook: 'demo-paper-compass',
+  narrated: 'demo-tidewater',
+  locked: 'demo-glass-orchard',
 } as const;
 
 interface DemoBookSpec {
@@ -102,6 +108,27 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
     ]),
   ]);
   return { tree, audioFor, coverHues };
+}
+
+/** Puts the folder with the three ebooks into the demo tree, and their files into `bytes`. */
+export async function addDemoEbooks(
+  tree: DriveNode,
+  bytes: Map<string, Uint8Array>,
+  makeCover: (hue: number) => Promise<Uint8Array>,
+): Promise<void> {
+  const parentId = 'demo-ebooks';
+  const add = async (id: string, hue: number, epub: EpubOptions): Promise<DriveNode> => {
+    const data = await makeEpub({ ...epub, cover: { mime: 'image/png', bytes: await makeCover(hue) } });
+    bytes.set(id, data);
+    return file(id, `${epub.title}.epub`, 'application/epub+zip', parentId, data.length);
+  };
+  tree.children!.push(
+    folder(parentId, 'Ebooks', tree.id, [
+      await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow' }),
+      await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000 }),
+      await add(DEMO_IDS.locked, 50, { title: 'The Glass Orchard', author: 'Mira Holt', drm: true }),
+    ]),
+  );
 }
 
 /**

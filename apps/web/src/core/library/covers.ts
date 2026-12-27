@@ -37,6 +37,16 @@ export function extForMime(mime: string): string {
   return EXT_BY_MIME[mime.toLowerCase()] ?? 'img';
 }
 
+/** What an image is by its first bytes, of the kinds above; null for anything else, also an encrypted one. */
+export function imageMime(bytes: Uint8Array): string | null {
+  const head = String.fromCharCode(...bytes.subarray(0, 12));
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (/^RIFF.{4}WEBP$/s.test(head)) return 'image/webp';
+  if (/^GIF8[79]a/.test(head)) return 'image/gif';
+  return head.startsWith('BM') ? 'image/bmp' : null;
+}
+
 export function bytesToBase64(bytes: Uint8Array): string {
   let bin = '';
   const chunk = 0x8000;

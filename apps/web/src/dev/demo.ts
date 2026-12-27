@@ -28,6 +28,7 @@ import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
 import { MemFs } from './memFs';
 import {
+  addDemoEbooks,
   buildDemoTree,
   chapterBook,
   DEMO_AUDIO,
@@ -177,6 +178,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
+    await addDemoEbooks(tree, bytes, makeCover);
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
       const book = chapterBook(audio.get('vbr-xing.mp3')!, cover.length);

@@ -8,8 +8,10 @@
  */
 import { probe } from '../media/probe';
 import { driveRangeReader } from '../media/rangeReader';
+import { readPackage, type EpubPackage } from '../epub/package';
+import { BadZipError, openZip } from '../epub/zip';
 import { buildChapters } from '../timeline';
-import { CoverCache } from './covers';
+import { CoverCache, imageMime } from './covers';
 import {
   mergeBookMeta,
   parseMetadataJson,
@@ -20,7 +22,7 @@ import {
 import { DriveApiError, type DriveClient } from '../drive/driveClient';
 import type { AppDataStore } from '../sync/syncEngine';
 import type { KeyValueStore } from '../../platform/types';
-import type { Book, BookChapter, BookMeta } from '../types';
+import type { Book, BookChapter, BookMeta, EpubFile } from '../types';
 
 export interface IndexEntry {
   bookId: string;
@@ -41,6 +43,8 @@ export interface IndexEntry {
    * did answer, so reading them again gives nothing new.
    */
   unread?: boolean;
+  /** Plan 4.1: set on an ebook, whose `parts` and `chapters` are empty. `locked`: why it can't be opened. */
+  ebook?: { narrated: boolean; narrationMs?: number; locked?: 'protected' | 'damaged' };
 }
 
 interface IndexFile {
@@ -63,10 +67,10 @@ const LOCAL_KEY = 'library-index';
  * Content identity of a book's parts: per part `fileId:md5||modifiedTime`,
  * joined. Any changed md5 or modifiedTime changes the key and re-triggers
  * probing. Missing md5 (Drive does not always return it) degrades to the
- * modifiedTime identity.
+ * modifiedTime identity. An ebook's one file is its EPUB.
  */
 export function partsKeyOf(book: Book): string {
-  return book.parts
+  return (book.epub ? [book.epub] : book.parts)
     .map((part) => `${part.fileId}:${part.md5 ?? ''}||${part.modifiedTime ?? ''}`)
     .join(',');
 }
@@ -74,6 +78,14 @@ export function partsKeyOf(book: Book): string {
 /** Drive said no, and would again; anything else, an ignored byte range too, may go better later. */
 function isAnswer(err: unknown): boolean {
   return err instanceof DriveApiError && err.status < 500;
+}
+
+/** An EPUB's own cover is left out above this. */
+const MOST_COVER = 10 * 1024 * 1024;
+
+/** The index is shared and read whole, and an EPUB may say anything. */
+function capped(text: string | undefined, most: number): string | undefined {
+  return text?.slice(0, most).replace(/[\uD800-\uDBFF]$/, ''); // no half of a character
 }
 
 export class LibraryIndex {
@@ -273,6 +285,7 @@ export class LibraryIndex {
   }
 
   private async readEntry(book: Book, partsKey: string): Promise<IndexEntry> {
+    if (book.epub) return this.readEbook(book, book.epub, partsKey);
     const { json, opf } = await this.readSidecars(book);
     let unread = false;
     const probes = await this.pool(book.parts, this.probeConcurrency, async (part) => {
@@ -339,6 +352,68 @@ export class LibraryIndex {
       }
     }
 
+    return entry;
+  }
+
+  /** Plan 4.1 Task 4: names, cover and state of an ebook. Only what the file itself says makes it damaged. */
+  private async readEbook(book: Book, epub: EpubFile, partsKey: string): Promise<IndexEntry> {
+    const { json, opf } = await this.readSidecars(book);
+    const ebook: NonNullable<IndexEntry['ebook']> = { narrated: false };
+    let own: EpubPackage | undefined;
+    let cover: Uint8Array | undefined;
+    let unread = false;
+    try {
+      const zip = await openZip(driveRangeReader(this.drive, { id: epub.fileId, size: epub.size }));
+      own = await readPackage(zip);
+      if (own.coverPath && !book.sidecars.cover) {
+        cover = await zip.read(own.coverPath, MOST_COVER).catch((err: unknown) => {
+          if (!(err instanceof BadZipError)) unread = true;
+          return undefined;
+        });
+      }
+    } catch (err) {
+      if (err instanceof BadZipError) ebook.locked = 'damaged';
+      else unread = true;
+    }
+    if (own) {
+      ebook.narrated = own.narrated;
+      if (own.narrationMs !== undefined) ebook.narrationMs = own.narrationMs;
+      if (own.protected) ebook.locked = 'protected';
+    }
+
+    const entry: IndexEntry = {
+      bookId: book.id,
+      partsKey,
+      // Layered here: with two sources, `mergeBookMeta` would drop authors that differ.
+      meta: mergeBookMeta({
+        fileName: book.title,
+        json: {
+          title: json?.title ?? opf?.title ?? capped(own?.title, 500),
+          author: json?.author ?? opf?.author ?? capped(own?.author, 500),
+          narrator: json?.narrator,
+          description: json?.description ?? opf?.description ?? capped(own?.description, 5000),
+          // A number counts in its own series only.
+          ...(json?.series
+            ? { series: json.series, seriesIndex: json.seriesIndex }
+            : { series: capped(own?.series, 500), seriesIndex: own?.seriesIndex }),
+        },
+      }),
+      parts: [],
+      chapters: [],
+      ebook,
+    };
+    const mime = cover && imageMime(cover);
+    if (book.sidecars.cover) {
+      entry.coverFileId = book.sidecars.cover;
+    } else if (cover && mime) {
+      try {
+        entry.coverAppDataName = await this.covers.storeEmbedded(book.id, mime, cover);
+        entry.embeddedCover = true;
+      } catch {
+        unread = true;
+      }
+    }
+    if (unread) entry.unread = true;
     return entry;
   }
 

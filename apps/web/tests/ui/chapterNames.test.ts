@@ -26,6 +26,7 @@ const TWELVE = ['Prologue', ...Array.from({ length: 10 }, (_, i) => `Part ${i + 
 
 function loaded(chapters: Chapter[] | null, title = { original: 'ribbonwood_64k', current: 'Ribbonwood' }): BookForEdit {
   return {
+    ebook: false,
     title,
     author: { original: '', current: '' },
     series: { original: null, current: null },

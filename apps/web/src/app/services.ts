@@ -10,7 +10,7 @@ import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
-import type { Overrides } from '../core/types';
+import { isEbook, type Overrides } from '../core/types';
 import { TOKEN_KEY, TREE_KEY } from '../core/library/scan';
 import { COVER_KEY_PREFIX } from '../core/library/covers';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
@@ -51,6 +51,7 @@ const CACHE_KEYS = ['library-index', TREE_KEY, TOKEN_KEY, OVERRIDES_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
 
 export interface AppServices {
+  /** Does nothing for an ebook: no place is written for one. */
   markFinished(bookId: string, finished: boolean): Promise<void>;
   /** Resolves the open conflict with the chosen entry, then plays from it. */
   chooseConflict(choice: ConflictEntry): Promise<void>;
@@ -120,11 +121,12 @@ export function createServices(ctx: AppContext): AppServices {
 
   return {
     async markFinished(bookId, finished) {
+      const book = get(library).books[bookId];
+      if (book && isEbook(book)) return;
       if (ctx.handover) await ctx.handover.ready();
       if (get(controllerState)?.bookId === bookId) {
         await ctx.controller.markFinished(finished);
       } else {
-        const book = get(library).books[bookId];
         await ctx.sync.setFinished(bookId, finished, book?.parts[0]?.fileId ?? '');
       }
       void ctx.requestFlush();

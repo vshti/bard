@@ -9,7 +9,7 @@
  * Global constraint honoured: reads go through `DriveClient`, so the access
  * token only ever rides in the Authorization header, never in a URL.
  */
-import type { DriveClient } from '../drive/driveClient';
+import { RangeNotHonouredError, type DriveClient } from '../drive/driveClient';
 
 export interface RangeReader {
   /** Total size of the underlying file in bytes. */
@@ -73,6 +73,8 @@ export function driveRangeReader(
         const data = await block(index);
         const from = pos - index * blockSize;
         const take = Math.min(data.length - from, end - pos);
+        // The file in Drive is shorter than `size`: it changed since it was listed.
+        if (take <= 0) throw new RangeNotHonouredError('Drive returned less than the byte range');
         out.set(data.subarray(from, from + take), pos - offset);
         pos += take;
       }

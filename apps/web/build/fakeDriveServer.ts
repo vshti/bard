@@ -21,7 +21,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { FakeDrive, MY_DRIVE_ID } from '../src/dev/fakeDrive';
-import { buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
+import { addDemoEbooks, buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
 
 const HOST = '127.0.0.1';
 /** The origins of the app's own screens; no other page gets to read an answer. */
@@ -58,6 +58,7 @@ export async function demoDrive(): Promise<FakeDrive> {
   const bytes = new Map<string, Uint8Array>();
   for (const [fileId, name] of audioFor) bytes.set(fileId, audio.get(name)!);
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
+  await addDemoEbooks(tree, bytes, async () => cover);
   const drive = new FakeDrive({ tree, bytes });
   drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
   addBookOfTwoFiles(drive, audio.get('cbr-no-xing.mp3')!);
