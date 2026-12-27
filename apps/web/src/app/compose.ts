@@ -55,6 +55,7 @@ import {
   setAppContext,
   settings,
   silence,
+  sleepExtended,
   type AppContext,
 } from '../ui/stores/app';
 import { describeSignInError } from '../ui/signInErrors';
@@ -213,6 +214,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         }
       : {}),
     now: deps.now && (() => deps.now!().getTime()),
+    onExtended: (leftMs) => sleepExtended.set(leftMs),
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.
       autoDelete: () => get(settings).autoDeleteFinished,

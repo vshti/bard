@@ -17,7 +17,7 @@ import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
 import { DEFAULT_SETTINGS, WEB_FEATURES, authState, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
 import { updateReady } from '../../src/app/serviceWorker';
 import type { DownloadStatus } from '../../src/platform/types';
-import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
+import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../src/ui/stores/playerPrefs';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {
@@ -53,6 +53,7 @@ beforeEach(() => {
   pauseOnUnplug.set(true);
   resumeAfterCall.set(true);
   downloadOnWifiOnly.set(true);
+  shakeToExtend.set(true);
 });
 afterEach(() => {
   cleanup();
@@ -198,6 +199,15 @@ describe('downloads on the phone', () => {
 });
 
 describe('Settings on the phone', () => {
+  it('extends the sleep timer with a shake, unless chosen otherwise on this phone', async () => {
+    h.ctx = makeCtx('signed-in', 'root');
+    render(SettingsScreen);
+    const shake = screen.getByRole('checkbox', { name: 'Shake to extend sleep timer' }) as HTMLInputElement;
+    expect(shake.checked).toBe(true);
+    await fireEvent.click(shake);
+    expect(localStorage.getItem('bard-shake-to-extend')).toBe('false');
+  });
+
   it('downloads on Wi-Fi only, unless chosen otherwise on this phone', async () => {
     const ctx = makeCtx('signed-in', 'root');
     h.ctx = ctx;
@@ -234,7 +244,7 @@ describe('Settings on the phone', () => {
     platformHas.set(WEB_FEATURES);
     h.ctx = makeCtx('signed-in', 'root');
     const { container } = render(SettingsScreen);
-    expect(screen.queryByRole('checkbox', { name: /headphones|call|Wi-Fi/ })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /headphones|call|Wi-Fi|shake/i })).toBeNull();
     expect(container.textContent).toMatch(/Google key/);
   });
 });

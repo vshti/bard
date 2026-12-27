@@ -157,6 +157,10 @@ export class FakeBard implements BardPlugin {
   tapWidget(bookId: string): void {
     this.event({ type: 'openPlayer', bookId });
   }
+  /** Shaken, while the page has the player. */
+  shake(): void {
+    this.event({ type: 'action', action: 'extendSleep', atMs: Date.now() });
+  }
   /** The notification of a download was tapped. */
   tapDownload(): void {
     this.event({ type: 'openDownloads' });

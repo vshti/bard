@@ -13,6 +13,7 @@ import {
   PLAYER_BACKGROUND_KEY,
   PLAYER_CONTROLS_KEY,
   RESUME_AFTER_CALL_KEY,
+  SHAKE_TO_EXTEND_KEY,
   TAP_HINT_KEY,
 } from '../../platform/web/storageKeys';
 
@@ -71,6 +72,8 @@ export const keepScreenOn: Writable<boolean> = persistedStore<boolean>(KEEP_SCRE
 /** Plan 3.1 Task 11: of the phone, so not synced. The hand-over tells them to the part that plays. */
 export const pauseOnUnplug: Writable<boolean> = persistedStore<boolean>(PAUSE_ON_UNPLUG_KEY, true, parseBoolean);
 export const resumeAfterCall: Writable<boolean> = persistedStore<boolean>(RESUME_AFTER_CALL_KEY, true, parseBoolean);
+/** Plan 3.2: a shake of the phone adds to the sleep timer. */
+export const shakeToExtend: Writable<boolean> = persistedStore<boolean>(SHAKE_TO_EXTEND_KEY, true, parseBoolean);
 /** Plan 3.2: of the phone too; the downloads tell it to the part that makes them. */
 export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOWNLOAD_ON_WIFI_ONLY_KEY, true, parseBoolean);
 

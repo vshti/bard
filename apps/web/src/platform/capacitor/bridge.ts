@@ -16,6 +16,8 @@ export type Progress = Pick<Handoff, 'record' | 'base' | 'unsent' | 'question' |
 export interface PhoneSettings {
   resumeAfterCall: boolean;
   pauseOnUnplug: boolean;
+  /** A shake adds to the sleep timer. */
+  shake: boolean;
 }
 
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
@@ -100,7 +102,7 @@ export interface Handoff {
     skipSilence: boolean;
     volumeBoost: boolean;
     followLastPosition: boolean;
-  } & PhoneSettings; // these count only until `setPhone` was heard once
+  } & Omit<PhoneSettings, 'shake'>; // these count only until `setPhone` was heard once
 }
 
 /** A place listened to natively. */
@@ -330,7 +332,9 @@ export type NativeEvent =
   | { type: 'action'; action: 'back'; atMs: number }
   | { type: 'action'; action: 'forward'; atMs: number }
   | { type: 'action'; action: 'seek'; partIndex: number; offsetMs: number; atMs: number }
-  | { type: 'action'; action: 'sleep'; sleep: Handoff['sleep']; atMs: number };
+  | { type: 'action'; action: 'sleep'; sleep: Handoff['sleep']; atMs: number }
+  /** The phone was shaken while a sleep timer ran. */
+  | { type: 'action'; action: 'extendSleep'; atMs: number };
 
 /** The colours of a cover for the widget, each as `#rrggbb`. */
 export interface CoverTint {

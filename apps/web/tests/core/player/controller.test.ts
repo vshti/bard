@@ -183,6 +183,7 @@ const ASK = { settings: { followLastPosition: false } };
 function makeController(
   opts: {
     onFinished?: (bookId: string) => void;
+    onExtended?: (leftMs: number) => void;
     artworkFor?: (bookId: string) => Promise<string | null>;
     settings?: Partial<Settings>;
   } = {},
@@ -196,6 +197,7 @@ function makeController(
     settings: () => settings,
     sourcesFor,
     onFinished: opts.onFinished,
+    onExtended: opts.onExtended,
     artworkFor: opts.artworkFor,
   });
   let latest: ControllerState | undefined;
@@ -386,6 +388,41 @@ describe('PlayerController sleep timer', () => {
     vi.advanceTimersByTime(60_000); // t = 40 min → fires
     expect(player.pauseCalls).toBe(1);
     expect(state().sleepRemainingMs).toBeNull();
+  });
+
+  it('extendSleep ends a fade at once', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(55_000);
+    expect(player.volumes.at(-1)).toBeLessThan(1);
+    controller.extendSleep(10);
+    expect(player.volumes.at(-1)).toBe(1);
+  });
+
+  it('extendSleep makes the end of the chapter a timer of what is left of it and more, at the speed it plays', async () => {
+    const { controller, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter' });
+    const left = 30_000 - state().bookMs;
+    controller.setSpeed(2);
+    controller.extendSleep(10);
+    expect(state().sleep).toMatchObject({ kind: 'minutes' });
+    expect(state().sleepRemainingMs).toBe(left / 2 + 10 * 60_000);
+  });
+
+  it('a shake adds ten minutes and says so, but not without a timer', async () => {
+    const onExtended = vi.fn();
+    const { controller, player } = makeController({ onExtended });
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    player.handlers!.extendSleep!();
+    expect(onExtended).not.toHaveBeenCalled();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 5 });
+    player.handlers!.extendSleep!();
+    expect(onExtended.mock.calls).toEqual([[15 * 60_000]]);
   });
 
   it('extendSleep is a no-op with no active minutes timer', async () => {

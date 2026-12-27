@@ -229,6 +229,7 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             Action.Forward -> event.put("action", "forward")
             is Action.Seek -> event.put("action", "seek").putSpot(action.to)
             is Action.SetSleep -> event.put("action", "sleep").put("sleep", action.sleep.toJson())
+            Action.ExtendSleep -> event.put("action", "extendSleep")
         }
         tell(event)
         return true

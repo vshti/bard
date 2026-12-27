@@ -49,7 +49,7 @@ test('changed with no book open: the headphones are pulled, and it stops', async
   const before = handoffs.length;
   pauseOnUnplug.set(true);
   await rest();
-  expect(phone.native.phone).toEqual({ resumeAfterCall: true, pauseOnUnplug: true });
+  expect(phone.native.phone).toEqual({ resumeAfterCall: true, pauseOnUnplug: true, shake: true });
   expect([phone.native.handoff, handoffs.length]).toEqual([handoff, before]); // the place was not touched
   await phone.leave();
   await wait(16_000);
@@ -62,13 +62,13 @@ test('changed with no book open: the headphones are pulled, and it stops', async
 
 test('the start tells them, and only a change tells them again', async () => {
   const told = (): number => phone.page.calls.filter((c) => c === 'setPhone').length;
-  expect([phone.native.phone, told()]).toEqual([{ resumeAfterCall: true, pauseOnUnplug: false }, 1]);
+  expect([phone.native.phone, told()]).toEqual([{ resumeAfterCall: true, pauseOnUnplug: false, shake: true }, 1]);
   resumeAfterCall.set(true);
   await phone.open();
   expect(told()).toBe(1);
   resumeAfterCall.set(false);
   await rest();
-  expect([phone.native.phone, told()]).toEqual([{ resumeAfterCall: false, pauseOnUnplug: false }, 2]);
+  expect([phone.native.phone, told()]).toEqual([{ resumeAfterCall: false, pauseOnUnplug: false, shake: true }, 2]);
 });
 
 test('what did not arrive is told again, and the last word counts', async () => {
@@ -79,7 +79,7 @@ test('what did not arrive is told again, and the last word counts', async () => 
   await wait(3_000);
   delete phone.page.fails.setPhone;
   await wait(5_000);
-  expect(phone.native.phone).toEqual({ resumeAfterCall: false, pauseOnUnplug: true });
+  expect(phone.native.phone).toEqual({ resumeAfterCall: false, pauseOnUnplug: true, shake: true });
 });
 
 test('off screen it does not go on trying, but once Bard is back', async () => {

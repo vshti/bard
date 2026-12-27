@@ -94,6 +94,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
     ).also {
         shared = it
         painter = WidgetPainter(app, it).also(it::add)
+        it.add(ShakeSensor(app, it))
     }
 }
 

@@ -67,6 +67,8 @@ const SAVE_INTERVAL_MS = 20_000;
 
 /** A12: the volume fades linearly to 0 over the last 10 s before a sleep pause. */
 const SLEEP_FADE_MS = 10_000;
+/** Plan 3.2: what a shake adds to the sleep timer. */
+const SHAKE_MINUTES = 10;
 
 /** Plan 1.5 Task 2 (R1): how often an answer Drive has overtaken is given anew. */
 const ANSWER_RETRIES = 2;
@@ -234,6 +236,8 @@ export interface ControllerDeps {
   now?: () => number;
   /** A13: called after `markFinished(true)`; Task 15 uses it to remove downloads. */
   onFinished?: (bookId: string) => void;
+  /** Plan 3.2: a shake gave the sleep timer more; it has `leftMs` now. */
+  onExtended?: (leftMs: number) => void;
   /** Plan 1.1 Task 7: lock-screen artwork (`CoverCache.getCoverUrl`). */
   artworkFor?: (bookId: string) => Promise<string | null>;
   /**
@@ -321,6 +325,7 @@ export class PlayerController {
   private readonly sourcesFor: (bookId: string, entry: IndexEntry) => PlaySource[];
   private readonly now: () => number;
   private readonly onFinished?: (bookId: string) => void;
+  private readonly onExtended?: (leftMs: number) => void;
   private readonly artworkFor?: (bookId: string) => Promise<string | null>;
   private readonly lookAgain?: (bookId: string) => Promise<FreshParts | null>;
   private readonly ownsPlace?: () => Promise<boolean>;
@@ -420,6 +425,7 @@ export class PlayerController {
     this.sourcesFor = deps.sourcesFor;
     this.now = deps.now ?? (() => Date.now());
     this.onFinished = deps.onFinished;
+    this.onExtended = deps.onExtended;
     this.artworkFor = deps.artworkFor;
     this.lookAgain = deps.lookAgain?.bind(deps);
     this.ownsPlace = deps.ownsPlace;
@@ -470,6 +476,11 @@ export class PlayerController {
         void this.moveTo({ partIndex, offsetMs: Math.max(0, partMs) }, null);
       },
       setSleep: (t) => this.setSleepTimer(t),
+      extendSleep: () => {
+        this.extendSleep(SHAKE_MINUTES);
+        const left = this.sleepRemainingMs();
+        if (left !== null) this.onExtended?.(left);
+      },
     });
 
     this.state = {
@@ -2012,9 +2023,20 @@ export class PlayerController {
     this.pushState();
   }
 
-  /** Adds minutes to an active minutes timer; a no-op when none is running. */
+  /**
+   * Adds minutes to a running timer; a no-op when none is. The end of the chapter becomes a timer of what is left of
+   * it and that: who wants more wants to hear more than the chapter.
+   */
   extendSleep(minutes: number): void {
+    if (this.hold) return;
+    if (this.sleep?.kind === 'endOfChapter' && this.sleepEndMs !== null) {
+      // With a guessed length nobody knows how much is left.
+      const left = this.book.read ? Math.max(0, this.sleepEndMs - this.currentBookMs) / this.speed : 0;
+      this.setSleepTimer({ kind: 'minutes', minutes: minutes + left / 60_000 });
+      return;
+    }
     if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
+    this.restoreVolume();
     this.sleepEndsAtMs += minutes * 60_000;
     this.pushState();
   }

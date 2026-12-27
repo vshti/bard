@@ -99,6 +99,8 @@ export interface PlayerActionHandlers {
   seekTo(ms: number, partIndex?: number): void;
   /** Plan 3.1: the sleep button of the notification. */
   setSleep?(t: SleepTimer): void;
+  /** Plan 3.2: the phone was shaken. */
+  extendSleep?(): void;
 }
 
 /** Platform audio player (Task 12). Implemented by `WebPlayer` on web. */

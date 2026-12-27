@@ -9,6 +9,7 @@ import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
 import io.github.vshti.bard.keep.PhoneSettings
+import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.TestDisk
 import io.github.vshti.bard.keep.Unusable
 import io.github.vshti.bard.keep.goTo
@@ -19,6 +20,7 @@ import io.github.vshti.bard.keep.record
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.entryOf
 import io.github.vshti.bard.place.isoOf
+import io.github.vshti.bard.play.Action
 import io.github.vshti.bard.play.Bard
 import io.github.vshti.bard.play.PlayState
 import io.github.vshti.bard.play.Trouble
@@ -443,7 +445,7 @@ class CallsTest {
                 val page = Window(this, Stage(playback, clock, scope))
                 page.opens()
                 page.signedOut = true
-                page.calls.setPhone(JSONObject().put("resumeAfterCall", false).put("pauseOnUnplug", true))
+                page.calls.setPhone(JSONObject().put("resumeAfterCall", false).put("pauseOnUnplug", true).put("shake", false))
                 assertEquals("bad-call", code { page.calls.setPhone(json("resumeAfterCall", true)) })
                 page.calls.signOut() // nothing of the account's
             }
@@ -451,7 +453,7 @@ class CallsTest {
         runTest {
             Bard(this, disk).run {
                 keep.read().await()
-                assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true), keep.state!!.phone)
+                assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true, shake = false), keep.state!!.phone)
             }
         }
     }
@@ -551,7 +553,9 @@ class CallsTest {
         session.seekInChapter(HOUR + MIN)
         session.nextSleep()
         pass(SECOND)
-        assertEquals(listOf("play", "forward", "back", "seek", "sleep"), page.of("action").map { it.getString("action") })
+        playback.setSleep(Sleep.EndOfChapter)
+        assertTrue(page.stage.action(Action.ExtendSleep))
+        assertEquals(listOf("play", "forward", "back", "seek", "sleep", "extendSleep"), page.of("action").map { it.getString("action") })
         page.of("action")[3].run { assertEquals(1 to MIN, getInt("partIndex") to getLong("offsetMs")) }
         assertEquals("minutes", page.of("action")[4].getJSONObject("sleep").getString("kind"))
         assertEquals(clock.nowMs() - SECOND, page.of("action")[0].getLong("atMs"))

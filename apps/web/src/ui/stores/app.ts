@@ -194,6 +194,8 @@ export const openFailed: Writable<{ book: Book; unsavedIn?: string } | null> = w
 export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle');
 /** Play was asked for, but nothing is heard; null again in a pause. */
 export const silence: Writable<Silence | null> = writable(null);
+/** Plan 3.2: what the sleep timer has since a shake just now. The player says it and takes it away. */
+export const sleepExtended: Writable<number | null> = writable(null);
 /** So long nothing is said of that: a start or a seek is no silence. */
 const SILENCE_SHOWS_MS = 600;
 /** What to show in place of a chapter while Play has brought no sound; empty otherwise. */
