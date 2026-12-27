@@ -796,6 +796,38 @@ const CHECKS = {
     },
   },
 
+  'covers-first': {
+    title: 'Started anew, Bard shows its books and covers before Drive has answered',
+    async run(note) {
+      const seen = `(() => {
+        const count = (which) => document.querySelectorAll(which).length;
+        return { at: Math.round(performance.now()), books: count('.tile'), covers: count('.tile .cover[style*="blob:"], .tile .stack-front[style*="blob:"]') };
+      })()`;
+      const look = () => page(seen).catch(() => null);
+      const all = await until('the covers', MINUTE, async () => { const s = await look(); return s?.books && s.covers === s.books && s; });
+      await sleep(8 * SECOND); // what was read is stored by then
+      /** From a cold start: when the page had all books, and when all covers. */
+      const startAnew = async (latencyMs, limit) => {
+        await fake('latency', { ms: latencyMs });
+        await key('HOME');
+        await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+        await sleep(SECOND);
+        await shell(`am force-stop ${APP}`);
+        await until('the end of the process', 10 * SECOND, async () => !(await pid()));
+        await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity`);
+        let books = null;
+        const covers = await until('all covers', limit, async () => {
+          const s = await look();
+          if (s?.books) books ??= s.at;
+          return s && s.covers >= Math.min(all.books, s.books) && s.covers > 0 && s.at;
+        }, 50);
+        return `books after ${(books / SECOND).toFixed(1)} s, covers after ${(covers / SECOND).toFixed(1)} s`;
+      };
+      for (const ms of [0, 300, 300, 1000]) note(`Drive takes ${ms} ms: ${await startAnew(ms, MINUTE)}`);
+      note(`Drive takes 25 s: ${await startAnew(25 * SECOND, 20 * SECOND)}`);
+    },
+  },
+
   'swipe-paused': {
     title: 'Swiped away while it is paused',
     async run(note) {
@@ -1416,38 +1448,6 @@ const CHECKS = {
       await sleep(8 * SECOND);
       await tapWidget('Pause');
       note(await inDrive(LONG, (await untilPaused()).ms));
-    },
-  },
-
-  'covers-first': {
-    title: 'Started anew, Bard shows its books and covers before Drive has answered',
-    async run(note) {
-      const seen = `(() => {
-        const count = (which) => document.querySelectorAll(which).length;
-        return { at: Math.round(performance.now()), books: count('.tile'), covers: count('.tile .cover[style*="blob:"], .tile .stack-front[style*="blob:"]') };
-      })()`;
-      const look = () => page(seen).catch(() => null);
-      const all = await until('the covers', MINUTE, async () => { const s = await look(); return s?.books && s.covers === s.books && s; });
-      await sleep(8 * SECOND); // what was read is stored by then
-      /** From a cold start: when the page had all books, and when all covers. */
-      const startAnew = async (latencyMs, limit) => {
-        await fake('latency', { ms: latencyMs });
-        await key('HOME');
-        await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
-        await sleep(SECOND);
-        await shell(`am force-stop ${APP}`);
-        await until('the end of the process', 10 * SECOND, async () => !(await pid()));
-        await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity`);
-        let books = null;
-        const covers = await until('all covers', limit, async () => {
-          const s = await look();
-          if (s?.books) books ??= s.at;
-          return s && s.covers >= Math.min(all.books, s.books) && s.covers > 0 && s.at;
-        }, 50);
-        return `books after ${(books / SECOND).toFixed(1)} s, covers after ${(covers / SECOND).toFixed(1)} s`;
-      };
-      for (const ms of [0, 300, 300, 1000]) note(`Drive takes ${ms} ms: ${await startAnew(ms, MINUTE)}`);
-      note(`Drive takes 25 s: ${await startAnew(25 * SECOND, 20 * SECOND)}`);
     },
   },
 
