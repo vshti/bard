@@ -12,7 +12,7 @@ declare const phone: PagePhone;
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'mayWrite', 'putHandoff', 'putProgress',
-  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'isSignedIn', 'getToken', 'signIn', 'signOut',
+  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'getToken', 'signIn', 'signOut',
 ];
 
 /** What Android puts into the page before the app runs. */
@@ -70,22 +70,49 @@ test('the first start: sign in, choose the folder, no key', async ({ page }) => 
   await chooseFolder(page);
 });
 
-test('nothing for downloads, and the two switches of the phone', async ({ page }) => {
+test('downloads: from the menu, waiting, on its way, failed, there, and gone', async ({ page }) => {
   await gotoLibrary(page);
-  await expect(page.getByText(/download/i)).toHaveCount(0);
   await openBook(page, 'The Lantern Road');
   await wakePhone(page);
   await page.getByRole('button', { name: 'Book menu' }).click();
-  await expect(page.getByRole('button', { name: /Mark finished/ })).toBeVisible();
-  await expect(page.getByText(/download/i)).toHaveCount(0);
-  await back(page);
+  await page.getByRole('button', { name: /^Download \(/ }).click();
+  await page.evaluate(() => (location.hash = '#/downloads'));
+  const row = page.getByRole('listitem').filter({ hasText: 'The Lantern Road' });
+  await expect(row).toContainText('0%');
+  const id = await page.evaluate(() => [...phone.bard.account.loading.keys()][0]!);
+  await page.evaluate((id) => phone.bard.downloadGoes(id, 1000, 'wifi'), id);
+  await expect(row).toContainText('Waiting for Wi-Fi');
+  await expect(page.getByText('Downloads are removed if you uninstall Bard.')).toBeVisible();
+  await page.evaluate((id) => phone.bard.downloadFails(id, 'changed'), id);
+  await expect(row).toContainText('This file changed in Drive. Refresh your library, then retry');
+  for (const width of [360, 412]) {
+    await page.setViewportSize({ width, height: 780 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    const title = (await row.locator('.dl-title').boundingBox())!;
+    expect(title.width).toBeGreaterThan(110); // the reason leaves room for it
+    await expect(row.getByRole('button', { name: 'Cancel' })).toBeInViewport({ ratio: 1 });
+  }
+  await row.getByRole('button', { name: 'Retry' }).click();
+  await expect(row).toContainText('0%');
+  await page.evaluate((id) => phone.bard.downloadEnds(id), id);
+  await row.getByRole('button', { name: 'Remove The Lantern Road' }).click();
+  await expect(page.getByText(/No downloads yet/)).toBeVisible();
+});
+
+test('the switches of the phone', async ({ page }) => {
+  await gotoLibrary(page);
   await page.evaluate(() => (location.hash = '#/settings'));
-  await expect(page.getByText(/download/i)).toHaveCount(0);
+  const wifi = page.getByLabel('Download on Wi-Fi only');
+  await expect(wifi).toBeChecked();
+  await wifi.uncheck();
+  await expect.poll(() => page.evaluate(() => phone.bard.account.wifiOnly)).toBe(false);
   await expect(page.getByLabel('Pause when headphones disconnect')).toBeChecked();
   const afterCall = page.getByLabel('Resume after a call');
   await expect(afterCall).toBeChecked();
   await afterCall.uncheck();
-  await expect.poll(() => page.evaluate(() => phone.native.phone)).toEqual({ pauseOnUnplug: true, resumeAfterCall: false });
+  await expect.poll(() => page.evaluate(() => phone.native.phone)).toEqual({ pauseOnUnplug: true, resumeAfterCall: false, shake: true });
+  await page.getByLabel('Shake to extend sleep timer').uncheck();
+  await expect.poll(() => page.evaluate(() => phone.native.phone?.shake)).toBe(false);
 });
 
 test('it plays through the native part, and shows what was heard with the screens away', async ({ page }) => {

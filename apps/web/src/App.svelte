@@ -24,7 +24,7 @@ import type { IconName } from './ui/icons/paths';
 import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
-import { installWidgetTaps } from './ui/widgetTaps';
+import { installOutsideTaps } from './ui/outsideTaps';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, type LayerPhase } from './ui/playerLayer';
@@ -125,7 +125,7 @@ onMount(() => {
   void boot().then(() => {
     const ctx = getAppContext();
     if (!ctx?.backButton || gone) return;
-    const stops = [installAndroidBack(ctx), installWidgetTaps(ctx), keepFieldInView()];
+    const stops = [installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
   });
   return () => {

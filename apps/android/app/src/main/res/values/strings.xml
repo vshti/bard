@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">Bard</string>
     <string name="channel_playing">Playing</string>
+    <string name="channel_downloads">Downloads</string>
+    <string name="downloading">Downloading %1$s</string>
+    <string name="download_cancel">Cancel</string>
     <string name="button_back">Back</string>
     <string name="button_forward">Forward</string>
     <string name="sleep_off">Sleep timer: off</string>

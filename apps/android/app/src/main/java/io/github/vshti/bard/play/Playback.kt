@@ -89,6 +89,9 @@ sealed interface Action {
     data object Forward : Action
     data class Seek(val to: Spot) : Action
     data class SetSleep(val sleep: Sleep?) : Action
+
+    /** Ten minutes more on the timer. */
+    data object ExtendSleep : Action
 }
 
 /** Called on the player's thread. */
@@ -259,6 +262,9 @@ class Playback(
     val sleep: Sleep?
         get() = sleepTimer.sleep?.takeUnless { !wants && it is Sleep.Minutes && it.endsAtMs <= clock.nowMs() }
 
+    /** A shake would do something: there is sound, and a timer that ends it. */
+    val feelsShakes: Boolean get() = hasSound && sleep != null && keep.state?.onPhone?.shake != false
+
     val settings: HandedSettings? get() = keep.state?.handoff?.settings
 
     /** The book to show and the place in it: what is loaded, else what Play would start with. */
@@ -371,6 +377,13 @@ class Playback(
 
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { startSleep(it) } }
 
+        /** The phone was shaken. False when that means nothing now. */
+        fun extendSleep(): Boolean {
+            if (!feelsShakes) return false
+            byOwner(Action.ExtendSleep) { startSleep(extended(sleep, clock.nowMs(), leftInChapterMs())) }
+            return true
+        }
+
         private inline fun byOwner(action: Action, own: () -> Unit) {
             if (keep.mayWebWrite() && listeners.any { it.action(action) }) return
             own()
@@ -477,6 +490,7 @@ class Playback(
     fun setPhone(phone: PhoneSettings): Deferred<Unit> = scope.async {
         val onDisk = keep.setPhone(phone).await()
         applySettings()
+        changed()
         if (!onDisk) throw IOException("not on disk")
     }
 
@@ -1099,6 +1113,13 @@ class Playback(
     }
 
     // ---- the sleep timer
+
+    /** As long as it takes to hear it; null when a length is only a guess. */
+    private fun leftInChapterMs(): Long? {
+        follow()
+        val left = chapterEndMs.takeIf { files.read && it != Long.MAX_VALUE }?.minus(bookMs) ?: return null
+        return (maxOf(0, left) / speed).toLong()
+    }
 
     private fun startSleep(sleep: Sleep?) {
         sleepTimer.set(sleep, chapterEndMs)

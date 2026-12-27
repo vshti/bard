@@ -16,6 +16,8 @@ export type Progress = Pick<Handoff, 'record' | 'base' | 'unsent' | 'question' |
 export interface PhoneSettings {
   resumeAfterCall: boolean;
   pauseOnUnplug: boolean;
+  /** A shake adds to the sleep timer. */
+  shake: boolean;
 }
 
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
@@ -100,7 +102,7 @@ export interface Handoff {
     skipSilence: boolean;
     volumeBoost: boolean;
     followLastPosition: boolean;
-  } & PhoneSettings; // these count only until `setPhone` was heard once
+  } & Omit<PhoneSettings, 'shake'>; // these count only until `setPhone` was heard once
 }
 
 /** A place listened to natively. */
@@ -284,8 +286,39 @@ export interface BardNative {
 /** Why the player stopped by itself. `Trouble.kt` has the same names. */
 export type Trouble = PlayerTrouble;
 
+export type DownloadWaits = 'wifi' | 'connection' | 'turn';
+export type DownloadWhy = 'signin' | 'full' | 'gone' | 'changed' | 'other';
+
+/** How a download goes. `done` and `total` in bytes. `DownloadCalls.kt` has the same names. */
+export interface NativeDownload {
+  bookId: string;
+  state: 'downloading' | 'done' | 'none' | 'error';
+  done?: number;
+  total?: number;
+  waits?: DownloadWaits | null;
+  why?: DownloadWhy;
+}
+
+/** A file on the phone, as Drive listed it when it was asked for. */
+export interface DownloadedPart {
+  fileId: string;
+  size: number;
+  md5: string | null;
+  modified: string | null;
+}
+
+/** All downloads there are. `freeBytes`: what more of them fits; some room is left to the phone. */
+export interface NativeDownloads {
+  whole: { bookId: string; parts: DownloadedPart[]; bytes: number }[];
+  loading: NativeDownload[];
+  freeBytes: number;
+}
+
 /** What the page hears of the native part, in the order in which it happened. */
 export type NativeEvent =
+  | ({ type: 'download' } & NativeDownload)
+  /** The notification of a download was tapped. */
+  | { type: 'openDownloads' }
   | { type: 'screen'; shown: boolean; atMs: number }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
   | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }
@@ -307,7 +340,9 @@ export type NativeEvent =
   | { type: 'action'; action: 'back'; atMs: number }
   | { type: 'action'; action: 'forward'; atMs: number }
   | { type: 'action'; action: 'seek'; partIndex: number; offsetMs: number; atMs: number }
-  | { type: 'action'; action: 'sleep'; sleep: Handoff['sleep']; atMs: number };
+  | { type: 'action'; action: 'sleep'; sleep: Handoff['sleep']; atMs: number }
+  /** The phone was shaken while a sleep timer ran. */
+  | { type: 'action'; action: 'extendSleep'; atMs: number };
 
 /** The colours of a cover for the widget, each as `#rrggbb`. */
 export interface CoverTint {
@@ -357,6 +392,19 @@ export interface BardPlugin {
   returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
   /** For the notification. Null: the book has none any more. */
   putCover(options: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void>;
+
+  /** Queues the book, or tries it again. The rest comes as events. */
+  download(options: {
+    bookId: string;
+    title: string;
+    parts: { fileId: string; size: number; md5?: string; modified?: string }[];
+  }): Promise<void>;
+  /** Ends it, and deletes what is there of it. */
+  cancelDownload(options: { bookId: string }): Promise<void>;
+  /** Resolves once the files are gone. */
+  removeDownload(options: { bookId: string }): Promise<void>;
+  setDownloads(options: { wifiOnly: boolean }): Promise<void>;
+  downloads(): Promise<NativeDownloads>;
 
   /** False after a sign-out and before the first sign-in. It asks nobody. */
   isSignedIn(): Promise<{ signedIn: boolean }>;

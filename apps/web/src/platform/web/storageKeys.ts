@@ -48,3 +48,7 @@ export const KEEP_SCREEN_ON_KEY = 'bard-keep-screen-on';
 /** Plan 3.1 Task 11: what the sound on this phone does when headphones go, and after a call. */
 export const PAUSE_ON_UNPLUG_KEY = 'bard-pause-on-unplug';
 export const RESUME_AFTER_CALL_KEY = 'bard-resume-after-call';
+/** Plan 3.2 Task 5: whether this phone downloads over Wi-Fi alone. */
+export const DOWNLOAD_ON_WIFI_ONLY_KEY = 'bard-download-on-wifi-only';
+/** Plan 3.2 Task 6: whether a shake adds to the sleep timer. */
+export const SHAKE_TO_EXTEND_KEY = 'bard-shake-to-extend';

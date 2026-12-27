@@ -84,6 +84,7 @@ export class NativePlayer implements PlatformPlayer {
     else if (e.action === 'back') h.seekBackward();
     else if (e.action === 'forward') h.seekForward();
     else if (e.action === 'seek') h.seekTo(e.offsetMs, e.partIndex);
+    else if (e.action === 'extendSleep') h.extendSleep?.();
     else h.setSleep?.(timerOf(e.sleep));
   }
 

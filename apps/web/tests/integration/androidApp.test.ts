@@ -8,7 +8,7 @@ import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ConflictEntry, ProgressRecord } from '../../src/core/sync/records';
 import type { FakeBard, Method } from '../fakes/fakeBard';
-import { authState, controllerState, library, openResult, positionMove, settings } from '../../src/ui/stores/app';
+import { authState, controllerState, library, openResult, positionMove, settings, sleepExtended } from '../../src/ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall } from '../../src/ui/stores/playerPrefs';
 import { Phone, rest, wait } from './androidPhone';
 import { BOOK, remoteRecord } from './devices';
@@ -141,9 +141,9 @@ describe('the start', () => {
     resumeAfterCall.set(true);
   });
 
-  test('without native covers, downloads or a service worker', async () => {
+  test('without native covers or a service worker', async () => {
     await phone.boot();
-    expect(phone.ctx.downloads.available).toBe(false);
+    expect(phone.ctx.downloads.available).toBe(true);
     expect(phone.ctx.auth.needsCredentials).toBe(false);
     expect(phone.ctx.controller.canSetVolume).toBe(false);
   });
@@ -352,6 +352,17 @@ describe('off the screen', () => {
     phone.ctx.controller.setSleepTimer({ kind: 'endOfChapter' });
     await rest();
     expect(phone.native.sleep).toEqual({ kind: 'endOfChapter' });
+  });
+
+  test('a shake adds ten minutes on the screen and in the notification', async () => {
+    await playing();
+    phone.ctx.controller.setSleepTimer({ kind: 'minutes', minutes: 30 });
+    await rest();
+    const endsAtMs = (phone.native.sleep as { endsAtMs: number }).endsAtMs;
+    phone.page.shake();
+    await rest();
+    expect(phone.native.sleep).toEqual({ kind: 'minutes', endsAtMs: endsAtMs + 10 * MIN });
+    expect(get(sleepExtended)).toBeGreaterThan(39 * MIN);
   });
 
   test('a choice gets a number later than all before, also with the counter lost', async () => {

@@ -1,29 +1,16 @@
 /** Plan 3.1: the Android app's side of the platform. Loaded by `startApp()` in the Android builds only. */
 import type { PlatformImpl } from '../../app/compose';
 import type { AppContext } from '../../ui/stores/app';
-import type { Downloads } from '../types';
+import type { OutsideTaps } from '../types';
 import { prepareCover } from '../web/coverImage';
 import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { NativeAuth } from './auth';
 import { Bard, type BardPlugin } from './bridge';
+import { NativeDownloads } from './downloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
 import { NativePlayer } from './player';
-
-/** Books can't be kept on the phone yet. */
-const noDownloads: Downloads = {
-  available: false,
-  download: () => Promise.reject(new Error('Downloads are not available here.')),
-  cancel: () => {},
-  remove: async () => {},
-  status: () => ({ state: 'none' }),
-  subscribe: () => () => {},
-  usage: async () => ({ perBook: {}, totalBytes: 0, quotaBytes: null }),
-  isDownloaded: () => false,
-  hydrate: async () => {},
-  hasPart: () => false,
-};
 
 /** Back to the plain address, so that the start decides which screen comes. */
 function startAnew(): void {
@@ -41,23 +28,26 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
         // Without an answer Bard goes to the background by itself.
         void plugin.actOnBack({ id }).then(({ act }) => act && (onBack ?? leaveScreen)(), () => {});
       });
-      link.on('openPlayer', ({ bookId }) => {
-        if (onTap) onTap(bookId);
-        else tapped = bookId;
-      });
+      link.on('openPlayer', ({ bookId }) => tap((on) => on.book(bookId)));
+      link.on('openDownloads', () => tap((on) => on.downloads()));
     }
     return link;
   };
   let onBack: (() => void) | null = null;
-  let onTap: ((bookId: string) => void) | null = null;
-  /** The widget can start Bard, so a tap comes before anybody is there to act on it. */
-  let tapped: string | null = null;
+  type Taps = Parameters<OutsideTaps['handle']>[0];
+  let onTap: Taps | null = null;
+  /** A tap can start Bard, so it comes before anybody is there to act on it. The last one counts. */
+  let missed: ((on: Taps) => void) | null = null;
+  const tap = (act: (on: Taps) => void): void => {
+    if (onTap) act(onTap);
+    else missed = act;
+  };
   const leaveScreen = (): void => void plugin.leaveScreen().catch(() => {});
   let auth: NativeAuth | null = null;
   return {
     createStore: () => new IdbStore(),
     createAuth: () => (auth = new NativeAuth(plugin, restart)),
-    createDownloads: () => noDownloads,
+    createDownloads: () => new NativeDownloads(plugin, theLink()),
     createPlayer: () => {
       const player = new NativePlayer(theLink());
       // The native part asked for a token itself: this finds out what is wrong, and shows it.
@@ -78,14 +68,13 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       },
       leaveScreen,
     },
-    widgetTaps: {
-      handle(cb) {
-        onTap = cb;
-        const missed = tapped;
-        tapped = null;
-        if (missed !== null) cb(missed);
+    outsideTaps: {
+      handle(on) {
+        onTap = on;
+        missed?.(on);
+        missed = null;
         return () => {
-          if (onTap === cb) onTap = null;
+          if (onTap === on) onTap = null;
         };
       },
     },

@@ -19,6 +19,10 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
+import io.github.vshti.bard.books.DownloadListener
+import io.github.vshti.bard.books.Downloads
+import io.github.vshti.bard.books.sharedDownloads
+import io.github.vshti.bard.books.sharedShelf
 import io.github.vshti.bard.drive.SCOPES
 import io.github.vshti.bard.drive.TokenResult
 import io.github.vshti.bard.drive.Tokens
@@ -34,9 +38,11 @@ import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private var shared: Stage? = null
@@ -57,6 +63,14 @@ class BardPlugin : Plugin() {
     private lateinit var googleScreen: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var screen: Stage.Screen
     private lateinit var calls: Calls
+    private lateinit var downloads: Downloads
+    private lateinit var downloadCalls: DownloadCalls
+
+    /** Hears of the downloads in their order, on whatever thread, and hands it on in that order. */
+    private val hearDownload: DownloadListener = { id, state ->
+        val event = downloadCalls.told(id, state)
+        scope.launch { screen.download(event) }
+    }
     private lateinit var notifications: AskOnce
 
     /** The sign-in that waits for Google's screen. */
@@ -70,8 +84,11 @@ class BardPlugin : Plugin() {
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
             screen, playback, { isSignedOut(app) }, { id, image, tint -> putCover(app, id, image, tint) }, tokens::signOut,
-            { signOutIsOnDisk(app) },
+            { signOutIsOnDisk(app) }, { downloads.forgetQueue() },
         )
+        downloads = sharedDownloads(app)
+        downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
+        downloads.add(hearDownload)
         notifications = notificationsOnce(activity)
         activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
@@ -101,6 +118,7 @@ class BardPlugin : Plugin() {
 
     /** Also the one that started Bard. The book is not in it: that is nobody else's to know. */
     override fun handleOnNewIntent(intent: Intent) {
+        if (intent.action == OPEN_DOWNLOADS) scope.launch { screen.openDownloads() }
         if (intent.action != OPEN_PLAYER) return
         scope.launch {
             val keep = sharedKeep(context)
@@ -109,10 +127,15 @@ class BardPlugin : Plugin() {
         }
     }
 
-    override fun handleOnStart() = screen.start()
+    override fun handleOnStart() {
+        screen.start()
+        scope.launch(Dispatchers.IO) { downloads.resume() }
+    }
+
     override fun handleOnStop() = screen.stop(SystemClock.elapsedRealtime())
 
     override fun handleOnDestroy() {
+        downloads.remove(hearDownload)
         screen.end()
         scope.cancel()
     }
@@ -154,7 +177,7 @@ class BardPlugin : Plugin() {
     // ---- the player
 
     @PluginMethod fun load(call: PluginCall) = carryOut(call, calls::load)
-    @PluginMethod fun play(call: PluginCall) = carryOut(call) { calls.play(); notifications.onPlay() }
+    @PluginMethod fun play(call: PluginCall) = carryOut(call) { calls.play(); notifications.onUse() }
     @PluginMethod fun pause(call: PluginCall) = carryOut(call) { calls.pause() }
     @PluginMethod fun seek(call: PluginCall) = carryOut(call, calls::seek)
     @PluginMethod fun setRate(call: PluginCall) = carryOut(call, calls::setRate)
@@ -173,6 +196,31 @@ class BardPlugin : Plugin() {
     @PluginMethod fun takeBack(call: PluginCall) = answer(call) { calls.takeBack() }
     @PluginMethod fun returned(call: PluginCall) = answer(call, calls::returned)
     @PluginMethod fun putCover(call: PluginCall) = carryOut(call, calls::putCover)
+
+    // ---- downloads
+
+    /** They use the disk. */
+    private fun carryOutOnDisk(call: PluginCall, work: suspend (data: JSONObject) -> Unit) =
+        carryOut(call) { withContext(Dispatchers.IO) { work(it) } }
+
+    @PluginMethod fun download(call: PluginCall) = carryOut(call) {
+        withContext(Dispatchers.IO) { downloadCalls.download(it) }
+        notifications.onUse()
+    }
+    @PluginMethod fun cancelDownload(call: PluginCall) = carryOutOnDisk(call, downloadCalls::cancel)
+    @PluginMethod fun removeDownload(call: PluginCall) = carryOutOnDisk(call, downloadCalls::remove)
+    @PluginMethod fun setDownloads(call: PluginCall) = carryOutOnDisk(call, downloadCalls::setWifiOnly)
+
+    /** Answered from inside, so that no event which is newer goes out before it. */
+    @PluginMethod
+    fun downloads(call: PluginCall) {
+        scope.launch(Dispatchers.IO) {
+            downloads.inOrder {
+                val all = JSObject.fromJSONObject(downloadCalls.all())
+                scope.launch { call.resolve(all) }
+            }
+        }
+    }
 
     // ---- the account
 
@@ -238,6 +286,7 @@ class BardPlugin : Plugin() {
         if (granted) {
             tokens.signedIn()
             sharedPlayback(context.applicationContext).signedIn()
+            scope.launch(Dispatchers.IO) { downloads.signedIn() }
         }
         this?.resolve(JSObject().put("granted", granted))
     }

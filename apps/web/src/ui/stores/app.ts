@@ -34,7 +34,7 @@ import type {
   PlayerTrouble,
   ScreenLock,
   Silence,
-  WidgetTaps,
+  OutsideTaps,
 } from '../../platform/types';
 import {
   PlaceNotSavedError,
@@ -178,7 +178,7 @@ export interface PlatformFeatures {
   phoneSettings: boolean;
 }
 export const WEB_FEATURES: PlatformFeatures = { downloads: true, ownKey: true, wave: true, phoneSettings: false };
-const ANDROID_FEATURES: PlatformFeatures = { downloads: false, ownKey: false, wave: false, phoneSettings: true };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ownKey: false, wave: false, phoneSettings: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(
   import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,
@@ -194,6 +194,8 @@ export const openFailed: Writable<{ book: Book; unsavedIn?: string } | null> = w
 export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle');
 /** Play was asked for, but nothing is heard; null again in a pause. */
 export const silence: Writable<Silence | null> = writable(null);
+/** Plan 3.2: what the sleep timer has since a shake just now. The player says it and takes it away. */
+export const sleepExtended: Writable<number | null> = writable(null);
 /** So long nothing is said of that: a start or a seek is no silence. */
 const SILENCE_SHOWS_MS = 600;
 /** What to show in place of a chapter while Play has brought no sound; empty otherwise. */
@@ -225,7 +227,7 @@ export interface AppContext {
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
   /** Plan 3.3: only on Android. */
-  widgetTaps?: WidgetTaps;
+  outsideTaps?: OutsideTaps;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */

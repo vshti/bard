@@ -506,4 +506,12 @@ class PlaceStoreTest {
         assertEquals("f2", store.state.place!!.partFileId)
         assertEquals("v2", store().state.base)
     }
+
+    /** Stored before there was a shake to choose. */
+    @Test fun aPhoneWithoutAWordOfShakesFeelsThem() {
+        val stored = Stored(phone = PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true, shake = false))
+        assertEquals(stored, Stored.of(stored.toText()))
+        val older = JSONObject(stored.toText()).apply { getJSONObject("thisDevice").remove("shake") }
+        assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true, shake = true), Stored.of(older.toString()).phone)
+    }
 }
