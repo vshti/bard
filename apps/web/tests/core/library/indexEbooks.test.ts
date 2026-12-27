@@ -6,7 +6,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { AuthExpiredError, DriveApiError, DriveClient } from '../../../src/core/drive/driveClient';
 import { CoverCache, imageMime } from '../../../src/core/library/covers';
 import { LibraryIndex, needsReading, partsKeyOf, type IndexEntry } from '../../../src/core/library/index';
-import type { Book } from '../../../src/core/types';
+import type { Book, DriveNode } from '../../../src/core/types';
 import type { AppDataStore } from '../../../src/core/sync/syncEngine';
 import { makeEpub, makeZip } from '../../../src/dev/makeEpub';
 import { Kv } from '../player/placeDevices';
@@ -28,6 +28,9 @@ class Remote implements AppDataStore {
 
 class Drive extends DriveClient {
   readonly files = new Map<string, Uint8Array>();
+  readonly md5s = new Map<string, string>();
+  /** The next `getFile` ends in this. */
+  fileError: Error | null = null;
   /** What reads end in; null: they succeed. */
   error: Error | null = null;
   /** With `error`: the only offset where a read fails. */
@@ -40,14 +43,25 @@ class Drive extends DriveClient {
   private check(offset: number): void {
     if (this.error && (this.errorAt ?? offset) === offset) throw this.error;
   }
+  override async getFile(id: string): Promise<DriveNode> {
+    this.check(0);
+    if (this.fileError) throw this.fileError;
+    return { id, name: id, mimeType: '', isFolder: false, size: String(this.files.get(id)!.length), md5: this.md5s.get(id), modifiedTime: 't2', parentId: null };
+  }
+  /** Ids of texts that can't be reached now. */
+  readonly lostTexts = new Set<string>();
   override async readText(id: string): Promise<string> {
     this.check(0);
+    if (this.lostTexts.has(id)) throw new TypeError('Failed to fetch');
+    if (!this.files.has(id)) throw new DriveApiError(404, 'x');
     return new TextDecoder().decode(this.files.get(id)!);
   }
   override async readRange(id: string, offset: number, length: number): Promise<Uint8Array> {
     this.check(offset);
     this.read += length;
-    return this.files.get(id)!.slice(offset, offset + length);
+    const file = this.files.get(id)!;
+    if (offset >= file.length) throw new DriveApiError(416, 'x');
+    return file.slice(offset, offset + length);
   }
 }
 
@@ -59,6 +73,7 @@ function setup() {
   /** Puts a file in Drive and gives its book, as the library lists it. */
   const ebook = (bytes: Uint8Array, over: Partial<Book> = {}, md5 = 'aaa'): Book => {
     drive.files.set('e1', bytes);
+    drive.md5s.set('e1', md5);
     return {
       id: 'e1',
       kind: 'file',
@@ -226,6 +241,31 @@ describe('covers', () => {
     expect(await later.ensureRead(book)).toMatchObject({ embeddedCover: true, coverAppDataName: 'covers/e1.jpg' });
   });
 
+  test('one that Drive refuses to store is not tried again until the file changes', async () => {
+    const { index, ebook, remote, drive, next } = setup();
+    const bytes = await makeEpub({ title: 'T', cover: { mime: 'image/png', bytes: PNG } });
+    const put = vi.spyOn(remote, 'put').mockRejectedValueOnce(new DriveApiError(403, 'storageQuotaExceeded'));
+    const entry = await index.ensure(ebook(bytes));
+    expect([entry.meta.title, entry.unread, entry.coverAppDataName, entry.embeddedCover]).toEqual(['T', undefined, undefined, undefined]);
+    await index.save();
+    const [{ read }, { length }] = [drive, put.mock.calls];
+    const later = next();
+    await later.load();
+    expect(await later.ensureRead(ebook(bytes))).toEqual(entry);
+    expect([drive.read, put.mock.calls.length]).toEqual([read, length]);
+    expect((await later.ensureRead(ebook(bytes, {}, 'bbb'))).coverAppDataName).toBe('covers/e1.png');
+  });
+
+  test('one that this device can not keep is still uploaded', async () => {
+    const { index, ebook, local, cover } = setup();
+    vi.spyOn(local, 'set').mockImplementation(async (key) => {
+      if (key.startsWith('cover/')) throw new Error('QuotaExceededError');
+    });
+    const entry = await index.ensure(ebook(await makeEpub({ title: 'T', cover: { mime: 'image/png', bytes: PNG } })));
+    expect(entry.unread).toBeUndefined();
+    expect((await cover(entry))!.bytes).toEqual(PNG);
+  });
+
   test('one that could not be stored in Drive is read again later', async () => {
     const { index, ebook, remote } = setup();
     const book = ebook(await makeEpub({ title: 'T', cover: { mime: 'image/png', bytes: PNG } }));
@@ -288,12 +328,114 @@ describe('a book that can not be read now', () => {
     }
   });
 
-  test('a file in Drive that is shorter than the library says: it changed since', async () => {
+  test('a file beside it that the connection failed is read again later; one that is gone is not', async () => {
+    const { index, ebook, drive, text } = setup();
+    for (const [name, content] of [
+      ['json', '{"title":"Beside"}'],
+      ['opf', '<package><metadata><dc:title>Beside</dc:title></metadata></package>'],
+    ] as const) {
+      text(name, content);
+      drive.lostTexts.add(name);
+      const book = ebook(await makeEpub({ title: 'Own' }), { sidecars: name === 'json' ? { metadataJson: name } : { opf: name } }, name);
+      expect(await index.ensure(book)).toMatchObject({ unread: true, meta: { title: 'Own' } });
+      drive.lostTexts.clear();
+      const later = await index.ensureRead(book);
+      expect([later.meta.title, later.unread]).toEqual(['Beside', undefined]);
+    }
+    const gone = await index.ensure(ebook(await makeEpub({ title: 'Own' }), { sidecars: { metadataJson: 'gone' } }, 'gone'));
+    expect(gone.unread).toBeUndefined();
+  });
+
+  test('names found later show and stay, though the cover still fails', async () => {
     const { index, ebook, drive } = setup();
-    const bytes = await makeEpub({ title: 'T' });
-    const book = ebook(bytes);
-    drive.files.set('e1', bytes.slice(0, bytes.length - 10));
-    expect(await index.ensure(book)).toMatchObject({ unread: true, ebook: { narrated: false } });
+    const image = new Uint8Array(MB);
+    image.set(JPEG);
+    const book = ebook(await makeEpub({ title: 'Emma', drm: true, narrationMs: 1000, pad: MB, cover: { mime: 'image/jpeg', bytes: image } }));
+    drive.error = offline();
+    await index.ensure(book);
+    drive.errorAt = 1.5 * MB; // amid the cover
+    const names = { unread: true, meta: { title: 'Emma' }, ebook: { narrated: true, narrationMs: 1000, locked: 'protected' } };
+    expect(await index.ensureRead(book)).toMatchObject(names);
+    expect(index.entry(book)).toMatchObject(names);
+    drive.errorAt = null; // and offline again: they are not lost
+    expect(await index.ensureRead(book)).toMatchObject(names);
+    drive.error = null;
+    const whole = await index.ensureRead(book);
+    expect(whole).toMatchObject({ meta: { title: 'Emma' }, embeddedCover: true });
+    expect('unread' in whole || 'namesRead' in whole).toBe(false);
+  });
+});
+
+describe('a file that is not as the library lists it', () => {
+  const shared = (remote: Remote) => (JSON.parse(remote.files.get('library-index.json') ?? '{"entries":{}}') as { entries: Record<string, IndexEntry> }).entries;
+
+  test.each(['larger', 'shorter', 'much shorter'])('a %s one, replaced under its id: read as it is, and kept here', async (how) => {
+    const { index, ebook, drive, remote, next } = setup();
+    const sizes = { larger: [0, MB], shorter: [50_010, 50_000], 'much shorter': [MB, 0] }[how]!;
+    const old = ebook(await makeEpub({ title: 'Old', pad: sizes[0] }), {}, 'old');
+    const now = ebook(await makeEpub({ title: 'New', pad: sizes[1] }), {}, 'new'); // in Drive from here on
+    const other = new LibraryIndex(remote, new Kv(), drive);
+    const good = await other.ensure(now);
+    await other.save();
+
+    await index.load();
+    const entry = await index.ensureRead(old);
+    expect(entry).toMatchObject({ partsKey: 'e1:old||t1', meta: { title: 'New' }, ebook: { narrated: false } });
+    expect([entry.unread, entry.ebook!.locked]).toEqual([undefined, undefined]);
+    await index.save();
+    expect(shared(remote)).toEqual({ e1: good });
+
+    // The next start neither reads nor sends it, whatever the other device put there.
+    const { read } = drive;
+    remote.files.set('library-index.json', JSON.stringify({ schemaVersion: 1, entries: { e1: { ...good, unread: true } } }));
+    const later = next();
+    await later.load();
+    expect(await later.ensureRead(old)).toEqual(entry);
+    await later.save();
+    expect(drive.read).toBe(read);
+    expect(shared(remote)['e1']!.unread).toBe(true);
+    // Once the library lists the file as it is, it is read anew, and shared.
+    const right = await later.ensureRead(now);
+    expect(right).toEqual(good);
+    expect(drive.read).toBeGreaterThan(read);
+    await later.save();
+    expect(shared(remote)).toEqual({ e1: good });
+  });
+
+  test('one that is damaged as it is now: said here only', async () => {
+    const { index, ebook, drive, remote } = setup();
+    const book = ebook(await makeEpub({ title: 'Old' }), {}, 'old');
+    drive.files.set('e1', PNG);
+    drive.md5s.set('e1', 'new');
+    expect(await index.ensure(book)).toMatchObject({ ebook: { locked: 'damaged' } });
+    await index.save();
+    expect(shared(remote)).toEqual({});
+  });
+
+  test('one listed without a size is looked up first, also when it is healthy', async () => {
+    const { index, ebook, drive, remote } = setup();
+    const listed = ebook(await makeEpub({ title: 'T' }));
+    const book = { ...listed, epub: { fileId: 'e1', name: 'x.epub', size: 0 } };
+    drive.fileError = offline();
+    const guess = await index.ensure(book);
+    expect(guess).toMatchObject({ unread: true, ebook: { narrated: false } });
+    drive.fileError = null;
+    const entry = await index.ensureRead(book);
+    expect([entry.meta.title, entry.unread, entry.ebook!.locked]).toEqual(['T', undefined, undefined]);
+    await index.save();
+    expect(shared(remote)).toEqual({});
+  });
+
+  test('when Drive does not say how the file is now, it is not called damaged', async () => {
+    const { index, ebook, drive } = setup();
+    const book = ebook(PNG);
+    for (const error of [offline(), new DriveApiError(404, 'x')]) {
+      drive.fileError = error;
+      const entry = await index.ensure(book);
+      expect([entry.unread, entry.ebook!.locked]).toEqual([true, undefined]);
+    }
+    drive.fileError = null;
+    expect((await index.ensureRead(book)).ebook!.locked).toBe('damaged');
   });
 });
 

@@ -52,6 +52,48 @@ it('read without a connection first, it gets title and cover with the next start
   await vi.waitFor(() => expect(get(coverUrls)[EBOOK]).toBeTruthy());
 });
 
+it('names found while the cover still fails show at once', async () => {
+  const image = new Uint8Array(1024 * 1024);
+  image.set(PNG);
+  const bytes = await makeEpub({ title: 'Emma', pad: 1024 * 1024, cover: { mime: 'image/png', bytes: image } });
+  Object.assign(drive.getFileRecord(EBOOK)!, { bytes, size: String(bytes.length) });
+  const real = drive.fetch;
+  let coverFails = true;
+  let all = true;
+  const fetch: typeof real = async (input, init) => {
+    const range = new Headers(init?.headers).get('Range');
+    if (String(input).includes(EBOOK) && (all || (coverFails && range?.startsWith('bytes=1572864-')))) throw new TypeError('Failed to fetch');
+    return real(input, init);
+  };
+  Object.defineProperty(drive, 'fetch', { value: fetch });
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  await vi.waitFor(() => expect(get(indexEntries)[EBOOK]).toMatchObject({ unread: true, meta: { title: 'emma_v2' } }));
+  all = false;
+  ctx.primeCovers();
+  await vi.waitFor(() => expect(get(indexEntries)[EBOOK]).toMatchObject({ unread: true, meta: { title: 'Emma' } }));
+  coverFails = false;
+  ctx.primeCovers();
+  await vi.waitFor(() => expect(get(coverUrls)[EBOOK]).toBeTruthy());
+});
+
+it('a shortcut to an EPUB, found by a refresh, is read, and its entry stays on this device', async () => {
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  const type = 'application/epub+zip';
+  drive.addFile('f-elsewhere', { id: 'e-target', name: 'Persuasion.epub', mimeType: type, bytes: await epub('Persuasion') });
+  const shortcut = drive.addFile(ids.root, { id: 'e-shortcut', name: 'new', mimeType: 'application/vnd.google-apps.shortcut' });
+  Object.assign(shortcut, { size: '', shortcutDetails: { targetId: 'e-target', targetMimeType: type } });
+  drive.renameFile('e-shortcut', 'Persuasion.epub'); // puts it in the changes
+  expect(await ctx.refreshLibrary()).toBe(true);
+  expect(get(library).books['e-target']!.epub!.size).toBe(0);
+  await vi.waitFor(() => expect(get(indexEntries)['e-target']).toMatchObject({ meta: { title: 'Persuasion' }, ebook: { narrated: false } }));
+  expect(get(indexEntries)['e-target']!.ebook!.locked).toBeUndefined();
+  await ctx.index.ensure(ctx.books.rawBook(EBOOK)!);
+  await ctx.index.save();
+  const { entries } = JSON.parse(drive.appData('library-index.json')!.text) as { entries: object };
+  expect(entries).toHaveProperty(EBOOK);
+  expect(entries).not.toHaveProperty('e-target');
+});
+
 describe('no place is ever written for it', () => {
   it('not by listening to another book, nor by marking it finished', async () => {
     const app = await bootDevice(drive, newDevice('A'));

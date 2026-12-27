@@ -15,7 +15,6 @@ export interface EpubPackage {
   series?: string;
   seriesIndex?: number;
   coverPath?: string;
-  coverMime?: string;
   narrated: boolean;
   narrationMs?: number;
   protected: boolean;
@@ -139,11 +138,7 @@ export async function readPackage(zip: ZipFile): Promise<EpubPackage> {
     meta && isImage(meta) ? meta : undefined,
     items.find((i) => isImage(i) && /cover/i.test(`${attr(i, 'id')} ${attr(i, 'href')}`) && inZip(i)),
   ].find((i) => i !== undefined && inZip(i));
-  if (cover) {
-    out.coverPath = resolve(path, attr(cover, 'href') ?? '');
-    const mime = attr(cover, 'media-type');
-    if (mime) out.coverMime = mime;
-  }
+  if (cover) out.coverPath = resolve(path, attr(cover, 'href') ?? '');
 
   out.narrated = nodes(nodes(root['spine'])[0]?.['itemref']).some((ref) => {
     const overlay = byId(attr(byId(attr(ref, 'idref')), 'media-overlay'));

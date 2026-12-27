@@ -64,6 +64,8 @@ export interface FakeFile {
   md5?: string;
   /** Explicit bytes served by media reads (tests seed these). */
   bytes?: Uint8Array;
+  /** Set on a shortcut, which has no size of its own (`size: ''`). */
+  shortcutDetails?: { targetId: string; targetMimeType: string };
   /** Text content for sidecars and appData records. */
   text?: string;
 }
@@ -548,6 +550,7 @@ export class FakeDrive {
     };
     if (file.size) out.size = file.size;
     if (file.md5) out.md5Checksum = file.md5;
+    if (file.shortcutDetails) out.shortcutDetails = file.shortcutDetails;
     return out;
   }
 

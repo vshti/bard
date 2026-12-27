@@ -311,13 +311,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     return Promise.race([look(), tooLate]).finally(() => clearTimeout(timer));
   };
 
-  /** Replaces the guessed lengths of a book, if its files can be read. Never rejects. */
+  /** Replaces the guessed lengths of a book, or the guessed names of an ebook, if its files can be read. Never rejects. */
   const readAgain = async (bookId: string): Promise<void> => {
     const book = books.rawBook(bookId);
     if (!book || auth.state() !== 'signed-in' || navigator.onLine === false) return;
     try {
       const entry = await index.ensureRead(book);
-      if (needsReading(entry)) return;
+      if (needsReading(entry) && !entry.namesRead) return;
       books.addEntry(entry);
       await books.showCover(bookId, true);
     } catch {

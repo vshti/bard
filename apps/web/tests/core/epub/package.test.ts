@@ -54,7 +54,6 @@ describe('readPackage', () => {
       series: 'The Sea',
       seriesIndex: 2.5,
       coverPath: expect.any(String),
-      coverMime: 'image/png',
       narrated: true,
       narrationMs: 3_723_400,
       protected: false,
@@ -65,7 +64,7 @@ describe('readPackage', () => {
   it('reads an EPUB 2 cover, a plain book, and a package file at the root', async () => {
     const data = await makeEpub({ title: 'Old', opfPath: 'content.opf', cover: { mime: 'image/jpeg', bytes: new Uint8Array([9]), epub2: true } });
     const pkg = await readPackage(await open(data));
-    expect(pkg).toMatchObject({ title: 'Old', coverMime: 'image/jpeg', narrated: false, protected: false });
+    expect(pkg).toMatchObject({ title: 'Old', coverPath: 'images/cover.jpeg', narrated: false, protected: false });
     expect(pkg.narrationMs).toBeUndefined();
   });
 
@@ -93,7 +92,6 @@ describe('readPackage', () => {
   ])('takes %s', async (_, manifest, metadata, name) => {
     const pkg = await parsed(metadata, manifest);
     expect(pkg.coverPath).toBe(`OEBPS/images/${name}`);
-    expect(pkg.coverMime).toBe('image/jpeg');
   });
 
   it('finds a percent-encoded cover, and none when there is none', async () => {

@@ -19,7 +19,7 @@ import {
   type OpfMeta,
   type RawMeta,
 } from './sidecars';
-import { DriveApiError, type DriveClient } from '../drive/driveClient';
+import { DriveApiError, RangeNotHonouredError, type DriveClient } from '../drive/driveClient';
 import type { AppDataStore } from '../sync/syncEngine';
 import type { KeyValueStore } from '../../platform/types';
 import type { Book, BookChapter, BookMeta, EpubFile } from '../types';
@@ -43,6 +43,13 @@ export interface IndexEntry {
    * did answer, so reading them again gives nothing new.
    */
   unread?: boolean;
+  /** With `unread`, on an ebook: the book itself was read, and only its cover or a file beside it wasn't. */
+  namesRead?: true;
+  /**
+   * An ebook read from a file that isn't the one the library lists. It stays on
+   * this device under the listing's key, until the library lists the file as it is.
+   */
+  unlisted?: true;
   /** Plan 4.1: set on an ebook, whose `parts` and `chapters` are empty. `locked`: why it can't be opened. */
   ebook?: { narrated: boolean; narrationMs?: number; locked?: 'protected' | 'damaged' };
 }
@@ -78,6 +85,11 @@ export function partsKeyOf(book: Book): string {
 /** Drive said no, and would again; anything else, an ignored byte range too, may go better later. */
 function isAnswer(err: unknown): boolean {
   return err instanceof DriveApiError && err.status < 500;
+}
+
+/** What reading a file at the size of an older one can end in. */
+function mayBeAnotherFile(err: unknown): boolean {
+  return err instanceof BadZipError || err instanceof RangeNotHonouredError || (err instanceof DriveApiError && err.status === 416);
 }
 
 /** An EPUB's own cover is left out above this. */
@@ -140,9 +152,9 @@ export class LibraryIndex {
     for (const [id, entry] of Object.entries(ours)) {
       const their = theirs[id];
       // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
-      const better = !needsReading(entry) && !!their && needsReading(their);
+      const better = !needsReading(entry) && !entry.unlisted && !!their && needsReading(their);
       if (better) this.unsent.add(id);
-      if (!their || better || this.unsent.has(id)) this.entries[id] = entry;
+      if (!their || better || entry.unlisted || this.unsent.has(id)) this.entries[id] = entry;
     }
     if (this.unsent.size > 0) this.scheduleSave();
   }
@@ -206,7 +218,7 @@ export class LibraryIndex {
 
   /**
    * Plan 1.6.1: `ensure`, and a guess is read again. While the files still
-   * can't be read the guess stays. One that `ensure` makes now isn't tried twice.
+   * can't be read the guess stays, or gives way to the names of an ebook. One that `ensure` makes now isn't tried twice.
    */
   async ensureRead(book: Book): Promise<IndexEntry> {
     const before = this.entries[book.id];
@@ -224,7 +236,7 @@ export class LibraryIndex {
     // Meanwhile Drive's index may have come, or the files may have changed.
     const now = this.entries[book.id];
     if (now && (!needsReading(now) || now.partsKey !== guess.partsKey)) return now;
-    if (read.unread) return now ?? guess;
+    if (read.unread && !read.namesRead) return now ?? guess;
     this.put(read);
     return read;
   }
@@ -279,7 +291,7 @@ export class LibraryIndex {
 
   private put(entry: IndexEntry): void {
     this.entries[entry.bookId] = entry;
-    if (entry.unread) this.unsent.delete(entry.bookId);
+    if (entry.unread || entry.unlisted) this.unsent.delete(entry.bookId);
     else this.unsent.add(entry.bookId);
     this.scheduleSave();
   }
@@ -355,26 +367,58 @@ export class LibraryIndex {
     return entry;
   }
 
-  /** Plan 4.1 Task 4: names, cover and state of an ebook. Only what the file itself says makes it damaged. */
-  private async readEbook(book: Book, epub: EpubFile, partsKey: string): Promise<IndexEntry> {
-    const { json, opf } = await this.readSidecars(book);
-    const ebook: NonNullable<IndexEntry['ebook']> = { narrated: false };
-    let own: EpubPackage | undefined;
-    let cover: Uint8Array | undefined;
-    let unread = false;
+  /** An EPUB's package and, if wanted, its cover. `lost`: the connection failed the cover. */
+  private async openEpub(
+    file: { id: string; size: number },
+    wantsCover: boolean,
+  ): Promise<{ own: EpubPackage; cover?: Uint8Array; lost: boolean }> {
+    const zip = await openZip(driveRangeReader(this.drive, file));
+    const own = await readPackage(zip);
+    if (!wantsCover || !own.coverPath) return { own, lost: false };
     try {
-      const zip = await openZip(driveRangeReader(this.drive, { id: epub.fileId, size: epub.size }));
-      own = await readPackage(zip);
-      if (own.coverPath && !book.sidecars.cover) {
-        cover = await zip.read(own.coverPath, MOST_COVER).catch((err: unknown) => {
-          if (!(err instanceof BadZipError)) unread = true;
-          return undefined;
+      return { own, cover: await zip.read(own.coverPath, MOST_COVER), lost: false };
+    } catch (err) {
+      return { own, lost: !(err instanceof BadZipError) };
+    }
+  }
+
+  /**
+   * Plan 4.1 Task 4: names, cover and state of an ebook. Damaged is only what
+   * the file itself shows, and only when it was read at its real size: the
+   * library may list an older file, or none of its size.
+   */
+  private async readEbook(book: Book, epub: EpubFile, partsKey: string): Promise<IndexEntry> {
+    const { json, opf, lost } = await this.readSidecars(book);
+    const ebook: NonNullable<IndexEntry['ebook']> = { narrated: false };
+    const wantsCover = !book.sidecars.cover;
+    let found: Awaited<ReturnType<LibraryIndex['openEpub']>> | undefined;
+    let unlisted = false;
+    let unread = lost;
+    /** Reads the file as Drive has it now; null when that is how it is listed. */
+    const openNow = async () => {
+      const now = await this.drive.getFile(epub.fileId);
+      const size = Number(now.size ?? 0);
+      if (size === epub.size && now.md5 === epub.md5) return null;
+      unlisted = true;
+      return this.openEpub({ id: epub.fileId, size }, wantsCover);
+    };
+    const openListed = () => this.openEpub({ id: epub.fileId, size: epub.size }, wantsCover);
+    try {
+      if (epub.size === 0) {
+        found = (await openNow()) ?? (await openListed());
+      } else {
+        found = await openListed().catch(async (err: unknown) => {
+          const now = mayBeAnotherFile(err) ? await openNow() : null;
+          if (now) return now;
+          throw err;
         });
       }
     } catch (err) {
       if (err instanceof BadZipError) ebook.locked = 'damaged';
       else unread = true;
     }
+    const own = found?.own;
+    if (found?.lost) unread = true;
     if (own) {
       ebook.narrated = own.narrated;
       if (own.narrationMs !== undefined) ebook.narrationMs = own.narrationMs;
@@ -402,6 +446,7 @@ export class LibraryIndex {
       chapters: [],
       ebook,
     };
+    const cover = found?.cover;
     const mime = cover && imageMime(cover);
     if (book.sidecars.cover) {
       entry.coverFileId = book.sidecars.cover;
@@ -409,16 +454,27 @@ export class LibraryIndex {
       try {
         entry.coverAppDataName = await this.covers.storeEmbedded(book.id, mime, cover);
         entry.embeddedCover = true;
-      } catch {
-        unread = true;
+      } catch (err) {
+        // Drive refused it, for a full storage say: not tried again until the file changes.
+        if (!isAnswer(err)) unread = true;
       }
     }
     if (unread) entry.unread = true;
+    if (unread && own) entry.namesRead = true;
+    if (unlisted) entry.unlisted = true;
     return entry;
   }
 
-  /** Sidecar contents; parse functions never throw, fetch errors drop the source. */
-  private async readSidecars(book: Book): Promise<{ json?: RawMeta; opf?: OpfMeta }> {
+  /**
+   * Sidecar contents; parse functions never throw, fetch errors drop the source.
+   * `lost`: one failed without an answer from Drive.
+   */
+  private async readSidecars(book: Book): Promise<{ json?: RawMeta; opf?: OpfMeta; lost: boolean }> {
+    let lost = false;
+    // A broken or missing sidecar simply does not contribute.
+    const dropped = (err: unknown): void => {
+      if (!isAnswer(err)) lost = true;
+    };
     let json: RawMeta | undefined;
     let opf: OpfMeta | undefined;
     const jobs: Promise<void>[] = [];
@@ -429,9 +485,7 @@ export class LibraryIndex {
           .then((text) => {
             json = parseMetadataJson(text);
           })
-          .catch(() => {
-            // A broken or missing sidecar simply does not contribute.
-          }),
+          .catch(dropped),
       );
     }
     if (book.sidecars.opf) {
@@ -441,11 +495,11 @@ export class LibraryIndex {
           .then((text) => {
             opf = parseOpf(text);
           })
-          .catch(() => {}),
+          .catch(dropped),
       );
     }
     await Promise.all(jobs);
-    return { json, opf };
+    return { json, opf, lost };
   }
 
   /** Small promise pool preserving result order (plan: probe concurrency 3). */

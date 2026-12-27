@@ -78,7 +78,8 @@ export class CoverCache {
   async storeEmbedded(bookId: string, mime: string, data: Uint8Array): Promise<string> {
     const name = `${COVER_APPDATA_PREFIX}${bookId}.${extForMime(mime)}`;
     await this.remote.put(name, bytesToBase64(data));
-    await this.local.set(this.key(bookId), new Blob([new Uint8Array(data)], { type: mime }));
+    // Uploaded is what counts; a copy that can't be kept here is fetched again.
+    await this.local.set(this.key(bookId), new Blob([new Uint8Array(data)], { type: mime })).catch(() => {});
     return name;
   }
 
