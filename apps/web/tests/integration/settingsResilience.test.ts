@@ -6,9 +6,7 @@
  */
 import { get } from 'svelte/store';
 import { expect, it, vi } from 'vitest';
-import { TREE_KEY } from '../../src/core/library/scan';
 import { saveOverrides } from '../../src/core/sync/settingsStore';
-import type { DriveNode } from '../../src/core/types';
 import { library, settings } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { bootDevice, newDevice } from './devices';
@@ -49,8 +47,8 @@ it('offline relaunch keeps a merge override', async () => {
   const device = newDevice('A');
   const app = await bootDevice(drive, device);
   await saveOverrides(app.ctx.remote, (o) => o.merge.push(ids.dcc));
-  // What BookMenu does after saving an override: rebuild from the cached tree.
-  await app.ctx.buildFromTree((await app.ctx.local.get<DriveNode>(TREE_KEY))!);
+  // What BookMenu does after saving an override: rebuild from the cached trees.
+  await app.ctx.loadCachedLibrary();
   const mergedOnline = Object.values(get(library).books).filter((b) => b.title === 'Dungeon Crawler Carl');
   expect(mergedOnline).toHaveLength(1);
 

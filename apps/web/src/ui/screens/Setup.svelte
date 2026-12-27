@@ -3,7 +3,7 @@
   import { SETUP_DRAFT_KEY } from '../../platform/web/storageKeys';
 import { onMount } from 'svelte';
 import type { DriveNode } from '../stores/app';
-import { getAppContext, platformHas, signInError } from '../stores/app';
+import { folderProblems, getAppContext, library, platformHas, signInError } from '../stores/app';
 import { describeFolderError, describeSignInError, type SignInError } from '../signInErrors';
 import { parseRoute, setupStepFor } from '../router';
 import { openLayer } from '../openLayers';
@@ -180,13 +180,14 @@ async function scan(): Promise<void> {
   foldersDone = 0;
   booksFound = null;
   try {
-    const tree = await ctx.scanner.fullScan(rootId, (done) => {
+    await ctx.refreshLibrary((done) => {
       foldersDone = done;
     });
-    const lib = await ctx.buildFromTree(tree);
-    booksFound = Object.keys(lib.books).length;
+    // With other folders beside it, the refresh goes on without this one.
+    const problem = $folderProblems[rootId];
+    if (problem) throw new Error(problem === 'gone' ? "This folder can't be found in Drive." : "Bard couldn't read this folder just now.");
+    booksFound = Object.keys($library.books).length;
     await ctx.loadProgress();
-    ctx.primeCovers();
   } catch (e) {
     fail(e);
   } finally {

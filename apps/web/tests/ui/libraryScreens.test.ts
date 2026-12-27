@@ -35,7 +35,6 @@ function makeCtx() {
   return {
     refreshLibrary: vi.fn(async () => {}),
     services: { forget: vi.fn(), canMerge: () => false },
-    scanner: { cachedTree: async () => null },
   };
 }
 

@@ -9,12 +9,13 @@
  */
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
-import type { Book, DriveNode, Overrides } from '../core/types';
+import type { Book, DriveNode, Library, Overrides } from '../core/types';
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
-import { buildLibrary } from '../core/library/classify';
+import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
 import { LibraryIndex, needsReading } from '../core/library/index';
-import { LibraryScanner, TREE_KEY } from '../core/library/scan';
+import { rootIdsOf, withRoots } from '../core/library/roots';
+import { LibraryScanner } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
 import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
@@ -39,6 +40,7 @@ import {
   controllerState,
   downloadStates,
   downloadedIds,
+  folderProblems,
   getAppContext,
   indexEntries,
   isReady,
@@ -173,7 +175,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const drive = new DriveClient(auth, deps.fetchFn);
   const remote = driveAppDataStore(drive);
   const device = await loadDeviceIdentity(local);
-  let rootIdCache = (await local.get<string>('library-root')) ?? null;
+  /** The folders last known, for settings that name none. */
+  let lastRootIds = await local.get<string>('library-root').then((id) => (id ? [id] : []));
   const sync = new SyncEngine(remote, local, device, deps.now, (bookId) => {
     const entry = books.rawEntry(bookId);
     return entry && partsOfEntry(entry);
@@ -328,6 +331,23 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   /** Builds are numbered as they start: an older one that ends later is dropped. */
   let buildsStarted = 0;
   let buildShown = 0;
+  const showTrees = async (build: number, trees: DriveNode[], opts?: { localOnly?: boolean }): Promise<Library> => {
+    // Plan 1.1 Task 9: overrides are cached locally, so an offline build
+    // keeps merges/splits; a failed read never means "no overrides".
+    let overrides: Overrides;
+    try {
+      if (opts?.localOnly) throw new Error('local only');
+      overrides = await loadOverrides(remote);
+      await local.set(OVERRIDES_KEY, overrides);
+    } catch {
+      overrides = (await local.get<Overrides>(OVERRIDES_KEY)) ?? { schemaVersion: 1, split: [], merge: [] };
+    }
+    if (build > buildShown) {
+      buildShown = build;
+      books.setLibrary(buildLibraryOf(trees, overrides));
+    }
+    return get(library);
+  };
 
   /** C1: bumped by every `openBook` call, before any await. */
   let openTicket = 0;
@@ -367,52 +387,47 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     backButton: platform.backButton,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
-    getRootId: () => get(settings).libraryRootId ?? rootIdCache,
+    getRootIds: () => {
+      const ids = rootIdsOf(get(settings));
+      return ids.length > 0 ? ids : lastRootIds;
+    },
+    getRootId: () => ctx.getRootIds()[0] ?? null,
     setRootId: async (requested) => {
       // A4: never store Drive's `root` alias; resolve it to My Drive's real id.
       const id = requested === 'root' ? (await drive.getFile('root')).id : requested;
-      rootIdCache = id;
-      await local.set('library-root', id);
-      try {
-        await ctx.persistSettings({ ...get(settings), libraryRootId: id });
-      } catch {
-        // Offline write: kept locally; syncSettings sends it later.
-      }
+      await ctx.setRootIds(rootIdsOf({ libraryRootId: id, libraryRootIds: ctx.getRootIds() }));
+    },
+    setRootIds: async (ids) => {
+      const next = withRoots(get(settings), ids);
+      lastRootIds = ids;
+      // Offline write: kept locally; syncSettings sends it later.
+      const stored = ctx.persistSettings(next).catch(() => {});
+      await local.set('library-root', ids[0]);
+      await stored;
     },
     persistSettings: settingsSync.persistSettings,
     syncSettings: settingsSync.syncSettings,
-    buildFromTree: async (tree, opts) => {
-      // Plan 1.1 Task 9: overrides are cached locally, so an offline build
-      // keeps merges/splits; a failed read never means "no overrides".
-      const build = ++buildsStarted;
-      let overrides: Overrides;
-      try {
-        if (opts?.localOnly) throw new Error('local only');
-        overrides = await loadOverrides(remote);
-        await local.set(OVERRIDES_KEY, overrides);
-      } catch {
-        overrides = (await local.get<Overrides>(OVERRIDES_KEY)) ?? { schemaVersion: 1, split: [], merge: [] };
-      }
-      if (build > buildShown) {
-        buildShown = build;
-        books.setLibrary(buildLibrary(tree, overrides));
-      }
-      return get(library);
-    },
+    buildFromTrees: (trees, opts) => showTrees(++buildsStarted, trees, opts),
     loadCachedLibrary: async (opts) => {
-      const tree = await local.get<DriveNode>(TREE_KEY);
-      if (!tree) return false;
-      await ctx.buildFromTree(tree, opts);
+      const build = ++buildsStarted; // before the trees are read: a refresh meanwhile has newer ones
+      const trees = await scanner.cached(ctx.getRootIds());
+      if (trees.length === 0) return false;
+      await showTrees(build, trees, opts);
       return true;
     },
-    refreshLibrary: async () => {
-      const rootId = get(settings).libraryRootId ?? rootIdCache;
-      if (!rootId) return false;
-      const { tree, changed } = await scanner.refresh(rootId);
-      // Rebuild on changes, and whenever the store doesn't hold this tree yet
+    refreshLibrary: async (onProgress) => {
+      const rootIds = ctx.getRootIds();
+      if (rootIds.length === 0) return false;
+      const { trees, problems, changed } = await scanner.refresh(rootIds, onProgress);
+      // A folder may have been removed meanwhile.
+      const chosen = new Set(ctx.getRootIds());
+      const still = trees.filter((t) => chosen.has(t.id));
+      folderProblems.set(Object.fromEntries(Object.entries(problems).filter(([id]) => chosen.has(id))));
+      // Rebuild on changes, and whenever the store doesn't hold these folders yet
       // (first build, or a cache miss at startup): finding #4.
-      if (changed || get(library).rootId !== tree.id) {
-        await ctx.buildFromTree(tree);
+      const shown = get(library).roots?.map((r) => r.id) ?? [];
+      if (still.length > 0 && (changed || shown.join() !== still.map((t) => t.id).join())) {
+        await ctx.buildFromTrees(still);
         ctx.primeCovers();
       }
       return changed;
@@ -545,7 +560,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   // written back until a read succeeds.
   // Plan 1.2 Task 8: the remote read (`syncSettings`) runs with startup's network work.
   settings.set({ ...DEFAULT_SETTINGS, ...((await local.get<Settings>(SETTINGS_KEY)) ?? {}) });
-  if (ctx.getRootId()) rootIdCache = ctx.getRootId();
+  lastRootIds = ctx.getRootIds();
+  folderProblems.set({});
 
   return ctx;
 }

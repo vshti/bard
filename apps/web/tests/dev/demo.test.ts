@@ -56,6 +56,7 @@ it('library scenario: 8 audiobooks, 3 ebooks, a series of 3, a nested series, kn
   const books = Object.values(lib.books);
   expect(books.filter((b) => !isEbook(b))).toHaveLength(8);
   expect(books.filter(isEbook)).toHaveLength(3);
+  expect(lib.roots!.map((r) => [r.name, r.bookIds.length])).toEqual([['Audiobooks', 8], ['Ebooks', 3]]);
   const series = Object.values(lib.series);
   expect(series.some((s) => s.bookIds.length === 3)).toBe(true);
   expect(series.some((s) => s.parentSeriesId !== null)).toBe(true);

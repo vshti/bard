@@ -18,7 +18,6 @@
     type DriveNode,
     type Series,
   } from '../stores/app';
-  import { TREE_KEY } from '../../core/library/scan';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
 
@@ -60,11 +59,14 @@
     const ctx = getAppContext();
     if (!ctx || book === undefined) return;
     try {
-      const tree = await ctx.local.get<DriveNode>(TREE_KEY);
-      const path = tree ? findPath(tree, book.id) : null;
-      if (path) drivePath = path.join(' / ');
+      for (const tree of await ctx.scanner.cached(ctx.getRootIds())) {
+        const path = findPath(tree, book.id);
+        if (!path) continue;
+        drivePath = path.join(' / ');
+        break;
+      }
     } catch {
-      // The cached tree is best-effort; the path stays "—".
+      // The cached trees are best-effort; the path stays "—".
     }
   });
 
@@ -121,8 +123,7 @@
       overrideError = "Couldn't reach Google Drive. Try again when you're online.";
       return;
     }
-    const tree = await ctx.local.get<DriveNode>(TREE_KEY);
-    if (tree) await ctx.buildFromTree(tree);
+    await ctx.loadCachedLibrary();
     onClose?.();
   }
 

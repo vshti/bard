@@ -11,12 +11,13 @@ import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
-import { TOKEN_KEY, TREE_KEY } from '../core/library/scan';
+import { OLD_TOKEN_KEY, OLD_TREE_KEY, TREES_KEY } from '../core/library/scan';
 import { COVER_KEY_PREFIX } from '../core/library/covers';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
+  folderProblems,
   library,
   progressByBook,
   signOutState,
@@ -47,7 +48,7 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 }
 
 /** Keys `clearCache` removes: rebuildable library data only (M9). */
-const CACHE_KEYS = ['library-index', TREE_KEY, TOKEN_KEY, OVERRIDES_KEY];
+const CACHE_KEYS = ['library-index', TREES_KEY, OLD_TREE_KEY, OLD_TOKEN_KEY, OVERRIDES_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
 
 export interface AppServices {
@@ -72,6 +73,13 @@ export interface AppServices {
    */
   signOut(): Promise<boolean>;
   saveOverrides(mutate: (o: Overrides) => void): Promise<void>;
+  /**
+   * Plan 4.1: adds a library folder (`root`: My Drive) and resolves once its books show. When it can't be read now,
+   * `folderProblems` says so and a later refresh tries again. Does nothing for one that is chosen already.
+   */
+  addLibraryFolder(id: string): Promise<void>;
+  /** Hides the folder's books at once; nothing else is touched. Rejects for the only folder. */
+  removeLibraryFolder(id: string): Promise<void>;
   /** Plan 1.2 Task 13 (M9): renames this device; later saves carry the new name. */
   renameDevice(name: string): Promise<DeviceIdentity>;
   /**
@@ -196,6 +204,29 @@ export function createServices(ctx: AppContext): AppServices {
 
     async saveOverrides(mutate) {
       await saveOverridesRemote(ctx.remote, mutate);
+    },
+
+    async addLibraryFolder(requested) {
+      const id = requested === 'root' ? (await ctx.drive.getFile('root')).id : requested; // A4, as in `setRootId`
+      if (ctx.getRootIds().includes(id)) return;
+      const stored = ctx.setRootIds([...ctx.getRootIds(), id]);
+      try {
+        await ctx.refreshLibrary();
+      } catch {
+        if (ctx.getRootIds().includes(id)) folderProblems.update((p) => ({ ...p, [id]: 'later' }));
+      }
+      await stored;
+    },
+
+    async removeLibraryFolder(id) {
+      const rest = ctx.getRootIds().filter((other) => other !== id);
+      if (rest.length === ctx.getRootIds().length) return;
+      if (rest.length === 0) throw new Error('The only library folder cannot be removed');
+      const stored = ctx.setRootIds(rest);
+      folderProblems.update(({ [id]: _, ...others }) => others);
+      // From what is kept here, so that it needs no connection. The next refresh drops the folder's tree.
+      if (!(await ctx.loadCachedLibrary({ localOnly: true }))) await ctx.buildFromTrees([], { localOnly: true });
+      await stored;
     },
 
     async renameDevice(name) {

@@ -45,7 +45,7 @@ import {
   type PositionMove,
 } from '../../core/player/controller';
 import type { DriveClient } from '../../core/drive/driveClient';
-import type { LibraryScanner } from '../../core/library/scan';
+import type { FolderProblem, LibraryScanner } from '../../core/library/scan';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
@@ -148,6 +148,8 @@ export const downloadStates: Writable<Record<string, DownloadStatus>> = writable
 /** Plan 1.2 Task 8: 'refreshing' while startup's network work runs. */
 export type LibraryStatus = 'ok' | 'refreshing' | 'offline' | 'error';
 export const libraryStatus: Writable<LibraryStatus> = writable('ok');
+/** Plan 4.1: the library folders that the last refresh couldn't read, by id. Their books stay listed. */
+export const folderProblems: Writable<Record<string, FolderProblem>> = writable({});
 
 /**
  * The pending "which position?" decision (another device moved the position,
@@ -232,9 +234,14 @@ export interface AppContext {
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
   prepareCover(file: Blob): Promise<CoverImage>;
-  /** The configured library root folder id, or null on first run. */
+  /** The ids of the chosen library folders; none on first run. */
+  getRootIds(): string[];
+  /** The first library folder, or null on first run. */
   getRootId(): string | null;
+  /** Setup's choice: it becomes the first library folder, in place of the one that was; the rest stay. */
   setRootId(id: string): Promise<void>;
+  /** Applies the list at once, then stores it. Never empty. */
+  setRootIds(ids: string[]): Promise<void>;
   /**
    * Applies and stores a settings change. Until a remote read has succeeded
    * this session, the change stays local (as a pending diff) so cached or
@@ -244,11 +251,14 @@ export interface AppContext {
   /** Reads Drive's settings, applies pending local changes over them, and writes once. */
   syncSettings(): Promise<void>;
   /** Resolves to the library as it shows. `localOnly` (plan 1.2 Task 8): use the cached overrides, no Drive read. */
-  buildFromTree(tree: DriveNode, opts?: { localOnly?: boolean }): Promise<Library>;
-  /** Builds the library from the locally cached tree; false when nothing is cached. */
+  buildFromTrees(trees: DriveNode[], opts?: { localOnly?: boolean }): Promise<Library>;
+  /** Builds the library from the cached trees of the chosen folders; false when nothing is cached. */
   loadCachedLibrary(opts?: { localOnly?: boolean }): Promise<boolean>;
-  /** Refresh the cached tree (falls back to a full scan, A4); primes covers when changed. */
-  refreshLibrary(): Promise<boolean>;
+  /**
+   * Refreshes the cached trees and scans folders that have none (A4); primes covers when changed.
+   * `onProgress` counts the folders listed by scans.
+   */
+  refreshLibrary(onProgress?: (foldersDone: number) => void): Promise<boolean>;
   /** `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
   openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */

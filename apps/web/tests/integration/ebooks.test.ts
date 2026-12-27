@@ -76,7 +76,7 @@ it('names found while the cover still fails show at once', async () => {
   await vi.waitFor(() => expect(get(coverUrls)[EBOOK]).toBeTruthy());
 });
 
-it('a shortcut to an EPUB, found by a refresh, is read, and its entry stays on this device', async () => {
+it("a shortcut to an EPUB, found by a refresh, has its target's size, and its entry is shared", async () => {
   const { ctx } = await bootDevice(drive, newDevice('A'));
   const type = 'application/epub+zip';
   drive.addFile('f-elsewhere', { id: 'e-target', name: 'Persuasion.epub', mimeType: type, bytes: await epub('Persuasion') });
@@ -84,14 +84,15 @@ it('a shortcut to an EPUB, found by a refresh, is read, and its entry stays on t
   Object.assign(shortcut, { size: '', shortcutDetails: { targetId: 'e-target', targetMimeType: type } });
   drive.renameFile('e-shortcut', 'Persuasion.epub'); // puts it in the changes
   expect(await ctx.refreshLibrary()).toBe(true);
-  expect(get(library).books['e-target']!.epub!.size).toBe(0);
+  const target = drive.getFileRecord('e-target')!;
+  expect(get(library).books['e-target']!.epub).toMatchObject({ size: target.bytes!.length, modifiedTime: target.modifiedTime });
   await vi.waitFor(() => expect(get(indexEntries)['e-target']).toMatchObject({ meta: { title: 'Persuasion' }, ebook: { narrated: false } }));
   expect(get(indexEntries)['e-target']!.ebook!.locked).toBeUndefined();
   await ctx.index.ensure(ctx.books.rawBook(EBOOK)!);
   await ctx.index.save();
   const { entries } = JSON.parse(drive.appData('library-index.json')!.text) as { entries: object };
   expect(entries).toHaveProperty(EBOOK);
-  expect(entries).not.toHaveProperty('e-target');
+  expect(entries).toHaveProperty('e-target');
 });
 
 describe('no place is ever written for it', () => {

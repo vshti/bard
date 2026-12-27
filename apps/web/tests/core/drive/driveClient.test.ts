@@ -74,6 +74,30 @@ test('listChildren follows nextPageToken across pages and sends the spec q', asy
   expect(new URL(calls[1].url).searchParams.get('pageToken')).toBe('p2');
 });
 
+test('listSharedFolders asks for folders that others share, all pages', async () => {
+  const { fetchImpl, calls } = makeFetch((_url, _init, i) =>
+    json({
+      files: [rawFile({ id: `s${i}`, name: 'Shared', mimeType: 'application/vnd.google-apps.folder', parents: undefined })],
+      ...(i === 0 ? { nextPageToken: 'p2' } : {}),
+    }),
+  );
+  const nodes = await new DriveClient(noTokens, fetchImpl).listSharedFolders();
+  expect(nodes.map((n) => [n.id, n.isFolder, n.parentId])).toEqual([['s0', true, null], ['s1', true, null]]);
+  expect(new URL(calls[0].url).searchParams.get('q')).toBe(
+    "sharedWithMe=true and mimeType='application/vnd.google-apps.folder' and trashed=false",
+  );
+  expect(new URL(calls[1].url).searchParams.get('pageToken')).toBe('p2');
+});
+
+test('the fake Drive answers it', async () => {
+  const fake = new FakeDrive();
+  Object.assign(fake.addFolder('nowhere', 'From a friend', 'shared'), { parents: [], sharedWithMe: true });
+  Object.assign(fake.addFile('nowhere', { name: 'a.txt' }), { parents: [], sharedWithMe: true });
+  Object.assign(fake.addFolder('nowhere', 'Thrown away'), { parents: [], sharedWithMe: true, trashed: true });
+  const nodes = await new DriveClient(noTokens, fake.fetch).listSharedFolders();
+  expect(nodes.map((n) => n.name)).toEqual(['From a friend']);
+});
+
 test('readRange sends bytes=offset-(offset+length-1) and keeps the token out of the URL', async () => {
   const { fetchImpl, calls } = makeFetch(() => new Response(new Uint8Array([9, 8, 7]), { status: 206 }));
   const drive = new DriveClient({ getToken: async () => 'sekret' }, fetchImpl);

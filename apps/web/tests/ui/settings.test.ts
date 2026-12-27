@@ -355,7 +355,7 @@ describe('Settings screen', () => {
 
   it('the Advanced section drives sign-out, credentials, folder pick and cache clearing', async () => {
     const local = {
-      keys: vi.fn(async () => ['progress/wok', 'library-tree']),
+      keys: vi.fn(async () => ['progress/wok', 'library-trees']),
       del: vi.fn(async () => {}),
       get: memStore().get,
       set: memStore().set,
@@ -387,7 +387,7 @@ describe('Settings screen', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Clear cache' }));
     // Plan 1.2 Task 4 (M9): only the rebuildable library cache goes; progress stays.
-    await vi.waitFor(() => expect(local.del).toHaveBeenCalledWith('library-tree'));
+    await vi.waitFor(() => expect(local.del).toHaveBeenCalledWith('library-trees'));
     expect(local.del).not.toHaveBeenCalledWith('progress/wok');
     expect(local.keys).not.toHaveBeenCalledWith('');
   });

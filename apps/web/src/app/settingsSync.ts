@@ -31,11 +31,16 @@ export function createSettingsSync(deps: {
   const { remote, local, settings } = deps;
   /** A remote settings read has succeeded this session. */
   let settingsRead = false;
+  /** Counts the changes made here. */
+  let changesMade = 0;
 
   const syncSettings = async (): Promise<void> => {
+    const before = changesMade;
     const fromRemote = await loadSettings(remote); // throws offline
     settingsRead = true;
     const pending = await local.get<Partial<Settings>>(SETTINGS_PENDING_KEY);
+    // A change made and sent meanwhile is newer than this answer, which would bring a removed folder back.
+    if (changesMade !== before && !pending) return;
     let merged = fromRemote;
     if (pending && Object.keys(pending).length > 0) {
       merged = { ...fromRemote, ...pending };
@@ -48,6 +53,7 @@ export function createSettingsSync(deps: {
 
   const persistSettings = async (next: Settings): Promise<void> => {
     const prev = get(settings);
+    changesMade++;
     settings.set(next);
     await local.set(SETTINGS_KEY, next);
     // Record what changed first, so a failed write is retried by
@@ -56,6 +62,8 @@ export function createSettingsSync(deps: {
     for (const k of Object.keys(next) as Array<keyof Settings>) {
       if (next[k] !== prev[k]) (pending as Record<string, unknown>)[k] = next[k];
     }
+    // The folders are one setting: the first goes along, or another device's would be put in its place.
+    if (pending.libraryRootIds) pending.libraryRootId = next.libraryRootId;
     await local.set(SETTINGS_PENDING_KEY, pending);
     if (settingsRead) {
       try {

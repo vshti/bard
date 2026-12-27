@@ -1,14 +1,17 @@
 import {
   audioExt,
+  isEpubName,
   type AudioExt,
   type Book,
   type DriveNode,
   type Library,
+  type LibraryRoot,
   type Overrides,
   type Part,
   type Series,
 } from '../types';
 import { naturalCompare, seriesOrderKey } from './naturalSort';
+import { idsIn, joinTrees } from './roots';
 
 /**
  * Library classification: spec §8 rules 1–6, with the binding
@@ -131,7 +134,7 @@ function makeFolderBook(
 }
 
 function epubChildren(node: DriveNode): DriveNode[] {
-  return (node.children ?? []).filter((c) => !c.isFolder && /\.epub$/i.test(c.name));
+  return (node.children ?? []).filter((c) => !c.isFolder && isEpubName(c.name));
 }
 
 function makeEbook(node: DriveNode, sidecars: Book['sidecars']): Book {
@@ -372,4 +375,24 @@ export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
   }
 
   return { rootId: root.id, rootName: root.name, books: ctx.books, series: ctx.series, top: sortTop(top, ctx.books, ctx.series) };
+}
+
+function locationOf(root: DriveNode): LibraryRoot['location'] {
+  if (root.parentId) return 'My Drive';
+  // Only My Drive itself and what others share have no parent. Its name is in
+  // the account's language; its id ends in "ROOT", as Base64.
+  return root.name === 'My Drive' || root.id.endsWith('Uk9PVA') ? null : 'Shared with me';
+}
+
+/** Plan 4.1 Task 2: the library of several folders. `buildLibrary` per folder, and one top level. */
+export function buildLibraryOf(trees: DriveNode[], overrides: Overrides): Library {
+  const libraries = joinTrees(trees).map((tree) => buildLibrary(tree, overrides));
+  const books: Library['books'] = Object.assign({}, ...libraries.map((l) => l.books));
+  const series: Library['series'] = Object.assign({}, ...libraries.map((l) => l.series));
+  const roots = trees.map((tree): LibraryRoot => {
+    const ids = idsIn(tree);
+    return { id: tree.id, name: tree.name, location: locationOf(tree), bookIds: Object.keys(books).filter((id) => ids.has(id)) };
+  });
+  const top = sortTop(libraries.flatMap((l) => l.top), books, series);
+  return { rootId: trees[0]?.id ?? '', rootName: trees[0]?.name, books, series, top, roots };
 }

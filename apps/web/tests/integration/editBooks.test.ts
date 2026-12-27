@@ -10,7 +10,7 @@ import { REFRESH_INTERVAL_MS } from '../../src/app/lifecycle';
 import { changeEdits, chapterKey, type EditChange } from '../../src/core/library/edits';
 import type { IndexEntry } from '../../src/core/library/index';
 import { LibraryIndex } from '../../src/core/library/index';
-import { TREE_KEY } from '../../src/core/library/scan';
+import { TREES_KEY } from '../../src/core/library/scan';
 import type { CoverImage } from '../../src/core/sync/editStore';
 import type { DriveNode } from '../../src/core/types';
 import { filterBooks, orderedSeriesBooks } from '../../src/ui/libraryView';
@@ -179,7 +179,8 @@ describe('names', () => {
     // The same file with new content: scanned again, read again.
     drive.getFileRecord(BOOK)!.md5 = 'changed';
     const before = ctx.index.entry(shown())!.partsKey;
-    await ctx.buildFromTree(await ctx.scanner.fullScan(ids.root));
+    await ctx.local.del(TREES_KEY);
+    await ctx.buildFromTrees((await ctx.scanner.refresh([ids.root])).trees);
     ctx.primeCovers();
     await vi.waitFor(() => expect(ctx.index.entry(shown())!.partsKey).not.toBe(before));
     // The screens hand over edited books.
@@ -200,7 +201,7 @@ describe('names', () => {
   it('a save during a rebuild, and two rebuilds at once: the latest of both shows', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await primed();
-    const tree = (await ctx.local.get<DriveNode>(TREE_KEY))!;
+    const tree = (await ctx.scanner.cached([ids.root]))[0]!;
     const newer: DriveNode = { ...tree, children: tree.children!.filter((n) => n.id !== 'f-tww') };
     const held = gate();
     const get0 = ctx.remote.get.bind(ctx.remote);
@@ -212,9 +213,9 @@ describe('names', () => {
       }
       return get0(name);
     });
-    const slow = ctx.buildFromTree(tree);
+    const slow = ctx.buildFromTrees([tree]);
     await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
-    await ctx.buildFromTree(newer);
+    await ctx.buildFromTrees([newer]);
     held.open();
     await slow;
     expect(shown().title).toBe('Tress!');

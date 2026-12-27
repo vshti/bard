@@ -10,6 +10,10 @@ export function audioExt(name: string): AudioExt | null {
   return AUDIO_EXTS.has(ext) ? (ext as AudioExt) : null;
 }
 
+export function isEpubName(name: string): boolean {
+  return /\.epub$/i.test(name);
+}
+
 export interface DriveNode {
   id: string;
   name: string;
@@ -78,10 +82,23 @@ export interface Series {
   childSeriesIds: string[];
 }
 
+/** A chosen library folder, as far as it was ever read. */
+export interface LibraryRoot {
+  id: string;
+  name: string;
+  /** Null: it is My Drive itself. */
+  location: 'My Drive' | 'Shared with me' | null;
+  /** Every book in it, also one that another chosen folder has too. */
+  bookIds: string[];
+}
+
 export interface Library {
+  /** The first chosen folder. */
   rootId: string;
-  /** Plan 1.2 Task 10 (M7): the library folder's name, for the empty-library card. */
+  /** Plan 1.2 Task 10 (M7): its name, for the empty-library card. */
   rootName?: string;
+  /** Plan 4.1: all chosen folders, in their order. */
+  roots?: LibraryRoot[];
   books: Record<string, Book>;
   series: Record<string, Series>;
   top: Array<{ type: 'book' | 'series'; id: string }>;

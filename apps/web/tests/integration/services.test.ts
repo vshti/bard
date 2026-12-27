@@ -82,7 +82,7 @@ it('clearCache keeps queued progress', async () => {
   await app.ctx.controller.saveNow();
   await app.ctx.sync.flush();
   await app.ctx.services.clearCache();
-  expect(await app.ctx.local.get('library-tree')).toBeUndefined();
+  expect(await app.ctx.local.get('library-trees')).toBeUndefined();
   drive.offline = false;
   await app.ctx.sync.flush();
   expect(remoteRecord(drive)!.bookPositionMs).toBe(pos);

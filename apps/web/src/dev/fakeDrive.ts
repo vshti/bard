@@ -9,7 +9,7 @@
  * `DriveClient` and `WebPkceAuth` actually call, exposed as one `fetch`
  * function so the real clients (not fakes) run against it:
  *
- * - `files.list` — `'x' in parents` queries, `spaces=appDataFolder`, offset paging
+ * - `files.list` — `'x' in parents` queries, folders with `sharedWithMe=true`, `spaces=appDataFolder`, offset paging
  * - `files.get` — metadata, plus `alt=media` with an HTTP `Range` header
  * - `files.delete`
  * - uploads — `uploadType=multipart` create into appDataFolder,
@@ -61,6 +61,8 @@ export interface FakeFile {
   modifiedTime: string;
   parents: string[];
   trashed: boolean;
+  /** Someone else's, shared with this account; its `parents` are empty. */
+  sharedWithMe?: boolean;
   md5?: string;
   /** Explicit bytes served by media reads (tests seed these). */
   bytes?: Uint8Array;
@@ -102,9 +104,9 @@ export class FakeDrive {
   /** Demo mode: delay every response by this many ms (0 = answer at once). */
   latencyMs = 0;
 
-  /** `seed`: a tree to load (with real bytes per file id), or nothing for an empty Drive. */
-  constructor(seed?: { tree: DriveNode; bytes?: ReadonlyMap<string, Uint8Array> }) {
-    if (seed) this.seedNode(seed.tree, null, seed.bytes ?? new Map());
+  /** `seed`: one or more trees to load (with real bytes per file id), or nothing for an empty Drive. */
+  constructor(seed?: { tree: DriveNode | DriveNode[]; bytes?: ReadonlyMap<string, Uint8Array> }) {
+    for (const tree of seed ? [seed.tree].flat() : []) this.seedNode(tree, null, seed!.bytes ?? new Map());
   }
 
   // ------------------------------------------------------------ seeding & mutations
@@ -329,11 +331,12 @@ export class FakeDrive {
     } else {
       const q = parsed.searchParams.get('q') ?? '';
       const parentMatch = /'([^']+)' in parents/.exec(q);
-      if (!parentMatch) throw new Error(`FakeDrive: unsupported q: ${q}`);
+      const sharedFolders = q.startsWith(`sharedWithMe=true and mimeType='${FOLDER_MIME}'`);
+      if (!parentMatch && !sharedFolders) throw new Error(`FakeDrive: unsupported q: ${q}`);
       const includeTrashed = !q.includes('trashed=false');
-      files = [...this.files.values()].filter(
-        (f) => f.parents.includes(parentMatch[1]) && (includeTrashed || !f.trashed),
-      );
+      const asked = (f: FakeFile): boolean =>
+        parentMatch ? f.parents.includes(parentMatch[1]) : !!f.sharedWithMe && f.mimeType === FOLDER_MIME;
+      files = [...this.files.values()].filter((f) => asked(f) && (includeTrashed || !f.trashed));
     }
     files.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
     const pageSize = Math.max(1, Number(parsed.searchParams.get('pageSize') ?? 100));

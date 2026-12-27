@@ -4,7 +4,7 @@
  * overrides.split + library re-renders with N books").
  *
  * The split path is exercised end-to-end through the Library screen: a
- * fixture Drive tree is cached under the scanner's tree key, the library is
+ * fixture Drive tree is cached by the scanner, the library is
  * built from it, and right-clicking (contextmenu) the folder book's tile
  * opens the menu whose Split action writes overrides.json and rebuilds.
  */
@@ -28,7 +28,6 @@ import type { DriveNode } from '../../src/core/types';
 import type { AppDataStore } from '../../src/core/sync/syncEngine';
 import { buildLibrary } from '../../src/core/library/classify';
 import { loadOverrides } from '../../src/core/sync/settingsStore';
-import { TREE_KEY } from '../../src/core/library/scan';
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import BookMenu from '../../src/ui/components/BookMenu.svelte';
 
@@ -174,7 +173,6 @@ afterEach(() => {
 describe('BookMenu split', () => {
   it('writes the folder id into overrides.split and re-renders the library as separate books', async () => {
     const local = memStore();
-    await local.set(TREE_KEY, TREE);
     const files: Record<string, { text: string; version: string }> = {};
     const remote = fakeRemote(files);
 
@@ -185,11 +183,11 @@ describe('BookMenu split', () => {
     h.ctx = {
       local,
       remote,
-      buildFromTree: async (t: DriveNode) => {
-        const ov = await loadOverrides(remote);
-        const next = buildLibrary(t, ov);
-        library.set(next);
-        return next;
+      getRootIds: () => [TREE.id],
+      scanner: { cached: async () => [{ ...TREE, id: 'other', children: [] }, TREE] },
+      loadCachedLibrary: async () => {
+        library.set(buildLibrary(TREE, await loadOverrides(remote)));
+        return true;
       },
       downloads: { download: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
       controller: {},
@@ -226,11 +224,10 @@ describe('BookMenu split', () => {
 describe('BookMenu split offline (plan 1.1 Task 9)', () => {
   it('a failed overrides read shows an error and changes nothing', async () => {
     const local = memStore();
-    await local.set(TREE_KEY, TREE);
     const lib = buildLibrary(TREE, { schemaVersion: 1, split: [], merge: [] });
     library.set(lib);
     const put = vi.fn();
-    const buildFromTree = vi.fn();
+    const loadCachedLibrary = vi.fn();
     h.ctx = {
       local,
       remote: {
@@ -241,7 +238,7 @@ describe('BookMenu split offline (plan 1.1 Task 9)', () => {
         del: async () => {},
         list: async () => [],
       },
-      buildFromTree,
+      loadCachedLibrary,
       downloads: { download: vi.fn(async () => {}), remove: vi.fn(async () => {}) },
       controller: {},
       sync: {},
@@ -253,7 +250,7 @@ describe('BookMenu split offline (plan 1.1 Task 9)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach Google Drive");
     expect(put).not.toHaveBeenCalled();
-    expect(buildFromTree).not.toHaveBeenCalled();
+    expect(loadCachedLibrary).not.toHaveBeenCalled();
     expect(Object.keys(get(library).books)).toEqual(['folder-1']);
   });
 });

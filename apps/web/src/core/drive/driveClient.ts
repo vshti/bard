@@ -185,12 +185,21 @@ export class DriveClient {
   // ---------------------------------------------------------------- library
 
   /** All pages of a folder's non-trashed children. */
-  async listChildren(folderId: string): Promise<DriveNode[]> {
+  listChildren(folderId: string): Promise<DriveNode[]> {
+    return this.listFiles(`'${folderId}' in parents and trashed=false`);
+  }
+
+  /** Plan 4.1: the folders that others share with this account. */
+  listSharedFolders(): Promise<DriveNode[]> {
+    return this.listFiles(`sharedWithMe=true and mimeType='${FOLDER_MIME}' and trashed=false`);
+  }
+
+  private async listFiles(q: string): Promise<DriveNode[]> {
     const nodes: DriveNode[] = [];
     let pageToken: string | undefined;
     do {
       const params = new URLSearchParams({
-        q: `'${folderId}' in parents and trashed=false`,
+        q,
         fields: `nextPageToken,files(${FILE_FIELDS})`,
         pageSize: '1000',
       });
