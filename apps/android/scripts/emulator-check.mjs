@@ -628,8 +628,8 @@ async function pushes(all) {
     socket.destroy();
   }
 }
-/** To and fro for a second. */
-const shake = () => pushes(Array.from({ length: 6 }, () => [[35, 80], [0, 80]]).flat());
+/** To and fro for a second or more: a machine that is busy draws the pushes out, and four within 0.8 s make a shake. */
+const shake = () => pushes(Array.from({ length: 9 }, () => [[35, 60], [0, 60]]).flat());
 
 const sleepEnds = async () => (await native()).sleepEndsAtMs;
 
@@ -1521,7 +1521,8 @@ const CHECKS = {
     async run(note) {
       await beginDownload();
       await untilOnPhone('some of the book', MINUTE, ({ bytes }) => bytes > 4_000_000);
-      await endBard(() => key('HOME'));
+      // Android ends what was left a while ago, not what is still going off the screen.
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
       const had = await onPhone();
       expect(had.bytes > 4_000_000 && !had.isWhole, `${mb(had.bytes)} on the phone after the kill`);
       const killed = Date.now();
@@ -1632,7 +1633,9 @@ const CHECKS = {
       await untilInPlayer(LONG);
       await sleep(3 * SECOND); // for the page to have the place again
       await shake();
-      await until('the words about it', 4 * SECOND, async () => /Sleep timer \+10 min · \d+:\d\d left/.test(await text()), 200);
+      await until('the words about it', 4 * SECOND, async () => /Sleep timer \+10 min · \d+:\d\d left/.test(await text()), 200).catch(async (error) => {
+        throw new Error(`${error.message}; the timer has ${clock((await sleepEnds()) - first)} more than at first`);
+      });
       await adds('a shake on the screen', first, 20);
       await sleep(3 * SECOND);
       await setSwitch('Shake to extend sleep timer', false);
@@ -1998,6 +2001,8 @@ async function runCheck(name, check) {
     else {
       fail(error.message);
       await shot(`${name}.failed`).catch(() => {});
+      // Why Android doesn't let a download run is said nowhere else.
+      await ask(`dumpsys jobscheduler ${APP}`).then((jobs) => writeFileSync(join(LOGS, `${name}.jobs.txt`), jobs)).catch(() => {});
     }
   }
   watch.isAway = false;

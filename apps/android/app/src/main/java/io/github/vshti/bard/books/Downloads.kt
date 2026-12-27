@@ -73,6 +73,9 @@ class Downloads(
         /** What is missing right now; null when it may start. */
         fun waitsFor(wifiOnly: Boolean): Waits?
 
+        /** Says from now on, on any thread, when [waitsFor] may have another answer. */
+        fun watch(changed: () -> Unit)
+
         /**
          * A connection that can't leave the network of this moment. Throws an IOException when that is none for it.
          * Android ends [run] only a while after Wi-Fi went, and until then all goes over mobile data by itself.
@@ -129,6 +132,16 @@ class Downloads(
             start()
             tell(queue.first().bookId)
         }
+
+    init {
+        runner.watch { scope.launch { networkChanged() } }
+    }
+
+    /** Android can end [run] before it has another network in place of Wi-Fi: what it waits for is known only now. */
+    @Synchronized
+    private fun networkChanged() {
+        if (!running) queue.firstOrNull()?.let { tell(it.bookId) }
+    }
 
     @Synchronized
     fun add(book: Wanted) {

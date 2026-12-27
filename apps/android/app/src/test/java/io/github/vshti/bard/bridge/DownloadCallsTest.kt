@@ -38,6 +38,7 @@ class DownloadCallsTest {
             object : Downloads.Runner {
                 override fun start(wifiOnly: Boolean, bytes: Long) { starts++ }
                 override fun stop() = Unit
+                override fun watch(changed: () -> Unit) = Unit
                 override fun waitsFor(wifiOnly: Boolean): Waits? = Waits.Wifi.takeIf { wifiOnly }
                 override fun connect(url: URL, wifiOnly: Boolean) = throw AssertionError("nothing is loaded here")
             },

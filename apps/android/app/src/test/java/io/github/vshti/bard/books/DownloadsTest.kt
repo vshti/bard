@@ -43,7 +43,9 @@ class DownloadsTest {
         var network: Waits? = null
         override fun start(wifiOnly: Boolean, bytes: Long) { starts += wifiOnly to bytes }
         override fun stop() { stops++ }
+        var changed: () -> Unit = {}
         override fun waitsFor(wifiOnly: Boolean) = network
+        override fun watch(changed: () -> Unit) { this.changed = changed }
         override fun connect(url: URL, wifiOnly: Boolean) =
             if (network == null) url.openConnection() as HttpURLConnection else throw IOException("no network for it")
     }
@@ -353,6 +355,38 @@ class DownloadsTest {
         runner.network = Waits.Wifi
         run.cancelAndJoin()
         assertEquals(Waits.Wifi, told.last().second.going().waits)
+    }
+
+    /** Android ends it, and only then another network takes the place of Wi-Fi. */
+    @Test fun saysSoWhenTheNetworkIsGoneOnlyAfterItEnded() = runBlocking {
+        hang()
+        downloads.add(one)
+        val run = launch(Dispatchers.Default) { downloads.run() }
+        until { drive.asked().isNotEmpty() }
+        run.cancelAndJoin()
+        assertNull(told.last().second.going().waits)
+        runner.network = Waits.Wifi
+        runner.changed()
+        until { told.last().second.going().waits == Waits.Wifi }
+        runner.network = null
+        runner.changed()
+        until { told.last().second.going().waits == null }
+    }
+
+    @Test fun anotherNetworkIsNoNewsWithoutABookThatWaits() = runBlocking {
+        downloads
+        runner.changed()
+        delay(50)
+        assertEquals(emptyList<Pair<String, Loading>>(), told.toList())
+        hang()
+        downloads.add(one)
+        val run = launch(Dispatchers.Default) { downloads.run() }
+        until { drive.asked().isNotEmpty() }
+        val before = told.size
+        runner.changed()
+        delay(50)
+        assertEquals(before, told.size)
+        run.cancelAndJoin()
     }
 
     @Test fun wifiOnlyIsKeptAndStartsAnew() = runBlocking {

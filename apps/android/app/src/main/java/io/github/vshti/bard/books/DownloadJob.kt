@@ -192,6 +192,9 @@ private class JobRunner(private val context: Context) : Downloads.Runner {
     private val scheduler = context.getSystemService(JobScheduler::class.java)
     private val networks = context.getSystemService(ConnectivityManager::class.java)
 
+    /** What Android said last of the network; null before it said anything. */
+    @Volatile private var said: Kind? = null
+
     override fun start(wifiOnly: Boolean, bytes: Long) {
         val rule = jobRule(Build.VERSION.SDK_INT, wifiOnly)
         // Android refuses it while Bard isn't on the screen. An ordinary one takes longer, but it comes.
@@ -215,22 +218,41 @@ private class JobRunner(private val context: Context) : Downloads.Runner {
     }
 
     @RequiresPermission(ACCESS_NETWORK_STATE)
-    override fun waitsFor(wifiOnly: Boolean): Waits? = lacking(networks.activeNetwork, wifiOnly)
+    override fun waitsFor(wifiOnly: Boolean): Waits? = lacking(said ?: kindOf(networks.activeNetwork), wifiOnly)
+
+    @RequiresPermission(ACCESS_NETWORK_STATE)
+    override fun watch(changed: () -> Unit) = networks.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+        // While one of these runs, asking Android could still give the network before.
+        override fun onCapabilitiesChanged(network: Network, now: NetworkCapabilities) = hear(kindOf(now))
+        override fun onLost(network: Network) = hear(kindOf(null as NetworkCapabilities?))
+
+        /** The strength of the signal comes this way too, every few seconds. */
+        private fun hear(now: Kind) {
+            if (now == said) return
+            said = now
+            changed()
+        }
+    })
 
     @RequiresPermission(ACCESS_NETWORK_STATE)
     override fun connect(url: URL, wifiOnly: Boolean): HttpURLConnection {
         val network = networks.activeNetwork
-        if (network == null || lacking(network, wifiOnly) != null) throw IOException("no network for it")
+        if (network == null || lacking(kindOf(network), wifiOnly) != null) throw IOException("no network for it")
         return network.openConnection(url) as HttpURLConnection
     }
 
     @RequiresPermission(ACCESS_NETWORK_STATE)
-    private fun lacking(network: Network?, wifiOnly: Boolean): Waits? {
-        val now = networks.getNetworkCapabilities(network)
+    private fun kindOf(network: Network?) = kindOf(networks.getNetworkCapabilities(network))
+
+    private fun kindOf(now: NetworkCapabilities?): Kind {
         val connected = now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-        val free = connected && now.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        return if (wifiOnly && !free) Waits.Wifi else if (!connected) Waits.Connection else null
+        return Kind(connected, connected && now.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }
+
+    private fun lacking(kind: Kind, wifiOnly: Boolean): Waits? =
+        if (wifiOnly && !kind.free) Waits.Wifi else if (!kind.connected) Waits.Connection else null
+
+    private data class Kind(val connected: Boolean, val free: Boolean)
 }
 
 private var shared: Downloads? = null
