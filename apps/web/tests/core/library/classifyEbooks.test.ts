@@ -117,6 +117,20 @@ test('in a split folder the EPUBs join its series', () => {
   expect(inSeries(lib, 'Set')).toEqual(['1.mp3', '2.mp3', '3.epub']);
 });
 
+test('a merge or split left on a folder that has only EPUBs now', () => {
+  const shelf = (...names: string[]) => [folder('Shelf', ...names.map((name) => file(name)))];
+  // Merged: a book of no files stays beside them.
+  const merged = build(shelf('a.epub', 'b.epub'), { merge: ['Shelf'] });
+  expect(top(merged)).toEqual(['book:a.epub', 'book:b.epub', 'book:Shelf']);
+  expect(merged.books['Shelf']).toMatchObject({ kind: 'folder', parts: [] });
+  expect(isEbook(merged.books['Shelf']!)).toBe(false);
+  // Split: a series, also of a single EPUB, which without the split is no series.
+  const split = build(shelf('a.epub'), { split: ['Shelf'] });
+  expect(top(split)).toEqual(['series:Shelf']);
+  expect(inSeries(split, 'Shelf')).toEqual(['a.epub']);
+  expect(top(build(shelf('a.epub')))).toEqual(['book:a.epub']);
+});
+
 // ---- the guard: EPUBs never change what the audio rules make ------------------
 
 function random(seed: number): () => number {
@@ -180,6 +194,9 @@ function audioOnly(lib: Library): Library {
 test('random trees: EPUBs leave the audiobooks, their series, order and places as they were', () => {
   const next = random(41);
   let ebooks = 0;
+  // Folders with audio and EPUBs in or beneath them, where the override took effect.
+  let merged = 0;
+  let split = 0;
   for (let i = 0; i < 300; i++) {
     const { tree, overrides } = randomTree(next);
     const lib = buildLibrary(tree, overrides);
@@ -187,9 +204,16 @@ test('random trees: EPUBs leave the audiobooks, their series, order and places a
 
     // Every EPUB is listed exactly once: at the top or in one series.
     const epubs: string[] = [];
-    const walk = (node: DriveNode): void => {
-      if (!node.isFolder && /\.epub$/i.test(node.name)) epubs.push(node.id);
-      node.children?.forEach(walk);
+    const walk = (node: DriveNode): { audio: boolean; epub: boolean } => {
+      const epub = !node.isFolder && /\.epub$/i.test(node.name);
+      if (epub) epubs.push(node.id);
+      const below = (node.children ?? []).map(walk);
+      const has = { audio: /\.(mp3|m4b)$/.test(node.name) || below.some((b) => b.audio), epub: epub || below.some((b) => b.epub) };
+      if (has.audio && has.epub) {
+        if (overrides.merge.includes(node.id) && lib.books[node.id]) merged++;
+        else if (overrides.split.includes(node.id) && lib.series[node.id]) split++;
+      }
+      return has;
     };
     walk(tree);
     const listed = [
@@ -200,4 +224,6 @@ test('random trees: EPUBs leave the audiobooks, their series, order and places a
     ebooks += epubs.length;
   }
   expect(ebooks).toBeGreaterThan(500);
+  expect(merged).toBeGreaterThan(50);
+  expect(split).toBeGreaterThan(50);
 });

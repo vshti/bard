@@ -265,12 +265,10 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
     return { kind: 'book', book, ebooks: ebooksWithAudiobook(node, ctx) };
   }
 
-  const childOutcomes = (node.children ?? [])
-    .filter((c) => c.isFolder)
-    .map((c) => classifyFolder(c, ctx));
+  const folders = (node.children ?? []).filter((c) => c.isFolder);
+  const childOutcomes = folders.map((c) => classifyFolder(c, ctx));
   // Children without audio are read for EPUBs only when this folder turns out to be a series.
   const seriesOf = (books: Book[], childSeries: Series[]): FolderOutcome => {
-    const folders = (node.children ?? []).filter((c) => c.isFolder);
     const ebookOutcomes = folders.filter((_, i) => childOutcomes[i]!.kind === 'empty').map((c) => classifyEbookFolder(c, ctx));
     const all = [
       ...books,
