@@ -1228,7 +1228,7 @@ export class PlayerController {
           if (pending) await this.recordPlace(bookId, gen);
           else {
             if (result.kind === 'ok') this.takeFinished(result.record);
-            await this.saveNow();
+            await this.saveReached();
           }
           return gen === this.openGen ? result : overtaken;
         }
@@ -2139,6 +2139,11 @@ export class PlayerController {
     await run;
   }
 
+  /** The same where nothing of a new book may have been heard yet: its start is no place then. */
+  private async saveReached(): Promise<void> {
+    if (this.lastRecord || !this.atRecordedPlace()) await this.saveNow();
+  }
+
   /** Until no save is on its way. They go to this device's storage only, never to Drive. */
   private async savesEnded(): Promise<void> {
     let last: Promise<void>;
@@ -2333,7 +2338,7 @@ export class PlayerController {
           // loading→paused transition right after a load, which must keep
           // A13's record-based pause start).
           this.pausedAtMs = this.now();
-          void this.saveNow(); // Global Constraints: save on pause
+          void (prev === 'playing' ? this.saveNow() : this.saveReached()); // Global Constraints: save on pause
         }
         break;
       case 'ended':
