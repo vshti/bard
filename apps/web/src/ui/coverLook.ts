@@ -17,6 +17,8 @@ export const SAME_SHAPE = 0.03;
 export const isWide = (ratio: number): boolean => ratio >= 1 - SAME_SHAPE;
 
 const SMALL = 32;
+/** Decoded, this many take 100 MB. */
+const MOST_PIXELS = 25_000_000;
 
 type Pixels = Pick<ImageData, 'width' | 'height' | 'data'>;
 
@@ -61,27 +63,37 @@ async function sizeOf(image: Blob): Promise<{ width: number; height: number }> {
   }
 }
 
-/** Decoded at most 32 px high. Null when the browser can't tell; never rejects, as the cover shows without it. */
+/** The mean colours of the edges need few pixels. Throws when the browser can't decode the image. */
+async function smallPixels(image: Blob, size: { width: number; height: number }): Promise<Pixels> {
+  const scale = Math.min(1, SMALL / Math.max(size.width, size.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(size.width * scale));
+  canvas.height = Math.max(1, Math.round(size.height * scale));
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) throw new Error('no canvas');
+  const bitmap = await createImageBitmap(image, {
+    resizeWidth: canvas.width,
+    resizeHeight: canvas.height,
+    resizeQuality: 'medium',
+  });
+  g.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return g.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/**
+ * The result of decoding is at most 32 px high, but on the way the browser
+ * holds the whole image, so a very large one is not decoded. Without pixels
+ * the sides are see-through; without a size there is no look. Never rejects.
+ */
 export async function coverLook(image: Blob): Promise<CoverLook | null> {
-  try {
-    if (typeof createImageBitmap !== 'function') return null;
-    const size = await sizeOf(image);
-    if (!size.width || !size.height) return null;
-    const scale = Math.min(1, SMALL / Math.max(size.width, size.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(size.width * scale));
-    canvas.height = Math.max(1, Math.round(size.height * scale));
-    const g = canvas.getContext('2d', { willReadFrequently: true });
-    if (!g) return null;
-    const bitmap = await createImageBitmap(image, {
-      resizeWidth: canvas.width,
-      resizeHeight: canvas.height,
-      resizeQuality: 'medium',
-    });
-    g.drawImage(bitmap, 0, 0);
-    bitmap.close();
-    return lookOf(size, g.getImageData(0, 0, canvas.width, canvas.height));
-  } catch {
-    return null;
-  }
+  if (typeof createImageBitmap !== 'function') return null;
+  const size = await sizeOf(image).catch(() => null);
+  if (!size?.width || !size.height) return null;
+  const shapeOnly: CoverLook = { ratio: size.width / size.height, sides: ['transparent', 'transparent'] };
+  if (size.width * size.height > MOST_PIXELS) return shapeOnly;
+  return smallPixels(image, size).then(
+    (small) => lookOf(size, small),
+    () => shapeOnly,
+  );
 }

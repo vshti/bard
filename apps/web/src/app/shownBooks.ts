@@ -251,6 +251,8 @@ export function createShownBooks(deps: {
 
     showCover,
     showKeptCovers,
+    /** For Clear cache: the looks that show stay on screen. */
+    clearLooks: looks.clear,
     /** The cover without the edit; null when there is none, or none to be had now. */
     originalCover,
     /** Asks again for the edited covers that couldn't be had. */

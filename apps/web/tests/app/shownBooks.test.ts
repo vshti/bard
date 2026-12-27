@@ -170,7 +170,7 @@ const TALL: CoverLook = { ratio: 0.66, sides: ['#111111', '#222222'] };
 const WIDE: CoverLook = { ratio: 1.5, sides: ['#333333', '#444444'] };
 /** More than the looks need to be worked out and stored. */
 const LONG = 10_000;
-const keptLook = (text: string, look: CoverLook) => ({ size: text.length, type: '', look });
+const keptLook = (text: string, look: CoverLook | null) => ({ size: text.length, type: '', look });
 
 it('a cover shows before its look is known, and the look comes after', async () => {
   const { books } = keptSetup(['b'], { b: 'one' }, async () => null, [], { look: () => after(500, TALL) });
@@ -277,4 +277,57 @@ it('the looks of books that are gone, and of a cover that was removed, are dropp
   books.setLibrary({ rootId: 'r', books: {}, series: {}, top: [] }); // and now a book goes
   await vi.advanceTimersByTimeAsync(LONG);
   expect(local.data[COVER_LOOKS_KEY]).toEqual({});
+});
+
+it('that a cover has no look is kept as well: it is not tried again at the next start, but another cover is', async () => {
+  const look = vi.fn(async (): Promise<CoverLook | null> => null);
+  const local = store();
+  const first = keptSetup(['b'], { b: 'one' }, async () => null, [], { local, look });
+  await first.books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(local.data[COVER_LOOKS_KEY]).toEqual({ b: keptLook('one', null) });
+
+  coverUrls.set({});
+  const next = keptSetup(['b'], { b: 'one' }, async () => new Blob(['another']), [], { local, look });
+  await next.books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(get(coverUrls)).toHaveProperty('b');
+  expect(get(coverLooks)).toEqual({});
+  expect(look).toHaveBeenCalledOnce();
+  next.books.addEntry(entry());
+  await next.books.showCover('b', true);
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(look).toHaveBeenCalledTimes(2);
+});
+
+it('once the looks are cleared, no save brings them back', async () => {
+  let now = 'one';
+  const { books, local } = keptSetup(['b', 'c'], { b: 'one', c: 'two' }, async () => new Blob([now]), [], { look: async () => TALL });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(Object.keys(get(coverLooks))).toEqual(['b', 'c']);
+  expect(local.writes).toEqual([]); // the save is still to come
+  books.clearLooks();
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(local.writes).toEqual([]);
+  expect(Object.keys(get(coverLooks))).toEqual(['b', 'c']); // they still show
+
+  books.addEntry(entry());
+  now = 'another';
+  await books.showCover('b', true);
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(local.data[COVER_LOOKS_KEY]).toEqual({ b: keptLook('another', TALL) });
+});
+
+it('no look is recorded for a book that goes while it is worked out, or waits for its turn', async () => {
+  const look = vi.fn(async () => after(500, TALL));
+  const { books, local } = keptSetup(['b', 'c', 'd', 'e'], { b: '1', c: '2', d: '3', e: '4' }, async () => null, [], { look });
+  await books.showKeptCovers();
+  await vi.advanceTimersByTimeAsync(200); // b and c are being worked out
+  expect(look).toHaveBeenCalledTimes(2);
+  books.setLibrary({ rootId: 'r', books: { c: { ...BOOK, id: 'c' }, e: { ...BOOK, id: 'e' } }, series: {}, top: [] });
+  await vi.advanceTimersByTimeAsync(LONG);
+  expect(look).toHaveBeenCalledTimes(3);
+  expect(Object.keys(get(coverLooks))).toEqual(['c', 'e']);
+  expect(Object.keys(local.data[COVER_LOOKS_KEY] as object)).toEqual(['c', 'e']);
 });

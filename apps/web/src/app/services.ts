@@ -188,6 +188,7 @@ export function createServices(ctx: AppContext): AppServices {
     signOut: () => (signingOut ??= signOut().finally(() => (signingOut = null))),
 
     async clearCache() {
+      ctx.books.clearLooks(); // or a save still to come would put them back
       for (const key of CACHE_KEYS) await ctx.local.del(key);
       for (const prefix of CACHE_PREFIXES) {
         for (const key of await ctx.local.keys(prefix)) {

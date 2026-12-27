@@ -364,6 +364,7 @@ describe('Settings screen', () => {
       ...makeSettingsCtx(fakeRemote({})),
       local,
       scanner: { clear: vi.fn(async () => {}) },
+      books: { clearLooks: vi.fn() },
     };
     h.ctx = ctxObj;
     render(SettingsScreen);

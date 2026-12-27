@@ -18,7 +18,8 @@ const SAVE_MS = 3_000;
 interface KeptLook {
   size: number;
   type: string;
-  look: CoverLook;
+  /** Null: it can't be told, and is not tried again. */
+  look: CoverLook | null;
 }
 
 const idle = (): Promise<void> =>
@@ -41,7 +42,8 @@ export function createKeptLooks({ look, local }: { look: (image: Blob) => Promis
     }, SAVE_MS);
   }
 
-  function keptFor(bookId: string, image: Blob): CoverLook | undefined {
+  /** Undefined when nothing is kept of this image. */
+  function keptFor(bookId: string, image: Blob): CoverLook | null | undefined {
     const k = kept[bookId];
     return k && k.size === image.size && k.type === image.type ? k.look : undefined;
   }
@@ -57,21 +59,19 @@ export function createKeptLooks({ look, local }: { look: (image: Blob) => Promis
       group.forEach(([bookId, image], i) => {
         if (waiting.get(bookId) !== image) return; // another cover shows by now
         waiting.delete(bookId);
-        const its = looks[i];
-        if (!its) return;
-        found[bookId] = its;
+        const its = looks[i] ?? null;
+        if (its) found[bookId] = its;
         kept[bookId] = { size: image.size, type: image.type, look: its };
-      });
-      if (Object.keys(found).length > 0) {
-        coverLooks.update((m) => ({ ...m, ...found }));
         saveSoon();
-      }
+      });
+      if (Object.keys(found).length > 0) coverLooks.update((m) => ({ ...m, ...found }));
     }
     working = false;
   }
 
-  /** Drops what is kept of all other books. */
+  /** Drops what is kept of all other books, and what is still to come. */
   function keepOnly(isThere: (bookId: string) => boolean): void {
+    for (const id of [...waiting.keys()]) if (!isThere(id)) waiting.delete(id);
     const gone = Object.keys(kept).filter((id) => !isThere(id));
     for (const id of gone) delete kept[id];
     if (gone.length > 0) saveSoon();
@@ -89,13 +89,10 @@ export function createKeptLooks({ look, local }: { look: (image: Blob) => Promis
         const looks = { ...m };
         for (const { bookId, image } of covers) {
           const its = keptFor(bookId, image);
-          if (its) {
-            looks[bookId] = its;
-            waiting.delete(bookId);
-          } else {
-            delete looks[bookId];
-            waiting.set(bookId, image);
-          }
+          if (its) looks[bookId] = its;
+          else delete looks[bookId];
+          if (its === undefined) waiting.set(bookId, image);
+          else waiting.delete(bookId);
         }
         return looks;
       });
@@ -103,10 +100,15 @@ export function createKeptLooks({ look, local }: { look: (image: Blob) => Promis
     },
     /** The book has no cover any more. */
     drop(bookId: string): void {
-      waiting.delete(bookId);
       if (get(coverLooks)[bookId]) coverLooks.update(({ [bookId]: _, ...rest }) => rest);
       keepOnly((id) => id !== bookId);
     },
     keepOnly,
+    /** Forgets what is kept, also what was about to be stored. The record itself is the caller's to delete. */
+    clear(): void {
+      clearTimeout(saving);
+      saving = undefined;
+      kept = {};
+    },
   };
 }
