@@ -132,6 +132,8 @@ export class LibraryIndex {
       if (better) this.unsent.add(id);
       if (!their || better || this.unsent.has(id)) this.entries[id] = entry;
     }
+    // For the next start, which shows what is here before Drive answers.
+    await this.store().catch((e: unknown) => console.warn('library index: not kept on this device', e));
     if (this.unsent.size > 0) this.scheduleSave();
   }
 

@@ -582,6 +582,18 @@ describe('reading, sending and restarting at the same time (plan 1.6.1)', () => 
     expect(b.entry(book)).toBeDefined();
   });
 
+  test("Drive's index is kept here as soon as it is loaded, also when nothing was read here", async () => {
+    const s = setup();
+    const a = s.next();
+    await a.ensure(book);
+    await a.save();
+    await s.local.del('library-index');
+    await s.next().load();
+    const b = s.next();
+    await b.loadLocal();
+    expect(b.entry(book)).toBeDefined();
+  });
+
   test('a request to Drive that hangs: what is read is kept here all the same', async () => {
     const s = setup();
     const a = s.next(1);

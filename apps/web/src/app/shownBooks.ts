@@ -21,6 +21,9 @@ import type { KnownTitle } from './progressView';
 /** How long an edited cover may take before the original shows in the meantime: longer than one kept on the device needs. */
 const MEANWHILE_MS = 150;
 
+/** So many covers kept on the device are read at a time, and show together. */
+const KEPT_AT_ONCE = 16;
+
 /** The entry of a book that hasn't been read: its names, and nothing to play. */
 export function bareEntry(bookId: string, title: string, author?: string): IndexEntry {
   return { bookId, partsKey: '', meta: { title, ...(author ? { author } : {}) }, parts: [], chapters: [] };
@@ -44,6 +47,8 @@ export function createShownBooks(deps: {
 
   /** Which cover `coverUrls` has: an edited one's file name, or '' for the original. */
   const coverShown = new Map<string, string>();
+  /** The image that shows. */
+  const coverImage = new Map<string, Blob>();
   /** The cover being loaded; only the last one asked for may show. */
   const coverLoading = new Map<string, { wanted: string; done: Promise<void> }>();
 
@@ -87,10 +92,41 @@ export function createShownBooks(deps: {
     return entry ? covers.getCover(entry).catch(() => null) : null;
   }
 
-  function putCover(bookId: string, from: string, image: Blob): void {
-    const url = URL.createObjectURL(image);
-    coverShown.set(bookId, from);
-    coverUrls.update((m) => ({ ...m, [bookId]: url }));
+  function putCovers(covers: Array<{ bookId: string; from: string; image: Blob }>): void {
+    const urls: Record<string, string> = {};
+    for (const { bookId, from, image } of covers) {
+      const now = coverImage.get(bookId);
+      // The same one, read again: a new address would only make it blink.
+      if (coverShown.get(bookId) === from && now?.size === image.size && now.type === image.type) continue;
+      coverShown.set(bookId, from);
+      coverImage.set(bookId, image);
+      urls[bookId] = URL.createObjectURL(image);
+    }
+    if (Object.keys(urls).length > 0) coverUrls.update((m) => ({ ...m, ...urls }));
+  }
+  const putCover = (bookId: string, from: string, image: Blob): void => putCovers([{ bookId, from, image }]);
+
+  /**
+   * At the start, before Drive is asked: the covers this device keeps, also of books it has no entry of. One that
+   * came or is on its way otherwise goes first. Never rejects.
+   */
+  async function showKeptCovers(): Promise<void> {
+    const ids = Object.keys(rawLibrary?.books ?? {});
+    const originals = ids.filter((id) => !wantedCover(id));
+    const edited = ids.filter((id) => wantedCover(id)).map((id) => showCover(id));
+    const groups: string[][] = [];
+    for (let i = 0; i < originals.length; i += KEPT_AT_ONCE) groups.push(originals.slice(i, i + KEPT_AT_ONCE));
+    for (const group of groups) {
+      const images = await Promise.all(group.map((id) => covers.kept(id).catch(() => null)));
+      putCovers(
+        group.flatMap((bookId, i) => {
+          const image = images[i];
+          const isFree = !coverShown.has(bookId) && !coverLoading.has(bookId) && !wantedCover(bookId);
+          return image && isFree ? [{ bookId, from: '', image }] : [];
+        }),
+      );
+    }
+    await Promise.all(edited);
   }
 
   /** The original, if the edited cover `isLast` stands for is slow to come and nothing shows. */
@@ -118,6 +154,7 @@ export function createShownBooks(deps: {
     } else if (before) {
       // An edited cover that no longer counts. An original stays when it can't be read again.
       coverShown.delete(bookId);
+      coverImage.delete(bookId);
       coverUrls.update(({ [bookId]: _, ...rest }) => rest);
     }
     if (from || before) deps.onEditedCover(bookId);
@@ -195,6 +232,7 @@ export function createShownBooks(deps: {
     rawEntry: (bookId: string): IndexEntry | undefined => rawEntries[bookId],
 
     showCover,
+    showKeptCovers,
     /** The cover without the edit; null when there is none, or none to be had now. */
     originalCover,
     /** Asks again for the edited covers that couldn't be had. */
