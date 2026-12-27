@@ -279,6 +279,15 @@ test('the bar does not get in the way of the "which position?" prompt', async ({
   await gotoDemo(page, { scenario: 'follow' });
   await openBook(page, BOOK);
   await expect(bar(page)).toBeVisible();
+  // This device's own pause, some seconds before 2:20, is in Drive: on its way there it would go over the iPad's place.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { drive } = (window as unknown as { __demo: { drive: { appData(n: string): { text: string } } } }).__demo;
+        return (JSON.parse(drive.appData('progress/demo-lantern-m4b.json').text) as { partOffsetMs: number }).partOffsetMs;
+      }),
+    )
+    .toBeLessThan(140_000);
   // Asked first from now on, and the iPad has gone on to 2:55.
   await page.evaluate(async () => {
     const path = '/src/ui/stores/app.ts';
