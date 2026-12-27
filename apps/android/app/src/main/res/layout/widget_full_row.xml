@@ -84,7 +84,7 @@
                 android:id="@+id/widget_back"
                 android:layout_width="40dp"
                 android:layout_height="match_parent"
-                android:background="?android:attr/selectableItemBackgroundBorderless">
+                android:foreground="@drawable/widget_press">
 
                 <ImageView
                     android:id="@+id/widget_back_ring"
@@ -111,7 +111,7 @@
                 android:id="@+id/widget_play"
                 android:layout_width="52dp"
                 android:layout_height="match_parent"
-                android:background="?android:attr/selectableItemBackgroundBorderless">
+                android:foreground="@drawable/widget_press">
 
                 <ImageView
                     android:id="@+id/widget_play_circle"
@@ -147,7 +147,7 @@
                 android:id="@+id/widget_forward"
                 android:layout_width="40dp"
                 android:layout_height="match_parent"
-                android:background="?android:attr/selectableItemBackgroundBorderless">
+                android:foreground="@drawable/widget_press">
 
                 <ImageView
                     android:id="@+id/widget_forward_ring"

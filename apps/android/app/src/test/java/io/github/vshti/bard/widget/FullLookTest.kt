@@ -11,6 +11,8 @@ private const val ROW_RING = 52
 private const val RING = 60
 private const val ROW_EDGES = 12
 
+private fun layout(name: String) = File("src/main/res/layout/widget_full_$name.xml").readText()
+
 class FullLookTest {
     private val rows = FULL.filter { it.layout == FullLayout.Row }
 
@@ -24,7 +26,7 @@ class FullLookTest {
             assertEquals(listOf(false, false, false), listOf(back, forward, words))
             assertTrue("$width x $height", coverDp >= minOf(height, 96))
         }
-        for ((width, height) in listOf(179 to 196, 172 to 172, 230 to 200, 179 to 400)) fullFor(width, height).run {
+        for ((width, height) in listOf(179 to 196, 172 to 172, 148 to 172, 230 to 200, 179 to 400)) fullFor(width, height).run {
             assertEquals(FullLayout.Across, layout)
             assertEquals(listOf(false, false, true), listOf(back, forward, words))
         }
@@ -48,8 +50,16 @@ class FullLookTest {
                 FullLayout.Across -> RING + 24 + skips
             }
             assertTrue("$full", full.coverDp + buttons <= full.widthDp)
-            if (full.words && full.layout != FullLayout.Side) assertTrue("$full", full.widthDp - full.coverDp - buttons >= 68)
+            if (full.words && full.layout != FullLayout.Side) assertTrue("$full", full.widthDp - full.coverDp - buttons >= 43)
         }
+    }
+
+    @Test fun theLayoutsGiveThatMuch() {
+        fun width(name: String, id: String) = Regex("""android:id="@\+id/$id"\s+android:layout_width="(\d+)dp"""").find(layout(name))!!.groupValues[1].toInt()
+        for ((name, ring) in mapOf("row" to ROW_RING, "side" to RING, "across" to RING)) {
+            assertEquals(listOf(SKIP, ring, SKIP), listOf("widget_back", "widget_play", "widget_forward").map { width(name, it) })
+        }
+        assertTrue("""android:paddingHorizontal="${ROW_EDGES / 2}dp"""" in layout("row"))
     }
 
     @Test fun aTooSmallOneGetsTheSmallest() = assertEquals(FULL.first(), fullFor(60, 30))
@@ -65,9 +75,9 @@ class FullLookTest {
             "card", "card_fade", "cover", "words", "left", "back", "back_ring", "back_seconds", "play", "play_circle", "track", "bar",
             "play_icon", "forward", "forward_ring", "forward_seconds",
         )
-        val own = mapOf("row" to listOf("chapter"), "side" to listOf("chapter", "book"), "across" to listOf("book", "scrim", "hours"))
+        val own = mapOf("row" to listOf("chapter"), "side" to listOf("chapter", "book"), "across" to listOf("book", "scrim", "hours", "trouble"))
         for ((name, more) in own) {
-            val xml = File("src/main/res/layout/widget_full_$name.xml").readText()
+            val xml = layout(name)
             for (id in all + more) assertEquals("$name $id", 1, Regex("""android:id="@\+id/widget_$id"""").findAll(xml).count())
         }
     }

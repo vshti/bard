@@ -110,7 +110,11 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
             val tint = state?.let { sharedCover(app).tintOf(it.bookId) } ?: DEFAULT_TINT
             val light = wallpaperIsLight()
             val styles = stylesOf(app)
-            for (id in ids) manager?.updateAppWidget(id, widget(id, state, pictures, tint, styles.of(id), light))
+            for (id in ids) {
+                // Before Android 12 a cover is cut to shape here, each time.
+                val views = withContext(Dispatchers.Default) { widget(id, state, pictures, tint, styles.of(id), light) }
+                manager?.updateAppWidget(id, views)
+            }
         }
     }
 
@@ -267,8 +271,14 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
         // The cover says which book it is.
         views.show(R.id.widget_book, picture == null)
         views.setTextViewText(R.id.widget_book, state.book)
-    } else views.setInt(R.id.widget_cover, "setMaxWidth", (full.coverDp * density).toInt())
-    val shaped = if (picture != null && roomDp != null) shaped(picture, full, roomDp, app.resources.getDimension(R.dimen.widget_corner) / density) else picture
+    } else {
+        // A launcher keeps the views when the widget gets another size, and a new maximum alone doesn't lay them out again.
+        views.show(R.id.widget_cover, false)
+        views.setInt(R.id.widget_cover, "setMaxWidth", (full.coverDp * density).toInt())
+        views.show(R.id.widget_cover, true)
+    }
+    val shown = picture ?: if (roomDp != null && !across) lyre(app) else null
+    val shaped = if (shown != null && roomDp != null) shaped(shown, full, roomDp, app.resources.getDimension(R.dimen.widget_corner) / density) else shown
     if (shaped != null) views.setImageViewBitmap(R.id.widget_cover, shaped)
     else if (!across) views.setImageViewResource(R.id.widget_cover, R.drawable.widget_lyre)
 
@@ -277,15 +287,17 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
     val left = "$first $second".trim()
     views.show(R.id.widget_words, full.words)
     if (across) {
-        views.show(R.id.widget_hours, trouble == null)
+        // Above the button, as there is not always room beside it.
+        views.show(R.id.widget_trouble, trouble != null)
+        views.setTextViewText(R.id.widget_trouble, trouble.orEmpty())
         views.setTextViewText(R.id.widget_hours, first)
-        views.setTextViewText(R.id.widget_left, trouble ?: second)
+        views.setTextViewText(R.id.widget_left, second)
     } else {
         views.setTextViewText(R.id.widget_chapter, state.chapter)
         views.setTextViewText(R.id.widget_left, trouble ?: left)
         if (full.layout == FullLayout.Side) {
             views.setTextViewText(R.id.widget_book, state.book)
-            views.show(R.id.widget_book, app.resources.configuration.fontScale <= LARGE_TEXT)
+            views.show(R.id.widget_book, trouble == null && app.resources.configuration.fontScale <= LARGE_TEXT)
         }
     }
 
@@ -310,6 +322,11 @@ private fun timeLeft(app: Context, all: Int): Pair<String, String> {
     val rest = minutes?.let { app.getString(R.string.widget_minutes, it) }
     return if (hours == null) rest.orEmpty() to left
     else app.getString(R.string.widget_hours, hours) to listOfNotNull(rest, left).joinToString(" ")
+}
+
+/** For a book without a cover. */
+private fun lyre(app: Context): Bitmap = Bitmap.createBitmap(COVER_PX, COVER_PX, Bitmap.Config.ARGB_8888).also {
+    app.getDrawable(R.drawable.widget_lyre)?.apply { setBounds(0, 0, COVER_PX, COVER_PX) }?.draw(Canvas(it))
 }
 
 /** Cut to the place it gets in a widget of [roomDp], with the corners of the widget off. */

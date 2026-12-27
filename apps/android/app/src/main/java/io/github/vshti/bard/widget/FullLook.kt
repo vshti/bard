@@ -35,7 +35,7 @@ private fun side(widthDp: Int, coverDp: Int) =
 val FULL: List<Full> = listOf(
     row(110, 46), row(140, 76), row(165, 101), row(200, 96, back = true), row(250, 106, back = true, forward = true),
     row(340, 112, back = true, forward = true, words = true),
-    across(110, 130, words = false), across(160, 130), across(200, 130), across(250, 130, skips = true),
+    across(110, 130, words = false), across(135, 130), across(160, 130), across(200, 130), across(250, 130, skips = true),
     side(320, 160), side(360, 200), side(400, 240),
     across(250, 250, skips = true), across(360, 250, skips = true),
 )
