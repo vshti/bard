@@ -1,6 +1,6 @@
 # The checks of apps/android/scripts/emulator-check.mjs, on GitHub's machines instead of the owner's PC.
 # By hand: Actions > android emulator > Run workflow. By itself: on a pull request that changes the Android app.
-# A check that fails leaves a picture, a film of the screen and the phone's log under Artifacts of the run.
+# A check that fails leaves a picture and the phone's log under Artifacts of the run, and at its second try a film too.
 # It uses the demo app and the fake Drive, so it needs no key and no Google account.
 name: android emulator
 on:
@@ -135,6 +135,7 @@ jobs:
         env:
           CHECKS: ${{ matrix.checks }}
         # A check that doesn't pass gets a second try, and the run says so: a machine of GitHub can falter for a moment.
+        # Only that one is filmed: filming takes much of the machine, and Bard's sound then stops more often.
         run: |
           set +e
           check=apps/android/scripts/emulator-check.mjs
@@ -142,7 +143,7 @@ jobs:
             logs=$(ls -d .superpowers/logs/emulator-check/*/ | tail -1)
             for name in "$@"; do grep -q '"result": "PASS"' "$logs$name.json" 2>/dev/null || echo "$name"; done | xargs
           }
-          node $check --install --film $CHECKS
+          node $check --install $CHECKS
           again=$(left $CHECKS)
           [ -z "$again" ] && exit 0
           echo "::warning title=Second try::Not passed at first: $again"

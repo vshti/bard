@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** About how long the checks take that take longer than the others. */
-const MINUTES = { 'play-later': 17, 'kill-later': 17, sleep: 17, lock: 12, offline: 7, 'widget-look': 5, 'widget-restart': 4, restart: 5, forget: 3.5, speed: 3 };
-const USUAL = 1.5;
+const MINUTES = { 'play-later': 17, 'kill-later': 17, sleep: 17, lock: 12, offline: 7, 'widget-look': 5, 'widget-restart': 4, restart: 5, forget: 3.5, speed: 3, 'widget-empty': 2.7, 'from-drive': 2.8, doze: 3 };
+const USUAL = 1.8;
 /** From here on, a check is one that `quick` leaves out. */
 const LONG = 10;
 /** No machine need be done before the longest check is. */
