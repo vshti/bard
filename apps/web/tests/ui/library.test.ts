@@ -26,6 +26,8 @@ import {
   loadDeviceIdentity,
   loadProgressRecords,
   progressByBook,
+  resetAppContext,
+  setAppContext,
   setDeviceName,
   settings,
   sourcesFor,
@@ -452,14 +454,14 @@ describe('Library screen', () => {
   it('unavailable row shows the last known title', () => {
     knownTitles.set({ 'ghost-book': { title: 'The Lost Volume', author: 'A. Writer' } });
     render(LibraryScreen);
-    expect(screen.getByText('The Lost Volume · Files moved or deleted in Drive')).toBeInTheDocument();
+    expect(screen.getByText('The Lost Volume')).toBeInTheDocument();
     expect(screen.queryByText('ghost-book')).toBeNull();
   });
 
   it('an unavailable row with no known title says Unknown book', () => {
     knownTitles.set({});
     render(LibraryScreen);
-    expect(screen.getByText('Unknown book · Files moved or deleted in Drive')).toBeInTheDocument();
+    expect(screen.getByText('Unknown book')).toBeInTheDocument();
   });
 
   it('a progress record for a missing book renders in an Unavailable section', () => {
@@ -468,6 +470,28 @@ describe('Library screen', () => {
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     // Plan 1.2 Task 5 (M6): never the raw id.
     expect(screen.queryByText('ghost-book')).toBeNull();
+  });
+
+  it('the section says that the places are kept, and nothing of deleted files', () => {
+    render(LibraryScreen);
+    expect(screen.getByText("These books have a saved place but aren't in your library folders now. Their places are kept.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/deleted|moved/);
+  });
+
+  it('Forget asks first, and says that the place goes on every device', async () => {
+    const forget = vi.fn(async () => {});
+    setAppContext({ services: { forget } } as never);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    knownTitles.set({ 'ghost-book': { title: 'The Lost Volume', author: 'A. Writer' } });
+    render(LibraryScreen);
+    await fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    expect(confirm).toHaveBeenCalledWith('Forget your place in “The Lost Volume”? It is deleted on all your devices.');
+    expect(forget).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    expect(forget).toHaveBeenCalledWith('ghost-book');
+    confirm.mockRestore();
+    resetAppContext();
   });
 
   it('a book with no cover renders the generated placeholder showing its title', () => {

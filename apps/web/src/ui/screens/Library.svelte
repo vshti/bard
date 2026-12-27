@@ -133,7 +133,7 @@ let forgetError = $state('');
 async function forget(id: string): Promise<void> {
   // Plan 1.2 Task 4 (m16): name the book, never its raw id (Task 5 adds lastTitle).
   const title = $knownTitles[id]?.title ?? $library.books[id]?.title ?? 'this book';
-  if (!window.confirm(`Forget progress for "${title}"? This deletes it on all devices.`)) return;
+  if (!window.confirm(`Forget your place in “${title}”? It is deleted on all your devices.`)) return;
   const ctx = getAppContext();
   if (!ctx) return;
   forgetError = '';
@@ -227,7 +227,7 @@ async function forget(id: string): Promise<void> {
     {#if unavailable.length > 0}
       <h2 class="unavailable-head">Unavailable</h2>
       {#if forgetError}<p class="forget-error" role="alert">{forgetError}</p>{/if}
-      <p class="notice">These books have progress but are no longer in your library.</p>
+      <p class="notice">These books have a saved place but aren't in your library folders now. Their places are kept.</p>
       <ul class="unavailable">
         {#each unavailable as id (id)}
           <li
@@ -240,7 +240,7 @@ async function forget(id: string): Promise<void> {
             ontouchend={onHoldEnd}
             ontouchcancel={onHoldEnd}
           >
-            <span class="unavailable-id">{$knownTitles[id]?.title ?? 'Unknown book'} · Files moved or deleted in Drive</span>
+            <span class="unavailable-id">{$knownTitles[id]?.title ?? 'Unknown book'}</span>
             <button class="forget" onclick={() => void forget(id)}>Forget</button>
           </li>
         {/each}

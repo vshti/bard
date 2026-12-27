@@ -6,6 +6,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Book, IndexEntry } from '../../src/ui/stores/app';
 import { authState, folderProblems, folderScans, indexEntries, library, settings } from '../../src/ui/stores/app';
+import { AuthExpiredError } from '../../src/core/drive/driveClient';
 import { closeTopLayer } from '../../src/ui/openLayers';
 import { folderCounts } from '../../src/ui/libraryView';
 import FoldersScreen from '../../src/ui/screens/Folders.svelte';
@@ -245,6 +246,28 @@ describe('Add a folder', () => {
     await vi.waitFor(() => expect(screen.getByText("Couldn't choose this folder.")).not.toBe(words));
     expect(add).toHaveBeenCalledTimes(2);
     expect(again).toHaveFocus();
+  });
+
+  it('when the session expires in the picker, it says so and leads to signing in again', async () => {
+    const signIn = vi.spyOn(app.ctx.auth, 'signIn').mockResolvedValue(undefined);
+    render(FoldersScreen);
+    await openPicker();
+    // As the Android app says it, too.
+    vi.spyOn(app.ctx.drive, 'listChildren').mockRejectedValue(new AuthExpiredError('sign in again'));
+    await press('More books');
+    let alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Your Google session expired.');
+    expect(within(alert).queryByRole('button', { name: 'Try again' })).toBeNull();
+    await fireEvent.click(within(alert).getByRole('button', { name: 'Sign in again' }));
+    expect(signIn).toHaveBeenCalledTimes(1);
+    vi.mocked(app.ctx.drive.listChildren).mockRestore();
+    await press('My Drive');
+    await screen.findByRole('button', { name: 'More books' });
+    vi.spyOn(app.ctx.services, 'addLibraryFolder').mockRejectedValue(new AuthExpiredError());
+    await press('Use “My Drive”');
+    alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Your Google session expired.');
+    expect(within(alert).getByRole('button', { name: 'Sign in again' })).toBeInTheDocument();
   });
 
   it('without a connection or a session it says why, and the list still shows', async () => {

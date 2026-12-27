@@ -453,6 +453,21 @@ describe('the view', () => {
     expect(saveBookEdit).not.toHaveBeenCalled();
   });
 
+  it('in the Android app, where a page gets no picture from the clipboard, nothing speaks of pasting', async () => {
+    (h.ctx as { backButton?: unknown }).backButton = {};
+    await open();
+    expect(screen.queryByRole('button', { name: 'Paste image' })).toBeNull();
+    expect(button('From device')).toBeInTheDocument();
+    await search(3);
+    await press(/Book 3,/);
+    asked[1]!.fail();
+    expect(await alert()).toHaveTextContent("This picture can't be saved from here. Open it, save it to your phone, then choose From device.");
+    expect(screen.getByRole('link', { name: 'Open the picture' })).toBeInTheDocument();
+    button('From device').focus();
+    await paste();
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('No picture to paste. Choose From device.'));
+  });
+
   it('a page with changes asks before it is left, except in the Android app, where only links lead out', async () => {
     const leave = () => fireEvent(window, new Event('beforeunload', { cancelable: true }));
     await open();

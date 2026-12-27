@@ -41,7 +41,6 @@
 
   const current = $derived(path[path.length - 1]!);
   const isShared = $derived(current.id === SHARED.id);
-  const say = (e: unknown, otherwise?: string): SignInError => describeFolderError(e instanceof Error ? e.message : String(e), otherwise);
 
   async function load(): Promise<void> {
     const drive = getAppContext()?.drive;
@@ -54,7 +53,7 @@
       const nodes = await (id === SHARED.id ? drive.listSharedFolders() : drive.listChildren(id));
       if (current.id === id) folders = nodes.filter((n) => n.isFolder && !n.trashed);
     } catch (e) {
-      if (current.id === id) error = say(e);
+      if (current.id === id) error = describeFolderError(e);
     } finally {
       if (current.id === id) loading = false;
     }
@@ -80,10 +79,15 @@
     try {
       await onPick(id, name);
     } catch (e) {
-      if (current.id === id) pickError = say(e, "Couldn't choose this folder.");
+      if (current.id === id) pickError = describeFolderError(e, "Couldn't choose this folder.");
     } finally {
       busy = false;
     }
+  }
+
+  /** It leaves the page, or starts it anew. */
+  async function signIn(): Promise<void> {
+    await getAppContext()?.auth.signIn().catch(() => {}); // the button stays, to try once more
   }
 </script>
 
@@ -95,7 +99,11 @@
       <summary>Details</summary>
       <p>{why.detail}</p>
     </details>
-    <button onclick={again}>Try again</button>
+    {#if why.expired}
+      <button class="primary" onclick={signIn}>Sign in again</button>
+    {:else}
+      <button onclick={again}>Try again</button>
+    {/if}
   </div>
 {/snippet}
 

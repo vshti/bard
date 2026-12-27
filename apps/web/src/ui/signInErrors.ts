@@ -6,6 +6,8 @@
 export interface SignInError {
   message: string;
   detail: string;
+  /** Only signing in again helps. */
+  expired?: boolean;
 }
 
 /** Long opaque runs (codes, tokens, secrets) and `code=…`/`secret=…` values. */
@@ -31,7 +33,10 @@ export function describeSignInError(raw: string): SignInError {
 }
 
 /** Plan 1.2 Task 13 (M8): a Drive error while browsing folders, phrased for people. `otherwise`: when it isn't the connection. */
-export function describeFolderError(raw: string, otherwise = "Couldn't load your folders."): SignInError {
+export function describeFolderError(error: unknown, otherwise = "Couldn't load your folders."): SignInError {
+  const raw = error instanceof Error ? error.message : String(error);
+  if (error instanceof Error && error.name === 'AuthExpiredError')
+    return { message: 'Your Google session expired.', detail: redact(raw), expired: true };
   const text = raw.toLowerCase();
   const message =
     text.includes('failed to fetch') || text.includes('offline') || text.includes('network')

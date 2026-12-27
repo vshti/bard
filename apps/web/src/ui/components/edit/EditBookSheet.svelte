@@ -84,7 +84,9 @@
     link?: string;
   }
   const CANT_OPEN: CoverTrouble = { text: "That image can't be opened. Try a JPG or PNG." };
-  const NOTHING_TO_PASTE: CoverTrouble = { text: 'No picture to paste. Copy one first, or choose From device.' };
+  /** In the Android app the web view gives a page no picture from the clipboard. */
+  const canPaste = !ctx?.backButton;
+  const NOTHING_TO_PASTE: CoverTrouble = { text: `No picture to paste. ${canPaste ? 'Copy one first, or choose' : 'Choose'} From device.` };
   const NO_PICTURE: CoverTrouble = { text: 'Open Library has no picture here. Choose another one.' };
   let coverTrouble = $state.raw<CoverTrouble | null>(null);
 
@@ -162,7 +164,8 @@
     const without = (error: unknown): CoverTrouble => {
       if (error instanceof NoPictureError) return NO_PICTURE;
       if (!navigator.onLine) return { text: "You're offline. Connect to the internet to get this picture." };
-      return { text: "This picture can't be saved from here. Open it, copy it, then choose Paste image.", link: c.imageUrl };
+      const instead = canPaste ? 'copy it, then choose Paste image' : 'save it to your phone, then choose From device';
+      return { text: `This picture can't be saved from here. Open it, ${instead}.`, link: c.imageUrl };
     };
     void takeCover((signal) => ctx!.services.fetchCover(c, signal), without, NO_PICTURE, c.id);
   }
@@ -402,7 +405,7 @@
           ebook={book.ebook}
           chosen={wantedId ?? pickedId}
           onPick={chooseFound}
-          onPaste={() => pasteCover(readPicture)}
+          onPaste={canPaste ? () => pasteCover(readPicture) : undefined}
           onDevice={() => fileInput?.click()}
           notice={coverNotice}
         />

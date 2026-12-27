@@ -928,7 +928,7 @@ const CHECKS = {
     },
   },
 
-  'find-cover': { title: 'A cover from Open Library, which needs the internet, and one pasted', run: findCover },
+  'find-cover': { title: 'A cover from Open Library, which needs the internet, and no way to paste one', run: findCover },
 
   'swipe-paused': {
     title: 'Swiped away while it is paused',
@@ -1771,6 +1771,7 @@ const coverSheet = () =>
       link: sheet?.querySelector('[role=alert] a')?.href ?? '',
       results: sheet?.querySelectorAll('.cover-results button').length ?? 0,
       pictures: [...(sheet?.querySelectorAll('.cover-results img') ?? [])].filter((img) => img.complete && img.naturalWidth > 1).length,
+      ways: [...(sheet?.querySelectorAll('.cover-ways > *') ?? [])].map((way) => way.textContent.trim()),
       nothing: said('.cover-results > .notice').startsWith('No covers found'),
     };
   })()`);
@@ -1797,7 +1798,7 @@ async function takeFound(book, before, onTile, found, note) {
   await page(`[...document.querySelectorAll('.cover-results button')].find((b) => b.querySelector('img')?.naturalWidth > 1).click(); 1`);
   const chosen = await until('the chosen picture', 45 * SECOND, async () => { const now = await coverSheet(); return (now.alert || now.state.startsWith('New cover')) && now; });
   if (chosen.alert) {
-    expect(chosen.alert.includes("can't be saved from here"), `Bard says "${chosen.alert}"`);
+    expect(chosen.alert.includes("can't be saved from here. Open it, save it to your phone, then choose From device."), `Bard says "${chosen.alert}"`);
     expect(/^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-L\.jpg$/.test(chosen.link), 'the message has no link to the picture');
     note('NOT SAVED: Open Library does not let Bard keep the picture. The message and its link are there');
   } else {
@@ -1811,7 +1812,7 @@ async function takeFound(book, before, onTile, found, note) {
 
 /**
  * Open Library is the real one, and whether it lets a page keep its pictures is up to it: this tells which of the two
- * happened. A picture can't be put on Android's clipboard with adb, so the page tries that itself.
+ * happened.
  */
 async function findCover(note) {
   const book = LANTERN;
@@ -1842,28 +1843,10 @@ async function findCover(note) {
     await takeFound(book, before, onTile, found, note);
   }
 
-  const copied = await page(`(async () => {
-    const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 90 });
-    canvas.getContext('2d').fillRect(0, 0, 60, 90);
-    const picture = await new Promise((done) => canvas.toBlob(done, 'image/png'));
-    const late = new Promise((done) => setTimeout(done, 5000, 'no answer'));
-    try {
-      return await Promise.race([navigator.clipboard.write([new ClipboardItem({ 'image/png': picture })]).then(() => ''), late]);
-    } catch (error) {
-      return error.name;
-    }
-  })()`);
-  await press('Paste image');
-  const isSettled = (now) => now.state.startsWith('New cover') || /No picture to paste/.test(now.alert);
-  const pasted = await until('an answer to Paste image', 20 * SECOND, async () => { const now = await coverSheet(); return isSettled(now) && now; });
-  if (pasted.alert) {
-    note(copied
-      ? `PASTE NOT TRIED with a picture: the page can't put one on the clipboard here (${copied}), nor can adb. Bard says that there is none`
-      : 'PASTE REFUSED: a picture is on the clipboard, but the web view does not give it to Bard, which says that there is none');
-  } else {
-    expect(!copied, 'Paste image brought a picture that nobody copied');
-    note('PASTED: the picture on the clipboard is the new cover');
-  }
+  // Android gives a page no picture from the clipboard.
+  const { ways } = await coverSheet();
+  expect(ways.join() === 'Search the web,From device', `the ways to another cover are ${ways.join(', ')}`);
+  note(`no Paste image; the ways are ${ways.join(' and ')}`);
   await page('window.confirm = () => true; 1');
   await press('Back');
   await press('Cancel');

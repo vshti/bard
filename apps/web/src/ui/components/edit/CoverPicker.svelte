@@ -22,7 +22,8 @@
     /** The id of the result that is the cover now, or is about to be. */
     chosen: number | null;
     onPick: (c: FoundCover) => void;
-    onPaste: () => void;
+    /** Left out where a page gets no picture from the clipboard. */
+    onPaste?: () => void;
     onDevice: () => void;
     /** Why the last choice came to nothing. */
     notice: Snippet;
@@ -139,6 +140,6 @@
 <div class="cover-ways">
   <!-- Android opens it outside Bard, as it does every address that is not Bard's own. -->
   <a href={webSearchUrl(title, author, ebook ? 'book' : 'audiobook')} target="_blank" rel="noopener noreferrer"><Icon name="search" size={21} />Search the web</a>
-  <button type="button" onclick={onPaste}><Icon name="paste" size={21} />Paste image</button>
+  {#if onPaste}<button type="button" onclick={onPaste}><Icon name="paste" size={21} />Paste image</button>{/if}
   <button type="button" onclick={onDevice}><Icon name="picture" size={21} />From device</button>
 </div>
