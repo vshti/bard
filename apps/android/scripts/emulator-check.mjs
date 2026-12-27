@@ -1659,18 +1659,22 @@ const CHECKS = {
       note('under the lock a walk adds nothing, a shake 10 minutes and a buzz');
       await show();
       await untilInPlayer(LONG);
-      await sleep(3 * SECOND); // for the page to have the place again
+      // Until the page has the place again, Bard's player extends the timer by itself, and only the buzz tells.
+      const shown = Date.now();
+      await until('the page to have the place', 20 * SECOND, async () => (await native()).owner === 'Screens');
+      const took = Date.now() - shown;
+      // They go after 2.6 s, so this looks from before the shake on.
+      const words = until('the words about it', 15 * SECOND, async () => /Sleep timer \+10 min · \d+:\d\d left/.test(await text()), 200).then(() => null, (error) => error);
       await shakeWell(note);
-      await until('the words about it', 4 * SECOND, async () => /Sleep timer \+10 min · \d+:\d\d left/.test(await text()), 200).catch(async (error) => {
-        throw new Error(`${error.message}; the timer has ${clock((await sleepEnds()) - first)} more than at first`);
-      });
+      const none = await words;
+      if (none) throw new Error(`${none.message} though the page had the place; the timer has ${clock((await sleepEnds()) - first)} more than at first`);
       await adds('a shake on the screen', first, 20);
       await sleep(3 * SECOND);
       await setSwitch('Shake to extend sleep timer', false);
       await sleep(SECOND);
       await shake();
       await adds('a shake with the setting off', first, 20);
-      note('on the screen 10 more, with words; with the setting off nothing');
+      note(`on the screen 10 more, with words, once the page had the place, ${clock(took)} after it was there; with the setting off nothing`);
       expect(isPlaying(await session()), 'it is silent');
       await key('MEDIA_PAUSE');
       note(await inDrive(LONG, (await untilPaused()).ms));
