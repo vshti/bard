@@ -115,7 +115,7 @@ it('a start with books that are all known tells the screens of them once, not of
   const drive = new FakeDrive();
   const { device } = await seededDevice(drive);
   const count = Object.keys(get(library).books).length;
-  await vi.waitFor(() => expect(Object.keys(get(indexEntries))).toHaveLength(count));
+  await vi.waitFor(() => expect(Object.keys(get(indexEntries))).toHaveLength(count), 5_000); // it waits while a book is opened
   const app = await bootDevice(drive, device);
   await app.ctx.index.save();
   const again = await bootTestApp({ drive, kv: device.kv, credentials: CREDS, tokens: tokens(), awaitNetwork: false });
@@ -127,4 +127,22 @@ it('a start with books that are all known tells the screens of them once, not of
   stop();
   expect(count).toBeGreaterThan(5);
   expect(changes).toBeLessThan(5);
+});
+
+it('the covers of the library wait while a book is opened, but not the cover of that book', async () => {
+  const drive = new FakeDrive();
+  const first = await bootDevice(drive, newDevice('A'));
+  first.ctx.primeCovers();
+  await vi.waitFor(() => expect(get(coverUrls)[ALLOY]).toBeDefined());
+  const book = get(library).books[ALLOY]!;
+  const app = await bootDevice(drive, newDevice('B'));
+  coverUrls.set({});
+  const opening = app.ctx.openBook(book);
+  const load = vi.spyOn(app.ctx.index, 'ensure');
+  app.ctx.primeCovers();
+  await opening;
+  await vi.waitFor(() => expect(get(coverUrls)[ALLOY]).toBeDefined());
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(load.mock.calls.filter(([b]) => b.id !== ALLOY)).toEqual([]);
+  await vi.waitFor(() => expect(load.mock.calls.some(([b]) => b.id !== ALLOY)).toBe(true), 4_000);
 });

@@ -93,8 +93,10 @@ function fromElsewhere(bookId: string, change: EditChange, at = new Date()): voi
 }
 
 /** Until every book has been read once. */
+/** That waits while a book is opened, and for 3 s after. */
+const PRIMED = { timeout: 5_000 };
 async function primed(): Promise<void> {
-  await vi.waitFor(() => expect(Object.keys(get(indexEntries)).length).toBe(Object.keys(get(library).books).length));
+  await vi.waitFor(() => expect(Object.keys(get(indexEntries)).length).toBe(Object.keys(get(library).books).length), PRIMED);
 }
 
 const refocus = (): void => void document.dispatchEvent(new Event('visibilitychange'));
@@ -625,7 +627,7 @@ describe('a book opened with a guess of its length', () => {
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(theirs);
   });
 
-  it("while it is open, Drive's index changes nothing; the next opening uses it", async () => {
+  it("while it is open, Drive's index changes nothing; the next opening uses it", { timeout: 20_000 }, async () => {
     const theirs = await readElsewhere();
     const saved = drive.appData('library-index.json')!.text;
     drive.writeAppData('library-index.json', 'not yet');
@@ -635,7 +637,7 @@ describe('a book opened with a guess of its length', () => {
     drive.writeAppData('library-index.json', saved);
     await app.ctx.index.load();
     app.ctx.primeCovers();
-    await vi.waitFor(() => expect(Object.values(get(indexEntries)).filter((e) => e.unread)).toHaveLength(1));
+    await vi.waitFor(() => expect(Object.values(get(indexEntries)).filter((e) => e.unread)).toHaveLength(1), PRIMED);
     expect(await sheetChapters(app)).toBe(theirs); // names are given to the real ones
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
     await app.ctx.controller.seekBook(entryOf(EMPIRE).chapters[7]!.startMs);

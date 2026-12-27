@@ -51,7 +51,7 @@ function setup(ms: { edited: number; original: number }) {
     cover: () => after(ms.edited, edited),
   } as unknown as EditStore;
   const covers = { getCover: () => after(ms.original, original) } as unknown as CoverCache;
-  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, ready: async () => {}, onEditedCover: () => {} });
   books.setLibrary({ rootId: 'r', books: { b: BOOK }, series: {}, top: [{ type: 'book', id: 'b' }] });
   coverUrls.set({});
   stop = coverUrls.subscribe((m) => m.b && seen.push(m.b));
@@ -129,7 +129,7 @@ function keptSetup(ids: string[], kept: Record<string, string>, getCover: (id: s
     kept: async (id: string) => (kept[id] === undefined ? null : new Blob([kept[id]!])),
     getCover: (e: IndexEntry) => getCover(e.bookId),
   } as unknown as CoverCache;
-  const books = createShownBooks({ edits, covers, local, look, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local, look, ready: async () => {}, onEditedCover: () => {} });
   books.setLibrary({ rootId: 'r', books: Object.fromEntries(ids.map((id) => [id, { ...BOOK, id }])), series: {}, top: [] });
   return { books, local, edited, textOf: (id: string) => shown[get(coverUrls)[id] ?? ''] };
 }
@@ -341,7 +341,7 @@ describe("an ebook's own title", () => {
 
   function shelf(all: ReturnType<EditStore['all']> = {}) {
     const edits = { all: () => all, cover: async () => null } as unknown as EditStore;
-    const books = createShownBooks({ edits, covers: {} as CoverCache, local: store(), look: async () => null, onEditedCover: () => {} });
+    const books = createShownBooks({ edits, covers: {} as CoverCache, local: store(), look: async () => null, ready: async () => {}, onEditedCover: () => {} });
     const list = [ebook('e1', 'a_file'), ebook('e2', 'b_file'), { ...BOOK, id: 'm', title: 'Middlemarch' }];
     books.setLibrary({ rootId: 'r', books: Object.fromEntries(list.map((b) => [b.id, b])), series: {}, top: list.map((b) => ({ type: 'book', id: b.id })) });
     return books;

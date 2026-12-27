@@ -46,10 +46,12 @@ export function createShownBooks(deps: {
   local: KeyValueStore;
   /** The shape and the edge colours of an image; null when they can't be told. */
   look: (image: Blob) => Promise<CoverLook | null>;
+  /** Resolves when nothing more important than the covers is under way. */
+  ready: () => Promise<void>;
   /** An edited cover came or went. */
   onEditedCover: (bookId: string) => void;
 }) {
-  const { edits, covers } = deps;
+  const { edits, covers, ready } = deps;
   const looks = createKeptLooks(deps);
   let rawLibrary: Library | null = null;
   let rawEntries: Record<string, IndexEntry> = {};
@@ -175,6 +177,7 @@ export function createShownBooks(deps: {
     const groups: string[][] = [];
     for (let i = 0; i < originals.length; i += KEPT_AT_ONCE) groups.push(originals.slice(i, i + KEPT_AT_ONCE));
     for (const group of groups) {
+      await ready();
       const images = await Promise.all(group.map((id) => covers.kept(id).catch(() => null)));
       await read;
       putCovers(

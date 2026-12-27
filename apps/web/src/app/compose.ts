@@ -68,6 +68,7 @@ import { loadDeviceIdentity } from './device';
 import { installLifecycle, startAutoRefresh } from './lifecycle';
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
+import { createOpenings } from './openings';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
@@ -236,7 +237,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     const entry = get(indexEntries)[bookId];
     if (book && entry) void controller.updateDetails(book, entry);
   };
-  const books = createShownBooks({ edits, covers, local, look: coverLook, onEditedCover: tellPlayer });
+  const openings = createOpenings();
+  const books = createShownBooks({ edits, covers, local, look: coverLook, ready: openings.over, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {
@@ -491,6 +493,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           visit = now;
         }
         books.opened(entry);
+        void books.showCover(book.id); // the others wait for this opening
         // As they show now: an edit may have come meanwhile.
         const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
         // Plan 1.6.1: a guess is read again behind it, for the next opening.
@@ -520,6 +523,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
       void runPool(ids, 2, async (bookId) => {
+        await openings.over();
         const book = books.rawBook(bookId);
         if (!book) return;
         try {
@@ -532,13 +536,17 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Plan 1.6.1: then the guesses, so that no cover waits for them.
         runPool(ids, 2, async (bookId) => {
           const entry = index.all()[bookId];
-          if (entry && needsReading(entry)) await readAgain(bookId);
+          if (!entry || !needsReading(entry)) return;
+          await openings.over();
+          await readAgain(bookId);
         }),
       );
     },
   };
   ctx.services = createServices(ctx);
   ctx.handover = platform.createHandover?.(ctx);
+  const { openBook } = ctx;
+  ctx.openBook = (book, opts) => openings.during(() => openBook(book, opts));
   tellFailedOpens(ctx);
   playerTrouble.set(null);
   silence.set(null);

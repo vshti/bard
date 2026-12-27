@@ -28,7 +28,12 @@ const idle = (): Promise<void> =>
     else setTimeout(resolve, 50);
   });
 
-export function createKeptLooks({ look, local }: { look: (image: Blob) => Promise<CoverLook | null>; local: KeyValueStore }) {
+export function createKeptLooks({ look, local, ready }: {
+  look: (image: Blob) => Promise<CoverLook | null>;
+  local: KeyValueStore;
+  /** Resolves when nothing more important is under way. */
+  ready: () => Promise<void>;
+}) {
   let kept: Record<string, KeptLook> = {};
   /** The images whose look is to come, the newest of each book. */
   const waiting = new Map<string, Blob>();
@@ -52,6 +57,7 @@ export function createKeptLooks({ look, local }: { look: (image: Blob) => Promis
     if (working) return;
     working = true;
     while (waiting.size > 0) {
+      await ready();
       await idle(); // then what came meanwhile is in it as well
       const group = [...waiting].slice(0, AT_ONCE);
       const looks = await Promise.all(group.map(([, image]) => look(image).catch(() => null)));
