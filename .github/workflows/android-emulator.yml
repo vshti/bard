@@ -1,5 +1,6 @@
 # The checks of apps/android/scripts/emulator-check.mjs, on GitHub's machines instead of the owner's PC.
 # By hand: Actions > android emulator > Run workflow. By itself: on a pull request that changes the Android app.
+# A check that fails leaves a picture, a film of the screen and the phone's log under Artifacts of the run.
 # It uses the demo app and the fake Drive, so it needs no key and no Google account.
 name: android emulator
 on:
@@ -96,19 +97,24 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Get Android 17 and make the phone
         run: |
+          # avdmanager and the emulator look in different places when they are not told.
+          export ANDROID_AVD_HOME="$HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
           echo no | "$tools/avdmanager" create avd --name bard37 --package "$IMAGE" --device pixel_6
-          avd=$("$tools/avdmanager" list avd | sed -n 's/^ *Path: //p')
-          printf '%s\n' hw.ramSize=4096 disk.dataPartition.size=6G hw.keyboard=yes >> "$avd/config.ini"
+          printf '%s\n' hw.ramSize=4096 disk.dataPartition.size=6G hw.keyboard=yes >> "$ANDROID_AVD_HOME/bard37.avd/config.ini"
       - name: Start the emulator
         run: |
           mkdir -p .superpowers/logs
           nohup "$ANDROID_HOME/emulator/emulator" -avd bard37 -no-window -gpu swiftshader_indirect -no-audio \
             -no-boot-anim -no-snapshot -cores 3 > .superpowers/logs/emulator.log 2>&1 &
+          emulator=$!
           adb="$ANDROID_HOME/platform-tools/adb"
           for _ in $(seq 120); do
             [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 "$emulator" 2>/dev/null || break
             sleep 5
           done
           [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -50 .superpowers/logs/emulator.log; exit 1; }
@@ -116,7 +122,7 @@ jobs:
       - name: Run the checks
         env:
           CHECKS: ${{ matrix.checks }}
-        run: node apps/android/scripts/emulator-check.mjs --install $CHECKS
+        run: node apps/android/scripts/emulator-check.mjs --install --film $CHECKS
       - name: Show the results
         if: always()
         run: |

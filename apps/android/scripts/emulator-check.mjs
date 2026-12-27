@@ -1,6 +1,7 @@
 /**
  * `node emulator-check.mjs [--install] [names…]`: drives the demo app on the emulator the way a listener
  * would, and looks at what reaches the fake Drive. Without names it runs every check; `--list` shows them.
+ * `--film` records the screen; the film of a check that fails is kept with its log. A picture of that moment always is.
  * `--install` puts the demo APK on the emulator first (`pnpm run demo-apk` builds it). An emulator that this starts
  * itself always gets it: it comes up as it was once saved, with the Bard of that day.
  *
@@ -1456,11 +1457,13 @@ async function tapEmpty() {
 /** Restarts Android, and waits until it can be used. The emulator itself runs on. */
 async function restart() {
   watch.isAway = true;
+  await stopFilm().catch(() => {});
   await adb('reboot').catch(() => {});
   await until('the end of Android', MINUTE, async () => !(await emulators()).includes(serial));
   await until('the emulator', 5 * MINUTE, async () => (await emulators()).includes(serial), 2 * SECOND);
   startLog();
   await untilReady();
+  await startFilm();
   forwarded = { pid: '', port: '' };
   await sleep(20 * SECOND); // Android still starts much of its own
   await setForChecks();
@@ -1629,6 +1632,29 @@ function startLog(file = logging?.file) {
   logging = { file, child };
 }
 
+/** The parts of the film of this check, on the phone. A restart of the phone begins a new part. */
+let film = [];
+let isFilming = false;
+async function startFilm() {
+  if (!isFilming) return;
+  const part = `/sdcard/bard-film-${film.length + 1}.mp4`;
+  film.push(part);
+  const child = spawn(ADB, ['-s', serial, 'shell', `screenrecord --time-limit 0 --size 540x1200 --bit-rate 1000000 ${part}`], { stdio: 'ignore', windowsHide: true });
+  child.on('error', () => {});
+}
+/** Only when it is told to end does a film get written to its end. */
+async function stopFilm() {
+  if (!isFilming) return;
+  await ask('pkill -INT screenrecord');
+  await until('the end of the film', 15 * SECOND, async () => !(await ask('pidof screenrecord')).trim());
+}
+async function putFilmAway(name, isKept) {
+  await stopFilm();
+  for (const [i, part] of film.entries()) if (isKept) await adb('pull', part, join(LOGS, `${name}.failed${i ? `-${i + 1}` : ''}.mp4`));
+  if (film.length) await shell(`rm -f ${film.join(' ')}`);
+  film = [];
+}
+
 async function runCheck(name, check) {
   const lines = [];
   const note = (line) => lines.push(line);
@@ -1643,6 +1669,7 @@ async function runCheck(name, check) {
 
   await adb('logcat', '-b', 'all', '-c').catch(() => {});
   startLog(logFile);
+  await startFilm();
   let before = [];
   try {
     await fresh();
@@ -1653,7 +1680,10 @@ async function runCheck(name, check) {
     await sleep(6 * SECOND);
   } catch (error) {
     if (error instanceof NotRun) [result, reason] = ['NOT RUN', error.message];
-    else fail(error.message);
+    else {
+      fail(error.message);
+      await shot(`${name}.failed`).catch(() => {});
+    }
   }
   watch.isAway = false;
   await watch.stop().catch((error) => fail(`the last look: ${error.message}`));
@@ -1684,6 +1714,7 @@ async function runCheck(name, check) {
   const crashes = log.split('\n').filter((l) => /FATAL EXCEPTION|ANR in/.test(l) && l.includes(APP)).length
     + (new RegExp(`Process: ${APP}`).test(log) ? 1 : 0);
   if (crashes) fail(`Bard crashed or hung (${name}.logcat.txt)`);
+  await putFilmAway(name, result === 'FAIL').catch((error) => lines.push(`no film: ${error.message}`));
 
   lines.push(
     `${watch.places.length} versions of places came to Drive, places right: ${watch.wrong().length ? 'NO' : 'yes'}; `
@@ -1699,8 +1730,9 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--list')) return Object.entries(CHECKS).forEach(([name, { title }]) => console.log(`${name.padEnd(15)}${title}`));
   const names = args.filter((a) => !a.startsWith('--'));
-  const strange = [...names.filter((n) => !Object.hasOwn(CHECKS, n)), ...args.filter((a) => a.startsWith('--') && a !== '--install')];
+  const strange = [...names.filter((n) => !Object.hasOwn(CHECKS, n)), ...args.filter((a) => a.startsWith('--') && !['--install', '--film'].includes(a))];
   if (strange.length) throw new Error(`emulator-check.mjs: no check called ${strange.join(', ')}; --list shows them`);
+  isFilming = args.includes('--film');
   mkdirSync(LOGS, { recursive: true });
 
   const last = (name) => (CHECKS[name].removes ? 1 : 0);
