@@ -9,6 +9,7 @@ import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
 import io.github.vshti.bard.keep.PhoneSettings
+import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.TestDisk
 import io.github.vshti.bard.keep.Unusable
 import io.github.vshti.bard.keep.goTo
@@ -19,6 +20,7 @@ import io.github.vshti.bard.keep.record
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.entryOf
 import io.github.vshti.bard.place.isoOf
+import io.github.vshti.bard.play.Action
 import io.github.vshti.bard.play.Bard
 import io.github.vshti.bard.play.PlayState
 import io.github.vshti.bard.play.Trouble
@@ -50,6 +52,7 @@ private class Window(private val bard: Bard, val stage: Stage) {
     val covers = mutableListOf<Pair<String, ByteArray?>>()
     val tints = mutableListOf<Tint?>()
     val steps = mutableListOf<String>()
+    var queueGone = 0
     var tokenGone: CompletableDeferred<Unit> = CompletableDeferred(Unit)
     var markWaits: CompletableDeferred<Unit> = CompletableDeferred(Unit)
     var marked: () -> Boolean = { true }
@@ -58,6 +61,7 @@ private class Window(private val bard: Bard, val stage: Stage) {
         { id, image, tint -> covers += id to image; tints += tint },
         { signedOut = true; steps += "signed out, ${bard.state}"; tokenGone.await() },
         { markWaits.await(); marked().also { steps += "on disk: $it, ${if (bard.keep.state?.handoff == null) "empty" else "a book"}" } },
+        { queueGone++ },
     )
     /** Everything the page heard, in order. */
     val heard = mutableListOf<JSONObject>()
@@ -441,7 +445,7 @@ class CallsTest {
                 val page = Window(this, Stage(playback, clock, scope))
                 page.opens()
                 page.signedOut = true
-                page.calls.setPhone(JSONObject().put("resumeAfterCall", false).put("pauseOnUnplug", true))
+                page.calls.setPhone(JSONObject().put("resumeAfterCall", false).put("pauseOnUnplug", true).put("shake", false))
                 assertEquals("bad-call", code { page.calls.setPhone(json("resumeAfterCall", true)) })
                 page.calls.signOut() // nothing of the account's
             }
@@ -449,7 +453,7 @@ class CallsTest {
         runTest {
             Bard(this, disk).run {
                 keep.read().await()
-                assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true), keep.state!!.phone)
+                assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true, shake = false), keep.state!!.phone)
             }
         }
     }
@@ -549,7 +553,9 @@ class CallsTest {
         session.seekInChapter(HOUR + MIN)
         session.nextSleep()
         pass(SECOND)
-        assertEquals(listOf("play", "forward", "back", "seek", "sleep"), page.of("action").map { it.getString("action") })
+        playback.setSleep(Sleep.EndOfChapter)
+        assertTrue(page.stage.action(Action.ExtendSleep))
+        assertEquals(listOf("play", "forward", "back", "seek", "sleep", "extendSleep"), page.of("action").map { it.getString("action") })
         page.of("action")[3].run { assertEquals(1 to MIN, getInt("partIndex") to getLong("offsetMs")) }
         assertEquals("minutes", page.of("action")[4].getJSONObject("sleep").getString("kind"))
         assertEquals(clock.nowMs() - SECOND, page.of("action")[0].getLong("atMs"))
@@ -694,6 +700,36 @@ class CallsTest {
         assertEquals(1, page.of("openPlayer").size)
     }
 
+    @Test fun aTapOnADownloadOpensTheirScreenAlsoWhenItStartsBard() = bard { page ->
+        page.screen.openPlayer("b1")
+        page.screen.openDownloads() // the last one counts
+        page.opens()
+        assertEquals(1, page.of("openDownloads").size)
+        assertEquals(0, page.of("openPlayer").size)
+        page.screen.openDownloads()
+        assertEquals(2, page.of("openDownloads").size)
+    }
+
+    // ---- downloads
+
+    /** Off screen it would only wake the page. It asks for all of it when it is back. */
+    @Test fun aPageOnTheScreenHearsOfDownloads() = bard { page ->
+        val event = JSONObject().put("bookId", "b1").put("state", "none")
+        page.screen.download(event)
+        page.opens()
+        page.screen.download(event)
+        assertEquals("b1", page.of("download").single().getString("bookId"))
+        page.leaves()
+        page.screen.download(event)
+        assertEquals(1, page.of("download").size)
+        page.screen.start()
+        page.screen.download(event)
+        assertEquals(2, page.of("download").size)
+        Window(this, page.stage).opens()
+        page.screen.download(event)
+        assertEquals(2, page.of("download").size)
+    }
+
     /** What is stored may still be there for a moment. */
     @Test fun aTapShowsTheBookThatIsKeptButNotAfterSigningOut() = bard {
         assertNull(bookToOpen(null, signedOut = false))
@@ -728,6 +764,7 @@ class CallsTest {
         assertEquals("idle", page.of("state").last().getString("state"))
         assertFalse(playback.wantsSound || engine.loaded)
         assertEquals("" to null, page.covers.single())
+        assertEquals(1, page.queueGone)
         assertFalse(retry.isSet)
         assertNull(playback.shown)
         assertNull(playback.live())
@@ -860,6 +897,7 @@ class CallsTest {
         testDisk.full = true
         assertEquals("disk", code { page.calls.signOut() })
         assertEquals(1, page.covers.size)
+        assertEquals(1, page.queueGone)
         assertTrue(page.signedOut)
         assertNull(keep.state!!.handoff)
         testDisk.full = false

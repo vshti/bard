@@ -123,13 +123,15 @@ test('the effects go again once the place is the screens’', async () => {
 
 test('does what a headset asks for', () => {
   vi.useFakeTimers();
-  const h = Object.fromEntries(['play', 'pause', 'seekBackward', 'seekForward', 'previousTrack', 'nextTrack', 'seekTo', 'setSleep'].map((k) => [k, vi.fn()]));
+  const h = Object.fromEntries(['play', 'pause', 'seekBackward', 'seekForward', 'previousTrack', 'nextTrack', 'seekTo', 'setSleep', 'extendSleep'].map((k) => [k, vi.fn()]));
   player.setActionHandlers(h as unknown as PlayerActionHandlers);
   for (const action of ['play', 'pause', 'back', 'forward'] as const) say({ type: 'action', action, atMs: 1 });
   say({ type: 'action', action: 'seek', partIndex: 1, offsetMs: 3_000, atMs: 1 });
   say({ type: 'action', action: 'sleep', sleep: { kind: 'minutes', endsAtMs: Date.now() + 15 * 60_000 }, atMs: 1 });
   say({ type: 'action', action: 'sleep', sleep: null, atMs: 1 });
   expect([h.play, h.pause, h.seekBackward, h.seekForward].map((f) => f!.mock.calls.length)).toEqual([1, 1, 1, 1]);
+  say({ type: 'action', action: 'extendSleep', atMs: 1 });
+  expect(h.extendSleep).toHaveBeenCalledOnce();
   expect(h.seekTo).toHaveBeenCalledWith(3_000, 1);
   expect(h.setSleep!.mock.calls).toEqual([[{ kind: 'minutes', minutes: 15 }], [null]]);
 });

@@ -1818,6 +1818,70 @@ class PlaybackTest {
         assertEquals(Sleep.Minutes(clock.nowMs() + 30 * MIN), playback.sleep)
     }
 
+    // ---- the shake
+
+    @Test fun aShakeAddsTenMinutesAndEndsTheFade() = bard {
+        plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 30 * SECOND)) }
+        pass(25 * SECOND)
+        assertTrue(engine.volume < 1f)
+        assertTrue(playback.feelsShakes)
+        assertTrue(session.extendSleep())
+        assertEquals(1f, engine.volume)
+        assertEquals(Sleep.Minutes(NOON + 30 * SECOND + 10 * MIN), playback.sleep)
+        pass(9 * MIN)
+        assertEquals(PlayState.Playing, state)
+        pass(2 * MIN)
+        assertEquals(PlayState.Paused, state)
+    }
+
+    /** At double speed the rest of the chapter takes half the time. */
+    @Test fun aShakeAtTheEndOfTheChapterCountsWhatIsLeftOfIt() = bard {
+        plays {
+            chapters(0, 14 * MIN - 10 * SECOND)
+            put("sleep", JSONObject().put("kind", "endOfChapter")).put("speed", 2)
+            getJSONObject("record").put("speed", 2)
+        }
+        assertTrue(session.extendSleep())
+        val left = (playback.sleep as Sleep.Minutes).endsAtMs - clock.nowMs()
+        assertTrue("$left", left in 12 * MIN - SECOND..12 * MIN + SECOND)
+    }
+
+    @Test fun shakesAreFeltOnlyWithSoundATimerAndTheSetting() = bard {
+        plays()
+        assertFalse(playback.feelsShakes)
+        assertFalse(session.extendSleep())
+        session.nextSleep()
+        assertTrue(playback.feelsShakes)
+        val phone = PhoneSettings(resumeAfterCall = true, pauseOnUnplug = true, shake = false)
+        var told = 0
+        playback.add(object : PlaybackListener { override fun changed() { told++ } })
+        playback.setPhone(phone).await()
+        assertFalse(playback.feelsShakes)
+        assertTrue(told > 0) // whoever listens to the sensor hears of it
+        assertFalse(session.extendSleep())
+        playback.setPhone(phone.copy(shake = true)).await()
+        assertTrue(playback.feelsShakes)
+        session.pause()
+        assertFalse(playback.feelsShakes)
+        assertFalse(session.extendSleep())
+    }
+
+    @Test fun whileTheScreensOwnTheBookTheyExtendTheTimer() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        val timer = Sleep.Minutes(NOON + 30 * MIN)
+        playback.setSleep(timer)
+        pass(5 * SECOND)
+        assertTrue(session.extendSleep())
+        assertEquals(listOf<Action>(Action.ExtendSleep), page.actions)
+        assertEquals(timer, playback.sleep)
+        page.takesActions = false
+        assertTrue(session.extendSleep())
+        assertEquals(Sleep.Minutes(NOON + 40 * MIN), playback.sleep)
+    }
+
     @Test fun anInterruptionDuringTheFade() = bard {
         plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 30 * SECOND)) }
         pass(23 * SECOND)

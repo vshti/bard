@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
 import io.github.vshti.bard.drive.sharedTokens
+import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.handoffOf
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.widget.BardWidget
@@ -89,7 +90,7 @@ class DemoDoor : BroadcastReceiver() {
         return JSONObject()
             .put("state", playback.state).put("trouble", playback.problem).put("sound", playback.hasSound)
             .put("suspended", playback.isSuspended).put("part", live?.partIndex).put("offsetMs", live?.offsetMs)
-            .put("savedMs", saved?.partOffsetMs).put("inDrive", keep.state?.run { kept == null && known != null })
+            .put("savedMs", saved?.partOffsetMs).put("sleepEndsAtMs", (playback.sleep as? Sleep.Minutes)?.endsAtMs).put("inDrive", keep.state?.run { kept == null && known != null })
             .put("owner", keep.owner.javaClass.simpleName).toString()
     }
 }

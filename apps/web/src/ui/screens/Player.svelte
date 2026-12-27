@@ -46,6 +46,8 @@
     platformHas,
     progressByBook,
     silenceText,
+    sleepExtended,
+    formatClock,
   } from '../stores/app';
 
   let { phase = 'open' }: { phase?: LayerPhase } = $props();
@@ -157,6 +159,15 @@
     },
   });
   onDestroy(() => screenLock?.dispose());
+
+  // ---- Plan 3.2: a shake gave the sleep timer more ---------------------------
+
+  sleepExtended.set(null); // of before the player was here
+  $effect(() => {
+    if ($sleepExtended === null) return;
+    notice = `Sleep timer +10 min · ${formatClock($sleepExtended)} left`;
+    sleepExtended.set(null);
+  });
 
   const playing = $derived(st?.playing ?? false);
   /**

@@ -43,7 +43,12 @@ sealed interface Sleep {
 }
 
 /** What the listener chose for this phone. */
-data class PhoneSettings(val resumeAfterCall: Boolean, val pauseOnUnplug: Boolean)
+data class PhoneSettings(
+    val resumeAfterCall: Boolean,
+    val pauseOnUnplug: Boolean,
+    /** A shake adds to the sleep timer. */
+    val shake: Boolean = true,
+)
 
 data class HandedSettings(
     val skipBackMs: Long,
@@ -295,8 +300,9 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
 // These throw [Unusable] too. They read what [PlaceStore] wrote, so they refuse nothing for its value: odd
 // ones can come from a record in Drive.
 
+/** What an older Bard stored has no `shake`. */
 internal fun phoneOf(from: Reader): PhoneSettings =
-    from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug")) }
+    from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug"), orNull("shake") { flag(it) } ?: true) }
 
 internal fun keptOf(from: Reader): KeptPlace = from.run {
     KeptPlace(

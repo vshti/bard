@@ -7,7 +7,7 @@
    */
   import { onMount } from 'svelte';
   import { getAppContext, library, platformHas, settings, signOutState, type Settings } from '../stores/app';
-  import { animatedPlayer, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
+  import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
 
   const ctx = getAppContext();
@@ -131,6 +131,16 @@
       <label class="set-check">
         <input type="checkbox" checked={$resumeAfterCall} onchange={(e) => resumeAfterCall.set(e.currentTarget.checked)} />
         <span>Resume after a call</span>
+      </label>
+
+      <label class="set-check">
+        <input type="checkbox" checked={$shakeToExtend} onchange={(e) => shakeToExtend.set(e.currentTarget.checked)} />
+        <span>Shake to extend sleep timer</span>
+      </label>
+
+      <label class="set-check">
+        <input type="checkbox" checked={$downloadOnWifiOnly} onchange={(e) => downloadOnWifiOnly.set(e.currentTarget.checked)} />
+        <span>Download on Wi-Fi only</span>
       </label>
     {/if}
 

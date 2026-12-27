@@ -7,6 +7,9 @@ import com.getcapacitor.BridgeActivity
 /** A tap on the widget: Bard opens with its book in the player. */
 const val OPEN_PLAYER = "io.github.vshti.bard.OPEN_PLAYER"
 
+/** A tap on the notification of a download: Bard opens with its Downloads screen. */
+const val OPEN_DOWNLOADS = "io.github.vshti.bard.OPEN_DOWNLOADS"
+
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(BardPlugin::class.java)

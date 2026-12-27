@@ -10,7 +10,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 
 /**
- * Whether Bard may show notifications is asked once, at the first Play, when it is clear what for. Whatever the
+ * Whether Bard may show notifications is asked once, at the first Play or download, when it is clear what for. Whatever the
  * answer is, it plays the same, and never asks again.
  */
 class AskOnce(
@@ -20,7 +20,7 @@ class AskOnce(
     private val noteAsked: () -> Unit,
     private val ask: () -> Unit,
 ) {
-    fun onPlay() {
+    fun onUse() {
         if (sdk < 33 || isGranted() || wasAsked()) return
         noteAsked() // first: rather never than twice
         ask()
@@ -29,7 +29,7 @@ class AskOnce(
 
 private const val ASKED = "asked-notifications"
 
-@SuppressLint("InlinedApi") // The permission is of Android 13, and `onPlay` does nothing before that.
+@SuppressLint("InlinedApi") // The permission is of Android 13, and `onUse` does nothing before that.
 fun notificationsOnce(activity: Activity): AskOnce {
     val notes = activity.getSharedPreferences("bard-asked", Context.MODE_PRIVATE)
     return AskOnce(

@@ -123,7 +123,7 @@ data class Stored(
         .put("lastId", lastId)
         .put("acceptedId", acceptedId)
         .put("forgets", forgets)
-        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug) }.orNull())
+        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug).put("shake", shake) }.orNull())
         .toString()
 
     /**

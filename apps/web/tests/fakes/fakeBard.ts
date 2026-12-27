@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, CoverTint, GivenBack, Handoff, NativeCode, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -19,8 +19,14 @@ export interface Account {
   /** What the listener does on Google's screen. */
   grants: boolean;
   covers: Array<{ bookId: string; base64: string | null }>;
+  /** Plan 3.2: the books on the phone, and those on their way in their order. `files`: every file of a wanted book. */
+  whole: Map<string, { parts: DownloadedPart[]; bytes: number }>;
+  loading: Map<string, NativeDownload & { files: string[]; parts?: DownloadedPart[]; title: string }>;
+  wifiOnly: boolean;
 }
-export const newAccount = (): Account => ({ signedIn: true, token: 'ok', grants: true, covers: [] });
+export const newAccount = (): Account => ({
+  signedIn: true, token: 'ok', grants: true, covers: [], whole: new Map(), loading: new Map(), wifiOnly: true,
+});
 
 export type Method = keyof BardPlugin;
 
@@ -151,6 +157,68 @@ export class FakeBard implements BardPlugin {
   tapWidget(bookId: string): void {
     this.event({ type: 'openPlayer', bookId });
   }
+  /** Shaken, while the page has the player. */
+  shake(): void {
+    this.event({ type: 'action', action: 'extendSleep', atMs: Date.now() });
+  }
+  /** The notification of a download was tapped. */
+  tapDownload(): void {
+    this.event({ type: 'openDownloads' });
+  }
+
+  // ---- downloads (plan 3.2): the test says how they go; with the page away it hears nothing of it
+
+  private tellDownload(e: NativeDownload): void {
+    if (this.native.onScreenNow) this.event({ type: 'download', bookId: e.bookId, state: e.state, done: e.done, total: e.total, waits: e.waits, why: e.why });
+  }
+  downloadGoes(bookId: string, done: number, waits: NativeDownload['waits'] = null): void {
+    const now = Object.assign(this.account.loading.get(bookId)!, { state: 'downloading', done, waits });
+    this.tellDownload(now);
+  }
+  downloadFails(bookId: string, why: DownloadWhy): void {
+    const { files, parts, title, total } = this.account.loading.get(bookId)!;
+    this.account.loading.set(bookId, { bookId, state: 'error', why, files, parts, title, total });
+    this.tellDownload({ bookId, state: 'error', why });
+  }
+  downloadEnds(bookId: string): void {
+    const { parts = [], total } = this.account.loading.get(bookId)!;
+    this.account.loading.delete(bookId);
+    this.account.whole.set(bookId, { parts, bytes: total! });
+    this.tellDownload({ bookId, state: 'done', total });
+  }
+  download({ bookId, title, parts }: Parameters<BardPlugin['download']>[0]): Promise<void> {
+    return this.call('download', () => {
+      const total = parts.reduce((n, p) => n + p.size, 0);
+      this.account.loading.set(bookId, {
+        bookId, title, state: 'downloading', done: 0, total, waits: null, files: parts.map((p) => p.fileId),
+        parts: parts.map(({ md5 = null, modified = null, ...p }) => ({ ...p, md5, modified })),
+      });
+      this.account.whole.delete(bookId);
+      this.downloadGoes(bookId, 0);
+    });
+  }
+  private dropDownload(bookId: string): void {
+    this.account.loading.delete(bookId);
+    this.account.whole.delete(bookId);
+    this.tellDownload({ bookId, state: 'none' });
+  }
+  cancelDownload({ bookId }: { bookId: string }): Promise<void> {
+    return this.call('cancelDownload', () => this.dropDownload(bookId));
+  }
+  removeDownload({ bookId }: { bookId: string }): Promise<void> {
+    return this.call('removeDownload', () => this.dropDownload(bookId));
+  }
+  setDownloads({ wifiOnly }: { wifiOnly: boolean }): Promise<void> {
+    return this.call('setDownloads', () => void (this.account.wifiOnly = wifiOnly));
+  }
+  downloads(): Promise<NativeDownloads> {
+    return this.call('downloads', () => ({
+      whole: [...this.account.whole].map(([bookId, w]) => ({ bookId, ...w })),
+      loading: [...this.account.loading.values()].map(({ files: _, parts: ___, title: __, ...d }) => d),
+      freeBytes: 5_000_000_000,
+    }));
+  }
+
   /** Android's Back. */
   back(): void {
     const id = ++this.lastBack;
@@ -291,6 +359,7 @@ export class FakeBard implements BardPlugin {
       if (this.signOutFails) throw rejection('failed');
       this.account.signedIn = false;
       this.native.forget();
+      this.account.loading.clear();
       this.account.covers.push({ bookId: '', base64: null });
       if (this.signOutNotStored) throw rejection('disk');
     });

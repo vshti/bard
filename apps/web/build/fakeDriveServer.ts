@@ -3,9 +3,10 @@
  * emulator has a Drive to reach (`pnpm -C apps/web fake-drive`). It runs in the
  * Vite dev server of that mode only and is part of no build.
  *
- * Besides Drive's paths it has four routes for tests, all `POST` with JSON:
+ * Besides Drive's paths it has five routes for tests, all `POST` with JSON:
  *   /__test/offline         {"offline": true}  drops every Drive request
  *   /__test/latency         {"ms": 500}        delays every Drive answer
+ *   /__test/speed           {"bytesPerSecond": n}  sends the bytes of files that slowly; 0 is at once
  *   /__test/write-progress  a progress record  writes it as another device would
  *   /__test/replace-file    {"fileId", "from"}  gives a file the bytes of another one, with "times"
  *                           that many copies of them: an MP3 goes on that much longer
@@ -16,9 +17,12 @@
  * It reads its few files when it starts; no path from a request reaches the
  * file system.
  */
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { Plugin } from 'vite';
 import { FakeDrive, MY_DRIVE_ID } from '../src/dev/fakeDrive';
 import { buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
@@ -35,17 +39,22 @@ const MOST_TEST_BYTES = 64 * 1024;
 const MOST_UPLOAD_BYTES = 1024 * 1024;
 const MOST_LATENCY_MS = 30_000;
 const MOST_COPIES = 20;
+/** So many pieces a second of a file that is sent slowly. */
+const PIECES = 10;
 
 const fileAt = (path: string): Promise<Buffer> => readFile(fileURLToPath(new URL(path, import.meta.url)));
+
+const md5Of = (bytes: Uint8Array): string => createHash('md5').update(bytes).digest('hex');
 
 /** Every book of the demo library is one file. This one goes on in a second file after its first minute. */
 function addBookOfTwoFiles(drive: FakeDrive, mp3: Uint8Array): void {
   const id = 'demo-harbour';
   const minute = (128_000 / 8) * 60;
   drive.addFile(DEMO_ROOT, { id, name: 'Far Harbour', mimeType: 'application/vnd.google-apps.folder' });
-  [mp3.subarray(0, minute), mp3].forEach((bytes, i) =>
-    drive.addFile(id, { id: `${id}-${i + 1}`, name: `Far Harbour - Part ${i + 1}.mp3`, mimeType: 'audio/mpeg', bytes }),
-  );
+  [mp3.subarray(0, minute), mp3].forEach((bytes, i) => {
+    drive.addFile(id, { id: `${id}-${i + 1}`, name: `Far Harbour - Part ${i + 1}.mp3`, mimeType: 'audio/mpeg', bytes });
+    drive.getFileRecord(`${id}-${i + 1}`)!.md5 = md5Of(bytes);
+  });
 }
 
 /** The demo library with its audio and a book of two files, in the Drive's top folder. Every cover is Bard's icon. */
@@ -60,6 +69,7 @@ export async function demoDrive(): Promise<FakeDrive> {
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
   const drive = new FakeDrive({ tree, bytes });
   drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
+  for (const [fileId, data] of bytes) drive.getFileRecord(fileId)!.md5 = md5Of(data);
   addBookOfTwoFiles(drive, audio.get('cbr-no-xing.mp3')!);
   return drive;
 }
@@ -81,6 +91,9 @@ function send(res: ServerResponse, status: number, body?: unknown): void {
   res.end(body === undefined ? undefined : JSON.stringify(body));
 }
 
+/** How fast each fake Drive sends its files, in bytes a second; at once without one. */
+const speeds = new WeakMap<FakeDrive, number>();
+
 /** What a test route does with its input; undefined when the input is not what it takes. */
 const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unknown>) => object | undefined> = {
   offline: (drive, { offline }) => {
@@ -91,6 +104,11 @@ const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unkno
   latency: (drive, { ms }) => {
     if (!Number.isInteger(ms) || (ms as number) < 0 || (ms as number) > MOST_LATENCY_MS) return undefined;
     drive.latencyMs = ms as number;
+    return {};
+  },
+  speed: (drive, { bytesPerSecond }) => {
+    if (!Number.isInteger(bytesPerSecond) || (bytesPerSecond as number) < 0) return undefined;
+    speeds.set(drive, bytesPerSecond as number);
     return {};
   },
   'write-progress': (drive, record) => {
@@ -108,6 +126,7 @@ const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unkno
     if (!Number.isInteger(times) || (times as number) < 1 || (times as number) > MOST_COPIES) return undefined;
     file.bytes = Buffer.concat(Array<Uint8Array>(times as number).fill(other.bytes));
     file.size = String(file.bytes.length);
+    file.md5 = md5Of(file.bytes);
     return {};
   },
 };
@@ -159,7 +178,20 @@ async function driveRequest(drive: FakeDrive, req: IncomingMessage, res: ServerR
   res.statusCode = answer.status;
   answer.headers.forEach((value, name) => res.setHeader(name, value));
   res.setHeader('Content-Length', bytes.length);
-  res.end(bytes);
+  if (method === 'GET' && /[?&]alt=media\b/.test(req.url ?? '')) await sendSlowly(drive, res, bytes);
+  res.end(res.headersSent ? undefined : bytes);
+}
+
+/** Does nothing when files go at once. The speed can change meanwhile. */
+async function sendSlowly(drive: FakeDrive, res: ServerResponse, bytes: Buffer): Promise<void> {
+  if (!speeds.get(drive)) return;
+  for (let from = 0; from < bytes.length && !res.destroyed;) {
+    const speed = speeds.get(drive);
+    const to = speed ? from + Math.ceil(speed / PIECES) : bytes.length;
+    if (!res.write(bytes.subarray(from, to))) await Promise.race([once(res, 'drain'), once(res, 'close')]);
+    from = to;
+    if (from < bytes.length) await sleep(1_000 / PIECES);
+  }
 }
 
 async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerResponse): Promise<void> {
