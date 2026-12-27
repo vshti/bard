@@ -451,6 +451,24 @@ describe('while settings are sent', () => {
   });
 });
 
+it('a write of the settings that never ends holds up nothing for longer than a minute', async () => {
+  const app = await bootDevice(drive, newDevice('A'));
+  drive.writeAppData('settings.json', JSON.stringify({ ...inDrive(), autoDeleteFinished: true }));
+  hold((url) => url.includes('uploadType=media'));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    let isOver = false;
+    void app.ctx.persistSettings({ ...get(settings), skipBackMs: 5000 }).then(() => (isOver = true));
+    await vi.waitFor(() => expect(get(settings).autoDeleteFinished).toBe(true)); // what another device changed shows at once
+    expect(isOver).toBe(false);
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(isOver).toBe(true);
+    expect(await app.ctx.local.get('settings-pending')).toMatchObject({ skipBackMs: 5000 });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('clearing the cache during a refresh scans all folders again too', async () => {
   const app = await bootDevice(drive, newDevice('A'));
   const held = hold((url) => url.includes('/changes?'));
@@ -459,6 +477,7 @@ it('clearing the cache during a refresh scans all folders again too', async () =
   drive.requests.length = 0;
   const clearing = app.ctx.services.clearCache();
   await new Promise((resolve) => setTimeout(resolve, 20)); // so that it has cleared, if it doesn't wait
+  expect(await app.ctx.local.get('library-index')).toBeDefined(); // all or nothing: Bard may be closed meanwhile
   held.open();
   await Promise.all([running, clearing]);
   expect(drive.requests.some((r) => /in(%20|\+)parents/.test(r.url))).toBe(true);

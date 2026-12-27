@@ -9,6 +9,7 @@
  * messages (A9).
  */
 import { AuthExpiredError } from '../../core/drive/driveClient';
+import { inTime } from '../../core/drive/timeLimit';
 import type { Auth, AuthState, Credentials } from '../../platform/types';
 import { TokenStore, type StoredTokens } from './tokenStore';
 
@@ -223,17 +224,21 @@ export async function getValidAccessToken(
   }
   if (!tokens?.refreshToken) throw new AuthExpiredError('no refresh token — sign in again');
 
-  const res = await fetchFn(TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'refresh_token',
-      client_id: creds.clientId,
-      client_secret: creds.clientSecret,
-      refresh_token: tokens.refreshToken,
-    }),
+  const { refreshToken } = tokens;
+  const { res, data } = await inTime(async (signal) => {
+    const res = await fetchFn(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: creds.clientId,
+        client_secret: creds.clientSecret,
+        refresh_token: refreshToken,
+      }),
+      signal,
+    });
+    return { res, data: (await res.json()) as Record<string, unknown> };
   });
-  const data = (await res.json()) as Record<string, unknown>;
   if (!res.ok) {
     if (data.error === 'invalid_grant') {
       await store.setExpired(true);

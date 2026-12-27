@@ -214,6 +214,8 @@ export function createServices(ctx: AppContext): AppServices {
     signOut: () => (signingOut ??= signOut().finally(() => (signingOut = null))),
 
     async clearCache() {
+      // In line with the refreshes: one that runs would put its trees back. First, as it may have to wait for Drive.
+      await ctx.scanner.clear();
       ctx.books.clearLooks(); // or a save still to come would put them back
       for (const key of CACHE_KEYS) await ctx.local.del(key);
       for (const prefix of CACHE_PREFIXES) {
@@ -221,8 +223,6 @@ export function createServices(ctx: AppContext): AppServices {
           if (key.startsWith(prefix)) await ctx.local.del(key);
         }
       }
-      // In line with the refreshes: one that runs would put its trees back.
-      await ctx.scanner.clear();
       try {
         await ctx.refreshLibrary();
       } catch {

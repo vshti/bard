@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   AuthExpiredError,
   DriveApiError,
@@ -609,5 +609,59 @@ describe('a file that the listing does not show yet (re-review N3)', () => {
     expect(deleted()).toEqual([]);
     await client.appDataDelete(NAME, OLD.modifiedTime);
     expect(deleted()).toEqual(['a-old']);
+  });
+});
+
+describe('a request that never settles', () => {
+  const never = new Promise<never>(() => {});
+  /** The head comes, the body doesn't. */
+  const halfAnswer = (): Response => new Response(new ReadableStream({ start: () => {} }), { status: 200 });
+  const outcome = (p: Promise<unknown>) => {
+    const now: { is: unknown } = { is: 'waits' };
+    p.then(() => (now.is = 'done'), (e: unknown) => (now.is = e));
+    return now;
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  test.each([
+    ['metadata', (d: DriveClient) => d.getFile('f')],
+    ['a folder', (d: DriveClient) => d.listChildren('f')],
+    ['the changes', (d: DriveClient) => d.listChanges('t')],
+    ['a small text', (d: DriveClient) => d.readText('f')],
+    ['a file of Bard', (d: DriveClient) => d.appDataGet('settings.json')],
+  ])('%s: given up after a minute, as without a connection', async (_, ask) => {
+    for (const answer of [() => never, async () => halfAnswer()]) {
+      const signals: Array<AbortSignal | null | undefined> = [];
+      const drive = new DriveClient(noTokens, ((_url: string, init?: RequestInit) => (signals.push(init?.signal), answer())) as unknown as typeof fetch);
+      const got = outcome(ask(drive));
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(got.is).toBe('waits');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(got.is).toBeInstanceOf(TypeError);
+      expect(signals.map((s) => s?.aborted)).toEqual([true]);
+      expect(vi.getTimerCount()).toBe(0);
+    }
+  });
+
+  test('a write and a part of a book may take longer', async () => {
+    const app = { id: 'a', name: 'x.json', modifiedTime: 't' };
+    const fetchImpl = (async (url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' || url.includes('alt=media') ? never : json({ files: [app] })) as unknown as typeof fetch;
+    const drive = new DriveClient(noTokens, fetchImpl);
+    const both = [outcome(drive.appDataPut('x.json', '{}')), outcome(drive.readRange('f', 0, 10))];
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(both.map((b) => b.is)).toEqual(['waits', 'waits']);
+  });
+
+  test('each try has its own minute', async () => {
+    let tries = 0;
+    const slow = (async () => {
+      await new Promise((r) => setTimeout(r, 40_000));
+      return tries++ === 0 ? json({}, 503) : json(rawFile());
+    }) as unknown as typeof fetch;
+    const got = new DriveClient(noTokens, slow).getFile('f1');
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect((await got).id).toBe('f1');
   });
 });
