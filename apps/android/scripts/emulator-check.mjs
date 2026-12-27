@@ -890,6 +890,44 @@ const CHECKS = {
     },
   },
 
+  'covers-first': {
+    title: 'Started anew, Bard shows its books and covers before Drive has answered',
+    async run(note) {
+      const seen = `(() => {
+        const count = (which) => document.querySelectorAll(which).length;
+        return { at: Math.round(performance.now()), books: count('.tile'), covers: count('.tile .cover[style*="blob:"], .tile .stack-front[style*="blob:"]') };
+      })()`;
+      const look = () => page(seen).catch(() => null);
+      await until('the covers', MINUTE, async () => (await look())?.covers);
+      await sleep(10 * SECOND); // all are there and stored by then; one book has none
+      const all = await look();
+      expect(all.covers >= all.books - 1, `only ${all.covers} of ${all.books} covers`);
+      /** From a cold start: when the page had all books, and when all covers. */
+      const startAnew = async (latencyMs, limit) => {
+        await fake('latency', { ms: latencyMs });
+        await key('HOME');
+        await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+        await sleep(SECOND);
+        await shell(`am force-stop ${APP}`);
+        await until('the end of the process', 10 * SECOND, async () => !(await pid()));
+        await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity`);
+        let books = null;
+        const covers = await until('all covers', limit, async () => {
+          const s = await look();
+          if (s?.books) books ??= s.at;
+          return s?.covers >= all.covers && s.at;
+        }, 50);
+        return `books after ${(books / SECOND).toFixed(1)} s, covers after ${(covers / SECOND).toFixed(1)} s`;
+      };
+      for (const ms of [0, 300, 300, 1000]) note(`Drive takes ${ms} ms: ${await startAnew(ms, MINUTE)}`);
+      try {
+        note(`Drive takes 25 s: ${await startAnew(25 * SECOND, 20 * SECOND)}`);
+      } finally {
+        await fake('latency', { ms: 0 }); // what follows asks the fake Drive too
+      }
+    },
+  },
+
   'swipe-paused': {
     title: 'Swiped away while it is paused',
     async run(note) {

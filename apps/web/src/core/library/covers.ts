@@ -83,10 +83,15 @@ export class CoverCache {
     return name;
   }
 
+  /** The original cover as this device keeps it, without asking Drive; null when it has none. */
+  async kept(bookId: string): Promise<Blob | null> {
+    return (await this.local.get<Blob>(this.key(bookId))) ?? null;
+  }
+
   /** The cover Blob for an entry (cache → sidecar file → uploaded art), or null. */
   async getCover(entry: IndexEntry): Promise<Blob | null> {
     const key = this.key(entry.bookId);
-    const cached = await this.local.get<Blob>(key);
+    const cached = await this.kept(entry.bookId);
     if (cached) return cached;
 
     if (entry.coverFileId) {
@@ -124,7 +129,7 @@ export class CoverCache {
 
   /** A8: object URL for the cached cover Blob (Media Session artwork uses the same). */
   async getCoverUrl(bookId: string): Promise<string | null> {
-    const blob = await this.local.get<Blob>(this.key(bookId));
+    const blob = await this.kept(bookId);
     return blob ? URL.createObjectURL(blob) : null;
   }
 

@@ -157,6 +157,8 @@ export class LibraryIndex {
       const readHere = entry.unlisted && (!needsReading(entry) || entry.namesRead);
       if (!their || better || readHere || this.unsent.has(id)) this.entries[id] = entry;
     }
+    // For the next start, which shows what is here before Drive answers.
+    await this.store().catch((e: unknown) => console.warn('library index: not kept on this device', e));
     if (this.unsent.size > 0) this.scheduleSave();
   }
 
