@@ -299,9 +299,17 @@ export interface NativeDownload {
   why?: DownloadWhy;
 }
 
+/** A file on the phone, as Drive listed it when it was asked for. */
+export interface DownloadedPart {
+  fileId: string;
+  size: number;
+  md5: string | null;
+  modified: string | null;
+}
+
 /** All downloads there are. `freeBytes`: what more of them fits; some room is left to the phone. */
 export interface NativeDownloads {
-  whole: { bookId: string; fileIds: string[]; bytes: number }[];
+  whole: { bookId: string; parts: DownloadedPart[]; bytes: number }[];
   loading: NativeDownload[];
   freeBytes: number;
 }

@@ -1550,9 +1550,11 @@ const CHECKS = {
         return bytes;
       };
       await wifi(false);
+      const { bytes: atOnce } = await onPhone();
       // Or this would only show that there is no connection at all.
       await until('mobile data that reaches Drive', MINUTE, () => page(`fetch('http://10.0.2.2:${APP_PORT}/drive/v3/files').then((r) => r.status === 401, () => false)`));
       const first = await stands();
+      expect(first <= atOnce + SLOW, `${mb(first - atOnce)} came after Wi-Fi was gone`);
       note(`Wi-Fi off, mobile data on: it stands at ${mb(first)}, and says what it waits for`);
       await wifi(true);
       const back = Date.now();

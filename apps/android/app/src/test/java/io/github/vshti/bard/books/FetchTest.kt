@@ -37,7 +37,7 @@ class FetchTest {
 
     @After fun connected() { FakeDrive.dropConnections = false }
 
-    private suspend fun load(part: PartFile = this.part) = fetch(shelf, "b", part, drive::open, { free }, came::add)
+    private suspend fun load(part: PartFile = this.part) = fetch(shelf, "b", part, { drive.open() }, { free }, came::add)
 
     private fun fails(part: PartFile = this.part): Exception = runBlocking {
         try {
@@ -155,7 +155,7 @@ class FetchTest {
         part = drive.put("f1", 4 * MB.toInt())
         shelf.put("b", listOf(part))
         val e = runBlocking {
-            runCatching { fetch(shelf, "b", part, drive::open, { free }) { if (it >= MB) free = 200 * MB - 1 } }.exceptionOrNull()
+            runCatching { fetch(shelf, "b", part, { drive.open() }, { free }) { if (it >= MB) free = 200 * MB - 1 } }.exceptionOrNull()
         }
         assertEquals(Failure.Full, (e as FetchFailed).why)
         assertTrue(shelf.bytesOf("b") in MB until 3 * MB)

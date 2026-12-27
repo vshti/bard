@@ -7,6 +7,7 @@ import io.github.vshti.bard.books.Shelf
 import io.github.vshti.bard.books.Wanted
 import io.github.vshti.bard.books.isId
 import io.github.vshti.bard.books.partOf
+import io.github.vshti.bard.books.toJson
 import io.github.vshti.bard.keep.Reader
 import io.github.vshti.bard.keep.orNull
 import org.json.JSONArray
@@ -39,7 +40,7 @@ class DownloadCalls(
     /** All there is. Inside [Downloads.inOrder], or an event could pass by that is newer than this. */
     fun all(): JSONObject = JSONObject()
         .put("whole", JSONArray(downloads.whole().map { id ->
-            JSONObject().put("bookId", id).put("fileIds", JSONArray(shelf.partsOf(id).orEmpty().map { it.fileId })).put("bytes", shelf.bytesOf(id))
+            JSONObject().put("bookId", id).put("parts", JSONArray(shelf.partsOf(id).orEmpty().map { it.toJson() })).put("bytes", shelf.bytesOf(id))
         }))
         .put("loading", JSONArray(downloads.states().map { (id, state) -> told(id, state) }))
         .put("freeBytes", (freeBytes() - KEEP_FREE).coerceAtLeast(0))

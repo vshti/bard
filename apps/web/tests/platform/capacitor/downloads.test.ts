@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 /** Plan 3.2 Task 5: the page's side of the downloads that the native part makes. */
+import { get } from 'svelte/store';
 import { beforeEach, expect, test, vi } from 'vitest';
 import type { Book } from '../../../src/core/types';
 import type { DownloadStatus } from '../../../src/platform/types';
+import type { DownloadedPart } from '../../../src/platform/capacitor/bridge';
 import { NativeDownloads } from '../../../src/platform/capacitor/downloads';
 import { NativeLink } from '../../../src/platform/capacitor/nativeLink';
+import { library } from '../../../src/ui/stores/app';
 import { downloadOnWifiOnly } from '../../../src/ui/stores/playerPrefs';
 import { failing, fakePlugin } from './link';
 
@@ -15,6 +18,10 @@ const WOK: Book = {
     { fileId: 'f2', name: 'b.m4b', ext: 'm4b', size: 500 },
   ],
 };
+/** What the phone has of it. */
+const here = (book: Book): DownloadedPart[] =>
+  book.parts.map((p) => ({ fileId: p.fileId, size: p.size, md5: p.md5 ?? null, modified: p.modifiedTime ?? null }));
+const listed = (book: Book) => library.set({ ...get(library), books: { [book.id]: book } });
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 function make() {
@@ -25,7 +32,10 @@ function make() {
   return { plugin, say, downloads, told };
 }
 
-beforeEach(() => downloadOnWifiOnly.set(true));
+beforeEach(() => {
+  downloadOnWifiOnly.set(true);
+  library.set({ ...get(library), books: {} });
+});
 
 test('a book goes over with its files as Drive last listed them', async () => {
   const { plugin, downloads } = make();
@@ -68,7 +78,7 @@ test('hydrate finds what is on the phone, on its way, and gone', async () => {
   say({ type: 'download', bookId: 'old', state: 'done', total: 5 });
   told.length = 0;
   plugin.downloads.mockResolvedValue({
-    whole: [{ bookId: 'wok', fileIds: ['f1', 'f2'], bytes: 1500 }],
+    whole: [{ bookId: 'wok', parts: here(WOK), bytes: 1500 }],
     loading: [
       { bookId: 'wor', state: 'downloading', done: 40, total: 100, waits: null },
       { bookId: 'tress', state: 'error', why: 'signin' },
@@ -98,7 +108,7 @@ test('it asks again when Bard is back on the screen', async () => {
   const { plugin, say, downloads } = make();
   say({ type: 'screen', shown: false, atMs: 1 });
   expect(plugin.downloads).not.toHaveBeenCalled();
-  plugin.downloads.mockResolvedValue({ whole: [{ bookId: 'wok', fileIds: ['f1'], bytes: 1 }], loading: [], freeBytes: 0 });
+  plugin.downloads.mockResolvedValue({ whole: [{ bookId: 'wok', parts: here(WOK), bytes: 1 }], loading: [], freeBytes: 0 });
   say({ type: 'screen', shown: true, atMs: 2 });
   await vi.waitFor(() => expect(downloads.isDownloaded('wok')).toBe(true));
 });
@@ -136,4 +146,47 @@ test('a choice the phone could not store is said again when Bard is back', async
   await settled();
   say({ type: 'screen', shown: true, atMs: 1 });
   expect(plugin.setDownloads).toHaveBeenCalledTimes(3);
+});
+
+/** What plays from the phone would else be another recording than the places of the other devices are of. */
+test.each([
+  ['another size', { size: 1200 }],
+  ['another md5', { md5: 'bb', modifiedTime: '2026-02-01T00:00:00Z' }],
+  ['no md5, and written later', { md5: undefined, modifiedTime: '2026-02-01T00:00:00Z' }],
+])('a downloaded file that was replaced in Drive is loaded again: %s', async (_, change) => {
+  const { plugin, downloads } = make();
+  plugin.downloads.mockResolvedValue({ whole: [{ bookId: 'wok', parts: here(WOK), bytes: 1500 }], loading: [], freeBytes: 0 });
+  await downloads.hydrate();
+  listed(WOK);
+  expect(plugin.download).not.toHaveBeenCalled();
+  const now = { ...WOK, parts: [{ ...WOK.parts[0]!, ...change }, WOK.parts[1]!] };
+  listed(now);
+  listed(now);
+  expect(plugin.download).toHaveBeenCalledTimes(1);
+  expect(plugin.download).toHaveBeenCalledWith(expect.objectContaining({ parts: [expect.objectContaining({ fileId: 'f1', size: now.parts[0]!.size }), { fileId: 'f2', size: 500 }] }));
+});
+
+test('also one that was replaced before the phone said what it has', async () => {
+  const { plugin, downloads } = make();
+  listed({ ...WOK, parts: [{ ...WOK.parts[0]!, size: 1200 }, WOK.parts[1]!] });
+  plugin.downloads.mockResolvedValue({ whole: [{ bookId: 'wok', parts: here(WOK), bytes: 1500 }], loading: [], freeBytes: 0 });
+  await downloads.hydrate();
+  expect(plugin.download).toHaveBeenCalledTimes(1);
+});
+
+test('a file that was only touched, moved, added or taken away loads nothing', async () => {
+  const { plugin, downloads } = make();
+  plugin.downloads.mockResolvedValue({ whole: [{ bookId: 'wok', parts: here(WOK), bytes: 1500 }], loading: [], freeBytes: 0 });
+  await downloads.hydrate();
+  listed({ ...WOK, parts: [{ ...WOK.parts[1]!, fileId: 'f3' }, { ...WOK.parts[0]!, modifiedTime: '2026-02-01T00:00:00Z' }] });
+  library.set({ ...get(library), books: {} });
+  expect(plugin.download).not.toHaveBeenCalled();
+});
+
+test('a book that was asked for here and came whole is watched too', async () => {
+  const { plugin, say, downloads } = make();
+  await downloads.download(WOK);
+  say({ type: 'download', bookId: 'wok', state: 'done', total: 1500 });
+  listed({ ...WOK, parts: [{ ...WOK.parts[0]!, size: 1200 }, WOK.parts[1]!] });
+  expect(plugin.download).toHaveBeenCalledTimes(2);
 });

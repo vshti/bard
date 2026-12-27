@@ -3,10 +3,12 @@
  * them; this is what the screens see of it. It hears of a change only while Bard is on the screen, so it asks for
  * everything whenever Bard is back.
  */
-import type { Book } from '../../core/types';
+import { get } from 'svelte/store';
+import type { Book, Part } from '../../core/types';
+import { library } from '../../ui/stores/app';
 import { downloadOnWifiOnly } from '../../ui/stores/playerPrefs';
 import type { DownloadStatus, Downloads } from '../types';
-import type { BardPlugin, NativeDownload } from './bridge';
+import type { BardPlugin, DownloadedPart, NativeDownload } from './bridge';
 import { inTime, type NativeLink } from './nativeLink';
 
 /** The start of Bard waits for the first answer, so not for ever. */
@@ -27,11 +29,21 @@ function statusOf({ state, done = 0, total = 0, waits, why }: NativeDownload): D
   }
 }
 
+const downloadedPart = ({ fileId, size, md5, modifiedTime }: Part): DownloadedPart => ({
+  fileId, size, md5: md5 ?? null, modified: modifiedTime ?? null,
+});
+
+/** Whether Drive has another file under this id now. One that was only touched has the same md5. */
+const isOther = (now: Part, was: DownloadedPart | undefined): boolean =>
+  !!was &&
+  (now.size !== was.size ||
+    (now.md5 && was.md5 ? now.md5 !== was.md5 : !!now.modifiedTime && !!was.modified && now.modifiedTime !== was.modified));
+
 export class NativeDownloads implements Downloads {
   readonly available = true;
   private readonly statuses = new Map<string, DownloadStatus>();
   /** The files of each whole book, and of those asked for from this page. */
-  private readonly files = new Map<string, ReadonlySet<string>>();
+  private readonly files = new Map<string, ReadonlyMap<string, DownloadedPart>>();
   private readonly subscribers = new Set<(bookId: string, s: DownloadStatus) => void>();
   private wifiOnly = true;
   /** `wifiOnly` as the native part has it. */
@@ -51,6 +63,7 @@ export class NativeDownloads implements Downloads {
       this.askAgain();
       this.tellNetwork();
     });
+    library.subscribe(() => this.loadReplaced());
     downloadOnWifiOnly.subscribe((on) => {
       this.wifiOnly = on;
       this.tellNetwork();
@@ -75,7 +88,7 @@ export class NativeDownloads implements Downloads {
   }
 
   async download(book: Book): Promise<void> {
-    this.files.set(book.id, new Set(book.parts.map((p) => p.fileId)));
+    this.files.set(book.id, new Map(book.parts.map((p) => [p.fileId, downloadedPart(p)])));
     try {
       await this.plugin.download({
         bookId: book.id,
@@ -121,13 +134,27 @@ export class NativeDownloads implements Downloads {
   async hydrate(): Promise<void> {
     const { whole, loading } = await inTime(this.plugin.downloads(), ANSWER_MS);
     const now = new Map<string, DownloadStatus>();
-    for (const { bookId, fileIds, bytes } of whole) {
+    for (const { bookId, parts, bytes } of whole) {
       now.set(bookId, { state: 'done', bytes });
-      this.files.set(bookId, new Set(fileIds));
+      this.files.set(bookId, new Map(parts.map((p) => [p.fileId, p])));
     }
     for (const d of loading) now.set(d.bookId, statusOf(d));
     for (const [bookId, s] of this.statuses) if (!now.has(bookId) && s.state !== 'none') now.set(bookId, NONE);
     for (const [bookId, s] of now) this.put(bookId, s);
+    this.loadReplaced();
+  }
+
+  /**
+   * A downloaded book of which Drive has another file by now is loaded again, and streams meanwhile. The old one
+   * can be shorter: played to its end, it would say that the listener finished the book.
+   */
+  private loadReplaced(): void {
+    const { books } = get(library);
+    for (const [bookId, had] of this.files) {
+      const book = books[bookId];
+      if (!book || !this.isDownloaded(bookId) || !book.parts.some((p) => isOther(p, had.get(p.fileId)))) continue;
+      void this.download(book).catch(() => {});
+    }
   }
 
   async usage(): Promise<{ perBook: Record<string, number>; totalBytes: number; quotaBytes: number | null }> {

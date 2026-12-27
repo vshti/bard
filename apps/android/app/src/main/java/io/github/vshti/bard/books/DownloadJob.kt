@@ -15,6 +15,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import androidx.annotation.RequiresPermission
@@ -27,6 +28,9 @@ import io.github.vshti.bard.drive.DriveStream
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.PhoneClock
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -113,9 +117,12 @@ class DownloadJob : JobService() {
         return true
     }
 
-    private fun hide() {
-        if (Build.VERSION.SDK_INT < 34) getSystemService(NotificationManager::class.java).cancel(NOTICE_ID)
-    }
+    private fun hide() = hideNotice(this)
+}
+
+/** From Android 14 on it goes with its job. */
+private fun hideNotice(context: Context) {
+    if (Build.VERSION.SDK_INT < 34) context.getSystemService(NotificationManager::class.java).cancel(NOTICE_ID)
 }
 
 /** The book in the notification, and its number: a press of Cancel says which it was for, and names no book. */
@@ -158,9 +165,10 @@ private const val NUMBER = "number"
 /** Cancel in the notification. */
 class DownloadKeys : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        // First, as it takes away a notification of a process that ended.
+        val downloads = sharedDownloads(context)
         // A press on the book before, whose notification was just replaced, is not for this one.
         if (intent.getIntExtra(NUMBER, 0) != shownNumber || shownNumber == 0) return
-        val downloads = sharedDownloads(context)
         val bookId = shownBook
         val done = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -175,7 +183,7 @@ class DownloadKeys : BroadcastReceiver() {
 
 private class JobRunner(private val context: Context) : Downloads.Runner {
     private val scheduler = context.getSystemService(JobScheduler::class.java)
-    private val network = context.getSystemService(ConnectivityManager::class.java)
+    private val networks = context.getSystemService(ConnectivityManager::class.java)
 
     override fun start(wifiOnly: Boolean, bytes: Long) {
         val rule = jobRule(Build.VERSION.SDK_INT, wifiOnly)
@@ -194,11 +202,24 @@ private class JobRunner(private val context: Context) : Downloads.Runner {
         }
         .build()
 
-    override fun stop() = scheduler.cancel(JOB_ID)
+    override fun stop() {
+        scheduler.cancel(JOB_ID)
+        hideNotice(context)
+    }
 
     @RequiresPermission(ACCESS_NETWORK_STATE)
-    override fun waitsFor(wifiOnly: Boolean): Waits? {
-        val now = network.getNetworkCapabilities(network.activeNetwork)
+    override fun waitsFor(wifiOnly: Boolean): Waits? = lacking(networks.activeNetwork, wifiOnly)
+
+    @RequiresPermission(ACCESS_NETWORK_STATE)
+    override fun connect(url: URL, wifiOnly: Boolean): HttpURLConnection {
+        val network = networks.activeNetwork
+        if (network == null || lacking(network, wifiOnly) != null) throw IOException("no network for it")
+        return network.openConnection(url) as HttpURLConnection
+    }
+
+    @RequiresPermission(ACCESS_NETWORK_STATE)
+    private fun lacking(network: Network?, wifiOnly: Boolean): Waits? {
+        val now = networks.getNetworkCapabilities(network)
         val connected = now?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val free = connected && now.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
         return if (wifiOnly && !free) Waits.Wifi else if (!connected) Waits.Connection else null
@@ -217,8 +238,9 @@ fun sharedShelf(context: Context): Shelf =
 @Synchronized
 fun sharedDownloads(context: Context): Downloads = shared ?: context.applicationContext.let { app ->
     val folder = app.noBackupFilesDir
+    hideNotice(app) // of a process that ended halfway: nothing else would
     Downloads(
-        sharedShelf(app), File(folder, "downloads.json"), { DriveStream(sharedTokens(app), DRIVE_BASE) },
+        sharedShelf(app), File(folder, "downloads.json"), { DriveStream(sharedTokens(app), DRIVE_BASE, connect = it) },
         folder::getUsableSpace, PhoneClock, CoroutineScope(SupervisorJob() + Dispatchers.IO), JobRunner(app),
     ).also { shared = it }
 }

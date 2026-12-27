@@ -7,6 +7,8 @@ import io.github.vshti.bard.keep.Reader
 import io.github.vshti.bard.keep.Unusable
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -55,7 +57,8 @@ private const val TRIES = 3
 class Downloads(
     private val shelf: Shelf,
     private val queueFile: File,
-    private val open: () -> DriveStream,
+    /** What reads from Drive, over the connections that it is given. */
+    private val open: (connect: (URL) -> HttpURLConnection) -> DriveStream,
     private val freeBytes: () -> Long,
     private val clock: Clock,
     private val scope: CoroutineScope,
@@ -69,13 +72,19 @@ class Downloads(
 
         /** What is missing right now; null when it may start. */
         fun waitsFor(wifiOnly: Boolean): Waits?
+
+        /**
+         * A connection that can't leave the network of this moment. Throws an IOException when that is none for it.
+         * Android ends [run] only a while after Wi-Fi went, and until then all goes over mobile data by itself.
+         */
+        fun connect(url: URL, wifiOnly: Boolean): HttpURLConnection
     }
 
     private val kept = read()
-    private val queue = kept.second.toMutableList()
+    private val queue = kept.queue.toMutableList()
 
-    /** Until Retry, Cancel or the end of the process. */
-    private val failed = LinkedHashMap<String, Pair<Wanted, Failure>>()
+    /** Until Retry or Cancel. Kept on disk too: with Bard closed nobody sees it fail. */
+    private val failed = LinkedHashMap(kept.failed.associateBy { it.first.bookId })
 
     /** Their files are about to be deleted. */
     private val leaving = mutableSetOf<String>()
@@ -106,7 +115,7 @@ class Downloads(
         }
     }
 
-    var wifiOnly: Boolean = kept.first
+    var wifiOnly: Boolean = kept.wifiOnly
         @Synchronized get
         @Synchronized set(value) {
             if (value == field) return
@@ -176,8 +185,8 @@ class Downloads(
     @Synchronized
     private fun drop(bookId: String): Job {
         val old = work.takeIf { loading?.bookId == bookId }
-        failed -= bookId
-        if (queue.removeAll { it.bookId == bookId }) quietly(::save)
+        val hadFailed = failed.remove(bookId) != null
+        if (queue.removeAll { it.bookId == bookId } || hadFailed) quietly(::save)
         old?.cancel()
         leaving += bookId
         tellAll(bookId, Loading.Gone)
@@ -287,8 +296,9 @@ class Downloads(
                 synchronized(this@Downloads) {
                     if (queue.none { it == book }) return@synchronized // cancelled in the last moment
                     queue -= book
+                    if (failure != null) return@synchronized fail(book, failure)
                     quietly(::save)
-                    if (failure == null) tellAll(book.bookId, Loading.Whole) else fail(book, failure)
+                    tellAll(book.bookId, Loading.Whole)
                 }
             }
             synchronized(this@Downloads) {
@@ -313,6 +323,7 @@ class Downloads(
 
     private fun fail(book: Wanted, why: Failure) {
         failed[book.bookId] = book to why
+        quietly(::save)
         tellAll(book.bookId, Loading.Failed(why))
     }
 
@@ -326,7 +337,7 @@ class Downloads(
             while (true) {
                 var brought = false
                 try {
-                    fetch(shelf, book.bookId, part, open, freeBytes) {
+                    fetch(shelf, book.bookId, part, { open { runner.connect(it, wifiOnly) } }, freeBytes) {
                         brought = true
                         progress(book, before + it)
                     }
@@ -356,29 +367,35 @@ class Downloads(
 
     // ---- on disk
 
+    private class Kept(val wifiOnly: Boolean = true, val queue: List<Wanted> = emptyList(), val failed: List<Pair<Wanted, Failure>> = emptyList())
+
     /** One that can't be read counts as none: what is on the shelf is whole or goes. */
-    private fun read(): Pair<Boolean, List<Wanted>> = try {
+    private fun read(): Kept = try {
         Reader(JSONObject(queueFile.readText())).run {
             if (number("v") != 1.0) bad("v")
-            flag("wifiOnly") to list("queue") { Wanted(id("bookId"), text("title"), list("parts") { partOf(this) }) }
+            Kept(flag("wifiOnly"), list("queue") { wanted() }, list("failed") { wanted() to why() })
         }
     } catch (_: IOException) {
-        true to emptyList()
+        Kept()
     } catch (_: JSONException) {
-        true to emptyList()
+        Kept()
     } catch (_: Unusable) {
-        true to emptyList()
+        Kept()
     }
 
+    private fun Reader.wanted() = Wanted(id("bookId"), text("title"), list("parts") { partOf(this) })
+    private fun Reader.why() = text("why").let { name -> Failure.entries.find { it.name == name } ?: bad("why") }
+
+    private fun Wanted.toJson() = JSONObject().put("bookId", bookId).put("title", title)
+        .put("parts", JSONArray(parts.map { it.toJson() }))
+
     private fun save() {
-        val books = queue.map { book ->
-            JSONObject().put("bookId", book.bookId).put("title", book.title)
-                .put("parts", JSONArray(book.parts.map { it.toJson() }))
-        }
+        val text = JSONObject().put("v", 1).put("wifiOnly", wifiOnly).put("queue", JSONArray(queue.map { it.toJson() }))
+            .put("failed", JSONArray(failed.values.map { (book, why) -> book.toJson().put("why", why.name) })).toString()
         try {
-            writeWhole(queueFile, JSONObject().put("v", 1).put("wifiOnly", wifiOnly).put("queue", JSONArray(books)).toString())
+            writeWhole(queueFile, text)
         } catch (e: IOException) {
-            if (queue.isEmpty()) queueFile.delete() // rather the setting lost than a title kept
+            if (queue.isEmpty() && failed.isEmpty()) queueFile.delete() // rather the setting lost than a title kept
             throw e
         }
     }

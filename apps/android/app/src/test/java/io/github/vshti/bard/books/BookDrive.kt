@@ -9,6 +9,8 @@ import io.github.vshti.bard.drive.Request
 import io.github.vshti.bard.drive.SCOPES
 import io.github.vshti.bard.drive.SignOutMark
 import io.github.vshti.bard.drive.Tokens
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 
 internal const val MB = 1024L * 1024
@@ -30,7 +32,8 @@ internal class BookDrive {
         object : SignOutMark { override var signedOut = false },
     ) { System.currentTimeMillis() }
 
-    fun open() = DriveStream(tokens, "https://www.googleapis.com", tokenLimitMs = 2_000, limitMs = 3_000)
+    fun open(connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) =
+        DriveStream(tokens, "https://www.googleapis.com", tokenLimitMs = 2_000, limitMs = 3_000, connect = connect)
 
     fun put(id: String, size: Int, seed: Int = 1): PartFile {
         val bytes = ByteArray(size) { (it * seed % 251).toByte() }

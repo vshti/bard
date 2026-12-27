@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, NativeDownload, NativeDownloads, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -20,8 +20,8 @@ export interface Account {
   grants: boolean;
   covers: Array<{ bookId: string; base64: string | null }>;
   /** Plan 3.2: the books on the phone, and those on their way in their order. `files`: every file of a wanted book. */
-  whole: Map<string, { fileIds: string[]; bytes: number }>;
-  loading: Map<string, NativeDownload & { files: string[]; title: string }>;
+  whole: Map<string, { parts: DownloadedPart[]; bytes: number }>;
+  loading: Map<string, NativeDownload & { files: string[]; parts?: DownloadedPart[]; title: string }>;
   wifiOnly: boolean;
 }
 export const newAccount = (): Account => ({
@@ -176,20 +176,24 @@ export class FakeBard implements BardPlugin {
     this.tellDownload(now);
   }
   downloadFails(bookId: string, why: DownloadWhy): void {
-    const { files, title, total } = this.account.loading.get(bookId)!;
-    this.account.loading.set(bookId, { bookId, state: 'error', why, files, title, total });
+    const { files, parts, title, total } = this.account.loading.get(bookId)!;
+    this.account.loading.set(bookId, { bookId, state: 'error', why, files, parts, title, total });
     this.tellDownload({ bookId, state: 'error', why });
   }
   downloadEnds(bookId: string): void {
-    const { files, total } = this.account.loading.get(bookId)!;
+    const { parts = [], total } = this.account.loading.get(bookId)!;
     this.account.loading.delete(bookId);
-    this.account.whole.set(bookId, { fileIds: files, bytes: total! });
+    this.account.whole.set(bookId, { parts, bytes: total! });
     this.tellDownload({ bookId, state: 'done', total });
   }
   download({ bookId, title, parts }: Parameters<BardPlugin['download']>[0]): Promise<void> {
     return this.call('download', () => {
       const total = parts.reduce((n, p) => n + p.size, 0);
-      this.account.loading.set(bookId, { bookId, title, state: 'downloading', done: 0, total, waits: null, files: parts.map((p) => p.fileId) });
+      this.account.loading.set(bookId, {
+        bookId, title, state: 'downloading', done: 0, total, waits: null, files: parts.map((p) => p.fileId),
+        parts: parts.map(({ md5 = null, modified = null, ...p }) => ({ ...p, md5, modified })),
+      });
+      this.account.whole.delete(bookId);
       this.downloadGoes(bookId, 0);
     });
   }
@@ -210,7 +214,7 @@ export class FakeBard implements BardPlugin {
   downloads(): Promise<NativeDownloads> {
     return this.call('downloads', () => ({
       whole: [...this.account.whole].map(([bookId, w]) => ({ bookId, ...w })),
-      loading: [...this.account.loading.values()].map(({ files: _, title: __, ...d }) => d),
+      loading: [...this.account.loading.values()].map(({ files: _, parts: ___, title: __, ...d }) => d),
       freeBytes: 5_000_000_000,
     }));
   }

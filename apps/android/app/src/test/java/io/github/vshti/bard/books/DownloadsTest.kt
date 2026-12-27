@@ -4,6 +4,9 @@ import io.github.vshti.bard.drive.FakeDrive
 import io.github.vshti.bard.drive.Reply
 import io.github.vshti.bard.keep.Clock
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +44,8 @@ class DownloadsTest {
         override fun start(wifiOnly: Boolean, bytes: Long) { starts += wifiOnly to bytes }
         override fun stop() { stops++ }
         override fun waitsFor(wifiOnly: Boolean) = network
+        override fun connect(url: URL, wifiOnly: Boolean) =
+            if (network == null) url.openConnection() as HttpURLConnection else throw IOException("no network for it")
     }
     private val told = Collections.synchronizedList(mutableListOf<Pair<String, Loading>>())
 
@@ -288,16 +293,64 @@ class DownloadsTest {
         assertTrue(shelf.isWhole("b3"))
     }
 
+    /** Android ends it only a while after that. */
+    @Test fun nothingMoreIsAskedForOnceWifiIsGone() = runBlocking {
+        drive.serve { drive.whole(it).cutAfter(300).also { runner.network = Waits.Wifi } }
+        downloads.add(one)
+        assertTrue(downloads.run())
+        assertEquals(1, drive.asked().size)
+        assertEquals(300L, shelf.bytesOf("b1"))
+        assertEquals(Waits.Wifi, downloads.states()["b1"].going().waits)
+        runner.network = null
+        drive.serve()
+        assertFalse(downloads.run())
+        assertEquals("f1" to "bytes=300-", drive.asked().first())
+        assertTrue(shelf.isWhole("b1"))
+    }
+
+    /** With Bard closed nobody saw it fail. */
+    @Test fun aFailureIsStillThereInTheNextProcess() = runBlocking {
+        drive.signedIn = false
+        shelf.put("b1", one.parts)
+        shelf.loading("b1", "f1").writeBytes(drive.files["f1"]!!.copyOf(400))
+        downloads.add(one)
+        downloads.add(two)
+        downloads.run()
+        val again = make()
+        delay(200) // what it clears away at the start
+        assertEquals(setOf<Loading?>(Loading.Failed(Failure.SignIn)), again.states().values.toSet())
+        assertEquals(400L, shelf.bytesOf("b1"))
+        drive.signedIn = true
+        again.signedIn()
+        assertFalse(again.run())
+        assertTrue(shelf.isWhole("b1") && shelf.isWhole("b2"))
+        assertEquals(emptyMap<String, Loading>(), make().states())
+    }
+
+    @Test fun aFailedBookThatIsCancelledOrForgottenIsNotKept() = runBlocking {
+        drive.files.clear()
+        downloads.add(one)
+        downloads.add(two)
+        downloads.run()
+        downloads.remove("b1")
+        assertEquals(setOf("b2"), make().states().keys)
+        downloads.forgetQueue()
+        assertEquals(emptyMap<String, Loading>(), make().states())
+        assertFalse("Two" in File(folder.root, "downloads.json").readText())
+    }
+
     @Test fun saysWhatItWaitsFor() = runBlocking {
         runner.network = Waits.Wifi
         downloads.add(one)
         assertEquals(Waits.Wifi, downloads.states()["b1"].going().waits)
         assertEquals(Waits.Wifi, told.last().second.going().waits)
-        // Android ends it, as Wi-Fi went away.
+        runner.network = null
         hang()
         val run = launch(Dispatchers.Default) { downloads.run() }
         until { drive.asked().isNotEmpty() }
         assertNull(downloads.states()["b1"].going().waits)
+        // Android ends it, as Wi-Fi went away.
+        runner.network = Waits.Wifi
         run.cancelAndJoin()
         assertEquals(Waits.Wifi, told.last().second.going().waits)
     }
@@ -306,8 +359,8 @@ class DownloadsTest {
         assertTrue(downloads.wifiOnly)
         downloads.wifiOnly = false
         assertEquals(0, runner.starts.size)
-        assertFalse(make().wifiOnly)
         downloads.add(one)
+        assertFalse(make().wifiOnly)
         downloads.wifiOnly = true
         downloads.wifiOnly = true
         assertEquals(listOf(false, true), runner.starts.map { it.first })

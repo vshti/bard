@@ -9,6 +9,7 @@ import io.github.vshti.bard.books.Waits
 import io.github.vshti.bard.keep.Clock
 import io.github.vshti.bard.keep.Unusable
 import java.io.File
+import java.net.URL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -38,6 +39,7 @@ class DownloadCallsTest {
                 override fun start(wifiOnly: Boolean, bytes: Long) { starts++ }
                 override fun stop() = Unit
                 override fun waitsFor(wifiOnly: Boolean): Waits? = Waits.Wifi.takeIf { wifiOnly }
+                override fun connect(url: URL, wifiOnly: Boolean) = throw AssertionError("nothing is loaded here")
             },
         )
     }
@@ -96,7 +98,7 @@ class DownloadCallsTest {
         calls.download(wok())
         calls.download(wok("warbreaker"))
         assertJson(
-            """{"whole":[{"bookId":"tress","fileIds":["tress-f"],"bytes":10}],"loading":[
+            """{"whole":[{"bookId":"tress","parts":[{"fileId":"tress-f","size":10,"md5":null,"modified":null}],"bytes":10}],"loading":[
                 {"bookId":"wok","state":"downloading","done":0,"total":1500,"waits":"wifi"},
                 {"bookId":"warbreaker","state":"downloading","done":0,"total":1500,"waits":"turn"}],"freeBytes":4790284800}""",
             calls.all(),
