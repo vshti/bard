@@ -402,6 +402,22 @@ describe('a file that is not as the library lists it', () => {
     expect(shared(remote)).toEqual({ e1: good });
   });
 
+  test('one that could not be read at all does not hide what another device put into Drive', async () => {
+    const { index, ebook, drive, remote, next } = setup();
+    const now = ebook(await makeEpub({ title: 'New' }), {}, 'new');
+    const good = await new LibraryIndex(remote, new Kv(), drive).ensure(now);
+    const listed = { ...now, epub: { ...now.epub!, size: 0, md5: 'old' } };
+    const reads = vi.spyOn(drive, 'readRange').mockRejectedValue(offline());
+    const guess = await index.ensure(listed);
+    expect([guess.unread, guess.namesRead, guess.unlisted]).toEqual([true, undefined, true]);
+    await index.save();
+    reads.mockRestore();
+    remote.files.set('library-index.json', JSON.stringify({ schemaVersion: 1, entries: { e1: good } }));
+    const later = next();
+    await later.load();
+    expect(later.all()['e1']).toEqual(good);
+  });
+
   test('one that is damaged as it is now: said here only', async () => {
     const { index, ebook, drive, remote } = setup();
     const book = ebook(await makeEpub({ title: 'Old' }), {}, 'old');

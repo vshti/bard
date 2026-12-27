@@ -154,7 +154,8 @@ export class LibraryIndex {
       // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
       const better = !needsReading(entry) && !entry.unlisted && !!their && needsReading(their);
       if (better) this.unsent.add(id);
-      if (!their || better || entry.unlisted || this.unsent.has(id)) this.entries[id] = entry;
+      const readHere = entry.unlisted && (!needsReading(entry) || entry.namesRead);
+      if (!their || better || readHere || this.unsent.has(id)) this.entries[id] = entry;
     }
     if (this.unsent.size > 0) this.scheduleSave();
   }
