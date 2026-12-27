@@ -23,12 +23,12 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   if (!/^\d+$/.test(run ?? '')) throw new Error('emulator-logs.mjs: say the number of the run');
   const repo = process.env.GITHUB_REPOSITORY || 'vshti/bard';
   const ask = (path) => execFileSync('gh', ['api', `repos/${repo}/actions/${path}`], { encoding: 'utf8', maxBuffer: 512 * 1024 * 1024 });
-  const failed = JSON.parse(ask(`runs/${run}/jobs?per_page=100`)).jobs.filter((job) => job.conclusion === 'failure');
-  if (!failed.length) console.log('No job of this run has failed.');
-  for (const [i, job] of failed.entries()) {
+  // Also those that ended well, as a check may have passed only at its second try.
+  const ended = JSON.parse(ask(`runs/${run}/jobs?per_page=100`)).jobs.filter((job) => ['failure', 'success'].includes(job.conclusion));
+  for (const [i, job] of ended.entries()) {
     const packed = packedIn(ask(`jobs/${job.id}/logs`));
     if (!packed) {
-      console.log(`${job.name}: nothing kept; see its log`);
+      console.log(`${job.name}: ${job.conclusion}, nothing kept`);
       continue;
     }
     const to = join(folder, String(i + 1));
