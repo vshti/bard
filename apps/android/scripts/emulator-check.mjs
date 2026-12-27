@@ -27,8 +27,8 @@ import { execFile, fork, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { createServer as createPort } from 'node:net';
-import { availableParallelism, constants, freemem, setPriority } from 'node:os';
+import { connect, createServer as createPort } from 'node:net';
+import { availableParallelism, constants, freemem, homedir, setPriority } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as timer } from 'node:timers/promises';
@@ -566,6 +566,70 @@ async function setSwitch(label, on) {
   })()`;
   await until(`the setting "${label}"`, 10 * SECOND, async () => (await page(set)) === 'set');
 }
+
+// ---- downloads
+
+/** Loads slowly enough for the checks to act meanwhile. The long book has 23 MB. */
+const SLOW = 400_000;
+const LONG_BYTES = async () => Number((await library()).find((f) => f.id === `${LONG.id}-audio`).is.match(/"size":"(\d+)"/)[1]);
+
+/** Bytes of the books on the phone, and whether one of them has a file that isn't whole. This doesn't ask Bard. */
+async function onPhone() {
+  const out = await ask(`run-as ${APP} find no_backup/books -type f -exec stat -c '%s %n' {} + 2>/dev/null`);
+  const files = out.trim().split('\n').filter(Boolean).map((line) => line.split(' ')).filter(([, name]) => !name.endsWith('.json'));
+  return { bytes: files.reduce((sum, [size]) => sum + Number(size), 0), files: files.length, isWhole: files.length > 0 && files.every(([, name]) => !name.endsWith('.part')) };
+}
+const untilOnPhone = (what, ms, isIt) => until(what, ms, async () => { const now = await onPhone(); return isIt(now) ? now : null; });
+const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+/** Asks for the long book in the menu of the player, and waits for its first bytes. */
+async function beginDownload(bytesPerSecond = SLOW) {
+  await open(LONG);
+  await untilPlaying();
+  await press('Pause');
+  await untilPaused();
+  // What was loaded ahead for the sound is not in the way of this.
+  await fake('speed', { bytesPerSecond });
+  await press('Book menu');
+  await press('Download (');
+  return untilOnPhone('the first bytes on the phone', 30 * SECOND, ({ bytes }) => bytes > 0);
+}
+
+/** Lines about the notification of the download. */
+const downloadNotice = async () => (await shell('dumpsys notification --noredact')).split('\n').filter((line) => /android\.(title|text)=.*(Downloading|% *\)?$)/.test(line));
+
+const wifi = (on) => shell(`svc wifi ${on ? 'enable' : 'disable'}`);
+
+// ---- the phone in the hand
+
+/**
+ * Says to the emulator's console, one after the other, how the phone is pushed: `[x in m/s², for how long]`. Over adb each
+ * would take too long for a shake.
+ */
+async function pushes(all) {
+  const socket = connect(Number(serial.split('-')[1]), '127.0.0.1');
+  await new Promise((done, failed) => socket.once('connect', done).once('error', failed));
+  socket.on('error', () => {});
+  socket.resume();
+  const say = (line) => socket.write(`${line}\n`);
+  try {
+    const token = join(homedir(), '.emulator_console_auth_token');
+    if (existsSync(token)) say(`auth ${readFileSync(token, 'utf8').trim()}`);
+    await sleep(300);
+    for (const [x, ms] of all) {
+      say(`sensor set acceleration ${x}:0:9.8`);
+      await sleep(ms);
+    }
+  } finally {
+    say('sensor set acceleration 0:0:9.8');
+    await sleep(200);
+    socket.destroy();
+  }
+}
+/** To and fro for a second. */
+const shake = () => pushes(Array.from({ length: 6 }, () => [[35, 80], [0, 80]]).flat());
+
+const sleepEnds = async () => (await native()).sleepEndsAtMs;
 
 // ---- the fake Drive
 
@@ -1419,6 +1483,163 @@ const CHECKS = {
     },
   },
 
+  download: {
+    title: 'A download with Bard swiped away, then played in airplane mode under the lock',
+    async run(note) {
+      await beginDownload(1_000_000);
+      expect((await downloadNotice()).some((line) => line.includes(LONG.title)), 'there is no notification of the download');
+      await swipeAway();
+      const away = await onPhone();
+      expect(!away.isWhole, 'it was there before Bard was swiped away: this shows nothing');
+      const { bytes } = await untilOnPhone('the book on the phone', 2 * MINUTE, ({ isWhole }) => isWhole);
+      expect(bytes === (await LONG_BYTES()), `${mb(bytes)} on the phone, not the whole book`);
+      note(`${mb(away.bytes)} when Bard was swiped away, all ${mb(bytes)} later`);
+      await until('the notification gone', 10 * SECOND, async () => !(await downloadNotice()).length);
+      await until('the end of the job', 10 * SECOND, async () => !/DownloadJob/.test(await shell(`dumpsys jobscheduler ${APP} | grep -A3 'JOB #' || true`)));
+      await shell(`am kill ${APP}`);
+      await airplane(true);
+      await show();
+      await go('#/downloads');
+      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} ${mb(bytes)}`));
+      const { from } = await start(LONG);
+      await screenOff();
+      // More than the player loads ahead, and nothing of it can come from Drive.
+      note(`offline it plays from ${clock(from)} to ${clock(await playsFor(MINUTE))}`);
+      await key('HEADSETHOOK');
+      const { ms } = await untilPaused();
+      await airplane(false);
+      note(`back online: ${await inDrive(LONG, ms, 5 * MINUTE)}`);
+      await show();
+      note(await onPage(ms));
+    },
+  },
+
+  'download-killed': {
+    title: 'The process killed in the middle of a download, which goes on from there',
+    async run(note) {
+      await beginDownload();
+      await untilOnPhone('some of the book', MINUTE, ({ bytes }) => bytes > 4_000_000);
+      await endBard();
+      const had = await onPhone();
+      expect(had.bytes > 4_000_000 && !had.isWhole, `${mb(had.bytes)} on the phone after the kill`);
+      const killed = Date.now();
+      let least = had.bytes;
+      await untilOnPhone('more of it', 4 * MINUTE, ({ bytes }) => { least = Math.min(least, bytes); return bytes > had.bytes; });
+      note(`killed at ${mb(had.bytes)}; it goes on by itself ${clock(Date.now() - killed)} later`);
+      const { bytes } = await untilOnPhone('the book on the phone', 2 * MINUTE, (now) => { least = Math.min(least, now.bytes); return now.isWhole; });
+      expect(least === had.bytes, `it started over: ${mb(least)} at one time`);
+      expect(bytes === (await LONG_BYTES()), `${mb(bytes)} on the phone, not the whole book`);
+      await show();
+      await go('#/downloads');
+      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} ${mb(bytes)}`));
+    },
+  },
+
+  'download-wifi': {
+    title: 'Without Wi-Fi a download waits, until it is back or mobile data is allowed',
+    async run(note) {
+      await beginDownload();
+      undoCheck.push(() => wifi(true));
+      const stands = async () => {
+        await go('#/downloads');
+        await until('"Waiting for Wi-Fi"', 30 * SECOND, async () => (await text()).includes('Waiting for Wi-Fi'));
+        await sleep(2 * SECOND);
+        const { bytes } = await onPhone();
+        await sleep(15 * SECOND);
+        expect((await onPhone()).bytes === bytes, 'it loads over mobile data');
+        return bytes;
+      };
+      await wifi(false);
+      // Or this would only show that there is no connection at all.
+      await until('mobile data that reaches Drive', MINUTE, () => page(`fetch('http://10.0.2.2:${APP_PORT}/drive/v3/files').then((r) => r.status === 401, () => false)`));
+      const first = await stands();
+      note(`Wi-Fi off, mobile data on: it stands at ${mb(first)}, and says what it waits for`);
+      await wifi(true);
+      const back = Date.now();
+      await untilOnPhone('more of it over Wi-Fi', 3 * MINUTE, ({ bytes }) => bytes > first);
+      note(`Wi-Fi back: it goes on ${clock(Date.now() - back)} later`);
+      await wifi(false);
+      const second = await stands();
+      await setSwitch('Download on Wi-Fi only', false);
+      const { bytes } = await untilOnPhone('the book over mobile data', 3 * MINUTE, ({ isWhole }) => isWhole);
+      note(`from ${mb(second)} to all ${mb(bytes)} over mobile data, once that is allowed`);
+      await wifi(true);
+    },
+  },
+
+  'download-cancel': {
+    title: 'Cancel in the notification of a download',
+    async run(note) {
+      await beginDownload();
+      await key('HOME');
+      await shell('cmd statusbar expand-notifications');
+      undoCheck.push(() => shell('cmd statusbar collapse'));
+      await until('Cancel in the notification', 30 * SECOND, async () => {
+        const all = await onScreen();
+        const cancel = all.find((n) => n.app === 'com.android.systemui' && /^cancel$/i.test(n.text));
+        if (cancel) {
+          await shell(`input tap ${middle(cancel.box)}`);
+          return true;
+        }
+        const closed = all.find((n) => n.app === 'com.android.systemui' && n.about === 'Expand');
+        if (closed) await shell(`input tap ${middle(closed.box)}`);
+        return false;
+      }, SECOND);
+      await untilOnPhone('nothing of it on the phone', 15 * SECOND, ({ files }) => files === 0);
+      await sleep(5 * SECOND);
+      expect((await onPhone()).files === 0, 'it loads again');
+      expect(!(await downloadNotice()).length, 'the notification is still there');
+      await shell('cmd statusbar collapse');
+      await show();
+      await go('#/downloads');
+      await until('an empty Downloads screen', 15 * SECOND, async () => (await text()).includes('No downloads yet'));
+      note('nothing of the book is left on the phone, in the notifications or on the page');
+    },
+  },
+
+  shake: {
+    title: 'A shake adds ten minutes to the sleep timer, under the lock and on the screen',
+    async run(note) {
+      await start(LONG);
+      await shake();
+      expect(!(await sleepEnds()), 'a shake sets a timer where there was none');
+      await press('Sleep timer');
+      await press('15 min');
+      await screenOff();
+      await playsFor(5 * SECOND);
+      const adds = async (what, before, minutes) => {
+        await sleep(SECOND);
+        const more = (await sleepEnds()) - before;
+        expect(Math.abs(more - minutes * MINUTE) < SECOND, `${what} adds ${clock(more)} instead of ${minutes} minutes`);
+      };
+      const first = await sleepEnds();
+      // As in a pocket: two steps a second.
+      await pushes(Array.from({ length: 6 }, () => [[12, 100], [0, 400]]).flat());
+      await adds('a walk', first, 0);
+      const buzzes = async () => (await ask('dumpsys vibrator_manager')).split('\n').filter((line) => line.includes(APP)).length;
+      const quiet = await buzzes();
+      await shake();
+      await adds('a shake under the lock', first, 10);
+      expect((await buzzes()) > quiet, 'the phone does not answer with a buzz');
+      note('under the lock a walk adds nothing, a shake 10 minutes and a buzz');
+      await show();
+      await untilInPlayer(LONG);
+      await sleep(3 * SECOND); // for the page to have the place again
+      await shake();
+      await until('the words about it', 4 * SECOND, async () => /Sleep timer \+10 min · \d+:\d\d left/.test(await text()), 200);
+      await adds('a shake on the screen', first, 20);
+      await sleep(3 * SECOND);
+      await setSwitch('Shake to extend sleep timer', false);
+      await sleep(SECOND);
+      await shake();
+      await adds('a shake with the setting off', first, 20);
+      note('on the screen 10 more, with words; with the setting off nothing');
+      expect(isPlaying(await session()), 'it is silent');
+      await key('MEDIA_PAUSE');
+      note(await inDrive(LONG, (await untilPaused()).ms));
+    },
+  },
+
   forget: {
     title: 'A forgotten book stays forgotten, locked for longer than the retry job waits',
     /** Takes the book out of the fake Drive, so it goes last. */
@@ -1663,6 +1884,7 @@ async function fresh() {
   opened = null;
   await fake('offline', { offline: false });
   await fake('latency', { ms: 0 });
+  await fake('speed', { bytesPerSecond: 0 });
   await calm();
   await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
@@ -2001,7 +2223,7 @@ async function runLanes(names, asked, installs, tell) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args.includes('--list')) return Object.entries(CHECKS).forEach(([name, { title }]) => console.log(`${name.padEnd(15)}${title}`));
+  if (args.includes('--list')) return Object.entries(CHECKS).forEach(([name, { title }]) => console.log(`${name.padEnd(16)}${title}`));
   const { names, leftOut, emulators: count, installs, films } = optionsOf(args, CHECKS);
   isFilming = films;
   const chosen = inOrder(names, CHECKS, count);
