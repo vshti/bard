@@ -142,13 +142,69 @@ describe('openZip', () => {
 
   it('stops unpacking when an entry is longer than the directory says', async () => {
     const data = await makeZip(zeros, { deflate: true });
-    const lying = patched(data, lastSignature(data, CENTRAL) + 24, 10, 4);
+    // Not so small a size that the packed data is refused for being too large.
+    const lying = patched(data, lastSignature(data, CENTRAL) + 24, 100_000, 4);
     const count = countUnpacked();
     const zip = await openZip(memReader(lying));
-    await expect(zip.read('zeros', 1000)).rejects.toBeInstanceOf(BadZipError);
+    await expect(zip.read('zeros', 200_000)).rejects.toBeInstanceOf(BadZipError);
     expect(count.bytes).toBeGreaterThan(0);
     // One chunk past the limit, and what the counting stream holds ready.
-    expect(count.bytes).toBeLessThanOrEqual(1000 + 2 * count.chunk);
+    expect(count.bytes).toBeLessThanOrEqual(100_000 + 2 * count.chunk);
+  });
+
+  it('feeds the decompressor about 1 KiB at a time', async () => {
+    // Chromium unpacks a whole input chunk whatever the reader takes, so the
+    // slices bound what an entry that lies about its size can cost.
+    const Real = DecompressionStream;
+    const written: number[] = [];
+    vi.stubGlobal(
+      'DecompressionStream',
+      class {
+        readonly writable: WritableStream<Uint8Array>;
+        readonly readable: ReadableStream<Uint8Array>;
+        constructor(format: CompressionFormat) {
+          const real = new Real(format);
+          const spy = new TransformStream<Uint8Array, Uint8Array<ArrayBuffer>>({
+            transform(chunk, controller) {
+              written.push(chunk.length);
+              controller.enqueue(new Uint8Array(chunk));
+            },
+          });
+          this.writable = spy.writable;
+          this.readable = spy.readable.pipeThrough(real);
+        }
+      },
+    );
+    // Noise does not compress: the packed data is several range reads long.
+    let seed = 1;
+    const noise = new Uint8Array(200_000).map(() => (seed = (seed * 48271) % 2147483647) % 256);
+    const zip = await openZip(memReader(await makeZip({ noise }, { deflate: true })));
+    expect(await zip.read('noise')).toEqual(noise);
+    expect(written.length).toBeGreaterThan(100);
+    expect(Math.max(...written)).toBeLessThanOrEqual(1024);
+  });
+
+  it('refuses packed data far larger than the entry can need, unread', async () => {
+    // Empty stored blocks: deflate that goes on and on without a byte of output.
+    const blocks = new Uint8Array(5 * 200_000);
+    for (let i = 0; i < blocks.length; i += 5) blocks.set([0, 0, 0, 0xff, 0xff], i);
+    blocks[blocks.length - 5] = 1;
+    const data = await makeZip({ 'a.txt': blocks });
+    const central = lastSignature(data, CENTRAL);
+    const reader = memReader(patched(patched(data, central + 10, 8, 2), central + 24, 10, 4));
+    const zip = await openZip(reader);
+    const before = reader.bytesRead;
+    await expect(zip.read('a.txt')).rejects.toBeInstanceOf(BadZipError);
+    expect(reader.bytesRead - before).toBeLessThan(1024);
+  });
+
+  it('opens a book with a few stray bytes after its end record', async () => {
+    for (const options of [{}, { comment: 'c'.repeat(100), zip64: true }]) {
+      const data = await makeZip(files, options);
+      const longer = new Uint8Array(data.length + 7).fill(0x0a);
+      longer.set(data);
+      await expectFiles(longer);
+    }
   });
 
   it('rejects what is cut short, empty or not a ZIP', async () => {

@@ -33,6 +33,11 @@ const MOST_DIRECTORY = 16 * 1024 * 1024;
 /** The end record and the longest comment after it. */
 const TAIL = 22 + 0xffff;
 const CHUNK = 64 * 1024;
+/**
+ * What the decompressor gets at a time. Chromium unpacks a whole input chunk
+ * whatever the reader takes, and 1 KiB of deflate gives about 1 MB at most.
+ */
+const SLICE = 1024;
 
 const END = 0x06054b50;
 const END64 = 0x06064b50;
@@ -63,7 +68,8 @@ async function findDirectory(reader: RangeReader): Promise<{ offset: number; len
   const tail = await exact(reader, from, reader.size - from);
   const v = view(tail);
   let at = tail.length - 22;
-  while (at >= 0 && !(v.getUint32(at, true) === END && at + 22 + v.getUint16(at + 20, true) === tail.length)) at--;
+  // The last record whose comment fits; stray bytes may follow it.
+  while (at >= 0 && !(v.getUint32(at, true) === END && at + 22 + v.getUint16(at + 20, true) <= tail.length)) at--;
   if (at < 0) throw new BadZipError('no end record');
   let length = v.getUint32(at + 12, true);
   let offset = v.getUint32(at + 16, true);
@@ -126,20 +132,24 @@ function readDirectory(directory: Uint8Array): Map<string, Entry> {
 /** Unpacks a chunk at a time and stops at the first byte too many. */
 async function inflate(reader: RangeReader, start: number, packed: number, size: number): Promise<Uint8Array> {
   let at = start;
+  let held = new Uint8Array(0); // read from the file, not yet unpacked
   let readerFailed: { error: unknown } | undefined;
   const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(controller) {
-      if (at >= start + packed) return controller.close();
-      try {
-        const chunk = await exact(reader, at, Math.min(CHUNK, start + packed - at));
-        at += chunk.length;
-        controller.enqueue(new Uint8Array(chunk));
-      } catch (error) {
-        readerFailed = { error };
-        controller.error(error);
+      if (held.length === 0) {
+        if (at >= start + packed) return controller.close();
+        try {
+          held = new Uint8Array(await exact(reader, at, Math.min(CHUNK, start + packed - at)));
+          at += held.length;
+        } catch (error) {
+          readerFailed = { error };
+          return controller.error(error);
+        }
       }
+      controller.enqueue(held.slice(0, SLICE));
+      held = held.subarray(SLICE);
     },
-  });
+  }, { highWaterMark: 0 }); // no slice waiting ahead of the decompressor
   const unpacked = source.pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const out = new Uint8Array(size);
   let length = 0;
@@ -166,6 +176,8 @@ async function readEntry(reader: RangeReader, entry: Entry, most: number): Promi
   // Before anything is allocated or read.
   if (entry.size > most) throw new BadZipError('too large');
   if (entry.method === 0 && entry.packed !== entry.size) throw new BadZipError('wrong length');
+  // Deflate hardly grows data. Far more than that is blocks that give nothing, read for nothing.
+  if (entry.packed > 2 * entry.size + 1024) throw new BadZipError('packed too large');
   // The entry's own header may be longer than its directory line.
   const local = view(await exact(reader, entry.header, 30));
   if (local.getUint32(0, true) !== LOCAL) throw new BadZipError('no entry header');
