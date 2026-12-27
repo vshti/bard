@@ -3,11 +3,15 @@
  * Plan 1.2 Task 8 — startup renders from cache; network work runs after.
  */
 import { get } from 'svelte/store';
-import { expect, it } from 'vitest';
-import { library, libraryStatus, progressByBook } from '../../src/ui/stores/app';
-import { BOOK, CREDS, bootDevice, newDevice, openPlain, tokens, totalMs } from './devices';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { coverUrls, indexEntries, library, libraryStatus, progressByBook } from '../../src/ui/stores/app';
+import { BOOK, CREDS, bootDevice, newDevice, openPlain, tokens, totalMs, type Device } from './devices';
+import { ids } from '../fixtures/library-tree';
 import { FakeDrive } from './fakeDrive';
 import { bootTestApp } from './harness';
+
+let urls = 0;
+beforeEach(() => void Object.assign(URL, { createObjectURL: () => `blob:${++urls}` }));
 
 /** Holds every Drive request (once armed) until `release()`. Patch before boot. */
 function holdAll(drive: FakeDrive) {
@@ -65,4 +69,44 @@ it('the network refresh still runs and updates the library after startup', async
   await app.ctx.startupNetwork();
   expect(get(library).books[BOOK]?.title).toBe('Tress, Renamed');
   expect(get(libraryStatus)).toBe('ok');
+});
+
+/** Has a cover file of its own. */
+const ALLOY = ids.alloy;
+
+/** Starts Bard on a device that was used before, while Drive answers nothing. */
+async function startHeld(drive: FakeDrive, device: Device) {
+  const hold = holdAll(drive);
+  hold.arm();
+  const { ctx } = await bootTestApp({ drive, kv: device.kv, credentials: CREDS, tokens: tokens(), awaitNetwork: false });
+  return async () => {
+    hold.release();
+    await ctx.startupNetwork();
+  };
+}
+
+it('the covers kept on the device show while every Drive request is held, and stay when Drive answers', async () => {
+  const drive = new FakeDrive();
+  const device = newDevice('A');
+  await bootDevice(drive, device);
+  await vi.waitFor(() => expect(get(coverUrls)[ALLOY]).toBeDefined());
+  const release = await startHeld(drive, device);
+  await vi.waitFor(() => expect(get(coverUrls)[ALLOY]).toBeDefined());
+  const before = get(coverUrls)[ALLOY];
+  await release();
+  await vi.waitFor(() => expect(get(libraryStatus)).toBe('ok'));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(get(coverUrls)[ALLOY]).toBe(before);
+});
+
+it('what another device read of a book shows at the next start, before Drive answers', async () => {
+  const drive = new FakeDrive();
+  const a = await bootDevice(drive, newDevice('A'));
+  await openPlain(a);
+  await a.ctx.index.save();
+  const b = newDevice('B');
+  await bootDevice(drive, b);
+  const release = await startHeld(drive, b);
+  expect(get(indexEntries)[BOOK]?.parts.length).toBeGreaterThan(0);
+  await release();
 });

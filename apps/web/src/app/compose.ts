@@ -721,6 +721,8 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);
     await ctx.index.loadLocal().catch(() => {});
     ctx.books.setEntries(ctx.index.all());
+    // Not waited for: the titles need not wait for the pictures, nor these for Drive.
+    void ctx.books.showKeptCovers();
   }
   if (ctx.handover) {
     // Before a place shows, and before anything is sent or looked up.
