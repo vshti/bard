@@ -384,8 +384,8 @@ async function removeWidgets() {
  * Bard in the background, and its process ended as Android does it when memory runs out: by this signal, with Bard still
  * in the list of recent apps. `am kill` leaves a paused Bard alone for the ten minutes that its service stays in front.
  */
-async function endBard() {
-  await goToWidget();
+async function endBard(leave = goToWidget) {
+  await leave();
   await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
   const lives = await pid();
   if (lives) await ask(`run-as ${APP} kill -9 ${lives}`); // Android may be first
@@ -585,7 +585,7 @@ const mb = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
 /** Asks for the long book in the menu of the player, and waits for its first bytes. */
 async function beginDownload(bytesPerSecond = SLOW) {
   await open(LONG);
-  await untilPlaying();
+  await playsFor(4 * SECOND);
   await press('Pause');
   await untilPaused();
   // What was loaded ahead for the sound is not in the way of this.
@@ -1500,7 +1500,7 @@ const CHECKS = {
       await airplane(true);
       await show();
       await go('#/downloads');
-      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} ${mb(bytes)}`));
+      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} ${mb(bytes).replace('.0 ', ' ')}`));
       const { from } = await start(LONG);
       await screenOff();
       // More than the player loads ahead, and nothing of it can come from Drive.
@@ -1519,7 +1519,7 @@ const CHECKS = {
     async run(note) {
       await beginDownload();
       await untilOnPhone('some of the book', MINUTE, ({ bytes }) => bytes > 4_000_000);
-      await endBard();
+      await endBard(() => key('HOME'));
       const had = await onPhone();
       expect(had.bytes > 4_000_000 && !had.isWhole, `${mb(had.bytes)} on the phone after the kill`);
       const killed = Date.now();
@@ -1531,7 +1531,7 @@ const CHECKS = {
       expect(bytes === (await LONG_BYTES()), `${mb(bytes)} on the phone, not the whole book`);
       await show();
       await go('#/downloads');
-      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} ${mb(bytes)}`));
+      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} ${mb(bytes).replace('.0 ', ' ')}`));
     },
   },
 
@@ -1573,6 +1573,8 @@ const CHECKS = {
     title: 'Cancel in the notification of a download',
     async run(note) {
       await beginDownload();
+      // Android reads out no screen on which something moves all the time.
+      await fake('speed', { bytesPerSecond: 1_000 });
       await key('HOME');
       await shell('cmd statusbar expand-notifications');
       undoCheck.push(() => shell('cmd statusbar collapse'));

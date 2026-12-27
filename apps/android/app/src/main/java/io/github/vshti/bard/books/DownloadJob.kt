@@ -75,8 +75,12 @@ class DownloadJob : JobService() {
     private val scope = MainScope()
     private var work: Job? = null
 
+    /** The words in the notification: most of what [Downloads] tells changes none of them. */
+    private var says = ""
+
     override fun onStartJob(params: JobParameters): Boolean {
         val downloads = sharedDownloads(this)
+        says = ""
         // Cancelled just now. From Android 14 on one that runs must have a notification.
         if (!show(params, downloads)) return false
         val listener: DownloadListener = { _, _ -> scope.launch { if (work?.isActive == true) show(params, downloads) } }
@@ -111,6 +115,9 @@ class DownloadJob : JobService() {
     /** False when there is nothing to show. */
     private fun show(params: JobParameters, downloads: Downloads): Boolean {
         val (book, going) = downloads.current ?: return false
+        val text = "${book.bookId} ${progressText(going.done, going.total)}"
+        if (text == says) return true
+        says = text
         val notice = noticeOf(this, book, going)
         if (Build.VERSION.SDK_INT >= 34) setNotification(params, NOTICE_ID, notice, JOB_END_NOTIFICATION_POLICY_REMOVE)
         else getSystemService(NotificationManager::class.java).notify(NOTICE_ID, notice)
