@@ -1803,8 +1803,9 @@ export class PlayerController {
     if (this.lost || this.isAtEnd()) return;
     const looks = this.sync.lookFailed(bookId) && !this.isOffline();
     if (looks) {
-      const { openGen: gen, playStarted } = this;
+      const { openGen: gen, playStarted, callsOff } = this;
       await this.lookFirst();
+      if (callsOff !== this.callsOff) return; // its folder was removed meanwhile
       if (playStarted !== this.playStarted || gen !== this.openGen || this.starting || this.shownPlaying) return;
       if (this.pendingDecision) this.playsOnceAnswered = true;
       if (!this.positionKnown || this.lost) return;
@@ -2327,9 +2328,10 @@ export class PlayerController {
         this.playing = false;
         this.stopSaveTicker();
         this.restoreVolume(); // A12: a manual pause cancels any sleep fade
-        if (prev === 'playing') {
-          // A real pause (not the loading→paused transition right after a
-          // load, which must keep A13's record-based pause start).
+        if (prev === 'playing' || (prev === 'loading' && wasPlaying)) {
+          // A real pause, also while the next file loads (not the
+          // loading→paused transition right after a load, which must keep
+          // A13's record-based pause start).
           this.pausedAtMs = this.now();
           void this.saveNow(); // Global Constraints: save on pause
         }

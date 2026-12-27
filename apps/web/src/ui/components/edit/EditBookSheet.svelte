@@ -174,12 +174,18 @@
     if (!book || naming || saving || document.activeElement?.matches('input, textarea')) return;
     e.preventDefault();
     const picture = pictureIn(e.clipboardData);
+    if (!picture) choosing = true; // the message names the ways of that view
     pasteCover(async () => picture);
   }
 
+  /** A picture that is still on its way is called off: the form can't show why Save would have to wait. */
   async function leaveCovers(): Promise<void> {
     choosing = false;
     coverTrouble = null; // it names the ways of that view
+    if (preparing) {
+      const { choice } = newChoice();
+      if (cover === 'original' && !previewed) void showOriginal(choice);
+    }
     await tick();
     formEl?.querySelector<HTMLElement>('.edit-change-cover')?.focus();
   }

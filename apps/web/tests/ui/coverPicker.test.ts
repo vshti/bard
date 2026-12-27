@@ -205,6 +205,10 @@ describe('finding one', () => {
     await press('Search');
     expect(await alert()).toHaveTextContent("You're offline. Connect to the internet to find a cover.");
     expect(asked).toHaveLength(3);
+    const first = screen.getByRole('alert');
+    await press('Search');
+    await waitFor(() => expect(first).not.toBeInTheDocument()); // a new one, which is read out again
+    expect(await alert()).toHaveTextContent("You're offline. Connect to the internet to find a cover.");
     await fromDevice('mine');
     expect(await saved()).toBe('mine');
   });
@@ -363,11 +367,13 @@ describe('pasting', () => {
     render(EditBookSheet, { props: { bookId: 'rbw', onClose } });
     const change = await screen.findByRole('button', { name: 'Change cover' });
     change.focus();
-    await paste();
-    expect(await alert()).toHaveTextContent(NONE);
     await paste(file('pasted'));
     await waitFor(() => expect(cover()).toBe('blob:preview-1'));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(button('Change cover')).toBeInTheDocument();
+    await paste();
+    expect(await alert()).toHaveTextContent(NONE);
+    expect(button('From device')).toBeInTheDocument(); // which the message names
+    expect(button('Search')).toHaveFocus();
     expect(await saved()).toBe('pasted');
   });
 
@@ -419,6 +425,22 @@ describe('the view', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(cover()).toBe('blob:preview-1');
     expect(await saved()).toBe('mine');
+  });
+
+  it.each([false, true])('Back while a picture is on its way calls it off, so that Save works in the form (after Reset: %s)', async (reset) => {
+    await open({ coverEdited: true });
+    await search(1);
+    if (reset) fireEvent.click(button('Reset cover'));
+    await press(/Book 1,/);
+    const slow = asked.at(-1)!;
+    await press('Back');
+    expect(slow.init.signal!.aborted).toBe(true);
+    expect(button('Save')).toBeEnabled();
+    slow.answer(picture('one'));
+    await settle();
+    expect(cover()).toBe(reset ? 'blob:preview-1' : 'blob:shown');
+    await press('Save');
+    expect(saveBookEdit.mock.calls).toEqual(reset ? [['rbw', { cover: null }]] : []);
   });
 
   it('Save with something wrong in the form shows the form', async () => {

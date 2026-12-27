@@ -335,7 +335,7 @@ test.describe('another cover', () => {
 
   for (const title of [BOOK, 'Tidewater']) test(`layout for ${title}: everything fits, and nothing moves while the pictures come`, async ({ page }) => {
     await gotoDemo(page, { hash: '#/library' });
-    await openLibrary(page);
+    await openLibrary(page, { refuses: true });
     await openCovers(page, title);
     const height = page.viewportSize()!.height;
     for (const width of [page.viewportSize()!.width, 360]) {
@@ -348,15 +348,19 @@ test.describe('another cover', () => {
       expect(await result(page, 1).boundingBox()).toEqual(first);
       expect(await view(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
       const panel = (await view(page).boundingBox())!;
-      for (const control of await view(page).locator('button:visible, a:visible, input:visible').all()) {
+      for (const control of await view(page).locator('button:visible, .cover-ways a:visible, input:visible').all()) {
         const b = (await control.boundingBox())!;
         expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(40);
         expect(b.x).toBeGreaterThanOrEqual(panel.x);
         expect(b.x + b.width).toBeLessThanOrEqual(panel.x + panel.width);
         expect(await control.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
       }
+      const inSight = () => view(page).evaluate((el) => el.scrollHeight - el.clientHeight);
+      expect(await inSight()).toBeLessThanOrEqual(0); // Save too
+      await result(page, 1).click();
+      await expect(view(page).getByRole('alert')).toContainText("can't be saved from here");
+      expect(await inSight()).toBeLessThanOrEqual(0);
     }
-    expect(await view(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0); // Save in sight
   });
 
   test('with the keyboard open, field and results can be reached', async ({ page }) => {

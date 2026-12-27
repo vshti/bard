@@ -4,7 +4,8 @@ import { get } from 'svelte/store';
 import { afterEach, expect, test, vi } from 'vitest';
 import { controllerState, library, openAndShow, resetAppContext } from '../../src/ui/stores/app';
 import { BOOK, bootDevice, type Device } from './devices';
-import { FakeDrive } from './fakeDrive';
+import { ids } from '../fixtures/library-tree';
+import { FakeDrive, MY_DRIVE_ID } from './fakeDrive';
 import { Kv } from '../core/player/placeDevices';
 
 afterEach(() => resetAppContext());
@@ -82,4 +83,31 @@ test('a book tapped by mistake, just before another one, makes no sound: its pla
   await meant;
   await vi.waitFor(() => expect(app.player.calls).toContain('play'));
   expect(get(controllerState)!.bookId).toBe('f-wok-file');
+});
+
+test.each(['while its files are read', 'while its place is asked for'])('a tapped book whose folder is removed %s does not play or show', async (when) => {
+  location.hash = '#/library';
+  const drive = new FakeDrive();
+  drive.addFolder(MY_DRIVE_ID, 'More books', 'f-second');
+  const app = await bootDevice(drive, { kv: new Kv(), name: 'PC' } as unknown as Device);
+  await app.ctx.services.addLibraryFolder('f-second');
+  let go!: () => void;
+  let waits = false;
+  const run = new Promise<void>((resolve) => (go = resolve));
+  const { index, sync } = app.ctx;
+  if (when === 'while its files are read') {
+    const { ensure } = index;
+    index.ensure = async (book) => ((waits = true), await run, ensure.call(index, book));
+  } else {
+    const open = sync.open.bind(sync);
+    sync.open = (async (id: string) => ((waits = true), await run, open(id))) as typeof sync.open;
+  }
+  const tapped = openAndShow(books()[BOOK]!);
+  await vi.waitFor(() => expect(waits).toBe(true));
+  await app.ctx.services.removeLibraryFolder(ids.root);
+  expect(books()[BOOK]).toBeUndefined();
+  go();
+  await tapped;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect([app.player.calls.includes('play'), location.hash]).toEqual([false, '#/library']);
 });

@@ -2852,6 +2852,10 @@ html.sheet-open {
   overflow-y: auto;
 }
 
+.cover-results:has(+ .notice.error) {
+  height: clamp(130px, 35vh - 70px, 260px); /* so it does with a message */
+}
+
 .cover-results ul {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -388,6 +388,9 @@ let lastTap = 0;
 export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
   const tap = ++lastTap;
   const ctx = getAppContext();
+  const wasThere = !!get(library).books[book.id];
+  /** Its library folder was removed while it was opening: there is nothing to play or show. */
+  const isGone = () => wasThere && !get(library).books[book.id];
   if (isEbook(book)) {
     ctx?.dropOpening();
     return shownEbook.set(book.id);
@@ -405,7 +408,7 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
       // The controller raises any prompt itself (plan 1.2 Task 2).
       const result = await ctx.openBook(book, { toLook: !plays });
       // C1: a later tap overtook this open; that tap navigates.
-      if (result.kind === 'superseded' || tap !== lastTap) return;
+      if (result.kind === 'superseded' || tap !== lastTap || isGone()) return;
       if (plays) void ctx.controller.playOpened(book.id);
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
@@ -415,7 +418,7 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
     } finally {
       window.removeEventListener('hashchange', onHashChange);
     }
-    if (tap !== lastTap || left || location.hash !== from) return;
+    if (tap !== lastTap || left || isGone() || location.hash !== from) return;
   }
   location.hash = '#/player';
 }

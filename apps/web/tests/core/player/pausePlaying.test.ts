@@ -1,7 +1,7 @@
 /** Plan 4.1: the open book is paused because its library folder was removed. Nothing may sound after it, as there are no controls. */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Book } from '../../../src/core/types';
-import { BOOK, Drive, MIN, at, device, real, settle } from './placeDevices';
+import { BOOK, Drive, MIN, at, device, real, savedAt, settle } from './placeDevices';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -85,4 +85,44 @@ test('while the native part has the place, a pause is asked for whatever shows',
   await d.controller.attach({ id: BOOK, title: BOOK } as Book, FILES, live);
   await settle();
   expect([d.state().playing, d.player.state]).toEqual([false, 'paused']);
+});
+
+test('a tapped book that still asks Drive for its place does not play after it', async () => {
+  const d = device(new Drive(), 'phone');
+  await d.open(FILES);
+  vi.spyOn(d.sync, 'lookFailed').mockReturnValue(true);
+  let answer!: () => void;
+  vi.spyOn(d.controller, 'recheck').mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+  const play = vi.spyOn(d.player, 'play');
+  const opened = d.controller.playOpened(BOOK);
+  await settle();
+  expect(answer).toBeDefined();
+  await d.controller.pausePlaying();
+  answer();
+  await opened;
+  await settle();
+  expect([play.mock.calls.length, d.state().playing]).toEqual([0, false]);
+});
+
+test('a pause while the next file loads is stored at once, at the last place heard, and counts for the rewind', async () => {
+  const d = device(new Drive(), 'phone');
+  await d.open(FILES);
+  await d.controller.togglePlay();
+  d.player.hear(0, 59);
+  d.player.emit('loading'); // the next file
+  d.player.pause();
+  await settle();
+  expect(savedAt(d.local())).toBe('f1@59');
+  at(30);
+  await d.controller.recheck();
+  await d.controller.togglePlay();
+  expect(d.player.where()).toMatch(/^f1@58\./);
+});
+
+test('a book that is only opened is not stored', async () => {
+  const d = device(new Drive(), 'phone');
+  const save = vi.spyOn(d.sync, 'save');
+  await d.open(FILES); // the player says `loading`, then `paused`
+  await settle();
+  expect(save).not.toHaveBeenCalled();
 });

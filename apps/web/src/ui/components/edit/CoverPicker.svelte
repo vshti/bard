@@ -1,7 +1,7 @@
 <script lang="ts">
   // Plan 4.1 Task 8 (mockup "Change covers"): the ways to another cover. It only finds them; the sheet takes the
   // picture, whichever way it comes. Nothing is asked of Open Library before Enter or the button.
-  import { onDestroy, onMount, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
   import { webSearchUrl, type FoundCover } from '../../../core/covers/openLibrary';
   import Icon from '../../icons/Icon.svelte';
   import { getAppContext } from '../../stores/app';
@@ -62,7 +62,9 @@
     found = [];
     blank = new Set();
     if (!navigator.onLine) {
-      search = 'offline';
+      search = 'none';
+      await tick(); // a new message each time: only that is read out
+      if (!mine.signal.aborted) search = 'offline';
       return;
     }
     search = 'busy';
