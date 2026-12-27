@@ -45,6 +45,14 @@ export interface Part {
   modifiedTime?: string;
 }
 
+export interface EpubFile {
+  fileId: string;
+  name: string;
+  size: number;
+  md5?: string;
+  modifiedTime?: string;
+}
+
 export interface Book {
   id: string;
   kind: 'file' | 'folder';
@@ -54,6 +62,12 @@ export interface Book {
   seriesIndex: number | null;
   /** Drive file IDs of sidecar files. */
   sidecars: { metadataJson?: string; opf?: string; cover?: string };
+  /** Set on an ebook: `parts` is empty, `kind` is 'file' and `id` is this file's id. */
+  epub?: EpubFile;
+}
+
+export function isEbook(book: Pick<Book, 'epub'>): boolean {
+  return book.epub !== undefined;
 }
 
 export interface Series {

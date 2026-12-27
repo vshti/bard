@@ -14,6 +14,8 @@ import { naturalCompare, seriesOrderKey } from './naturalSort';
  * Library classification: spec §8 rules 1–6, with the binding
  * "book folder vs series" clarifications from the plan (Task 2, step 4)
  * and Addendum A2.
+ *
+ * EPUBs are placed around the audio rules and never change what those decide.
  */
 
 function titleFromFileName(name: string): string {
@@ -128,10 +130,36 @@ function makeFolderBook(
   };
 }
 
+function epubChildren(node: DriveNode): DriveNode[] {
+  return (node.children ?? []).filter((c) => !c.isFolder && /\.epub$/i.test(c.name));
+}
+
+function makeEbook(node: DriveNode, sidecars: Book['sidecars']): Book {
+  const title = titleFromFileName(node.name);
+  return {
+    id: node.id,
+    kind: 'file',
+    title,
+    parts: [],
+    epub: {
+      fileId: node.id,
+      name: node.name,
+      size: node.size ? Number(node.size) : 0,
+      md5: node.md5,
+      modifiedTime: node.modifiedTime,
+    },
+    seriesId: null,
+    seriesIndex: seriesOrderKey(title),
+    sidecars,
+  };
+}
+
 interface FolderOutcome {
   kind: 'empty' | 'book' | 'series';
   book?: Book;
   series?: Series;
+  /** Ebooks that go wherever this folder's audiobook goes: into the parent's series, or to the top. */
+  ebooks?: Book[];
 }
 
 function byTitleAndIndex<T extends { title: string }>(entries: T[], index: (e: T) => number | null): T[] {
@@ -170,6 +198,58 @@ interface Ctx {
   memo: Map<string, boolean>;
 }
 
+function addEbooks(files: DriveNode[], ctx: Ctx): Book[] {
+  return files.map((f) => {
+    const b = makeEbook(f, {});
+    ctx.books[b.id] = b;
+    return b;
+  });
+}
+
+/** Every EPUB in and beneath an audiobook's folder; none of them gets its sidecars. */
+function ebooksWithAudiobook(node: DriveNode, ctx: Ctx): Book[] {
+  return [
+    ...addEbooks(epubChildren(node), ctx),
+    ...(node.children ?? []).filter((c) => c.isFolder).flatMap((c) => ebooksWithAudiobook(c, ctx)),
+  ];
+}
+
+function makeSeries(node: DriveNode, books: Book[], childSeries: Series[], ctx: Ctx): Series {
+  const contents = sortBooks(books);
+  const s: Series = {
+    id: node.id,
+    title: node.name,
+    parentSeriesId: null,
+    bookIds: contents.map((b) => b.id),
+    childSeriesIds: sortSeries(childSeries).map((x) => x.id),
+  };
+  for (const b of contents) b.seriesId = s.id;
+  for (const x of childSeries) x.parentSeriesId = s.id;
+  ctx.series[s.id] = s;
+  return s;
+}
+
+/** A folder with no audio book or series: the same rules, with its EPUBs as the books. */
+function classifyEbookFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
+  const folders = (node.children ?? []).filter((c) => c.isFolder);
+  const outcomes = folders.map((c) => classifyEbookFolder(c, ctx));
+  const direct = addEbooks(epubChildren(node), ctx);
+  const subBooks = outcomes.flatMap((o) => (o.book ? [o.book] : []));
+  const subSeries = outcomes.flatMap((o) => (o.series ? [o.series] : []));
+  if (direct.length === 0 && subBooks.length === 0 && subSeries.length === 0) return { kind: 'empty' };
+  if (direct.length === 1 && subBooks.length === 0 && subSeries.length === 0) {
+    direct[0]!.sidecars = findSidecars(node, folders);
+    return { kind: 'book', book: direct[0] };
+  }
+  return { kind: 'series', series: makeSeries(node, [...direct, ...subBooks], subSeries, ctx) };
+}
+
+/** A folder's outcome: by its audio, or where there is none, by its EPUBs. */
+function classifyChild(node: DriveNode, ctx: Ctx): FolderOutcome {
+  const outcome = classifyFolder(node, ctx);
+  return outcome.kind === 'empty' ? classifyEbookFolder(node, ctx) : outcome;
+}
+
 function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
   const { overrides } = ctx;
   const audioLess = audioLessChildFolders(node, ctx.memo);
@@ -182,12 +262,25 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
     const below = collectAudioBelow(node).sort((a, b) => comparePaths(a.path, b.path));
     const book = makeFolderBook(node, below.map((x) => x.file), findSidecars(node, audioLess), false);
     ctx.books[book.id] = book;
-    return { kind: 'book', book };
+    return { kind: 'book', book, ebooks: ebooksWithAudiobook(node, ctx) };
   }
 
   const childOutcomes = (node.children ?? [])
     .filter((c) => c.isFolder)
     .map((c) => classifyFolder(c, ctx));
+  // Children without audio are read for EPUBs only when this folder turns out to be a series.
+  const seriesOf = (books: Book[], childSeries: Series[]): FolderOutcome => {
+    const folders = (node.children ?? []).filter((c) => c.isFolder);
+    const ebookOutcomes = folders.filter((_, i) => childOutcomes[i]!.kind === 'empty').map((c) => classifyEbookFolder(c, ctx));
+    const all = [
+      ...books,
+      ...addEbooks(epubChildren(node), ctx),
+      ...childOutcomes.flatMap((o) => o.ebooks ?? []),
+      ...ebookOutcomes.flatMap((o) => (o.book ? [o.book] : [])),
+    ];
+    const allSeries = [...childSeries, ...ebookOutcomes.flatMap((o) => (o.series ? [o.series] : []))];
+    return { kind: 'series', series: makeSeries(node, all, allSeries, ctx) };
+  };
 
   // Split override (A2): each direct audio file becomes its own book; the
   // folder becomes a series titled after the folder.
@@ -206,18 +299,7 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
       if (outcome.kind === 'book' && outcome.book) contents.push(outcome.book);
       else if (outcome.kind === 'series' && outcome.series) childSeries.push(outcome.series);
     }
-    const sorted = sortBooks(contents);
-    const s: Series = {
-      id: node.id,
-      title: node.name,
-      parentSeriesId: null,
-      bookIds: sorted.map((b) => b.id),
-      childSeriesIds: sortSeries(childSeries).map((x) => x.id),
-    };
-    for (const b of sorted) b.seriesId = s.id;
-    for (const x of childSeries) x.parentSeriesId = s.id;
-    ctx.series[s.id] = s;
-    return { kind: 'series', series: s };
+    return seriesOf(contents, childSeries);
   }
 
   // §8 rules 1–5.
@@ -258,22 +340,11 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
   // folder (not a series). It supplies that book's sidecars and cover.
   if (directBooks.length === 1 && subBooks.length === 0 && subSeries.length === 0) {
     directBooks[0]!.sidecars = findSidecars(node, audioLess);
-    return { kind: 'book', book: directBooks[0] };
+    return { kind: 'book', book: directBooks[0], ebooks: ebooksWithAudiobook(node, ctx) };
   }
 
   // Series: two or more books, or books coming from subfolders (even one).
-  const contents = sortBooks([...directBooks, ...subBooks]);
-  const s: Series = {
-    id: node.id,
-    title: node.name,
-    parentSeriesId: null,
-    bookIds: contents.map((b) => b.id),
-    childSeriesIds: sortSeries(subSeries).map((x) => x.id),
-  };
-  for (const b of contents) b.seriesId = s.id;
-  for (const x of subSeries) x.parentSeriesId = s.id;
-  ctx.series[s.id] = s;
-  return { kind: 'series', series: s };
+  return seriesOf([...directBooks, ...subBooks], subSeries);
 }
 
 /** Build the library from a Drive tree with the given split/merge overrides. */
@@ -288,9 +359,10 @@ export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
     ctx.books[b.id] = b;
     top.push({ type: 'book', id: b.id });
   }
+  for (const b of addEbooks(epubChildren(root), ctx)) top.push({ type: 'book', id: b.id });
   for (const c of root.children ?? []) {
     if (!c.isFolder) continue;
-    const outcome = classifyFolder(c, ctx);
+    const outcome = classifyChild(c, ctx);
     if (outcome.kind === 'book' && outcome.book) {
       // A book folder directly under the root contributes its book to the top level.
       outcome.book.seriesId = null;
@@ -298,6 +370,7 @@ export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
     } else if (outcome.kind === 'series' && outcome.series) {
       top.push({ type: 'series', id: outcome.series.id });
     }
+    for (const b of outcome.ebooks ?? []) top.push({ type: 'book', id: b.id });
   }
 
   return { rootId: root.id, rootName: root.name, books: ctx.books, series: ctx.series, top: sortTop(top, ctx.books, ctx.series) };
