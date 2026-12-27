@@ -1,0 +1,130 @@
+# The checks of apps/android/scripts/emulator-check.mjs, on GitHub's machines instead of the owner's PC.
+# By hand: Actions > android emulator > Run workflow. By itself: on a pull request that changes the Android app.
+# It uses the demo app and the fake Drive, so it needs no key and no Google account.
+name: android emulator
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: 'Which checks: empty for all, "quick" without the long waits, or their names'
+        default: ''
+  pull_request:
+    paths:
+      - 'apps/android/**'
+      - '.github/workflows/android-emulator.yml'
+  push:
+    branches: [claude/project-thread-gsqlon]
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the run before it.
+concurrency:
+  group: android-emulator-${{ github.event_name }}-${{ github.ref }}-${{ inputs.checks }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      jobs: ${{ steps.share.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Share the checks out
+        id: share
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          jobs=$(node apps/android/scripts/emulator-jobs.mjs "$CHECKS")
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C apps/android run test-emulator-check
+      - run: pnpm -C apps/android run demo-apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-apk
+          path: apps/android/app/build/outputs/apk/demo/debug/app-demo-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  check:
+    needs: build
+    name: ${{ matrix.checks }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: ${{ fromJSON(needs.build.outputs.jobs) }}
+    env:
+      IMAGE: system-images;android-37.0;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: demo-apk
+          path: apps/android/app/build/outputs/apk/demo/debug
+      - name: Let the emulator use the processor's own virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get Android 17 and make the phone
+        run: |
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" > /dev/null
+          echo no | "$tools/avdmanager" create avd --name bard37 --package "$IMAGE" --device pixel_6
+          avd=$("$tools/avdmanager" list avd | sed -n 's/^ *Path: //p')
+          printf '%s\n' hw.ramSize=4096 disk.dataPartition.size=6G hw.keyboard=yes >> "$avd/config.ini"
+      - name: Start the emulator
+        run: |
+          mkdir -p .superpowers/logs
+          nohup "$ANDROID_HOME/emulator/emulator" -avd bard37 -no-window -gpu swiftshader_indirect -no-audio \
+            -no-boot-anim -no-snapshot -cores 3 > .superpowers/logs/emulator.log 2>&1 &
+          adb="$ANDROID_HOME/platform-tools/adb"
+          for _ in $(seq 120); do
+            [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            sleep 5
+          done
+          [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -50 .superpowers/logs/emulator.log; exit 1; }
+          sleep 60 # a new phone still sets much up
+      - name: Run the checks
+        env:
+          CHECKS: ${{ matrix.checks }}
+        run: node apps/android/scripts/emulator-check.mjs --install $CHECKS
+      - name: Show the results
+        if: always()
+        run: |
+          { echo '```'; cat .superpowers/logs/emulator-check/*/results.txt || echo 'No check has run: see the log.'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ strategy.job-index }}
+          path: .superpowers/logs
+          include-hidden-files: true
+          retention-days: 14
