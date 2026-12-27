@@ -291,10 +291,13 @@ const tapOnScreen = (name) => tapWhere(`"${name}"`, (n) => n.about === name && n
 
 /** As a listener does in the list of recent apps. */
 async function swipeAway() {
-  await until('Bard gone from the recent apps', 30 * SECOND, async () => {
+  // A slow emulator draws too little of a quick swipe, and its card springs back: then a longer one, further up.
+  const swipes = ['540 1200 540 100 150', '540 1700 540 60 500', '540 1700 540 60 1200'];
+  let tries = 0;
+  await until('Bard gone from the recent apps', MINUTE, async () => {
     await key('APP_SWITCH');
     await sleep(3 * SECOND);
-    await shell('input swipe 540 1200 540 100 150');
+    await shell(`input swipe ${swipes[tries++ % swipes.length]}`);
     await sleep(SECOND);
     if (!new RegExp(`Recent #.*${APP}`).test(await shell('dumpsys activity recents'))) return true;
     await key('HOME'); // the emulator was too slow to show the list
