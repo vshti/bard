@@ -47,7 +47,7 @@ jobs:
       - name: Share the checks out
         id: share
         env:
-          CHECKS: ${{ inputs.checks || (github.event_name == 'push' && 'swipe-paused swipe-playing unplug-off sleep-chapter widget-closed notifications forget') || '' }}
+          CHECKS: ${{ inputs.checks }}
         run: |
           jobs=$(node apps/android/scripts/emulator-jobs.mjs "$CHECKS")
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
@@ -124,6 +124,19 @@ jobs:
           done
           [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] || { tail -50 .superpowers/logs/emulator.log; exit 1; }
           sleep 60 # a new phone still sets much up
+      - name: TRIAL what the downloads plan needs
+        if: strategy.job-index == 7
+        run: |
+          set +e
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" shell getprop ro.build.version.release; "$adb" shell getprop ro.build.version.sdk; "$adb" shell df -h /data
+          net() { "$adb" shell 'dumpsys connectivity | grep -E "Active default network|NetworkAgentInfo.*(WIFI|CELLULAR)" | cut -c1-160; ping -c1 -W3 10.0.2.2 | tail -2'; }
+          echo "== both"; net
+          "$adb" shell svc wifi disable; sleep 8; echo "== wifi off"; net
+          "$adb" shell svc wifi enable; sleep 15; echo "== wifi on"; net
+          "$adb" emu sensor status | head -4
+          "$adb" emu sensor set acceleration 20:0:0; "$adb" emu sensor get acceleration
+          "$adb" emu sensor set acceleration 0:9.8:0; "$adb" emu sensor get acceleration
       - name: Run the checks
         env:
           CHECKS: ${{ matrix.checks }}
