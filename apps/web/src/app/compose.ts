@@ -523,7 +523,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         const book = books.rawBook(bookId);
         if (!book) return;
         try {
-          books.addEntry(await index.ensure(book));
+          books.addEntry(await index.ensure(book), { together: true });
         } catch {
           // No index for this book — it may still have an edited cover.
         }
@@ -654,6 +654,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   libraryStatus.set('refreshing');
   try {
     await ctx.index.load();
+    ctx.books.setEntries(ctx.index.all());
   } catch {
     // Offline: priming will populate entries as books are opened.
   }

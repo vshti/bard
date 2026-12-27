@@ -33,7 +33,7 @@ const places = (): string[] => [...drive['files'].values()].filter((f) => f.name
 it('the start reads its names and cover', async () => {
   await bootDevice(drive, newDevice('A'));
   await vi.waitFor(() => expect(get(coverUrls)[EBOOK]).toBeTruthy());
-  expect(get(indexEntries)[EBOOK]).toMatchObject({ meta: { title: 'Emma', author: 'Jane Austen' }, ebook: { narrated: false }, parts: [] });
+  await vi.waitFor(() => expect(get(indexEntries)[EBOOK]).toMatchObject({ meta: { title: 'Emma', author: 'Jane Austen' }, ebook: { narrated: false }, parts: [] }));
   expect(drive.appData(`covers/${EBOOK}.png`)).not.toBeNull();
 });
 

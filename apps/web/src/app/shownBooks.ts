@@ -27,6 +27,9 @@ const MEANWHILE_MS = 150;
 /** Titles that ebooks turn out to have within this time show together: each time, the library is sorted anew. */
 const TITLES_TOGETHER_MS = 2_000;
 
+/** Entries that come one after another, as in a first read, show together each time: every tile and count is told of a change. */
+const ENTRIES_TOGETHER_MS = 500;
+
 /** So many covers kept on the device are read at a time, and show together. */
 const KEPT_AT_ONCE = 16;
 
@@ -56,7 +59,13 @@ export function createShownBooks(deps: {
   let waiting: IndexEntry | null = null;
   /** Set while titles of ebooks have come that don't show yet. */
   let titlesTimer: ReturnType<typeof setTimeout> | undefined;
-  replaceDisposer('ebook-titles', () => clearTimeout(titlesTimer));
+  /** The books whose new entry doesn't show yet. */
+  const unshown = new Set<string>();
+  let entriesTimer: ReturnType<typeof setTimeout> | undefined;
+  replaceDisposer('books-together', () => {
+    clearTimeout(titlesTimer);
+    clearTimeout(entriesTimer);
+  });
 
   /** Which cover `coverUrls` has: an edited one's file name, or '' for the original. */
   const coverShown = new Map<string, string>();
@@ -80,8 +89,21 @@ export function createShownBooks(deps: {
     return entry;
   }
 
+  function noneUnshown(): void {
+    clearTimeout(entriesTimer);
+    entriesTimer = undefined;
+    unshown.clear();
+  }
+
+  function showUnshown(): void {
+    const found = [...unshown].map((id) => [id, withEdits(rawEntries[id]!, editsOf(id))] as const);
+    noneUnshown();
+    indexEntries.update((m) => ({ ...m, ...Object.fromEntries(found) }));
+  }
+
   /** After `library`: entries take their series' title from there. */
   function showEntries(): void {
+    noneUnshown();
     const all = edits.all();
     indexEntries.set(Object.fromEntries(Object.entries(rawEntries).map(([id, raw]) => [id, withEdits(raw, all[id])])));
   }
@@ -229,22 +251,34 @@ export function createShownBooks(deps: {
       dropGone(raw);
       showLibrary();
     },
+    /** All at once: one by one, each would be a change of the whole. The open book keeps the entry it was opened with, as below. */
     setEntries(raw: Record<string, IndexEntry>): void {
+      const open = openBookId === null ? undefined : rawEntries[openBookId];
       rawEntries = { ...raw };
+      if (open) {
+        if (raw[open.bookId] && raw[open.bookId] !== open) waiting = raw[open.bookId]!;
+        rawEntries[open.bookId] = open;
+      }
       if (Object.values(rawLibrary?.books ?? {}).some((book) => titleOf(book) !== book.title)) showLibrary();
       else showEntries();
     },
-    addEntry(raw: IndexEntry): void {
-      if (raw.bookId === openBookId) {
+    /** `together`: it may wait a moment for others. */
+    addEntry(raw: IndexEntry, { together = false } = {}): void {
+      const { bookId } = raw;
+      if (bookId === openBookId) {
         waiting = raw;
         return;
       }
-      const book = rawLibrary?.books[raw.bookId];
-      const title = book && titleOf(book);
-      rawEntries[raw.bookId] = raw;
-      if (book && titleOf(book) !== title) titlesTimer ??= setTimeout(showLibrary, TITLES_TOGETHER_MS);
-      const entry = withEdits(raw, editsOf(raw.bookId));
-      indexEntries.update((m) => ({ ...m, [raw.bookId]: entry }));
+      if (rawEntries[bookId] !== raw) {
+        const book = rawLibrary?.books[bookId];
+        const title = book && titleOf(book);
+        rawEntries[bookId] = raw;
+        unshown.add(bookId);
+        if (book && titleOf(book) !== title) titlesTimer ??= setTimeout(showLibrary, TITLES_TOGETHER_MS);
+      }
+      if (!unshown.has(bookId)) return;
+      if (together) entriesTimer ??= setTimeout(showUnshown, ENTRIES_TOGETHER_MS);
+      else showUnshown();
     },
     /**
      * The player opens this book, with this entry. Until a book is opened

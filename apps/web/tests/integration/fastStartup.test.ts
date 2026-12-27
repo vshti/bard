@@ -110,3 +110,21 @@ it('what another device read of a book shows at the next start, before Drive ans
   expect(get(indexEntries)[BOOK]?.parts.length).toBeGreaterThan(0);
   await release();
 });
+
+it('a start with books that are all known tells the screens of them once, not of each', async () => {
+  const drive = new FakeDrive();
+  const { device } = await seededDevice(drive);
+  const count = Object.keys(get(library).books).length;
+  await vi.waitFor(() => expect(Object.keys(get(indexEntries))).toHaveLength(count));
+  const app = await bootDevice(drive, device);
+  await app.ctx.index.save();
+  const again = await bootTestApp({ drive, kv: device.kv, credentials: CREDS, tokens: tokens(), awaitNetwork: false });
+  let changes = -1;
+  const stop = indexEntries.subscribe(() => changes++);
+  const covers = vi.spyOn(again.ctx.books, 'showCover');
+  await again.ctx.startupNetwork();
+  await vi.waitFor(() => expect(covers).toHaveBeenCalledTimes(count)); // each was looked at
+  stop();
+  expect(count).toBeGreaterThan(5);
+  expect(changes).toBeLessThan(5);
+});

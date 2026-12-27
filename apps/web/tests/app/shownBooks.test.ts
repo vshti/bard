@@ -393,3 +393,57 @@ describe("an ebook's own title", () => {
     expect(get(library).books.e1!.title).toBe('Persuasion');
   });
 });
+
+describe('many books at once', () => {
+  const ids = Array.from({ length: 50 }, (_, i) => `b${i}`);
+  const of = (id: string, over: Partial<IndexEntry> = {}) => entry({ bookId: id, ...over });
+  function many() {
+    const { books } = keptSetup(ids, {}, async () => null);
+    let updates = 0;
+    const end = indexEntries.subscribe(() => updates++);
+    stop = end;
+    return { books, count: () => updates - 1 };
+  }
+
+  it('an entry that shows already changes nothing', () => {
+    const { books, count } = many();
+    const known = of('b1');
+    books.setEntries({ b1: known });
+    const before = count();
+    books.addEntry(known);
+    books.addEntry(known, { together: true });
+    vi.advanceTimersByTime(5_000);
+    expect(count()).toBe(before);
+  });
+
+  it('new ones show in groups', () => {
+    const { books, count } = many();
+    for (const id of ids) {
+      books.addEntry(of(id), { together: true });
+      vi.advanceTimersByTime(100);
+    }
+    expect(books.rawEntry('b49')).toBeDefined();
+    vi.advanceTimersByTime(2_000);
+    expect(Object.keys(get(indexEntries))).toHaveLength(50);
+    expect(count()).toBeLessThanOrEqual(11); // in five seconds
+  });
+
+  it('one of a group that is opened shows at once', () => {
+    const { books } = many();
+    const its = of('b1');
+    books.addEntry(its, { together: true });
+    books.opened(its);
+    expect(get(indexEntries).b1).toBe(its);
+  });
+
+  it('all of them anew: the open book keeps the entry it was opened with', () => {
+    const { books } = many();
+    const guess = of('b1', { unread: true });
+    books.opened(guess);
+    books.setEntries({ b1: of('b1'), b2: of('b2') });
+    expect(get(indexEntries).b1).toBe(guess);
+    expect(get(indexEntries).b2).toBeDefined();
+    books.opened(of('b3'));
+    expect(books.rawEntry('b1')!.unread).toBeUndefined();
+  });
+});

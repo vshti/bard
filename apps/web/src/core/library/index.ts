@@ -74,6 +74,8 @@ export function hasOwnNames(e: IndexEntry): boolean {
 /** Global Constraints: the index syncs as `library-index.json`. */
 export const INDEX_FILE = 'library-index.json';
 const LOCAL_KEY = 'library-index';
+/** While books are being read, they go to Drive at most this often. */
+const SEND_EVERY_MS = 45_000;
 
 /**
  * Content identity of a book's parts: per part `fileId:md5||modifiedTime`,
@@ -112,6 +114,10 @@ export class LibraryIndex {
   private readonly inFlight = new Map<string, { partsKey: string; run: Promise<IndexEntry> }>();
   private readonly rereading = new Map<string, Promise<IndexEntry>>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A book was read since the entries were last kept on this device. */
+  private hasNews = false;
+  /** When they last went to Drive, or were to. */
+  private sentAtMs = -Infinity;
   /** Books this device has read, and Drive's index doesn't have yet. */
   private readonly unsent = new Set<string>();
   /** One save at a time: each builds on what the one before put in Drive. */
@@ -123,7 +129,7 @@ export class LibraryIndex {
     private readonly drive: DriveClient,
     /** Probe concurrency (plan: 3). */
     private readonly probeConcurrency = 3,
-    /** Debounce for automatic saves (plan: 5 s); `save()` flushes at once. */
+    /** Automatic saves on this device come this long after a book was read; `save()` flushes at once. */
     private readonly saveDelayMs = 5000,
   ) {
     this.covers = new CoverCache(drive, remote, local);
@@ -173,7 +179,13 @@ export class LibraryIndex {
   }
 
   private async store(): Promise<void> {
-    await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries, unsent: [...this.unsent] } satisfies IndexFile);
+    this.hasNews = false;
+    try {
+      await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries, unsent: [...this.unsent] } satisfies IndexFile);
+    } catch (e) {
+      this.hasNews = true;
+      throw e;
+    }
   }
 
   /**
@@ -264,6 +276,7 @@ export class LibraryIndex {
     const sent = new Map<string, IndexEntry>();
     for (const id of this.unsent) if (this.entries[id]) sent.set(id, this.entries[id]!);
     if (sent.size === 0) return;
+    this.sentAtMs = Date.now();
     try {
       // Only what was read here is new; the rest of Drive's index stays as it is there.
       const file = await this.remote.get(INDEX_FILE);
@@ -280,12 +293,21 @@ export class LibraryIndex {
     await this.store();
   }
 
+  /** The first book of a group starts the time: with one that starts anew at each, a long first read would not be kept before its end. */
   private scheduleSave(): void {
-    if (this.saveTimer !== null) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
+    this.saveTimer ??= setTimeout(() => {
       this.saveTimer = null;
-      void this.save();
+      void this.saveSome().catch((e: unknown) => console.warn('library index: not kept on this device', e));
     }, this.saveDelayMs);
+  }
+
+  /** Keeps on this device what was read since the last time. To Drive goes the whole file, so that more seldom, and at the end. */
+  private async saveSome(): Promise<void> {
+    const isOver = !this.hasNews && this.inFlight.size === 0 && this.rereading.size === 0;
+    const isDue = isOver || Date.now() - this.sentAtMs >= SEND_EVERY_MS;
+    if (!isDue) this.scheduleSave();
+    if (isDue) await this.save();
+    else if (this.hasNews) await this.store();
   }
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
@@ -301,6 +323,7 @@ export class LibraryIndex {
     this.entries[entry.bookId] = entry;
     if (entry.unread || entry.unlisted) this.unsent.delete(entry.bookId);
     else this.unsent.add(entry.bookId);
+    this.hasNews = true;
     this.scheduleSave();
   }
 
