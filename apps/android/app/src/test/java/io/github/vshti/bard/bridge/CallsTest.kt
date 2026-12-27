@@ -22,6 +22,7 @@ import io.github.vshti.bard.place.isoOf
 import io.github.vshti.bard.play.Bard
 import io.github.vshti.bard.play.PlayState
 import io.github.vshti.bard.play.Trouble
+import io.github.vshti.bard.widget.Tint
 import java.io.File
 import java.io.IOException
 import java.util.Base64
@@ -47,13 +48,14 @@ private class Window(private val bard: Bard, val stage: Stage) {
     val screen = stage.Screen()
     var signedOut = false
     val covers = mutableListOf<Pair<String, ByteArray?>>()
+    val tints = mutableListOf<Tint?>()
     val steps = mutableListOf<String>()
     var tokenGone: CompletableDeferred<Unit> = CompletableDeferred(Unit)
     var markWaits: CompletableDeferred<Unit> = CompletableDeferred(Unit)
     var marked: () -> Boolean = { true }
     val calls = Calls(
         screen, bard.playback, { signedOut },
-        { id, image -> covers += id to image },
+        { id, image, tint -> covers += id to image; tints += tint },
         { signedOut = true; steps += "signed out, ${bard.state}"; tokenGone.await() },
         { markWaits.await(); marked().also { steps += "on disk: $it, ${if (bard.keep.state?.handoff == null) "empty" else "a book"}" } },
     )
@@ -658,6 +660,48 @@ class CallsTest {
         page.calls.putCover(JSONObject().put("bookId", "b1").put("base64", JSONObject.NULL))
         assertEquals("b1" to listOf<Byte>(1, 2, 3), page.covers[0].let { it.first to it.second!!.toList() })
         assertNull(page.covers[1].second)
+        assertEquals(listOf(null, null), page.tints) // an older page sends none
+    }
+
+    @Test fun theColoursComeWithTheCover() = bard { page ->
+        fun cover(accent: Any?) = JSONObject().put("bookId", "b1").put("base64", "AQID").put(
+            "tint", JSONObject().put("tint1", "#17535a").put("tint2", "#123c49").put("accent", accent).put("accentOn", "#14121f"),
+        )
+        page.calls.putCover(cover("#f3a65f"))
+        assertEquals(Tint(0xFF17535A.toInt(), 0xFF123C49.toInt(), 0xFFF3A65F.toInt(), 0xFF14121F.toInt()), page.tints.single())
+        // Odd ones are left out, and the cover arrives all the same.
+        for (odd in listOf("red", 5, null)) page.calls.putCover(cover(odd))
+        page.calls.putCover(cover("#f3a65f").put("tint", "blue"))
+        assertEquals(5, page.covers.size)
+        assertEquals(List(4) { null }, page.tints.drop(1))
+    }
+
+    // ---- a tap on the widget
+
+    @Test fun aTapOnTheWidgetReachesThePage() = bard { page ->
+        page.opens()
+        page.leaves()
+        page.screen.openPlayer("b1")
+        assertEquals(listOf("b1"), page.of("openPlayer").map { it.getString("bookId") })
+    }
+
+    /** The tap started Bard: its page isn't there yet. */
+    @Test fun aTapWaitsForThePageAndIsToldOnce() = bard { page ->
+        page.screen.openPlayer("b1")
+        page.opens()
+        assertEquals(listOf("b1"), page.of("openPlayer").map { it.getString("bookId") })
+        page.opens()
+        assertEquals(1, page.of("openPlayer").size)
+    }
+
+    /** What is stored may still be there for a moment. */
+    @Test fun aTapShowsTheBookThatIsKeptButNotAfterSigningOut() = bard {
+        assertNull(bookToOpen(null, signedOut = false))
+        keep.read().await()
+        assertNull(bookToOpen(keep.state, signedOut = false))
+        ready()
+        assertEquals("b1", bookToOpen(keep.state, signedOut = false))
+        assertNull(bookToOpen(keep.state, signedOut = true))
     }
 
     // ---- signing out

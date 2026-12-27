@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { NativeEvent } from '../../../src/platform/capacitor/bridge';
+import type { CoverTint, NativeEvent } from '../../../src/platform/capacitor/bridge';
 import { NativeLink } from '../../../src/platform/capacitor/nativeLink';
 import { NativePlayer } from '../../../src/platform/capacitor/player';
 import type { PlayerActionHandlers } from '../../../src/platform/types';
@@ -10,12 +10,15 @@ let say: (e: NativeEvent) => void;
 let link: NativeLink;
 let player: NativePlayer;
 let read: ReturnType<typeof vi.fn<(url: string) => Promise<string>>>;
+let tint: ReturnType<typeof vi.fn<(url: string, bookId: string) => Promise<CoverTint | null>>>;
+const TINT: CoverTint = { tint1: '#111111', tint2: '#222222', accent: '#333333', accentOn: '#444444' };
 const heard: unknown[] = [];
 beforeEach(() => {
   ({ plugin, say } = fakePlugin());
   link = new NativeLink(plugin);
   read = vi.fn(async (url: string) => `image of ${url}`);
-  player = new NativePlayer(link, read);
+  tint = vi.fn(async () => TINT);
+  player = new NativePlayer(link, read, tint);
   heard.length = 0;
   player.on('position', (...p) => heard.push(p));
   player.on('state', (s) => heard.push(s));
@@ -144,10 +147,17 @@ test('the cover goes once per book, after an edit, and is taken away with it', a
   player.setMetadata(meta);
   await turn();
   expect(plugin.putCover.mock.calls.map(([o]) => o)).toEqual([
-    { bookId: 'b1', base64: 'image of blob:1' },
-    { bookId: 'b1', base64: 'image of blob:2' },
-    { bookId: 'b1', base64: null },
+    { bookId: 'b1', base64: 'image of blob:1', tint: TINT },
+    { bookId: 'b1', base64: 'image of blob:2', tint: TINT },
+    { bookId: 'b1', base64: null, tint: null },
   ]);
+});
+
+test('a cover whose colours can’t be told goes without them', async () => {
+  tint.mockRejectedValueOnce(new Error('no picture'));
+  player.setMetadata({ title: 't', artist: 'a', album: 'b', bookId: 'b1', artworkUrl: 'blob:1' });
+  await turn();
+  expect(plugin.putCover.mock.calls).toEqual([[{ bookId: 'b1', base64: 'image of blob:1', tint: null }]]);
 });
 
 test('a cover that could not go is tried again, and an old one never comes last', async () => {
@@ -164,7 +174,7 @@ test('a cover that could not go is tried again, and an old one never comes last'
   player.setMetadata({ ...meta, bookId: 'b3', artworkUrl: 'blob:3' });
   slow('late');
   await turn();
-  expect(plugin.putCover.mock.calls.at(-1)![0]).toEqual({ bookId: 'b3', base64: 'image of blob:3' });
+  expect(plugin.putCover.mock.calls.at(-1)![0]).toEqual({ bookId: 'b3', base64: 'image of blob:3', tint: TINT });
   expect(plugin.putCover).toHaveBeenCalledTimes(3);
 });
 

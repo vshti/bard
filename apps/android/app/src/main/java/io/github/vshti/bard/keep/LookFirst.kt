@@ -14,7 +14,7 @@ import io.github.vshti.bard.place.timeOf
 import io.github.vshti.bard.place.timesIn
 import java.util.concurrent.atomic.AtomicReference
 
-/** How long Play waits for a look in Drive, with the token and all. */
+/** How long Play or a skip waits for a look in Drive, with the token and all. */
 const val LOOK_MS = 2_000L
 
 /** After a longer pause, Play wants a look in Drive no older than this. */
@@ -63,7 +63,7 @@ class LookTurn {
     }
 }
 
-/** Looks in Drive for newer listening before a late Play, and goes there. */
+/** Looks in Drive for newer listening before a late Play or skip, and goes there. */
 class LookFirst(private val store: PlaceStore, private val files: AppFiles, private val ownership: Ownership) {
     /** It takes as long as Drive does. [LookTurn.end] is what limits it. */
     suspend fun lookFirst(turn: LookTurn = LookTurn()): Look {

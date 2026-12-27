@@ -1,11 +1,18 @@
 package io.github.vshti.bard.bridge
 
+import android.content.Intent
 import android.os.Bundle
 import com.getcapacitor.BridgeActivity
+
+/** A tap on the widget: Bard opens with its book in the player. */
+const val OPEN_PLAYER = "io.github.vshti.bard.OPEN_PLAYER"
 
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(BardPlugin::class.java)
+        // Android brings the screen back, or its task from the list of recent ones: that tap was acted on long ago.
+        val again = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (again) intent.action = Intent.ACTION_MAIN
         super.onCreate(savedInstanceState)
     }
 }

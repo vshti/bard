@@ -1482,6 +1482,283 @@ class PlaybackTest {
         assertKept("f2", 15 * MIN)
     }
 
+    // ---- the look in Drive before a late skip
+
+    /** The last process was at 10 minutes; since then the iPad was 7 minutes into the third file. */
+    private suspend fun TestScope.closed(change: JSONObject.() -> Unit = {}, work: suspend Bard.() -> Unit) {
+        val disk = TestDisk(folder.newFolder())
+        val before = Bard(this, disk).apply { iPadWentOn(change) }
+        Bard(this, disk, before.drive).run {
+            drive.takesMs = 10
+            keep.read().await()
+            work()
+        }
+    }
+
+    /** The book is still loaded, an hour after a pause. */
+    private suspend fun Bard.pausedLongAgo() {
+        plays(20 * SECOND)
+        session.pause()
+        pass(HOUR)
+        drive.put(theirs.copy(listenedAt = isoOf(clock.nowMs() - 5 * MIN)))
+        drive.takesMs = 10
+        drive.requests.clear()
+        engine.log.clear()
+    }
+
+    /** On disk, and nowhere else by now. */
+    private suspend fun Bard.assertOnDisk(file: String, ms: Long) {
+        playback.placeOnDisk()
+        val onDisk = Bard(test, testDisk)
+        onDisk.keep.read().await()
+        onDisk.assertKept(file, ms)
+        assertAt(file, ms)
+    }
+
+    @Test fun aLateSkipGoesFromTheNewerPlace() = runTest {
+        val skips = listOf<Pair<Long, Bard.() -> Unit>>(-10 * SECOND to { session.back() }, 30 * SECOND to { session.forward() })
+        for ((by, skip) in skips) {
+            val work: suspend Bard.() -> Unit = {
+                skip()
+                assertOnDisk("f3", 7 * MIN + by)
+                assertEquals("f1", keep.state!!.moved!!.from!!.partFileId) // for Undo
+                playback.sendPlace()!!.await()
+                assertEquals(Triple("phone", "f3", 7 * MIN + by), drive.record!!.run { Triple(deviceId, partFileId, partOffsetMs) })
+                assertFalse(playback.wantsSound || awake)
+                assertEquals(emptyList<Any>(), engine.log.filter { it.startsWith("load") })
+            }
+            closed(work = work)
+            Bard(this, TestDisk(folder.newFolder())).run {
+                pausedLongAgo()
+                work()
+            }
+        }
+    }
+
+    @Test fun aLateSkipWithoutAnAnswerGoesFromHere() = runTest {
+        val wrongs = listOf<Bard.() -> Unit>({ drive.refuse = { 503 } }, { google.fails = true }, { drive.takesMs = HOUR })
+        for (goesWrong in wrongs) closed {
+            goesWrong()
+            val from = clock.nowMs()
+            session.back()
+            assertOnDisk("f1", START)
+            assertTrue(clock.nowMs() - from <= 2_000)
+            val sending = playback.sendPlace()!!
+            now()
+            assertTrue(retry.isSet)
+            // The place of just now counts for more than all that Drive could say, so the next one need not ask.
+            val second = clock.nowMs()
+            session.back()
+            assertOnDisk("f1", START - 10 * SECOND)
+            assertEquals(second, clock.nowMs())
+            sending.cancel()
+            assertEquals(theirs, drive.record)
+        }
+    }
+
+    @Test fun eachPressDuringTheLookOfASkipCounts() = runTest {
+        for (atMs in listOf(0L, 15L)) closed {
+            session.back()
+            pass(atMs)
+            session.back()
+            assertOnDisk("f3", 7 * MIN - 20 * SECOND)
+            assertEquals(3, drive.requests.size)
+        }
+    }
+
+    @Test fun aLateSkipLooksOnlyAsPlayDoes() = runTest {
+        closed({ settings("followLastPosition", false) }) {
+            session.back()
+            assertOnDisk("f1", START)
+            assertEquals(0, drive.requests.size)
+        }
+    }
+
+    @Test fun aSkipAfterAShortPauseOrDuringPlayDoesNotLook() = bard {
+        plays(20 * SECOND)
+        drive.requests.clear()
+        session.back()
+        assertAt("f1", START + 10 * SECOND)
+        pass(SECOND)
+        session.pause()
+        pass(5 * SECOND)
+        drive.requests.clear()
+        pass(MIN - 5 * SECOND)
+        session.back()
+        assertAt("f1", START + SECOND) // at once
+        pass(SECOND)
+        assertEquals(0, drive.requests.size)
+    }
+
+    @Test fun playDuringTheLookOfASkipPlaysFromWhereItLeads() = runTest {
+        for (atMs in listOf(0L, 5L, 15L, 25L)) for (answers in listOf(true, false)) closed {
+            if (!answers) drive.takesMs = HOUR
+            session.back()
+            pass(atMs)
+            session.play()
+            pass(1)
+            assertEquals(PlayState.Loading, state)
+            assertEquals(emptyList<String>(), engine.log)
+            pass(2_000)
+            val (file, ms) = if (answers) "f3" to 7 * MIN - 10 * SECOND else "f1" to START
+            assertEquals(listOf("load $file $ms"), engine.log)
+            pass(200)
+            assertEquals(PlayState.Playing, state)
+            assertKept(file, ms)
+        }
+    }
+
+    @Test fun twoSkipsAndAPlayDuringTheLook() = runTest {
+        closed {
+            session.back()
+            session.back()
+            session.play()
+            pass(SECOND)
+            assertEquals(PlayState.Playing, state)
+            assertEquals(2, playback.live()!!.partIndex)
+            assertTrue("${playback.live()!!.offsetMs}", playback.live()!!.offsetMs in 7 * MIN - 20 * SECOND..7 * MIN - 19 * SECOND)
+            assertKept("f3", 7 * MIN - 20 * SECOND)
+            assertFalse(awake)
+        }
+    }
+
+    /** Pause takes back the Play, and not the skip before it. */
+    @Test fun aPauseDuringTheLookOfASkipLeavesTheSkip() = runTest {
+        for (plays in listOf(true, false)) closed {
+            session.back()
+            pass(5)
+            if (plays) session.play()
+            pass(5)
+            session.pause()
+            assertOnDisk("f3", 7 * MIN - 10 * SECOND)
+            pass(SECOND)
+            assertFalse(playback.wantsSound || awake)
+            assertEquals(emptyList<String>(), engine.log)
+        }
+    }
+
+    /** What the listener chose last wins. */
+    @Test fun aSeekDuringTheLookOfASkipWins() = runTest {
+        closed {
+            session.back()
+            pass(15)
+            session.seekInChapter(20 * MIN)
+            assertOnDisk("f1", 20 * MIN)
+            pass(SECOND)
+            assertKept("f1", 20 * MIN)
+            assertNull(keep.state!!.moved)
+        }
+    }
+
+    /** [act] at every moment of the look of two skips, also in the middle of the step on disk that makes the move. */
+    private suspend fun TestScope.duringASkip(act: suspend Bard.() -> Unit, then: suspend Bard.() -> Unit) {
+        for (at in listOf<Any>(0L, 5L, 15L, 25L, 29L, "write", "folder")) try {
+            closed {
+                if (at is String) testDisk.onStep = {
+                    if (it == at) {
+                        testDisk.onStep = {}
+                        runBlocking { act() }
+                    }
+                }
+                session.back()
+                session.back()
+                pass(at as? Long ?: 40)
+                if (at is Long) act()
+                pass(3 * SECOND)
+                assertFalse(playback.wantsSound || awake)
+                assertEquals(theirs, drive.record)
+                then()
+            }
+        } catch (e: Throwable) {
+            throw AssertionError("at $at: ${e.message}", e)
+        }
+    }
+
+    @Test fun signingOutDuringTheLookOfASkipWritesNoPlace() = runTest {
+        duringASkip({ playback.signOut() }) {
+            assertNull(kept)
+            assertNull(playback.lastBook)
+            assertNull(playback.live())
+            assertNull(keep.state!!.handoff)
+        }
+    }
+
+    @Test fun theScreensTakingOverDuringTheLookOfASkipWriteNoPlace() = runTest {
+        var given: Deferred<GivenBack>? = null
+        duringASkip({
+            playback.shown()
+            given = playback.takeBack()
+        }) {
+            // The player and the place belong together.
+            val back = given!!.await()
+            back.place!!.run {
+                assertNull(kept)
+                assertNull(moved)
+                assertNull(known)
+                assertEquals(Spot(0, 10 * MIN), live!!.run { Spot(partIndex, offsetMs) })
+            }
+            assertNull(playback.returned(back.id).await())
+        }
+    }
+
+    @Test fun anotherBookDuringTheLookOfASkipStays() = runTest {
+        duringASkip({
+            playback.shown()
+            val back = playback.takeBack()
+            test.backgroundScope.launch {
+                assertNull(playback.returned(back.await().id).await())
+                check(playback.load(listOf("x"), 0, 5))
+            }
+        }) {
+            assertNull(kept)
+            assertEquals(listOf("x") to 5L, playback.live()!!.run { fileIds to offsetMs })
+        }
+    }
+
+    /** Of an earlier visit. It is answered with the place, as `takeBack` is. */
+    @Test fun aLateConfirmationEndsTheLookOfASkip() = runTest {
+        closed {
+            session.back()
+            pass(15)
+            playback.shown()
+            playback.returned(77).await()!!.place!!.run {
+                assertNull(kept)
+                assertNull(moved)
+                assertEquals(0, live!!.partIndex)
+            }
+        }
+    }
+
+    /** Native can't look then, and from the old place the skip would count for more than the iPad's. */
+    @Test fun aLateSkipWhileTheScreensTakeOverWritesNoPlace() = runTest {
+        closed {
+            playback.shown()
+            val back = playback.takeBack().await()
+            session.back()
+            pass(SECOND)
+            assertNull(kept)
+            assertNull(playback.returned(back.id).await())
+        }
+    }
+
+    /** Then Play looks by itself, and Bard waits for that. */
+    @Test fun openedDuringTheLookOfASkipWithAPlay() = runTest {
+        closed {
+            session.back()
+            pass(5)
+            session.play()
+            pass(5)
+            playback.shown()
+            val back = playback.takeBack()
+            pass(SECOND)
+            back.await().place!!.run {
+                assertNull(kept)
+                assertEquals(theirs, known!!.record)
+                assertEquals(Spot(2, 7 * MIN) to true, live!!.run { Spot(partIndex, offsetMs) to playing })
+            }
+        }
+    }
+
     // ---- the sleep timer
 
     @Test fun theTimerFadesStopsSavesAndSends() = bard {
@@ -1724,6 +2001,18 @@ class PlaybackTest {
         assertAt("f1", 10 * MIN)
         assertEquals(PlayState.Paused to Trouble.SignInNeeded, page.states.last())
         assertEquals(1, engine.log.size)
+    }
+
+    // ---- the widget, with Bard closed
+
+    /** The page has the place and hasn't opened the book: it is still the last one. */
+    @Test fun theLastBookIsKnownWhileBardOpens() {
+        bard { ready() }
+        bard {
+            opens()
+            assertNull(playback.shown)
+            assertEquals("b1" to Spot(0, 10 * MIN), playback.lastBook!!.let { it.first.id to it.second })
+        }
     }
 
     // ---- who owns the place

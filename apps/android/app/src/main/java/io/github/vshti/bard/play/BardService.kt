@@ -47,6 +47,8 @@ import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.sharedKeep
+import io.github.vshti.bard.widget.Tint
+import io.github.vshti.bard.widget.WidgetPainter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -69,7 +71,7 @@ private const val AWAKE_MS = 10_000L
 
 private var shared: Playback? = null
 
-/** The one [Playback] of the process, for the service and the plugin. On the main thread, as all of it. */
+/** The one [Playback] of the process, for the service, the plugin and the widget. On the main thread, as all of it. */
 fun sharedPlayback(context: Context): Playback = shared ?: context.applicationContext.let { app ->
     val audio = app.getSystemService(AudioManager::class.java)
     val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bard:start")
@@ -88,13 +90,36 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
             }
         },
         stayAwake = { if (it) awake.acquire(AWAKE_MS) else if (awake.isHeld) awake.release() },
-    ).also { shared = it }
+    ).also {
+        shared = it
+        painter = WidgetPainter(app, it).also(it::add)
+    }
 }
 
-/** The cover of the last book, for the notification. Null takes it away, also when the listener signs out. */
-suspend fun putCover(context: Context, bookId: String, image: ByteArray?) {
-    withContext(Dispatchers.IO) { sharedCover(context).put(bookId, image) }
-    withContext(Dispatchers.Main) { sharedPlayback(context).coverChanged() }
+@SuppressLint("StaticFieldLeak") // It has the context of the app, which lives as long.
+private var painter: WidgetPainter? = null
+
+/** The one that draws the widgets, from the first [sharedPlayback] on. */
+fun sharedPainter(context: Context): WidgetPainter {
+    sharedPlayback(context)
+    return painter!!
+}
+
+/** The cover of the last book, for the notification and the widget. Null takes it away, also when the listener signs out. */
+suspend fun putCover(context: Context, bookId: String, image: ByteArray?, tint: Tint? = null) {
+    withContext(Dispatchers.IO) { sharedCover(context).put(bookId, image, tint) }
+    withContext(Dispatchers.Main) {
+        sharedPlayback(context).coverChanged()
+        sharedPainter(context).redraw()
+    }
+}
+
+fun textOf(trouble: Trouble): Int = when (trouble) {
+    Trouble.NoConnection -> R.string.trouble_no_connection
+    Trouble.SignInNeeded -> R.string.trouble_sign_in
+    Trouble.FileChanged -> R.string.trouble_file_changed
+    Trouble.CantPlay -> R.string.trouble_cant_play
+    Trouble.PhoneFile -> R.string.trouble_phone_file
 }
 
 /**
@@ -109,7 +134,10 @@ class BardService : MediaLibraryService(), PlaybackListener {
     private var openedCover: String? = null
     private var nextMinute: Job? = null
     private val screenOn = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = changed()
+        override fun onReceive(context: Context, intent: Intent) {
+            changed()
+            sharedPainter(context).changed()
+        }
     }
     private val lyre by lazy { jpegOf(BitmapFactory.decodeResource(resources, R.drawable.launcher_art)) }
 
@@ -261,14 +289,6 @@ class BardService : MediaLibraryService(), PlaybackListener {
         is Sleep.Minutes -> getString(R.string.sleep_minutes, minutesLeft(sleep, System.currentTimeMillis()))
     }
 
-    private fun textOf(trouble: Trouble) = when (trouble) {
-        Trouble.NoConnection -> R.string.trouble_no_connection
-        Trouble.SignInNeeded -> R.string.trouble_sign_in
-        Trouble.FileChanged -> R.string.trouble_file_changed
-        Trouble.CantPlay -> R.string.trouble_cant_play
-        Trouble.PhoneFile -> R.string.trouble_phone_file
-    }
-
     // ---- what the session is asked
 
     /** There is nothing to browse: only the last book, for Android's own controls after a restart of the phone. */
@@ -329,7 +349,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
     }
 }
 
-/** A headset button while Bard isn't running. */
+/** Play from a headset or the widget while Bard isn't running. */
 @OptIn(UnstableApi::class)
 class PlayKeys : MediaButtonReceiver() {
     /** Asked before the service starts, as from then on Android wants to see it play. */

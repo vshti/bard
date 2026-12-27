@@ -1,5 +1,6 @@
 package io.github.vshti.bard.bridge
 
+import android.content.Intent
 import android.os.SystemClock
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
@@ -29,6 +30,7 @@ import io.github.vshti.bard.drive.signOutIsOnDisk
 import io.github.vshti.bard.drive.toFailure
 import io.github.vshti.bard.drive.toGrant
 import io.github.vshti.bard.keep.PhoneClock
+import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
@@ -67,7 +69,7 @@ class BardPlugin : Plugin() {
         val playback = sharedPlayback(app)
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
-            screen, playback, { isSignedOut(app) }, { id, image -> putCover(app, id, image) }, tokens::signOut,
+            screen, playback, { isSignedOut(app) }, { id, image, tint -> putCover(app, id, image, tint) }, tokens::signOut,
             { signOutIsOnDisk(app) },
         )
         notifications = notificationsOnce(activity)
@@ -94,6 +96,16 @@ class BardPlugin : Plugin() {
                     // The next start tries it again.
                 }
             }
+        }
+    }
+
+    /** Also the one that started Bard. The book is not in it: that is nobody else's to know. */
+    override fun handleOnNewIntent(intent: Intent) {
+        if (intent.action != OPEN_PLAYER) return
+        scope.launch {
+            val keep = sharedKeep(context)
+            keep.read().await()
+            bookToOpen(keep.state, isSignedOut(context))?.let(screen::openPlayer)
         }
     }
 

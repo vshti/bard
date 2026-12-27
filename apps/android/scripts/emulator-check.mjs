@@ -6,17 +6,19 @@
  *
  * Only ever an emulator: the owner's phone may be plugged in, and every command names the emulator it is for.
  * An emulator and a fake Drive that run already are used and left running; what this starts, it stops. Ctrl-C
- * stops it and puts the phone's settings back; a second one leaves everything as it is.
+ * stops it and puts the phone's settings and home screen back; a second one leaves everything as it is.
  *
- * The app starts empty for each check. While one runs, this notes where Bard stands, by Android's media session
- * or by Bard itself, and every version of every place in the fake Drive. `emulator-watch.mjs` has the rules for
- * them. Each check ends with Bard on the screen again, as that is when an older place could be written over the
- * last one. After each check: the places are right, no library file has changed, and the phone's log holds no
- * token, title, file id or email address. Every run has a folder in `.superpowers/logs/emulator-check/`.
+ * The app starts empty for each check. Those of the widget put it on the emulator's own home screen, press it there as
+ * a finger does, and take it away again, with every other widget of the demo app that is there. While a check runs,
+ * this notes where Bard stands, by Android's media session or by Bard itself, and every version of every place in the
+ * fake Drive. `emulator-watch.mjs` has the rules for them. Each check ends with Bard on the screen again, as that is
+ * when an older place could be written over the last one. After each check: the places are right, no library file has
+ * changed, and the phone's log holds no token, title, file id or email address. Every run has a folder in
+ * `.superpowers/logs/emulator-check/`.
  */
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +27,8 @@ import { fileURLToPath } from 'node:url';
 import { bookMsAt, bookMsOf, clock, NEAR_MS, Watch } from './emulator-watch.mjs';
 
 const APP = 'io.github.vshti.bard.demo';
+/** The emulator's own home screen. */
+const LAUNCHER = 'com.google.android.apps.nexuslauncher';
 const DRIVE = 'http://127.0.0.1:5190';
 const TOKEN = 'demo-token';
 const AVD = process.env.BARD_AVD || 'bard37';
@@ -51,6 +55,7 @@ const BOOKS = [LONG, SHORT, FROST, LANTERN, HARBOUR];
 const CHAPTER_ENDS_MS = MINUTE;
 /** Of the three minutes of the demo file: longer than every wait here. */
 const LONG_COPIES = 8;
+const LONG_MS = LONG_COPIES * 3 * MINUTE;
 
 class NotRun extends Error {}
 
@@ -67,10 +72,18 @@ const undo = [];
 /** The same for what one check has changed. */
 const undoCheck = [];
 
+/** Tells what failed. That stays on the list for the next time, so each must be harmless when it is done twice. */
 async function putBack(list) {
-  for (const back of list.splice(0).reverse()) {
-    await Promise.resolve().then(back).catch((error) => console.error(`Not put back: ${error.message}`));
+  const failed = [];
+  for (const back of [...list].reverse()) {
+    try {
+      await back();
+      list.splice(list.lastIndexOf(back), 1);
+    } catch (error) {
+      failed.push(`not put back: ${error.message}`);
+    }
   }
+  return failed;
 }
 
 /** Asks until the answer is something, and fails after `ms`. */
@@ -174,14 +187,18 @@ const untilPlaying = (ms = 20 * SECOND) => until('sound', ms, async () => { cons
 const untilPaused = (ms = 15 * SECOND) => until('a pause', ms, async () => { const s = await session(); return s?.state === 'PAUSED' ? s : null; });
 
 /** What the native part itself says. This does ask the app, and starts it when it isn't running. */
-async function native() {
-  const out = await shell(`echo $EPOCHREALTIME; am broadcast -f 0x10000000 -n ${APP}/io.github.vshti.bard.play.DemoDoor --es do status`);
+const native = () => door('status');
+/** `DemoDoor` does this, and answers how Bard is then. */
+async function door(what) {
+  const out = await shell(`echo $EPOCHREALTIME; am broadcast -f 0x10000000 -n ${APP}/io.github.vshti.bard.play.DemoDoor --es do ${what}`);
   const data = /data="(.*)"/.exec(out)?.[1];
   if (!data?.startsWith('{')) throw new Error('the demo door gave no answer');
   return { atMs: Number(out.split('\n', 1)[0]) * SECOND, ...JSON.parse(data) };
 }
 
 const pid = async () => (await ask(`pidof ${APP}`)).trim();
+const isInFront = async () => new RegExp(`topResumedActivity=.* ${APP}/`).test(await shell('dumpsys activity activities'));
+const hasService = async () => (await shell(`dumpsys activity services ${APP}`)).includes('.play.BardService');
 const isAsleep = async () => /mWakefulness=(?!Awake)/.test(await shell('dumpsys power'));
 
 async function screenOff() {
@@ -204,16 +221,25 @@ async function openBard() {
 }
 const airplane = (on) => shell(`cmd connectivity airplane-mode ${on ? 'enable' : 'disable'}`);
 
-/** Taps what the screen itself calls `name`: on the lock screen, that is Android's own player. */
-async function tapOnScreen(name) {
-  const spot = await until(`"${name}" on the screen`, 30 * SECOND, async () => {
-    const xml = await ask('uiautomator dump /sdcard/bard-check.xml >/dev/null 2>&1 && cat /sdcard/bard-check.xml; rm -f /sdcard/bard-check.xml');
-    const node = xml.split('<node').find((n) => n.includes(`content-desc="${name}"`) && n.includes('com.android.systemui'));
-    return /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(node ?? '');
+/** All that the window in front shows, and whose it is; nothing while it moves. This never asks Bard itself. */
+async function onScreen() {
+  const xml = await ask('uiautomator dump /sdcard/bard-check.xml >/dev/null 2>&1 && cat /sdcard/bard-check.xml; rm -f /sdcard/bard-check.xml');
+  return [...xml.matchAll(/<node [^>]*>/g)].map(([node]) => {
+    const says = (name) => new RegExp(` ${name}="([^"]*)"`).exec(node)?.[1] ?? '';
+    return {
+      app: says('package'), id: says('resource-id').split('/').at(-1), text: says('text'), about: says('content-desc'),
+      isChecked: says('checked') === 'true', box: says('bounds').match(/-?\d+/g).map(Number),
+    };
   });
-  const [x1, y1, x2, y2] = spot.slice(1).map(Number);
-  await shell(`input tap ${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`);
 }
+const middle = ([x1, y1, x2, y2]) => `${(x1 + x2) >> 1} ${(y1 + y2) >> 1}`;
+
+async function tapWhere(what, isIt) {
+  const { box } = await until(`${what} on the screen`, 30 * SECOND, async () => (await onScreen()).find(isIt));
+  await shell(`input tap ${middle(box)}`);
+}
+/** Taps what the screen itself calls `name`: on the lock screen, that is Android's own player. */
+const tapOnScreen = (name) => tapWhere(`"${name}"`, (n) => n.about === name && n.app === 'com.android.systemui');
 
 /** As a listener does in the list of recent apps. */
 async function swipeAway() {
@@ -235,6 +261,166 @@ async function shot(name) {
   await adb('pull', '/sdcard/bard-check.png', file);
   await shell('rm -f /sdcard/bard-check.png');
 }
+
+// ---- the widget on the home screen. All of this looks at the launcher, and taps there.
+
+const widgetIds = async () =>
+  (await shell('dumpsys appwidget')).split('\nWidgets:')[1].split('\nHosts:')[0].split(/\n(?= {2}\[)/)
+    .filter((one) => one.includes(`pkg:${LAUNCHER}}`) && one.includes(`{${APP}/`)).map((one) => /id=(\d+)/.exec(one)[1]);
+
+/** The parts of the widget. Nothing when another window is in front, Bard's own too. */
+async function widgetParts() {
+  const all = await onScreen();
+  return all[0]?.app === LAUNCHER ? all.filter((n) => n.app === APP) : [];
+}
+/** By the name of its view, or by how what it says of itself begins. */
+const partOf = (parts, name) => parts.find((n) => n.id === name) ?? parts.find((n) => n.about.startsWith(name));
+/** All of them, once the launcher shows them. */
+const untilParts = () =>
+  until('the widget on the screen', 30 * SECOND, async () => { const all = await widgetParts(); return partOf(all, 'background') && all; });
+const untilWidget = (name, ms = 30 * SECOND) => until(`"${name}" on the widget`, ms, async () => partOf(await widgetParts(), name));
+
+/** The page of the home screen that has the widget: the launcher puts it on the first one with room for it. */
+async function goToWidget() {
+  await key('HOME');
+  await until('the widget on the home screen', MINUTE, async () => {
+    for (let page = 1; page <= 3; page++) {
+      if ((await widgetParts()).length) return true;
+      await shell('input swipe 900 1200 150 1200 200');
+    }
+    await key('HOME');
+    return false;
+  });
+}
+
+/** With `closed`, Bard's process must be gone at that moment: the same command asks for it, and then doesn't tap. */
+async function tapWidget(name, closed = false) {
+  const { box } = await untilWidget(name);
+  const lives = await ask(`${closed ? `pidof ${APP} || ` : ''}input tap ${middle(box)}`);
+  expect(!lives.trim(), `Bard was running before "${name}" on the widget was tapped`);
+}
+
+/** Puts one on the home screen: Bard asks for it, and the launcher's own button adds it. Bard is on the screen again then. */
+async function placeWidget() {
+  if (!undoCheck.includes(removeWidgets)) undoCheck.push(removeWidgets);
+  await removeWidgets(); // of a run that was stopped twice
+  await openBard(); // only then does the launcher ask
+  await door('pin-widget');
+  await tapWhere('"Add to home screen"', (n) => n.app === LAUNCHER && n.text === 'Add to home screen');
+  await until('the widget', 20 * SECOND, async () => (await widgetIds()).length === 1);
+  await openBard();
+}
+/** Holds the widget, and taps this in the launcher's menu for it. */
+async function widgetMenu(name) {
+  await goToWidget();
+  const spot = middle((await untilWidget('background')).box);
+  await shell(`input swipe ${spot} ${spot} 1200`);
+  await tapWhere(`"${name}"`, (n) => n.app === LAUNCHER && n.text === name);
+}
+async function removeWidgets() {
+  if (!(await widgetIds()).length) return;
+  await wake();
+  await shell('wm dismiss-keyguard');
+  while ((await widgetIds()).length) {
+    const had = (await widgetIds()).length;
+    await widgetMenu('Remove');
+    // The launcher offers Undo for a few seconds first.
+    await until('the widget gone', 30 * SECOND, async () => (await widgetIds()).length < had);
+  }
+}
+
+/**
+ * Bard in the background, and its process ended as Android does it when memory runs out: by this signal, with Bard still
+ * in the list of recent apps. `am kill` leaves a paused Bard alone for the ten minutes that its service stays in front.
+ */
+async function endBard() {
+  await goToWidget();
+  await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+  const lives = await pid();
+  if (lives) await ask(`run-as ${APP} kill -9 ${lives}`); // Android may be first
+  await until('the end of the process', 10 * SECOND, async () => !(await pid()));
+}
+
+/** The last time that Bard asked Android for the sound. A sound too short for the looks shows here too. */
+const lastSound = async () =>
+  (await shell('dumpsys audio')).split('\n').findLast((line) => line.includes('requestAudioFocus()') && line.includes(`callingPack=${APP} `)) ?? '';
+
+/** The pixels of a part of the screen, once it stands still. */
+async function pixels([x1, y1, x2, y2]) {
+  const file = join(LOGS, 'screen.raw');
+  let last = null;
+  return until('the screen at rest', 20 * SECOND, async () => {
+    await shell('screencap /sdcard/bard-check.raw');
+    await adb('pull', '/sdcard/bard-check.raw', file);
+    await shell('rm -f /sdcard/bard-check.raw');
+    const raw = readFileSync(file);
+    rmSync(file);
+    const width = raw.readUInt32LE(0);
+    const from = raw.length - width * raw.readUInt32LE(4) * 4; // what comes before them is not the same on every Android
+    const rows = [];
+    for (let y = y1; y < y2; y++) rows.push(raw.subarray(from + (y * width + x1) * 4, from + (y * width + x2) * 4));
+    const now = Buffer.concat(rows);
+    const isSame = last?.equals(now);
+    last = now;
+    return isSame ? now : null;
+  });
+}
+
+/** The pixels of a part of the widget, from those of the whole. */
+function cut(whole, [left, top, right], [x1, y1, x2, y2]) {
+  const rows = [];
+  for (let y = y1; y < y2; y++) rows.push(whole.subarray(((y - top) * (right - left) + x1 - left) * 4, ((y - top) * (right - left) + x2 - left) * 4));
+  return Buffer.concat(rows);
+}
+
+/**
+ * How the widget looks: all of its pixels, its parts, the colour of the play button beside its icon, and how much of
+ * the bar is full, 0 to 1. The bar has another colour from its end on.
+ */
+async function widgetLook() {
+  await goToWidget();
+  const { box } = partOf(await untilParts(), 'background');
+  const picture = await pixels(box);
+  const parts = await untilParts();
+  const colours = ([x1, y1, x2, y2], from, to) => {
+    const y = (y1 + y2) >> 1;
+    return cut(picture, box, [Math.round(x1 + (x2 - x1) * from), y, Math.round(x1 + (x2 - x1) * to), y + 1]).toString('hex').match(/.{8}/g);
+  };
+  const bar = colours(partOf(parts, 'widget_track').box, 0.01, 1);
+  const end = bar.findIndex((colour) => colour !== bar[0]);
+  return {
+    picture, box, parts, about: partOf(parts, 'background').about, bar: end < 0 ? 1 : end / bar.length,
+    // Only the whole cover begins at the edge.
+    isFull: partOf(parts, 'widget_cover').box[0] === box[0],
+    hasCard: !!partOf(parts, 'widget_card'), hasCircle: !!partOf(parts, 'widget_play_circle'),
+    button: colours(partOf(parts, 'widget_play').box, 0.12, 0.13)[0],
+  };
+}
+
+/** The chapter's name and the top of the cover are left out: the launcher shades what is under the status bar, not always alike. */
+const COMPARED = ['widget_book', 'widget_track', 'widget_left', 'widget_back', 'widget_play', 'widget_forward'];
+/** Of 255, in each colour: what is left of that shade further down. Another colour of the text or a button is far more. */
+const SHADE = 2;
+
+/** What of the widget has another colour in the second look, and by how much. */
+const otherColours = (one, two) =>
+  COMPARED.flatMap((id) => {
+    const [a, b] = [one, two].map((look) => cut(look.picture, look.box, partOf(look.parts, id).box));
+    const most = a.reduce((max, value, i) => Math.max(max, Math.abs(value - b[i])), 0);
+    return most > SHADE ? [`${id} by ${most}`] : [];
+  });
+
+/** Opens the widget's settings as a listener does, and taps these there. */
+async function setLook(...ids) {
+  await widgetMenu('Settings');
+  for (const id of ids) {
+    await tapWhere(id, (n) => n.app === APP && n.id === id);
+    await until(`${id} chosen`, 10 * SECOND, async () => (await onScreen()).some((n) => n.id === id && n.isChecked));
+  }
+}
+const untilSettings = () =>
+  until('the settings of the widget', 30 * SECOND, async () => { const all = await onScreen(); return all.some((n) => n.app === APP && n.id === 'widget_done') && all; });
+const lookDone = () => tapWhere('Done', (n) => n.app === APP && n.id === 'widget_done');
 
 // ---- Bard's page, over the WebView's debugging port
 
@@ -294,6 +480,10 @@ const shownMs = () =>
     return text ? text.split(':').reduce((sum, n) => sum * 60 + Number(n), 0) * 1000 : null;
   })()`);
 
+const untilInPlayer = (book) =>
+  until(`${book.title} in the player`, 15 * SECOND, () =>
+    page(`!!document.querySelector('.app-shell.player-open') && document.querySelector('.player').innerText.includes(${JSON.stringify(book.title)})`));
+
 async function open(book) {
   await go('#/library');
   if (book === FROST) await press('Open series Tales of the North');
@@ -301,8 +491,7 @@ async function open(book) {
   if (book === FROST) await press(book.series);
   await press(book.title);
   opened = book;
-  const settled = `!!document.querySelector('.app-shell.player-open') && document.querySelector('.player').innerText.includes(${JSON.stringify(book.title)})`;
-  await until(`${book.title} in the player`, 15 * SECOND, () => page(settled));
+  await untilInPlayer(book);
   await sleep(SECOND); // the player takes no press before it has the book's place
 }
 
@@ -445,7 +634,7 @@ async function inDrive(book, ms, wait = 20 * SECOND) {
   };
   await until('', wait, () => isWithin(SECOND / 4), SECOND).catch(async (error) => {
     if (!halt.signal.aborted && (await isWithin(NEAR_MS))) return;
-    throw halt.signal.aborted ? error : new Error(`heard up to ${clock(ms)}, but Drive has ${has === null ? 'nothing' : clock(has)}`);
+    throw halt.signal.aborted ? error : new Error(`heard up to ${clock(ms)}, but Drive has ${has === null ? 'nothing from this phone' : clock(has)}`);
   });
   return `heard up to ${clock(ms)}, Drive has ${clock(has)}`;
 }
@@ -544,7 +733,7 @@ const CHECKS = {
       const { ms } = await untilPaused();
       await swipeAway();
       await until('the end of the service', 20 * SECOND, async () =>
-        !(await session()) && !(await shell(`dumpsys activity services ${APP}`)).includes('.play.BardService'));
+        !(await session()) && !(await hasService()));
       await until('the end of the notification', 5 * SECOND, async () => !(await shell('dumpsys notification')).includes(`pkg=${APP} `));
       note('session, service and notification gone');
       note(await inDrive(LONG, ms));
@@ -699,7 +888,7 @@ const CHECKS = {
       await step('#/series/demo-ember');
       await step('#/');
       await key('BACK');
-      await until('the background', 6 * SECOND, async () => !new RegExp(`topResumedActivity=.*${APP}`).test(await shell('dumpsys activity activities')));
+      await until('the background', 6 * SECOND, async () => !(await isInFront()));
       note([...seen, 'background'].join(' > '));
       await playsFor(10 * SECOND);
       await openBard();
@@ -944,6 +1133,214 @@ const CHECKS = {
     },
   },
 
+  'widget-closed': {
+    title: 'Play and Pause on the widget, with Bard ended by Android',
+    async run(note) {
+      const { ms } = await pausedBesideWidget(note);
+      // Its service stays for ten minutes after a pause, unless Bard is swiped away.
+      await swipeAway();
+      await until('the end of the service', 20 * SECOND, async () => !(await hasService()));
+      await goToWidget();
+      await shell(`am kill ${APP}`);
+      await until('the end of the process', 10 * SECOND, async () => !(await pid()));
+      note(await playsFromWidget(ms, true));
+      await untilWidget('Pause');
+      await playsFor(8 * SECOND);
+      await tapWidget('Pause');
+      const after = await untilPaused();
+      await untilWidget('Play');
+      note(`the button is Pause while it plays, and then Play again: ${await inDrive(LONG, after.ms)}`);
+    },
+  },
+
+  'widget-back': {
+    title: 'Back and Forward on the widget, with Bard ended by Android',
+    async run(note) {
+      let { ms } = await pausedBesideWidget(note);
+      const before = await lastSound();
+      for (const [name, seconds] of [['Back', -15], ['Forward', 30]]) {
+        await endBard();
+        const { about } = await untilWidget(name);
+        expect(about === `${name} ${Math.abs(seconds)} seconds`, `the button says "${about}"`);
+        ({ partOffsetMs: ms } = await placeOf(LONG));
+        const to = ms + seconds * SECOND;
+        watch.chose(LONG.id, to);
+        await tapWidget(name, true);
+        const has = await inDrive(LONG, to);
+        const place = await placeOf(LONG);
+        expect(Math.abs(place.partOffsetMs - to) <= SECOND / 4, `${about} leads from ${clock(ms)} to ${clock(place.partOffsetMs)}`);
+        expect(!(await isInFront()), 'Bard has opened');
+        note(`${about}, from ${clock(ms)}: ${has}`);
+      }
+      await sleep(5 * SECOND);
+      expect((await lastSound()) === before && !isPlaying(await session()), 'there was sound');
+      note('no sound, and Bard was not opened');
+    },
+  },
+
+  'widget-late': {
+    title: 'The iPad was further on: Back on the widget goes from there, with Bard ended by Android',
+    async run(note) {
+      const { ms } = await pausedBesideWidget(note);
+      const paused = Date.now();
+      const before = await lastSound();
+      const minutesAt = (at) => `${Math.ceil((LONG_MS - at) / MINUTE)} min left in chapter`;
+      await endBard(); // it must not hear of the iPad before the press
+      const there = 300 * SECOND;
+      watch.chose(LONG.id, there);
+      await onIpad(LONG, there);
+      await sleep(paused + 65 * SECOND - Date.now());
+      const { about } = await untilWidget('background');
+      expect(about.endsWith(minutesAt(ms)), `before the press the widget says "${about}"`);
+
+      const to = there - 15 * SECOND;
+      watch.chose(LONG.id, to);
+      // Bard has 2 s for the look in Drive, and goes from its own place after that: a very slow emulator fails here too.
+      await tapWidget('Back 15 seconds', true);
+      note(`the iPad was at ${clock(there)}; after Back on the widget: ${await inDrive(LONG, to)}`);
+      const { partOffsetMs } = await placeOf(LONG);
+      expect(Math.abs(partOffsetMs - to) <= SECOND / 4, `Drive has ${clock(partOffsetMs)}`);
+      const { savedMs } = await native();
+      expect(Math.abs(savedMs - to) <= SECOND / 4, `the phone itself has ${clock(savedMs)}`);
+      await until(`"${minutesAt(to)}" on the widget`, 10 * SECOND, async () => partOf(await widgetParts(), 'background')?.about.endsWith(minutesAt(to)));
+      await sleep(5 * SECOND);
+      expect((await lastSound()) === before && !isPlaying(await session()), 'there was sound');
+      expect(!(await isInFront()), 'Bard has opened');
+      note(`the phone has ${clock(savedMs)} too, and the widget "${minutesAt(to)}"; no sound, and Bard was not opened`);
+
+      note(await playsFromWidget(to));
+      await playsFor(8 * SECOND);
+      await tapWidget('Pause');
+      note(await inDrive(LONG, (await untilPaused()).ms));
+    },
+  },
+
+  'widget-empty': {
+    title: 'The widget without a book, and after signing out',
+    async run(note) {
+      await placeWidget();
+      note(`nothing opened yet: ${await tapEmpty()}`);
+
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await goToWidget();
+      const { about } = await until('the book on the widget', 30 * SECOND, async () => {
+        const all = partOf(await widgetParts(), 'background');
+        return all?.about.includes(LONG.title) && all;
+      });
+      await openBard();
+      await go('#/settings');
+      await page('window.confirm = () => true; 1');
+      await press('Sign out');
+      await until('the first start', 20 * SECOND, () => page(`location.hash.startsWith('#/setup')`));
+      await goToWidget();
+      await untilWidget('Nothing playing yet', 10 * SECOND);
+      note(`"${about}" until signing out`);
+      note(`signed out: ${await tapEmpty()}`);
+    },
+  },
+
+  'widget-tap': {
+    title: 'A tap on the widget opens the player, paused: Bard in the background, and ended by Android',
+    async run(note) {
+      const { ms } = await pausedBesideWidget(note);
+      const before = await lastSound();
+      for (const [closed, part] of [[false, 'widget_cover'], [true, 'widget_chapter']]) {
+        await go('#/');
+        await until('the player closed', 10 * SECOND, () => page(`!document.querySelector('.app-shell.player-open')`));
+        if (closed) await endBard();
+        else await goToWidget();
+        await tapWidget(part, closed);
+        await until('Bard on the screen', 30 * SECOND, isInFront);
+        await until('the page', 30 * SECOND, () => page('document.querySelector("main") ? 1 : 0').catch(() => 0));
+        await untilInPlayer(LONG);
+        const shows = await onPage(ms);
+        await sleep(5 * SECOND);
+        expect((await lastSound()) === before && !isPlaying(await session()), 'the tap made it play');
+        note(`${closed ? 'ended by Android' : 'in the background'}, a tap on ${part} opens the player, paused: ${shows}`);
+      }
+      note(await inDrive(LONG, ms));
+    },
+  },
+
+  'widget-look': {
+    title: "The widget's settings: the cover's colours, no background with each play button, and the whole cover again",
+    async run(note) {
+      await pausedBesideWidget(note);
+      const first = await widgetLook();
+      await shot('widget-look-first');
+      expect(first.isFull && first.hasCircle, 'it has not the whole cover or no play button to begin with');
+      await setLook('widget_background_none', 'widget_button_clear');
+      await key('BACK');
+      expect((await widgetLook()).picture.equals(first.picture), 'Back out of the settings has changed the widget');
+      await widgetMenu('Settings');
+      expect((await untilSettings()).some((n) => n.id === 'widget_background_full' && n.isChecked), 'Back out of the settings has kept the choice');
+      await key('BACK');
+      note('Back out of the settings changes nothing');
+
+      let colour; // of the play button on the cover's colours
+      const styles = [
+        ['Colours from the cover', ['widget_background_cover'], (now) => now.hasCard && !now.isFull && now.hasCircle && (colour = now.button)],
+        ['None, Coloured', ['widget_background_none', 'widget_button_cover'], (now) => !now.hasCard && now.hasCircle && now.button === colour],
+        ['None, Muted', ['widget_background_none', 'widget_button_muted'], (now) => !now.hasCard && now.hasCircle && now.button !== colour],
+        ['None, Icon only', ['widget_background_none', 'widget_button_clear'], (now) => !now.hasCard && !now.hasCircle],
+        ['Whole cover', ['widget_background_full'], (now) => now.isFull && now.hasCircle && now.button === first.button],
+      ];
+      for (const [name, ids, isRight] of styles) {
+        await setLook(...ids);
+        await lookDone();
+        await until(`"${name}" on the widget`, MINUTE, async () => isRight(await widgetLook()));
+        await shot(`widget-look-${ids.at(-1)}`);
+        await tapWidget('Play');
+        await untilPlaying();
+        await sleep(3 * SECOND);
+        await tapWidget('Pause');
+        note(`"${name}" is on the widget, and Play and Pause work: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+      }
+    },
+  },
+
+  'widget-restart': {
+    title: 'The phone restarted: the widget shows its book, place and look, and Play works',
+    async run(note) {
+      // Far enough in for the bar and the minutes to tell something.
+      watch.chose(LONG.id, 600 * SECOND);
+      await onIpad(LONG, 600 * SECOND);
+      const { ms } = await pausedBesideWidget(note);
+      await setLook('widget_background_cover');
+      await lookDone();
+      const { button } = await until('the colours of the cover', MINUTE, async () => { const now = await widgetLook(); return !now.isFull && now; });
+      await setLook('widget_background_none', 'widget_button_muted');
+      await lookDone();
+      const isRight = (now) => {
+        expect(!now.hasCard && now.hasCircle && now.button !== button, 'the widget has not the look that was chosen');
+        expect(now.about === `${LONG.title}. ${LONG.title}. ${Math.ceil((LONG_MS - ms) / MINUTE)} min left in chapter`, `at ${clock(ms)} the widget says "${now.about}"`);
+        expect(Math.abs(now.bar - ms / LONG_MS) < 0.02, `at ${clock(ms)} the bar is ${Math.round(now.bar * 100)} % full`);
+        return `"${now.about}", with the bar ${Math.round(now.bar * 100)} % full`;
+      };
+      await until('no background', MINUTE, async () => !(await widgetLook()).hasCard);
+      await shot('widget-restart-before');
+      const before = await widgetLook();
+      note(`before: ${isRight(before)}`);
+      await restart();
+      await wake();
+      await shell('wm dismiss-keyguard');
+      await goToWidget();
+      // Until Bard has drawn it, the launcher shows how a new one begins.
+      await untilWidget('widget_play', MINUTE);
+      const after = await widgetLook();
+      await shot('widget-restart-after');
+      note(`after, with Bard not opened: ${isRight(after)}`);
+      expect(JSON.stringify(after.parts) === JSON.stringify(before.parts), 'the widget has other parts after the restart');
+      const others = otherColours(before, after);
+      expect(!others.length, `other colours after the restart: ${others.join(', ')}`);
+      note(await playsFromWidget(ms));
+      await sleep(8 * SECOND);
+      await tapWidget('Pause');
+      note(await inDrive(LONG, (await untilPaused()).ms));
+    },
+  },
+
   forget: {
     title: 'A forgotten book stays forgotten, locked for longer than the retry job waits',
     /** Takes the book out of the fake Drive, so it goes last. */
@@ -1009,6 +1406,53 @@ async function playLater(note, killed) {
   note(await inDrive(LONG, (await untilPaused()).ms));
 }
 
+/** Plays the book for long enough that Back has somewhere to go, and pauses it. */
+async function pausedFor(book) {
+  await start(book);
+  await playsFor(20 * SECOND);
+  await press('Pause');
+  expect(await lastSound(), 'Android does not tell of the sound that there was');
+  return untilPaused();
+}
+
+/** The same with a widget on the home screen. Drive has the place, so Bard can be ended. */
+async function pausedBesideWidget(note) {
+  await placeWidget();
+  const paused = await pausedFor(LONG);
+  note(await inDrive(LONG, paused.ms));
+  return paused;
+}
+
+/** Play on the widget goes on from `ms`, or 2 s before it after a longer pause. */
+async function playsFromWidget(ms, closed = false) {
+  await tapWidget('Play', closed);
+  const { from } = await untilPlaying(30 * SECOND);
+  expect(from <= ms + SECOND && from >= ms - 3 * SECOND, `Play on the widget goes on from ${clock(from)}, not from ${clock(ms)}`);
+  return `Play on the widget goes on from ${clock(from)}`;
+}
+
+/** The widget has no book, and a tap on it with Bard closed opens Bard and nothing else. */
+async function tapEmpty() {
+  await goToWidget();
+  await untilWidget('Nothing playing yet');
+  await endBard();
+  const parts = await untilParts();
+  expect(partOf(parts, 'Nothing playing yet'), `the widget says "${partOf(parts, 'background').about}"`);
+  expect(!parts.some((n) => BOOKS.some((book) => `${n.text} ${n.about}`.includes(book.title))), 'the widget still names a book');
+  expect(!parts.some((n) => /^widget_(cover|back|play|forward)/.test(n.id)), 'the widget still has a cover or buttons');
+  const before = await lastSound();
+  await tapWidget('background', true);
+  await until('Bard on the screen', 30 * SECOND, isInFront);
+  await until('the page', 30 * SECOND, () => page('document.querySelector("main") ? 1 : 0').catch(() => 0));
+  for (const end = Date.now() + 5 * SECOND; Date.now() < end; await sleep(SECOND)) {
+    expect(!(await hasService()), 'the tap started the service');
+    expect(!(await shell('dumpsys notification')).includes(`pkg=${APP} `), 'there is a notification');
+    expect(!(await page(`!!document.querySelector('.app-shell.player-open')`)), 'the tap opened the player');
+  }
+  expect((await lastSound()) === before, 'there was sound');
+  return 'the widget is empty, and a tap opens Bard, without a service, a notification or sound';
+}
+
 /** Restarts Android, and waits until it can be used. The emulator itself runs on. */
 async function restart() {
   watch.isAway = true;
@@ -1035,7 +1479,7 @@ async function otherSound() {
   const { port } = server.address();
   const flags = '/data/local/tmp/chrome-command-line';
   undoCheck.push(() => { server.close(); server.closeAllConnections(); });
-  undoCheck.push(() => adb('reverse', '--remove', `tcp:${port}`));
+  undoCheck.push(async () => { if ((await adb('reverse', '--list')).includes(` tcp:${port} `)) await adb('reverse', '--remove', `tcp:${port}`); });
   undoCheck.push(() => shell(`am force-stop com.android.chrome; am clear-debug-app; rm -f ${flags}`));
   await adb('reverse', `tcp:${port}`, `tcp:${port}`);
   await shell(`am force-stop com.android.chrome; echo 'chrome --disable-fre --no-first-run --autoplay-policy=no-user-gesture-required' > ${flags}; am set-debug-app --persistent com.android.chrome`);
@@ -1048,7 +1492,7 @@ async function call(note, resumes) {
   await screenOff();
   await playsFor(10 * SECOND);
   const number = '5551234';
-  undoCheck.push(() => adb('emu', 'gsm', 'cancel', number).catch(() => {})); // refused when it has ended
+  undoCheck.push(() => adb('emu', 'gsm', 'cancel', number).catch((error) => { if (halt.signal.aborted) throw error; })); // refused when it has ended
   await adb('emu', 'gsm', 'call', number);
   await until('silence while it rings', 10 * SECOND, async () => !(await native()).sound);
   const rang = await native();
@@ -1146,11 +1590,12 @@ async function fresh() {
   await until('the library', 15 * SECOND, () => page(`location.hash === '#/library'`));
 }
 
-/** Whatever a check left behind on the phone. */
+/** Whatever a check left behind on the phone. Tells what is still there. */
 async function calm() {
-  await putBack(undoCheck);
+  const failed = await putBack(undoCheck);
   await airplane(false);
   await shell('dumpsys deviceidle unforce; dumpsys battery reset; settings put system user_rotation 0');
+  return failed;
 }
 
 /** What the log must not hold. */
@@ -1212,7 +1657,11 @@ async function runCheck(name, check) {
   }
   watch.isAway = false;
   await watch.stop().catch((error) => fail(`the last look: ${error.message}`));
-  await calm().catch((error) => fail(`cleaning up: ${error.message}`));
+  // After Ctrl-C no command runs any more: `main` does this again.
+  for (const wrong of await calm().catch((error) => [`cleaning up: ${error.message}`])) {
+    fail(wrong);
+    result = 'FAIL';
+  }
   await sleep(SECOND).catch(() => {});
   logging.child.kill();
   if (halt.signal.aborted) return { name, title: check.title, result: 'NOT RUN', reason: 'stopped', lines };
@@ -1293,10 +1742,10 @@ async function main() {
     process.exitCode = stopped ? 130 : 1;
     if (isPrepared) {
       await untilReady().catch(() => {});
-      await calm().catch((error) => console.error(`Not put back: ${error.message}`));
+      for (const wrong of await calm().catch((error) => [`cleaning up: ${error.message}`])) console.error(wrong);
       if (forwarded.port) await adb('forward', '--remove', `tcp:${forwarded.port}`).catch(() => {});
     }
-    await putBack(undo);
+    for (const wrong of await putBack(undo)) console.error(wrong);
   }
   const count = (result) => results.filter((r) => r.result === result).length;
   say(`${count('PASS')} passed, ${count('FAIL')} failed, ${count('NOT RUN')} not run`);

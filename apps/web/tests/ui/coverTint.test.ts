@@ -6,8 +6,8 @@
  * near-black / near-white noise; `applyTint` publishes the result as
  * `--tint-1` / `--tint-2` on `:root` for the immersive radial background.
  */
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_TINT, applyTint, dominantColors } from '../../src/ui/theme/coverTint';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_TINT, applyTint, dominantColors, tintOfBlob } from '../../src/ui/theme/coverTint';
 
 function rgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
@@ -178,5 +178,22 @@ describe('cover tint (plan 1.2 Task 11)', () => {
     const style = document.documentElement.style;
     expect(style.getPropertyValue('--tint-accent')).toMatch(/^#[0-9a-f]{6}$/);
     expect(style.getPropertyValue('--tint-on')).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('tintOfBlob (plan 3.3)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('gives the colours the player shows for that cover', async () => {
+    const data = synthetic(70);
+    vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+    vi.stubGlobal('OffscreenCanvas', class { getContext = () => ({ drawImage() {}, getImageData: () => ({ data }) }); });
+    expect(await tintOfBlob(new Blob(), 'b1')).toEqual(tintFromColors(dominantColors(data, 'b1')));
+  });
+
+  it('is null for a picture that cannot be read', async () => {
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('no picture')));
+    vi.stubGlobal('OffscreenCanvas', class {});
+    expect(await tintOfBlob(new Blob())).toBeNull();
   });
 });

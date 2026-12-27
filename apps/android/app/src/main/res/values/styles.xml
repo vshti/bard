@@ -6,4 +6,16 @@
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/background</item>
     </style>
+
+    <!-- Of Android itself: its screen is a plain activity, and those of AppCompat are white there. -->
+    <style name="AppTheme.WidgetSettings" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:colorBackground">#17171B</item>
+        <item name="android:colorAccent">#A99FF5</item>
+        <item name="android:windowMinWidthMinor">85%</item>
+    </style>
+
+    <!-- Before Android 12 it comes in the shape that it gets. -->
+    <style name="WidgetCover">
+        <item name="android:scaleType">fitXY</item>
+    </style>
 </resources>

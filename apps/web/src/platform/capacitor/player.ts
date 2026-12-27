@@ -1,6 +1,7 @@
 import type { SleepTimer } from '../../core/player/rules';
 import type { MediaMeta, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource, Silence } from '../types';
-import type { Handoff, NativeEvent, Trouble } from './bridge';
+import { tintOfBlob } from '../../ui/theme/coverTint';
+import type { CoverTint, Handoff, NativeEvent, Trouble } from './bridge';
 import type { NativeLink } from './nativeLink';
 
 type PositionCb = (partIndex: number, offsetMs: number, atMs?: number) => void;
@@ -13,6 +14,12 @@ export async function readImage(url: string): Promise<string> {
   let text = '';
   for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(text);
+}
+
+/** The colours the player shows for it; null when they can't be told. */
+export async function readTint(url: string, bookId: string): Promise<CoverTint | null> {
+  const tint = await tintOfBlob(await (await fetch(url)).blob(), bookId);
+  return tint && { tint1: tint.tint1, tint2: tint.tint2, accent: tint.accent, accentOn: tint.accentOn };
 }
 
 /**
@@ -43,6 +50,7 @@ export class NativePlayer implements PlatformPlayer {
   constructor(
     private readonly link: NativeLink,
     private readonly read: (url: string) => Promise<string> = readImage,
+    private readonly tint: (url: string, bookId: string) => Promise<CoverTint | null> = readTint,
   ) {
     link.on('position', ({ partIndex, offsetMs, atMs }) => {
       this.spot = { partIndex, offsetMs };
@@ -133,7 +141,8 @@ export class NativePlayer implements PlatformPlayer {
   private async sendCover(cover: string, bookId: string, url: string | undefined): Promise<void> {
     try {
       const base64 = url ? await this.read(url) : null;
-      if (this.cover === cover) await this.link.putCover(bookId, base64);
+      const tint = url ? await this.tint(url, bookId).catch(() => null) : null;
+      if (this.cover === cover) await this.link.putCover(bookId, base64, tint);
     } catch {
       if (this.cover === cover) this.cover = ''; // the next change of chapter tries again
     }

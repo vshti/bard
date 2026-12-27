@@ -52,6 +52,35 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".widget.BardWidget"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/bard_widget" />
+        </receiver>
+
+        <!-- Only from the widget itself. -->
+        <receiver
+            android:name=".widget.WidgetKeys"
+            android:exported="false" />
+
+        <!-- Some launchers open it themselves. It looks whether the widget is Bard's. -->
+        <activity
+            android:name=".widget.WidgetSettings"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/AppTheme.WidgetSettings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".keep.RetryJob"
             android:exported="false"

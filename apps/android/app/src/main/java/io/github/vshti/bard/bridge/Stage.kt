@@ -1,6 +1,7 @@
 package io.github.vshti.bard.bridge
 
 import io.github.vshti.bard.keep.Clock
+import io.github.vshti.bard.keep.Stored
 import io.github.vshti.bard.keep.toJson
 import io.github.vshti.bard.play.Action
 import io.github.vshti.bard.play.PlayState
@@ -17,6 +18,9 @@ import org.json.JSONObject
 
 /** How long the page may take to act on Back. A page that hangs must not hold the listener in Bard. */
 private const val BACK_MS = 1_000L
+
+/** The book that a tap on the widget shows; null when there is none, or none to show any more. */
+fun bookToOpen(stored: Stored?, signedOut: Boolean): String? = if (signedOut) null else stored?.handoff?.book?.id
 
 /**
  * Tells [Playback] when Bard is on screen and when its page ends, and tells the page what happens in the
@@ -50,6 +54,9 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
          * the page never said that it let go: Android had stopped it, or it had not even taken hold.
          */
         internal val rests: Boolean get() = !shown && !(acts && playback.mayWebWrite())
+
+        /** The book of a tap on the widget, for a page that isn't there yet. */
+        private var tapped: String? = null
 
         /** Each Back that the page has not acted on yet, with its limit. */
         private val backs = mutableMapOf<Long, Job>()
@@ -96,6 +103,13 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             toldSilence = null
             tellSilence()
             playback.problem?.let { tell(JSONObject().put("type", "trouble").put("trouble", it.name)) }
+            tapped?.let(::openPlayer)
+        }
+
+        /** The widget was tapped: the page is to show that book in the player, also when it is only on its way. */
+        fun openPlayer(bookId: String) {
+            tapped = bookId.takeUnless { isFront }
+            if (isFront) tell(JSONObject().put("type", "openPlayer").put("bookId", bookId))
         }
 
         /** Android loads a page. */

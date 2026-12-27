@@ -30,6 +30,7 @@ import type {
   PlatformPlayer,
   PlaySource,
   ScreenLock,
+  WidgetTaps,
 } from '../platform/types';
 import { continueBook, sourcesFor } from '../ui/libraryView';
 import {
@@ -40,6 +41,7 @@ import {
   downloadedIds,
   getAppContext,
   indexEntries,
+  isReady,
   library,
   libraryStatus,
   openFailed,
@@ -90,6 +92,8 @@ export interface PlatformImpl {
   createHandover?(ctx: AppContext): Handover;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
+  /** Plan 3.3: only on Android. */
+  widgetTaps?: WidgetTaps;
 }
 
 /**
@@ -359,6 +363,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,
+    widgetTaps: platform.widgetTaps,
     prepareCover: platform.prepareCover,
     getRootId: () => get(settings).libraryRootId ?? rootIdCache,
     setRootId: async (requested) => {
@@ -410,7 +415,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       }
       return changed;
     },
-    openBook: async (book) => {
+    openBook: async (book, { toLook = false } = {}) => {
       // Plan 1.1 Task 6: without a service worker no audio URL can load —
       // refuse with the reason instead of failing silently.
       // C1 (found by the plan 1.2 smoke test): the tap order is fixed here,
@@ -429,6 +434,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         if (ticket !== openTicket) return { kind: 'superseded' as const };
       }
       if (controller.isPlaying(book.id)) return standing(book.id); // opening it again would stop it
+      if (toLook && isReady(book) && !controller.isSwitching) return standing(book.id);
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
       const entry = await index.ensure(raw);
@@ -571,11 +577,11 @@ function tellFailedOpens(ctx: AppContext): void {
     stopPlays();
     globalThis.window?.removeEventListener('hashchange', onHashChange);
   });
-  ctx.openBook = async (book) => {
+  ctx.openBook = async (book, opts) => {
     const tap = ++taps;
     openFailed.set(null);
     try {
-      return await openBook(book);
+      return await openBook(book, opts);
     } catch (err) {
       const unsavedIn = err instanceof PlaceNotSavedError ? err.title : undefined;
       if (tap === taps && !get(placeAway) && (ctx.handover || unsavedIn !== undefined)) {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark enough behind the button and the time for white letters on a white cover. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:bottomLeftRadius="@dimen/widget_corner" android:bottomRightRadius="@dimen/widget_corner" />
+    <gradient android:angle="90" android:centerColor="#99000000" android:centerY="0.5" android:endColor="#00000000" android:startColor="#CC000000" />
+</shape>
