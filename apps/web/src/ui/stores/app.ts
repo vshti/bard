@@ -18,7 +18,7 @@ export type { Settings } from '../../core/sync/settingsStore';
 export type { AuthState, DownloadStatus, KeyValueStore, PlaySource } from '../../platform/types';
 export type { ControllerState, PositionMove } from '../../core/player/controller';
 
-import type { Book, DriveNode, Library } from '../../core/types';
+import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
@@ -134,6 +134,8 @@ export const bookmarksRev: Writable<number> = writable(0);
 export const volumeRev: Writable<number> = writable(0);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
+/** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
+export const shownEbook: Writable<string | null> = writable(null);
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
@@ -269,7 +271,7 @@ export interface AppContext {
    * `onProgress` counts the folders listed by scans.
    */
   refreshLibrary(onProgress?: (foldersDone: number) => void): Promise<boolean>;
-  /** `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
+  /** Rejects for an ebook. `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
   openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */
   primeCovers(): void;
@@ -352,8 +354,10 @@ export function isReady(book: Book): boolean {
  * the player. `plays: false` only shows it, for Android's widget: a book that
  * plays goes on. Other-device / conflict results raise the modal prompt; when
  * no service worker can serve audio the user stays put — the banner says why.
+ * An ebook only shows its sheet.
  */
 export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
+  if (isEbook(book)) return shownEbook.set(book.id);
   const ctx = getAppContext();
   if (ctx) {
     // Whoever goes to another screen while the book loads stays there.

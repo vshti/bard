@@ -66,6 +66,11 @@ export function needsReading(e: IndexEntry): boolean {
   return e.unread ?? !!e.durationEstimated;
 }
 
+/** Its names are the ones in the book, not a guess from the file's name. */
+export function hasOwnNames(e: IndexEntry): boolean {
+  return !needsReading(e) || !!e.namesRead;
+}
+
 /** Global Constraints: the index syncs as `library-index.json`. */
 export const INDEX_FILE = 'library-index.json';
 const LOCAL_KEY = 'library-index';
@@ -154,7 +159,7 @@ export class LibraryIndex {
       // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
       const better = !needsReading(entry) && !entry.unlisted && !!their && needsReading(their);
       if (better) this.unsent.add(id);
-      const readHere = entry.unlisted && (!needsReading(entry) || entry.namesRead);
+      const readHere = entry.unlisted && hasOwnNames(entry);
       if (!their || better || readHere || this.unsent.has(id)) this.entries[id] = entry;
     }
     // For the next start, which shows what is here before Drive answers.

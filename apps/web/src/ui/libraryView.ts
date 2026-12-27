@@ -4,7 +4,7 @@
  * They take an explicit `LibraryState` snapshot so they are unit-testable
  * without DOM or stores (A15).
  */
-import type { Book, Library } from '../core/types';
+import { isEbook, type Book, type Library } from '../core/types';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { ProgressRecord } from '../core/sync/records';
@@ -46,8 +46,7 @@ export interface LibraryState {
   downloaded: Set<string>;
 }
 
-export type LibraryFilter = 'all' | 'notStarted' | 'downloaded' | 'finished' | 'series';
-
+export type LibraryFilter = 'all' | 'audiobooks' | 'ebooks' | 'notStarted' | 'downloaded' | 'finished' | 'series';
 
 /** A series' own books: by series index (unnumbered last), then natural name. */
 export function orderedSeriesBooks(lib: Library, seriesId: string): Book[] {
@@ -62,6 +61,11 @@ export function orderedSeriesBooks(lib: Library, seriesId: string): Book[] {
       if (ai !== bi) return ai < bi ? -1 : 1;
       return naturalCompare(a.title, b.title);
     });
+}
+
+/** Plan 4.1 Task 6: the same without the ebooks, for what goes on listening. */
+export function orderedSeriesAudiobooks(lib: Library, seriesId: string): Book[] {
+  return orderedSeriesBooks(lib, seriesId).filter((b) => !isEbook(b));
 }
 
 /**
@@ -124,20 +128,35 @@ export function bookTotalMs(state: Pick<LibraryState, 'index'>, bookId: string):
   return state.index[bookId]?.parts.reduce((sum, p) => sum + p.durationMs, 0) ?? 0;
 }
 
-/** "6h 10m left", "45m left", "<1m left". */
-export function formatLeft(ms: number): string {
+/** "6h 10m", "45m", "<1m". */
+export function formatLength(ms: number): string {
   const mins = Math.floor(Math.max(0, ms) / 60_000);
-  if (mins < 1) return '<1m left';
+  if (mins < 1) return '<1m';
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return h > 0 ? `${h}h ${m}m left` : `${m}m left`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+/** "6h 10m left", "45m left", "<1m left". */
+export function formatLeft(ms: number): string {
+  return `${formatLength(ms)} left`;
+}
+
+/** Plan 4.1 Task 6: why an ebook can't be opened; empty when it can. That it is damaged is not said on a guess. */
+export function ebookLockText(entry: IndexEntry | undefined): string {
+  if (entry?.ebook?.locked === 'protected') return "Protected, can't be opened";
+  return entry?.ebook?.locked === 'damaged' && !entry.unread ? "Damaged, can't be opened" : '';
 }
 
 /**
  * Plan 1.2 Task 10 (M1): a book's caption — time left, "Not started" or
- * "Finished"; "Started" while the duration is still unknown.
+ * "Finished"; "Started" while the duration is still unknown. An ebook's says what it is.
  */
 export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, book: Book): string {
+  if (isEbook(book)) {
+    const entry = state.index[book.id];
+    return ebookLockText(entry) || (entry?.ebook?.narrated ? 'Ebook with narration' : 'Ebook');
+  }
   const rec = state.progress[book.id];
   if (rec?.finished) return 'Finished';
   if (!rec || rec.bookPositionMs <= 0) return 'Not started';
@@ -151,14 +170,17 @@ export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, 
  * always returns a flat list in library order, at any depth (plan 1.2
  * Task 10), series books ordered by index then natural name. The `series`
  * filter is rendered as series tiles by the caller; here it matches as `all`.
+ * What is of listening (not started, finished, downloaded) is of audiobooks only.
  */
 export function filterBooks(state: LibraryState, filter: LibraryFilter, query: string): Book[] {
   const q = query.trim().toLowerCase();
   const out: Book[] = [];
   const seen = new Set<string>();
+  const kinds = filter === 'all' || filter === 'series' ? 'both' : filter === 'ebooks' ? 'ebooks' : 'audiobooks';
   const consider = (book: Book | undefined): void => {
     if (!book || seen.has(book.id)) return;
     seen.add(book.id);
+    if (kinds !== 'both' && isEbook(book) !== (kinds === 'ebooks')) return;
     const rec = state.progress[book.id];
     if (filter === 'finished' && !rec?.finished) return;
     if (filter === 'notStarted' && rec && (rec.finished || rec.bookPositionMs > 0)) return;
@@ -184,10 +206,16 @@ export function filterSeries(state: LibraryState, query: string): string[] {
     .map((s) => s.id);
 }
 
+/** Its book is in the library, and no ebook. */
+function isListenedTo(state: LibraryState, rec: ProgressRecord): boolean {
+  const book = state.library.books[rec.bookId];
+  return book !== undefined && !isEbook(book);
+}
+
 /** Plan 1.2 Task 10 (L9): Home's "Recent" — played books still in the library, newest first. */
 export function recentBooks(state: LibraryState, exclude: string | undefined, limit = 12): Book[] {
   return Object.values(state.progress)
-    .filter((r) => r.bookId !== exclude && state.library.books[r.bookId])
+    .filter((r) => r.bookId !== exclude && isListenedTo(state, r))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
     .slice(0, limit)
     .map((r) => state.library.books[r.bookId]!);
@@ -198,7 +226,7 @@ export function continueBook(state: LibraryState): Book | undefined {
   let best: ProgressRecord | undefined;
   for (const rec of Object.values(state.progress)) {
     if (rec.finished) continue;
-    if (!state.library.books[rec.bookId]) continue;
+    if (!isListenedTo(state, rec)) continue;
     if (!best || rec.updatedAt > best.updatedAt) best = rec;
   }
   return best ? state.library.books[best.bookId] : undefined;

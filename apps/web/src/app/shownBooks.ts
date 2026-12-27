@@ -12,17 +12,20 @@
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
 import { applyToEntry, applyToLibrary, editedCover, type BookEdits } from '../core/library/edits';
-import type { IndexEntry } from '../core/library/index';
+import { hasOwnNames, type IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
-import type { Book, Library } from '../core/types';
+import { isEbook, type Book, type Library } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
 import type { CoverLook } from '../ui/coverLook';
-import { coverUrls, indexEntries, knownTitles, library } from '../ui/stores/app';
+import { coverUrls, indexEntries, knownTitles, library, replaceDisposer } from '../ui/stores/app';
 import { createKeptLooks } from './keptLooks';
 import type { KnownTitle } from './progressView';
 
 /** How long an edited cover may take before the original shows in the meantime: longer than one kept on the device needs. */
 const MEANWHILE_MS = 150;
+
+/** Titles that ebooks turn out to have within this time show together: each time, the library is sorted anew. */
+const TITLES_TOGETHER_MS = 2_000;
 
 /** So many covers kept on the device are read at a time, and show together. */
 const KEPT_AT_ONCE = 16;
@@ -51,6 +54,9 @@ export function createShownBooks(deps: {
   let openBookId: string | null = null;
   /** What came for the open book meanwhile: it shows once another book is opened. */
   let waiting: IndexEntry | null = null;
+  /** Set while titles of ebooks have come that don't show yet. */
+  let titlesTimer: ReturnType<typeof setTimeout> | undefined;
+  replaceDisposer('ebook-titles', () => clearTimeout(titlesTimer));
 
   /** Which cover `coverUrls` has: an edited one's file name, or '' for the original. */
   const coverShown = new Map<string, string>();
@@ -89,8 +95,23 @@ export function createShownBooks(deps: {
     knownTitles.set(titles);
   }
 
+  /** Plan 4.1 Task 6: an audiobook goes by its file or folder, an ebook by the title in it, once that was read. */
+  function titleOf(book: Book): string {
+    const entry = isEbook(book) ? rawEntries[book.id] : undefined;
+    return (entry && hasOwnNames(entry) && entry.meta.title) || book.title;
+  }
+
+  function unedited(): Library | null {
+    if (!rawLibrary) return null;
+    const books = Object.entries(rawLibrary.books).map(([id, book]) => [id, { ...book, title: titleOf(book) }]);
+    return { ...rawLibrary, books: Object.fromEntries(books) };
+  }
+
   function showLibrary(): void {
-    if (rawLibrary) library.set(applyToLibrary(rawLibrary, edits.all()));
+    clearTimeout(titlesTimer);
+    titlesTimer = undefined;
+    const lib = unedited();
+    if (lib) library.set(applyToLibrary(lib, edits.all()));
     showEntries();
   }
 
@@ -210,14 +231,18 @@ export function createShownBooks(deps: {
     },
     setEntries(raw: Record<string, IndexEntry>): void {
       rawEntries = { ...raw };
-      showEntries();
+      if (Object.values(rawLibrary?.books ?? {}).some((book) => titleOf(book) !== book.title)) showLibrary();
+      else showEntries();
     },
     addEntry(raw: IndexEntry): void {
       if (raw.bookId === openBookId) {
         waiting = raw;
         return;
       }
+      const book = rawLibrary?.books[raw.bookId];
+      const title = book && titleOf(book);
       rawEntries[raw.bookId] = raw;
+      if (book && titleOf(book) !== title) titlesTimer ??= setTimeout(showLibrary, TITLES_TOGETHER_MS);
       const entry = withEdits(raw, editsOf(raw.bookId));
       indexEntries.update((m) => ({ ...m, [raw.bookId]: entry }));
     },
@@ -245,7 +270,14 @@ export function createShownBooks(deps: {
       for (const id of bookIds) if (rawLibrary?.books[id]) void showCover(id);
     },
 
+    /** Shows the titles of ebooks that still wait to show together. */
+    showTitlesNow(): void {
+      if (titlesTimer !== undefined) showLibrary();
+    },
+
     rawLibrary: (): Library | null => rawLibrary,
+    /** The library as it shows without the edits; its ebooks have the titles in them, unlike a `rawBook`. */
+    unedited,
     rawBook: (bookId: string): Book | undefined => rawLibrary?.books[bookId],
     rawEntry: (bookId: string): IndexEntry | undefined => rawEntries[bookId],
 

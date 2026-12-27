@@ -18,11 +18,13 @@
   // series collapses into a single stacked tile (A8); filtered views stay flat.
   // Plan 1.2 Task 10: `seriesIds` renders those series as tiles (the Series
   // chip and the series index).
+  // Plan 4.1 Task 6: `shape` is the covers', tall where all books are ebooks.
   let {
     books = [],
     grouped = false,
     seriesIds = undefined,
-  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[] } = $props();
+    shape = 'square',
+  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[]; shape?: 'square' | 'tall' } = $props();
 
   // Task 16: long-press (600 ms) or right-click opens the book/series menu.
   let menuBook = $state<Book | null>(null);
@@ -138,7 +140,7 @@
   const menuSeriesObj = $derived(menuSeries ? $library.series[menuSeries.id] : undefined);
 </script>
 
-<div class="grid">
+<div class={['grid', shape === 'tall' && 'grid-tall']}>
   {#each tiles as tile (tile.key)}
     {#if tile.kind === 'series'}
       <SeriesTile
@@ -151,6 +153,7 @@
     {:else}
       <BookTile
         book={tile.book}
+        {shape}
         onOpen={tileClick}
         onMenu={(book, el) => bookMenu(book, el)}
         onPressStart={pressStart}

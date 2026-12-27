@@ -3,7 +3,8 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeEpub } from '../../src/dev/makeEpub';
-import { coverUrls, downloadedIds, indexEntries, library, progressByBook } from '../../src/ui/stores/app';
+import { isEbook } from '../../src/core/types';
+import { controllerState, coverUrls, downloadedIds, filterBooks, indexEntries, library, placeAway, progressByBook } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { Phone, rest, wait } from './androidPhone';
 import { BOOK, bootDevice, newDevice, openPlain } from './devices';
@@ -135,8 +136,70 @@ describe('no place is ever written for it', () => {
   });
 });
 
+it("the place of an audiobook whose file is an ebook by now opens nothing, and the phone's player gives it back", async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  const phone = new Phone(drive);
+  try {
+    await phone.boot();
+    await phone.open();
+    await phone.toggle();
+    drive.renameFile(BOOK, 'Tress of the Emerald Sea.epub');
+    await phone.ctx.refreshLibrary();
+    expect(isEbook(get(library).books[BOOK]!)).toBe(true);
+    phone.player.reach(600_000);
+    await phone.toggle();
+    await phone.leave();
+    phone.kill();
+    controllerState.set(null);
+    await phone.boot();
+    await wait(1_000);
+    expect(phone.ctx.controller.currentBookId).toBeNull();
+    expect(get(placeAway)).toBeNull();
+    expect(phone.local().bookPositionMs).toBe(600_000);
+  } finally {
+    phone.kill();
+    vi.useRealTimers();
+  }
+});
+
 it('the edit sheet knows an ebook, which has no chapters', async () => {
   const { ctx } = await bootDevice(drive, newDevice('A'));
   expect(await ctx.services.bookForEdit(EBOOK)).toMatchObject({ ebook: true, chapters: [], onlyChapter: null, author: { original: 'Jane Austen' } });
   expect((await ctx.services.bookForEdit(BOOK)).ebook).toBe(false);
+});
+
+it('goes by its own title in the library, in search and in the edit sheet, before and after an edit', async () => {
+  const { ctx } = await bootDevice(drive, newDevice('A'));
+  // The sheet may open before the title shows: it is no edit that waits to be reset.
+  const first = await ctx.services.bookForEdit(EBOOK);
+  expect(first.title).toEqual({ original: 'Emma', current: 'Emma' });
+  const search = (query: string) =>
+    filterBooks({ library: get(library), index: get(indexEntries), progress: {}, downloaded: new Set() }, 'all', query).map((b) => b.id);
+  expect(search('emma')).toEqual([EBOOK]);
+  expect(search('emma_v2')).toEqual([]);
+  await ctx.services.saveBookEdit(EBOOK, { title: { value: 'Emma, read aloud' } });
+  expect(get(library).books[EBOOK]!.title).toBe('Emma, read aloud');
+  expect((await ctx.services.bookForEdit(EBOOK)).title).toEqual({ original: 'Emma', current: 'Emma, read aloud' });
+  await ctx.services.saveBookEdit(EBOOK, { title: null });
+  expect(get(library).books[EBOOK]!.title).toBe('Emma');
+});
+
+it('has its own title from the first paint of the next start', async () => {
+  const device = newDevice('A');
+  const { ctx } = await bootDevice(drive, device);
+  await vi.waitFor(() => expect(get(indexEntries)[EBOOK]?.meta.title).toBe('Emma'));
+  await ctx.index.save();
+  drive.offline = true;
+  await bootDevice(drive, device);
+  expect(get(library).books[EBOOK]!.title).toBe('Emma');
+});
+
+it('is never opened as audio, also not by an old copy of the book from before its file became an ebook', async () => {
+  const app = await bootDevice(drive, newDevice('A'));
+  await openPlain(app);
+  const book = get(library).books[EBOOK]!;
+  await expect(app.ctx.openBook(book)).rejects.toThrow('ebook');
+  await expect(app.ctx.openBook({ ...book, epub: undefined })).rejects.toThrow('ebook');
+  expect(app.ctx.controller.currentBookId).toBe(BOOK);
+  expect(places().filter((name) => name.includes(EBOOK))).toEqual([]);
 });

@@ -4,7 +4,7 @@
  * `ShownBooks` is covered in tests/integration/editBooks.test.ts.
  */
 import { get } from 'svelte/store';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createShownBooks } from '../../src/app/shownBooks';
 import { COVER_LOOKS_KEY, type CoverCache } from '../../src/core/library/covers';
 import type { IndexEntry } from '../../src/core/library/index';
@@ -330,4 +330,66 @@ it('no look is recorded for a book that goes while it is worked out, or waits fo
   expect(look).toHaveBeenCalledTimes(3);
   expect(Object.keys(get(coverLooks))).toEqual(['c', 'e']);
   expect(Object.keys(local.data[COVER_LOOKS_KEY] as object)).toEqual(['c', 'e']);
+});
+
+/** Plan 4.1 Task 6: an ebook goes by the title it has itself, once it was read. */
+describe("an ebook's own title", () => {
+  const ebook = (id: string, title: string): Book => ({ ...BOOK, id, title, epub: { fileId: id, name: `${title}.epub`, size: 1 } });
+  const read = (id: string, title: string, over: Partial<IndexEntry> = {}): IndexEntry =>
+    entry({ bookId: id, meta: { title }, ebook: { narrated: false }, ...over });
+  const top = (): string[] => get(library).top.map((t) => get(library).books[t.id]!.title);
+
+  function shelf(all: ReturnType<EditStore['all']> = {}) {
+    const edits = { all: () => all, cover: async () => null } as unknown as EditStore;
+    const books = createShownBooks({ edits, covers: {} as CoverCache, local: store(), look: async () => null, onEditedCover: () => {} });
+    const list = [ebook('e1', 'a_file'), ebook('e2', 'b_file'), { ...BOOK, id: 'm', title: 'Middlemarch' }];
+    books.setLibrary({ rootId: 'r', books: Object.fromEntries(list.map((b) => [b.id, b])), series: {}, top: list.map((b) => ({ type: 'book', id: b.id })) });
+    return books;
+  }
+
+  it('takes the place of the file name, and the library is sorted by it', () => {
+    const books = shelf();
+    expect(top()).toEqual(['a_file', 'b_file', 'Middlemarch']);
+    books.setEntries({ e1: read('e1', 'Persuasion'), e2: read('e2', 'Emma'), m: entry({ bookId: 'm', meta: { title: 'From its tags' } }) });
+    expect(top()).toEqual(['Emma', 'Middlemarch', 'Persuasion']); // the audiobook goes by its file, as ever
+    expect(books.rawBook('e1')!.title).toBe('a_file'); // what reads the file gets the file's name
+    expect(books.unedited()!.books.e1!.title).toBe('Persuasion');
+  });
+
+  it('an edited one goes before it', () => {
+    const books = shelf({ e1: { schemaVersion: 1, bookId: 'e1', title: { at: '2026-12-22T00:00:00.000Z', value: 'My own' } } });
+    books.setEntries({ e1: read('e1', 'Persuasion') });
+    expect(get(library).books.e1!.title).toBe('My own');
+    expect(books.unedited()!.books.e1!.title).toBe('Persuasion');
+  });
+
+  it('a guess is no title; names that were read while the cover failed are', () => {
+    const books = shelf();
+    books.setEntries({ e1: read('e1', 'an_older_file', { unread: true }), e2: read('e2', 'Emma', { unread: true, namesRead: true }) });
+    expect(top()).toEqual(['a_file', 'Emma', 'Middlemarch']);
+  });
+
+  it('titles that come one after another show together', async () => {
+    const books = shelf();
+    let changes = -1;
+    stop = library.subscribe(() => changes++);
+    books.addEntry(read('e1', 'Persuasion'));
+    await vi.advanceTimersByTimeAsync(500);
+    books.addEntry(read('e2', 'Emma'));
+    expect(changes).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(changes).toBe(1);
+    expect(top()).toEqual(['Emma', 'Middlemarch', 'Persuasion']);
+    books.addEntry(read('e2', 'Emma', { coverFileId: 'c' })); // the same title again
+    books.addEntry(entry({ bookId: 'm', meta: { title: 'From its tags' } }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(changes).toBe(1);
+  });
+
+  it('they show at once when they are asked for', () => {
+    const books = shelf();
+    books.addEntry(read('e1', 'Persuasion'));
+    books.showTitlesNow();
+    expect(get(library).books.e1!.title).toBe('Persuasion');
+  });
 });

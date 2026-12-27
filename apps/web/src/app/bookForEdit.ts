@@ -70,6 +70,7 @@ function seriesOptions(raw: Library, shown: Library, own: SeriesRef | null): Boo
 export function bookForEdit(
   bookId: string,
   from: {
+    /** Without the edits, and an ebook with its own title. */
     raw: Library;
     shown: Library;
     entry: IndexEntry | undefined;

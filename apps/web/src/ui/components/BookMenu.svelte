@@ -3,6 +3,7 @@
   // Reached by long-press or right-click on a tile (CoverGrid) or the ⋮
   // button on the Player screen. Split/Merge rewrite `overrides.json` and
   // rebuild the library from the cached Drive tree — no network needed.
+  // Plan 4.1 Task 6: an ebook's has Edit book alone.
   import { onMount, tick } from 'svelte';
   import {
     controllerState,
@@ -18,6 +19,7 @@
     type DriveNode,
     type Series,
   } from '../stores/app';
+  import { isEbook } from '../../core/types';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
 
@@ -57,7 +59,7 @@
 
   onMount(async () => {
     const ctx = getAppContext();
-    if (!ctx || book === undefined) return;
+    if (!ctx || book === undefined || isEbook(book)) return;
     try {
       const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
       const isOld = (tree: DriveNode): boolean => old.includes(tree.id);
@@ -157,8 +159,15 @@
   );
 </script>
 
+{#snippet editItem(id: string)}
+  <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
+{/snippet}
+
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
+  {#if book && isEbook(book)}
+    {@render editItem(book.id)}
+  {:else}
   {#if book}
     {#if !$platformHas.downloads}
       <!-- Plan 3.1: nothing can be kept here. -->
@@ -178,7 +187,7 @@
     {:else}
       <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
     {/if}
-    <button class="bm-item" onclick={() => void edit(book.id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
+    {@render editItem(book.id)}
   {/if}
   {#if series}
     <p class="bm-sub">{seriesCountText}</p>
@@ -220,5 +229,6 @@
         <div class="bm-row"><dt>Metadata</dt><dd>{metadataSource}</dd></div>
       </dl>
     </details>
+  {/if}
   {/if}
 </nav>

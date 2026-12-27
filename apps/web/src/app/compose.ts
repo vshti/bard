@@ -9,11 +9,11 @@
  */
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
-import type { Book, DriveNode, Library, Overrides } from '../core/types';
+import { isEbook, type Book, type DriveNode, type Library, type Overrides } from '../core/types';
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
 import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
-import { LibraryIndex, needsReading } from '../core/library/index';
+import { hasOwnNames, LibraryIndex, needsReading } from '../core/library/index';
 import { rootIdsOf, withRoots } from '../core/library/roots';
 import { LibraryScanner } from '../core/library/scan';
 import { DriveClient } from '../core/drive/driveClient';
@@ -306,7 +306,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // Another refresh may have taken the change in and not shown it yet.
       if (!(await ctx.refreshLibrary())) await ctx.loadCachedLibrary();
       const raw = books.rawBook(bookId);
-      if (!raw) return null;
+      if (!raw || isEbook(raw)) return null;
       const entry = await index.ensure(raw);
       return { entry: books.shown(entry), opened: () => books.opened(entry) };
     };
@@ -321,7 +321,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     if (!book || auth.state() !== 'signed-in' || navigator.onLine === false) return;
     try {
       const entry = await index.ensureRead(book);
-      if (needsReading(entry) && !entry.namesRead) return;
+      if (!hasOwnNames(entry)) return;
       books.addEntry(entry);
       await books.showCover(bookId, true);
     } catch {
@@ -435,6 +435,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       return changed;
     },
     openBook: async (book, { toLook = false } = {}) => {
+      if (isEbook(books.rawBook(book.id) ?? book)) throw new Error('An ebook has nothing to play');
       // Plan 1.1 Task 6: without a service worker no audio URL can load —
       // refuse with the reason instead of failing silently.
       // C1 (found by the plan 1.2 smoke test): the tap order is fixed here,

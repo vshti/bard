@@ -17,6 +17,7 @@ import {
   unavailableIds,
   type LibraryFilter,
 } from '../stores/app';
+import { isEbook } from '../../core/types';
 import { filterSeries, recentBooks } from '../libraryView';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
@@ -32,6 +33,8 @@ let { mode = 'home' }: { mode?: 'home' | 'library' | 'finished' } = $props();
 
 const FILTERS: Array<{ id: LibraryFilter; label: string }> = [
   { id: 'all', label: 'All' },
+  { id: 'audiobooks', label: 'Audiobooks' },
+  { id: 'ebooks', label: 'Ebooks' },
   { id: 'notStarted', label: 'Not started' },
   { id: 'downloaded', label: 'Downloaded' },
   { id: 'finished', label: 'Finished' },
@@ -44,7 +47,15 @@ let query = $state('');
 let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 let refreshing = $state(false);
 
-const filter = $derived<LibraryFilter>(filterOverride ?? (mode === 'finished' ? 'finished' : 'all'));
+/** Plan 4.1 Task 6: with one kind of book there is nothing to choose, and a choice made before counts as All. */
+const bothKinds = $derived.by(() => {
+  const books = Object.values($library.books);
+  return books.some(isEbook) && !books.every(isEbook);
+});
+const isOffered = (id: LibraryFilter): boolean =>
+  id === 'audiobooks' || id === 'ebooks' ? bothKinds : id !== 'downloaded' || $platformHas.downloads;
+const chosen = $derived<LibraryFilter>(filterOverride ?? (mode === 'finished' ? 'finished' : 'all'));
+const filter = $derived<LibraryFilter>(isOffered(chosen) ? chosen : 'all');
 const libState = $derived({
   library: $library,
   index: $indexEntries,
@@ -160,7 +171,7 @@ async function forget(id: string): Promise<void> {
         <h2>Welcome</h2>
         <p>
           No tales found in <strong>{$library.rootName ?? 'your library folder'}</strong> yet. {APP_NAME} looks for
-          .m4b, .m4a and .mp3 files, one book per file or per folder, with series as folders of books.
+          .m4b, .m4a, .mp3 and .epub files, one book per file or per folder, with series as folders of books.
         </p>
         <div class="welcome-actions">
           <a class="button" href="#/setup/folder">Choose a different folder</a>
@@ -178,7 +189,7 @@ async function forget(id: string): Promise<void> {
         <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
       </div>
       <div class="chips">
-        {#each FILTERS.filter((f) => f.id !== 'downloaded' || $platformHas.downloads) as f (f.id)}
+        {#each FILTERS.filter((f) => isOffered(f.id)) as f (f.id)}
           <button
             class={['chip', filter === f.id ? 'active' : '']}
             aria-pressed={filter === f.id}
@@ -196,7 +207,7 @@ async function forget(id: string): Promise<void> {
       {#if seriesIds}
         <CoverGrid {seriesIds} />
       {:else}
-        <CoverGrid books={visible} grouped={filter === 'all' && query.trim() === ''} />
+        <CoverGrid books={visible} shape={filter === 'ebooks' ? 'tall' : 'square'} grouped={filter === 'all' && query.trim() === ''} />
       {/if}
     {/if}
 

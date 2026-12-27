@@ -249,13 +249,14 @@ export function createServices(ctx: AppContext): AppServices {
       };
       await atMost(EDIT_LOOK_MS, look().catch(() => {}));
       if (found) books.addEntry(found);
+      books.showTitlesNow(); // or a title still to come would look like an edit
       // What shows, as chapter names are saved by its keys. But the "Part N" of
       // a guess will be replaced, and a name given to one would go with it. An
       // open book still shows its guess when the files have been read.
       const shows = books.rawEntry(bookId);
       const entry = shows && needsReading(shows) && found ? found : shows;
       const provisional = !!entry && needsReading(entry);
-      const raw = books.rawLibrary(); // now: it may have changed meanwhile
+      const raw = books.unedited(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });
     },

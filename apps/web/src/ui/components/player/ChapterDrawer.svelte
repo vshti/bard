@@ -13,7 +13,7 @@
     openAndShow,
     type Book,
   } from '../../stores/app';
-  import { orderedSeriesBooks } from '../../libraryView';
+  import { orderedSeriesAudiobooks } from '../../libraryView';
   import { sheetAnchor } from '../../stores/layout';
   import { holdBackKey, panelDrag } from '../../gestures/panelDrag';
   import { openLayer } from '../../openLayers';
@@ -44,7 +44,7 @@
     const book = bookId ? $library.books[bookId] : undefined;
     const series = book?.seriesId ? $library.series[book.seriesId] : undefined;
     if (!book || !series) return undefined;
-    const ordered = orderedSeriesBooks($library, series.id);
+    const ordered = orderedSeriesAudiobooks($library, series.id);
     const idx = ordered.findIndex((b) => b.id === book.id);
     const next = idx >= 0 ? ordered[idx + 1] : undefined;
     return next && { book: next, number: idx + 2 };

@@ -122,7 +122,7 @@ describe('library states', () => {
     const card = screen.getByRole('region', { name: 'Welcome' });
     // Plan 1.2 Task 15: the Bard wording.
     expect(card).toHaveTextContent('No tales found in Audiobooks yet.');
-    expect(card).toHaveTextContent('.m4b, .m4a and .mp3');
+    expect(card).toHaveTextContent('.m4b, .m4a, .mp3 and .epub');
     expect(within(card).getByRole('link', { name: 'Choose a different folder' })).toHaveAttribute('href', '#/setup/folder');
     await fireEvent.click(within(card).getByRole('button', { name: 'Scan again' }));
     expect((h.ctx as ReturnType<typeof makeCtx>).refreshLibrary).toHaveBeenCalled();

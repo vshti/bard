@@ -13,6 +13,7 @@ import type { ControllerState, PositionMove, Session } from '../../core/player/c
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
 import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
+import { isEbook } from '../../core/types';
 import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
@@ -684,7 +685,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
 
   async function fromLibrary(bookId: string): Promise<ReturnType<typeof opened>> {
     const raw = ctx.books.rawBook(bookId);
-    const entry = raw && (await within(ctx.index.ensure(raw), FILES_MS).catch(() => null));
+    const entry = raw && !isEbook(raw) && (await within(ctx.index.ensure(raw), FILES_MS).catch(() => null));
     if (!entry) return null;
     ctx.books.opened(entry);
     return opened(bookId);

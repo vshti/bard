@@ -583,6 +583,12 @@ select {
   gap: 16px;
 }
 
+/* Plan 4.1 Task 6: tall covers, three beside each other on a phone. */
+.grid-tall {
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 20px 14px;
+}
+
 .tile {
   background: none;
   border: none;
@@ -686,12 +692,40 @@ select {
   font-size: 13px;
 }
 
+/* Plan 4.1 Task 6: what an ebook is, dark enough for the pictures to show on any cover. */
+.ebook-kind {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(8, 8, 10, 0.82);
+  color: #fff;
+}
+
+/* The title drawn on a missing cover ends above it. */
+.cover.placeholder:has(.ebook-kind)::after {
+  padding-bottom: 34px;
+}
+
 .tile-title {
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A narrow tile: two lines hold most titles. */
+.grid-tall .tile-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Plan 1.2 Task 10 (H2): badge variants. */
@@ -1074,6 +1108,10 @@ select {
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
     gap: 26px 20px;
+  }
+
+  .grid-tall {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 
   .hero {
@@ -2601,6 +2639,29 @@ html.sheet-open {
 .bm-details dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- ebook sheet (Plan 4.1 Task 6) */
+
+.ebook-sheet {
+  display: flex;
+  gap: 16px;
+}
+
+.ebook-sheet .cover {
+  flex: none;
+  align-self: flex-start;
+  width: 112px;
+  border-radius: 8px;
+}
+
+.ebook-sheet p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.ebook-note {
+  color: var(--text-dim);
 }
 
 /* ---------------------------------------------------------------- edit book (Plan 1.6 Task 4) */

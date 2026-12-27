@@ -13,6 +13,7 @@ import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
+import EbookSheet from './ui/components/EbookSheet.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -276,7 +277,7 @@ $effect(() => {
     </div>
   {/if}
   {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
-  {#if !booting}<EditHost /><ConflictHost /><TintHost />{/if}
+  {#if !booting}<EbookSheet /><EditHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>
