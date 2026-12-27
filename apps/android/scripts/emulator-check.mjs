@@ -589,6 +589,8 @@ async function beginDownload(bytesPerSecond = SLOW) {
   await press('Pause');
   await untilPaused();
   // What was loaded ahead for the sound is not in the way of this.
+  // Every file is read from Drive when the check ends, which would take hours at the speed of some.
+  undoCheck.push(() => fake('speed', { bytesPerSecond: 0 }));
   await fake('speed', { bytesPerSecond });
   await press('Book menu');
   await press('Download (');
