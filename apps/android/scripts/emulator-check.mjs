@@ -628,8 +628,36 @@ async function pushes(all) {
     socket.destroy();
   }
 }
-/** To and fro for a second or more: a machine that is busy draws the pushes out, and four within 0.8 s make a shake. */
-const shake = () => pushes(Array.from({ length: 9 }, () => [[35, 60], [0, 60]]).flat());
+/** To and fro for most of a second. */
+const shake = () => pushes(Array.from({ length: 6 }, () => [[35, 60], [0, 60]]).flat());
+
+/** How often the phone felt the start of a hard push lately, as Android's own list of the last events of its sensors has it. */
+async function felt() {
+  const lists = (await shell('dumpsys sensorservice')).split(/\n(?=[^\n]*last \d+ events)/);
+  writeFileSync(join(LOGS, 'shake.sensors.txt'), lists.slice(1).join('\n'));
+  return Math.max(0, ...lists.map((list) => {
+    const hard = [...list.matchAll(/ts=[\d.]+[^)]*\)\s*(-?[\d.]+),/g)].map(([, x]) => Number(x) > 25);
+    return hard.filter((is, n) => is && !hard[n - 1]).length;
+  }));
+}
+
+/**
+ * A shake that comes to the phone. The emulator of a busy machine takes several pushes at once, and the phone feels
+ * nothing of them: then once more. One that the phone felt and Bard did not is a fault.
+ */
+async function shakeWell(note) {
+  const before = await sleepEnds();
+  for (let tries = 1; ; tries++) {
+    await shake();
+    const swings = await felt();
+    await sleep(SECOND);
+    if ((await sleepEnds()) !== before) return;
+    expect(swings < 4, `the phone felt ${swings} swings, and Bard did nothing`);
+    expect(tries < 4, `the emulator passed on no shake in ${tries} tries (shake.sensors.txt)`);
+    note(`the phone felt only ${swings} swings of a shake: once more`);
+    await sleep(2 * SECOND);
+  }
+}
 
 const sleepEnds = async () => (await native()).sleepEndsAtMs;
 
@@ -1625,14 +1653,14 @@ const CHECKS = {
       await adds('a walk', first, 0);
       const buzzes = async () => (await ask('dumpsys vibrator_manager')).split('\n').filter((line) => line.includes(APP)).length;
       const quiet = await buzzes();
-      await shake();
+      await shakeWell(note);
       await adds('a shake under the lock', first, 10);
       expect((await buzzes()) > quiet, 'the phone does not answer with a buzz');
       note('under the lock a walk adds nothing, a shake 10 minutes and a buzz');
       await show();
       await untilInPlayer(LONG);
       await sleep(3 * SECOND); // for the page to have the place again
-      await shake();
+      await shakeWell(note);
       await until('the words about it', 4 * SECOND, async () => /Sleep timer \+10 min · \d+:\d\d left/.test(await text()), 200).catch(async (error) => {
         throw new Error(`${error.message}; the timer has ${clock((await sleepEnds()) - first)} more than at first`);
       });
