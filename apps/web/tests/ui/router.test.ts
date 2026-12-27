@@ -29,6 +29,11 @@ describe('guardRedirect', () => {
     expect(guardRedirect('no-credentials', false, parseRoute('#/setup/key'))).toBeNull();
     expect(guardRedirect('signed-out', false, parseRoute('#/setup'))).toBeNull();
   });
+  it('the library folders are for whoever has one; the first is chosen in Setup', () => {
+    expect(guardRedirect('expired', true, parseRoute('#/settings/folders'))).toBeNull();
+    expect(guardRedirect('signed-in', true, parseRoute('#/settings/folders'))).toBeNull();
+    expect(guardRedirect('signed-in', false, parseRoute('#/settings/folders'))).toBe('#/setup/folder');
+  });
   it('signed in with a root elsewhere → no redirect', () => {
     expect(guardRedirect('signed-in', true, parseRoute('#/settings'))).toBeNull();
   });
@@ -54,5 +59,7 @@ describe('parseRoute', () => {
     expect(parseRoute('#/series/abc')).toEqual({ name: 'series', seriesId: 'abc' });
     expect(parseRoute('')).toEqual({ name: 'home' });
     expect(parseRoute('#/guide')).toEqual({ name: 'guide' });
+    expect(parseRoute('#/settings')).toEqual({ name: 'settings' });
+    expect(parseRoute('#/settings/folders')).toEqual({ name: 'folders' });
   });
 });

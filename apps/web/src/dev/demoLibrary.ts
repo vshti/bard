@@ -1,6 +1,6 @@
 /**
- * The demo library (plan 1.2 Task 1): eight books, each a folder holding one
- * real fixture audio file and a generated `cover.png`.
+ * The demo library (plan 1.2 Task 1): eight audiobooks, each a folder holding
+ * one real fixture audio file and a generated `cover.png`, and three ebooks.
  *
  *   Audiobooks/
  *     The Lantern Road/          chapters.m4b   (book id = the m4b's file id)
@@ -9,11 +9,16 @@
  *     The Ember Trilogy/         series of 3 (Book 1 - Kindling, 2 - Flame, 3 - Ash)
  *     Tales of the North/        series holding the nested series
  *       Winter Cycle/            (Book 1 - Frost, Book 2 - Thaw)
+ *   Ebooks/                      a second library folder: three EPUBs with tall covers of their own (`buildDemoEbooks`)
+ *
+ * and folders that are not chosen (`addDemoFolders`): Radio plays and Photos in My Drive, Book club shared by someone else.
  *
  * A file book's id is the audio file's id (m4b rule 1); a folder book's id is
  * its folder's id (mp3 rule 3). `DEMO_IDS` names the books with known states.
  */
 import type { DriveNode } from '../core/types';
+import type { FakeDrive } from './fakeDrive';
+import { makeEpub, type EpubOptions } from './makeEpub';
 
 export type DemoAudio = 'chapters.m4b' | 'id3-chap.mp3' | 'vbr-xing.mp3' | 'cbr-no-xing.mp3';
 export const DEMO_AUDIO: DemoAudio[] = ['chapters.m4b', 'id3-chap.mp3', 'vbr-xing.mp3', 'cbr-no-xing.mp3'];
@@ -21,6 +26,7 @@ export const DEMO_AUDIO: DemoAudio[] = ['chapters.m4b', 'id3-chap.mp3', 'vbr-xin
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const TIME = '2026-12-01T00:00:00Z';
 export const DEMO_ROOT = 'demo-root';
+export const DEMO_EBOOKS_ROOT = 'demo-ebooks';
 export const DEMO_EMPTY_ROOT = 'demo-empty-root';
 
 export const DEMO_IDS = {
@@ -32,6 +38,10 @@ export const DEMO_IDS = {
   unavailable: 'demo-gone',
   /** Only in the `chapters` scenario: 12 chapters, badly named. */
   chapters: 'demo-ribbonwood',
+  /** Ebooks: a plain one, one with narration, and one that is protected. */
+  ebook: 'demo-paper-compass',
+  narrated: 'demo-tidewater',
+  locked: 'demo-glass-orchard',
 } as const;
 
 interface DemoBookSpec {
@@ -102,6 +112,36 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
     ]),
   ]);
   return { tree, audioFor, coverHues };
+}
+
+/** The folder with the three ebooks; puts their files into `bytes`. */
+export async function buildDemoEbooks(
+  bytes: Map<string, Uint8Array>,
+  makeCover: (hue: number, shape: 'tall') => Promise<Uint8Array>,
+): Promise<DriveNode> {
+  const add = async (id: string, hue: number, epub: EpubOptions): Promise<DriveNode> => {
+    const data = await makeEpub({ ...epub, cover: { mime: 'image/png', bytes: await makeCover(hue, 'tall') } });
+    bytes.set(id, data);
+    return file(id, `${epub.title}.epub`, 'application/epub+zip', DEMO_EBOOKS_ROOT, data.length);
+  };
+  return folder(DEMO_EBOOKS_ROOT, 'Ebooks', null, [
+    await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow' }),
+    await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000 }),
+    await add(DEMO_IDS.locked, 50, { title: 'The Glass Orchard', author: 'Mira Holt', drm: true }),
+  ]);
+}
+
+/** Folders to add on Settings › Library folders. */
+export async function addDemoFolders(drive: FakeDrive, audio: Uint8Array): Promise<void> {
+  const plays = drive.addFolder('root', 'Radio plays', 'demo-plays').id;
+  for (const name of ['The Night Ferry', 'Signal Hill']) {
+    drive.addFile(drive.addFolder(plays, name).id, { name: `${name}.mp3`, mimeType: 'audio/mpeg', bytes: audio });
+  }
+  drive.addFolder('root', 'Photos', 'demo-photos');
+  const club = drive.addFolder('root', 'Book club', 'demo-club');
+  Object.assign(club, { parents: [], sharedWithMe: true });
+  const bytes = await makeEpub({ title: 'Harbour Lights', author: 'Ines Calder' });
+  drive.addFile(club.id, { name: 'Harbour Lights.epub', mimeType: 'application/epub+zip', bytes });
 }
 
 /**

@@ -17,9 +17,11 @@
  * - changes.list paging always sends `pageToken`; a 400/404 (or 410) mentioning
  *   the page token raises `SyncTokenGoneError` so the scanner falls back to a
  *   full scan (plan 1.1 Task 1 finding #3 — Drive v3 has no `syncToken`).
+ * - Reads of metadata and small texts are given up after a minute per attempt (`inTime`).
  */
 import { timeOf } from '../sync/records';
 import type { DriveNode } from '../types';
+import { inTime } from './timeLimit';
 
 export interface TokenProvider {
   getToken(forceRefresh?: boolean): Promise<string>;
@@ -83,7 +85,7 @@ const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const CHANGES_URL = 'https://www.googleapis.com/drive/v3/changes';
 /** A3: every file request includes `trashed` in its fields. */
 const FILE_FIELDS =
-  'id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed,shortcutDetails(targetId,targetMimeType)';
+  'id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed,ownedByMe,shortcutDetails(targetId,targetMimeType)';
 const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 /** Plan 1.2 Task 7 (m9): server errors back off like rate limits. */
 const RETRY_5XX = new Set([500, 502, 503, 504]);
@@ -102,6 +104,7 @@ interface RawFile {
   modifiedTime: string;
   parents?: string[];
   trashed?: boolean;
+  ownedByMe?: boolean;
   shortcutDetails?: { targetId?: string; targetMimeType?: string };
 }
 
@@ -109,6 +112,13 @@ interface RawChange {
   fileId: string;
   removed?: boolean;
   file?: RawFile;
+}
+
+interface SendOptions {
+  /** Asked before every attempt. */
+  mayWrite?: () => Promise<boolean>;
+  /** Each attempt comes whole, or is given up after a minute. */
+  limited?: boolean;
 }
 
 interface AppFileEntry {
@@ -160,6 +170,7 @@ function toNode(raw: RawFile): DriveNode {
     modifiedTime: raw.modifiedTime,
     parentId: raw.parents?.[0] ?? null,
     trashed: raw.trashed,
+    ...(raw.ownedByMe === false ? { ownedByMe: false as const } : {}),
   };
 }
 
@@ -185,12 +196,21 @@ export class DriveClient {
   // ---------------------------------------------------------------- library
 
   /** All pages of a folder's non-trashed children. */
-  async listChildren(folderId: string): Promise<DriveNode[]> {
+  listChildren(folderId: string): Promise<DriveNode[]> {
+    return this.listFiles(`'${folderId}' in parents and trashed=false`);
+  }
+
+  /** Plan 4.1: the folders that others share with this account. */
+  listSharedFolders(): Promise<DriveNode[]> {
+    return this.listFiles(`sharedWithMe=true and mimeType='${FOLDER_MIME}' and trashed=false`);
+  }
+
+  private async listFiles(q: string): Promise<DriveNode[]> {
     const nodes: DriveNode[] = [];
     let pageToken: string | undefined;
     do {
       const params = new URLSearchParams({
-        q: `'${folderId}' in parents and trashed=false`,
+        q,
         fields: `nextPageToken,files(${FILE_FIELDS})`,
         pageSize: '1000',
       });
@@ -221,7 +241,7 @@ export class DriveClient {
   }
 
   async readText(id: string): Promise<string> {
-    const res = await this.request(`${FILES_URL}/${id}?alt=media`);
+    const res = await this.request(`${FILES_URL}/${id}?alt=media`, undefined, { limited: true });
     return res.text();
   }
 
@@ -316,7 +336,7 @@ export class DriveClient {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: text,
-      }, mayWrite);
+      }, { mayWrite });
       const meta = (await res.json()) as { id: string; modifiedTime: string };
       this.appFiles.set(name, { fileId: meta.id ?? entry.fileId, modifiedTime: meta.modifiedTime });
       return { version: meta.modifiedTime };
@@ -331,7 +351,7 @@ export class DriveClient {
       method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
       body,
-    }, mayWrite);
+    }, { mayWrite });
     const meta = (await res.json()) as { id: string; modifiedTime: string };
     this.appFiles.set(name, { fileId: meta.id, modifiedTime: meta.modifiedTime });
     return { version: meta.modifiedTime };
@@ -425,12 +445,17 @@ export class DriveClient {
     return this.appFiles.get(name);
   }
 
-  private async send(url: string, init: RequestInit | undefined, mayWrite?: () => Promise<boolean>): Promise<Response> {
+  private async send(url: string, init: RequestInit | undefined, { mayWrite, limited }: SendOptions): Promise<Response> {
     const token = await this.tokens.getToken();
     if (mayWrite && !(await mayWrite())) throw new WriteHeldBackError();
     const headers = new Headers(init?.headers);
     headers.set('Authorization', `Bearer ${token}`);
-    return this.fetchFn(url, { ...init, headers });
+    if (!limited) return this.fetchFn(url, { ...init, headers });
+    return inTime(async (signal) => {
+      const res = await this.fetchFn(url, { ...init, headers, signal });
+      const { status, statusText } = res;
+      return new Response(await res.arrayBuffer(), { status, statusText, headers: res.headers });
+    });
   }
 
   private async isRateLimited(res: Response): Promise<boolean> {
@@ -457,13 +482,13 @@ export class DriveClient {
     return false;
   }
 
-  private async request(url: string, init?: RequestInit, mayWrite?: () => Promise<boolean>): Promise<Response> {
+  private async request(url: string, init?: RequestInit, opts: SendOptions = {}): Promise<Response> {
     for (let attempt = 0; ; attempt++) {
-      let res = await this.send(url, init, mayWrite);
+      let res = await this.send(url, init, opts);
       if (res.status === 401) {
         // Review Focus 1: one silent refresh and one retry; a second 401 is fatal.
         await this.tokens.getToken(true);
-        res = await this.send(url, init, mayWrite);
+        res = await this.send(url, init, opts);
         if (res.status === 401) throw new AuthExpiredError();
       }
       if (res.status === 410) throw new SyncTokenGoneError();
@@ -489,8 +514,9 @@ export class DriveClient {
     }
   }
 
-  private async json<T>(url: string, init?: RequestInit): Promise<T> {
-    const res = await this.request(url, init);
+  /** Only for reading. */
+  private async json<T>(url: string): Promise<T> {
+    const res = await this.request(url, undefined, { limited: true });
     return (await res.json()) as T;
   }
 }

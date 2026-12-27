@@ -18,6 +18,7 @@
   import PlayerMenu from '../components/PlayerMenu.svelte';
   import BookMenu from '../components/BookMenu.svelte';
   import PlayerSheets from '../components/PlayerSheets.svelte';
+  import CoverArt from '../components/CoverArt.svelte';
   import PlayerBackdrop from '../components/player/PlayerBackdrop.svelte';
   import AudioWave from '../components/player/AudioWave.svelte';
   import BookProgress from '../components/player/BookProgress.svelte';
@@ -31,7 +32,7 @@
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { orderedSeriesBooks } from '../libraryView';
+  import { orderedSeriesAudiobooks } from '../libraryView';
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
   import { draggable } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
@@ -69,7 +70,7 @@
   const author = $derived(entry?.meta?.author);
   const bookNumber = $derived((() => {
     if (!series || !book) return 1;
-    const idx = orderedSeriesBooks($library, series.id).findIndex((b) => b.id === book.id);
+    const idx = orderedSeriesAudiobooks($library, series.id).findIndex((b) => b.id === book.id);
     return idx >= 0 ? idx + 1 : 1;
   })());
   const chIndex = $derived(st?.chapterIndex ?? 0);
@@ -469,7 +470,7 @@
 
             <div class="player-cover-wrap" bind:this={coverEl}>
               {#if coverUrl}
-                <img class="player-cover" src={coverUrl} alt={`Cover of ${book?.title ?? 'the book'}`} draggable="false" />
+                <CoverArt bookId={st.bookId} title={book?.title ?? ''} class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
               {:else}
                 <div class="player-cover player-cover-placeholder">
                   <span>{book?.title ?? ''}</span>

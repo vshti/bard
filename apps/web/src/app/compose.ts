@@ -9,13 +9,14 @@
  */
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
-import type { Book, DriveNode, Overrides } from '../core/types';
+import { isEbook, type Book, type DriveNode, type Library, type Overrides } from '../core/types';
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
-import { buildLibrary } from '../core/library/classify';
+import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
-import { LibraryIndex, needsReading } from '../core/library/index';
-import { LibraryScanner, TREE_KEY } from '../core/library/scan';
-import { DriveClient } from '../core/drive/driveClient';
+import { hasOwnNames, LibraryIndex, needsReading } from '../core/library/index';
+import { rootIdsOf, withRoots } from '../core/library/roots';
+import { LibraryScanner, NothingReadError, type ScanResult } from '../core/library/scan';
+import { AuthExpiredError, DriveClient } from '../core/drive/driveClient';
 import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
 import { partsOfEntry } from '../core/sync/place';
@@ -39,6 +40,9 @@ import {
   controllerState,
   downloadStates,
   downloadedIds,
+  folderNames,
+  folderProblems,
+  folderScans,
   getAppContext,
   indexEntries,
   isReady,
@@ -58,11 +62,13 @@ import {
   sleepExtended,
   type AppContext,
 } from '../ui/stores/app';
+import { coverLook } from '../ui/coverLook';
 import { describeSignInError } from '../ui/signInErrors';
 import { loadDeviceIdentity } from './device';
 import { installLifecycle, startAutoRefresh } from './lifecycle';
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
+import { createOpenings } from './openings';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
@@ -128,16 +134,19 @@ export interface StartAppOptions {
 
 export { runPool } from './pool';
 
+const FOLDER_NAMES_KEY = 'library-folder-names';
+
 /**
  * The books in the library now, with their best title (M6's `lastTitle`).
- * Without edits: `ShownBooks` lays those over what is remembered, so they can
- * still change, or be reset, once the book has gone.
+ * An ebook's is the one it has in the library. Without edits: `ShownBooks`
+ * lays those over what is remembered, so they can still change, or be reset,
+ * once the book has gone.
  */
 function currentTitles(books: ShownBooks): Record<string, KnownTitle> {
   const current: Record<string, KnownTitle> = {};
-  for (const b of Object.values(books.rawLibrary()?.books ?? {})) {
+  for (const b of Object.values(books.unedited()?.books ?? {})) {
     const meta = books.rawEntry(b.id)?.meta;
-    current[b.id] = { title: meta?.title || b.title, ...(meta?.author ? { author: meta.author } : {}) };
+    current[b.id] = { title: (!isEbook(b) && meta?.title) || b.title, ...(meta?.author ? { author: meta.author } : {}) };
   }
   return current;
 }
@@ -173,7 +182,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const drive = new DriveClient(auth, deps.fetchFn);
   const remote = driveAppDataStore(drive);
   const device = await loadDeviceIdentity(local);
-  let rootIdCache = (await local.get<string>('library-root')) ?? null;
+  /** The folders last known, for settings that name none. */
+  let lastRootIds = await local.get<string>('library-root').then((id) => (id ? [id] : []));
   const sync = new SyncEngine(remote, local, device, deps.now, (bookId) => {
     const entry = books.rawEntry(bookId);
     return entry && partsOfEntry(entry);
@@ -227,7 +237,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     const entry = get(indexEntries)[bookId];
     if (book && entry) void controller.updateDetails(book, entry);
   };
-  const books = createShownBooks({ edits, covers, onEditedCover: tellPlayer });
+  const openings = createOpenings();
+  replaceDisposer('openings', openings.stop);
+  const books = createShownBooks({ edits, covers, local, look: coverLook, ready: openings.over, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {
@@ -302,7 +314,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // Another refresh may have taken the change in and not shown it yet.
       if (!(await ctx.refreshLibrary())) await ctx.loadCachedLibrary();
       const raw = books.rawBook(bookId);
-      if (!raw) return null;
+      if (!raw || isEbook(raw)) return null;
       const entry = await index.ensure(raw);
       return { entry: books.shown(entry), opened: () => books.opened(entry) };
     };
@@ -311,13 +323,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     return Promise.race([look(), tooLate]).finally(() => clearTimeout(timer));
   };
 
-  /** Replaces the guessed lengths of a book, if its files can be read. Never rejects. */
+  /** Replaces the guessed lengths of a book, or the guessed names of an ebook, if its files can be read. Never rejects. */
   const readAgain = async (bookId: string): Promise<void> => {
     const book = books.rawBook(bookId);
     if (!book || auth.state() !== 'signed-in' || navigator.onLine === false) return;
     try {
       const entry = await index.ensureRead(book);
-      if (needsReading(entry)) return;
+      if (!hasOwnNames(entry)) return;
       books.addEntry(entry);
       await books.showCover(bookId, true);
     } catch {
@@ -328,6 +340,23 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   /** Builds are numbered as they start: an older one that ends later is dropped. */
   let buildsStarted = 0;
   let buildShown = 0;
+  const showTrees = async (build: number, trees: DriveNode[], opts?: { localOnly?: boolean; old?: string[] }): Promise<Library> => {
+    // Plan 1.1 Task 9: overrides are cached locally, so an offline build
+    // keeps merges/splits; a failed read never means "no overrides".
+    let overrides: Overrides;
+    try {
+      if (opts?.localOnly) throw new Error('local only');
+      overrides = await loadOverrides(remote);
+      await local.set(OVERRIDES_KEY, overrides);
+    } catch {
+      overrides = (await local.get<Overrides>(OVERRIDES_KEY)) ?? { schemaVersion: 1, split: [], merge: [] };
+    }
+    if (build > buildShown) {
+      buildShown = build;
+      books.setLibrary(buildLibraryOf(trees, overrides, opts?.old));
+    }
+    return get(library);
+  };
 
   /** C1: bumped by every `openBook` call, before any await. */
   let openTicket = 0;
@@ -367,57 +396,65 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     backButton: platform.backButton,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
-    getRootId: () => get(settings).libraryRootId ?? rootIdCache,
-    setRootId: async (requested) => {
+    getRootIds: () => {
+      const ids = rootIdsOf(get(settings));
+      return ids.length > 0 ? ids : lastRootIds;
+    },
+    getRootId: () => ctx.getRootIds()[0] ?? null,
+    setRootId: async (requested, name) => {
       // A4: never store Drive's `root` alias; resolve it to My Drive's real id.
       const id = requested === 'root' ? (await drive.getFile('root')).id : requested;
-      rootIdCache = id;
-      await local.set('library-root', id);
-      try {
-        await ctx.persistSettings({ ...get(settings), libraryRootId: id });
-      } catch {
-        // Offline write: kept locally; syncSettings sends it later.
-      }
+      const ids = ctx.getRootIds();
+      await ctx.setRootIds([id, ...(ids.includes(id) ? ids.filter((other) => other !== id) : ids.slice(1))], name ? { [id]: name } : {});
+    },
+    setRootIds: async (ids, picked = {}) => {
+      const next = withRoots(get(settings), ids);
+      lastRootIds = ids;
+      const names = Object.fromEntries(Object.entries({ ...get(folderNames), ...picked }).filter(([id]) => ids.includes(id)));
+      folderNames.set(names);
+      // Offline write: kept locally; syncSettings sends it later.
+      const stored = ctx.persistSettings(next).catch(() => {});
+      await local.set('library-root', ids[0]);
+      await local.set(FOLDER_NAMES_KEY, names);
+      await stored;
     },
     persistSettings: settingsSync.persistSettings,
     syncSettings: settingsSync.syncSettings,
-    buildFromTree: async (tree, opts) => {
-      // Plan 1.1 Task 9: overrides are cached locally, so an offline build
-      // keeps merges/splits; a failed read never means "no overrides".
-      const build = ++buildsStarted;
-      let overrides: Overrides;
-      try {
-        if (opts?.localOnly) throw new Error('local only');
-        overrides = await loadOverrides(remote);
-        await local.set(OVERRIDES_KEY, overrides);
-      } catch {
-        overrides = (await local.get<Overrides>(OVERRIDES_KEY)) ?? { schemaVersion: 1, split: [], merge: [] };
-      }
-      if (build > buildShown) {
-        buildShown = build;
-        books.setLibrary(buildLibrary(tree, overrides));
-      }
-      return get(library);
-    },
+    buildFromTrees: (trees, opts) => showTrees(++buildsStarted, trees, opts),
     loadCachedLibrary: async (opts) => {
-      const tree = await local.get<DriveNode>(TREE_KEY);
-      if (!tree) return false;
-      await ctx.buildFromTree(tree, opts);
+      const build = ++buildsStarted; // before the trees are read: a refresh meanwhile has newer ones
+      const { trees, old } = await scanner.cached(ctx.getRootIds());
+      if (trees.length === 0) return false;
+      await showTrees(build, trees, { ...opts, old });
       return true;
     },
-    refreshLibrary: async () => {
-      const rootId = get(settings).libraryRootId ?? rootIdCache;
-      if (!rootId) return false;
-      const { tree, changed } = await scanner.refresh(rootId);
-      // Rebuild on changes, and whenever the store doesn't hold this tree yet
+    refreshLibrary: async (onProgress) => {
+      const rootIds = ctx.getRootIds();
+      if (rootIds.length === 0) return false;
+      // A folder may have been removed meanwhile.
+      const isChosen = (id: string): boolean => ctx.getRootIds().includes(id);
+      const tell = (problems: ScanResult['problems']): void =>
+        folderProblems.set(Object.fromEntries(Object.entries(problems).filter(([id]) => isChosen(id))));
+      const { trees, old, problems, changed } = await scanner.refresh(rootIds, onProgress).catch((e: unknown) => {
+        if (!(e instanceof NothingReadError)) throw e;
+        // Without a connection or a session it is not about the folders.
+        if (isNetworkError(e.cause) || e.cause instanceof AuthExpiredError) throw e.cause;
+        tell(e.problems);
+        throw e;
+      });
+      const still = trees.filter((t) => isChosen(t.id));
+      tell(problems);
+      // Rebuild on changes, and whenever the store doesn't hold these folders yet
       // (first build, or a cache miss at startup): finding #4.
-      if (changed || get(library).rootId !== tree.id) {
-        await ctx.buildFromTree(tree);
+      const shown = get(library).roots?.map((r) => r.id) ?? [];
+      if (still.length > 0 && (changed || shown.join() !== still.map((t) => t.id).join())) {
+        await ctx.buildFromTrees(still, { old });
         ctx.primeCovers();
       }
       return changed;
     },
     openBook: async (book, { toLook = false } = {}) => {
+      if (isEbook(books.rawBook(book.id) ?? book)) throw new Error('An ebook has nothing to play');
       // Plan 1.1 Task 6: without a service worker no audio URL can load —
       // refuse with the reason instead of failing silently.
       // C1 (found by the plan 1.2 smoke test): the tap order is fixed here,
@@ -457,6 +494,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           visit = now;
         }
         books.opened(entry);
+        void books.showCover(book.id); // the others wait for this opening
         // As they show now: an edit may have come meanwhile.
         const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
         // Plan 1.6.1: a guess is read again behind it, for the next opening.
@@ -469,6 +507,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         if (tries === OPEN_TRIES) throw new Error('The player does not say who has it.');
       }
     },
+    dropOpening: () => void openTicket++,
     loadProgress: async () => {
       const { records, titles } = await loadProgressView(remote, local, currentTitles(books));
       progressByBook.set(records);
@@ -485,10 +524,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
       void runPool(ids, 2, async (bookId) => {
+        await openings.over();
         const book = books.rawBook(bookId);
         if (!book) return;
         try {
-          books.addEntry(await index.ensure(book));
+          books.addEntry(await index.ensure(book), { together: true });
         } catch {
           // No index for this book — it may still have an edited cover.
         }
@@ -497,13 +537,17 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Plan 1.6.1: then the guesses, so that no cover waits for them.
         runPool(ids, 2, async (bookId) => {
           const entry = index.all()[bookId];
-          if (entry && needsReading(entry)) await readAgain(bookId);
+          if (!entry || !needsReading(entry)) return;
+          await openings.over();
+          await readAgain(bookId);
         }),
       );
     },
   };
   ctx.services = createServices(ctx);
   ctx.handover = platform.createHandover?.(ctx);
+  const { openBook } = ctx;
+  ctx.openBook = (book, opts) => openings.during(() => openBook(book, opts));
   tellFailedOpens(ctx);
   playerTrouble.set(null);
   silence.set(null);
@@ -545,7 +589,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   // written back until a read succeeds.
   // Plan 1.2 Task 8: the remote read (`syncSettings`) runs with startup's network work.
   settings.set({ ...DEFAULT_SETTINGS, ...((await local.get<Settings>(SETTINGS_KEY)) ?? {}) });
-  if (ctx.getRootId()) rootIdCache = ctx.getRootId();
+  lastRootIds = ctx.getRootIds();
+  folderProblems.set({});
+  folderScans.set({});
+  folderNames.set((await local.get<Record<string, string>>(FOLDER_NAMES_KEY)) ?? {});
 
   return ctx;
 }
@@ -555,7 +602,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
  * only when the place in the open book is what stops it: other failures show on the player.
  */
 function tellFailedOpens(ctx: AppContext): void {
-  const { openBook } = ctx;
+  const { openBook, dropOpening } = ctx;
   let taps = 0;
   /** Where the listener was told. */
   let toldAt = '';
@@ -579,6 +626,11 @@ function tellFailedOpens(ctx: AppContext): void {
     stopPlays();
     globalThis.window?.removeEventListener('hashchange', onHashChange);
   });
+  ctx.dropOpening = () => {
+    taps++;
+    openFailed.set(null);
+    dropOpening();
+  };
   ctx.openBook = async (book, opts) => {
     const tap = ++taps;
     openFailed.set(null);
@@ -611,6 +663,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   libraryStatus.set('refreshing');
   try {
     await ctx.index.load();
+    ctx.books.setEntries(ctx.index.all());
   } catch {
     // Offline: priming will populate entries as books are opened.
   }
@@ -621,7 +674,8 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
     changed = await ctx.refreshLibrary();
   } catch (e) {
     failed = true;
-    libraryStatus.set(isNetworkError(e) ? 'offline' : 'error');
+    // Drive answered, only not with these folders: `folderProblems` says so.
+    libraryStatus.set(e instanceof NothingReadError ? 'ok' : isNetworkError(e) ? 'offline' : 'error');
   }
   if (!failed) libraryStatus.set('ok');
   // The first paint used the cached overrides; apply Drive's if they moved.

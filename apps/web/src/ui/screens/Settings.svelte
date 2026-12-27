@@ -6,7 +6,7 @@
    * the document in `settings.json` (last-write-wins across devices).
    */
   import { onMount } from 'svelte';
-  import { getAppContext, library, platformHas, settings, signOutState, type Settings } from '../stores/app';
+  import { getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
 
@@ -44,11 +44,6 @@
     const done = await ctx.services.signOut();
     // Also when the phone could not store it: nobody is signed in now, and the message stays.
     if (done || ctx.auth.state() === 'signed-out') location.hash = target;
-  }
-
-  /** An explicit step keeps the guard from bouncing a configured device home. */
-  function repickFolder(): void {
-    location.hash = '#/setup/folder';
   }
 
   /**
@@ -192,7 +187,7 @@
   <section class="card set-advanced">
     <h2>Advanced</h2>
     <div class="set-advanced-actions">
-      <button class="set-link-row" onclick={repickFolder}>Library folder: {$library.rootName ?? 'not set'} <Icon name="chevron-right" size={14} /></button>
+      <button class="set-link-row" onclick={() => (location.hash = '#/settings/folders')}>Library folders: {$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')} <Icon name="chevron-right" size={14} /></button>
       {#if $platformHas.ownKey}
         <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
       {/if}

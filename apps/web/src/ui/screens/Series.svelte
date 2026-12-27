@@ -1,14 +1,13 @@
 <script lang="ts">
 import {
-  coverUrls,
   downloadedIds,
   indexEntries,
   library,
   openAndShow,
-  placeholderGradient,
   progressByBook,
   type Book,
 } from '../stores/app';
+import CoverArt from '../components/CoverArt.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
 import { goBack } from '../stores/layout';
 import { allSeriesBooks, bookStatusText, filterSeries, orderedSeriesBooks, seriesCountText, seriesSummary } from '../libraryView';
@@ -56,12 +55,6 @@ function rowText(book: Book): string {
   return parts.join(' · ');
 }
 
-function coverStyle(bookId: string | undefined): string {
-  if (!bookId) return 'background: var(--glass)';
-  const url = $coverUrls[bookId];
-  return url ? `background-image: url("${url}")` : `background: ${placeholderGradient(bookId)}`;
-}
-
 function back(): void {
   goBack(series?.parentSeriesId ? `#/series/${series.parentSeriesId}` : '#/library');
 }
@@ -76,7 +69,11 @@ function back(): void {
         {#each children as child (child.id)}
           <li>
             <a class="series-row" href={`#/series/${child.id}`}>
-              <span class="row-cover" style={coverStyle(child.summary.coverBookId)} aria-hidden="true"></span>
+              {#if child.summary.coverBookId}
+                <CoverArt bookId={child.summary.coverBookId} title={child.title} class="row-cover" />
+              {:else}
+                <span class="row-cover" style="background: var(--glass)" aria-hidden="true"></span>
+              {/if}
               <span class="row-text">{child.title} · {seriesCountText(child.summary)}</span>
               <span class="row-chev" ><Icon name="chevron-right" size={18} /></span>
             </a>
@@ -85,7 +82,7 @@ function back(): void {
         {#each books as book (book.id)}
           <li>
             <button class="series-row" onclick={() => void openAndShow(book)}>
-              <span class="row-cover" style={coverStyle(book.id)} aria-hidden="true"></span>
+              <CoverArt bookId={book.id} title={book.title} class="row-cover" />
               <span class="row-text">{rowText(book)}</span>
             </button>
           </li>

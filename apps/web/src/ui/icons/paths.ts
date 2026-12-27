@@ -41,7 +41,12 @@ export type IconName =
   | 'merge'
   | 'info'
   | 'folder'
-  | 'edit';
+  | 'edit'
+  | 'book'
+  | 'headphones'
+  | 'search'
+  | 'paste'
+  | 'picture';
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
@@ -81,6 +86,11 @@ export const ICON_NAMES = [
   'info',
   'folder',
   'edit',
+  'book',
+  'headphones',
+  'search',
+  'paste',
+  'picture',
 ] as const satisfies readonly IconName[];
 
 /**
@@ -217,6 +227,18 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   folder: ['M4 7 C4 6.4 4.4 6 5 6 H9.5 L11.5 8.5 H19 C19.6 8.5 20 8.9 20 9.5 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 Z'],
   // A pencil.
   edit: ['M5 19 L6 15 L15.6 5.4 C16.4 4.6 17.7 4.6 18.5 5.4 C19.4 6.3 19.4 7.6 18.5 8.4 L9 18 Z', 'M13.6 7.4 L16.6 10.4'],
+  // An open book: two pages and the fold.
+  book: ['M12 6.5 C10 5 7 4.6 4 5 V18 C7 17.6 10 18 12 19.5 C14 18 17 17.6 20 18 V5 C17 4.6 14 5 12 6.5 Z', 'M12 6.5 V19.5'],
+  // Headphones: the band and two cups.
+  headphones: [
+    'M4.5 14 V12 A7.5 7.5 0 0 1 19.5 12 V14',
+    'M4.5 14 H7 V19.5 H6 C5.2 19.5 4.5 18.8 4.5 18 Z',
+    'M19.5 14 H17 V19.5 H18 C18.8 19.5 19.5 18.8 19.5 18 Z',
+  ],
+  // A magnifier, a clipboard, and a framed picture with hills and a sun.
+  search: ['M10.5 4.5 A6 6 0 1 1 10.5 16.5 A6 6 0 1 1 10.5 4.5 Z', 'M15 15 L19.5 19.5'],
+  paste: ['M8 5.5 H6 V20 H18 V5.5 H16', 'M9 4 H15 V7.5 H9 Z'],
+  picture: ['M4 6 H20 V18 H4 Z', 'M4 15.5 L9 11 L13 14.8 L15.5 12.5 L20 16.5', 'M15.5 9.2 H15.6'],
 };
 
 /** Icons drawn as a filled shape rather than a stroke outline. */

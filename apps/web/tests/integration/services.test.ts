@@ -3,7 +3,8 @@
  * Plan 1.2 Task 4 — app services (I2, m16, M9 clear cache).
  */
 import { get } from 'svelte/store';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { COVER_LOOKS_KEY } from '../../src/core/library/covers';
 import { controllerState, library, progressByBook } from '../../src/ui/stores/app';
 import { BOOK, bootDevice, newDevice, openPlain, remoteRecord, totalMs } from './devices';
 import { FakeDrive } from './fakeDrive';
@@ -81,8 +82,12 @@ it('clearCache keeps queued progress', async () => {
   await app.ctx.controller.seekBook(pos);
   await app.ctx.controller.saveNow();
   await app.ctx.sync.flush();
+  await app.ctx.local.set(COVER_LOOKS_KEY, {});
+  const clearLooks = vi.spyOn(app.ctx.books, 'clearLooks');
   await app.ctx.services.clearCache();
-  expect(await app.ctx.local.get('library-tree')).toBeUndefined();
+  expect(clearLooks).toHaveBeenCalledOnce();
+  expect(await app.ctx.local.get('library-trees')).toBeUndefined();
+  expect(await app.ctx.local.get(COVER_LOOKS_KEY)).toBeUndefined();
   drive.offline = false;
   await app.ctx.sync.flush();
   expect(remoteRecord(drive)!.bookPositionMs).toBe(pos);

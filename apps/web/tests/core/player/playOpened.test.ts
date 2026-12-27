@@ -256,3 +256,57 @@ test('what the listener does while Drive is asked again counts: a pause stays a 
   await tapped;
   expect(phone.state().playing).toBe(false);
 });
+
+/** A new book is open, and Play began while Drive was still asked. */
+async function playsBeforeTheAnswer() {
+  const drive = new Drive();
+  const d = device(drive, 'phone');
+  await d.open(FILES);
+  await settle();
+  const ask = d.sync.open.bind(d.sync);
+  let answer!: () => void;
+  const asked = new Promise<void>((resolve) => (answer = resolve));
+  d.sync.open = async (id) => {
+    await asked;
+    return ask(id);
+  };
+  const looked = d.controller.recheck();
+  const tapped = d.controller.togglePlay();
+  await vi.advanceTimersByTimeAsync(2_500);
+  await tapped;
+  expect(d.state().playing).toBe(true);
+  return { d, drive, looked, answer };
+}
+
+test('a new book has no place before anything of it was heard, though Drive answers after the sound began', async () => {
+  const { d, drive, looked, answer } = await playsBeforeTheAnswer();
+  answer();
+  await looked;
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect([d.local(), drive.files.size]).toEqual([undefined, 0]);
+  d.player.hear(0, 1);
+  d.player.pause();
+  await settle();
+  expect(savedAt(d.local())).toBe('f1@1');
+});
+
+test('what was heard before Drive answered is stored with the answer', async () => {
+  const { d, looked, answer } = await playsBeforeTheAnswer();
+  d.player.hear(0, 1);
+  answer();
+  await looked;
+  await settle();
+  expect(savedAt(d.local())).toBe('f1@1');
+});
+
+test('a new book that is opened and started has no place before it is heard, nor when it is paused while it still loads', async () => {
+  const d = device(new Drive(), 'phone');
+  await d.open(FILES); // `loading`, then `paused`
+  await d.controller.togglePlay();
+  await settle();
+  expect(d.local()).toBeUndefined();
+  d.player.emit('loading');
+  d.player.emit('paused');
+  await settle();
+  expect([d.state().playing, d.local()]).toEqual([false, undefined]);
+});

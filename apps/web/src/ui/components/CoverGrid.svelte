@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Book, Library, Series } from '../stores/app';
   import {
-    coverUrls,
     downloadedIds,
     getAppContext,
     library,
@@ -19,11 +18,13 @@
   // series collapses into a single stacked tile (A8); filtered views stay flat.
   // Plan 1.2 Task 10: `seriesIds` renders those series as tiles (the Series
   // chip and the series index).
+  // Plan 4.1 Task 6: `shape` is the covers', tall where all books are ebooks.
   let {
     books = [],
     grouped = false,
     seriesIds = undefined,
-  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[] } = $props();
+    shape = 'square',
+  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[]; shape?: 'square' | 'tall' } = $props();
 
   // Task 16: long-press (600 ms) or right-click opens the book/series menu.
   let menuBook = $state<Book | null>(null);
@@ -33,19 +34,19 @@
   let pressTimer: ReturnType<typeof setTimeout> | null = null;
 
   type Tile =
-    | { kind: 'series'; key: string; id: string; title: string; countText: string; coverUrl: string | undefined }
+    | { kind: 'series'; key: string; id: string; title: string; countText: string; coverBookId: string | undefined }
     | { kind: 'book'; key: string; book: Book };
 
   function flatTiles(list: Book[]): Tile[] {
     return list.map((book) => ({ kind: 'book', key: book.id, book }));
   }
 
-  // NOTE: the derived value below must reference `grouped`, `books`,
-  // `$library` and `$coverUrls` directly — Svelte only tracks identifiers
-  // inside the expression, not what a helper function reads.
+  // NOTE: the derived value below must reference `grouped`, `books`
+  // and `$library` directly — Svelte only tracks identifiers inside the
+  // expression, not what a helper function reads.
   // Plan 1.2 Task 10 (owner report): a series tile counts every book beneath
   // it, at any depth, and takes the first one's cover.
-  function seriesTile(lib: Library, covers: Record<string, string>, id: string): Tile | undefined {
+  function seriesTile(lib: Library, id: string): Tile | undefined {
     const series = lib.series[id];
     if (!series) return undefined;
     const summary = seriesSummary(lib, id);
@@ -55,30 +56,30 @@
       id,
       title: series.title,
       countText: seriesCountText(summary),
-      coverUrl: summary.coverBookId ? covers[summary.coverBookId] : undefined,
+      coverBookId: summary.coverBookId,
     };
   }
 
-  function groupTiles(lib: Library, covers: Record<string, string>): Tile[] {
+  function groupTiles(lib: Library): Tile[] {
     const out: Tile[] = [];
     for (const item of lib.top) {
       if (item.type === 'book') {
         const book = lib.books[item.id];
         if (book) out.push({ kind: 'book', key: book.id, book });
       } else {
-        const t = seriesTile(lib, covers, item.id);
+        const t = seriesTile(lib, item.id);
         if (t) out.push(t);
       }
     }
     return out;
   }
 
-  function seriesTiles(lib: Library, covers: Record<string, string>, ids: string[]): Tile[] {
-    return ids.map((id) => seriesTile(lib, covers, id)).filter((t): t is Tile => t !== undefined);
+  function seriesTiles(lib: Library, ids: string[]): Tile[] {
+    return ids.map((id) => seriesTile(lib, id)).filter((t): t is Tile => t !== undefined);
   }
 
   const tiles = $derived(
-    seriesIds ? seriesTiles($library, $coverUrls, seriesIds) : grouped ? groupTiles($library, $coverUrls) : flatTiles(books),
+    seriesIds ? seriesTiles($library, seriesIds) : grouped ? groupTiles($library) : flatTiles(books),
   );
 
   function openBook(book: Book): Promise<void> {
@@ -139,19 +140,20 @@
   const menuSeriesObj = $derived(menuSeries ? $library.series[menuSeries.id] : undefined);
 </script>
 
-<div class="grid">
+<div class={['grid', shape === 'tall' && 'grid-tall']}>
   {#each tiles as tile (tile.key)}
     {#if tile.kind === 'series'}
       <SeriesTile
         id={tile.id}
         title={tile.title}
         countText={tile.countText}
-        coverUrl={tile.coverUrl}
+        coverBookId={tile.coverBookId}
         onMenu={(id, el) => seriesMenu(id, el)}
       />
     {:else}
       <BookTile
         book={tile.book}
+        {shape}
         onOpen={tileClick}
         onMenu={(book, el) => bookMenu(book, el)}
         onPressStart={pressStart}

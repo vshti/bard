@@ -2,10 +2,11 @@
 import { applyToEntry, chapterKey, editedCover, chapterNamedAfterBook, editedNames, type BookEdits, type SeriesRef } from '../core/library/edits';
 import type { IndexEntry } from '../core/library/index';
 import { naturalCompare } from '../core/library/naturalSort';
-import type { Library } from '../core/types';
+import { isEbook, type Library } from '../core/types';
 import { bareEntry } from './shownBooks';
 
 export interface BookForEdit {
+  ebook: boolean;
   /** `original` is what Bard shows without the edit. */
   title: { original: string; current: string };
   /** '' = no author. */
@@ -18,7 +19,8 @@ export interface BookForEdit {
   /**
    * Null when the book was never read and can't be read right now. `original`
    * is the name without a chapter edit, but with the title as it is saved now
-   * (see `onlyChapter`). Two chapters at one time share a `key`.
+   * (see `onlyChapter`). Two chapters at one time share a `key`. An ebook's
+   * list is empty.
    */
   chapters: Array<{ key: string; startMs: number; original: string; current: string }> | null;
   /**
@@ -68,6 +70,7 @@ function seriesOptions(raw: Library, shown: Library, own: SeriesRef | null): Boo
 export function bookForEdit(
   bookId: string,
   from: {
+    /** Without the edits, and an ebook with its own title. */
     raw: Library;
     shown: Library;
     entry: IndexEntry | undefined;
@@ -85,6 +88,7 @@ export function bookForEdit(
   const unedited = known ? chapterNamedAfterBook(entry, book.title) : null;
   const series = { original: seriesOf(raw, bookId), current: seriesOf(shown, bookId) };
   return {
+    ebook: isEbook(book),
     // The library's, not the metadata's: that is what tiles and the player show.
     title: { original: book.title, current: shown.books[bookId]?.title ?? book.title },
     author: { original: entry.meta.author ?? '', current: now.meta.author ?? '' },

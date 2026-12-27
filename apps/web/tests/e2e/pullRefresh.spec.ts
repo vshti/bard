@@ -51,7 +51,8 @@ test('an ordinary swipe further down does not refresh', async ({ page }, info) =
 
 const indicator = (page: Page) => page.locator('.pull-indicator');
 const sheets = (page: Page) => page.locator('.sheet, .popover');
-const tile = (page: Page) => page.locator('.tile', { hasText: 'The Quiet Engine' });
+/** On the first screen of a phone. */
+const tile = (page: Page) => page.locator('.tile', { hasText: 'Salt and Starlight' });
 const boxOf = async (l: Locator) => (await l.boundingBox())!;
 const middle = async (l: Locator) => {
   const b = await boxOf(l);

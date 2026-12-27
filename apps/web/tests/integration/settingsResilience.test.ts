@@ -5,10 +5,8 @@
  * in Drive.
  */
 import { get } from 'svelte/store';
-import { expect, it, vi } from 'vitest';
-import { TREE_KEY } from '../../src/core/library/scan';
+import { describe, expect, it, vi } from 'vitest';
 import { saveOverrides } from '../../src/core/sync/settingsStore';
-import type { DriveNode } from '../../src/core/types';
 import { library, settings } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { bootDevice, newDevice } from './devices';
@@ -49,8 +47,8 @@ it('offline relaunch keeps a merge override', async () => {
   const device = newDevice('A');
   const app = await bootDevice(drive, device);
   await saveOverrides(app.ctx.remote, (o) => o.merge.push(ids.dcc));
-  // What BookMenu does after saving an override: rebuild from the cached tree.
-  await app.ctx.buildFromTree((await app.ctx.local.get<DriveNode>(TREE_KEY))!);
+  // What BookMenu does after saving an override: rebuild from the cached trees.
+  await app.ctx.loadCachedLibrary();
   const mergedOnline = Object.values(get(library).books).filter((b) => b.title === 'Dungeon Crawler Carl');
   expect(mergedOnline).toHaveLength(1);
 
@@ -70,4 +68,69 @@ it('a settings change made after going offline mid-session reaches Drive when ba
   drive.offline = false;
   window.dispatchEvent(new Event('online'));
   await vi.waitFor(() => expect(remoteSettings(drive).skipBackMs).toBe(5_000));
+});
+
+describe('settings changed on another device while this one is open', () => {
+  /** What the other device does with Drive's file. */
+  const elsewhere = (drive: FakeDrive, change: (s: Record<string, unknown>) => void): void => {
+    const file = remoteSettings(drive);
+    change(file);
+    drive.writeAppData('settings.json', JSON.stringify(file));
+  };
+  const open = async (drive: FakeDrive, folders: string[] = [ids.root]) => {
+    const app = await bootDevice(drive, newDevice('A'));
+    await app.ctx.setRootIds(folders);
+    return app;
+  };
+
+  it('a change here keeps the folder and the settings that another device has added', async () => {
+    const drive = new FakeDrive();
+    const { ctx } = await open(drive);
+    elsewhere(drive, (s) => Object.assign(s, { libraryRootIds: [ids.root, 'added'], autoDeleteFinished: true }));
+    await ctx.persistSettings({ ...get(settings), skipBackMs: 5_000 });
+    const all = { libraryRootId: ids.root, libraryRootIds: [ids.root, 'added'], autoDeleteFinished: true, skipBackMs: 5_000 };
+    expect(remoteSettings(drive)).toMatchObject(all);
+    expect(get(settings)).toMatchObject(all);
+    // And again, now that this device has written.
+    elsewhere(drive, (s) => Object.assign(s, { libraryRootIds: [ids.root] }));
+    await ctx.persistSettings({ ...get(settings), skipBackMs: 10_000 });
+    expect(remoteSettings(drive)).toMatchObject({ libraryRootIds: [ids.root], skipBackMs: 10_000 });
+  });
+
+  it('keeps its folders when an older Bard has written the file without them', async () => {
+    const drive = new FakeDrive();
+    const { ctx } = await open(drive, [ids.root, 'second']);
+    elsewhere(drive, (s) => {
+      delete s.libraryRootIds;
+      s.skipForwardMs = 45_000;
+    });
+    await ctx.syncSettings();
+    expect(get(settings)).toMatchObject({ libraryRootId: ids.root, libraryRootIds: [ids.root, 'second'], skipForwardMs: 45_000 });
+    await ctx.persistSettings({ ...get(settings), skipBackMs: 5_000 });
+    expect(remoteSettings(drive)).toMatchObject({ libraryRootId: ids.root, libraryRootIds: [ids.root, 'second'], skipForwardMs: 45_000 });
+  });
+
+  it('a folder picked in an older Bard takes the place of the first', async () => {
+    const drive = new FakeDrive();
+    const { ctx } = await open(drive, [ids.root, 'second']);
+    elsewhere(drive, (s) => {
+      delete s.libraryRootIds;
+      s.libraryRootId = 'picked';
+    });
+    await ctx.persistSettings({ ...get(settings), skipBackMs: 5_000 });
+    expect(remoteSettings(drive)).toMatchObject({ libraryRootId: 'picked', libraryRootIds: ['picked', 'second'] });
+    expect(ctx.getRootIds()).toEqual(['picked', 'second']);
+  });
+
+  it('a read that fails leaves the change for later, and writes nothing', async () => {
+    const drive = new FakeDrive();
+    const { ctx } = await open(drive);
+    elsewhere(drive, (s) => (s.autoDeleteFinished = true));
+    drive.offline = true;
+    await ctx.persistSettings({ ...get(settings), skipBackMs: 5_000 });
+    drive.offline = false;
+    expect(remoteSettings(drive)).not.toHaveProperty('skipBackMs', 5_000);
+    await ctx.syncSettings();
+    expect(remoteSettings(drive)).toMatchObject({ autoDeleteFinished: true, skipBackMs: 5_000 });
+  });
 });

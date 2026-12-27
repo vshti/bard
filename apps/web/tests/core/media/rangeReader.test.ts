@@ -3,7 +3,7 @@
  * a 64-entry LRU of blocks, and truncation at EOF.
  */
 import { expect, test } from 'vitest';
-import { DriveClient, type TokenProvider } from '../../../src/core/drive/driveClient';
+import { DriveClient, RangeNotHonouredError, type TokenProvider } from '../../../src/core/drive/driveClient';
 import { driveRangeReader } from '../../../src/core/media/rangeReader';
 
 /** Serves bytes from an in-memory file and records every readRange call. */
@@ -80,4 +80,11 @@ test('reads at or past EOF return only the available bytes', async () => {
 
   const past = await reader.read(2000, 10);
   expect(past).toEqual(new Uint8Array(0));
+});
+
+test('a file shorter than its stated size ends in an error, not in a read without end', async () => {
+  const drive = new FakeDrive(makeData(1000));
+  const reader = driveRangeReader(drive, { id: 'file1', size: 1200 }, 256);
+  await expect(reader.read(900, 200)).rejects.toThrow(RangeNotHonouredError);
+  await expect(reader.read(1100, 50)).rejects.toThrow(RangeNotHonouredError);
 });

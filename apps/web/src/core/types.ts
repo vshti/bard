@@ -10,6 +10,10 @@ export function audioExt(name: string): AudioExt | null {
   return AUDIO_EXTS.has(ext) ? (ext as AudioExt) : null;
 }
 
+export function isEpubName(name: string): boolean {
+  return /\.epub$/i.test(name);
+}
+
 export interface DriveNode {
   id: string;
   name: string;
@@ -22,6 +26,8 @@ export interface DriveNode {
   parentId: string | null;
   /** A4: a change with file.trashed === true counts as a removal. */
   trashed?: boolean;
+  /** Set when it is someone else's. Not known of a shortcut, nor of what was kept before Bard 4.1. */
+  ownedByMe?: false;
   /**
    * Plan 1.2 Task 7: set when this node is a Drive shortcut. `id`, `mimeType`
    * and `isFolder` are the target's; this is the shortcut file's own id.
@@ -35,12 +41,22 @@ export interface Part {
   name: string;
   ext: AudioExt;
   size: number;
+  /** Drive hasn't said it yet (a shortcut whose target didn't answer); `size` is 0 then. */
+  sizeUnknown?: true;
   durationMs?: number;
   /**
    * Task 9: content identity for the library index's `partsKey`. Copied
    * from the DriveNode at classification time; optional because the plan's
    * Part type predates the index.
    */
+  md5?: string;
+  modifiedTime?: string;
+}
+
+export interface EpubFile {
+  fileId: string;
+  name: string;
+  size: number;
   md5?: string;
   modifiedTime?: string;
 }
@@ -54,6 +70,12 @@ export interface Book {
   seriesIndex: number | null;
   /** Drive file IDs of sidecar files. */
   sidecars: { metadataJson?: string; opf?: string; cover?: string };
+  /** Set on an ebook: `parts` is empty, `kind` is 'file' and `id` is this file's id. */
+  epub?: EpubFile;
+}
+
+export function isEbook(book: Pick<Book, 'epub'>): boolean {
+  return book.epub !== undefined;
 }
 
 export interface Series {
@@ -64,10 +86,25 @@ export interface Series {
   childSeriesIds: string[];
 }
 
+/** A chosen library folder, as far as it was ever read. */
+export interface LibraryRoot {
+  id: string;
+  name: string;
+  /** Null: it is My Drive itself. */
+  location: 'My Drive' | 'Shared with me' | null;
+  /** Every book in it, also one that another chosen folder has too. */
+  bookIds: string[];
+  /** Set when it is inside another chosen folder: the id of that one. */
+  inside?: string;
+}
+
 export interface Library {
+  /** The first chosen folder. */
   rootId: string;
-  /** Plan 1.2 Task 10 (M7): the library folder's name, for the empty-library card. */
+  /** Plan 1.2 Task 10 (M7): its name, for the empty-library card. */
   rootName?: string;
+  /** Plan 4.1: all chosen folders, in their order. */
+  roots?: LibraryRoot[];
   books: Record<string, Book>;
   series: Record<string, Series>;
   top: Array<{ type: 'book' | 'series'; id: string }>;

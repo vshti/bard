@@ -10,7 +10,7 @@ import { REFRESH_INTERVAL_MS } from '../../src/app/lifecycle';
 import { changeEdits, chapterKey, type EditChange } from '../../src/core/library/edits';
 import type { IndexEntry } from '../../src/core/library/index';
 import { LibraryIndex } from '../../src/core/library/index';
-import { TREE_KEY } from '../../src/core/library/scan';
+import { TREES_KEY } from '../../src/core/library/scan';
 import type { CoverImage } from '../../src/core/sync/editStore';
 import type { DriveNode } from '../../src/core/types';
 import { filterBooks, orderedSeriesBooks } from '../../src/ui/libraryView';
@@ -93,8 +93,10 @@ function fromElsewhere(bookId: string, change: EditChange, at = new Date()): voi
 }
 
 /** Until every book has been read once. */
+/** That waits while a book is opened, and for 3 s after. */
+const PRIMED = { timeout: 5_000 };
 async function primed(): Promise<void> {
-  await vi.waitFor(() => expect(Object.keys(get(indexEntries)).length).toBe(Object.keys(get(library).books).length));
+  await vi.waitFor(() => expect(Object.keys(get(indexEntries)).length).toBe(Object.keys(get(library).books).length), PRIMED);
 }
 
 const refocus = (): void => void document.dispatchEvent(new Event('visibilitychange'));
@@ -179,7 +181,8 @@ describe('names', () => {
     // The same file with new content: scanned again, read again.
     drive.getFileRecord(BOOK)!.md5 = 'changed';
     const before = ctx.index.entry(shown())!.partsKey;
-    await ctx.buildFromTree(await ctx.scanner.fullScan(ids.root));
+    await ctx.local.del(TREES_KEY);
+    await ctx.buildFromTrees((await ctx.scanner.refresh([ids.root])).trees);
     ctx.primeCovers();
     await vi.waitFor(() => expect(ctx.index.entry(shown())!.partsKey).not.toBe(before));
     // The screens hand over edited books.
@@ -200,7 +203,7 @@ describe('names', () => {
   it('a save during a rebuild, and two rebuilds at once: the latest of both shows', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await primed();
-    const tree = (await ctx.local.get<DriveNode>(TREE_KEY))!;
+    const tree = (await ctx.scanner.cached([ids.root])).trees[0]!;
     const newer: DriveNode = { ...tree, children: tree.children!.filter((n) => n.id !== 'f-tww') };
     const held = gate();
     const get0 = ctx.remote.get.bind(ctx.remote);
@@ -212,9 +215,9 @@ describe('names', () => {
       }
       return get0(name);
     });
-    const slow = ctx.buildFromTree(tree);
+    const slow = ctx.buildFromTrees([tree]);
     await ctx.services.saveBookEdit(BOOK, { title: { value: 'Tress!' } });
-    await ctx.buildFromTree(newer);
+    await ctx.buildFromTrees([newer]);
     held.open();
     await slow;
     expect(shown().title).toBe('Tress!');
@@ -303,6 +306,26 @@ describe('covers', () => {
     await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual(ORIGINAL));
     await vi.waitFor(async () => expect(await bytesAt(player.metadata?.artworkUrl)).toEqual(ORIGINAL));
     expect((await ctx.services.bookForEdit(ALLOY)).coverEdited).toBe(false);
+  });
+
+  it('a cover found on Open Library shows on another device too, and the site hears nothing of the account', async () => {
+    const asked = vi.fn(async (url: string, _init: RequestInit) =>
+      url.includes('/search.json')
+        ? new Response(JSON.stringify({ docs: [{ cover_i: 11, title: 'Alloy' }] }))
+        : new Response(new Uint8Array([4, 5, 6]), { headers: { 'content-type': 'image/jpeg' } }),
+    );
+    vi.stubGlobal('fetch', asked);
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    expect(asked).not.toHaveBeenCalled(); // before a press
+    const [found] = await ctx.services.findCovers('alloy');
+    const picture = await ctx.services.fetchCover(found!);
+    expect(asked.mock.calls.map(([url]) => new URL(url).host)).toEqual(['openlibrary.org', 'covers.openlibrary.org']);
+    expect(asked.mock.calls.some(([, init]) => 'headers' in init)).toBe(false);
+    await ctx.services.saveBookEdit(ALLOY, {}, image(...new Uint8Array(await picture.arrayBuffer())));
+    await ctx.syncEdits();
+
+    await bootDevice(drive, newDevice('B'));
+    await vi.waitFor(async () => expect(await coverBytes(ALLOY)).toEqual([4, 5, 6]));
   });
 
   it('gives the original while the edited one shows (plan 1.6 Task 4)', async () => {
@@ -604,7 +627,7 @@ describe('a book opened with a guess of its length', () => {
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(theirs);
   });
 
-  it("while it is open, Drive's index changes nothing; the next opening uses it", async () => {
+  it("while it is open, Drive's index changes nothing; the next opening uses it", { timeout: 20_000 }, async () => {
     const theirs = await readElsewhere();
     const saved = drive.appData('library-index.json')!.text;
     drive.writeAppData('library-index.json', 'not yet');
@@ -614,7 +637,7 @@ describe('a book opened with a guess of its length', () => {
     drive.writeAppData('library-index.json', saved);
     await app.ctx.index.load();
     app.ctx.primeCovers();
-    await vi.waitFor(() => expect(Object.values(get(indexEntries)).filter((e) => e.unread)).toHaveLength(1));
+    await vi.waitFor(() => expect(Object.values(get(indexEntries)).filter((e) => e.unread)).toHaveLength(1), PRIMED);
     expect(await sheetChapters(app)).toBe(theirs); // names are given to the real ones
     expect(JSON.stringify(entryOf(EMPIRE).chapters)).toBe(chapters);
     await app.ctx.controller.seekBook(entryOf(EMPIRE).chapters[7]!.startMs);

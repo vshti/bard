@@ -424,6 +424,29 @@ select {
   background: var(--surface-solid);
 }
 
+/* ---------------------------------------------------------------- covers */
+
+/* Plan 4.1 Task 5: `CoverArt` draws every cover, whole in its frame. Another
+ * class gives the frame its size; the colours beside the cover are inline. */
+.cover-art {
+  display: block;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+  object-fit: contain;
+}
+
+/* The cover has the frame's shape, or nearly: to the very edge. */
+.cover-art.fills {
+  background-repeat: repeat; /* a frame of broken pixels has no gap at its border */
+  background-size: cover;
+  object-fit: cover;
+}
+
+.cover-art.tall {
+  aspect-ratio: 2 / 3;
+}
+
 /* ---------------------------------------------------------------- hero */
 
 .hero {
@@ -440,8 +463,12 @@ select {
   border-radius: 12px;
   border: none;
   padding: 0;
-  background-size: cover;
-  background-position: center;
+}
+
+.hero-art {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }
 
 /* Plan 1.2 Task 8: one line each, so a caption arriving late never reflows the hero. */
@@ -556,6 +583,12 @@ select {
   gap: 16px;
 }
 
+/* Plan 4.1 Task 6: tall covers, three beside each other on a phone. */
+.grid-tall {
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 20px 14px;
+}
+
 .tile {
   background: none;
   border: none;
@@ -572,8 +605,6 @@ select {
   width: 100%;
   aspect-ratio: 1;
   border-radius: 12px;
-  background-size: cover;
-  background-position: center;
   overflow: hidden;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
@@ -661,12 +692,40 @@ select {
   font-size: 13px;
 }
 
+/* Plan 4.1 Task 6: what an ebook is, dark enough for the pictures to show on any cover. */
+.ebook-kind {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: flex;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(8, 8, 10, 0.82);
+  color: #fff;
+}
+
+/* The title drawn on a missing cover ends above it. */
+.cover.placeholder:has(.ebook-kind)::after {
+  padding-bottom: 34px;
+}
+
 .tile-title {
   font-size: 14px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A narrow tile: two lines hold most titles. */
+.grid-tall .tile-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Plan 1.2 Task 10 (H2): badge variants. */
@@ -731,8 +790,6 @@ select {
   height: 44px;
   flex: none;
   border-radius: 8px;
-  background-size: cover;
-  background-position: center;
 }
 
 .series-row .row-text {
@@ -793,9 +850,7 @@ select {
 }
 
 .stack-front {
-  background: #242429;
-  background-size: cover;
-  background-position: center;
+  background-color: #242429;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 
@@ -935,8 +990,6 @@ select {
   height: 48px;
   flex-shrink: 0;
   border-radius: 8px;
-  background-size: cover;
-  background-position: center;
 }
 
 .pbar-text {
@@ -1057,6 +1110,10 @@ select {
     gap: 26px 20px;
   }
 
+  .grid-tall {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
   .hero {
     gap: 28px;
     margin-bottom: 40px;
@@ -1104,8 +1161,6 @@ select {
   height: 44px;
   flex-shrink: 0;
   border-radius: 8px;
-  background-size: cover;
-  background-position: center;
 }
 
 .mini-text {
@@ -1393,9 +1448,13 @@ html:has(.player-open .player.flat),
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: cover;
   border-radius: var(--radius);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+}
+
+/* Not the image's own shape, which would stretch the frame. */
+img.player-cover {
+  aspect-ratio: 1;
 }
 
 .player-cover-placeholder {
@@ -1973,8 +2032,6 @@ input[type='range'] {
   width: 38px;
   height: 38px;
   border-radius: 6px;
-  background-size: cover;
-  background-position: center;
 }
 
 .drawer-next-text {
@@ -2584,6 +2641,29 @@ html.sheet-open {
   overflow-wrap: anywhere;
 }
 
+/* ---------------------------------------------------------------- ebook sheet (Plan 4.1 Task 6) */
+
+.ebook-sheet {
+  display: flex;
+  gap: 16px;
+}
+
+.ebook-sheet .cover {
+  flex: none;
+  align-self: flex-start;
+  width: 112px;
+  border-radius: 8px;
+}
+
+.ebook-sheet p {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.ebook-note {
+  color: var(--text-dim);
+}
+
 /* ---------------------------------------------------------------- edit book (Plan 1.6 Task 4) */
 /* Sizes from docs/mockups/edit-book.html; colours and fields as in the rest of the app. */
 
@@ -2656,7 +2736,11 @@ html.sheet-open {
   width: 96px;
   height: 96px;
   border-radius: 10px;
-  object-fit: cover;
+}
+
+.edit-cover.tall {
+  width: 80px;
+  height: 120px;
 }
 
 .edit-cover-actions {
@@ -2722,6 +2806,126 @@ html.sheet-open {
 
 #edit-chapters-offline {
   margin: -8px 0 10px;
+}
+
+/* ---- another cover (Plan 4.1 Task 8) ---- */
+
+.edit-cover-actions .edit-note {
+  align-self: center;
+}
+
+.cover-search {
+  display: grid;
+  gap: 5px;
+}
+
+.cover-search label {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.cover-words {
+  display: grid;
+  grid-template-columns: 1fr 46px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+}
+
+.edit-book .cover-words input,
+.edit-book .cover-words button {
+  height: 44px;
+  background: none;
+  border: 0;
+}
+
+.edit-book .cover-words button {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  color: var(--accent);
+}
+
+/* As high with results as without, so that what is below stays where it is. */
+.cover-results {
+  height: clamp(200px, 35vh, 330px); /* Save stays in sight on a phone */
+  margin-top: 14px;
+  overflow-y: auto;
+}
+
+.cover-results:has(+ .notice.error) {
+  height: clamp(130px, 35vh - 70px, 260px); /* so it does with a message */
+}
+
+.cover-results ul {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 4px; /* room for the ring */
+  list-style: none;
+}
+
+.edit-book .cover-results button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  padding: 0;
+  overflow: hidden;
+  white-space: normal;
+  background: var(--glass);
+  border: 0;
+  border-radius: 8px;
+}
+
+.edit-book .cover-results button[aria-pressed='true'] {
+  outline: 3px solid var(--accent);
+}
+
+.cover-results img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain; /* never cut */
+}
+
+.cover-results button span {
+  max-height: 100%;
+  padding: 6px;
+  overflow: hidden;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.cover-ways {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr); /* the Android app has one way fewer */
+  grid-auto-flow: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.edit-book .cover-ways > * {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 62px;
+  padding: 0 2px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: none;
+  color: var(--text);
+  font-size: clamp(12px, 3.4vw, 13px); /* in one line at 360 px */
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.edit-book fieldset > .notice.error {
+  margin-top: 14px;
 }
 
 /* ---- chapter names (Task 5) ---- */
@@ -2886,17 +3090,12 @@ html.sheet-open {
 
 .set-row {
   display: grid;
-  grid-template-columns: 110px 1fr 48px;
+  /* Not the width a field would like, which is more than a narrow phone has. */
+  grid-template-columns: 110px minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   margin: 14px 0;
   font-size: 14px;
-}
-
-.set-row output {
-  text-align: right;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
 }
 
 .set-check {

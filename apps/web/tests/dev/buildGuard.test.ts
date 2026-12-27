@@ -44,7 +44,7 @@ async function withBuild(mode: string, check: (files: string[]) => Promise<void>
 const textOf = async (files: string[]): Promise<Array<[string, string]>> =>
   Promise.all(files.filter((x) => /\.(js|html|webmanifest)$/.test(x)).map(async (f) => [f, await readFile(f, 'utf8')] as [string, string]));
 
-it('the GITHUB_PAGES build contains no FakeDrive, demo/audio, Capacitor, BardNative or hand-over', async () => {
+it('the GITHUB_PAGES build contains no FakeDrive, demo/audio, Capacitor, BardNative, hand-over or makeEpub', async () => {
   await withBuild('production', async (files) => {
     expect(files.some((f) => /demo[\\/]audio/.test(f))).toBe(false);
     for (const [f, text] of await textOf(files)) {
@@ -53,6 +53,8 @@ it('the GITHUB_PAGES build contains no FakeDrive, demo/audio, Capacitor, BardNat
       expect(text, f).not.toMatch(/capacitor|BardNative|bard handover/i);
       // Plan 3.1 Task 7: nothing of the demo app or the fake Drive server.
       expect(text, f).not.toMatch(/10\.0\.2\.2|:5190|__test\//);
+      // Plan 4.1 Task 1: nor the test EPUBs' generator name.
+      expect(text, f).not.toMatch(/bard-make-epub/);
     }
   });
 }, 120_000);
@@ -65,9 +67,10 @@ it('the android-demo build sends Drive to the PC and has no service worker', asy
   });
 }, 120_000);
 
-it('control: a demo-mode build does carry FakeDrive (so the check above can fail)', async () => {
+it('control: a demo-mode build does carry FakeDrive and makeEpub (so the check above can fail)', async () => {
   await withBuild('demo', async (files) => {
     const texts = await textOf(files);
     expect(texts.some(([, t]) => /FakeDrive/.test(t))).toBe(true);
+    expect(texts.some(([, t]) => /bard-make-epub/.test(t))).toBe(true);
   });
 }, 120_000);

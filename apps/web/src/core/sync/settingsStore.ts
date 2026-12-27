@@ -19,8 +19,10 @@ export interface Settings {
   volumeBoost: boolean;
   /** Plan 1.5: continue from the newest listening on any device; off = ask. */
   followLastPosition: boolean;
-  /** A14: folder the user picks as their library root; unset = first run. */
+  /** A14: the first library folder, and the only one older versions know; unset = first run. */
   libraryRootId?: string;
+  /** Plan 4.1: all library folders. Read with `rootIdsOf` and set with `withRoots`, which keep the two in step. */
+  libraryRootIds?: string[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

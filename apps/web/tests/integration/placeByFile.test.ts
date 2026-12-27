@@ -3,6 +3,7 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexEntry } from '../../src/core/library/index';
+import { TREES_KEY } from '../../src/core/library/scan';
 import type { ProgressRecord } from '../../src/core/sync/records';
 import { controllerState, downloadedIds, indexEntries, library, positionMove } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
@@ -93,7 +94,8 @@ describe('the folder changes', () => {
     const before = shown().parts.map((p) => p.fileId);
     heardElsewhere(before[2]!, 5, 9999);
     drive.getFileRecord(before[5]!)!.md5 = 'changed'; // so opening reads the files
-    await ctx.buildFromTree(await ctx.scanner.fullScan(ids.root));
+    await ctx.local.del(TREES_KEY);
+    await ctx.buildFromTrees((await ctx.scanner.refresh([ids.root])).trees);
 
     const index = ctx.index as unknown as { readEntry(book: { id: string }, key: string): Promise<IndexEntry> };
     const real = index.readEntry.bind(index);

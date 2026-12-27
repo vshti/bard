@@ -237,7 +237,7 @@ for (const width of [360, 411]) {
   test(`no screen is wider than a phone of ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 });
     await gotoLibrary(page);
-    for (const hash of ['#/', '#/library', '#/series', '#/finished', '#/settings', '#/player']) {
+    for (const hash of ['#/', '#/library', '#/series', '#/finished', '#/settings', '#/settings/folders', '#/player']) {
       await page.evaluate((h) => (location.hash = h), hash);
       await expect(page).toHaveURL(new RegExp(`${hash}$`));
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), hash).toBeLessThanOrEqual(0);

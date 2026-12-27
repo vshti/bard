@@ -125,6 +125,32 @@ test.each(['Book position', 'Chapter position'])('a held slider is only let go, 
   expect(get(phase)).toBe('closed');
 });
 
+test('the library folders: folder by folder out of the picker, then the screen, Settings, Home', async () => {
+  drive.addFolder('root', 'More books', 'f-more');
+  drive.addFolder('f-more', 'Inner', 'f-inner');
+  location.hash = '#/settings/folders';
+  await rest();
+  await fireEvent.click(screen.getByRole('button', { name: 'Add a folder' }));
+  for (const name of ['More books', 'Inner']) {
+    await rest();
+    await fireEvent.click(screen.getByRole('button', { name }));
+  }
+  await rest();
+  const at = () => screen.queryByRole('button', { name: /^Use/ })?.textContent?.trim();
+  expect(at()).toBe('Use “Inner”');
+  const seen = [];
+  for (let i = 0; i < 3; i++) {
+    await back();
+    seen.push(at());
+  }
+  expect(seen).toEqual(['Use “More books”', 'Use “My Drive”', undefined]);
+  expect(location.hash).toBe('#/settings/folders');
+  await back();
+  expect(location.hash).toBe('#/settings');
+  await back();
+  expect([location.hash, left()]).toEqual(['#/', 0]);
+});
+
 test('two quick presses: the player goes once, and Bard stays', async () => {
   await player();
   phone.page.back();

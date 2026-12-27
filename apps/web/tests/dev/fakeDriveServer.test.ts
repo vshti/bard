@@ -82,7 +82,7 @@ describe('Drive over HTTP', () => {
 
   it('serves the library and takes writes, to the app Drive client', async () => {
     const drive = new DriveClient({ getToken: async () => 'demo-token' }, toFakeDrive(base));
-    expect((await drive.listChildren('root')).map((n) => n.name)).toEqual(['Audiobooks']);
+    expect((await drive.listChildren('root')).map((n) => n.name)).toEqual(['Audiobooks', 'Ebooks']);
     expect((await drive.listChildren('demo-ember')).length).toBe(3);
     const first = await drive.appDataPut('progress/x.json', '{"n":"é"}');
     expect(await drive.appDataGet('progress/x.json')).toEqual({ text: '{"n":"é"}', version: first.version });

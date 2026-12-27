@@ -2,7 +2,7 @@
  * Plan 1.6 Task 3: what the app shows of the books. The scanned library, the
  * index entries and the last known titles are kept here as they are ("raw");
  * the stores get them with the edits laid over. Nothing else writes `library`,
- * `indexEntries`, `coverUrls` or `knownTitles`, so no raw name reaches a
+ * `indexEntries`, `coverUrls`, `coverLooks` or `knownTitles`, so no raw name reaches a
  * screen. The other way round, whatever goes to `LibraryIndex` must be a
  * `rawBook`: the screens hand back edited ones.
  *
@@ -12,14 +12,23 @@
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
 import { applyToEntry, applyToLibrary, editedCover, type BookEdits } from '../core/library/edits';
-import type { IndexEntry } from '../core/library/index';
+import { hasOwnNames, type IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
-import type { Book, Library } from '../core/types';
-import { coverUrls, indexEntries, knownTitles, library } from '../ui/stores/app';
+import { isEbook, type Book, type Library } from '../core/types';
+import type { KeyValueStore } from '../platform/types';
+import type { CoverLook } from '../ui/coverLook';
+import { coverUrls, indexEntries, knownTitles, library, replaceDisposer } from '../ui/stores/app';
+import { createKeptLooks } from './keptLooks';
 import type { KnownTitle } from './progressView';
 
 /** How long an edited cover may take before the original shows in the meantime: longer than one kept on the device needs. */
 const MEANWHILE_MS = 150;
+
+/** Titles that ebooks turn out to have within this time show together: each time, the library is sorted anew. */
+const TITLES_TOGETHER_MS = 2_000;
+
+/** Entries that come one after another, as in a first read, show together each time: every tile and count is told of a change. */
+const ENTRIES_TOGETHER_MS = 500;
 
 /** So many covers kept on the device are read at a time, and show together. */
 const KEPT_AT_ONCE = 16;
@@ -34,16 +43,31 @@ export type ShownBooks = ReturnType<typeof createShownBooks>;
 export function createShownBooks(deps: {
   edits: EditStore;
   covers: CoverCache;
+  local: KeyValueStore;
+  /** The shape and the edge colours of an image; null when they can't be told. */
+  look: (image: Blob) => Promise<CoverLook | null>;
+  /** Resolves when nothing more important than the covers is under way. */
+  ready: () => Promise<void>;
   /** An edited cover came or went. */
   onEditedCover: (bookId: string) => void;
 }) {
-  const { edits, covers } = deps;
+  const { edits, covers, ready } = deps;
+  const looks = createKeptLooks(deps);
   let rawLibrary: Library | null = null;
   let rawEntries: Record<string, IndexEntry> = {};
   let rawTitles: Record<string, KnownTitle> = {};
   let openBookId: string | null = null;
   /** What came for the open book meanwhile: it shows once another book is opened. */
   let waiting: IndexEntry | null = null;
+  /** Set while titles of ebooks have come that don't show yet. */
+  let titlesTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The books whose new entry doesn't show yet. */
+  const unshown = new Set<string>();
+  let entriesTimer: ReturnType<typeof setTimeout> | undefined;
+  replaceDisposer('books-together', () => {
+    clearTimeout(titlesTimer);
+    clearTimeout(entriesTimer);
+  });
 
   /** Which cover `coverUrls` has: an edited one's file name, or '' for the original. */
   const coverShown = new Map<string, string>();
@@ -67,8 +91,21 @@ export function createShownBooks(deps: {
     return entry;
   }
 
+  function noneUnshown(): void {
+    clearTimeout(entriesTimer);
+    entriesTimer = undefined;
+    unshown.clear();
+  }
+
+  function showUnshown(): void {
+    const found = [...unshown].map((id) => [id, withEdits(rawEntries[id]!, editsOf(id))] as const);
+    noneUnshown();
+    indexEntries.update((m) => ({ ...m, ...Object.fromEntries(found) }));
+  }
+
   /** After `library`: entries take their series' title from there. */
   function showEntries(): void {
+    noneUnshown();
     const all = edits.all();
     indexEntries.set(Object.fromEntries(Object.entries(rawEntries).map(([id, raw]) => [id, withEdits(raw, all[id])])));
   }
@@ -82,10 +119,27 @@ export function createShownBooks(deps: {
     knownTitles.set(titles);
   }
 
+  /** Plan 4.1 Task 6: an audiobook goes by its file or folder, an ebook by the title in it, once that was read. */
+  function titleOf(book: Book): string {
+    const entry = isEbook(book) ? rawEntries[book.id] : undefined;
+    return (entry && hasOwnNames(entry) && entry.meta.title) || book.title;
+  }
+
+  function unedited(): Library | null {
+    if (!rawLibrary) return null;
+    const books = Object.entries(rawLibrary.books).map(([id, book]) => [id, { ...book, title: titleOf(book) }]);
+    return { ...rawLibrary, books: Object.fromEntries(books) };
+  }
+
   function showLibrary(): void {
-    if (rawLibrary) library.set(applyToLibrary(rawLibrary, edits.all()));
+    clearTimeout(titlesTimer);
+    titlesTimer = undefined;
+    const lib = unedited();
+    if (lib) library.set(applyToLibrary(lib, edits.all()));
     showEntries();
   }
+
+  const dropGone = (lib: Library): void => looks.keepOnly((id) => lib.books[id] !== undefined);
 
   async function originalCover(bookId: string): Promise<Blob | null> {
     const entry = rawEntries[bookId];
@@ -94,15 +148,20 @@ export function createShownBooks(deps: {
 
   function putCovers(covers: Array<{ bookId: string; from: string; image: Blob }>): void {
     const urls: Record<string, string> = {};
-    for (const { bookId, from, image } of covers) {
+    const others: typeof covers = [];
+    for (const cover of covers) {
+      const { bookId, from, image } = cover;
       const now = coverImage.get(bookId);
       // The same one, read again: a new address would only make it blink.
       if (coverShown.get(bookId) === from && now?.size === image.size && now.type === image.type) continue;
       coverShown.set(bookId, from);
       coverImage.set(bookId, image);
       urls[bookId] = URL.createObjectURL(image);
+      others.push(cover);
     }
-    if (Object.keys(urls).length > 0) coverUrls.update((m) => ({ ...m, ...urls }));
+    if (others.length === 0) return;
+    looks.showing(others); // first: a cover whose look is kept shows with it
+    coverUrls.update((m) => ({ ...m, ...urls }));
   }
   const putCover = (bookId: string, from: string, image: Blob): void => putCovers([{ bookId, from, image }]);
 
@@ -113,11 +172,14 @@ export function createShownBooks(deps: {
   async function showKeptCovers(): Promise<void> {
     const ids = Object.keys(rawLibrary?.books ?? {});
     const originals = ids.filter((id) => !wantedCover(id));
-    const edited = ids.filter((id) => wantedCover(id)).map((id) => showCover(id));
+    const read = looks.read().then(() => rawLibrary && dropGone(rawLibrary));
+    const edited = read.then(() => Promise.all(ids.filter((id) => wantedCover(id)).map((id) => showCover(id))));
     const groups: string[][] = [];
     for (let i = 0; i < originals.length; i += KEPT_AT_ONCE) groups.push(originals.slice(i, i + KEPT_AT_ONCE));
     for (const group of groups) {
+      await ready();
       const images = await Promise.all(group.map((id) => covers.kept(id).catch(() => null)));
+      await read;
       putCovers(
         group.flatMap((bookId, i) => {
           const image = images[i];
@@ -126,7 +188,7 @@ export function createShownBooks(deps: {
         }),
       );
     }
-    await Promise.all(edited);
+    await edited;
   }
 
   /** The original, if the edited cover `isLast` stands for is slow to come and nothing shows. */
@@ -157,6 +219,7 @@ export function createShownBooks(deps: {
       coverImage.delete(bookId);
       coverUrls.update(({ [bookId]: _, ...rest }) => rest);
     }
+    if (!coverShown.has(bookId)) looks.drop(bookId);
     if (from || before) deps.onEditedCover(bookId);
   }
 
@@ -188,20 +251,37 @@ export function createShownBooks(deps: {
   return {
     setLibrary(raw: Library): void {
       rawLibrary = raw;
+      dropGone(raw);
       showLibrary();
     },
+    /** All at once: one by one, each would be a change of the whole. The open book keeps the entry it was opened with, as below. */
     setEntries(raw: Record<string, IndexEntry>): void {
+      const open = openBookId === null ? undefined : rawEntries[openBookId];
       rawEntries = { ...raw };
-      showEntries();
+      if (open) {
+        if (raw[open.bookId] && raw[open.bookId] !== open) waiting = raw[open.bookId]!;
+        rawEntries[open.bookId] = open;
+      }
+      if (Object.values(rawLibrary?.books ?? {}).some((book) => titleOf(book) !== book.title)) showLibrary();
+      else showEntries();
     },
-    addEntry(raw: IndexEntry): void {
-      if (raw.bookId === openBookId) {
+    /** `together`: it may wait a moment for others. */
+    addEntry(raw: IndexEntry, { together = false } = {}): void {
+      const { bookId } = raw;
+      if (bookId === openBookId) {
         waiting = raw;
         return;
       }
-      rawEntries[raw.bookId] = raw;
-      const entry = withEdits(raw, editsOf(raw.bookId));
-      indexEntries.update((m) => ({ ...m, [raw.bookId]: entry }));
+      if (rawEntries[bookId] !== raw) {
+        const book = rawLibrary?.books[bookId];
+        const title = book && titleOf(book);
+        rawEntries[bookId] = raw;
+        unshown.add(bookId);
+        if (book && titleOf(book) !== title) titlesTimer ??= setTimeout(showLibrary, TITLES_TOGETHER_MS);
+      }
+      if (!unshown.has(bookId)) return;
+      if (together) entriesTimer ??= setTimeout(showUnshown, ENTRIES_TOGETHER_MS);
+      else showUnshown();
     },
     /**
      * The player opens this book, with this entry. Until a book is opened
@@ -227,12 +307,21 @@ export function createShownBooks(deps: {
       for (const id of bookIds) if (rawLibrary?.books[id]) void showCover(id);
     },
 
+    /** Shows the titles of ebooks that still wait to show together. */
+    showTitlesNow(): void {
+      if (titlesTimer !== undefined) showLibrary();
+    },
+
     rawLibrary: (): Library | null => rawLibrary,
+    /** The library as it shows without the edits; its ebooks have the titles in them, unlike a `rawBook`. */
+    unedited,
     rawBook: (bookId: string): Book | undefined => rawLibrary?.books[bookId],
     rawEntry: (bookId: string): IndexEntry | undefined => rawEntries[bookId],
 
     showCover,
     showKeptCovers,
+    /** For Clear cache: the looks that show stay on screen. */
+    clearLooks: looks.clear,
     /** The cover without the edit; null when there is none, or none to be had now. */
     originalCover,
     /** Asks again for the edited covers that couldn't be had. */

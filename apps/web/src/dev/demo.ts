@@ -22,18 +22,19 @@ import { WebPlayer } from '../platform/web/player';
 import { prepareCover } from '../platform/web/coverImage';
 import { createScreenLock } from '../platform/web/wakeLock';
 import { BOOKS_DIR, MANIFEST_NAME } from '../platform/web/opfsPaths';
-import { TREE_KEY } from '../core/library/scan';
+import { withRoots } from '../core/library/roots';
+import { TREES_KEY, type KeptTrees } from '../core/library/scan';
 import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose';
 import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
 import { MemFs } from './memFs';
 import {
+  addDemoFolders,
+  buildDemoEbooks,
   buildDemoTree,
   chapterBook,
   DEMO_AUDIO,
   DEMO_IDS,
-  DEMO_ROOT,
-  DEMO_EMPTY_ROOT,
   emptyDemoTree,
   type DemoAudio,
 } from './demoLibrary';
@@ -49,8 +50,8 @@ export interface DemoOptions {
   latencyMs?: number;
   /** Loads one static demo audio file (default: fetch `<base>demo/audio/<name>`). */
   loadAudio?: (name: DemoAudio) => Promise<Uint8Array>;
-  /** Renders a cover PNG of the given hue (default: a canvas gradient). */
-  makeCover?: (hue: number) => Promise<Uint8Array>;
+  /** Renders a cover PNG of the given hue (default: a canvas gradient), square or 2:3. */
+  makeCover?: (hue: number, shape?: 'tall') => Promise<Uint8Array>;
   /** Replaces the service-worker wait (default: none — demo audio bypasses the SW). */
   awaitReady?: () => Promise<void>;
   /** Player (default: `WebPlayer`). */
@@ -104,17 +105,17 @@ async function defaultLoadAudio(name: DemoAudio): Promise<Uint8Array> {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-/** A 96×96 two-stop gradient in the given hue: vivid enough to drive the cover tint. */
-async function defaultMakeCover(hue: number): Promise<Uint8Array> {
+/** A 96 px wide two-stop gradient in the given hue: vivid enough to drive the cover tint. */
+async function defaultMakeCover(hue: number, shape?: 'tall'): Promise<Uint8Array> {
   const canvas = document.createElement('canvas');
   canvas.width = 96;
-  canvas.height = 96;
+  canvas.height = shape === 'tall' ? 144 : 96;
   const g = canvas.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 96, 96);
+  const grad = g.createLinearGradient(0, 0, canvas.width, canvas.height);
   grad.addColorStop(0, `hsl(${hue} 75% 55%)`);
   grad.addColorStop(1, `hsl(${(hue + 25) % 360} 70% 35%)`);
   g.fillStyle = grad;
-  g.fillRect(0, 0, 96, 96);
+  g.fillRect(0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob>((resolve, reject) =>
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('canvas.toBlob failed'))), 'image/png'),
   );
@@ -141,6 +142,15 @@ function progress(bookId: string, fileId: string, positionMs: number, extra: Par
   };
 }
 
+/** A returning user's settings with these folders, and their trees for the first paint (plan 1.2 Task 8). */
+async function seedLibrary(drive: FakeDrive, kv: KeyValueStore, trees: DriveNode[], settings: Settings = DEFAULT_SETTINGS): Promise<void> {
+  const chosen = withRoots(settings, trees.map((t) => t.id));
+  putAppData(drive, 'settings.json', chosen);
+  await kv.set(SETTINGS_KEY, chosen);
+  const record: KeptTrees = { trees: Object.fromEntries(trees.map((t) => [t.id, structuredClone(t)])), gone: [] };
+  await kv.set(TREES_KEY, record);
+}
+
 /** Seeds a Drive file into appDataFolder the way the app's own uploads would. */
 function putAppData(drive: FakeDrive, name: string, value: unknown): void {
   drive.addFile('appDataFolder', { name, text: JSON.stringify(value) });
@@ -164,8 +174,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   if (opts.scenario === 'empty') {
     const empty = emptyDemoTree();
     drive = new FakeDrive({ tree: empty });
-    await kv.set('library-root', DEMO_EMPTY_ROOT);
-    await kv.set(TREE_KEY, structuredClone(empty));
+    await seedLibrary(drive, kv, [empty]);
   } else {
     const audio = new Map<DemoAudio, Uint8Array>();
     for (const name of DEMO_AUDIO) audio.set(name, await loadAudio(name));
@@ -177,6 +186,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
+    const ebooks = await buildDemoEbooks(bytes, makeCover);
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
       const book = chapterBook(audio.get('vbr-xing.mp3')!, cover.length);
@@ -188,23 +198,18 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       const b = bytes.get(n.id);
       if (b && !n.isFolder) n.size = String(b.length);
     });
-    drive = new FakeDrive({ tree, bytes });
-    if (opts.scenario !== 'first-run') {
-      await kv.set('library-root', DEMO_ROOT);
-      // Plan 1.2 Task 8: a returning user's tree cache, so the first paint
-      // comes from it and Drive is refreshed in the background.
-      await kv.set(TREE_KEY, structuredClone(tree));
+    drive = new FakeDrive({ tree: [tree, ebooks], bytes });
+    for (const folder of [tree, ebooks]) {
+      folder.parentId = 'root';
+      drive.getFileRecord(folder.id)!.parents = ['root'];
     }
+    await addDemoFolders(drive, audio.get('cbr-no-xing.mp3')!);
 
     if (opts.scenario !== 'first-run') {
+      // Plan 1.5: the `conflict` scenario shows the prompt.
+      await seedLibrary(drive, kv, [tree, ebooks], { ...DEFAULT_SETTINGS, followLastPosition: opts.scenario !== 'conflict' });
       // `gone` (plan 1.6.1): it was heard in a file that is no longer there.
       const partial = progress(DEMO_IDS.partial, opts.scenario === 'gone' ? 'demo-gone-part' : DEMO_IDS.partial, 72_000);
-      if (opts.scenario === 'conflict') {
-        // Plan 1.5: this scenario shows the prompt.
-        const ask: Settings = { ...DEFAULT_SETTINGS, followLastPosition: false };
-        putAppData(drive, 'settings.json', ask);
-        await kv.set(SETTINGS_KEY, ask);
-      }
       if (opts.scenario === 'conflict' || opts.scenario === 'follow') {
         // `follow` keeps the default settings, and there the iPad listened last.
         const ipadAgoMs = opts.scenario === 'follow' ? DAY_MS / 24 : 2 * DAY_MS;

@@ -18,7 +18,7 @@ export type { Settings } from '../../core/sync/settingsStore';
 export type { AuthState, DownloadStatus, KeyValueStore, PlaySource } from '../../platform/types';
 export type { ControllerState, PositionMove } from '../../core/player/controller';
 
-import type { Book, DriveNode, Library } from '../../core/types';
+import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
@@ -45,7 +45,9 @@ import {
   type PositionMove,
 } from '../../core/player/controller';
 import type { DriveClient } from '../../core/drive/driveClient';
-import type { LibraryScanner } from '../../core/library/scan';
+import type { FolderProblem, LibraryScanner } from '../../core/library/scan';
+import type { LibraryRoot } from '../../core/types';
+import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
@@ -61,6 +63,7 @@ import { resetServiceWorker, StreamingUnavailableError } from '../../app/service
 export { DEFAULT_SETTINGS };
 export { applyTint, applyTintFromBlob, applyBookTint, applyBookTintFromBlob, DEFAULT_TINT, dominantColors, placeholderGradient } from '../theme/coverTint';
 
+import type { CoverLook } from '../coverLook';
 import type { SignInError } from '../signInErrors';
 import type { DeviceIdentity } from '../../app/device';
 /** @deprecated import from `src/ui/libraryView` */
@@ -132,10 +135,14 @@ export const bookmarksRev: Writable<number> = writable(0);
 export const volumeRev: Writable<number> = writable(0);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
+/** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
+export const shownEbook: Writable<string | null> = writable(null);
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
 export const coverUrls: Writable<Record<string, string>> = writable({});
+/** Plan 4.1 Task 5: set together with `coverUrls` when it is known, else a little later. */
+export const coverLooks: Writable<Record<string, CoverLook>> = writable({});
 /** Plan 1.2 Task 13: the last failed sign-in, shown on Setup step 2 until Sign in is pressed again. */
 export const signInError: Writable<SignInError | null> = writable(null);
 
@@ -148,6 +155,37 @@ export const downloadStates: Writable<Record<string, DownloadStatus>> = writable
 /** Plan 1.2 Task 8: 'refreshing' while startup's network work runs. */
 export type LibraryStatus = 'ok' | 'refreshing' | 'offline' | 'error';
 export const libraryStatus: Writable<LibraryStatus> = writable('ok');
+/** Plan 4.1: the library folders that the last refresh couldn't read, by id. Their books stay listed. */
+export const folderProblems: Writable<Record<string, FolderProblem>> = writable({});
+
+/** Plan 4.1 Task 7: the library folders whose books are being fetched, by id, with how many folders were listed so far. */
+export const folderScans: Writable<Record<string, number>> = writable({});
+/** The names that the library folders had when they were picked on this device, by id: some may never answer. */
+export const folderNames: Writable<Record<string, string>> = writable({});
+
+export interface LibraryFolder {
+  id: string;
+  name: string;
+  /** Missing for one that was never read. */
+  root?: LibraryRoot;
+}
+/** The chosen library folders, in their order. */
+export const libraryFolders: Readable<LibraryFolder[]> = derived(
+  [settings, library, folderNames],
+  ([$settings, { roots = [] }, $names]) => {
+    const chosen = rootIdsOf($settings);
+    return (chosen.length > 0 ? chosen : roots.map((r) => r.id)).map((id) => {
+      const root = roots.find((r) => r.id === id);
+      return { id, name: root?.name ?? $names[id] ?? 'A folder in Google Drive', root };
+    });
+  },
+);
+
+/** Whether a library folder is chosen, also one that couldn't be read yet. */
+export const hasLibraryFolder: Readable<boolean> = derived(
+  [library, settings],
+  ([$library, $settings]) => !!$library.rootId || rootIdsOf($settings).length > 0,
+);
 
 /**
  * The pending "which position?" decision (another device moved the position,
@@ -232,9 +270,14 @@ export interface AppContext {
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
   prepareCover(file: Blob): Promise<CoverImage>;
-  /** The configured library root folder id, or null on first run. */
+  /** The ids of the chosen library folders; none on first run. */
+  getRootIds(): string[];
+  /** The first library folder, or null on first run. */
   getRootId(): string | null;
-  setRootId(id: string): Promise<void>;
+  /** Setup's choice: it becomes the first library folder, in place of the one that was; the rest stay. */
+  setRootId(id: string, name?: string): Promise<void>;
+  /** Applies the list at once, then stores it. Never empty. `picked`: the name of a new one, to go by until it is read. */
+  setRootIds(ids: string[], picked?: Record<string, string>): Promise<void>;
   /**
    * Applies and stores a settings change. Until a remote read has succeeded
    * this session, the change stays local (as a pending diff) so cached or
@@ -244,13 +287,18 @@ export interface AppContext {
   /** Reads Drive's settings, applies pending local changes over them, and writes once. */
   syncSettings(): Promise<void>;
   /** Resolves to the library as it shows. `localOnly` (plan 1.2 Task 8): use the cached overrides, no Drive read. */
-  buildFromTree(tree: DriveNode, opts?: { localOnly?: boolean }): Promise<Library>;
-  /** Builds the library from the locally cached tree; false when nothing is cached. */
+  buildFromTrees(trees: DriveNode[], opts?: { localOnly?: boolean; old?: string[] }): Promise<Library>;
+  /** Builds the library from the cached trees of the chosen folders; false when nothing is cached. */
   loadCachedLibrary(opts?: { localOnly?: boolean }): Promise<boolean>;
-  /** Refresh the cached tree (falls back to a full scan, A4); primes covers when changed. */
-  refreshLibrary(): Promise<boolean>;
-  /** `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
+  /**
+   * Refreshes the cached trees and scans folders that have none (A4); primes covers when changed.
+   * `onProgress` counts the folders listed by scans.
+   */
+  refreshLibrary(onProgress?: (foldersDone: number) => void): Promise<boolean>;
+  /** Rejects for an ebook. `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
   openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
+  /** Something else was tapped: a book that is still on its way to the player does not come to it. */
+  dropOpening(): void;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */
   primeCovers(): void;
   loadProgress(): Promise<void>;
@@ -327,14 +375,26 @@ export function isReady(book: Book): boolean {
   return state?.bookId === book.id && !state.awaitingDecision;
 }
 
+/** Counts the calls of `openAndShow`: the last one is what the listener wants to see. */
+let lastTap = 0;
+
 /**
  * Opens a book from any tile (cover grid, Continue hero), plays it and goes to
  * the player. `plays: false` only shows it, for Android's widget: a book that
  * plays goes on. Other-device / conflict results raise the modal prompt; when
  * no service worker can serve audio the user stays put — the banner says why.
+ * An ebook only shows its sheet.
  */
 export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
+  const tap = ++lastTap;
   const ctx = getAppContext();
+  const wasThere = !!get(library).books[book.id];
+  /** Its library folder was removed while it was opening: there is nothing to play or show. */
+  const isGone = () => wasThere && !get(library).books[book.id];
+  if (isEbook(book)) {
+    ctx?.dropOpening();
+    return shownEbook.set(book.id);
+  }
   if (ctx) {
     // Whoever goes to another screen while the book loads stays there.
     const from = location.hash;
@@ -348,7 +408,7 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
       // The controller raises any prompt itself (plan 1.2 Task 2).
       const result = await ctx.openBook(book, { toLook: !plays });
       // C1: a later tap overtook this open; that tap navigates.
-      if (result.kind === 'superseded') return;
+      if (result.kind === 'superseded' || tap !== lastTap || isGone()) return;
       if (plays) void ctx.controller.playOpened(book.id);
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
@@ -358,7 +418,7 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
     } finally {
       window.removeEventListener('hashchange', onHashChange);
     }
-    if (left || location.hash !== from) return;
+    if (tap !== lastTap || left || isGone() || location.hash !== from) return;
   }
   location.hash = '#/player';
 }

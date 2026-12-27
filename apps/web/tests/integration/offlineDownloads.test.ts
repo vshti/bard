@@ -5,6 +5,7 @@
  */
 import { get } from 'svelte/store';
 import { expect, it } from 'vitest';
+import { CHUNK_BYTES } from '../../src/platform/web/downloads';
 import { downloadedIds, indexEntries, library, libraryStatus, progressByBook } from '../../src/ui/stores/app';
 import { continueBook } from '../../src/ui/libraryView';
 import { BOOK, CREDS, bootDevice, newDevice, openPlain, tokens, totalMs } from './devices';
@@ -13,6 +14,8 @@ import { MemFs, bootTestApp } from './harness';
 
 it('relaunch offline shows downloaded books', async () => {
   const drive = new FakeDrive();
+  // Three chunks. At its full 800 MB `MemFs`, which copies the file for each chunk, takes half a minute.
+  drive.getFileRecord(BOOK)!.size = String(2.5 * CHUNK_BYTES);
   const device = newDevice('A');
   const fileSinks = new MemFs();
   await bootDevice(drive, device); // first run: pick the folder, build the library
@@ -25,7 +28,7 @@ it('relaunch offline shows downloaded books', async () => {
   expect(get(library).books[BOOK]).toBeDefined();
   expect(get(downloadedIds).has(BOOK)).toBe(true);
   expect(get(libraryStatus)).toBe('offline');
-}, 30_000); // downloads a full-size fixture book through the fakes
+});
 
 it('offline relaunch keeps the Continue hero, progress and Finished', async () => {
   const drive = new FakeDrive();

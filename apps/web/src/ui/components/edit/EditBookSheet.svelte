@@ -1,10 +1,12 @@
 <script lang="ts">
   // Plan 1.6 Tasks 4 and 5: change how a book shows in Bard (mockup
-  // edit-book.html). The chapter names are a second view of the same sheet.
+  // edit-book.html). The chapter names are a second view of the same sheet,
+  // and so are the ways to another cover (plan 4.1 Task 8).
   // Nothing is stored before Save, and Save sends only what was changed here:
   // another device may have edited the other fields meanwhile.
   import { onDestroy, onMount, tick } from 'svelte';
   import type { BookForEdit } from '../../../app/services';
+  import { NoPictureError, type FoundCover } from '../../../core/covers/openLibrary';
   import type { CoverImage } from '../../../core/sync/editStore';
   import {
     formOf,
@@ -21,9 +23,13 @@
     type KeptNames,
   } from '../../editForm';
   import Icon from '../../icons/Icon.svelte';
-  import { coverUrls, getAppContext, library, placeholderGradient } from '../../stores/app';
+  import { coverLook, type CoverLook } from '../../coverLook';
+  import { pictureIn, readPicture } from '../../pastedPicture';
+  import { getAppContext, library } from '../../stores/app';
+  import CoverArt from '../CoverArt.svelte';
   import Sheet from '../Sheet.svelte';
   import ChapterNames from './ChapterNames.svelte';
+  import CoverPicker from './CoverPicker.svelte';
 
   let { bookId, onClose }: { bookId: string; onClose: () => void } = $props();
 
@@ -59,50 +65,137 @@
   /** `kept`: as it is; `original`: Reset; else the image chosen here. */
   let cover = $state.raw<'kept' | 'original' | CoverImage>('kept');
   /** An image chosen here, or the original after Reset. */
-  let previewUrl = $state('');
+  let previewed = $state.raw<{ url: string; look: CoverLook | null } | null>(null);
   let preparing = $state(false);
-  let coverFailed = $state(false);
+  /** The view with the ways to another cover is open. */
+  let choosing = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
   /** Only the last choice counts, however long an earlier one takes. */
   let coverChoice = 0;
+  let getting: AbortController | null = null;
+  /** The found cover that is the cover now, and the one that is on its way. */
+  let pickedId = $state<number | null>(null);
+  let wantedId = $state<number | null>(null);
 
-  const coverUrl = $derived(cover === 'kept' ? $coverUrls[bookId] : previewUrl);
+  /** Why the last choice came to nothing. */
+  interface CoverTrouble {
+    text: string;
+    /** A picture to open outside Bard. */
+    link?: string;
+  }
+  const CANT_OPEN: CoverTrouble = { text: "That image can't be opened. Try a JPG or PNG." };
+  /** In the Android app the web view gives a page no picture from the clipboard. */
+  const canPaste = !ctx?.backButton;
+  const NOTHING_TO_PASTE: CoverTrouble = { text: `No picture to paste. ${canPaste ? 'Copy one first, or choose' : 'Choose'} From device.` };
+  const NO_PICTURE: CoverTrouble = { text: 'Open Library has no picture here. Choose another one.' };
+  let coverTrouble = $state.raw<CoverTrouble | null>(null);
+
   const coverIsOriginal = $derived(cover === 'original' || (cover === 'kept' && !book?.coverEdited));
 
   function preview(image: Blob | null): void {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = image ? URL.createObjectURL(image) : '';
+    if (previewed) URL.revokeObjectURL(previewed.url);
+    if (!image) {
+      previewed = null;
+      return;
+    }
+    const url = URL.createObjectURL(image);
+    previewed = { url, look: null };
+    void coverLook(image).then((look) => {
+      if (previewed?.url === url) previewed = { url, look };
+    });
   }
 
   onDestroy(() => {
-    coverChoice += 1;
+    newChoice();
     preview(null);
   });
 
-  async function chooseCover(input: HTMLInputElement): Promise<void> {
-    const file = input.files?.[0];
-    if (!file) return;
-    input.value = ''; // so that the same file can be chosen again
-    const choice = ++coverChoice;
+  /** What was chosen before no longer counts. */
+  function newChoice(): { choice: number; signal: AbortSignal } {
+    getting?.abort();
+    getting = new AbortController();
+    wantedId = null;
+    coverTrouble = null;
+    preparing = false;
+    return { choice: ++coverChoice, signal: getting.signal };
+  }
+
+  /** Every way to another cover. `without`: why `get` brought no picture; `unreadable`: what it brought is none. */
+  async function takeCover(
+    get: (signal: AbortSignal) => Promise<Blob | null>,
+    without: (error: unknown) => CoverTrouble,
+    unreadable = CANT_OPEN,
+    foundId: number | null = null,
+  ): Promise<void> {
+    const { choice, signal } = newChoice();
     preparing = true;
-    coverFailed = false;
-    const image = await ctx!.prepareCover(file).catch(() => null);
+    wantedId = foundId;
+    let image: CoverImage | null = null;
+    let trouble = unreadable;
+    try {
+      const picture = await get(signal);
+      if (picture && choice === coverChoice) image = await ctx!.prepareCover(picture).catch(() => null);
+      else trouble = without(null);
+    } catch (error) {
+      trouble = without(error);
+    }
     if (choice !== coverChoice) return;
     preparing = false;
+    wantedId = null;
     if (!image) {
-      coverFailed = true;
+      coverTrouble = trouble;
       // It may have overtaken the original that Reset was loading.
-      if (cover === 'original' && !previewUrl) await showOriginal(choice);
+      if (cover === 'original' && !previewed) await showOriginal(choice);
       return;
     }
     cover = image;
+    pickedId = foundId;
     preview(new Blob([new Uint8Array(image.data)], { type: image.mime }));
   }
 
+  function chooseFile(input: HTMLInputElement): void {
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = ''; // so that the same file can be chosen again
+    void takeCover(async () => file, () => CANT_OPEN);
+  }
+
+  function chooseFound(c: FoundCover): void {
+    const without = (error: unknown): CoverTrouble => {
+      if (error instanceof NoPictureError) return NO_PICTURE;
+      if (!navigator.onLine) return { text: "You're offline. Connect to the internet to get this picture." };
+      const instead = canPaste ? 'copy it, then choose Paste image' : 'save it to your phone, then choose From device';
+      return { text: `This picture can't be saved from here. Open it, ${instead}.`, link: c.imageUrl };
+    };
+    void takeCover((signal) => ctx!.services.fetchCover(c, signal), without, NO_PICTURE, c.id);
+  }
+
+  const pasteCover = (get: () => Promise<Blob | null>): void => void takeCover(get, () => NOTHING_TO_PASTE);
+
+  /** Ctrl+V, but not into a field, and not among the chapter names, where the cover doesn't show. */
+  function onPasteKey(e: ClipboardEvent): void {
+    if (!book || naming || saving || document.activeElement?.matches('input, textarea')) return;
+    e.preventDefault();
+    const picture = pictureIn(e.clipboardData);
+    if (!picture) choosing = true; // the message names the ways of that view
+    pasteCover(async () => picture);
+  }
+
+  /** A picture that is still on its way is called off: the form can't show why Save would have to wait. */
+  async function leaveCovers(): Promise<void> {
+    choosing = false;
+    coverTrouble = null; // it names the ways of that view
+    if (preparing) {
+      const { choice } = newChoice();
+      if (cover === 'original' && !previewed) void showOriginal(choice);
+    }
+    await tick();
+    formEl?.querySelector<HTMLElement>('.edit-change-cover')?.focus();
+  }
+
   async function resetCover(): Promise<void> {
-    const choice = ++coverChoice;
-    preparing = false;
-    coverFailed = false;
+    const { choice } = newChoice();
+    pickedId = null;
     preview(null);
     cover = book?.coverEdited ? 'original' : 'kept';
     if (cover === 'original') await showOriginal(choice);
@@ -177,12 +270,13 @@
 
   // ---- save and close -------------------------------------------------------
 
-  async function save(e: SubmitEvent): Promise<void> {
-    e.preventDefault();
+  async function save(e?: SubmitEvent): Promise<void> {
+    e?.preventDefault();
     if (!read || saving || preparing) return;
     tried = true;
     saveFailed = false;
     if (Object.keys(read.errors).length > 0) {
+      choosing = false; // the fields are in the form
       await tick();
       formEl?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
       return;
@@ -226,10 +320,11 @@
   }
 
   function onSheetClose(): void {
-    const all = !naming || backed;
+    const all = !(naming || choosing) || backed;
     backed = false;
     if (all) requestClose();
-    else dropNames();
+    else if (naming) dropNames();
+    else void leaveCovers();
   }
 </script>
 
@@ -238,8 +333,10 @@
 <svelte:window
   onhashchange={onBack}
   onbeforeunload={(e) => {
-    if (changed) e.preventDefault();
+    // In the Android app no page can be left, and a link to outside would make it ask.
+    if (changed && !ctx?.backButton) e.preventDefault();
   }}
+  onpaste={onPasteKey}
 />
 
 {#snippet resetButton(field: FormField)}
@@ -250,8 +347,34 @@
   {#if errors[field]}<p class="notice error" id={`edit-${field}-error`}>{errors[field]}</p>{/if}
 {/snippet}
 
-<Sheet bind:this={sheet} open title={naming ? 'Chapter names' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
+{#snippet coverPreview()}
+  <CoverArt
+    {bookId}
+    title={form.title}
+    shape={book?.ebook ? 'tall' : 'square'}
+    class="edit-cover"
+    alt="Current cover"
+    picture={cover === 'kept' ? undefined : previewed}
+  />
+{/snippet}
+
+{#snippet resetCoverButton()}
+  <button type="button" aria-label="Reset cover" disabled={coverIsOriginal} onclick={() => void resetCover()}>Reset</button>
+{/snippet}
+
+{#snippet coverNotice()}
+  {#if coverTrouble}
+    <!-- Under many results it would be out of sight. -->
+    <p class="notice error" role="alert" {@attach (el) => el.scrollIntoView?.({ block: 'nearest' })}>
+      {coverTrouble.text}
+      {#if coverTrouble.link}<a href={coverTrouble.link} target="_blank" rel="noopener noreferrer">Open the picture</a>{/if}
+    </p>
+  {/if}
+{/snippet}
+
+<Sheet bind:this={sheet} open title={naming ? 'Chapter names' : choosing ? 'Change cover' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
   <div class="edit-book">
+    {#if !naming}<input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => chooseFile(e.currentTarget)} />{/if}
     {#if loadFailed}
       <p class="notice error" role="alert">Couldn't load this book. It may no longer be in your library.</p>
     {:else if !book}
@@ -267,23 +390,41 @@
         onDone={keepChapters}
         onCancel={dropNames}
       />
+    {:else if choosing}
+      <fieldset disabled={saving}>
+        <div class="edit-cover-row">
+          {@render coverPreview()}
+          <div class="edit-cover-actions">
+            {@render resetCoverButton()}
+            <p class="edit-note" role="status">{preparing ? 'Getting the picture…' : typeof cover === 'object' ? 'New cover. Save to keep it.' : ''}</p>
+          </div>
+        </div>
+        <CoverPicker
+          title={form.title}
+          author={form.author}
+          ebook={book.ebook}
+          chosen={wantedId ?? pickedId}
+          onPick={chooseFound}
+          onPaste={canPaste ? () => pasteCover(readPicture) : undefined}
+          onDevice={() => fileInput?.click()}
+          notice={coverNotice}
+        />
+        {#if saveFailed}<p class="notice error" role="alert">Couldn't save. Try again.</p>{/if}
+        <div class="edit-actions">
+          <button type="button" onclick={() => void leaveCovers()}>Back</button>
+          <button type="button" class="edit-save" disabled={preparing} onclick={() => void save()}>Save</button>
+        </div>
+      </fieldset>
     {:else}
       <form bind:this={formEl} onsubmit={save} autocomplete="off" novalidate>
         <fieldset disabled={saving}>
           <div class="edit-cover-row">
-            {#if coverUrl}
-              <img class="edit-cover" src={coverUrl} alt="Current cover" />
-            {:else}
-              <div class="edit-cover" role="img" aria-label="Current cover" style={`background: ${placeholderGradient(bookId)}`}></div>
-            {/if}
+            {@render coverPreview()}
             <div class="edit-cover-actions">
-              <button type="button" onclick={() => fileInput?.click()}>Change cover</button>
-              <input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => void chooseCover(e.currentTarget)} />
-              <button type="button" aria-label="Reset cover" disabled={coverIsOriginal} onclick={() => void resetCover()}>Reset</button>
+              <button type="button" class="edit-change-cover" onclick={() => (choosing = true)}>Change cover</button>
+              {@render resetCoverButton()}
             </div>
-            {#if coverFailed}
-              <p class="notice error" role="alert">That image can't be opened. Try a JPG or PNG.</p>
-            {/if}
+            {@render coverNotice()}
           </div>
 
           <div class="edit-field">
@@ -345,21 +486,23 @@
             {@render problem('number')}
           </div>
 
-          <button
-            type="button"
-            class="edit-chapters"
-            disabled={!book.chapters}
-            aria-describedby={book.chapters ? undefined : 'edit-chapters-offline'}
-            onclick={openNames}
-          >
-            <span>Chapter names</span>
-            <span class="edit-count">
-              {#if book.chapters}{book.chapters.length} {book.chapters.length === 1 ? 'chapter' : 'chapters'}{/if}
-              <Icon name="chevron-right" size={14} />
-            </span>
-          </button>
-          {#if !book.chapters}
-            <p class="edit-note" id="edit-chapters-offline">Connect to the internet to load this book's chapters.</p>
+          {#if !book.ebook}
+            <button
+              type="button"
+              class="edit-chapters"
+              disabled={!book.chapters}
+              aria-describedby={book.chapters ? undefined : 'edit-chapters-offline'}
+              onclick={openNames}
+            >
+              <span>Chapter names</span>
+              <span class="edit-count">
+                {#if book.chapters}{book.chapters.length} {book.chapters.length === 1 ? 'chapter' : 'chapters'}{/if}
+                <Icon name="chevron-right" size={14} />
+              </span>
+            </button>
+            {#if !book.chapters}
+              <p class="edit-note" id="edit-chapters-offline">Connect to the internet to load this book's chapters.</p>
+            {/if}
           {/if}
 
           <p class="edit-note">Only changes how Bard shows this book. Your files stay as they are.</p>

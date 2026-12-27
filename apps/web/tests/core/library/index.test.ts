@@ -5,7 +5,7 @@
  * DriveClient is faked for sidecar reads and cover fetches. The in-memory
  * AppDataStore/KeyValueStore follow the sync engine test pattern.
  */
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { DriveApiError, DriveClient, RangeNotHonouredError } from '../../../src/core/drive/driveClient';
 import type { Book, DriveNode } from '../../../src/core/types';
 import type { KeyValueStore } from '../../../src/platform/types';
@@ -165,6 +165,20 @@ test('a second ensure with an unchanged partsKey makes no probe calls', async ()
 
   expect(probeMock).not.toHaveBeenCalled();
   expect(second).toBe(first);
+});
+
+test('an audio file of unknown size is a guess, which stays here until its size is known', async () => {
+  const unknown = makeBook({ parts: [{ fileId: 'p1', name: 'a.m4b', ext: 'm4b', size: 0, sizeUnknown: true, modifiedTime: '' }] });
+  const remote = new MemoryAppDataStore();
+  const index = new LibraryIndex(remote, new MemoryKeyValueStore(), new FakeDrive());
+  probeMock.mockResolvedValueOnce({ durationMs: null, chapters: [], tags: {} });
+  expect(await index.ensure(unknown)).toMatchObject({ unread: true });
+  await index.save();
+  expect(remote.files.size).toBe(0);
+  const known = await index.ensure(makeBook());
+  expect(known.parts[0]!.durationMs).toBe(60_000);
+  await index.save();
+  expect(remote.files.get('library-index.json')!.text).toContain('60000');
 });
 
 test('a changed md5 triggers a re-probe', async () => {
@@ -628,5 +642,54 @@ describe('reading, sending and restarting at the same time (plan 1.6.1)', () => 
     go();
     await first;
     expect((await second).partsKey).toBe(partsKeyOf(changed));
+  });
+});
+
+describe('a long first read', () => {
+  const books = Array.from({ length: 60 }, (_, i): Book => ({
+    id: `b${i}`, kind: 'file', title: `B${i}`, seriesId: null, seriesIndex: null, sidecars: {},
+    parts: [{ fileId: `f${i}`, name: `f${i}.mp3`, ext: 'mp3', size: 1000, modifiedTime: 't' }],
+  }));
+  const inFile = (text?: string): number => Object.keys(JSON.parse(text ?? '{"entries":{}}').entries).length;
+
+  /** A book every 2 s, two minutes long. */
+  function reading() {
+    vi.useFakeTimers();
+    const remote = new MemoryAppDataStore();
+    const local = new MemoryKeyValueStore();
+    const index = new LibraryIndex(remote, local, new FakeDrive());
+    const puts = vi.spyOn(remote, 'put');
+    probeMock.mockImplementation(() => new Promise((r) => setTimeout(() => r(defaultProbeResult()), 2_000)));
+    const all = (async () => { for (const b of books) await index.ensure(b); })();
+    const here = () => inFile(JSON.stringify(local.map.get('library-index')));
+    return { remote, puts, all, here };
+  }
+  afterEach(() => void vi.useRealTimers());
+
+  test('is kept on this device as it goes on, and sent to Drive now and then', async () => {
+    const { remote, puts, all, here } = reading();
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(here()).toBeGreaterThanOrEqual(3);
+    await vi.advanceTimersByTimeAsync(51_000);
+    expect(here()).toBeGreaterThanOrEqual(26); // all but the last 5 s
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(puts.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(puts.mock.calls.length).toBeLessThanOrEqual(4); // in two minutes
+    await all;
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(inFile(remote.files.get('library-index.json')?.text)).toBe(60); // the rest at the end, soon
+    const sent = puts.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(puts.mock.calls.length).toBe(sent);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('one book alone is in Drive soon', async () => {
+    vi.useFakeTimers();
+    const remote = new MemoryAppDataStore();
+    const index = new LibraryIndex(remote, new MemoryKeyValueStore(), new FakeDrive());
+    await index.ensure(books[0]!);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(inFile(remote.files.get('library-index.json')?.text)).toBe(1);
   });
 });

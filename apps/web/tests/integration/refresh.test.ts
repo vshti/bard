@@ -10,7 +10,7 @@
  */
 import { get } from 'svelte/store';
 import { expect, it } from 'vitest';
-import { TOKEN_KEY } from '../../src/core/library/scan';
+import { TREES_KEY, type KeptTrees } from '../../src/core/library/scan';
 import { IdbStore } from '../../src/platform/web/storage';
 import { library } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
@@ -64,7 +64,7 @@ it('a stale changes token self-heals into a full scan', async () => {
   expect(await app.ctx.refreshLibrary()).toBe(true);
 
   // A token Drive no longer knows (e.g. the library sat idle past its life).
-  await kv.set(TOKEN_KEY, 'stale-token');
+  await kv.set(TREES_KEY, { ...(await kv.get<KeptTrees>(TREES_KEY))!, token: 'stale-token' });
   // A real change lands at the same time, so a self-healing full scan must
   // pick it up — re-serving the cached tree would not.
   drive.trashFile('f-tww');
@@ -74,7 +74,7 @@ it('a stale changes token self-heals into a full scan', async () => {
   expect(lib.books['f-tww']).toBeUndefined();
   expect(lib.books['f-tress']).toBeDefined();
   // The token was re-issued and is usable again.
-  const fresh = await kv.get<string>(TOKEN_KEY);
+  const fresh = (await kv.get<KeptTrees>(TREES_KEY))!.token;
   expect(fresh).toBeTruthy();
   expect(fresh).not.toBe('stale-token');
 });

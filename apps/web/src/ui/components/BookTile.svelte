@@ -1,29 +1,32 @@
 <script lang="ts">
   import type { Book } from '../stores/app';
   import {
-    coverUrls,
     downloadStates,
     downloadedIds,
     indexEntries,
-    placeholderGradient,
     placeMs,
     platformHas,
     progressByBook,
   } from '../stores/app';
+  import { isEbook } from '../../core/types';
   import { bookStatusText, bookTotalMs } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
+  import CoverArt from './CoverArt.svelte';
 
   // One book tile: cover (or title placeholder), progress ring, download
   // status. Split out of CoverGrid so the grid loop needs no deprecated
   // `{@const}` and the derived per-book values live with the tile.
+  // Plan 4.1 Task 6: an ebook's says what it is, and nothing of listening.
   let {
     book,
+    shape = 'square',
     onOpen,
     onMenu,
     onPressStart,
     onPressEnd,
   }: {
     book: Book;
+    shape?: 'square' | 'tall';
     onOpen: (book: Book) => void;
     onMenu: (book: Book, el?: HTMLElement) => void;
     onPressStart: (book: Book) => void;
@@ -32,8 +35,8 @@
 
   let tileEl = $state<HTMLElement | null>(null);
 
-  const url = $derived($coverUrls[book.id]);
-  const rec = $derived($progressByBook[book.id]);
+  const ebook = $derived(isEbook(book));
+  const rec = $derived(ebook ? undefined : $progressByBook[book.id]);
   const totalMs = $derived(bookTotalMs({ index: $indexEntries }, book.id));
   const pct = $derived(rec && totalMs > 0 ? Math.min(1, Math.max(0, placeMs(rec, $indexEntries[book.id]?.parts) / totalMs)) : 0);
   const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook }, book));
@@ -43,6 +46,7 @@
   // Plan 1.2 Task 10 (H2): ✓ finished first, then ⬇ downloaded, ☁ otherwise;
   // a download in progress shows its percentage, a failed one shows !.
   const badge = $derived.by(() => {
+    if (ebook) return null;
     if (rec?.finished) return { icon: 'check' as const, cls: 'finished' };
     if (!$platformHas.downloads) return null; // every book is streamed: that says nothing
     if (downloaded) return { icon: 'download' as const, cls: 'downloaded' };
@@ -69,14 +73,15 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
-  aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ', streaming'}`}
+  aria-label={`${book.title}, ${caption}${ebook || !$platformHas.downloads ? '' : downloaded ? ', downloaded' : ', streaming'}`}
 >
-  <span
-    class={['cover', !url ? 'placeholder' : '']}
-    style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
-    data-title={!url ? book.title : undefined}
-    data-initial={!url ? (book.title.trim()[0]?.toUpperCase() ?? '') : undefined}
-  >
+  <CoverArt bookId={book.id} title={book.title} {shape} class="cover">
+    {#if ebook}
+      <span class="ebook-kind" aria-hidden="true">
+        <Icon name="book" size={15} />
+        {#if $indexEntries[book.id]?.ebook?.narrated}<Icon name="headphones" size={15} />{/if}
+      </span>
+    {/if}
     {#if rec && totalMs > 0 && !rec.finished}
       <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
         <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
@@ -92,7 +97,7 @@
         style={badge.pct !== undefined ? `--dl: ${badge.pct * 3.6}deg` : undefined}
         aria-hidden="true">{#if badge.icon}<Icon name={badge.icon} size={15} />{:else}{badge.text}{/if}</span>
     {/if}
-  </span>
+  </CoverArt>
   <span class="tile-title">{book.title}</span>
   <span class="tile-sub">{caption}</span>
 </button>

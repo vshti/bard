@@ -68,6 +68,17 @@ afterEach(() => {
 });
 
 describe('WebDownloads', () => {
+  it('refuses an ebook, also one that is an audiobook on the device: nothing is asked or stored', async () => {
+    const drive = new FakeDrive();
+    const fs = new MemFs();
+    const dl = new WebDownloads(drive, fs);
+    const seen = vi.fn();
+    dl.subscribe(seen);
+    const ebook: Book = { ...makeBook('p1', []), epub: { fileId: 'p1', name: 'Emma.epub', size: 100 } };
+    await expect(dl.download(ebook)).rejects.toThrow('ebook');
+    expect([drive.calls, [...fs.store.keys()], seen.mock.calls, dl.isDownloaded('p1')]).toEqual([[], [], [], false]);
+  });
+
   it('downloads a 20 MiB file in three 8 MiB-chunk calls and reports downloading → done', async () => {
     const drive = new FakeDrive();
     const data = new Uint8Array(20 * MIB).fill(7);
@@ -286,6 +297,18 @@ describe('WebDownloads', () => {
     const dl4 = new WebDownloads(drive, fs3);
     await dl4.hydrate();
     expect(dl4.isDownloaded('book-1')).toBe(false);
+  });
+
+  it('a file of unknown size is no download: it fails, and nothing counts as there', async () => {
+    const fs = new MemFs();
+    const dl = new WebDownloads(new FakeDrive(), fs);
+    const book = makeBook('b', [{ fileId: 'p1', size: 0 }]);
+    book.parts[0]!.sizeUnknown = true;
+    await expect(dl.download(book)).rejects.toThrow();
+    expect([dl.status('b').state, dl.isDownloaded('b'), dl.hasPart('b', 'p1')]).toEqual(['error', false, false]);
+    const later = new WebDownloads(new FakeDrive(), fs);
+    await later.hydrate();
+    expect(later.isDownloaded('b')).toBe(false);
   });
 
   it('dedupes concurrent downloads of the same book', async () => {

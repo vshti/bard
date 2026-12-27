@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Plugin } from 'vite';
 import { FakeDrive, MY_DRIVE_ID } from '../src/dev/fakeDrive';
-import { buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
+import { buildDemoEbooks, buildDemoTree, DEMO_AUDIO, DEMO_EBOOKS_ROOT, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
 
 const HOST = '127.0.0.1';
 /** The origins of the app's own screens; no other page gets to read an answer. */
@@ -57,7 +57,7 @@ function addBookOfTwoFiles(drive: FakeDrive, mp3: Uint8Array): void {
   });
 }
 
-/** The demo library with its audio and a book of two files, in the Drive's top folder. Every cover is Bard's icon. */
+/** The demo library's two folders, with its audio and a book of two files, in the Drive's top folder. Every cover is Bard's icon. */
 export async function demoDrive(): Promise<FakeDrive> {
   const audio = new Map<DemoAudio, Uint8Array>();
   for (const name of DEMO_AUDIO) audio.set(name, await fileAt(`../demo/audio/${name}`));
@@ -67,8 +67,9 @@ export async function demoDrive(): Promise<FakeDrive> {
   const bytes = new Map<string, Uint8Array>();
   for (const [fileId, name] of audioFor) bytes.set(fileId, audio.get(name)!);
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
-  const drive = new FakeDrive({ tree, bytes });
-  drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
+  const ebooks = await buildDemoEbooks(bytes, async () => cover);
+  const drive = new FakeDrive({ tree: [tree, ebooks], bytes });
+  for (const id of [DEMO_ROOT, DEMO_EBOOKS_ROOT]) drive.getFileRecord(id)!.parents = ['root', MY_DRIVE_ID];
   for (const [fileId, data] of bytes) drive.getFileRecord(fileId)!.md5 = md5Of(data);
   addBookOfTwoFiles(drive, audio.get('cbr-no-xing.mp3')!);
   return drive;

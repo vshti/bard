@@ -10,13 +10,15 @@ import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
 import type { Bookmark } from '../core/sync/records';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
-import type { Overrides } from '../core/types';
-import { TOKEN_KEY, TREE_KEY } from '../core/library/scan';
-import { COVER_KEY_PREFIX } from '../core/library/covers';
+import { isEbook, type Overrides } from '../core/types';
+import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
+import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
+  folderProblems,
+  folderScans,
   library,
   progressByBook,
   signOutState,
@@ -46,11 +48,12 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
   });
 }
 
-/** Keys `clearCache` removes: rebuildable library data only (M9). */
-const CACHE_KEYS = ['library-index', TREE_KEY, TOKEN_KEY, OVERRIDES_KEY];
+/** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
+const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
 
 export interface AppServices {
+  /** Does nothing for an ebook: no place is written for one. */
   markFinished(bookId: string, finished: boolean): Promise<void>;
   /** Resolves the open conflict with the chosen entry, then plays from it. */
   chooseConflict(choice: ConflictEntry): Promise<void>;
@@ -71,6 +74,17 @@ export interface AppServices {
    */
   signOut(): Promise<boolean>;
   saveOverrides(mutate: (o: Overrides) => void): Promise<void>;
+  /**
+   * Plan 4.1: adds a library folder (`root`: My Drive) and resolves once its books show. When it can't be read now,
+   * `folderProblems` says so and a later refresh tries again.
+   * `name`: what it goes by until it is read. `onChosen`: it is in the list, and its scan begins.
+   * False for one that is chosen already.
+   */
+  addLibraryFolder(id: string, opts?: { name?: string; onChosen?: () => void }): Promise<boolean>;
+  /** Asks Drive again for a folder that couldn't be read; `folderScans` counts meanwhile. Never rejects. */
+  scanLibraryFolder(id: string): Promise<void>;
+  /** Hides the folder's books at once, and pauses one that plays: no control would be left. Rejects for the only folder. */
+  removeLibraryFolder(id: string): Promise<void>;
   /** Plan 1.2 Task 13 (M9): renames this device; later saves carry the new name. */
   renameDevice(name: string): Promise<DeviceIdentity>;
   /**
@@ -81,6 +95,10 @@ export interface AppServices {
   bookForEdit(bookId: string): Promise<BookForEdit>;
   /** Plan 1.6 Task 4: the book's cover without the edit, for the sheet's Reset. Null when there is none to show. */
   originalCover(bookId: string): Promise<Blob | null>;
+  /** Plan 4.1 Task 8: asks openlibrary.org for covers, with these words. Rejects without an answer. */
+  findCovers(query: string, signal?: AbortSignal): Promise<FoundCover[]>;
+  /** The picture itself. Rejects when there is none (`NoPictureError`), or when the site doesn't let Bard have it. */
+  fetchCover(c: FoundCover, signal?: AbortSignal): Promise<Blob>;
   /**
    * Whether a series can be merged into one book: only a folder can. With
    * `bookId`, from that book's menu: only the folder the book really is in.
@@ -92,6 +110,9 @@ export interface AppServices {
    */
   saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
 }
+
+/** The browser's own, also in the demo: the injected one is for Drive. */
+const webFetch: typeof fetch = (input, init) => fetch(input, init);
 
 export function createServices(ctx: AppContext): AppServices {
   signOutState.set('idle');
@@ -118,13 +139,27 @@ export function createServices(ctx: AppContext): AppServices {
     return list.filter((b) => !b.deleted);
   };
 
+  const scanLibraryFolder = async (id: string): Promise<void> => {
+    if (get(folderScans)[id] !== undefined) return;
+    const count = (done: number): void => folderScans.update((s) => ({ ...s, [id]: done }));
+    count(0);
+    try {
+      await ctx.refreshLibrary(count);
+    } catch {
+      if (ctx.getRootIds().includes(id)) folderProblems.update((p) => ({ [id]: 'later', ...p }));
+    } finally {
+      folderScans.update(({ [id]: _, ...others }) => others);
+    }
+  };
+
   return {
     async markFinished(bookId, finished) {
+      const book = get(library).books[bookId];
+      if (book && isEbook(book)) return;
       if (ctx.handover) await ctx.handover.ready();
       if (get(controllerState)?.bookId === bookId) {
         await ctx.controller.markFinished(finished);
       } else {
-        const book = get(library).books[bookId];
         await ctx.sync.setFinished(bookId, finished, book?.parts[0]?.fileId ?? '');
       }
       void ctx.requestFlush();
@@ -179,6 +214,9 @@ export function createServices(ctx: AppContext): AppServices {
     signOut: () => (signingOut ??= signOut().finally(() => (signingOut = null))),
 
     async clearCache() {
+      // In line with the refreshes: one that runs would put its trees back. First, as it may have to wait for Drive.
+      await ctx.scanner.clear();
+      ctx.books.clearLooks(); // or a save still to come would put them back
       for (const key of CACHE_KEYS) await ctx.local.del(key);
       for (const prefix of CACHE_PREFIXES) {
         for (const key of await ctx.local.keys(prefix)) {
@@ -194,6 +232,32 @@ export function createServices(ctx: AppContext): AppServices {
 
     async saveOverrides(mutate) {
       await saveOverridesRemote(ctx.remote, mutate);
+    },
+
+    scanLibraryFolder,
+
+    async addLibraryFolder(requested, { name, onChosen } = {}) {
+      const id = requested === 'root' ? (await ctx.drive.getFile('root')).id : requested; // A4, as in `setRootId`
+      if (ctx.getRootIds().includes(id)) return false;
+      const stored = ctx.setRootIds([...ctx.getRootIds(), id], name ? { [id]: name } : {});
+      const scan = scanLibraryFolder(id);
+      onChosen?.();
+      await scan;
+      await stored;
+      return true;
+    },
+
+    async removeLibraryFolder(id) {
+      const rest = ctx.getRootIds().filter((other) => other !== id);
+      if (rest.length === ctx.getRootIds().length) return;
+      if (rest.length === 0) throw new Error('The only library folder cannot be removed');
+      const stored = ctx.setRootIds(rest);
+      folderProblems.update(({ [id]: _, ...others }) => others);
+      // From what is kept here, so that it needs no connection. The next refresh drops the folder's tree.
+      if (!(await ctx.loadCachedLibrary({ localOnly: true }))) await ctx.buildFromTrees([], { localOnly: true });
+      const open = ctx.controller.currentBookId;
+      if (open !== null && !get(library).books[open]) await ctx.controller.pausePlaying().catch(() => {});
+      await stored;
     },
 
     async renameDevice(name) {
@@ -214,18 +278,23 @@ export function createServices(ctx: AppContext): AppServices {
       };
       await atMost(EDIT_LOOK_MS, look().catch(() => {}));
       if (found) books.addEntry(found);
+      books.showTitlesNow(); // or a title still to come would look like an edit
       // What shows, as chapter names are saved by its keys. But the "Part N" of
       // a guess will be replaced, and a name given to one would go with it. An
       // open book still shows its guess when the files have been read.
       const shows = books.rawEntry(bookId);
       const entry = shows && needsReading(shows) && found ? found : shows;
       const provisional = !!entry && needsReading(entry);
-      const raw = books.rawLibrary(); // now: it may have changed meanwhile
+      const raw = books.unedited(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
       return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });
     },
 
     originalCover: (bookId) => ctx.books.originalCover(bookId),
+
+    findCovers: (query, signal) => findCovers(query, webFetch, signal),
+
+    fetchCover: (c, signal) => fetchCover(c, webFetch, signal),
 
     canMerge(seriesId, bookId) {
       const raw = ctx.books.rawLibrary();

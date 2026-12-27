@@ -357,6 +357,8 @@ export class PlayerController {
   private storing: Hold | null = null;
   /** The book was tapped, and a question about its place came before the sound. */
   private playsOnceAnswered = false;
+  /** Counts the calls of `pausePlaying`: a Play that began before one makes no sound after it. */
+  private callsOff = 0;
   /** A look was asked for while `incoming` was set. */
   private lookSkipped = false;
 
@@ -1226,7 +1228,7 @@ export class PlayerController {
           if (pending) await this.recordPlace(bookId, gen);
           else {
             if (result.kind === 'ok') this.takeFinished(result.record);
-            await this.saveNow();
+            await this.saveReached();
           }
           return gen === this.openGen ? result : overtaken;
         }
@@ -1763,16 +1765,27 @@ export class PlayerController {
   async togglePlay(looked = false): Promise<void> {
     if (this.hold && this.bookId !== null) return this.want({ play: !this.shownPlaying });
     if (this.bookId === null || !this.positionKnown) return;
-    if (this.playing) {
-      const paused: unknown = this.player.pause();
-      if (this.mayCommand) await paused;
-      if (this.hold) this.want({ play: false }); // no answer who has the player: it counts once there is one
-      return;
-    }
+    if (this.playing) return this.pausePlayer();
     if (this.starting) return; // a second tap while the first one looks
     const run = this.startPlaying(!looked && this.looksBeforePlay());
     this.playStarted = run.catch(() => {});
     return run;
+  }
+
+  /** Pauses, also a Play that is still on its way, and stores the place. While the place is native, that comes with it. */
+  async pausePlaying(): Promise<void> {
+    this.starting = null;
+    this.playsOnceAnswered = false;
+    this.callsOff += 1;
+    if (this.hold) this.want({ play: false });
+    else if (this.bookId !== null) await this.pausePlayer();
+    await this.savesDone();
+  }
+
+  private async pausePlayer(): Promise<void> {
+    const paused: unknown = this.player.pause();
+    if (this.mayCommand) await paused;
+    if (this.hold) this.want({ play: false }); // no answer who has the player: it counts once there is one
   }
 
   /**
@@ -1790,8 +1803,9 @@ export class PlayerController {
     if (this.lost || this.isAtEnd()) return;
     const looks = this.sync.lookFailed(bookId) && !this.isOffline();
     if (looks) {
-      const { openGen: gen, playStarted } = this;
+      const { openGen: gen, playStarted, callsOff } = this;
       await this.lookFirst();
+      if (callsOff !== this.callsOff) return; // its folder was removed meanwhile
       if (playStarted !== this.playStarted || gen !== this.openGen || this.starting || this.shownPlaying) return;
       if (this.pendingDecision) this.playsOnceAnswered = true;
       if (!this.positionKnown || this.lost) return;
@@ -1826,7 +1840,7 @@ export class PlayerController {
   }
 
   private async startPlaying(looks: boolean): Promise<void> {
-    const { bookId } = this;
+    const { bookId, callsOff } = this;
     this.refusedAtMs = NEVER;
     this.playsOnceAnswered = false;
     if (looks) {
@@ -1842,12 +1856,14 @@ export class PlayerController {
       const rewind = rewindAmountMs(pausedMs);
       if (rewind > 0) await this.moveTo(this.spotAfter(-rewind), this.rewoundFrom ?? this.at);
     }
+    if (callsOff !== this.callsOff) return;
     if (this.hold) return this.want({ play: true });
     if (this.incoming || bookId !== this.bookId) return; // another one was tapped
     try {
       await this.player.play();
-      if (this.hold) this.want({ play: true });
+      if (this.hold && callsOff === this.callsOff) this.want({ play: true });
     } catch (err) {
+      if (callsOff !== this.callsOff) return; // the pause ended it
       if ((err as { name?: unknown } | null)?.name === 'NotAllowedError') this.refusedAtMs = this.now();
       throw err;
     }
@@ -2123,6 +2139,11 @@ export class PlayerController {
     await run;
   }
 
+  /** The same where nothing of a new book may have been heard yet: its start is no place then. */
+  private async saveReached(): Promise<void> {
+    if (this.lastRecord || !this.atRecordedPlace()) await this.saveNow();
+  }
+
   /** Until no save is on its way. They go to this device's storage only, never to Drive. */
   private async savesEnded(): Promise<void> {
     let last: Promise<void>;
@@ -2312,11 +2333,12 @@ export class PlayerController {
         this.playing = false;
         this.stopSaveTicker();
         this.restoreVolume(); // A12: a manual pause cancels any sleep fade
-        if (prev === 'playing') {
-          // A real pause (not the loading→paused transition right after a
-          // load, which must keep A13's record-based pause start).
+        if (prev === 'playing' || (prev === 'loading' && wasPlaying)) {
+          // A real pause, also while the next file loads (not the
+          // loading→paused transition right after a load, which must keep
+          // A13's record-based pause start).
           this.pausedAtMs = this.now();
-          void this.saveNow(); // Global Constraints: save on pause
+          void (prev === 'playing' ? this.saveNow() : this.saveReached()); // Global Constraints: save on pause
         }
         break;
       case 'ended':

@@ -14,6 +14,8 @@ import type { KeyValueStore } from '../../platform/types';
 import type { IndexEntry } from './index';
 
 export const COVER_KEY_PREFIX = 'cover/';
+/** The shapes and edge colours of the covers on this device, in one record. */
+export const COVER_LOOKS_KEY = 'cover-looks';
 export const COVER_APPDATA_PREFIX = 'covers/';
 
 const EXT_BY_MIME: Record<string, string> = {
@@ -35,6 +37,16 @@ const MIME_BY_EXT: Record<string, string> = {
 
 export function extForMime(mime: string): string {
   return EXT_BY_MIME[mime.toLowerCase()] ?? 'img';
+}
+
+/** What an image is by its first bytes, of the kinds above; null for anything else, also an encrypted one. */
+export function imageMime(bytes: Uint8Array): string | null {
+  const head = String.fromCharCode(...bytes.subarray(0, 12));
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+  if (/^RIFF.{4}WEBP$/s.test(head)) return 'image/webp';
+  if (/^GIF8[79]a/.test(head)) return 'image/gif';
+  return head.startsWith('BM') ? 'image/bmp' : null;
 }
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -68,7 +80,8 @@ export class CoverCache {
   async storeEmbedded(bookId: string, mime: string, data: Uint8Array): Promise<string> {
     const name = `${COVER_APPDATA_PREFIX}${bookId}.${extForMime(mime)}`;
     await this.remote.put(name, bytesToBase64(data));
-    await this.local.set(this.key(bookId), new Blob([new Uint8Array(data)], { type: mime }));
+    // Uploaded is what counts; a copy that can't be kept here is fetched again.
+    await this.local.set(this.key(bookId), new Blob([new Uint8Array(data)], { type: mime })).catch(() => {});
     return name;
   }
 

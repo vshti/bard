@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { demoSourcesFor, startDemo, DEMO_IDS, type DemoOptions } from '../../src/dev/demo';
+import { isEbook } from '../../src/core/types';
 import { continueBook, unavailableIds } from '../../src/ui/libraryView';
 import {
   authState,
@@ -29,7 +30,7 @@ const opts = (scenario: DemoOptions['scenario']): DemoOptions => ({
   scenario,
   latencyMs: 0,
   loadAudio: async (name) => new Uint8Array(await readFile(join(AUDIO_DIR, name))),
-  makeCover: async (hue) => new TextEncoder().encode(`png-${hue}`),
+  makeCover: async (hue) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, hue & 255]),
   awaitReady: async () => {},
 });
 
@@ -49,10 +50,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('library scenario: 8 books, a series of 3, a nested series, known progress states', async () => {
+it('library scenario: 8 audiobooks, 3 ebooks, a series of 3, a nested series, known progress states', async () => {
   await startDemo(opts('library'));
   const lib = get(library);
-  expect(Object.keys(lib.books)).toHaveLength(8);
+  const books = Object.values(lib.books);
+  expect(books.filter((b) => !isEbook(b))).toHaveLength(8);
+  expect(books.filter(isEbook)).toHaveLength(3);
+  expect(lib.roots!.map((r) => [r.name, r.bookIds.length])).toEqual([['Audiobooks', 8], ['Ebooks', 3]]);
   const series = Object.values(lib.series);
   expect(series.some((s) => s.bookIds.length === 3)).toBe(true);
   expect(series.some((s) => s.parentSeriesId !== null)).toBe(true);
@@ -67,12 +71,12 @@ it('library scenario: 8 books, a series of 3, a nested series, known progress st
   expect(get(authState)).toBe('signed-in');
 });
 
-it('every book has a cover file in its folder', async () => {
+it('every audiobook has a cover file in its folder, and every ebook a cover inside', async () => {
   await startDemo(opts('library'));
   const ctx = getAppContext()!;
   for (const book of Object.values(get(library).books)) {
-    expect(book.sidecars.cover, book.title).toBeTruthy();
     const entry = await ctx.index.ensure(book);
+    expect(isEbook(book) ? entry.embeddedCover : book.sidecars.cover, book.title).toBeTruthy();
     expect(await ctx.covers.getCover(entry), book.title).not.toBeNull();
   }
 });
@@ -109,7 +113,7 @@ it("follow scenario: opening the 40 % book continues at the iPad's newer positio
 
 it('offline scenario: Drive calls fail after boot', async () => {
   await startDemo(opts('offline'));
-  expect(Object.keys(get(library).books)).toHaveLength(8);
+  expect(Object.keys(get(library).books)).toHaveLength(11);
   await expect(getAppContext()!.drive.getFile('root')).rejects.toThrow();
 });
 
@@ -134,7 +138,7 @@ it("demo never touches the real sign-in record (review: demo on 5173 wiped real 
 it('chapters scenario: the library, and a book with 12 badly named chapters', async () => {
   await startDemo(opts('chapters'));
   const { books } = get(library);
-  expect(Object.keys(books)).toHaveLength(9);
+  expect(Object.keys(books)).toHaveLength(12);
   const entry = await getAppContext()!.index.ensure(books[DEMO_IDS.chapters]!);
   expect(entry.chapters).toHaveLength(12);
   expect(entry.chapters.slice(0, 3)).toEqual([
@@ -143,4 +147,12 @@ it('chapters scenario: the library, and a book with 12 badly named chapters', as
     { title: 'Part 2 - rbw', startMs: 30_000 },
   ]);
   expect(entry.parts[0]!.durationMs).toBeGreaterThan(175_000);
+});
+
+it('the three ebooks: a plain one, one with 8 h 10 min of narration, and a protected one', async () => {
+  await startDemo(opts('library'));
+  const read = async (id: string) => getAppContext()!.index.ensure(get(library).books[id]!);
+  expect(await read(DEMO_IDS.ebook)).toMatchObject({ meta: { title: 'The Paper Compass', author: 'Ida Marlow' }, ebook: { narrated: false } });
+  expect((await read(DEMO_IDS.narrated)).ebook).toEqual({ narrated: true, narrationMs: 29_400_000 });
+  expect(await read(DEMO_IDS.locked)).toMatchObject({ meta: { title: 'The Glass Orchard' }, ebook: { locked: 'protected' } });
 });

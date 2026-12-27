@@ -179,3 +179,22 @@ it('a tap on a book still being indexed does not overtake a later tap (plan 1.2 
   expect(get(controllerState)!.bookId).toBe(OTHER);
   expect(get(controllerState)!.bookMs).toBe(posB);
 });
+
+it('a tap on something else that is no audiobook: the slow one does not reach the player', async () => {
+  const drive = new FakeDrive();
+  await seedBothBooks(drive);
+  const app = await bootDevice(drive, newDevice('A'));
+  await app.ctx.openBook(get(library).books[OTHER]!);
+  const realEnsure = app.ctx.index.ensure.bind(app.ctx.index);
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  vi.spyOn(app.ctx.index, 'ensure').mockImplementation(async (book) => {
+    await gate;
+    return realEnsure(book);
+  });
+  const slow = app.ctx.openBook(get(library).books[BOOK]!);
+  app.ctx.dropOpening();
+  release();
+  expect((await slow).kind).toBe('superseded');
+  expect(get(controllerState)!.bookId).toBe(OTHER);
+});

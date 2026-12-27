@@ -39,6 +39,7 @@ const series = (id: string, title: string, parentSeriesId: string | null = null)
 /** Title and series were edited before; author and number were not. */
 function loaded(over: Partial<BookForEdit> = {}): BookForEdit {
   return {
+    ebook: false,
     title: { original: 'ribbonwood_64k', current: 'Ribbonwood' },
     author: { original: 'Ann Author', current: 'Ann Author' },
     series: { original: null, current: { id: 'wood', title: 'Woodland' } },

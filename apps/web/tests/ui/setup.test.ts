@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
-import { signInError } from '../../src/ui/stores/app';
+import type { Library } from '../../src/core/types';
+import { folderProblems, library, signInError } from '../../src/ui/stores/app';
 import { describeSignInError } from '../../src/ui/signInErrors';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -25,7 +26,7 @@ const TREE: Record<string, ReturnType<typeof folder>[]> = {
 function makeCtx(state: string, rootId: string | null = null) {
   return {
     auth: { state: () => state, setCredentials: vi.fn(), signIn: vi.fn() },
-    drive: { listChildren: vi.fn(async (id: string) => TREE[id] ?? []) },
+    drive: { listChildren: vi.fn(async (id: string) => TREE[id] ?? []), listSharedFolders: vi.fn(async () => [folder('c', 'Book club')]) },
     getRootId: () => rootId,
     setRootId: vi.fn(async () => {}),
   };
@@ -67,7 +68,17 @@ it('choosing My Drive passes the root alias for the app to resolve', async () =>
   h.ctx = ctx;
   render(SetupScreen);
   await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
-  expect(ctx.setRootId).toHaveBeenCalledWith('root');
+  expect(ctx.setRootId).toHaveBeenCalledWith('root', 'My Drive');
+});
+
+it('a folder shared by someone else can be the first one', async () => {
+  const ctx = makeCtx('signed-in');
+  h.ctx = ctx;
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Shared with me' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Book club' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Use “Book club”' }));
+  expect(ctx.setRootId).toHaveBeenCalledWith('c', 'Book club');
 });
 
 it('Back returns to the previous step', async () => {
@@ -86,20 +97,20 @@ it('the guide link opens the in-app setup guide', async () => {
 });
 
 describe('scan step (plan 1.2 Task 10, M7)', () => {
-  function scanCtx(fail = false) {
+  afterEach(() => folderProblems.set({}));
+
+  function scanCtx(fail?: 'threw' | 'only this one') {
     const ctx = {
       ...makeCtx('signed-in', null),
       getRootId: () => 'a',
-      scanner: {
-        fullScan: vi.fn(async (_id: string, onProgress: (n: number) => void) => {
-          onProgress(7);
-          if (fail) throw new Error('network down');
-          return { id: 'a', name: 'Audiobooks', children: [] };
-        }),
-      },
-      buildFromTree: vi.fn(async () => ({ rootId: 'a', books: { b1: {}, b2: {}, b3: {} }, series: {}, top: [] })),
+      refreshLibrary: vi.fn(async (onProgress: (n: number) => void) => {
+        onProgress(7);
+        if (fail === 'threw') throw new Error('network down');
+        if (fail === 'only this one') folderProblems.set({ a: 'later' });
+        library.set({ rootId: 'a', books: { b1: {}, b2: {}, b3: {} }, series: {}, top: [] } as unknown as Library);
+        return true;
+      }),
       loadProgress: vi.fn(async () => {}),
-      primeCovers: vi.fn(),
     };
     return ctx;
   }
@@ -115,14 +126,42 @@ describe('scan step (plan 1.2 Task 10, M7)', () => {
     expect(location.hash).toBe('#/library');
   });
 
-  it('a failed scan offers Scan again and Choose a different folder', async () => {
-    h.ctx = scanCtx(true);
+  it.each(['threw', 'only this one'] as const)('a failed scan (%s) offers Scan again and Choose a different folder', async (fail) => {
+    h.ctx = scanCtx(fail);
     render(SetupScreen);
     await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
     expect(await screen.findByRole('button', { name: 'Scan again' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Choose a different folder' }));
     expect(await screen.findByText('Step 3 of 4')).toBeTruthy();
   });
+});
+
+it.each([
+  ['gone', "This folder can't be found in Drive."],
+  ['later', "Bard couldn't read this folder just now."],
+] as const)('the only folder can not be read (%s): plain words, not those of Drive', async (problem, words) => {
+  h.ctx = {
+    ...makeCtx('signed-in'),
+    getRootId: () => 'a',
+    refreshLibrary: async () => {
+      folderProblems.set({ a: problem });
+      throw new Error('Drive API 404: notFound');
+    },
+  };
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(words);
+  expect(screen.queryByText(/404/)).toBeNull();
+  folderProblems.set({});
+});
+
+it('what an earlier scan met is not said of one that fails otherwise', async () => {
+  folderProblems.set({ a: 'gone' });
+  h.ctx = { ...makeCtx('signed-in'), getRootId: () => 'a', refreshLibrary: () => Promise.reject(new Error('Failed to fetch')) };
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: /Use “My Drive”/ }));
+  expect(await screen.findByRole('alert')).not.toHaveTextContent("can't be found");
+  folderProblems.set({});
 });
 
 describe('setup copy and errors (plan 1.2 Task 13)', () => {

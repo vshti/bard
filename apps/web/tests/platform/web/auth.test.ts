@@ -190,6 +190,23 @@ describe('getValidAccessToken', () => {
     expect(fetchFn).toHaveBeenCalledTimes(1);
   });
 
+  it('gives up a refresh that never settles, and stays signed in', async () => {
+    const store = new TokenStore();
+    await store.setCredentials(CREDS);
+    await store.setTokens({ accessToken: 'old', expiresAt: 0, refreshToken: 'rt' });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const fetchFn = vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+      const got = getValidAccessToken(store, fetchFn).catch((e: unknown) => e);
+      await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await Promise.race([got, new Promise((r) => setImmediate(r, 'waits'))])).toBeInstanceOf(TypeError);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await store.isExpired()).toBe(false);
+  });
+
   it('throws AuthExpiredError when no credentials are configured', async () => {
     const store = new TokenStore();
     await expect(getValidAccessToken(store, noFetch)).rejects.toBeInstanceOf(AuthExpiredError);

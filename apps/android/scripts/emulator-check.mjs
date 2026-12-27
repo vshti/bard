@@ -928,6 +928,8 @@ const CHECKS = {
     },
   },
 
+  'find-cover': { title: 'A cover from Open Library, which needs the internet, and no way to paste one', run: findCover },
+
   'swipe-paused': {
     title: 'Swiped away while it is paused',
     async run(note) {
@@ -1756,6 +1758,99 @@ const CHECKS = {
     },
   },
 };
+
+/** The sheet that changes a cover, as it is now. */
+const coverSheet = () =>
+  page(`(() => {
+    const sheet = document.querySelector('.sheet:has(.cover-ways)');
+    const said = (which) => sheet?.querySelector(which)?.textContent.trim() ?? '';
+    return {
+      isOpen: !!sheet,
+      state: said('.edit-cover-actions .edit-note'),
+      alert: [...(sheet?.querySelectorAll('[role=alert]') ?? [])].at(-1)?.textContent.trim() ?? '', // that of the search stays, above the later one
+      link: sheet?.querySelector('[role=alert] a')?.href ?? '',
+      results: sheet?.querySelectorAll('.cover-results button').length ?? 0,
+      pictures: [...(sheet?.querySelectorAll('.cover-results img') ?? [])].filter((img) => img.complete && img.naturalWidth > 1).length,
+      ways: [...(sheet?.querySelectorAll('.cover-ways > *') ?? [])].map((way) => way.textContent.trim()),
+      nothing: said('.cover-results > .notice').startsWith('No covers found'),
+    };
+  })()`);
+
+async function openCoverSheet(book) {
+  await go('#/library');
+  const menu = `(() => {
+    const tile = [...document.querySelectorAll('.tile')].find((t) => t.innerText.includes(${JSON.stringify(book.title)}));
+    tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 400 }));
+    return !!tile;
+  })()`;
+  await until(`${book.title} in the library`, 30 * SECOND, () => page(menu));
+  await press('Edit book');
+  await press('Change cover', 30 * SECOND);
+  await until('the ways to another cover', 10 * SECOND, async () => (await coverSheet()).isOpen);
+}
+
+/** The search brought `found`: chooses a picture and saves it. The sheet is open again afterwards. */
+async function takeFound(book, before, onTile, found, note) {
+  expect(found.results, 'Open Library knows no cover of a well-known book');
+  const { pictures } = await until('the pictures', 40 * SECOND, async () => { const now = await coverSheet(); return now.pictures && now; });
+  note(`${found.results} covers found, ${pictures} of them drawn so far`);
+
+  await page(`[...document.querySelectorAll('.cover-results button')].find((b) => b.querySelector('img')?.naturalWidth > 1).click(); 1`);
+  const chosen = await until('the chosen picture', 45 * SECOND, async () => { const now = await coverSheet(); return (now.alert || now.state.startsWith('New cover')) && now; });
+  if (chosen.alert) {
+    expect(chosen.alert.includes("can't be saved from here. Open it, save it to your phone, then choose From device."), `Bard says "${chosen.alert}"`);
+    expect(/^https:\/\/covers\.openlibrary\.org\/b\/id\/\d+-L\.jpg$/.test(chosen.link), 'the message has no link to the picture');
+    note('NOT SAVED: Open Library does not let Bard keep the picture. The message and its link are there');
+  } else {
+    await press('Save');
+    await until('the new cover on the tile', 20 * SECOND, async () => { const now = await onTile(); return !(await coverSheet()).isOpen && now && now !== before; });
+    await until('the new cover in Drive', 20 * SECOND, async () => (await appFiles()).some((f) => f.name.startsWith(`edit-covers/${book.id}`)));
+    note('SAVED: Open Library lets Bard keep the picture. It is on the tile and in Drive');
+    await openCoverSheet(book);
+  }
+}
+
+/**
+ * Open Library is the real one, and whether it lets a page keep its pictures is up to it: this tells which of the two
+ * happened.
+ */
+async function findCover(note) {
+  const book = LANTERN;
+  const onTile = () => page(`(() => {
+    const tile = [...document.querySelectorAll('.tile')].find((t) => t.innerText.includes(${JSON.stringify(book.title)}));
+    return /url\\("(blob:[^"]+)"\\)/.exec(tile?.querySelector('.cover')?.style.backgroundImage ?? '')?.[1] ?? null;
+  })()`);
+  await go('#/library');
+  const before = await until('the cover on the tile', MINUTE, onTile);
+  await openCoverSheet(book);
+  await page(`(() => {
+    const field = document.querySelector('#cover-words');
+    field.value = 'Pride and Prejudice Jane Austen';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return 1;
+  })()`);
+  await press('Search');
+  const found = await until('an answer to the search', 30 * SECOND, async () => {
+    const now = await coverSheet();
+    return (now.results || now.nothing || now.alert) && now;
+  });
+  if (found.alert) {
+    // Not Bard's fault when this PC gets no answer either.
+    const answersHere = await fetch('https://openlibrary.org/search.json?q=emma&fields=cover_i&limit=1', { signal: AbortSignal.timeout(20 * SECOND) }).then((a) => a.ok, () => false);
+    expect(!answersHere, `Open Library answers this PC, but Bard says "${found.alert}"`);
+    note("NOT TRIED: Open Library didn't answer");
+  } else {
+    await takeFound(book, before, onTile, found, note);
+  }
+
+  // Android gives a page no picture from the clipboard.
+  const { ways } = await coverSheet();
+  expect(ways.join() === 'Search the web,From device', `the ways to another cover are ${ways.join(', ')}`);
+  note(`no Paste image; the ways are ${ways.join(' and ')}`);
+  await page('window.confirm = () => true; 1');
+  await press('Back');
+  await press('Cancel');
+}
 
 /** With `killed`, Bard is in the background and Android has ended it; without, it was left open under the lock. */
 async function playLater(note, killed) {

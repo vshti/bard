@@ -8,8 +8,10 @@
  */
 import { probe } from '../media/probe';
 import { driveRangeReader } from '../media/rangeReader';
+import { readPackage, type EpubPackage } from '../epub/package';
+import { BadZipError, openZip } from '../epub/zip';
 import { buildChapters } from '../timeline';
-import { CoverCache } from './covers';
+import { CoverCache, imageMime } from './covers';
 import {
   mergeBookMeta,
   parseMetadataJson,
@@ -17,10 +19,10 @@ import {
   type OpfMeta,
   type RawMeta,
 } from './sidecars';
-import { DriveApiError, type DriveClient } from '../drive/driveClient';
+import { DriveApiError, RangeNotHonouredError, type DriveClient } from '../drive/driveClient';
 import type { AppDataStore } from '../sync/syncEngine';
 import type { KeyValueStore } from '../../platform/types';
-import type { Book, BookChapter, BookMeta } from '../types';
+import type { Book, BookChapter, BookMeta, EpubFile } from '../types';
 
 export interface IndexEntry {
   bookId: string;
@@ -41,6 +43,15 @@ export interface IndexEntry {
    * did answer, so reading them again gives nothing new.
    */
   unread?: boolean;
+  /** With `unread`, on an ebook: the book itself was read, and only its cover or a file beside it wasn't. */
+  namesRead?: true;
+  /**
+   * An ebook read from a file that isn't the one the library lists. It stays on
+   * this device under the listing's key, until the library lists the file as it is.
+   */
+  unlisted?: true;
+  /** Plan 4.1: set on an ebook, whose `parts` and `chapters` are empty. `locked`: why it can't be opened. */
+  ebook?: { narrated: boolean; narrationMs?: number; locked?: 'protected' | 'damaged' };
 }
 
 interface IndexFile {
@@ -55,18 +66,25 @@ export function needsReading(e: IndexEntry): boolean {
   return e.unread ?? !!e.durationEstimated;
 }
 
+/** Its names are the ones in the book, not a guess from the file's name. */
+export function hasOwnNames(e: IndexEntry): boolean {
+  return !needsReading(e) || !!e.namesRead;
+}
+
 /** Global Constraints: the index syncs as `library-index.json`. */
 export const INDEX_FILE = 'library-index.json';
 const LOCAL_KEY = 'library-index';
+/** While books are being read, they go to Drive at most this often. */
+const SEND_EVERY_MS = 45_000;
 
 /**
  * Content identity of a book's parts: per part `fileId:md5||modifiedTime`,
  * joined. Any changed md5 or modifiedTime changes the key and re-triggers
  * probing. Missing md5 (Drive does not always return it) degrades to the
- * modifiedTime identity.
+ * modifiedTime identity. An ebook's one file is its EPUB.
  */
 export function partsKeyOf(book: Book): string {
-  return book.parts
+  return (book.epub ? [book.epub] : book.parts)
     .map((part) => `${part.fileId}:${part.md5 ?? ''}||${part.modifiedTime ?? ''}`)
     .join(',');
 }
@@ -76,6 +94,19 @@ function isAnswer(err: unknown): boolean {
   return err instanceof DriveApiError && err.status < 500;
 }
 
+/** What reading a file at the size of an older one can end in. */
+function mayBeAnotherFile(err: unknown): boolean {
+  return err instanceof BadZipError || err instanceof RangeNotHonouredError || (err instanceof DriveApiError && err.status === 416);
+}
+
+/** An EPUB's own cover is left out above this. */
+const MOST_COVER = 10 * 1024 * 1024;
+
+/** The index is shared and read whole, and an EPUB may say anything. */
+function capped(text: string | undefined, most: number): string | undefined {
+  return text?.slice(0, most).replace(/[\uD800-\uDBFF]$/, ''); // no half of a character
+}
+
 export class LibraryIndex {
   private entries: Record<string, IndexEntry> = {};
   private readonly covers: CoverCache;
@@ -83,6 +114,10 @@ export class LibraryIndex {
   private readonly inFlight = new Map<string, { partsKey: string; run: Promise<IndexEntry> }>();
   private readonly rereading = new Map<string, Promise<IndexEntry>>();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A book was read since the entries were last kept on this device. */
+  private hasNews = false;
+  /** When they last went to Drive, or were to. */
+  private sentAtMs = -Infinity;
   /** Books this device has read, and Drive's index doesn't have yet. */
   private readonly unsent = new Set<string>();
   /** One save at a time: each builds on what the one before put in Drive. */
@@ -94,7 +129,7 @@ export class LibraryIndex {
     private readonly drive: DriveClient,
     /** Probe concurrency (plan: 3). */
     private readonly probeConcurrency = 3,
-    /** Debounce for automatic saves (plan: 5 s); `save()` flushes at once. */
+    /** Automatic saves on this device come this long after a book was read; `save()` flushes at once. */
     private readonly saveDelayMs = 5000,
   ) {
     this.covers = new CoverCache(drive, remote, local);
@@ -128,9 +163,10 @@ export class LibraryIndex {
     for (const [id, entry] of Object.entries(ours)) {
       const their = theirs[id];
       // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
-      const better = !needsReading(entry) && !!their && needsReading(their);
+      const better = !needsReading(entry) && !entry.unlisted && !!their && needsReading(their);
       if (better) this.unsent.add(id);
-      if (!their || better || this.unsent.has(id)) this.entries[id] = entry;
+      const readHere = entry.unlisted && hasOwnNames(entry);
+      if (!their || better || readHere || this.unsent.has(id)) this.entries[id] = entry;
     }
     // For the next start, which shows what is here before Drive answers.
     await this.store().catch((e: unknown) => console.warn('library index: not kept on this device', e));
@@ -143,7 +179,13 @@ export class LibraryIndex {
   }
 
   private async store(): Promise<void> {
-    await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries, unsent: [...this.unsent] } satisfies IndexFile);
+    this.hasNews = false;
+    try {
+      await this.local.set(LOCAL_KEY, { schemaVersion: 1, entries: this.entries, unsent: [...this.unsent] } satisfies IndexFile);
+    } catch (e) {
+      this.hasNews = true;
+      throw e;
+    }
   }
 
   /**
@@ -196,7 +238,7 @@ export class LibraryIndex {
 
   /**
    * Plan 1.6.1: `ensure`, and a guess is read again. While the files still
-   * can't be read the guess stays. One that `ensure` makes now isn't tried twice.
+   * can't be read the guess stays, or gives way to the names of an ebook. One that `ensure` makes now isn't tried twice.
    */
   async ensureRead(book: Book): Promise<IndexEntry> {
     const before = this.entries[book.id];
@@ -214,7 +256,7 @@ export class LibraryIndex {
     // Meanwhile Drive's index may have come, or the files may have changed.
     const now = this.entries[book.id];
     if (now && (!needsReading(now) || now.partsKey !== guess.partsKey)) return now;
-    if (read.unread) return now ?? guess;
+    if (read.unread && !read.namesRead) return now ?? guess;
     this.put(read);
     return read;
   }
@@ -234,6 +276,7 @@ export class LibraryIndex {
     const sent = new Map<string, IndexEntry>();
     for (const id of this.unsent) if (this.entries[id]) sent.set(id, this.entries[id]!);
     if (sent.size === 0) return;
+    this.sentAtMs = Date.now();
     try {
       // Only what was read here is new; the rest of Drive's index stays as it is there.
       const file = await this.remote.get(INDEX_FILE);
@@ -250,12 +293,21 @@ export class LibraryIndex {
     await this.store();
   }
 
+  /** The first book of a group starts the time: with one that starts anew at each, a long first read would not be kept before its end. */
   private scheduleSave(): void {
-    if (this.saveTimer !== null) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => {
+    this.saveTimer ??= setTimeout(() => {
       this.saveTimer = null;
-      void this.save();
+      void this.saveSome().catch((e: unknown) => console.warn('library index: not kept on this device', e));
     }, this.saveDelayMs);
+  }
+
+  /** Keeps on this device what was read since the last time. To Drive goes the whole file, so that more seldom, and at the end. */
+  private async saveSome(): Promise<void> {
+    const isOver = !this.hasNews && this.inFlight.size === 0 && this.rereading.size === 0;
+    const isDue = isOver || Date.now() - this.sentAtMs >= SEND_EVERY_MS;
+    if (!isDue) this.scheduleSave();
+    if (isDue) await this.save();
+    else if (this.hasNews) await this.store();
   }
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
@@ -269,15 +321,18 @@ export class LibraryIndex {
 
   private put(entry: IndexEntry): void {
     this.entries[entry.bookId] = entry;
-    if (entry.unread) this.unsent.delete(entry.bookId);
+    if (entry.unread || entry.unlisted) this.unsent.delete(entry.bookId);
     else this.unsent.add(entry.bookId);
+    this.hasNews = true;
     this.scheduleSave();
   }
 
   private async readEntry(book: Book, partsKey: string): Promise<IndexEntry> {
+    if (book.epub) return this.readEbook(book, book.epub, partsKey);
     const { json, opf } = await this.readSidecars(book);
     let unread = false;
     const probes = await this.pool(book.parts, this.probeConcurrency, async (part) => {
+      if (part.sizeUnknown) unread = true;
       const { size, read } = driveRangeReader(this.drive, { id: part.fileId, size: part.size });
       // `probe` never throws, so a failed read is noted on its way there.
       const noted: typeof read = (offset, length) =>
@@ -344,8 +399,114 @@ export class LibraryIndex {
     return entry;
   }
 
-  /** Sidecar contents; parse functions never throw, fetch errors drop the source. */
-  private async readSidecars(book: Book): Promise<{ json?: RawMeta; opf?: OpfMeta }> {
+  /** An EPUB's package and, if wanted, its cover. `lost`: the connection failed the cover. */
+  private async openEpub(
+    file: { id: string; size: number },
+    wantsCover: boolean,
+  ): Promise<{ own: EpubPackage; cover?: Uint8Array; lost: boolean }> {
+    const zip = await openZip(driveRangeReader(this.drive, file));
+    const own = await readPackage(zip);
+    if (!wantsCover || !own.coverPath) return { own, lost: false };
+    try {
+      return { own, cover: await zip.read(own.coverPath, MOST_COVER), lost: false };
+    } catch (err) {
+      return { own, lost: !(err instanceof BadZipError) };
+    }
+  }
+
+  /**
+   * Plan 4.1 Task 4: names, cover and state of an ebook. Damaged is only what
+   * the file itself shows, and only when it was read at its real size: the
+   * library may list an older file, or none of its size.
+   */
+  private async readEbook(book: Book, epub: EpubFile, partsKey: string): Promise<IndexEntry> {
+    const { json, opf, lost } = await this.readSidecars(book);
+    const ebook: NonNullable<IndexEntry['ebook']> = { narrated: false };
+    const wantsCover = !book.sidecars.cover;
+    let found: Awaited<ReturnType<LibraryIndex['openEpub']>> | undefined;
+    let unlisted = false;
+    let unread = lost;
+    /** Reads the file as Drive has it now; null when that is how it is listed. */
+    const openNow = async () => {
+      const now = await this.drive.getFile(epub.fileId);
+      const size = Number(now.size ?? 0);
+      if (size === epub.size && now.md5 === epub.md5) return null;
+      unlisted = true;
+      return this.openEpub({ id: epub.fileId, size }, wantsCover);
+    };
+    const openListed = () => this.openEpub({ id: epub.fileId, size: epub.size }, wantsCover);
+    try {
+      if (epub.size === 0) {
+        found = (await openNow()) ?? (await openListed());
+      } else {
+        found = await openListed().catch(async (err: unknown) => {
+          const now = mayBeAnotherFile(err) ? await openNow() : null;
+          if (now) return now;
+          throw err;
+        });
+      }
+    } catch (err) {
+      if (err instanceof BadZipError) ebook.locked = 'damaged';
+      else unread = true;
+    }
+    const own = found?.own;
+    if (found?.lost) unread = true;
+    if (own) {
+      ebook.narrated = own.narrated;
+      if (own.narrationMs !== undefined) ebook.narrationMs = own.narrationMs;
+      if (own.protected) ebook.locked = 'protected';
+    }
+
+    const entry: IndexEntry = {
+      bookId: book.id,
+      partsKey,
+      // Layered here: with two sources, `mergeBookMeta` would drop authors that differ.
+      meta: mergeBookMeta({
+        fileName: book.title,
+        json: {
+          title: json?.title ?? opf?.title ?? capped(own?.title, 500),
+          author: json?.author ?? opf?.author ?? capped(own?.author, 500),
+          narrator: json?.narrator,
+          description: json?.description ?? opf?.description ?? capped(own?.description, 5000),
+          // A number counts in its own series only.
+          ...(json?.series
+            ? { series: json.series, seriesIndex: json.seriesIndex }
+            : { series: capped(own?.series, 500), seriesIndex: own?.seriesIndex }),
+        },
+      }),
+      parts: [],
+      chapters: [],
+      ebook,
+    };
+    const cover = found?.cover;
+    const mime = cover && imageMime(cover);
+    if (book.sidecars.cover) {
+      entry.coverFileId = book.sidecars.cover;
+    } else if (cover && mime) {
+      try {
+        entry.coverAppDataName = await this.covers.storeEmbedded(book.id, mime, cover);
+        entry.embeddedCover = true;
+      } catch (err) {
+        // Drive refused it, for a full storage say: not tried again until the file changes.
+        if (!isAnswer(err)) unread = true;
+      }
+    }
+    if (unread) entry.unread = true;
+    if (unread && own) entry.namesRead = true;
+    if (unlisted) entry.unlisted = true;
+    return entry;
+  }
+
+  /**
+   * Sidecar contents; parse functions never throw, fetch errors drop the source.
+   * `lost`: one failed without an answer from Drive.
+   */
+  private async readSidecars(book: Book): Promise<{ json?: RawMeta; opf?: OpfMeta; lost: boolean }> {
+    let lost = false;
+    // A broken or missing sidecar simply does not contribute.
+    const dropped = (err: unknown): void => {
+      if (!isAnswer(err)) lost = true;
+    };
     let json: RawMeta | undefined;
     let opf: OpfMeta | undefined;
     const jobs: Promise<void>[] = [];
@@ -356,9 +517,7 @@ export class LibraryIndex {
           .then((text) => {
             json = parseMetadataJson(text);
           })
-          .catch(() => {
-            // A broken or missing sidecar simply does not contribute.
-          }),
+          .catch(dropped),
       );
     }
     if (book.sidecars.opf) {
@@ -368,11 +527,11 @@ export class LibraryIndex {
           .then((text) => {
             opf = parseOpf(text);
           })
-          .catch(() => {}),
+          .catch(dropped),
       );
     }
     await Promise.all(jobs);
-    return { json, opf };
+    return { json, opf, lost };
   }
 
   /** Small promise pool preserving result order (plan: probe concurrency 3). */

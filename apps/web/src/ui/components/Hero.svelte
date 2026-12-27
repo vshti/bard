@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { coverUrls, openAndShow, placeholderGradient, placeMs } from '../stores/app';
+import { openAndShow, placeMs } from '../stores/app';
 import Icon from '../icons/Icon.svelte';
+import CoverArt from './CoverArt.svelte';
 
 // The "continue listening" hero (mockup §2): cover, title, chapter, time left.
 let {
@@ -14,7 +15,6 @@ let {
   record?: ProgressRecord;
 } = $props();
 
-const url = $derived($coverUrls[book.id] as string | undefined);
 const totalMs = $derived(entry?.parts.reduce((sum, p) => sum + (p.durationMs ?? 0), 0) ?? 0);
 const positionMs = $derived(record && placeMs(record, entry?.parts));
 const remainingMs = $derived(positionMs === undefined ? 0 : Math.max(0, totalMs - positionMs));
@@ -43,12 +43,9 @@ function resume(): Promise<void> {
 </script>
 
 <section class="hero" aria-label="Continue listening">
-  <button
-    class="hero-cover"
-    style={url ? `background-image: url("${url}")` : `background: ${placeholderGradient(book.id)}`}
-    onclick={resume}
-    aria-label={`Resume ${book.title}`}
-  ></button>
+  <button class="hero-cover" onclick={resume} aria-label={`Resume ${book.title}`}>
+    <CoverArt bookId={book.id} title={book.title} class="hero-art" />
+  </button>
   <div class="hero-text">
     <span class="hero-label">Continue the tale</span>
     <h2 class="hero-title">{book.title}</h2>
