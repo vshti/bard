@@ -9,6 +9,7 @@ const MOST_MS = 10_000;
 export function createOpenings() {
   let last = 0;
   let until = 0;
+  let stopped = false;
   return {
     async during<T>(open: () => Promise<T>): Promise<T> {
       const mine = ++last;
@@ -21,7 +22,10 @@ export function createOpenings() {
     },
     /** Resolves when no book is being opened. */
     async over(): Promise<void> {
-      for (let left; (left = until - performance.now()) > 0; ) await new Promise((resolve) => setTimeout(resolve, Math.min(left, MOST_MS, 250)));
+      for (let left; !stopped && (left = until - performance.now()) > 0; ) await new Promise((resolve) => setTimeout(resolve, Math.min(left, 250)));
+      if (stopped) await new Promise(() => {});
     },
+    /** Bard is taken down: what waits never starts. */
+    stop: () => void (stopped = true),
   };
 }

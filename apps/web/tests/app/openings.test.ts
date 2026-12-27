@@ -40,6 +40,15 @@ it('an opening that never ends holds nothing up for more than 10 s', async () =>
   expect(await isOver(openings.over(), 200)).toBe(true);
 });
 
+it('what waits when Bard is taken down never starts', async () => {
+  const openings = createOpenings();
+  await openings.during(async () => {});
+  const waits = openings.over();
+  openings.stop();
+  expect(await isOver(waits, 20_000)).toBe(false);
+  expect(await isOver(openings.over(), 0)).toBe(false);
+});
+
 it('an earlier opening that ends does not end the wait for a later one', async () => {
   const openings = createOpenings();
   let end!: () => void;

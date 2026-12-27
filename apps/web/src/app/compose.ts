@@ -238,6 +238,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     if (book && entry) void controller.updateDetails(book, entry);
   };
   const openings = createOpenings();
+  replaceDisposer('openings', openings.stop);
   const books = createShownBooks({ edits, covers, local, look: coverLook, ready: openings.over, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
