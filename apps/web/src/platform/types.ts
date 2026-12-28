@@ -193,6 +193,12 @@ export interface BackButton {
 }
 
 /** Plan 4.5: Android's own signs over the top and the bottom of the page. `dark`: the page is, so they are light. */
+/** Plan 4b: volume keys, on Android, while the page takes them. */
+export interface PageKeys {
+  take(on: boolean): void;
+  /** `by`: 1 on, -1 back. Returns the way to stop. */
+  handle(cb: (by: number) => void): () => void;
+}
 export type SystemBarsOver = (dark: boolean) => void;
 
 /** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), and the notification of a download (plan 3.2). */

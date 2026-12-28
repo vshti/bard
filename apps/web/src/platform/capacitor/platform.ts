@@ -70,6 +70,11 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       leaveScreen,
     },
     systemBarsOver: setBarsOver,
+    pageKeys: {
+      take: (on) => void plugin.setPageKeys({ on }).catch(() => {}),
+      handle: (cb) => theLink().on('pageKey', ({ by }) => cb(by)),
+    },
+    maker: async () => (await plugin.device()).maker,
     outsideTaps: {
       handle(on) {
         onTap = on;

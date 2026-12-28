@@ -4,6 +4,7 @@
  * through here, and the address changes once, when the movement has ended.
  */
 import { writable, type Readable } from 'svelte/store';
+import { reducedMotion } from './motion';
 
 export type LayerPhase = 'closed' | 'dragging' | 'settling' | 'open';
 
@@ -148,8 +149,7 @@ export function createPlayerLayer(deps: {
   };
 }
 
-export const reducedMotion = (): boolean =>
-  typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+export { reducedMotion };
 
 /** The address of the screen under the player. App.svelte keeps it up to date. */
 let under = '#/';

@@ -2,6 +2,7 @@ package io.github.vshti.bard.bridge
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.KeyEvent
 import com.getcapacitor.BridgeActivity
 
 /** A tap on the widget: Bard opens with its book in the player. */
@@ -18,4 +19,7 @@ class MainActivity : BridgeActivity() {
         if (again) intent.action = Intent.ACTION_MAIN
         super.onCreate(savedInstanceState)
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        pageKeys.take(event.keyCode, event.action, event.repeatCount) || super.dispatchKeyEvent(event)
 }

@@ -1,6 +1,7 @@
 /** Plan 1.7 Task 3: the drags that move the full player, down from itself and up from the small one. */
 import { get } from 'svelte/store';
 import { playerLayer, travelDistance } from '../playerLayer';
+import { isEInk } from '../stores/eInk';
 import { openResult } from '../stores/app';
 import { COMMIT_FRACTION, type DragOptions } from './drag';
 
@@ -31,6 +32,7 @@ export function playerDrag(direction: 'up' | 'down'): DragOptions {
   }
 
   function follow(): void {
+    if (isEInk()) return; // it goes when the finger lifts
     playerLayer.drag(from + ((up ? 1 : -1) * px) / way);
   }
 

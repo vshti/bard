@@ -1,5 +1,6 @@
 /** Plan 1.7 Task 4: a sheet or drawer that a drag moves out of view, which closes it. */
 import { tick } from 'svelte';
+import { isEInk } from '../stores/eInk';
 import { reducedMotion, settleMs } from '../playerLayer';
 import { COMMIT_FRACTION, draggable, type DragOptions } from './drag';
 
@@ -117,7 +118,8 @@ export function panelDrag(direction: 'down' | 'right', onClose: () => (() => voi
       glide(0);
       place(from);
     },
-    onMove: (px) => place(from + px),
+    // On an e-ink screen it stays where it is until the finger lifts.
+    onMove: (px) => void (isEInk() || place(from + px)),
     onEnd: (commit) => (commit ? close() : back()),
     onCancel: back,
   };

@@ -1,5 +1,6 @@
 <script lang="ts">
-import { controllerState, getAppContext, indexEntries, library, silenceText } from '../stores/app';
+import { getAppContext, indexEntries, library, silenceText } from '../stores/app';
+import { drawnState } from '../stores/drawnState';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
 import { isEbook } from '../../core/types';
@@ -10,7 +11,7 @@ import { playerLayer, sceneOpacity } from '../playerLayer';
 // Glass mini player pinned above the bottom edge (mockup option B). Hidden
 // until a book is open; tapping it, or dragging it up, opens the full player (Task 16).
 const { progress } = playerLayer;
-const st = $derived($controllerState);
+const st = $derived($drawnState);
 const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
 const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
 const pct = $derived(st && st.totalMs > 0 ? Math.min(1, st.bookMs / st.totalMs) : 0);

@@ -4,6 +4,8 @@
   import Sheet from '../components/Sheet.svelte';
   import { FONTS, type OwnFamily } from './fonts';
   import { columnsAt, fitted, LIMITS, resetTab, type Look, type NumberKey, type Tab } from './look';
+  import { platformHas } from '../stores/app';
+  import { CLEAR_EVERY, clearEvery, eInk, setClearEvery, setVolumeTurns, volumeTurns, type ClearEvery } from '../stores/eInk';
   import Choice from './look/Choice.svelte';
   import FontPicker from './look/FontPicker.svelte';
   import Stepper from './look/Stepper.svelte';
@@ -63,6 +65,7 @@
     next.least = Math.min(next.least, next.size);
     onChange(next, own);
   }
+  const CLEAR_NAMES: Record<ClearEvery, string> = { never: 'Never', '5': '5', '10': '10', '20': '20', chapter: 'Chapter' };
   const canColumns = $derived(columnsAt({ columns: 4, size: 8 }, width, height) > 1);
   const isPaged = $derived(look.flow === 'pages');
 
@@ -160,19 +163,28 @@
             {#if look.columns > 1}{@render number('Between them', 'gap', 'px')}{/if}
           {/if}
         {:else if tab === 'colours'}
+          {#if $eInk}
+            <Choice name="Page" value={look.inkNight} options={[[false, 'Black on white'], [true, 'White on black']]} onChange={(inkNight) => set({ inkNight })} />
+          {:else}
           <Choice name="Page" value={look.mode} options={[['light', 'Light'], ['dark', 'Dark'], ['auto', 'As device']]} onChange={(mode) => set({ mode })} />
           <ThemePicker chosen={look.theme} {night} own={themes} onChoose={(theme) => set({ theme })} onEdit={(t) => edit(t, false)} onNew={themes.length < MOST_THEMES ? () => edit(newTheme(), true) : undefined} />
           {@render toggle("Keep the book's own colours", 'bookColours')}
           {@render toggle('Invert pictures on a dark page', 'invert')}
+          {/if}
           {#if isNarrated}{@render toggle('Mark the spoken sentence', 'voiceMark')}{/if}
         {:else}
           <Choice name="Page" value={look.flow} options={[['pages', 'Pages'], ['scrolling', 'Scrolling']]} onChange={(flow) => set({ flow })} />
-          {#if isPaged}
+          {#if isPaged && $eInk}
+            <Choice name="Clear the screen" value={$clearEvery} options={CLEAR_EVERY.map((every): [ClearEvery, string] => [every, CLEAR_NAMES[every]])} onChange={setClearEvery} />
+            <p class="look-note">Every so many pages, or at each chapter. It takes away the traces of old pages.</p>
+            {@render toggle('Swipe to turn', 'swipeTurns')}
+          {:else if isPaged}
             <Choice name="Turning" value={look.animate} options={[[true, 'Slides'], [false, 'At once']]} onChange={(animate) => set({ animate })} />
             {@render toggle('Swipe to turn', 'swipeTurns')}
           {:else}
             {@render toggle('Hide the scroll bar', 'hideScrollbar')}
           {/if}
+          {#if $platformHas.phoneSettings}<Switch name="Volume buttons turn pages" on={$volumeTurns} onChange={setVolumeTurns} />{/if}
           {@render toggle('Tap the sides to turn', 'tapTurns')}
           {@render toggle('Both sides go forward', 'bothForward', !look.tapTurns)}
           {@render toggle('Swap the sides', 'swapSides', !look.tapTurns || look.bothForward)}
@@ -186,7 +198,7 @@
           {#if hasBattery}{@render toggle('Battery', 'battery')}{/if}
           {@render toggle('Progress bar', 'bar')}
           {@render number('Text size', 'lineSize', 'px')}
-          {@render number('Strength', 'lineOpacity')}
+          {#if !$eInk}{@render number('Strength', 'lineOpacity')}{/if}
         {/if}
       </div>
       <div class="look-end">

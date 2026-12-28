@@ -1,0 +1,192 @@
+/* Plan 4b: Bard on an e-ink screen (docs/mockups/e-ink). Black on white, and nothing moves. `stores/eInk.ts` sets the
+ * class. The variables carry most of it; below them stands what has a colour of its own. */
+
+html.e-ink {
+  color-scheme: light;
+  scrollbar-color: #000 transparent;
+  --bg: #fff;
+  --text: #000;
+  --text-dim: #333;
+  --glass: #fff;
+  --glass-strong: #ddd;
+  --glass-border: #000;
+  --surface: #fff;
+  --surface-solid: #fff;
+  --tint-1: #fff;
+  --tint-2: #fff;
+  --tint-accent: #000;
+  --tint-on: #000;
+  --tint-accent-on: #fff;
+}
+
+html.e-ink .player {
+  --text: #000;
+  --text-dim: #333;
+  --accent: #000;
+  --accent-on: #fff;
+  --book-accent: #000;
+  --book-accent-on: #fff;
+  --book-on: #000;
+}
+
+html.e-ink,
+html.e-ink :is(*, *::before, *::after) {
+  animation: none !important;
+  transition: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+html.e-ink :is(button, a, input, select, [tabindex]):focus-visible {
+  outline: 3px solid #000 !important;
+  outline-offset: 2px;
+}
+
+/* ---- colours of their own */
+
+html.e-ink:has(.player-open),
+html.e-ink .player-scene {
+  background: #fff;
+}
+
+html.e-ink :is(.logo, .nav-item, .tab, .player-open .nav-item).active,
+html.e-ink .logo,
+html.e-ink .player-open .nav-item:not(.active) {
+  color: #000;
+}
+
+/* Where a colour said "here", a line and thicker letters do. */
+html.e-ink .tab.active .tab-label {
+  font-weight: 700;
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
+
+html.e-ink .nav-item.active {
+  outline: 2px solid #000;
+}
+
+html.e-ink .bard-mark stop {
+  stop-color: #000;
+}
+
+html.e-ink :is(.notice.error, .forget, .bm-del:hover, .problem) {
+  color: #000;
+}
+
+html.e-ink :is(.banner, .conflict, .refresh-pill, .pull-indicator) {
+  background: #fff;
+  border: 1px solid #000;
+  color: #000;
+}
+
+html.e-ink :is(button.primary, .hero-play, .conflict-primary, .reader-strong) {
+  background: #000;
+  color: #fff;
+}
+
+/* A button that is there has an edge. In rows of signs it is the sign alone. */
+html.e-ink :is(.card, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .welcome) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row) {
+  border-color: #000;
+}
+html.e-ink :is(input[type='text'], input[type='number'], input[type='password'], input[type='search'], select) {
+  background: #fff;
+  border: 1px solid #000;
+}
+html.e-ink :is(.card, .popover, .sheet, .drawer, .mini, .pbar, .welcome) {
+  border: 1px solid #000;
+}
+/* Chosen. */
+html.e-ink :is(.sheet-actions, .look-group) button:is(.active, [aria-pressed='true']) {
+  background: #000;
+  color: #fff;
+}
+
+html.e-ink :is(button:disabled, .book-menu .bm-item:disabled, .chapter-row.done) {
+  opacity: 1;
+  color: #595959;
+}
+
+/* Covers keep their picture, and get an edge as it may be as white as the page. */
+html.e-ink .cover-art:not(.placeholder) {
+  outline: 1px solid #000;
+  outline-offset: -1px;
+}
+html.e-ink .cover-art.placeholder,
+html.e-ink .player-cover-placeholder {
+  background: #fff !important;
+  border: 1px solid #000;
+  color: #000;
+}
+html.e-ink :is(.cover.placeholder::before, .cover.placeholder::after, .cover-title) {
+  color: #000;
+}
+html.e-ink .ring-bg {
+  fill: #fff;
+  stroke: #bbb;
+}
+html.e-ink :is(.status, .ebook-kind) {
+  background: #fff;
+  border: 1px solid #000;
+  color: #000;
+}
+html.e-ink .status-downloading {
+  background: conic-gradient(#bbb var(--dl, 0deg), #fff 0);
+}
+html.e-ink :is(.stack-back, .stack-mid) {
+  background: #fff;
+  border: 1px solid #000;
+}
+html.e-ink .stack-front {
+  background-color: #fff;
+}
+html.e-ink .mini-bar {
+  background: #bbb;
+}
+
+/* ---- the player */
+
+html.e-ink :is(.player-collapse, .player-chapters, .player-more, .player-pill) {
+  background: #fff !important;
+  border: 1px solid #000;
+}
+html.e-ink .progress-block {
+  --rest: #bbb !important;
+  --fill: #000 !important;
+  --knob: #000 !important;
+}
+html.e-ink .bp-tick {
+  background: #fff;
+}
+html.e-ink :is(.pl-slider, .pl-labels, .player-author, .tool-row .tb) {
+  color: #000;
+  opacity: 1;
+}
+/* What is on is filled, where it was only brighter. */
+html.e-ink .tool-row .tb.on {
+  background: #000;
+  color: #fff;
+}
+html.e-ink :is(.player-fade, .player-hint) {
+  display: none;
+}
+
+/* ---- setup */
+
+html.e-ink .steps span {
+  background: #bbb;
+}
+html.e-ink :is(.steps span.on, .scan-bar span) {
+  background: #000;
+}
+html.e-ink .scan-bar {
+  background: #bbb;
+}
+html.e-ink .setup .dim {
+  color: #333;
+}
+
+/* A grey over everything would come and go with each sheet: its edge is enough. */
+html.e-ink .sheet-backdrop {
+  background: none;
+}

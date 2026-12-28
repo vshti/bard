@@ -5,6 +5,7 @@
   import { get } from 'svelte/store';
   import { DRAG_SLOP_PX, draggable, type DragOptions } from '../gestures/drag';
   import { playerLayer, reducedMotion, settleMs } from '../playerLayer';
+  import { eInk } from '../stores/eInk';
   import Icon from '../icons/Icon.svelte';
 
   let { onRefresh, busy, children }: { onRefresh: () => Promise<void>; busy: boolean; children: Snippet } = $props();
@@ -62,12 +63,12 @@
 </script>
 
 <div {@attach draggable(() => pull)}>
-  {#if travel > 0 || back > 0}
+  {#if $eInk ? ready : travel > 0 || back > 0}
     <div
       class={['pull-indicator', ready ? 'ready' : '', back ? 'back' : '']}
       aria-hidden="true"
-      style:transform={`translateY(${travel / 2}px)`}
-      style:opacity={Math.min(1, travel / (THRESHOLD_PX / 2))}
+      style:transform={`translateY(${($eInk ? THRESHOLD_PX : travel) / 2}px)`}
+      style:opacity={$eInk ? 1 : Math.min(1, travel / (THRESHOLD_PX / 2))}
       style:transition-duration={back ? `${back}ms` : null}
     >
       <Icon name={ready ? 'refresh' : 'chevron-down'} size={18} />

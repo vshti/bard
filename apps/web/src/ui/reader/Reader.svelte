@@ -4,6 +4,7 @@
    * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
    */
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { get } from 'svelte/store';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
   import { isOn, type VoiceState } from '../../app/voice';
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
@@ -15,12 +16,15 @@
   import ReadListen from '../components/ReadListen.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
+  import { clearDue, clearEvery, eInk, isEInk } from '../stores/eInk';
+  import { readerTakesKeys } from '../pageKeys';
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
   import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
+  import ScreenClearer from './ScreenClearer.svelte';
   import ContentsSheet from './ContentsSheet.svelte';
   import type { EPUB } from '../../vendor/foliate-js/epub';
   import type { OwnFamily } from './fonts';
@@ -86,8 +90,8 @@
   let trial = $state.raw<Theme | null>(null);
   const drawn = $derived(
     trial
-      ? draw({ ...look, theme: trial.id }, { prefersDark, themes: [trial], own: families })
-      : draw(look, { prefersDark, themes, own: families }),
+      ? draw({ ...look, theme: trial.id }, { prefersDark, themes: [trial], own: families, eInk: $eInk })
+      : draw(look, { prefersDark, themes, own: families, eInk: $eInk }),
   );
   $effect(() => {
     const onChange = (): void => void (prefersDark = darkDevice!.matches);
@@ -238,7 +242,7 @@
     return () => {
       gone = true;
       uncovered();
-      ctx.systemBarsOver?.(true);
+      ctx.systemBarsOver?.(!isEInk());
       closeBook();
       document.documentElement.classList.remove('reader-open');
       const el = opener;
@@ -260,6 +264,10 @@
 
   // One step for all of them: from a word's sheet to its picture and back is no way of its own.
   const isCovered = $derived(layer !== null);
+  $effect(() => {
+    readerTakesKeys.set(!isCovered);
+    return () => readerTakesKeys.set(false);
+  });
   $effect(() => (isCovered ? historyStep(STEP, () => (layer = null)) : undefined));
   /** The word stays marked for as long as its meaning is asked for. */
   /** The picture that is open is the one of the word, not one of the book. */
@@ -290,7 +298,18 @@
     return isThere;
   }
 
+  // Plan 4b: an e-ink screen keeps a trace of the pages before, until it is black and white once.
+  let turnsKept = 0;
+  let clearings = $state(0);
+  function clearAfter(s: Shown): void {
+    if (!isEInk() || look.flow === 'scrolling') return;
+    if (!clearDue(get(clearEvery), ++turnsKept, shown?.place.chapter !== s.place.chapter)) return;
+    turnsKept = 0;
+    clearings++;
+  }
+
   function onShown(s: Shown, why: Why): void {
+    if (why === 'turn') clearAfter(s);
     shown = s;
     if (why === 'turn') said.status === 'ready' || (quiet = true);
     if (isAway && isSpokenHere()) isAway = false;
@@ -815,7 +834,7 @@
   {/if}
 
   {#if opened && !controls && look.head}
-    <div class="reader-line resting head" style:font-size={`${look.lineSize}px`} style:opacity={look.lineOpacity}>
+    <div class="reader-line resting head" style:font-size={`${look.lineSize}px`} style:opacity={drawn.lineOpacity}>
       <span>{title}</span><span>{current >= 0 && toc[current]?.title !== title ? toc[current]?.title : ''}</span>
     </div>
   {/if}
@@ -872,7 +891,7 @@
         </footer>
       {:else}
         <PageLines
-          {look}
+          look={drawn}
           {note}
           {pagesLeft}
           unitsLeft={shown ? Math.max(0, (chapters.list[shown.place.chapter]?.units ?? 0) - shown.place.unit) : 0}
@@ -886,6 +905,8 @@
       {/if}
     {/if}
   </div>
+
+  {#key clearings}{#if clearings}<ScreenClearer />{/if}{/key}
 
   {#if pane && opened && makeView}
     <PinnedPane

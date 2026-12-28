@@ -337,6 +337,16 @@ export class FakeBard implements BardPlugin {
     return this.call('putCover', () => void this.account.covers.push(copy(o)));
   }
 
+  /** Plan 4b. Not in `calls`: they have no part in what the player does. */
+  maker = 'Google';
+  takesPageKeys = false;
+  async device(): Promise<{ maker: string }> {
+    return { maker: this.maker };
+  }
+  async setPageKeys({ on }: { on: boolean }): Promise<void> {
+    this.takesPageKeys = on;
+  }
+
   isSignedIn(): Promise<{ signedIn: boolean }> {
     return this.call('isSignedIn', () => ({ signedIn: this.account.signedIn }));
   }

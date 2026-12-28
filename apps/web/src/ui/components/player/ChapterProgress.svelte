@@ -4,7 +4,8 @@
   // Seeks on change (release); shows dragged value on input without seeking.
   import { onDestroy } from 'svelte';
   import { sliderHold } from '../../gestures/drag';
-  import { controllerState, indexEntries, formatClock, getAppContext } from '../../stores/app';
+  import { indexEntries, getAppContext } from '../../stores/app';
+  import { clockText, timeLeft, drawnState } from '../../stores/drawnState';
   import { chapterBounds } from '../../progress';
 
   interface Props {
@@ -16,7 +17,7 @@
   let { locked = false, onDragStart, onDragEnd }: Props = $props();
 
   const ctx = getAppContext();
-  const st = $derived($controllerState);
+  const st = $derived($drawnState);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
   const chapters = $derived(entry?.chapters ?? []);
 
@@ -31,8 +32,8 @@
   let dragOffsetMs = $state<number | null>(null);
   const shownOffset = $derived(dragOffsetMs ?? Math.max(0, bookMs - bounds.startMs));
 
-  const elapsed = $derived(formatClock(shownOffset));
-  const remaining = $derived(formatClock(Math.max(0, chDuration - shownOffset)));
+  const elapsed = $derived($clockText(shownOffset));
+  const remaining = $derived($clockText(Math.max(0, chDuration - shownOffset)));
 
   /** Android's Back lets go of the thumb. */
   const hold = sliderHold(() => (dragOffsetMs = null));
@@ -103,7 +104,7 @@
   <div class="pl-labels">
     <span class="pl-label cp-elapsed">{elapsed}</span>
     <span class="pl-label cp-mid">Chapter</span>
-    <span class="pl-label">−{remaining}</span>
+    <span class="pl-label">{timeLeft(remaining)}</span>
   </div>
 </div>
 

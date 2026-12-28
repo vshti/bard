@@ -1,0 +1,49 @@
+/**
+ * Plan 4b: the page buttons of an e-reader. They come as page keys, or as volume keys that the Android app hands over.
+ * On a page the reader turns; in a list they move by a window, at once.
+ */
+import { derived, get, writable } from 'svelte/store';
+import { playerLayer } from './playerLayer';
+import type { AppContext } from './stores/app';
+import { eInk, isEInk, volumeTurns } from './stores/eInk';
+
+/** A book is open, with nothing over its page. */
+export const readerTakesKeys = writable(false);
+
+/** So much of the window that a line or a row of covers is seen again. */
+const STEP = 0.85;
+
+/** What scrolls: the sheet or menu that is open, else the page of the app. */
+function scroller(): Element | null {
+  const over = [...document.querySelectorAll('.sheet, .popover, .drawer')].at(-1);
+  if (!over) return document.scrollingElement;
+  return [over, ...over.querySelectorAll('*')].find((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) ?? null;
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (e.key !== 'PageDown' && e.key !== 'PageUp') return;
+  if (e.defaultPrevented || !isEInk() || get(readerTakesKeys) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const el = scroller();
+  if (!el) return;
+  e.preventDefault();
+  el.scrollTop += (e.key === 'PageDown' ? 1 : -1) * STEP * el.clientHeight;
+}
+
+/** Volume keys are taken where there are pages. In the player they are for the volume. */
+const taken = derived([volumeTurns, eInk, readerTakesKeys, playerLayer.phase], ([turns, ink, reads, phase]) => turns && (reads || (ink && phase === 'closed')));
+
+export function installPageKeys(ctx: Pick<AppContext, 'pageKeys'>): () => void {
+  window.addEventListener('keydown', onKey);
+  const { pageKeys } = ctx;
+  const stops = pageKeys
+    ? [
+        pageKeys.handle((by) => window.dispatchEvent(new KeyboardEvent('keydown', { key: by > 0 ? 'PageDown' : 'PageUp', cancelable: true }))),
+        taken.subscribe((on) => pageKeys.take(on)),
+      ]
+    : [];
+  return () => {
+    window.removeEventListener('keydown', onKey);
+    for (const stop of stops) stop();
+    pageKeys?.take(false);
+  };
+}
