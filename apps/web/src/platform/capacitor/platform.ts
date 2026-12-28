@@ -1,4 +1,5 @@
 /** Plan 3.1: the Android app's side of the platform. Loaded by `startApp()` in the Android builds only. */
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { PlatformImpl } from '../../app/compose';
 import type { AppContext } from '../../ui/stores/app';
 import type { OutsideTaps } from '../types';
@@ -68,6 +69,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       },
       leaveScreen,
     },
+    systemBarsOver: (dark) => void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {}),
     outsideTaps: {
       handle(on) {
         onTap = on;

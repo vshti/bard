@@ -24,7 +24,6 @@ import {
   folderProblems,
   folderScans,
   library,
-  platformHas,
   progressByBook,
   signOutState,
   type AppContext,
@@ -171,7 +170,6 @@ export function createServices(ctx: AppContext): AppServices {
     async markFinished(bookId, finished) {
       const book = get(library).books[bookId];
       if (book && isEbook(book)) {
-        if (!get(platformHas).reader) return;
         // Pages that were turned without a connection still wait to be stored: they are of a finished book now, or not.
         const held = await ctx.local.get<{ finished: boolean }>(heldKey(bookId));
         if (held) await ctx.local.set(heldKey(bookId), { ...held, finished });

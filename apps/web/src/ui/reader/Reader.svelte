@@ -16,6 +16,7 @@
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
   import Icon from '../icons/Icon.svelte';
+  import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
   import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
@@ -229,8 +230,11 @@
     if (!layer) dropLeftStep(STEP);
     document.documentElement.classList.add('reader-open');
     host.focus({ preventScroll: true });
+    const uncovered = openLayer(close); // below all that opens in it
     return () => {
       gone = true;
+      uncovered();
+      ctx.systemBarsOver?.(true);
       closeBook();
       document.documentElement.classList.remove('reader-open');
       const el = opener;
@@ -244,6 +248,11 @@
     const timer = setTimeout(() => (askingShows = true), ASKING_SHOWS_MS);
     return () => clearTimeout(timer);
   });
+
+  $effect(() => ctx.systemBarsOver?.(drawn.dark));
+  // What Android's Back closes. The sheets see to themselves.
+  $effect(() => (pane ? openLayer(() => (pane = false)) : undefined));
+  $effect(() => (layer === 'picture' ? openLayer(closePicture) : undefined));
 
   // One step for all of them: from a word's sheet to its picture and back is no way of its own.
   const isCovered = $derived(layer !== null);

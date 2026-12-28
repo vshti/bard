@@ -27,7 +27,6 @@ import {
   type ControllerState,
   type IndexEntry,
   type LibraryFilter,
-  platformHas,
 } from '../../src/ui/stores/app';
 import { bookStatusText, recentBooks, seriesCountText, seriesSummary, type LibraryState } from '../../src/ui/libraryView';
 import { closeTopLayer } from '../../src/ui/openLayers';
@@ -76,10 +75,7 @@ const state = (): LibraryState => ({
   index: get(indexEntries),
   progress: get(progressByBook),
   downloaded: get(downloadedIds),
-  reader: get(platformHas).reader,
 });
-/** The Android app until plan 4.5: everything as in plan 4.1. */
-const withoutReader = (): void => platformHas.update((has) => ({ ...has, reader: false }));
 
 const openBook = vi.fn(async (): Promise<{ kind: string }> => ({ kind: 'none' }));
 const dropOpening = vi.fn();
@@ -96,7 +92,6 @@ beforeEach(async () => {
   settings.set({ ...DEFAULT_SETTINGS });
   libraryStatus.set('ok');
   shownEbook.set(null);
-  platformHas.update((has) => ({ ...has, reader: true }));
   const services = { canMerge: () => true, loadBookmarks: async () => [] };
   const scanner = { cached: async () => ({ trees: [], old: [] }) };
   setAppContext({ openBook, dropOpening, local: { get: async () => undefined, set: async () => {} }, services, scanner, getRootIds: () => [], controller: { playOpened } } as unknown as AppContext);
@@ -124,18 +119,6 @@ describe('tiles', () => {
     expect(el).toHaveAccessibleName(`${NAMES[id]}, ${words}`);
     expect(el.querySelector('.tile-sub')).toHaveTextContent(words);
     expect(icons(el)).toEqual(pictures);
-  });
-
-  it('without the reader nothing of a place or a download shows on one, whatever is stored for it', () => {
-    withoutReader();
-    progressByBook.set({ narrated: rec('narrated', 5000), plain: rec('plain', 9000, true) });
-    downloadedIds.set(new Set(['narrated']));
-    downloadStates.set({ plain: { state: 'downloading', bytesDone: 1, bytesTotal: 2 } });
-    render(LibraryScreen, { mode: 'library' });
-    for (const title of [NAMES.plain, NAMES.narrated]) {
-      expect(tile(title).querySelector('.status, .ring')).toBeNull();
-      expect(tile(title)).not.toHaveAccessibleName(/download|stream|left|Finished/);
-    }
   });
 
   it('an audiobook keeps its badge and words', () => {
@@ -166,16 +149,6 @@ describe('the filter', () => {
     expect(titles('ebooks')).toEqual(EBOOKS);
     expect(titles('all')).toHaveLength(titles('audiobooks').length + EBOOKS.length);
     expect(titles('audiobooks').some((id) => EBOOKS.includes(id))).toBe(false);
-  });
-
-  it('Not started, Finished and Downloaded are of audiobooks only where nothing can be read', () => {
-    withoutReader();
-    progressByBook.set({ plain: rec('plain', 5, true), lantern: rec('lantern', 5, true) });
-    downloadedIds.set(new Set(['plain', 'lantern']));
-    expect(titles('finished')).toEqual(['lantern']);
-    expect(titles('downloaded')).toEqual(['lantern']);
-    expect(titles('notStarted')).not.toContain('narrated');
-    expect(titles('notStarted')).toContain('kindling');
   });
 
   it('search finds an ebook by its author', () => {
@@ -223,16 +196,6 @@ describe('the filter', () => {
 });
 
 describe('nothing takes one for an audiobook', () => {
-  it('not Continue, nor Recent, even with a stray place, without the reader', () => {
-    withoutReader();
-    progressByBook.set({
-      narrated: rec('narrated', 5, false, '2026-12-05T00:00:00Z'),
-      lantern: rec('lantern', 5, false, '2026-12-01T00:00:00Z'),
-    });
-    expect(continueBook(state())).toBe(LANTERN);
-    expect(recentBooks(state(), undefined)).toEqual([LANTERN]);
-  });
-
   it('not the next in a series, and the number of the next audiobook stays', () => {
     intoEmber('narrated', 1.5);
     controllerState.set({ bookId: KINDLING.id, chapterIndex: 0 } as ControllerState);
@@ -250,10 +213,6 @@ describe('nothing takes one for an audiobook', () => {
     location.hash = '#/library';
     await fireEvent.click(tile(NAMES.locked));
     expect([get(shownEbook), location.hash]).toEqual(['locked', '#/library']);
-    platformHas.update((has) => ({ ...has, reader: false }));
-    await fireEvent.click(tile(NAMES.plain));
-    expect([get(shownEbook), location.hash]).toEqual(['plain', '#/library']);
-    platformHas.update((has) => ({ ...has, reader: true }));
     expect(openBook).not.toHaveBeenCalled();
     await openAndShow(LANTERN);
     expect(openBook).toHaveBeenCalledTimes(1);
@@ -292,17 +251,6 @@ describe('in a series', () => {
     await vi.waitFor(() => expect(get(askedHow)).toBe('narrated'));
     expect(openBook).not.toHaveBeenCalled();
   });
-});
-
-it('its menu has only Edit book, without the reader', async () => {
-  withoutReader();
-  intoEmber('narrated', 0);
-  render(LibraryScreen, { mode: 'library' });
-  await fireEvent.click(chip('Ebooks')!);
-  await fireEvent.contextMenu(tile(NAMES.narrated));
-  const menu = screen.getByRole('navigation', { name: 'Actions for Tidewater' });
-  expect(within(menu).getAllByRole('button')).toHaveLength(1);
-  expect(menu).toHaveTextContent(/^\s*Edit book\s*$/);
 });
 
 describe('where ebooks can be read', () => {

@@ -10,6 +10,7 @@ import { PAGE_UNITS, toFilePlace, type Chapter, type TextPlace } from '../../src
 import type { FilePlace } from '../../src/core/sync/place';
 import Reader from '../../src/ui/reader/Reader.svelte';
 import type { BookView, createBookView, Shown, Why } from '../../src/ui/reader/bookView';
+import { closeTopLayer } from '../../src/ui/openLayers';
 import type { VoiceState } from '../../src/app/voice';
 import { authState, indexEntries, library, type Bookmark } from '../../src/ui/stores/app';
 import { Kv } from '../fakes/kv';
@@ -74,6 +75,7 @@ let local: Kv;
 let opened: OpenedBook;
 const open = vi.fn();
 const onClose = vi.fn();
+const bars = vi.fn();
 
 beforeEach(() => {
   local = new Kv();
@@ -100,6 +102,7 @@ beforeEach(() => {
   const change = (id: string, c: Partial<Bookmark>) => (marks = marks.map((m) => (m.id === id ? { ...m, ...c } : m)));
   h.ctx = {
     local,
+    systemBarsOver: bars,
     reading: { open },
     auth: { signIn: vi.fn(async () => {}) },
     services: {
@@ -375,6 +378,24 @@ describe('keys and taps', () => {
     expect(onClose).not.toHaveBeenCalled();
     await key('Escape');
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('Android’s Back closes what lies on top, a picture over its word’s meaning alone, and then the book', async () => {
+    await read();
+    expect(bars).toHaveBeenLastCalledWith(true);
+    await press('Contents');
+    await screen.findByRole('dialog');
+    expect(closeTopLayer()).toBe(true);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    (view.listeners.onPicture as unknown as (src: string, alt: string) => void)('blob:map', 'A map');
+    await screen.findByRole('dialog', { name: 'A map' });
+    closeTopLayer();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    closeTopLayer();
+    expect(onClose).toHaveBeenCalledOnce();
+    cleanup();
+    expect(closeTopLayer()).toBe(false);
   });
 
   it('closing lets go of the page before the book', async () => {

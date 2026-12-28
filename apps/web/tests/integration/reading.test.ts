@@ -82,7 +82,7 @@ it('read on one device, it goes on at the same page on the other, and on Home', 
   await asked(b);
   expect(b.page).toBe(3);
   expect(inDrive()).toMatchObject({ partFileId: expect.stringMatching(new RegExp(`^${EBOOK}!`)), finished: false });
-  const state = { library: get(library), index: get(indexEntries), progress: get(progressByBook), downloaded: get(downloadedIds), reader: true };
+  const state = { library: get(library), index: get(indexEntries), progress: get(progressByBook), downloaded: get(downloadedIds) };
   expect(continueBook(state)!.id).toBe(EBOOK);
   await vi.waitFor(() => expect(get(indexEntries)[EBOOK]!.ebook!.textMs).toBeGreaterThan(0));
 });

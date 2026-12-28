@@ -3,7 +3,7 @@
   // Reached by long-press or right-click on a tile (CoverGrid) or the ⋮
   // button on the Player screen. Split/Merge rewrite `overrides.json` and
   // rebuild the library from the cached Drive tree — no network needed.
-  // Plan 4.1 Task 6: an ebook's has Edit book alone, and since plan 4.2 where it can be read, Mark finished.
+  // Plan 4.1 Task 6: an ebook's has only what goes for one.
   import { onMount, tick } from 'svelte';
   import {
     controllerState,
@@ -206,7 +206,7 @@
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
   {#if book && isEbook(book)}
-    {#if $platformHas.reader && !$indexEntries[book.id]?.ebook?.locked}
+    {#if !$indexEntries[book.id]?.ebook?.locked}
       {#if $indexEntries[book.id]?.ebook?.narrated && !playerControls}
         <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>

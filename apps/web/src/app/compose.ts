@@ -28,6 +28,7 @@ import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
   Auth,
   BackButton,
+  SystemBarsOver,
   Downloads,
   FileSinkFactory,
   Handover,
@@ -111,6 +112,8 @@ export interface PlatformImpl {
   createHandover?(ctx: AppContext): Handover;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
+  /** Plan 4.5: only on Android. */
+  systemBarsOver?: SystemBarsOver;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
 }
@@ -450,6 +453,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,
+    systemBarsOver: platform.systemBarsOver,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
     getRootIds: () => {
@@ -584,7 +588,6 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         index: get(indexEntries),
         progress: get(progressByBook),
         downloaded: get(downloadedIds),
-        reader: get(platformHas).reader,
       });
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
@@ -639,7 +642,6 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ownKey: auth.needsCredentials,
     wave: player.canVisualize ?? true,
     phoneSettings: !!ctx.handover,
-    reader: true,
   });
   replaceDisposer('reading', () => ctx.reading.close());
 

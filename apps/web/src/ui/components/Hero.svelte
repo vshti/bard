@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { openAndShow, placeMs, platformHas } from '../stores/app';
+import { openAndShow, placeMs } from '../stores/app';
 import { isEbook } from '../../core/types';
 import { readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
@@ -24,7 +24,7 @@ const chapterTitle = $derived(chapterTitleOf(entry, positionMs));
 
 /** Plan 4.2 Task 8: an ebook is gone on with by reading. */
 const ebook = $derived(isEbook(book));
-const isNarrated = $derived(ebook && $platformHas.reader && entry?.ebook?.narrated === true && !entry.ebook.locked);
+const isNarrated = $derived(ebook && entry?.ebook?.narrated === true && !entry.ebook.locked);
 const sub = $derived(
   ebook
     ? readText({ index: entry ? { [book.id]: entry } : {} }, record)
