@@ -156,3 +156,13 @@ test('a page of an ebook counts as the sentence that is spoken there, or as the 
   assert.deepEqual([at('e!map.xhtml', 3), at('e!1.xhtml', 49), at('e!1.xhtml', 50), at('e!1.xhtml', 95), at('e!end.xhtml', 0), at('x!1.xhtml', 0)], [0, 0, 6_000, 11_000, 11_000, null]);
   assert.equal(bookMsOf(book, { partFileId: 'e!b.mp3', partOffsetMs: 2_000 }), 12_000);
 });
+
+// A new book is noted at its start as never listened to (1970).
+const NEVER = -T0 / 1000;
+test('the note of a new book, before its first place', () => {
+  new Run().plays(0, 40, 0).drive(NEVER, 0).paused(42, 41).drive(41, 41).expects(41).right();
+});
+test('that note anywhere but at the start, or over a real place', () => {
+  new Run().plays(0, 40, 0).drive(NEVER, 12).wrong(/Drive got 12\.0 s/);
+  new Run().plays(0, 40, 0).paused(42, 41).drive(41, 41).drive(NEVER, 0).wrong(/older place 0\.0 s replaced the newer 41\.0 s/);
+});

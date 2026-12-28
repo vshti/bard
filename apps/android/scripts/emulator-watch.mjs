@@ -113,6 +113,8 @@ export class Watch {
       const book = this.#books.get(place.bookId);
       if (!book) yield `Drive got a place of ${place.bookId}`;
       else if (bookMsOf(book, place) === null) yield `Drive got a place in a file that is not in ${book.id}`;
+      // A new book is noted at its start as never listened to; it loses to every place that was.
+      else if (Date.parse(place.listenedAt) === 0 && bookMsOf(book, place) === 0) continue;
       else if (place.deviceId !== 'ipad' && !this.#wasThere(book.id, bookMsOf(book, place), Date.parse(place.listenedAt))) {
         yield `Drive got ${clock(bookMsOf(book, place))}, which nobody heard at that time`;
       }
