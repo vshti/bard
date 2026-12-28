@@ -308,6 +308,8 @@ export class FakeDrive {
     if (parsed.pathname === '/drive/v3/changes') return this.changesEndpoint(parsed);
     if (parsed.pathname.startsWith(`${FILES_PATH}/`)) {
       const id = decodeURIComponent(parsed.pathname.slice(FILES_PATH.length + 1));
+      // `DriveClient.reachable`.
+      if (id === 'root' && method === 'GET') return this.jsonResponse({ id: 'root' });
       return this.fileEndpoint(id, parsed, method, init);
     }
     if (parsed.pathname.startsWith(UPLOAD_PATH)) return this.uploadEndpoint(parsed, method, init);

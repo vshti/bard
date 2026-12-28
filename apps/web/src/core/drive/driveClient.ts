@@ -227,6 +227,16 @@ export class DriveClient {
     return toNode(raw);
   }
 
+  /** Plan 4.2: whether Drive answers now. One small request without second tries, as somebody waits for it. */
+  async reachable(signal: AbortSignal): Promise<boolean> {
+    try {
+      const res = await this.send(`${FILES_URL}/root?fields=id`, { signal }, {});
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   /** Byte-range read; the token rides in the Authorization header, never the URL. */
   async readRange(id: string, offset: number, length: number): Promise<Uint8Array> {
     const res = await this.request(`${FILES_URL}/${id}?alt=media`, {
