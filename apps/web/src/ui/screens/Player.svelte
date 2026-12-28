@@ -267,6 +267,7 @@
   }
 
   $effect(() => {
+    void coverShape; // known only now, or another book's: the way is measured anew
     if (!opened) {
       measure();
       place(get(progress)); // measuring took the transforms off
@@ -485,7 +486,7 @@
               {/if}
             </header>
 
-            <div class="player-cover-wrap" style={`--shape: ${coverShape.toFixed(4)}`} bind:this={coverEl}>
+            <div class="player-cover-wrap" style:--shape={coverShape.toFixed(4)} bind:this={coverEl}>
               {#if coverUrl}
                 <CoverArt bookId={st.bookId} title={book?.title ?? ''} voice {ebook} class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
               {:else}

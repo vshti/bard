@@ -265,7 +265,7 @@
     {bookId}
     title={form.title}
     shape={book?.ebook && draft === own ? 'tall' : 'own'}
-    ebook={!!book?.ebook}
+    ebook={!!book?.ebook && (draft === own || audio.isOriginal)}
     voice={draft === audio && !audio.isOriginal}
     class="edit-cover"
     alt={draft === audio ? 'Current audiobook cover' : 'Current cover'}

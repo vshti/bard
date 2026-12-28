@@ -89,4 +89,14 @@ class FullLookTest {
         assertEquals(null to 59, hoursAndMinutes(59))
         assertEquals(null to 0, hoursAndMinutes(0))
     }
+
+    /** Otherwise the colour of the card would show below it. */
+    @Test fun aTallCoverStartsAtTheTopOnlyWhereItReachesTheBottom() {
+        fun fills(width: Int, height: Int, vararg sizes: Pair<Int, Int>) = fillsFromTop(width, height, fullFor(sizes[0].first, sizes[0].second), sizes.toList())
+        assertTrue(fills(341, 512, 179 to 196))
+        assertTrue("sideways it has another layout", fills(341, 512, 179 to 196, 300 to 96))
+        for (size in listOf(179 to 300, 179 to 400, 140 to 220)) assertEquals("$size", false, fills(341, 512, size))
+        assertEquals("nearly square", false, fills(490, 512, 179 to 196))
+        assertTrue(fillsFromTop(341, 512, fullFor(179, 196), emptyList()))
+    }
 }

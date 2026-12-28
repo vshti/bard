@@ -125,9 +125,18 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
         val image = all.of(bookId) ?: withContext(Dispatchers.IO) { all.open(bookId); all.of(bookId) } ?: return null
         pictures?.takeIf { it.from === image }?.let { return it }
         return withContext(Dispatchers.IO) {
-            Pictures(image, rounded(image), BitmapFactory.decodeByteArray(image, 0, image.size))
+            fun open(it: ByteArray) = BitmapFactory.decodeByteArray(it, 0, it.size)
+            val whole = open(image)
+            // At the side there is no room for a wide one: whole in a square, as on the screens.
+            val square = if (whole != null && isTall(whole.height, whole.width)) all.squareOf(bookId) else null
+            Pictures(image, rounded(square ?: image), square?.let(::open) ?: whole)
         }.also { pictures = it }
     }
+
+    @Suppress("DEPRECATION") // the newer way to read them is only there from Android 13 on
+    private fun sizesOf(id: Int): List<Pair<Int, Int>> =
+        manager!!.getAppWidgetOptions(id).getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty()
+            .map { it.width.toInt() to it.height.toInt() }
 
     private fun wallpaperIsLight(): Boolean = Build.VERSION.SDK_INT >= 31 &&
         WallpaperManager.getInstance(app).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
@@ -139,7 +148,9 @@ class WidgetPainter(private val app: Context, private val playback: Playback) : 
         val isFull = state != null && style.background == Background.Full
         fun at(size: Size) = widgetViews(app, state, pictures?.rounded, tint, style, light, size)
         if (Build.VERSION.SDK_INT >= 31) return RemoteViews(
-            if (isFull) FULL.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to fullViews(app, state!!, pictures?.whole, tint, it) }
+            if (isFull) FULL.associate {
+                SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to fullViews(app, state!!, pictures?.whole, tint, it, sizesDp = sizesOf(id))
+            }
             else LEAST.associate { SizeF(it.widthDp.toFloat(), it.heightDp.toFloat()) to at(it.size) },
         )
         // Upright the phone gives it the least width and the most height, sideways the other way round.
@@ -250,10 +261,12 @@ private class Skip(
 
 /**
  * [Background.Full]. From Android 12 on the layout cuts off the corners; before it [roomDp], the size of the widget, is
- * needed for a [picture] that has the shape already.
+ * needed for a [picture] that has the shape already. [sizesDp]: those the widget has on this phone, upright and sideways.
  */
 @SuppressLint("RemoteViewLayout")
-fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, full: Full, roomDp: Pair<Int, Int>? = null): RemoteViews {
+fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, full: Full, roomDp: Pair<Int, Int>? = null,
+    sizesDp: List<Pair<Int, Int>> = emptyList(),
+): RemoteViews {
     val views = RemoteViews(
         app.packageName,
         when (full.layout) {
@@ -264,14 +277,15 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
     )
     val density = app.resources.displayMetrics.density
     val across = full.layout == FullLayout.Across
+    // A tall cover begins at the top, and its lower part is cut off behind the button. With [roomDp] it is cut here, else in a view of its own.
+    // In a widget that is higher still its sides are cut off instead, as of any other.
+    val fromTop = across && roomDp == null && picture != null && isTall(picture.width, picture.height) &&
+        fillsFromTop(picture.width, picture.height, full, sizesDp)
     views.paint(R.id.widget_card, tint.tint1)
     views.paint(R.id.widget_card_fade, tint.tint2)
     if (across) {
-        // From the top, its lower part behind the button. A picture that has the shape of its place needs no view for that.
-        val fromTop = picture != null && roomDp == null && isTall(picture.width, picture.height)
         views.show(R.id.widget_cover, picture != null && !fromTop)
         views.show(R.id.widget_tall_cover, fromTop)
-        if (fromTop) views.setImageViewBitmap(R.id.widget_tall_cover, picture)
         views.show(R.id.widget_scrim, picture != null)
         // The cover says which book it is. Without one there is not always room for the title and what is wrong.
         views.show(R.id.widget_book, picture == null && state.trouble == null)
@@ -284,8 +298,7 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
     }
     val shown = picture ?: if (roomDp != null && !across) lyre(app) else null
     val shaped = if (shown != null && roomDp != null) shaped(shown, full, roomDp, app.resources.getDimension(R.dimen.widget_corner) / density) else shown
-    if (across && roomDp == null && shaped != null && isTall(shaped.width, shaped.height)) Unit // it is in the other view
-    else if (shaped != null) views.setImageViewBitmap(R.id.widget_cover, shaped)
+    if (shaped != null) views.setImageViewBitmap(if (fromTop) R.id.widget_tall_cover else R.id.widget_cover, shaped)
     else if (!across) views.setImageViewResource(R.id.widget_cover, R.drawable.widget_lyre)
 
     val trouble = if (state.trouble != null) wordsOf(app, state, Line.Trouble) else null
@@ -346,7 +359,8 @@ private fun shaped(picture: Bitmap, full: Full, roomDp: Pair<Int, Int>, cornerDp
     val corner = cornerDp * scale
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(Matrix().apply { setTranslate((cut.width - picture.width) / 2f, if (across && isTall(picture.width, picture.height)) 0f else (cut.height - picture.height) / 2f) })
+            val top = if (across && isTall(picture.width, picture.height)) 0f else (cut.height - picture.height) / 2f
+            setLocalMatrix(Matrix().apply { setTranslate((cut.width - picture.width) / 2f, top) })
         }
     }
     // At the side only its left corners are those of the widget: the right ones fall outside.

@@ -1504,11 +1504,6 @@ html:has(.player-open .player.flat),
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
-/* Not the image's own shape, which would stretch the frame. */
-img.player-cover {
-  aspect-ratio: auto;
-}
-
 .player-cover-placeholder {
   display: grid;
   place-items: center;
@@ -2229,6 +2224,7 @@ input[type='range'] {
     /* By its height: a tall cover has more of it, for the same width. */
     --cover: min(78vw / var(--shape), 420px, 46dvh);
     width: calc(var(--cover) * var(--shape));
+    height: var(--cover); /* moves with the width to another shape */
     /* The cover starts at 18% of the height; the top bar takes 56 px of it. */
     margin: max(6px, 18dvh - 56px) auto 12px;
     transition:
@@ -2241,8 +2237,9 @@ input[type='range'] {
     /* The cover takes the height the controls leave. About 366 px is spoken
      * for (top bar, title, author, controls); what is still spare is split
      * above the cover and below the title. Lengths, not `auto`, so the move
-     * between the two views can animate. */
-    --cover: min(74vw / var(--shape), 400px, max(33dvh, 100dvh - 430px));
+     * between the two views can animate. A tall cover leaves some for a long
+     * title, as a square one does by its width. */
+    --cover: min(74vw / var(--shape), 400px, max(33dvh, 100dvh - 430px - (1 - var(--shape)) * 150px));
     width: calc(var(--cover) * var(--shape));
     margin: max(
         6px,

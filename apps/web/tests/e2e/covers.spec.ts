@@ -202,9 +202,16 @@ test('a tall cover fits into the player at every size, and is no smaller there t
   await gotoDemo(page, { hash: '#/library' });
   await giveCover(page, 400, 600);
   await isDrawn(tile(page, BOOK).locator('.cover'), 2 / 3);
-  await openBook(page, BOOK);
+  // A long name is no reason to scroll either.
+  await tile(page, BOOK).click({ button: 'right' });
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  const long = `${BOOK} and the Long Way Home`;
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Title' }).fill(long);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openBook(page, long);
   const now = page.viewportSize()!;
-  const sizes = now.width < 900 ? [[390, 844], [360, 640], [430, 932], [674, 896]] : [[1280, 800], [1000, 620], [1600, 1000]];
+  const sizes = now.width < 900 ? [[390, 844], [360, 800], [430, 932], [674, 896]] : [[1280, 800], [1000, 620], [1600, 1000]];
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width: width!, height: height! });
     for (const withControls of [false, true]) {

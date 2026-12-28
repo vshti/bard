@@ -1612,12 +1612,12 @@ const CHECKS = {
     async run(note) {
       await pausedBesideWidget(note);
       const shapes = await door('widget-shapes');
-      for (const size of ['179x196', '364x196', '364x96', '179x96']) {
+      for (const size of ['179x196', '179x400', '364x196', '364x96', '179x96']) {
         const png = await ask(`run-as ${APP} base64 files/widget-${size}.png`);
         writeFileSync(join(LOGS, `widget-shapes-${size}.png`), Buffer.from(png, 'base64'));
       }
       const beside = 'green blue red other'; // top, bottom, just before its edge, just after it
-      const expected = { own: '341x512', square: '512x512', '179x196': 'green green green', '364x196': beside, '364x96': beside, '179x96': beside };
+      const expected = { own: '341x512', square: '512x512', '179x196': 'green green green', '179x400': 'green green red', '364x196': beside, '364x96': beside, '179x96': beside };
       for (const [what, right] of Object.entries(expected)) expect(shapes[what] === right, `${what}: "${shapes[what]}", not "${right}"`);
       await until('the tall cover on the widget itself', MINUTE, async () => {
         const parts = await widgetParts();

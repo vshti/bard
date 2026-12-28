@@ -88,7 +88,7 @@ class DemoDoor : BroadcastReceiver() {
     }
 
     /**
-     * Gives the book a tall cover, a quarter green, the middle red and a quarter blue, and draws the widget with it in four
+     * Gives the book a tall cover, a quarter green, the middle red and a quarter blue, and draws the widget with it in some
      * sizes. Answers the colours of some places, and leaves the pictures in the app's own folder.
      */
     private suspend fun widgetShapes(context: Context, playback: Playback): JSONObject {
@@ -111,6 +111,7 @@ class DemoDoor : BroadcastReceiver() {
         }
         val places = mapOf(
             (179 to 196) to listOf(89 to 10, 2 to 40, 176 to 40),
+            (179 to 400) to listOf(89 to 60, 2 to 60, 176 to 120),
             (364 to 196) to listOf(60 to 10, 60 to 190, 125 to 90, 137 to 90),
             (364 to 96) to listOf(32 to 10, 32 to 90, 60 to 48, 68 to 48),
             (179 to 96) to listOf(32 to 10, 32 to 90, 60 to 48, 68 to 48),
@@ -119,7 +120,7 @@ class DemoDoor : BroadcastReceiver() {
         for ((size, spots) in places) {
             val (width, height) = size
             val (w, h) = (width * density).toInt() to (height * density).toInt()
-            val view = fullViews(context, state, own, DEFAULT_TINT, fullFor(width, height)).apply(context, FrameLayout(context))
+            val view = fullViews(context, state, own, DEFAULT_TINT, fullFor(width, height), sizesDp = listOf(size)).apply(context, FrameLayout(context))
             view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, w, h)
             val drawn = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }

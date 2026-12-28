@@ -368,7 +368,7 @@ export function createShownBooks(deps: {
       if (id !== bookId && !get(coverUrls)[id]) await showCover(bookId); // not to be had now
       const url = get(coverUrls)[id] ?? get(coverUrls)[bookId] ?? (await covers.getCoverUrl(bookId));
       const image = coverImage.get(id) ?? coverImage.get(bookId);
-      if (!book || !isEbook(book) || !image) return url;
+      if (!book || !image) return url;
       return (await squareUrl(image)) ?? url;
     },
   };
