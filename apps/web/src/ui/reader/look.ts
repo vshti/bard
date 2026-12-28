@@ -112,7 +112,7 @@ ${HEADINGS}{--bard-align:start}
 html{background:${c.bg} !important;color:${c.fg} !important;font-size:${l.size}px !important;line-height:${LINES[l.lines]} !important;-webkit-text-size-adjust:none !important;text-size-adjust:none !important;-webkit-hyphens:${hyphens} !important;hyphens:${hyphens} !important;hyphenate-limit-chars:6 3 3;-webkit-tap-highlight-color:transparent}
 body{font-size:1rem;color:inherit !important;background:none !important;line-height:inherit !important}
 body *:not(${NOT_TEXT}){color:inherit !important;background:none !important;text-shadow:none !important;-webkit-text-fill-color:currentcolor !important;border-color:currentcolor !important}
-body::first-letter,body::first-line,body *:not(${NOT_TEXT})::first-letter,body *:not(${NOT_TEXT})::first-line,body *:not(${NOT_TEXT})::before,body *:not(${NOT_TEXT})::after{color:inherit !important;background:none !important;text-shadow:none !important;-webkit-text-fill-color:currentcolor !important}
+body *:not(${NOT_TEXT})::before,body *:not(${NOT_TEXT})::after{color:inherit !important;background:none !important;text-shadow:none !important;-webkit-text-fill-color:currentcolor !important}
 body *:not(${NOT_TEXT},${HEADINGS},sup,sub){line-height:inherit !important}
 ${HEADINGS}{line-height:1.25 !important;-webkit-hyphens:manual !important;hyphens:manual !important}
 sup,sub{line-height:0 !important}

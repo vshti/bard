@@ -42,10 +42,10 @@ describe('what a chapter gets', () => {
   });
 });
 
-it('the page\'s colour also in first letters and what the book writes before and after', () => {
+it('the page\'s colour also in what the book writes before and after', () => {
   const after = chapterStyles(look(), '')[1];
-  const rule = after.split('\n').find((l) => l.includes('::first-letter'))!;
-  for (const part of ['::first-line', '::before', '::after', 'color:inherit !important', '-webkit-text-fill-color:currentcolor !important']) expect(rule).toContain(part);
+  const rule = after.split('\n').find((l) => l.includes('::before'))!;
+  for (const part of ['::after', 'color:inherit !important', '-webkit-text-fill-color:currentcolor !important']) expect(rule).toContain(part);
 });
 
 describe("the book's own style sheets follow it", () => {
@@ -55,7 +55,9 @@ describe("the book's own style sheets follow it", () => {
     ['p{font-size:12pt}', '1rem'],
     ['p{font:italic 14px/1.5 serif}', '0.875rem/1.5'],
     ['p{font-size:x-large}', '1.5rem'],
+    ['p::first-letter{color:#111;background-color:#fff;font-size:2em}', 'p::first-letter{--bard-own:#111;--bard-own:#fff;font-size:2em}'],
+    ['p:first-line, a { border:0; color : red }', 'border:0;--bard-own:red'],
     ['p{text-align:justify}', 'var(--bard-align,justify)'],
   ])('%s', (css, part) => expect(seen(css)).toContain(part));
-  it.each(['p{font-size:1.2em}', 'h1{text-align:center}', 'p{margin:14px}'])('%s stays', (css) => expect(seen(css)).toBe(css.replace(/\s+/g, '')));
+  it.each(['p{font-size:1.2em}', 'h1{text-align:center}', 'p.first-letter{color:red}', 'p{margin:14px}'])('%s stays', (css) => expect(seen(css)).toBe(css.replace(/\s+/g, '')));
 });

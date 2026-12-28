@@ -111,6 +111,15 @@ describe('the files of an ebook', () => {
     expect(await (await files.blob('OEBPS/map.png')).arrayBuffer()).toHaveProperty('byteLength', 3);
   });
 
+  it('say when the connection went while they were kept, and go on later', async () => {
+    const files = await open(await book());
+    online = false;
+    await expect(files.keep(never)).rejects.toBeInstanceOf(NotOnDeviceError);
+    online = true;
+    await files.keep(never);
+    expect((await local.keys('ebook/b1/f/')).length).toBeGreaterThan(4);
+  });
+
   it('stop being kept when the book is closed', async () => {
     const stop = new AbortController();
     const files = await open(await book());

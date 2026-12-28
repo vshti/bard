@@ -307,7 +307,7 @@ $effect(() => {
     {#await import('./ui/reader/Reader.svelte') then { default: Reader }}
       {#key route.bookId}<Reader bookId={route.bookId} {opener} onClose={closeBook} />{/key}
     {:catch}
-      <div class="notice" role="alert">
+      <div class="no-reader" role="alert">
         <p>Bard couldn't load the reader. Check your connection, then try again.</p>
         <button class="primary" onclick={() => location.reload()}>Try again</button>
         <button onclick={closeBook}>Close book</button>

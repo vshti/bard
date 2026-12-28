@@ -182,7 +182,9 @@ const KEYWORDS: Record<string, string> = { 'xx-small': '0.5625', 'x-small': '0.6
 /**
  * What the book fixes and the reader chooses (plan 4.2 Task 5): sizes in
  * pixels, points or words become parts of the page's size, and even or left
- * edges follow `--bard-align` when the page sets it.
+ * edges follow `--bard-align` when the page sets it. First letters and lines
+ * have no colours of their own: undone by the page's sheet, as all other colours
+ * are, they would make a long chapter a fifth slower to lay out.
  */
 function followReader(css: string): string {
   const scaled = (all: string, start: string, n: string, unit: string): string => {
@@ -190,6 +192,8 @@ function followReader(css: string): string {
     return Number.isFinite(px) ? `${start}${Math.round((px / 16) * 1e4) / 1e4}rem` : all;
   };
   return css
+    .replace(/(:first-(?:letter|line)\b[^{};]{0,300}\{)([^{}]{1,4000})/gi, (_, start: string, rules: string) =>
+      start + rules.replace(/(^|[;\s])(?:color|background[a-z-]{0,20}|text-shadow|-webkit-text-fill-color)(?=\s{0,9}:)/gi, '$1--bard-own'))
     .replace(/(\bfont\s{0,9}:[^;{}]{0,80}?\s?\b)(\d{1,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
     .replace(/(\bfont-size\s{0,9}:\s{0,9})(\d{0,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
     .replace(/(\bfont-size\s{0,9}:\s{0,9})(xx-small|x-small|small|medium|large|x-large|xx-large)(?![\w-])/gi, (_, start: string, word: string) => `${start}${KEYWORDS[word.toLowerCase()]}rem`)

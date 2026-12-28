@@ -35,7 +35,10 @@ export interface EbookFiles {
   size(path: string): number;
   text(path: string): Promise<string>;
   blob(path: string, type?: string): Promise<Blob>;
-  /** Keeps the rest on the device: texts, styles, fonts, then pictures. Stops with the signal, and quietly when the device is full. */
+  /**
+   * Keeps the rest on the device: texts, styles, fonts, then pictures. Stops with the signal, and quietly when the device is
+   * full. Without a connection it rejects with NotOnDeviceError, to be tried again.
+   */
   keep(signal: AbortSignal): Promise<void>;
   /** The chapters' lengths, from an earlier time. */
   readonly chapters: Chapter[] | undefined;
@@ -172,7 +175,7 @@ export async function openEbookFiles(
             await read(path);
           } catch (err) {
             // One bad file doesn't matter here; without a connection there is nothing more to get.
-            if (err instanceof NotOnDeviceError) return;
+            if (err instanceof NotOnDeviceError) throw err;
           }
         }
       }

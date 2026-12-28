@@ -330,8 +330,7 @@
     if (!opened || !view) return;
     opened.place.jumped();
     isJump = true;
-    await view.edge(which).finally(() => (isJump = false));
-    leadBack(from, false);
+    if (await view.edge(which).finally(() => (isJump = false))) leadBack(from, false);
   }
 
   function showPicture(src: string, alt: string): void {

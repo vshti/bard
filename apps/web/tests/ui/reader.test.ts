@@ -194,6 +194,10 @@ describe('what must not count', () => {
     }) as typeof createBookView;
     render(Reader, { bookId: 'b', onClose, createView: make });
     await vi.waitFor(() => expect(alert()).toHaveTextContent("Bard can't show this part of the book"));
+    (view as unknown as { edge(): Promise<boolean> }).edge = async () => false;
+    await fireEvent.keyDown(window, { key: 'End' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
     view.broken = null;
     await press('Contents');
     await press(/^Three/);
