@@ -25,7 +25,7 @@ export interface ReadPage {
 
 export type PlaceBar =
   /** Bard went to a newer place. Goes by itself after a while. */
-  | { kind: 'moved'; toMs: number; deviceName?: string }
+  | { kind: 'moved'; toMs: number; deviceName?: string; /** What was heard on this device. */ heard?: true }
   /** The book was read on elsewhere. Stays until answered. */
   | { kind: 'elsewhere'; toMs: number; deviceName?: string }
   | null;
@@ -47,6 +47,8 @@ export interface ReadingPlaceDeps {
   /** Whether Drive answers at all, quickly. */
   reachable(signal: AbortSignal): Promise<boolean>;
   now(): number;
+  /** Plan 4.5: a page is held on the disk now, or no longer. */
+  onHeld?(): void;
 }
 
 const HELD_PREFIX = 'reading-held/';
@@ -61,6 +63,12 @@ interface Held {
   on: (FilePlace & { deviceId: string; listenedAt: string }) | null;
   /** A place elsewhere that the reader hasn't said anything about yet, and that the sync engine takes for settled. */
   over?: ConflictEntry;
+}
+
+/** The page that is held for a book, unless the reader still has to say whether it counts. */
+export async function heldIn(local: KeyValueStore, bookId: string): Promise<{ place: FilePlace; at: string } | null> {
+  const held = await local.get<Held>(heldKey(bookId)).catch(() => undefined);
+  return held && isPlace(held.place) && !held.over ? { place: held.place, at: held.at } : null;
 }
 
 interface Question {
@@ -208,7 +216,7 @@ export class ReadingPlace {
       if (this.stopped) return;
       this.resting = false;
       const before = this.shown && { place: this.shown, atEnd: this.shownEnd };
-      const { missed } = this;
+      const { missed, base } = this;
       this.missed = null;
       if (missed) this.held = missed.held;
       this.know(record);
@@ -220,7 +228,13 @@ export class ReadingPlace {
       this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
       this.speaks = false;
       const page = missed?.page ?? heard;
-      if (page) {
+      const book = this.deps.parts();
+      // A page turned before Bard knew how far the voice had come, off the screen: that comes first, and the page can be had back.
+      const isNews = follow && !!missed && !!own && !this.held && !(base && equalPlace(base, own)) && ![before?.place, missed.page.place].some((p) => p && samePlace(p, own, book));
+      if (isNews && (await this.goTo(own, this.shownEnd).then(() => true, () => false))) {
+        await this.note().catch(() => {}); // the page is on the disk
+        this.announce('finished' in own ? entryOf(own) : own, missed.page, own.deviceId === this.deps.sync.deviceId);
+      } else if (page) {
         this.shown = page.place;
         this.shownEnd = page.atEnd;
         await this.hold(page, missed?.at ?? new Date(this.deps.now()).toISOString()).catch(() => {});
@@ -498,7 +512,7 @@ export class ReadingPlace {
       const there = await local.get<Held>(key);
       if (there && JSON.stringify(there) === this.noted) await local.del(key);
     });
-    this.notes = done.catch(() => {});
+    this.notes = done.then(() => this.deps.onHeld?.()).catch(() => {});
     return done;
   }
 
@@ -755,9 +769,9 @@ export class ReadingPlace {
     }
   }
 
-  private announce(entry: ConflictEntry, before: ReadPage): void {
+  private announce(entry: ConflictEntry, before: ReadPage, isHeard = false): void {
     this.before = before;
-    this.set({ bar: { kind: 'moved', ...this.shownAs(entry) } });
+    this.set({ bar: { kind: 'moved', ...this.shownAs(entry), ...(isHeard ? { heard: true as const } : {}) } });
     clearTimeout(this.movedTimer ?? undefined);
     this.movedTimer = setTimeout(() => {
       this.before = null;

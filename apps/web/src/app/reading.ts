@@ -8,7 +8,7 @@ import { chapterBody, countChapters, guessChapters } from '../core/reading/bookT
 import { bookSource } from '../core/reading/bookSource';
 import { dropEbook, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts, type EbookFiles } from '../core/reading/ebookFiles';
 import { buildNarration, Narration, type NarrationTable } from '../core/reading/narration';
-import { ReadingPlace } from '../core/reading/readingPlace';
+import { heldIn, ReadingPlace } from '../core/reading/readingPlace';
 import { partsOf, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { noteFrom, type Note } from '../core/reading/notes';
 import { driveRangeReader, type RangeReader } from '../core/media/rangeReader';
@@ -93,6 +93,8 @@ export interface Reading {
   away(): Promise<void>;
   back(): Promise<void>;
   online(): void;
+  /** A page that was turned here without a connection, and that nobody is asked about. */
+  heldOf(bookId: string): Promise<{ place: FilePlace; at: string } | null>;
   close(): void;
 }
 
@@ -115,6 +117,8 @@ export interface ReadingDeps {
   isAway?(): boolean;
   /** Before its place is looked up: what the player still has to store. */
   beforeStart?(bookId: string): Promise<void>;
+  /** Plan 4.5: a page is held on this device, or no longer. */
+  onHeld?(): void;
   /** A narration was read. */
   onNarration?(bookId: string, narration: Narration): void;
 }
@@ -203,6 +207,7 @@ export function createReading(deps: ReadingDeps): Reading {
       goTo,
       reachable: (signal) => deps.drive.reachable(signal),
       now: deps.now,
+      onHeld: deps.onHeld,
     });
     await deps.beforeStart?.(bookId);
     const begunAway = deps.isAway?.() ?? false;
@@ -279,8 +284,11 @@ export function createReading(deps: ReadingDeps): Reading {
     return { book, files, engine, chapters, toc, place, start, placeOf, noteAt: notesIn(files, engine, found.sections), headingOf, close: mine.close };
   }
 
+  /** Counts how often Bard has left the screen or come back. */
+  let visits = 0;
   /** Not while its narration plays: then the voice has the place. */
   async function back(): Promise<void> {
+    visits++;
     if (open && !deps.isSpoken?.(open.bookId)) await open.place.takeBack(undefined, { follow: true });
   }
 
@@ -402,8 +410,10 @@ export function createReading(deps: ReadingDeps): Reading {
     },
     asleep: () => open?.place.asleep(),
     async away() {
+      const visit = ++visits;
       await open?.place.done();
-      await open?.place.rest();
+      // A slow disk: Bard is back already, and the page has the place.
+      if (visit === visits) await open?.place.rest();
     },
     back,
     online() {
@@ -411,6 +421,7 @@ export function createReading(deps: ReadingDeps): Reading {
       open?.place.online();
       open?.fetchRest();
     },
+    heldOf: (bookId) => heldIn(deps.local, bookId),
     close: () => open?.close(),
   };
 }

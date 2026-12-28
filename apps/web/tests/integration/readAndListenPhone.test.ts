@@ -267,6 +267,144 @@ describe('Bard left with a page open', () => {
   });
 });
 
+describe('Bard comes back slowly', () => {
+  /** Paused at 0:1500; then Play outside, up to 1:4000. */
+  async function heardOn(): Promise<Reader> {
+    const r = await listening();
+    phone.ctx.voice.pause();
+    await wait(3_000);
+    await r.turn(0, 1500);
+    await away();
+    phone.native.play();
+    hear(1, 80);
+    phone.native.stop();
+    await wait(60_000);
+    phone.native.latencyMs = 300;
+    phone.native.showAgain();
+    await wait(100);
+    return r;
+  }
+
+  it('a page turned before the place is back gives way to what was heard, and Undo brings it back', async () => {
+    const r = await heardOn();
+    await r.turn(0, 2000);
+    await wait(10_000);
+    expect(r.at()).toEqual([1, 4000]);
+    expect(r.state().bar).toMatchObject({ kind: 'moved', heard: true });
+    expect(inDrive()).toMatchObject({ bookPositionMs: textMs(1, 4000) });
+    expect(phone.kv.map.has(heldKey(EBOOK))).toBe(false);
+    await r.opened.place.undo();
+    await wait(5_000);
+    expect(r.at()).toEqual([0, 2000]);
+    expect(inDrive()).toMatchObject({ bookPositionMs: textMs(0, 2000) });
+  });
+
+  it('the page of what was heard, turned to by hand, counts', async () => {
+    const r = await heardOn();
+    await r.turn(1, 4000);
+    await wait(10_000);
+    expect(r.at()).toEqual([1, 4000]);
+    expect(r.state().bar).toBeNull();
+  });
+
+  it('nothing was heard: the turned page counts', async () => {
+    const r = await listening();
+    phone.ctx.voice.pause();
+    await wait(3_000);
+    await r.turn(0, 1500);
+    await away();
+    phone.native.latencyMs = 300;
+    phone.native.showAgain();
+    await wait(100);
+    await r.turn(0, 3500);
+    await wait(10_000);
+    expect([r.at(), r.state().bar]).toEqual([[0, 3500], null]);
+    expect(inDrive()).toMatchObject({ bookPositionMs: textMs(0, 3500) });
+  });
+
+  it('it left and was back before the page was stored: the page keeps its place', async () => {
+    const { set } = phone.kv;
+    let isSlow = false;
+    phone.kv.set = async (key: string, value: unknown) => {
+      if (isSlow && key === heldKey(EBOOK)) {
+        isSlow = false;
+        await new Promise((resolve) => setTimeout(resolve, 6000));
+      }
+      return set.call(phone.kv, key, value);
+    };
+    await phone.boot();
+    const r = await Reader.open();
+    await r.turn(0, 500);
+    await wait(5_000);
+    drive.offline = true;
+    await wait(400_000);
+    isSlow = true;
+    void r.turn(0, 2500);
+    await wait(100);
+    await phone.leave();
+    await wait(4_000);
+    await back();
+    await wait(10_000);
+    drive.offline = false;
+    phone.ctx.reading.online();
+    await wait(90_000);
+    await r.turn(0, 3500);
+    await wait(5_000);
+    expect(inDrive()).toMatchObject({ bookPositionMs: textMs(0, 3500) });
+  });
+});
+
+describe('pages turned without a connection', () => {
+  it('are known to the native part at once: Play outside starts there after Android ended Bard on the screen', async () => {
+    const r = await listening(0, 500);
+    phone.ctx.voice.pause();
+    await wait(5_000);
+    await r.turn(0, 1000);
+    drive.offline = true;
+    await wait(400_000);
+    await r.turn(1, 2500);
+    await wait(5_000);
+    expect(phone.native.handoff!.goTo).toMatchObject({ bookPositionMs: textMs(1, 2500) });
+    reader = null;
+    phone.kill();
+    phone.native.restart();
+    phone.native.play();
+    expect(spot()).toEqual([1, 50 * SOUND_MS]);
+  });
+
+  it('and with the book closed too, until Drive has answered', async () => {
+    const r = await listening(0, 500);
+    phone.ctx.voice.pause();
+    await wait(5_000);
+    drive.offline = true;
+    await wait(400_000);
+    await r.turn(1, 2500);
+    r.close();
+    await wait(5_000);
+    expect(phone.native.handoff!.goTo).toMatchObject({ bookPositionMs: textMs(1, 2500) });
+    await away();
+    phone.native.play();
+    expect(spot()).toEqual([1, 50 * SOUND_MS]);
+  });
+});
+
+it('an ebook whose size the library doesn\'t know, or has from before, plays outside all the same', async () => {
+  const file = drive['files'].get(EBOOK)!;
+  file.size = '0';
+  await phone.boot();
+  file.size = String(epub.length);
+  const r = await Reader.open();
+  await r.turn(0, 1000);
+  await r.play();
+  phone.ctx.voice.pause();
+  await wait(3_000);
+  await r.turn(1, 2500);
+  await away();
+  expect(phone.native.handoff!.book.parts[1]!.inside).toMatchObject({ of: epub.length });
+  phone.native.play();
+  expect(spot()).toEqual([1, 50 * SOUND_MS]);
+});
+
 it('the narration goes to the native part once, before the hand-off that names it, and an audiobook has none', async () => {
   await phone.boot();
   await phone.open(BOOK);
@@ -301,6 +439,8 @@ async function story(seed: number): Promise<void> {
   let isOut = false;
   /** Of the text, in characters from its start. */
   let last = 0;
+  /** The same when Bard left the screen. */
+  let leftAt = 0;
   const lineOf = (p: FilePlace): number => Math.round(p.bookPositionMs / 60);
   const stored = (): number => {
     const held = phone.kv.map.get(heldKey(EBOOK)) as { place: FilePlace; at: string } | undefined;
@@ -349,6 +489,20 @@ async function story(seed: number): Promise<void> {
           phone.kill();
           await phone.boot();
           await wait(2_000);
+        } else if (reader && !playing() && !isElsewhere && pick(3) === 0) {
+          const p = pick(2) * 5000 + pick(8) * PAGE;
+          tell(`turns ${p} at once`);
+          phone.native.latencyMs = 300;
+          phone.native.showAgain();
+          await wait(100);
+          await reader.turn(Math.floor(p / 5000), p % 5000);
+          await wait(5_000);
+          phone.native.latencyMs = 0;
+          // What was heard since comes first, unless it is near.
+          if (stored() === p) {
+            if (Math.abs(last - leftAt) > 2 * PAGE) expect(Math.abs(p - last), `seed ${seed}: ${log.join(', ')}`).toBeLessThanOrEqual(PAGE);
+            last = p;
+          }
         } else await back();
         isOut = false;
         await wait(5_000);
@@ -360,6 +514,7 @@ async function story(seed: number): Promise<void> {
       tell('leaves');
       await away(pick(2) ? 20_000 : 60_000);
       isOut = true;
+      leftAt = last;
     } else if (!reader) {
       tell('opens');
       await Reader.open();

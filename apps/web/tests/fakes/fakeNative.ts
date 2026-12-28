@@ -362,6 +362,8 @@ export class FakeNative implements BardNative {
       this.ignored++;
       return;
     }
+    // As the native part checks it.
+    for (const { inside: s } of handoff.book.parts) if (s && s.at + (s.packed ?? s.size) > s.of) throw new Error('at');
     if (this.handoff?.goTo?.n !== handoff.goTo?.n) this.settle();
     this.handoff = structuredClone(handoff);
     this.followed = null;

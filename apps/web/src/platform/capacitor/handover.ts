@@ -14,7 +14,7 @@ import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
 import { partsKeyOf } from '../../core/library/index';
 import type { Narration } from '../../core/reading/narration';
 import { isHeard } from '../../core/reading/units';
-import { equalPlace, filePlaceOf, type BookParts, type FilePlace } from '../../core/sync/place';
+import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type Place } from '../../core/sync/place';
 import { entryOf, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
 import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
@@ -302,6 +302,18 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return page.place;
   }
 
+  /** A page turned without a connection, which no record has yet: later than all that is stored. */
+  let heldThere: { of: string; place: FilePlace } | null = null;
+  async function heldIn(record: ProgressRecord | null, bookId: string): Promise<FilePlace | null> {
+    const raw = ctx.books.rawBook(bookId);
+    if (!raw || !isEbook(raw) || get(controllerState)?.playing) return null;
+    const held = await ctx.reading.heldOf(bookId);
+    if (!held || (record && Date.parse(listenedAtOf(record)) >= Date.parse(held.at))) return null;
+    const of = JSON.stringify([bookId, held]);
+    if (heldThere?.of !== of) heldThere = { of, place: filePlaceOf(held.place) };
+    return heldThere.place;
+  }
+
   /** The narration of the open ebook, and the version of the book that it is of. The library can have another one by now. */
   let narrated: { of: BookParts; narration: Narration; key: string } | null = null;
   /** The last one that the native part got. */
@@ -329,7 +341,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const { record, base, unsent, question, latestAt, forgottenAt } = await sync.handOver(session.bookId);
     const now = controller.session;
     if (now?.bookId !== session.bookId) return makeHandoff();
-    const place = now.goTo ?? pageIn(record, now.sent); // it may have been reached since
+    const place = now.goTo ?? (await heldIn(record, session.bookId)) ?? pageIn(record, now.sent); // it may have been reached since
     // Where the voice was last, there is nothing to go to.
     const isThere = !!place && !!record && isHeard(record) && equalPlace(place, filePlaceOf(record as FilePlace));
     const goTo = place && !isThere ? { ...place, n: await numberOf(place) } : null;
@@ -417,6 +429,12 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return run;
   };
 
+  /** A place as the bar shows it: for an ebook in the time of its sound, as the player does. */
+  function shownMsOf(bookId: string, place: Place): number {
+    const parts = ctx.reading.heard(bookId)?.parts;
+    return parts ? bookMsIn(place, parts) : place.bookPositionMs;
+  }
+
   function moveOf({ bookId, moved }: NativeReturn): PositionMove | null {
     if (!moved) return null;
     const { from, toMs, deviceName } = moved;
@@ -426,7 +444,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       deviceName: ctx.device.name,
       listenedAt: from.listenedAt,
     };
-    return { bookId, toMs, deviceName, previous };
+    return { bookId, toMs: shownMsOf(bookId, { bookPositionMs: toMs }), deviceName, previous };
   }
 
   async function keepMove(move: PositionMove, asks?: string[]): Promise<KeptMove> {
@@ -661,7 +679,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await sync.takeBack(place, {
         again,
         leaving: async (left, to) => {
-          move = { bookId: place.bookId, toMs: to.bookPositionMs, deviceName: ctx.device.name, previous: entryOf(left) };
+          move = { bookId: place.bookId, toMs: shownMsOf(place.bookId, to), deviceName: ctx.device.name, previous: entryOf(left) };
           await keep(move);
         },
       });
@@ -933,6 +951,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     mustAsk,
     allBack,
     tryAgain: () => hurry(),
+    pageHeld: refresh,
     async beforeSignOut() {
       await allBack();
       const playing = get(controllerState)?.playing;

@@ -174,6 +174,8 @@ export interface Handover {
   allBack(): Promise<boolean>;
   /** The listener wants the place back now: the next try doesn't wait. */
   tryAgain(): void;
+  /** Plan 4.5: a page of an ebook is kept on this device only, until Drive has been asked; or no longer. */
+  pageHeld(): void;
   /**
    * Before signing out: takes back what was heard elsewhere, stops the sound and stores its place. Sends it too if
    * that goes fast. What can't be sent stays stored on this device until the next sign-in, as on the web.

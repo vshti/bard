@@ -23,6 +23,7 @@
  *   that cannot set volume (iOS web) simply pause.
  */
 import type { Readable } from 'svelte/store';
+import { isHeard } from '../reading/units';
 import type { IndexEntry } from '../library';
 import { pickLatest, withOwn, withReturned } from '../sync/latest';
 import {
@@ -116,7 +117,7 @@ interface Hold {
   /** The last the player said since `listen`. `listenedAt`: what `spot` counts as, once there was a try to store it. */
   heard: { spot?: Spot; atMs?: number; listenedAt?: string; state?: PlayerState } | null;
   /** Something plays that nobody has taken hold of yet: `heard` is all there is of it. */
-  loose?: { bookId: string; title: string; live: Live; record: ProgressRecord | null };
+  loose?: { bookId: string; title: string; live: Live; record: ProgressRecord | null; files: BookParts };
   /** What the user asked for meanwhile. */
   wants: { play?: boolean; speed?: number; sleep?: { timer: SleepTimer } };
 }
@@ -641,7 +642,7 @@ export class PlayerController {
       this.goTo = null;
       this.pushState();
     }
-    const loose = live?.playing ? { bookId: book.id, title: entry.meta.title || book.title, live, record } : undefined;
+    const loose = live?.playing ? { bookId: book.id, title: entry.meta.title || book.title, live, record, files: this.partsFor(book.id, entry) } : undefined;
     if (live && !kept && !fits(entry.parts) && fresh === undefined) {
       hold.loose = loose;
       return async () => {
@@ -757,12 +758,15 @@ export class PlayerController {
   private async saveHeard({ loose, heard }: Hold): Promise<void> {
     const partFileId = loose?.live.fileIds[heard?.spot?.partIndex ?? -1];
     if (!loose || !heard?.spot || partFileId === undefined) return;
-    const { record, live, bookId } = loose;
+    const { record, live, bookId, files } = loose;
     const partOffsetMs = heard.spot.offsetMs;
     // The file and its offset count; the time in the book is only as good as what was stored last.
     const since = record?.partFileId === partFileId ? partOffsetMs - record.partOffsetMs : 0;
-    const bookPositionMs = Math.max(0, (record?.bookPositionMs ?? 0) + since);
-    const place = { partFileId, partOffsetMs, bookPositionMs };
+    const last = record?.bookPositionMs ?? 0;
+    // An ebook's is the time in its text; without the narration at hand the last one is nearest.
+    const place = files.stored?.({ partFileId, partOffsetMs, bookPositionMs: last }) ?? {
+      partFileId, partOffsetMs, bookPositionMs: isHeard({ partFileId }) ? last : Math.max(0, last + since),
+    };
     // Kept for the next try, should this one fail: later listening elsewhere may be known by then.
     const listenedAt = (heard.listenedAt ??= this.sync.later(bookId, heard.atMs ?? 0));
     await this.sync.save({ bookId, ...place, speed: live.speed, finished: record?.finished ?? false, listenedAt });
