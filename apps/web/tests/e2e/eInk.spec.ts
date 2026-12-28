@@ -162,3 +162,16 @@ test('white on black, what is chosen and what is typed can be read', async ({ pa
   const ground = (text: string) => page.locator('.look-group button', { hasText: text }).evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(await ground('White on black')).not.toBe(await ground('Black on white'));
 });
+
+test('one tap turns the page white on black and back, at the same place', async ({ page }) => {
+  await start(page);
+  await openEbook(page, 'The Paper Compass');
+  await showBars(page);
+  const text = await pageText(page);
+  const ground = () => page.locator('.reader').evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.getByRole('button', { name: 'Dark page' }).click();
+  expect(await ground()).toBe('rgb(0, 0, 0)');
+  expect(await pageText(page)).toBe(text);
+  await page.getByRole('button', { name: 'Light page' }).click();
+  expect(await ground()).toBe('rgb(255, 255, 255)');
+});

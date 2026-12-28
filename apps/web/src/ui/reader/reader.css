@@ -82,9 +82,24 @@ html.reader-open {
   gap: 0;
 }
 
+.reader-head-start,
 .reader-head-end {
   display: flex;
+}
+.reader-head-end {
   justify-content: flex-end;
+}
+/* Two buttons on each side of the switch fit a phone of 360 px. */
+@media (max-width: 389px) {
+  .reader-head.narrated .read-listen button {
+    padding: 0 9px 0 7px;
+    gap: 4px;
+  }
+}
+@media (max-width: 349px) {
+  .reader-head.narrated .reader-light {
+    display: none;
+  }
 }
 
 .reader-title {

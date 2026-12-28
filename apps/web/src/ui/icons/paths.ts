@@ -24,6 +24,7 @@ export type IconName =
   | 'list'
   | 'more'
   | 'moon'
+  | 'sun'
   | 'gauge'
   | 'bookmark-plus'
   | 'bookmark'
@@ -72,6 +73,7 @@ export const ICON_NAMES = [
   'list',
   'more',
   'moon',
+  'sun',
   'gauge',
   'bookmark-plus',
   'bookmark',
@@ -184,6 +186,7 @@ export const ICON_PATHS: Record<IconName, string[]> = {
     'M11.4 18 a0.6 0.6 0 1 0 1.2 0 a0.6 0.6 0 1 0 -1.2 0',
   ],
   moon: ['M19 14.5 C17.8 17.8 14.6 20 11 19.5 C7 19 4 15.5 4.5 11.5 C5 8 7.5 5.2 11 4.5 C10 7.5 11 11 13.5 13 C15.5 14.5 17.5 14.8 19 14.5 Z'],
+  sun: ['M12 8 A4 4 0 1 1 12 16 A4 4 0 1 1 12 8 Z', 'M12 3 V5', 'M12 19 V21', 'M3 12 H5', 'M19 12 H21', 'M5.6 5.6 L7.1 7.1', 'M16.9 16.9 L18.4 18.4', 'M18.4 5.6 L16.9 7.1', 'M7.1 16.9 L5.6 18.4'],
   gauge: [
     'M4.5 16.5 A8.5 8.5 0 1 1 19.5 16.5',
     'M12 13 L15.5 9',

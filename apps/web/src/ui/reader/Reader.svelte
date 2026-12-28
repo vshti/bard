@@ -638,6 +638,10 @@
     own = only;
     await saveLook(ctx.local, bookId, next, only).catch(() => {});
   }
+  /** One tap between the light and the dark of the theme that is chosen, or black and white on an e-ink screen. */
+  function swapLight(): void {
+    void changeLook({ ...look, ...($eInk ? { inkNight: !drawn.dark } : { mode: drawn.dark ? 'light' : 'dark' }) }, own);
+  }
   // Also when the device goes dark, a theme is changed, or a font comes.
   $effect(() => {
     const now = drawn;
@@ -820,7 +824,10 @@
 
   {#if controls}
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
-      <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
+      <div class="reader-head-start">
+        <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
+        {#if opened}<button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'sun' : 'moon'} size={22} /></button>{/if}
+      </div>
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
       {:else}
