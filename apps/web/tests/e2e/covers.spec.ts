@@ -7,6 +7,9 @@ const EDGE = [232, 116, 59];
 const MIDDLE = [0, 120, 255];
 const tile = (page: Page, title: string) => page.getByRole('button', { name: new RegExp(`^${title},`) });
 
+/** Width by height of the frame it stands in. */
+const shapeOf = (cover: Locator) => cover.evaluate((el) => el.clientWidth / el.clientHeight);
+
 /** Gives the book a cover with an edge of one colour, a tenth of it wide, around a middle of another. */
 async function giveCover(page: Page, width: number, height: number): Promise<void> {
   const b64 = await page.evaluate(
@@ -26,7 +29,7 @@ async function giveCover(page: Page, width: number, height: number): Promise<voi
   const sheet = page.getByRole('dialog', { name: 'Edit book' });
   await sheet.locator('input[type="file"]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
   // The sheet shows it whole as well.
-  await expect(sheet.locator('img.edit-cover[style*="gradient"]')).toBeVisible();
+  await expect.poll(() => shapeOf(sheet.locator('img.edit-cover'))).toBeCloseTo(Math.min(1, width / height), 2);
   await expectWhole(sheet.getByRole('img', { name: 'Current cover' }), width / height);
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toHaveCount(0);
@@ -72,11 +75,11 @@ async function drawn(cover: Locator): Promise<Drawn> {
   );
 }
 
-/** The whole cover, in its own shape, as large as the square frame allows, and its edge's colour in the rest. */
+/** The whole cover: a tall one up to the edges of a frame of its own shape, a wide one in a square with its edge's colour in the rest. */
 async function expectWhole(cover: Locator, ratio: number): Promise<void> {
   const { middle, edges } = await drawn(cover);
   const frame = (await cover.boundingBox())!; // a screenshot has whole pixels only
-  expect(Math.abs(frame.width - frame.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(frame.width - frame.height * Math.min(1, ratio))).toBeLessThanOrEqual(1);
   const [width, height] = ratio < 1 ? [frame.height * ratio, frame.height] : [frame.width, frame.width / ratio];
   const bent = ratio < 1 ? middle.width - middle.height * ratio : middle.height - middle.width / ratio;
   expect(Math.abs(bent)).toBeLessThanOrEqual(1);
@@ -86,8 +89,9 @@ async function expectWhole(cover: Locator, ratio: number): Promise<void> {
   for (const colour of edges) for (const i of [0, 1, 2]) expect(Math.abs(colour[i]! - EDGE[i]!)).toBeLessThan(12);
 }
 
-/** A placeholder is a gradient too, without an image. */
-const hasSides = (cover: Locator) => expect(cover).toHaveAttribute('style', /blob:.*gradient/);
+/** Drawn, with what is known of its shape. */
+const isDrawn = (cover: Locator, ratio: number) =>
+  expect(cover).toHaveAttribute('style', ratio < 1 ? new RegExp(`--shape: ${ratio.toFixed(4)}.*blob:[^,]*$`) : /blob:.*gradient/);
 
 for (const [name, width, height] of [
   ['tall', 400, 600],
@@ -97,7 +101,7 @@ for (const [name, width, height] of [
     await gotoDemo(page, { hash: '#/library' });
     await giveCover(page, width, height);
     const cover = tile(page, BOOK).locator('.cover');
-    await hasSides(cover);
+    await isDrawn(cover, width / height);
     // The status sits on the cover, in a corner of it.
     await expectWhole(cover, width / height);
 
@@ -113,28 +117,59 @@ for (const [name, width, height] of [
   });
 }
 
-test('rows of a grid with tall, wide and square covers stay even', async ({ page }) => {
-  await gotoDemo(page, { hash: '#/library' });
-  await giveCover(page, 800, 400);
-  await hasSides(tile(page, 'The Paper Compass').locator('.cover')); // an ebook, its cover is tall
-  await expect(tile(page, 'The Lantern Road').locator('.cover')).toHaveClass(/fills/);
-  const rows = await page.locator('.tile').evaluateAll((tiles) => {
-    const byTop = new Map<number, Array<{ cover: number[]; title: number }>>();
+/** The tiles' covers by row, with where each title is below its cover. */
+const rowsOf = (page: Page) =>
+  page.locator('.tile').evaluateAll((tiles) => {
+    const byTop = new Map<number, Array<{ left: number; right: number; width: number; height: number; tile: number; title: number }>>();
     for (const el of tiles) {
-      const box = el.querySelector('.cover')!.getBoundingClientRect();
-      const top = Math.round(box.top + scrollY);
-      const title = Math.round(el.querySelector('.tile-title')!.getBoundingClientRect().top - box.top);
-      byTop.set(top, [...(byTop.get(top) ?? []), { cover: [Math.round(box.width), Math.round(box.height)], title }]);
+      const { left, right, top, width, height } = el.querySelector('.cover')!.getBoundingClientRect();
+      const title = Math.round(el.querySelector('.tile-title')!.getBoundingClientRect().top - top);
+      const row = Math.round(top + scrollY);
+      byTop.set(row, [...(byTop.get(row) ?? []), { left, right, width, height, tile: el.getBoundingClientRect().width, title }]);
     }
     return [...byTop.values()];
   });
-  const perRow = rows[0]!.length;
-  expect(perRow).toBeGreaterThan(1);
-  for (const row of rows.slice(0, -1)) expect(row).toHaveLength(perRow);
-  const all = rows.flat();
-  for (const t of all) {
-    expect(t).toEqual(all[0]);
-    expect(t.cover[0]).toBe(t.cover[1]);
+
+test('each book is as wide as its cover, and the rows are even and full', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await giveCover(page, 800, 400);
+  await isDrawn(tile(page, BOOK).locator('.cover'), 2);
+  await isDrawn(tile(page, 'The Paper Compass').locator('.cover'), 2 / 3); // an ebook, its cover is tall
+  await expect(tile(page, 'The Lantern Road').locator('.cover')).toHaveClass(/fills/);
+  const size = page.viewportSize()!;
+  for (const width of [size.width, 360, 600, 1000, 1900]) {
+    await page.setViewportSize({ ...size, width });
+    const rows = await rowsOf(page);
+    const grid = (await page.locator('.grid').boundingBox())!;
+    for (const [i, row] of rows.entries()) {
+      const at = `row ${i + 1} at ${width} px`;
+      for (const [j, one] of row.entries()) {
+        expect(Math.abs(one.tile - one.width), at).toBeLessThan(0.5); // nothing kept free beside it
+        expect(Math.abs(one.height - row[0]!.height), at).toBeLessThan(0.5);
+        expect(Math.abs(one.title - row[0]!.title), at).toBeLessThanOrEqual(1);
+        if (j) expect(Math.abs(one.left - row[j - 1]!.right - (row[1]!.left - row[0]!.right)), at).toBeLessThan(0.5);
+      }
+      if (i < rows.length - 1) expect(Math.abs(row.at(-1)!.right - grid.x - grid.width), at).toBeLessThan(1);
+    }
+    // The last row's books are not blown up to fill it.
+    const heights = rows.map((row) => row[0]!.height);
+    expect(Math.max(...heights) / Math.min(...heights), `at ${width} px`).toBeLessThan(1.6);
+    // Three ebooks are narrower; all others are square.
+    const shapes = rows.flat().map((t) => (t.width / t.height).toFixed(1)).sort();
+    expect(shapes.slice(0, 4)).toEqual(['0.7', '0.7', '0.7', '1.0']);
+  }
+});
+
+test('square covers alone stand in columns', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await page.getByRole('button', { name: 'Audiobooks' }).click();
+  await expect(tile(page, 'The Glass Orchard')).toHaveCount(0);
+  await expect(page.locator('.tile .cover:not(.fills)')).toHaveCount(0);
+  const rows = await rowsOf(page);
+  expect(rows.length).toBeGreaterThan(1);
+  for (const row of rows) for (const [j, one] of row.entries()) {
+    expect(Math.abs(one.left - rows[0]![j]!.left)).toBeLessThan(0.5);
+    expect(Math.abs(one.width - rows[0]![0]!.width)).toBeLessThan(0.5);
   }
 });
 
@@ -147,8 +182,8 @@ test('a narrated ebook has a cover of its own for listening; the lock screen alw
       const src = navigator.mediaSession.metadata?.artwork[0]?.src;
       if (!src) return null;
       const img = Object.assign(new Image(), { src });
-      await img.decode();
-      return [img.naturalWidth, img.naturalHeight];
+      // One that was just replaced is gone; the next look has the new one.
+      return img.decode().then(() => [img.naturalWidth, img.naturalHeight], () => null);
     });
   const listen = async (): Promise<void> => {
     await tile(page, 'Tidewater').click({ button: 'right' });
@@ -188,4 +223,33 @@ test('a narrated ebook has a cover of its own for listening; the lock screen alw
   await (await edit()).getByRole('button', { name: 'Reset audiobook cover' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await expect.poll(artwork).toEqual([720, 720]);
+});
+
+test('a tall cover fits into the player at every size, and is no smaller there than a square one', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await giveCover(page, 400, 600);
+  await isDrawn(tile(page, BOOK).locator('.cover'), 2 / 3);
+  // A long name is no reason to scroll either.
+  await tile(page, BOOK).click({ button: 'right' });
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  const long = `${BOOK} and the Long Way Home`;
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Title' }).fill(long);
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await openBook(page, long);
+  const now = page.viewportSize()!;
+  const sizes = now.width < 900 ? [[390, 844], [360, 800], [430, 932], [674, 896]] : [[1280, 800], [1000, 620], [1600, 1000]];
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width: width!, height: height! });
+    for (const withControls of [false, true]) {
+      if (withControls) await page.locator('.player').hover({ position: { x: 5, y: 200 } });
+      await page.waitForTimeout(700);
+      const cover = (await page.locator('.player-cover').boundingBox())!;
+      expect(cover.width / cover.height, `${width} x ${height}`).toBeCloseTo(2 / 3, 2);
+      expect(cover.height, `${width} x ${height}`).toBeGreaterThanOrEqual(200);
+      expect(cover.x).toBeGreaterThanOrEqual(0);
+      const over = await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight);
+      expect(over, `${width} x ${height} scrolls`).toBeLessThanOrEqual(0);
+    }
+  }
 });

@@ -13,7 +13,7 @@ class CoverTest {
     @get:Rule val folder = TemporaryFolder()
     private val dir get() = File(folder.root, "cover")
     private val small = byteArrayOf(1)
-    private fun cover() = Cover(dir) { if (it.isEmpty()) null else small }
+    private fun cover() = Cover(dir, { if (it.isEmpty()) null else small })
 
     @Test fun itIsThereAfterARestartAndOnlyForItsBook() {
         cover().put("secret-id", ByteArray(100))
@@ -74,4 +74,33 @@ class CoverTest {
         assertNull(cover.of("a"))
         assertEquals(0, dir.list()!!.size)
     }
+
+    @Test fun theSquareOneForTheLockScreenIsThereAfterARestartToo() {
+        val square = byteArrayOf(2)
+        fun cover(square: ByteArray?) = Cover(dir, { small }, { square })
+        cover(square).run {
+            put("a", ByteArray(100))
+            assertArrayEquals(square, squareOf("a"))
+            assertArrayEquals(small, of("a"))
+            assertNull(squareOf("b"))
+        }
+        cover(square).run {
+            open("a")
+            assertArrayEquals(square, squareOf("a"))
+        }
+        cover(null).run {
+            open("a")
+            assertArrayEquals("one that is square already", small, squareOf("a"))
+        }
+    }
+
+    @Test fun theColoursOfItsEdges() {
+        val (red, blue, grey) = listOf(0xFFFF0000.toInt(), 0xFF0000FF.toInt(), 0xFF808080.toInt())
+        // Three wide and four high, and on its side.
+        assertEquals(red to blue, edgeColours(IntArray(12) { listOf(red, grey, blue)[it % 3] }, 3, 4))
+        assertEquals(red to blue, edgeColours(IntArray(12) { listOf(red, grey, blue)[it / 4] }, 4, 3))
+        assertEquals(0xFF7F007F.toInt() to grey, edgeColours(intArrayOf(red, grey, blue, grey, red, grey, blue, grey), 2, 4))
+    }
+
+    @Test fun whatIsTall() = assertEquals(listOf(true, false, false, false), listOf(200 to 300, 295 to 300, 300 to 300, 300 to 200).map { isTall(it.first, it.second) })
 }

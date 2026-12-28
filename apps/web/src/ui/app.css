@@ -467,6 +467,11 @@ select {
   aspect-ratio: 2 / 3;
 }
 
+/* A cover in its own shape is as high as a square one: each place below takes its width from `--shape`. */
+.cover-art.own {
+  aspect-ratio: var(--shape);
+}
+
 /* ---------------------------------------------------------------- hero */
 
 .hero {
@@ -477,8 +482,7 @@ select {
 }
 
 .hero-cover {
-  width: 120px;
-  height: 120px;
+  --side: 120px;
   flex-shrink: 0;
   border-radius: 12px;
   border: none;
@@ -486,8 +490,8 @@ select {
 }
 
 .hero-art {
-  width: 100%;
-  height: 100%;
+  width: calc(var(--side) * var(--shape));
+  height: var(--side);
   border-radius: inherit;
 }
 
@@ -603,16 +607,40 @@ select {
 
 /* ---------------------------------------------------------------- grid + tiles */
 
+/* Each book is as wide as its cover. A row takes as many as fit when they are
+ * `--least` high, then they grow together to its full width, so they stay
+ * equally high. Square covers alone stand in columns. */
 .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 16px;
+  --least: 140px;
+  --below: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start; /* a title of two lines makes the others no higher */
+  column-gap: 16px;
+  margin-bottom: calc(-1 * var(--below));
+}
+
+.grid > .tile {
+  flex: var(--shape) 1 calc(var(--least) * var(--shape));
+  min-width: 0;
+  margin-bottom: var(--below); /* a row gap would also count for rows of `.grid-rest` */
+}
+
+/* Takes the rest of the last row, so that its books grow no more than others. */
+.grid-rest {
+  flex: 1 1 var(--least);
 }
 
 /* Plan 4.1 Task 6: tall covers, three beside each other on a phone. */
 .grid-tall {
+  display: grid;
   grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: 20px 14px;
+  margin-bottom: 0;
+}
+
+.grid-tall > .tile {
+  margin-bottom: 0;
 }
 
 .tile {
@@ -633,6 +661,10 @@ select {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.cover.own {
+  aspect-ratio: var(--shape);
 }
 
 .cover.placeholder {
@@ -751,7 +783,7 @@ select {
 }
 
 /* A narrow tile: two lines hold most titles. */
-.grid-tall .tile-title {
+.grid .tile-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -822,6 +854,12 @@ select {
   height: 44px;
   flex: none;
   border-radius: 8px;
+}
+
+/* In the middle of its place, so that the text of all rows begins in one line. */
+.series-row .row-cover.own {
+  width: calc(44px * var(--shape));
+  margin-inline: calc(22px * (1 - var(--shape)));
 }
 
 .series-row .row-text {
@@ -1018,7 +1056,7 @@ select {
 }
 
 .pbar-cover {
-  width: 48px;
+  width: calc(48px * var(--shape));
   height: 48px;
   flex-shrink: 0;
   border-radius: 8px;
@@ -1138,11 +1176,13 @@ select {
   }
 
   .grid {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 26px 20px;
+    --least: 160px;
+    --below: 26px;
+    column-gap: 20px;
   }
 
   .grid-tall {
+    gap: 26px 20px;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 
@@ -1152,8 +1192,7 @@ select {
   }
 
   .hero-cover {
-    width: 190px;
-    height: 190px;
+    --side: 190px;
   }
 
   .hero-title {
@@ -1189,7 +1228,7 @@ select {
 }
 
 .mini-cover {
-  width: 44px;
+  width: calc(44px * var(--shape));
   height: 44px;
   flex-shrink: 0;
   border-radius: 8px;
@@ -1478,8 +1517,8 @@ html:has(.player-open .player.flat),
 }
 
 .player-cover-wrap {
-  width: min(62vw, 320px);
-  aspect-ratio: 1;
+  width: calc(min(62vw, 320px) * var(--shape));
+  aspect-ratio: var(--shape);
 }
 
 .player-cover {
@@ -1488,11 +1527,6 @@ html:has(.player-open .player.flat),
   height: 100%;
   border-radius: var(--radius);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
-}
-
-/* Not the image's own shape, which would stretch the frame. */
-img.player-cover {
-  aspect-ratio: 1;
 }
 
 .player-cover-placeholder {
@@ -2068,7 +2102,7 @@ input[type='range'] {
 
 .drawer-cover {
   flex: none;
-  width: 38px;
+  width: calc(38px * var(--shape));
   height: 38px;
   border-radius: 6px;
 }
@@ -2212,7 +2246,10 @@ input[type='range'] {
   /* Cover: ~78% of the window at rest, a little smaller with controls. */
   .player-cover-wrap {
     flex: none;
-    width: min(78vw, 420px, 46dvh);
+    /* By its height: a tall cover has more of it, for the same width. */
+    --cover: min(78vw / var(--shape), 420px, 46dvh);
+    width: calc(var(--cover) * var(--shape));
+    height: var(--cover); /* moves with the width to another shape */
     /* The cover starts at 18% of the height; the top bar takes 56 px of it. */
     margin: max(6px, 18dvh - 56px) auto 12px;
     transition:
@@ -2225,9 +2262,10 @@ input[type='range'] {
     /* The cover takes the height the controls leave. About 366 px is spoken
      * for (top bar, title, author, controls); what is still spare is split
      * above the cover and below the title. Lengths, not `auto`, so the move
-     * between the two views can animate. */
-    --cover: min(74vw, 400px, max(33dvh, 100dvh - 430px));
-    width: var(--cover);
+     * between the two views can animate. A tall cover leaves some for a long
+     * title, as a square one does by its width. */
+    --cover: min(74vw / var(--shape), 400px, max(33dvh, 100dvh - 430px - (1 - var(--shape)) * 150px));
+    width: calc(var(--cover) * var(--shape));
     margin: max(
         6px,
         (100dvh - 366px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover)) / 2
@@ -2794,7 +2832,7 @@ html.sheet-open {
 
 .edit-cover {
   display: block;
-  width: 96px;
+  width: calc(96px * var(--shape));
   height: 96px;
   border-radius: 10px;
 }

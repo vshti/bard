@@ -111,6 +111,8 @@ export interface PlatformImpl {
   narrationSources?(epub: EpubFile, audio: AudioFile[]): PlaySource[];
   /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
   createHandover?(ctx: AppContext): Handover;
+  /** Where the cover goes as it is, and the lock screen's square is made there: the widget has the cover's own shape. */
+  makesSquareCover?: boolean;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
   /** Plan 4.5: only on Android. */
@@ -262,7 +264,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
-  const books = createShownBooks({ edits, covers, local, look: coverLook, square: squareCover, ready: openings.over, onEditedCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {

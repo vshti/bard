@@ -47,6 +47,10 @@ fun fullFor(widthDp: Int, heightDp: Int): Full {
         .minByOrNull { squared(widthDp - it.widthDp) + squared(heightDp - it.heightDp) } ?: FULL.first()
 }
 
+/** Whether a picture as wide as the widget is at least as high as it, in every one of the [sizes] that shows as [full]. With none known: yes. */
+fun fillsFromTop(width: Int, height: Int, full: Full, sizes: List<Pair<Int, Int>>): Boolean =
+    sizes.filter { fullFor(it.first, it.second) == full }.all { (wide, high) -> wide * height >= high * width }
+
 /** The dark disc under the ring, on any cover, and the part of the ring that is not heard yet. */
 const val DISC = 0xA0000000.toInt()
 const val RING_REST = 0x40FFFFFF

@@ -33,6 +33,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { isEbook } from '../../core/types';
+  import { ownShape } from '../coverLook';
   import { orderedSeriesAudiobooks } from '../libraryView';
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
   import { draggable } from '../gestures/drag';
@@ -42,6 +43,7 @@
   import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, swapLayer, travelDistance, type LayerPhase } from '../playerLayer';
   import {
     controllerState,
+    coverLooks,
     coverUrls,
     heardCover,
     downloadedIds,
@@ -84,7 +86,11 @@
   const chStart = $derived(chapters[chIndex]?.startMs ?? 0);
   const chEnd = $derived(chapters[chIndex + 1]?.startMs ?? st?.totalMs ?? 0);
   const chElapsed = $derived(Math.max(0, (st?.bookMs ?? 0) - chStart));
-  const coverUrl = $derived(st?.bookId ? $coverUrls[heardCover($coverUrls, st.bookId)] : undefined);
+  const coverId = $derived(st?.bookId ? heardCover($coverUrls, st.bookId) : undefined);
+  const coverUrl = $derived(coverId ? $coverUrls[coverId] : undefined);
+  const ebook = $derived(!!book && isEbook(book));
+  /** The cover's own, for the place it stands in and moves with. */
+  const coverShape = $derived(ownShape(coverId ? $coverLooks[coverId] : null, ebook && coverId === st?.bookId));
 
   // ---- Plan 1.3 Task 7: auto-hiding controls -------------------------------
 
@@ -261,6 +267,7 @@
   }
 
   $effect(() => {
+    void coverShape; // known only now, or another book's: the way is measured anew
     if (!opened) {
       measure();
       place(get(progress)); // measuring took the transforms off
@@ -479,9 +486,9 @@
               {/if}
             </header>
 
-            <div class="player-cover-wrap" bind:this={coverEl}>
+            <div class="player-cover-wrap" style:--shape={coverShape.toFixed(4)} bind:this={coverEl}>
               {#if coverUrl}
-                <CoverArt bookId={st.bookId} title={book?.title ?? ''} voice class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
+                <CoverArt bookId={st.bookId} title={book?.title ?? ''} voice {ebook} class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
               {:else}
                 <div class="player-cover player-cover-placeholder">
                   <span>{book?.title ?? ''}</span>

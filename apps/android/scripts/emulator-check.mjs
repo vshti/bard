@@ -1607,6 +1607,29 @@ const CHECKS = {
     },
   },
 
+  'widget-shapes': {
+    title: 'A tall cover on the widget: whole at the side, filled from its top where it is behind the button, and a square for the lock screen',
+    async run(note) {
+      await pausedBesideWidget(note);
+      const shapes = await door('widget-shapes');
+      for (const size of ['179x196', '179x400', '364x196', '364x96', '179x96']) {
+        const png = await ask(`run-as ${APP} base64 files/widget-${size}.png`);
+        writeFileSync(join(LOGS, `widget-shapes-${size}.png`), Buffer.from(png, 'base64'));
+      }
+      const beside = 'green blue red other'; // top, bottom, just before its edge, just after it
+      const expected = { own: '341x512', square: '512x512', '179x196': 'green green green', '179x400': 'green green red', '364x196': beside, '364x96': beside, '179x96': beside };
+      for (const [what, right] of Object.entries(expected)) expect(shapes[what] === right, `${what}: "${shapes[what]}", not "${right}"`);
+      await goToWidget();
+      await until('the tall cover on the widget itself', MINUTE, async () => {
+        const parts = await widgetParts();
+        const [x1, y1, x2, y2] = partOf(parts, 'widget_cover')?.box ?? [0, 0, 1, 1];
+        return Math.abs((x2 - x1) / (y2 - y1) - 2 / 3) < 0.03;
+      });
+      await shot('widget-shapes');
+      note('4 x 2, 4 x 1 and 2 x 1 show it whole, 2 x 2 from its top; the lock screen gets it in a square');
+    },
+  },
+
   'widget-restart': {
     title: 'The phone restarted: the widget shows its book, place and look, and Play works',
     async run(note) {

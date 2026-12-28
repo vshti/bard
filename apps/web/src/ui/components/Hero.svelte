@@ -55,7 +55,7 @@ function resume(): Promise<void> {
 
 <section class="hero" aria-label={ebook ? 'Continue reading' : 'Continue listening'}>
   <button class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
-    <CoverArt bookId={book.id} title={book.title} class="hero-art" />
+    <CoverArt bookId={book.id} title={book.title} {ebook} class="hero-art" />
   </button>
   <div class="hero-text">
     <span class="hero-label">Continue the tale</span>

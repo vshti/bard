@@ -20,15 +20,23 @@ private const val LONG_SIDE = 512
 
 /**
  * The cover of the last book and its colours, for the notification and the widget. It is in the app's own folder, one at a time.
- * [put] and [open] use the disk, so not on the main thread; [of] and [tintOf] don't.
+ * [put] and [open] use the disk, so not on the main thread; the others don't.
  */
-class Cover(private val folder: File, private val shrink: (ByteArray) -> ByteArray?) {
+class Cover(
+    private val folder: File, private val shrink: (ByteArray) -> ByteArray?, private val square: (ByteArray) -> ByteArray? = { null },
+) {
     @Volatile
     private var current: Shown? = null
 
-    private class Shown(val bookId: String, val image: ByteArray, val tint: Tint?)
+    private class Shown(val bookId: String, val image: ByteArray, val square: ByteArray, val tint: Tint?)
 
+    private fun shown(bookId: String, image: ByteArray, tint: Tint?) = Shown(bookId, image, square(image) ?: image, tint)
+
+    /** In its own shape. */
     fun of(bookId: String): ByteArray? = current?.takeIf { it.bookId == bookId }?.image
+
+    /** Whole in a square, for the notification and the lock screen: some phones cut anything else. */
+    fun squareOf(bookId: String): ByteArray? = current?.takeIf { it.bookId == bookId }?.square
 
     /** Null also for a cover that came without. */
     fun tintOf(bookId: String): Tint? = current?.takeIf { it.bookId == bookId }?.tint
@@ -38,7 +46,7 @@ class Cover(private val folder: File, private val shrink: (ByteArray) -> ByteArr
     fun put(bookId: String, image: ByteArray?, tint: Tint? = null) {
         clear()
         val small = image?.takeIf { it.size <= MOST_BYTES }?.let(shrink) ?: return
-        current = Shown(bookId, small, tint)
+        current = shown(bookId, small, tint)
         try {
             folder.mkdirs()
             val new = File(folder, "new")
@@ -54,7 +62,7 @@ class Cover(private val folder: File, private val shrink: (ByteArray) -> ByteArr
     fun open(bookId: String) {
         if (current?.bookId == bookId) return
         current = try {
-            fileOf(bookId).takeIf { it.exists() }?.let { Shown(bookId, it.readBytes(), readTint(bookId)) }
+            fileOf(bookId).takeIf { it.exists() }?.let { shown(bookId, it.readBytes(), readTint(bookId)) }
         } catch (_: IOException) {
             null
         }
@@ -101,6 +109,40 @@ private fun shrinkPicture(image: ByteArray): ByteArray? {
     return jpegOf(filled)
 }
 
+/** The same as `lookOf` on the web: the mean colours of the first and the last column of [pixels], or of the rows of a wide one. */
+fun edgeColours(pixels: IntArray, width: Int, height: Int): Pair<Int, Int> {
+    fun mean(all: List<Int>): Int {
+        fun of(shift: Int) = all.sumOf { it ushr shift and 0xFF } / all.size
+        return 0xFF shl 24 or (of(16) shl 16) or (of(8) shl 8) or of(0)
+    }
+    return if (width < height) mean(List(height) { pixels[it * width] }) to mean(List(height) { pixels[it * width + width - 1] })
+    else mean(List(width) { pixels[it] }) to mean(List(width) { pixels[(height - 1) * width + it] })
+}
+
+/** This much apart, the sides count as the same, as on the web. */
+private const val SAME_SHAPE = 0.03f
+
+/** Whether a picture of that size is higher than wide. */
+fun isTall(width: Int, height: Int) = width < height * (1 - SAME_SHAPE)
+
+/** The whole picture in the middle, with its own colours beside it. Null when it is square already. */
+private fun squarePicture(image: ByteArray): ByteArray? {
+    val picture = BitmapFactory.decodeByteArray(image, 0, image.size) ?: return null
+    val (width, height) = picture.width to picture.height
+    if (!isTall(width, height) && !isTall(height, width)) return null
+    val side = maxOf(width, height)
+    val pixels = IntArray(width * height).also { picture.getPixels(it, 0, width, 0, 0, width, height) }
+    val (first, last) = edgeColours(pixels, width, height)
+    val filled = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    Canvas(filled).apply {
+        drawColor(last)
+        clipRect(0, 0, if (width < height) side / 2 else side, if (width < height) side else side / 2)
+        drawColor(first)
+    }
+    Canvas(filled).drawBitmap(picture, (side - width) / 2f, (side - height) / 2f, null)
+    return jpegOf(filled)
+}
+
 fun jpegOf(picture: Bitmap): ByteArray =
     ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
 
@@ -109,4 +151,4 @@ private var shared: Cover? = null
 /** The one [Cover] of the process. */
 @Synchronized
 fun sharedCover(context: Context): Cover =
-    shared ?: Cover(File(context.applicationContext.noBackupFilesDir, "cover"), ::shrinkPicture).also { shared = it }
+    shared ?: Cover(File(context.applicationContext.noBackupFilesDir, "cover"), ::shrinkPicture, ::squarePicture).also { shared = it }

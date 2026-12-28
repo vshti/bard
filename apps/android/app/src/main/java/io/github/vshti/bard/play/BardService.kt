@@ -170,7 +170,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
 
         playback = sharedPlayback(this)
         val cover = sharedCover(this)
-        val player = ChapterPlayer(playback, { cover.of(it) ?: lyre }, { getString(textOf(it)) }, getString(R.string.app_name))
+        val player = ChapterPlayer(playback, { cover.squareOf(it) ?: lyre }, { getString(textOf(it)) }, getString(R.string.app_name))
         val openBard = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )

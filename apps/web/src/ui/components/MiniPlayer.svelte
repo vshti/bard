@@ -2,6 +2,7 @@
 import { controllerState, getAppContext, indexEntries, library, silenceText } from '../stores/app';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
+import { isEbook } from '../../core/types';
 import { draggable } from '../gestures/drag';
 import { playerDrag } from '../gestures/playerDrag';
 import { playerLayer, sceneOpacity } from '../playerLayer';
@@ -40,7 +41,7 @@ function goPlayer(): void {
 {#if st?.bookId && book}
   <div class="mini" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="mini-open" onclick={goPlayer} aria-label={`Open player for ${book.title}`}>
-      <CoverArt bookId={book.id} title={book.title} voice class="mini-cover" />
+      <CoverArt bookId={book.id} title={book.title} voice ebook={isEbook(book)} class="mini-cover" />
       <span class="mini-text">
         <span class="mini-title">{$silenceText || chapterTitle}</span>
         <span class="mini-bar"><span class="mini-fill" style="width: {(pct * 100).toFixed(2)}%"></span></span>

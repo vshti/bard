@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Book } from '../stores/app';
   import {
+    coverLooks,
     downloadStates,
     downloadedIds,
     indexEntries,
@@ -8,6 +9,7 @@
     progressByBook,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
+  import { ownShape } from '../coverLook';
   import { bookStatusText, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
@@ -18,14 +20,14 @@
   // Plan 4.1 Task 6: an ebook's says what it is, and nothing of listening; where it can be read, also how far.
   let {
     book,
-    shape = 'square',
+    shape = 'own',
     onOpen,
     onMenu,
     onPressStart,
     onPressEnd,
   }: {
     book: Book;
-    shape?: 'square' | 'tall';
+    shape?: 'own' | 'tall';
     onOpen: (book: Book) => void;
     onMenu: (book: Book, el?: HTMLElement) => void;
     onPressStart: (book: Book) => void;
@@ -60,6 +62,7 @@
 
 <button
   class="tile"
+  style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}
   bind:this={tileEl}
   onclick={() => onOpen(book)}
   oncontextmenu={(e) => {
@@ -74,7 +77,7 @@
   ontouchmove={onPressEnd}
   aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}`}
 >
-  <CoverArt bookId={book.id} title={book.title} {shape} class="cover">
+  <CoverArt bookId={book.id} title={book.title} {shape} {ebook} class="cover">
     {#if ebook}
       <span class="ebook-kind" aria-hidden="true">
         <Icon name="book" size={15} />

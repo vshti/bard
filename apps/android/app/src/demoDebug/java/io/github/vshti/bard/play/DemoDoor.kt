@@ -6,14 +6,24 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.os.SystemClock
+import android.view.View
+import android.widget.FrameLayout
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.handoffOf
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.widget.BardWidget
+import io.github.vshti.bard.widget.DEFAULT_TINT
+import io.github.vshti.bard.widget.fullFor
+import io.github.vshti.bard.widget.fullViews
+import io.github.vshti.bard.widget.widgetState
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -31,6 +41,7 @@ class DemoDoor : BroadcastReceiver() {
         val pending = goAsync()
         MainScope().launch {
             try {
+                if (intent.getStringExtra("do") == "widget-shapes") return@launch run { pending.resultData = widgetShapes(context, playback).toString() }
                 act(context, playback, intent)
                 pending.resultData = status(context, playback)
             } catch (e: Exception) {
@@ -74,6 +85,49 @@ class DemoDoor : BroadcastReceiver() {
     private fun picture(width: Int): ByteArray {
         val picture = Bitmap.createBitmap(width, width * 3 / 2, Bitmap.Config.RGB_565).apply { eraseColor(Color.RED) }
         return ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    /**
+     * Gives the book a tall cover, a quarter green, the middle red and a quarter blue, and draws the widget with it in some
+     * sizes. Answers the colours of some places, and leaves the pictures in the app's own folder.
+     */
+    private suspend fun widgetShapes(context: Context, playback: Playback): JSONObject {
+        val tall = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888)
+        Canvas(tall).run {
+            for ((from, colour) in listOf(0f to Color.GREEN, 150f to Color.RED, 450f to Color.BLUE)) drawRect(0f, from, 400f, 600f, Paint().apply { color = colour })
+        }
+        val id = playback.shown!!.first.id
+        putCover(context, id, ByteArrayOutputStream().also { tall.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray())
+        val cover = sharedCover(context)
+        val own = cover.of(id)!!.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val square = cover.squareOf(id)!!.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        val state = widgetState(playback.lastBook, false, playback.wantsSound, playback.problem, playback.settings)!!
+        val density = context.resources.displayMetrics.density
+        fun name(colour: Int) = when {
+            Color.red(colour) > 150 && Color.green(colour) < 100 && Color.blue(colour) < 100 -> "red"
+            Color.green(colour) > 150 && Color.red(colour) < 100 && Color.blue(colour) < 100 -> "green"
+            Color.blue(colour) > 200 && Color.red(colour) < 60 && Color.green(colour) < 60 -> "blue"
+            else -> "other"
+        }
+        val places = mapOf(
+            (179 to 196) to listOf(89 to 10, 2 to 40, 176 to 40),
+            (179 to 400) to listOf(89 to 60, 2 to 60, 176 to 120),
+            (364 to 196) to listOf(60 to 10, 60 to 190, 125 to 90, 137 to 90),
+            (364 to 96) to listOf(32 to 10, 32 to 90, 60 to 48, 68 to 48),
+            (179 to 96) to listOf(32 to 10, 32 to 90, 60 to 48, 68 to 48),
+        )
+        val answer = JSONObject().put("own", "${own.width}x${own.height}").put("square", "${square.width}x${square.height}")
+        for ((size, spots) in places) {
+            val (width, height) = size
+            val (w, h) = (width * density).toInt() to (height * density).toInt()
+            val view = fullViews(context, state, own, DEFAULT_TINT, fullFor(width, height), sizesDp = listOf(size)).apply(context, FrameLayout(context))
+            view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, w, h)
+            val drawn = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            File(context.filesDir, "widget-${width}x$height.png").outputStream().use { drawn.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            answer.put("${width}x$height", spots.joinToString(" ") { (x, y) -> name(drawn.getPixel((x * density).toInt(), (y * density).toInt())) })
+        }
+        return answer
     }
 
     private suspend fun open(playback: Playback) {
