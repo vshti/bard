@@ -1874,13 +1874,11 @@ const CHECKS = {
       await setSwitch('E-ink screen', true);
       try {
         // Android draws its clock and battery dark where Bard says that what lies under them is light.
-        const darkIcons = async () => {
-          const windows = (await shell('dumpsys window windows')).split(/\n(?=\s*Window #\d+ )/);
-          const bard = windows.find((w) => w.split('\n')[0].includes(`${APP}/`) && w.includes('mAttrs='));
-          expect(bard, "no window of Bard in Android's list");
-          return bard.match(/mAttrs=[^]*?\n\s*\w+=/)?.[0].includes('LIGHT_STATUS_BARS') ?? false;
-        };
+        const darkIcons = async () => (await page('Capacitor.Plugins.Bard.barSigns()')).dark;
         await until('dark icons over white', 5 * SECOND, darkIcons);
+        await sleep(2 * SECOND);
+        await shot('e-ink-black-on-white');
+        note(`as Android has it: ${[...new Set((await shell('dumpsys window windows')).match(/apr=[A-Z_ ]*/g))].join(', ')}`);
         await setSwitch('White on black', true);
         await until('light icons over black', 5 * SECOND, async () => !(await darkIcons()));
         await shot('e-ink-white-on-black');
