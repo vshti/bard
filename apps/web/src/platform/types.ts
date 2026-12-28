@@ -212,7 +212,8 @@ export interface ScreenLock {
 export type DownloadStatus =
   | { state: 'none' }
   | { state: 'downloading'; bytesDone: number; bytesTotal: number; waits?: 'wifi' | 'connection' | 'turn' }
-  | { state: 'done'; bytes: number }
+  /** `textOnly`: of an ebook, without its narration. */
+  | { state: 'done'; bytes: number; textOnly?: true }
   | { state: 'error'; message: string; why?: 'signin' | 'full' | 'gone' | 'changed' };
 
 /** One downloadable file in the injected filesystem (Task 14). */
@@ -246,7 +247,8 @@ export interface FileSinkFactory {
 
 /** Book download manager (Task 14). Implemented by `WebDownloads` on web. */
 export interface Downloads {
-  download(book: Book): Promise<void>;
+  /** `narration`, of an ebook: with all of its sound. As before when it isn't said. */
+  download(book: Book, how?: { narration?: boolean }): Promise<void>;
   cancel(bookId: string): void;
   remove(bookId: string): Promise<void>;
   status(bookId: string): DownloadStatus;
@@ -259,4 +261,8 @@ export interface Downloads {
   hasPart(bookId: string, fileId: string): boolean;
   /** False where the platform cannot keep books. */
   readonly available: boolean;
+  /** Plan 4.5: it can keep an ebook's EPUB, and with it the narration. */
+  readonly narration: boolean;
+  /** The connection is back. */
+  online?(): void;
 }

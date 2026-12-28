@@ -223,6 +223,8 @@ export const positionMove: Writable<PositionMove | null> = writable(null);
 export interface PlatformFeatures {
   /** Books can be kept on the device. */
   downloads: boolean;
+  /** Plan 4.5: an ebook's narration too. */
+  ebookSound: boolean;
   /** The listener brings a Google key of their own, entered in Setup. */
   ownKey: boolean;
   /** The player gives something to draw the sound wave from. */
@@ -230,8 +232,8 @@ export interface PlatformFeatures {
   /** Another part of Bard plays, which has settings for calls and headphones. */
   phoneSettings: boolean;
 }
-export const WEB_FEATURES: PlatformFeatures = { downloads: true, ownKey: true, wave: true, phoneSettings: false };
-const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ownKey: false, wave: false, phoneSettings: true };
+export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, ownKey: true, wave: true, phoneSettings: false };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(
   import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,

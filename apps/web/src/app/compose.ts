@@ -7,6 +7,7 @@
  * what the first screen needs. Every platform passes its own implementations:
  * the web's are `webPlatform` (`./web`).
  */
+import { EbookDownloads } from './ebookDownloads';
 import { createReading } from './reading';
 import { createDictionary } from './dictionary';
 import { createOwnFonts } from './ownFonts';
@@ -206,7 +207,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const scanner = new LibraryScanner(drive, local);
   const index = new LibraryIndex(remote, local, drive);
   const covers = new CoverCache(drive, remote, local);
-  const downloads = platform.createDownloads(drive, deps.fileSinks);
+  const downloads = new EbookDownloads(platform.createDownloads(drive, deps.fileSinks), { local, reading: () => ctx.reading });
+  replaceDisposer('ebookDownloads', () => downloads.stopAll());
   const edits = new EditStore({ remote, local, now: deps.now });
   const settingsSync = createSettingsSync({ remote, local, settings });
 
@@ -639,6 +641,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('silence', player.onSilence?.((why) => silence.set(why)) ?? (() => {}));
   platformHas.set({
     downloads: downloads.available,
+    ebookSound: downloads.narration,
     ownKey: auth.needsCredentials,
     wave: player.canVisualize ?? true,
     phoneSettings: !!ctx.handover,

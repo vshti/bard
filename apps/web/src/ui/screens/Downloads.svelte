@@ -10,6 +10,7 @@
     downloadStates,
     formatBytes,
     getAppContext,
+    indexEntries,
     library,
     platformHas,
     settings,
@@ -45,6 +46,12 @@
 
   function titleOf(bookId: string): string {
     return $library.books[bookId]?.title ?? bookId;
+  }
+
+  /** Of a book that has a narration too: otherwise it goes without saying. */
+  function isTextOnly(bookId: string): boolean {
+    const s = $downloadStates[bookId];
+    return s?.state === 'done' && !!s.textOnly && !!$indexEntries[bookId]?.ebook?.narrated;
   }
 
   function totalLabel(): string {
@@ -139,13 +146,13 @@
   {/if}
 
   {#if usage && completed.length === 0 && active.length === 0}
-    <p class="notice">No downloads yet. Download a book from its menu to listen offline.</p>
+    <p class="notice">No downloads yet. Download a book from its menu to have it offline.</p>
   {:else if usage}
     <ul class="dl-list">
       {#each completed as [bookId, bytes] (bookId)}
         <li class="dl-row">
           <span class="dl-title">{titleOf(bookId)}</span>
-          <span class="dl-size">{formatBytes(bytes)}</span>
+          <span class="dl-size">{formatBytes(bytes)}{isTextOnly(bookId) ? ' · Text only' : ''}</span>
           <button
             class="dl-remove"
             aria-label={`Remove ${titleOf(bookId)}`}

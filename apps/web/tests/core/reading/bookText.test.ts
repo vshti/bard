@@ -18,6 +18,7 @@ function filesOf(texts: Record<string, string | Error>): EbookFiles {
     },
     blob: async () => new Blob(),
     keep: async () => {},
+    keepAll: async () => 0,
     chapters: undefined,
     rememberChapters: async () => {},
     locate: async () => ({ at: 0, packed: 0, size: 0, method: 0 as const }),

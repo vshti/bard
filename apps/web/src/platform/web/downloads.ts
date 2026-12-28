@@ -131,6 +131,7 @@ export function opfsFileSinkFactory(): FileSinkFactory {
 
 export class WebDownloads implements Downloads {
   readonly available = true;
+  readonly narration = false;
 
   private readonly drive: DriveClient;
   private readonly fs: FileSinkFactory;

@@ -46,7 +46,6 @@
   // a download in progress shows its percentage, a failed one shows !.
   const badge = $derived.by(() => {
     if (rec?.finished) return { icon: 'check' as const, cls: 'finished' };
-    if (ebook) return null;
     if (!$platformHas.downloads) return null; // every book is streamed: that says nothing
     if (downloaded) return { icon: 'download' as const, cls: 'downloaded' };
     if (dl?.state === 'downloading') {
@@ -54,7 +53,8 @@
       return { text: `${p}%`, cls: 'downloading', pct: p };
     }
     if (dl?.state === 'error') return { text: '!', cls: 'error' };
-    return { icon: 'cloud' as const, cls: 'cloud' };
+    // Of an ebook the text is kept anyway, once it was opened.
+    return ebook ? null : { icon: 'cloud' as const, cls: 'cloud' };
   });
 </script>
 
@@ -72,7 +72,7 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
-  aria-label={`${book.title}, ${caption}${ebook || !$platformHas.downloads ? '' : downloaded ? ', downloaded' : ', streaming'}`}
+  aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}`}
 >
   <CoverArt bookId={book.id} title={book.title} {shape} class="cover">
     {#if ebook}

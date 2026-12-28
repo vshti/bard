@@ -204,13 +204,12 @@ export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, 
  * always returns a flat list in library order, at any depth (plan 1.2
  * Task 10), series books ordered by index then natural name. The `series`
  * filter is rendered as series tiles by the caller; here it matches as `all`.
- * Only audiobooks are downloaded.
  */
 export function filterBooks(state: LibraryState, filter: LibraryFilter, query: string): Book[] {
   const q = query.trim().toLowerCase();
   const out: Book[] = [];
   const seen = new Set<string>();
-  const isOfBoth = filter === 'all' || filter === 'series' || filter === 'notStarted' || filter === 'finished';
+  const isOfBoth = filter === 'all' || filter === 'series' || filter === 'notStarted' || filter === 'finished' || filter === 'downloaded';
   const kinds = isOfBoth ? 'both' : filter === 'ebooks' ? 'ebooks' : 'audiobooks';
   const consider = (book: Book | undefined): void => {
     if (!book || seen.has(book.id)) return;

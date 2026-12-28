@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { DriveApiError } from '../../../src/core/drive/driveClient';
 import { BadZipError } from '../../../src/core/epub/zip';
 import type { RangeReader } from '../../../src/core/media/rangeReader';
-import { dropEbook, NotOnDeviceError, openEbookFiles } from '../../../src/core/reading/ebookFiles';
+import { dropEbook, dropUnpinned, EBOOK_PIN_PREFIX, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts } from '../../../src/core/reading/ebookFiles';
 import { makeEpub, makeZip } from '../../../src/dev/makeEpub';
 import { Kv } from '../../fakes/kv';
 
@@ -126,6 +126,49 @@ describe('the files of an ebook', () => {
     stop.abort();
     await files.keep(stop.signal);
     expect(await local.keys('ebook/b1/f/')).toEqual([]);
+  });
+
+  describe('that the listener wants to keep', () => {
+    const pin = (id: string) => local.set(EBOOK_PIN_PREFIX + id, { v: 1, narration: false });
+    const idsHere = async () => (await local.keys('ebook/')).filter((k) => k.endsWith('/list')).map((k) => k.split('/')[1]);
+
+    it('are all kept, and say how much they are; that can also be asked before', async () => {
+      const data = await book();
+      const size = await sizeOfTexts({ local, reader: readerOf(data) }, { id: 'b1', key: 'v1' });
+      expect(local.map.size).toBe(0);
+      const files = await open(data);
+      const told: Array<[number, number]> = [];
+      expect(await files.keepAll(never, (done, total) => told.push([done, total]))).toBe(size);
+      expect(told.at(-1)).toEqual([size, size]);
+      const kept = await local.keys('ebook/b1/f/');
+      expect(kept).toContain('ebook/b1/f/OEBPS/map.png');
+      expect(kept).not.toContain('ebook/b1/f/OEBPS/sound.mp3');
+      online = false;
+      expect(await sizeOfTexts({ local, reader: readerOf(data) }, { id: 'b1', key: 'v1' })).toBe(size);
+    });
+
+    it('say when there is no room, no connection, or no wish any more', async () => {
+      const files = await open(await book());
+      const stop = new AbortController();
+      stop.abort();
+      await expect(files.keepAll(stop.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      online = false;
+      await expect(files.keepAll(never)).rejects.toBeInstanceOf(NotOnDeviceError);
+      online = true;
+      local.room = 900;
+      await expect(files.keepAll(never)).rejects.toBeInstanceOf(NoRoomError);
+      local.room = Infinity;
+      await expect(files.keepAll(never)).resolves.toBeGreaterThan(0);
+    });
+
+    it('do not count among the last ten, and stay when the cache is cleared', async () => {
+      await pin('old');
+      await open(await book(), 'v1', 'old', () => 1);
+      for (let i = 0; i < 11; i++) await open(await book(), 'v1', `n${i}`, () => 10 + i);
+      expect((await idsHere()).sort()).toEqual(['old', ...Array.from({ length: 10 }, (_, i) => `n${i + 1}`)].sort());
+      await dropUnpinned(local);
+      expect(await idsHere()).toEqual(['old']);
+    });
   });
 
   it('read a chapter in the encoding it names', async () => {

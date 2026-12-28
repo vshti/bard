@@ -43,6 +43,8 @@
   } = $props();
 
   let drivePath = $state('—');
+  /** Of an ebook, until Drive has said it: null. */
+  let textBytes = $state<number | null>(null);
 
   const splitApplies = $derived(book !== undefined && book.kind === 'folder' && book.parts.length > 1);
   // Plan 1.6 Task 3: an edit may show a book in a series whose folder it isn't in, or that has none.
@@ -61,7 +63,11 @@
 
   onMount(async () => {
     const ctx = getAppContext();
-    if (!ctx || book === undefined || isEbook(book)) return;
+    if (!ctx || book === undefined) return;
+    if (isEbook(book)) {
+      if (!downloaded && $platformHas.downloads) textBytes = (await ctx.reading?.sizeOf(book.id).catch(() => null)) ?? null;
+      return;
+    }
     try {
       const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
       const isOld = (tree: DriveNode): boolean => old.includes(tree.id);
@@ -82,14 +88,15 @@
    * show on the tile, here ("Download failed · Retry") and on Downloads,
    * from the download status — the rejection itself has nothing to add.
    */
-  function doDownload(): void {
+  function doDownload(narration?: boolean): void {
     const ctx = getAppContext();
     if (!ctx || book === undefined) return;
-    void ctx.downloads.download(book).catch(() => {});
+    void (narration === undefined ? ctx.downloads.download(book) : ctx.downloads.download(book, { narration })).catch(() => {});
     onClose?.();
   }
 
   const bookBytes = $derived(book ? book.parts.reduce((n, p) => n + p.size, 0) : 0);
+  const narrated = $derived(!!book && !!$indexEntries[book.id]?.ebook?.narrated);
   const dlState = $derived(book ? $downloadStates[book.id] : undefined);
 
   async function doRemoveDownload(): Promise<void> {
@@ -178,6 +185,30 @@
   {/if}
 {/snippet}
 
+{#snippet downloadItems()}
+  {#if !$platformHas.downloads}
+    <!-- Plan 3.1: nothing can be kept here. -->
+  {:else if dlState?.state === 'error'}
+    <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
+  {:else if dlState?.state === 'downloading'}
+    <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
+  {:else}
+    {#if !downloaded}
+      <button class="bm-item" onclick={() => doDownload(false)}>
+        <span class="bm-icon"><Icon name="download" size={18} /></span>Download{narrated ? ' text only' : ''}{textBytes === null ? '' : ` (${formatBytes(textBytes)})`}
+      </button>
+    {/if}
+    {#if narrated && $platformHas.ebookSound && (!downloaded || (dlState?.state === 'done' && dlState.textOnly))}
+      <button class="bm-item" onclick={() => doDownload(true)}>
+        <span class="bm-icon"><Icon name="download" size={18} /></span>Download {downloaded ? 'narration' : 'text and narration'} ({formatBytes((book?.epub?.size ?? 0) + (textBytes ?? 0))})
+      </button>
+    {/if}
+    {#if downloaded}
+      <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
+    {/if}
+  {/if}
+{/snippet}
+
 {#snippet editItem(id: string)}
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
@@ -211,6 +242,7 @@
         <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
       {/if}
+      {@render downloadItems()}
       {@render finishItem()}
     {/if}
     {@render editItem(book.id)}
@@ -223,11 +255,11 @@
         <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
       {:else}
         {#if dlState?.state === 'error'}
-          <button class="bm-item" onclick={doDownload}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
+          <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
         {:else if dlState?.state === 'downloading'}
           <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
         {:else}
-          <button class="bm-item" onclick={doDownload}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
+          <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
         {/if}
       {/if}
       {@render finishItem()}

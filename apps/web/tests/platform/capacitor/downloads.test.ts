@@ -48,10 +48,22 @@ test('a book goes over with its files as Drive last listed them', async () => {
   });
 });
 
-test('an ebook never goes over', async () => {
-  const { plugin, downloads, told } = make();
-  await expect(downloads.download({ ...WOK, parts: [], epub: { fileId: 'wok', name: 'a.epub', size: 1 } })).rejects.toThrow('ebook');
-  expect([plugin.download.mock.calls, told]).toEqual([[], []]);
+test('of an ebook its EPUB goes over, and again once Drive has another', async () => {
+  const { plugin, say, downloads } = make();
+  const emma: Book = { ...WOK, id: 'emma', title: 'Emma', parts: [], epub: { fileId: 'emma', name: 'a.epub', size: 9, md5: 'aa' } };
+  await downloads.download(emma);
+  expect(plugin.download).toHaveBeenLastCalledWith({ bookId: 'emma', title: 'Emma', parts: [{ fileId: 'emma', size: 9, md5: 'aa' }] });
+  say({ type: 'download', bookId: 'emma', state: 'done', total: 9 });
+  listed(emma);
+  expect(plugin.download).toHaveBeenCalledTimes(1);
+  listed({ ...emma, epub: { ...emma.epub!, size: 10, md5: 'bb' } });
+  expect(plugin.download).toHaveBeenCalledTimes(2);
+});
+
+test('nor an ebook whose size is not known', async () => {
+  const { plugin, downloads } = make();
+  await expect(downloads.download({ ...WOK, parts: [], epub: { fileId: 'wok', name: 'a.epub', size: 0 } })).rejects.toThrow();
+  expect(plugin.download).not.toHaveBeenCalled();
 });
 
 test('a call that fails shows on the book', async () => {
