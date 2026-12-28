@@ -3,10 +3,11 @@ package io.github.vshti.bard.keep
 import io.github.vshti.bard.place.Place
 import io.github.vshti.bard.place.ProgressRecord
 import io.github.vshti.bard.place.bookMsAt
-import io.github.vshti.bard.place.findPlace
+import io.github.vshti.bard.place.findIn
 import io.github.vshti.bard.place.isoOf
 import io.github.vshti.bard.place.listenedAtOf
 import io.github.vshti.bard.place.placesIn
+import io.github.vshti.bard.place.storedMs
 import io.github.vshti.bard.place.timeOf
 import io.github.vshti.bard.place.timesIn
 import java.io.File
@@ -240,7 +241,7 @@ private const val READ_AGAIN_MS = 30L
  * Until the file has been [read], nothing is known and nothing is written: it may hold the only copy of a
  * place. Every step tries to read it first.
  */
-class PlaceStore(private val disk: Disk, private val clock: Clock) {
+class PlaceStore(private val disk: Disk, private val clock: Clock, private val tables: Tables = NoTables) {
     /** [state] is on disk. */
     private var onDisk = true
 
@@ -266,7 +267,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     fun read(): Boolean {
         if (loaded) return true
         state = try {
-            readAgain()?.let(Stored::of) ?: Stored()
+            readAgain()?.let(Stored::of)?.run { copy(handoff = handoff?.withTable()) } ?: Stored()
         } catch (_: IOException) {
             return false
         } catch (_: JSONException) {
@@ -326,13 +327,30 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         return flush()
     }
 
+    /** With the narration that its book names, if it is there and is of these files. */
+    private fun Handoff.withTable(): Handoff {
+        val key = book.narration ?: return this
+        val table = tables.get(key)?.takeIf { table -> table.files == book.files.parts.map { it.fileId } }
+        return copy(book = book.copy(files = book.files.copy(narration = table)))
+    }
+
+    /** Comes before the hand-off that names it. Throws [Unusable]. False: only in memory. */
+    @Synchronized
+    fun putNarration(text: String): Boolean {
+        val onDisk = tables.put(text)
+        // It is on disk by its name only, so there is nothing to write.
+        if (loaded) state = state.copy(handoff = state.handoff?.withTable())
+        return onDisk
+    }
+
     /** Replaces what native goes on from. Only while it holds no places of its own. */
     @Synchronized
-    fun handOff(h: Handoff): Boolean {
+    fun handOff(handed: Handoff): Boolean {
         if (!read()) return false
+        val h = handed.withTable()
         val before = state.handoff?.goTo?.n
         val times = listOfNotNull(h.latestAt?.let(::timeOf)) + h.record?.record?.let(::timesIn).orEmpty()
-        return change(
+        val onDisk = change(
             state.copy(
                 handoff = h,
                 known = null, kept = null, moved = null, sending = null, stopped = false, followed = false, forgets = false,
@@ -340,6 +358,9 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
                 latest = state.latest.knowing(h.book.id, times),
             ),
         )
+        // The table of the hand-off that is on disk stays until this one is.
+        if (onDisk) tables.keep(h.book.narration)
+        return onDisk
     }
 
     /** Says nothing of a place, so it changes none, and it doesn't matter who owns it. False: only in memory. */
@@ -356,7 +377,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
     fun update(bookId: String, progress: JSONObject, loaded: Boolean): Boolean {
         if (!read()) return false
         val before = state.handoff?.takeIf { it.book.id == bookId } ?: return flush()
-        val next = before.with(progress)
+        val next = before.with(progress).withTable()
         val theirs = next.record?.run { timeOf(listenedAtOf(record)) } ?: next.forgottenAt ?: throw Unusable("record")
         val mine = before.record?.record?.takeIf { before.unsent }
         val lost = mine != null && timeOf(listenedAtOf(mine)) > theirs && next.record?.record?.isInConflictWith(mine) != true
@@ -393,8 +414,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
 
         val state = if (state.goTo != null) state.settled() else state
         val book = state.handoff!!.book
-        val parts = book.files.parts
-        val file = parts[p.partIndex].fileId
+        val file = book.files.parts[p.partIndex].fileId
         val offsetMs = maxOf(0, p.offsetMs)
         val last = state.place
         val finished = state.kept?.finished ?: state.record?.finished ?: false
@@ -408,7 +428,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         // Later than all that is known, as the date can be set back (R17).
         val listenedMs = maxOf(p.atMs, (state.latest[book.id] ?: 0) + 1)
         val place = KeptPlace(
-            file, offsetMs, bookMsAt(p.partIndex, offsetMs, parts), p.speed, p.finished || finished,
+            file, offsetMs, storedMs(p.partIndex, offsetMs, book.files), p.speed, p.finished || finished,
             isoOf(listenedMs), state.base,
         )
         return saved(change(state.copy(kept = place, followed = false, latest = state.latest + (book.id to listenedMs))))
@@ -444,7 +464,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         if (state.goTo != null) return Saving.GoToFirst
         if (state.hasNoRoom) return Saving.NoRoom
         val parts = handoff.book.files.parts
-        val at = findPlace(to, parts)
+        val at = findIn(to, handoff.book.files)
         val place = MovedTo(to.partFileId.orEmpty(), to.partOffsetMs ?: 0, to.bookPositionMs)
         // Where an earlier move went to, and nobody listened since, is no place to go back to.
         val here = state.record?.takeIf { state.moved == null || state.known?.heard == true }
@@ -543,6 +563,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock) {
         val screensHaveAll = state.known == null && state.kept == null && state.moved == null
         val onDisk = change(if (screensHaveAll) state.forgotten() else state.copy(forgets = true))
         disk.dropAside()
+        tables.drop() // nothing is played any more
         if (!onDisk) throw IOException("not on disk")
     }
 

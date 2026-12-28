@@ -31,7 +31,7 @@ class HandoffTest {
 
     @Test fun everyFieldIsNeededWithItsOwnType() {
         val whole = handoffJson(JSONObject(record().toJson()), "v1") { put("goTo", goTo(1)) }
-        val nullable = setOf("record", "base", "goTo", "latestAt", "forgottenAt", "sleep")
+        val nullable = setOf("record", "base", "goTo", "latestAt", "forgottenAt", "sleep", "whole", "narration", "packed", "inside")
         fun check(at: (JSONObject) -> JSONObject) {
             for (name in at(whole).fieldNames()) {
                 val json = JSONObject(whole.toString())

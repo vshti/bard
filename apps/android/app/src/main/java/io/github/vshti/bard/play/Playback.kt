@@ -17,6 +17,7 @@ import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.Saving
 import io.github.vshti.bard.keep.Sent
 import io.github.vshti.bard.keep.Sleep
+import io.github.vshti.bard.keep.Slice
 import io.github.vshti.bard.keep.forgettingOf
 import io.github.vshti.bard.keep.TAKEOVER_MS
 import io.github.vshti.bard.keep.looksFirst
@@ -24,7 +25,7 @@ import io.github.vshti.bard.place.BookParts
 import io.github.vshti.bard.place.Part
 import io.github.vshti.bard.place.Place
 import io.github.vshti.bard.place.bookMsAt
-import io.github.vshti.bard.place.findPlace
+import io.github.vshti.bard.place.findIn
 import io.github.vshti.bard.place.timeOf
 import java.io.IOException
 import kotlin.coroutines.ContinuationInterceptor
@@ -150,6 +151,8 @@ class Playback(
     private val startService: () -> Unit,
     /** Keeps the phone awake on the way from Play to the sound; from there on the engine does. */
     private val stayAwake: (Boolean) -> Unit,
+    /** Where the player finds the sounds of an ebook. */
+    private val slices: Slices = Slices(),
 ) : EngineListener {
     private val listeners = LinkedHashSet<PlaybackListener>()
 
@@ -297,7 +300,7 @@ class Playback(
     // ---- commands of the screens
 
     /** Loads, and stays paused. That is no listening, so nothing is saved for the new place. */
-    fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long): Boolean = fromScreens {
+    fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long, inside: Map<String, Slice> = emptyMap()): Boolean = fromScreens {
         require(partIndex in fileIds.indices)
         callOffMoves()
         endLook()
@@ -307,6 +310,7 @@ class Playback(
         }
         wantNoSound()
         keep.settleGoTo()
+        slices.put(inside)
         open(fileIds, Spot(partIndex, maxOf(0, offsetMs)))
         pausedAtMs = null
         loadedAtMs = clock.nowMs()
@@ -476,6 +480,9 @@ class Playback(
         sleepFrom = null
         changed()
     }
+
+    /** See [io.github.vshti.bard.keep.PlaceStore.putNarration]. */
+    fun putNarration(table: String): Deferred<Boolean> = keep.putNarration(table)
 
     fun putHandoff(handoff: Handoff): Deferred<Boolean> = scope.async {
         try {
@@ -781,7 +788,7 @@ class Playback(
     private fun toTake(): Next? {
         val stored = keep.state ?: return null
         val handoff = stored.handoff ?: return null
-        if (stored.forgets || keep.mayWebWrite()) return null
+        if (stored.forgets || keep.mayWebWrite() || !handoff.book.isReady) return null
         if (fileIds.isNotEmpty() && !isLoaded(handoff.book)) {
             // The screens may be opening another book, or it plays on.
             if (keep.screensMayCommand || (started && stored.goTo == null)) return null
@@ -791,11 +798,11 @@ class Playback(
         return Next(handoff, stored.goTo ?: stored.place, chosen = stored.goTo != null)
     }
 
-    private fun spotOf(next: Next): Spot = next.place?.let { spotOf(it, next.handoff.book.files.parts) } ?: Spot(0, 0)
+    private fun spotOf(next: Next): Spot = next.place?.let { spotOf(it, next.handoff.book.files) } ?: Spot(0, 0)
 
-    private fun spotOf(place: Place, parts: List<Part>): Spot {
-        val found = findPlace(place, parts)
-        val offsetMs = if (found.gone) beforeEnd(found.offsetMs, parts[found.partIndex].durationMs) else found.offsetMs
+    private fun spotOf(place: Place, files: BookParts): Spot {
+        val found = findIn(place, files)
+        val offsetMs = if (found.gone) beforeEnd(found.offsetMs, files.parts[found.partIndex].durationMs) else found.offsetMs
         return Spot(found.partIndex, offsetMs)
     }
 
@@ -804,6 +811,7 @@ class Playback(
         val next = toTake() ?: return fileIds.isNotEmpty()
         val stored = keep.state!!
         engine.unload()
+        slices.put(next.handoff.book.slices)
         open(next.handoff.book.files.parts.map { it.fileId }, spotOf(next))
         speed = usableRate(stored.speed!!)
         takeSleep(next.handoff)
@@ -958,7 +966,7 @@ class Playback(
     /** Native has moved. That is no listening yet, so nothing is saved, and the pause is that of the other device. */
     private fun goThere(move: Look.Move, book: HandedBook) {
         engine.unload()
-        open(fileIds, spotOf(move.to, book.files.parts))
+        open(fileIds, spotOf(move.to, book.files))
         speed = usableRate(move.record.speed)
         applySettings()
         pausedAtMs = timeOf(move.to.listenedAt).takeIf { it > 0 }
@@ -1236,7 +1244,8 @@ class Playback(
         pausedAtMs = clock.nowMs()
         if (sleepTimer.sleep == Sleep.EndOfChapter && isNative) sleepTimer.set(null, 0)
         setLoudness()
-        save(finished = true)
+        // Much of an ebook can come after its narration.
+        save(finished = files.whole)
         if (isNative) keep.sendNow()
         changed()
     }

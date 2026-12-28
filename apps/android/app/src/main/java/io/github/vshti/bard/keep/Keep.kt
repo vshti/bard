@@ -25,8 +25,9 @@ class Keep(
     clock: Clock,
     retry: Retry,
     background: CoroutineDispatcher = Dispatchers.IO,
+    tables: Tables = NoTables,
 ) {
-    private val store = PlaceStore(disk, clock)
+    private val store = PlaceStore(disk, clock, tables)
     private val ownership = Ownership(store, clock, retry)
     private val sender = Sender(store, files, ownership, clock, retry)
     private val lookFirst = LookFirst(store, files, ownership)
@@ -62,6 +63,8 @@ class Keep(
     fun leaveDone(): Deferred<Unit> = inTurn { ownership.leaveDone() }
     fun pageGone(): Deferred<Unit> = inTurn { ownership.pageGone() }
 
+    /** See [PlaceStore.putNarration]. */
+    fun putNarration(text: String): Deferred<Boolean> = inTurn { store.putNarration(text) }
     fun putHandoff(handoff: Handoff): Deferred<Boolean> = inTurn { ownership.putHandoff(handoff) }
     fun putProgress(bookId: String, progress: JSONObject, loaded: Boolean): Deferred<Boolean> =
         inTurn { ownership.putProgress(bookId, progress, loaded) }

@@ -7,6 +7,7 @@ import io.github.vshti.bard.keep.handoffOf
 import io.github.vshti.bard.keep.orNull
 import io.github.vshti.bard.keep.phoneOf
 import io.github.vshti.bard.keep.sleep
+import io.github.vshti.bard.keep.sliceOf
 import io.github.vshti.bard.play.Playback
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.widget.tintOf
@@ -52,7 +53,10 @@ class Calls(
     fun load(data: JSONObject) = command {
         val files = data.opt("fileIds") as? JSONArray ?: throw Unusable("fileIds")
         val fileIds = (0 until files.length()).map { files.opt(it) as? String ?: throw Unusable("fileIds") }
-        playback.load(fileIds, Reader(data).count("partIndex").toInt(), Reader(data).rounded("offsetMs"))
+        val inside = Reader(data).orNull("inside") { name ->
+            inner(name).run { json.keys().asSequence().associateWith { sliceOf(inner(it)) } }
+        }
+        playback.load(fileIds, Reader(data).count("partIndex").toInt(), Reader(data).rounded("offsetMs"), inside.orEmpty())
     }
     fun play() = command { playback.play() }
     fun pause() = command { playback.pause() }
@@ -77,6 +81,12 @@ class Calls(
     suspend fun putHandoff(data: JSONObject) {
         val handoff = handoffOf(data.optJSONObject("handoff") ?: throw Unusable("handoff"))
         if (screen.isFront && !isSignedOut()) playback.putHandoff(handoff).await()
+    }
+
+    /** The narration of an ebook, before the hand-off that names it. */
+    suspend fun putNarration(data: JSONObject) {
+        val table = Reader(data).text("table")
+        if (screen.isFront && !isSignedOut()) playback.putNarration(table).await()
     }
 
     suspend fun putProgress(data: JSONObject) {

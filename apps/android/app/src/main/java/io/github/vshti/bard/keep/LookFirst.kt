@@ -5,7 +5,7 @@ import io.github.vshti.bard.drive.Remote
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.PendingOpenResult
 import io.github.vshti.bard.place.ProgressRecord
-import io.github.vshti.bard.place.findPlace
+import io.github.vshti.bard.place.findIn
 import io.github.vshti.bard.place.listenedAtOf
 import io.github.vshti.bard.place.pickLatest
 import io.github.vshti.bard.place.placesIn
@@ -121,7 +121,9 @@ private fun weigh(state: Stored, found: Remote): Look {
     }
     if (here != null && (timeOf(latest.listenedAt) <= timeOf(listenedAtOf(here)) || samePlace(latest, here, book))) return Look.Stay
     // Without the file, or the time in it, native would have to guess.
-    if (latest.partOffsetMs == null || findPlace(latest, book.parts).gone) return Look.Leave
+    if (latest.partOffsetMs == null || findIn(latest, book).gone) return Look.Leave
+    // Somebody read on where nothing is spoken any more: going back from there is not for native to decide.
+    if (book.narration?.isAfter(latest) == true) return Look.Leave
     if (state.hasNoRoom) return Look.Leave
     return Look.Move(latest, record, found.version)
 }

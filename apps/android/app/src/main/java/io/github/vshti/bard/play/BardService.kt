@@ -50,6 +50,7 @@ import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.widget.WidgetPainter
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -77,8 +78,12 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
     val audio = app.getSystemService(AudioManager::class.java)
     val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bard:start")
         .apply { setReferenceCounted(false) }
+    val slices = Slices()
+    val files = BookSource.Factory(
+        sharedShelf(app)::wholeFile, { DriveStream(sharedTokens(app), DRIVE_BASE) }, slices, Unpacked(File(app.cacheDir, "sounds")),
+    )
     Playback(
-        engine = ExoEngine(app, BookSource.Factory(sharedShelf(app)::wholeFile) { DriveStream(sharedTokens(app), DRIVE_BASE) }),
+        engine = ExoEngine(app, files),
         keep = sharedKeep(app),
         clock = PhoneClock,
         scope = MainScope(),
@@ -91,6 +96,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
             }
         },
         stayAwake = { if (it) awake.acquire(AWAKE_MS) else if (awake.isHeld) awake.release() },
+        slices = slices,
     ).also {
         shared = it
         painter = WidgetPainter(app, it).also(it::add)

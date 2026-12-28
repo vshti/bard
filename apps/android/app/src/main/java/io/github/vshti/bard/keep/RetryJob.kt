@@ -66,5 +66,6 @@ private var shared: Keep? = null
 @Synchronized
 fun sharedKeep(context: Context): Keep = shared ?: context.applicationContext.let { app ->
     val disk = FolderDisk(File(app.noBackupFilesDir, "keep"))
-    Keep(disk, AppFiles(sharedTokens(app), DriveHttp()), PhoneClock, JobRetry(app)).also { shared = it }
+    val tables = FolderTables(File(app.noBackupFilesDir, "narration"))
+    Keep(disk, AppFiles(sharedTokens(app), DriveHttp()), PhoneClock, JobRetry(app), tables = tables).also { shared = it }
 }

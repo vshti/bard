@@ -18,8 +18,12 @@ interface Place {
 
 data class Part(val fileId: String, val durationMs: Long)
 
-/** The files of a book on this device. [read] is false when any length is a guess. */
-data class BookParts(val parts: List<Part>, val read: Boolean)
+/**
+ * The files of a book on this device. [read] is false when any length is a guess. Of an ebook these are its sounds:
+ * [narration] ties them to its text, and [whole] is false when much of the book comes after the end of them, so that
+ * hearing it all doesn't finish it.
+ */
+data class BookParts(val parts: List<Part>, val read: Boolean, val narration: Narration? = null, val whole: Boolean = true)
 
 /**
  * [offsetMs] may be past the stored length, which can be a guess: the audio decides.
@@ -63,6 +67,28 @@ fun findPlace(p: Place, parts: List<Part>): Found {
     return Found(0, 0, gone = true)
 }
 
+/** [findPlace] for a place of either form. */
+fun findIn(p: Place, book: BookParts): Found {
+    val found = findPlace(p, book.parts)
+    val narration = book.narration
+    if (!found.gone || narration == null) return found
+    val there = narration.toAudio(p)
+    if (there !== p) return findPlace(there, book.parts)
+    // In neither form: the time is one in the text.
+    val text = narration.textParts.parts
+    val near = findPlace(p, text)
+    val read = object : Place {
+        override val bookPositionMs = p.bookPositionMs
+        override val partFileId = text[near.partIndex].fileId
+        override val partOffsetMs = near.offsetMs
+    }
+    return findPlace(narration.toAudio(read), book.parts).copy(gone = true)
+}
+
+/** The time in the book of a place that is heard, as a record holds it: of an ebook the one in its text. */
+fun storedMs(partIndex: Int, offsetMs: Long, book: BookParts): Long =
+    book.narration?.textMsOf(book.parts[partIndex].fileId, offsetMs) ?: bookMsAt(partIndex, offsetMs, book.parts)
+
 /**
  * The time in the book of a part and an offset. Past the stored length it stays just inside the file,
  * so nothing on screen runs ahead of the sound.
@@ -77,6 +103,11 @@ fun bookMsAt(partIndex: Int, offsetMs: Long, parts: List<Part>): Long {
 private fun placeDistance(a: Place, b: Place, book: BookParts?): Long? {
     if (!a.isWhole || !b.isWhole) return null
     val parts = book?.parts.orEmpty()
+    val narration = book?.narration
+    if (narration != null && a.partFileId != b.partFileId && (indexOf(a, parts) < 0 || indexOf(b, parts) < 0)) {
+        // Not both are heard: by the text, where a page and the first spoken words are two places.
+        return placeDistance(narration.toText(a), narration.toText(b), narration.textParts)
+    }
     fun fileOf(p: Place) = if (p.isStart) parts.firstOrNull()?.fileId.orEmpty() else p.partFileId
     fun offset(p: Place) = p.partOffsetMs ?: 0
     val ia = indexOf(a, parts)

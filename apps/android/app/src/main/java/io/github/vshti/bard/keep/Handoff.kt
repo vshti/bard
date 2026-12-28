@@ -18,13 +18,29 @@ data class Device(val id: String, val name: String)
 
 data class Chapter(val title: String, val startMs: Long, val endMs: Long)
 
+/**
+ * A sound inside an ebook, by where it lies in the EPUB [fileId], which is [of] bytes long: another length is
+ * another file, and its bytes there are not this sound. [packed]: it takes up so many bytes there, and [size]
+ * is what it is unpacked.
+ */
+data class Slice(val fileId: String, val at: Long, val size: Long, val packed: Long?, val of: Long) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("fileId", fileId).put("at", at).put("size", size).put("packed", packed.orNull()).put("of", of)
+}
+
 data class HandedBook(
     val id: String,
     val title: String,
     val author: String,
     val files: BookParts,
     val chapters: List<Chapter>,
+    /** Of an ebook: which table of [Tables] is its narration, and where its sounds lie, by their names. */
+    val narration: String? = null,
+    val slices: Map<String, Slice> = emptyMap(),
 ) {
+    /** Whether a place can be told from another in it: not in an ebook whose table is lost. */
+    val isReady get() = narration == null || files.narration != null
+
     /** Bard's own file in Drive with the place in this book. */
     val fileName get() = "progress/$id.json"
 }
@@ -103,8 +119,10 @@ data class Handoff(
             "book",
             JSONObject().put("id", book.id).put("title", book.title).put("author", book.author)
                 .put("read", book.files.read)
-                .put("parts", JSONArray(book.files.parts.map {
-                    JSONObject().put("fileId", it.fileId).put("durationMs", it.durationMs)
+                .put("whole", book.files.whole).put("narration", book.narration.orNull())
+                .put("parts", JSONArray(book.files.parts.map { part ->
+                    JSONObject().put("fileId", part.fileId).put("durationMs", part.durationMs)
+                        .also { json -> book.slices[part.fileId]?.let { json.put("inside", it.toJson()) } }
                 }))
                 .put("chapters", JSONArray(book.chapters.map {
                     JSONObject().put("title", it.title).put("startMs", it.startMs).put("endMs", it.endMs)
@@ -259,16 +277,33 @@ internal fun Reader.sleep(name: String): Sleep = inner(name).run {
     }
 }
 
+/** Throws [Unusable]. */
+internal fun sliceOf(from: Reader): Slice = from.run {
+    val slice = Slice(id("fileId"), count("at"), count("size"), orNull("packed") { count(it) }, count("of"))
+    if (slice.at + (slice.packed ?: slice.size) > slice.of) bad("at")
+    slice
+}
+
 /** Throws [Unusable]. A field that isn't known is left out: it can't matter to this version. */
 fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
     if (number("v") != 1.0) bad("v")
     val book = inner("book").run {
+        val slices = mutableMapOf<String, Slice>()
         HandedBook(
             id = id("id"),
             title = text("title"),
             author = text("author"),
-            files = BookParts(list("parts") { Part(id("fileId"), ms("durationMs")) }.ifEmpty { bad("parts") }, flag("read")),
+            files = BookParts(
+                list("parts") {
+                    orNull("inside") { slices[id("fileId")] = sliceOf(inner(it)) }
+                    Part(id("fileId"), ms("durationMs"))
+                }.ifEmpty { bad("parts") },
+                flag("read"),
+                whole = orNull("whole") { flag(it) } ?: true,
+            ),
             chapters = list("chapters") { Chapter(text("title"), ms("startMs"), ms("endMs")) },
+            narration = orNull("narration") { id(it) },
+            slices = slices,
         )
     }
     Handoff(

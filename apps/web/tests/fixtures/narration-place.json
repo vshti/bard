@@ -1,0 +1,298 @@
+{
+ "about": [
+  "Shared by apps/web/tests/core/reading/narrationPlace.test.ts and the Kotlin tests (plan 4.5): where in the text of an ebook a place in its sound is, and the other way round.",
+  "sentences: chapter, from, to (units of text), file, begin, end (ms in the sound). packed: what the native part gets of it.",
+  "places: `text` and `sound` are the place in either form, the same when it can't be told; `found`: where the player goes; `stored`: the time in the book that a record has with a place in the sound, else null.",
+  "pairs: whether both are the same place, whichever comes first."
+ ],
+ "epubId": "E1",
+ "chapters": [
+  { "path": "OPS/title.xhtml", "units": 1000 },
+  { "path": "OPS/one.xhtml", "units": 9000 },
+  { "path": "OPS/two & three.xhtml", "units": 12000 },
+  { "path": "OPS/notes.xhtml", "units": 0 },
+  { "path": "OPS/thanks.xhtml", "units": 900 }
+ ],
+ "audio": [
+  { "path": "OPS/a b.mp3", "durationMs": 400000 },
+  { "path": "OPS/c.mp3", "durationMs": 300000 }
+ ],
+ "sentences": [
+  [1, 20, 300, 0, 2000, 60000],
+  [1, 300, 1500, 0, 60000, 150000],
+  [1, 4000, 8900, 0, 155000, 250000],
+  [2, 0, 900, 0, 250500, 300000],
+  [2, 900, 5000, 0, 300000, 400000],
+  [2, 5000, 7000, 1, 1000, 120000],
+  [2, 9000, 11900, 1, 120000, 300000]
+ ],
+ "packed": {
+  "v": 1,
+  "key": "k1",
+  "chapters": [
+   { "fileId": "E1!OPS/title.xhtml", "units": 1000 },
+   { "fileId": "E1!OPS/one.xhtml", "units": 9000 },
+   { "fileId": "E1!OPS/two & three.xhtml", "units": 12000 },
+   { "fileId": "E1!OPS/notes.xhtml", "units": 0 },
+   { "fileId": "E1!OPS/thanks.xhtml", "units": 900 }
+  ],
+  "files": [
+   "E1!OPS/a b.mp3",
+   "E1!OPS/c.mp3"
+  ],
+  "count": 7,
+  "rows": "AQAAAAEAAAABAAAAAgAAAAIAAAACAAAAAgAAABQAAAAsAQAAoA8AAAAAAACEAwAAiBMAACgjAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAA0AcAAGDqAAB4XQIAhNIDAOCTBADoAwAAwNQBAA=="
+ },
+ "places": [
+  {
+   "name": "heard: in the middle of a sentence",
+   "place": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 100000, "bookPositionMs": 78000 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 100000, "bookPositionMs": 78000 },
+   "found": { "partIndex": 0, "offsetMs": 100000, "gone": false },
+   "stored": 78000
+  },
+  {
+   "name": "heard: before the first words",
+   "place": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 500, "bookPositionMs": 61200 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 1200, "bookPositionMs": 61200 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 500, "bookPositionMs": 61200 },
+   "found": { "partIndex": 0, "offsetMs": 500, "gone": false },
+   "stored": 61200
+  },
+  {
+   "name": "heard: in a pause",
+   "place": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 152000, "bookPositionMs": 78000 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 152000, "bookPositionMs": 78000 },
+   "found": { "partIndex": 0, "offsetMs": 152000, "gone": false },
+   "stored": 78000
+  },
+  {
+   "name": "heard: at the border of two sentences",
+   "place": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 300000, "bookPositionMs": 654000 },
+   "text": { "partFileId": "E1!OPS/two & three.xhtml", "partOffsetMs": 54000, "bookPositionMs": 654000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 300000, "bookPositionMs": 654000 },
+   "found": { "partIndex": 0, "offsetMs": 300000, "gone": false },
+   "stored": 654000
+  },
+  {
+   "name": "heard: past the end of the file",
+   "place": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 450000, "bookPositionMs": 654000 },
+   "text": { "partFileId": "E1!OPS/two & three.xhtml", "partOffsetMs": 54000, "bookPositionMs": 654000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 450000, "bookPositionMs": 654000 },
+   "found": { "partIndex": 0, "offsetMs": 450000, "gone": false },
+   "stored": 654000
+  },
+  {
+   "name": "heard: in the second file",
+   "place": { "partFileId": "E1!OPS/c.mp3", "partOffsetMs": 130000, "bookPositionMs": 1140000 },
+   "text": { "partFileId": "E1!OPS/two & three.xhtml", "partOffsetMs": 540000, "bookPositionMs": 1140000 },
+   "sound": { "partFileId": "E1!OPS/c.mp3", "partOffsetMs": 130000, "bookPositionMs": 1140000 },
+   "found": { "partIndex": 1, "offsetMs": 130000, "gone": false },
+   "stored": 1140000
+  },
+  {
+   "name": "heard: with another time in the book, as an older version kept it",
+   "place": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 100000, "bookPositionMs": 100000 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 100000, "bookPositionMs": 100000 },
+   "found": { "partIndex": 0, "offsetMs": 100000, "gone": false },
+   "stored": 78000
+  },
+  {
+   "name": "read: at the start of a sentence",
+   "place": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 60000, "bookPositionMs": 78000 },
+   "found": { "partIndex": 0, "offsetMs": 60000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: within a sentence",
+   "place": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18060, "bookPositionMs": 78060 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18060, "bookPositionMs": 78060 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 155000, "bookPositionMs": 300000 },
+   "found": { "partIndex": 0, "offsetMs": 155000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: before the first words",
+   "place": { "partFileId": "E1!OPS/title.xhtml", "partOffsetMs": 30000, "bookPositionMs": 30000 },
+   "text": { "partFileId": "E1!OPS/title.xhtml", "partOffsetMs": 30000, "bookPositionMs": 30000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 2000, "bookPositionMs": 61200 },
+   "found": { "partIndex": 0, "offsetMs": 2000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: between two sentences",
+   "place": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 120000, "bookPositionMs": 180000 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 120000, "bookPositionMs": 180000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 155000, "bookPositionMs": 300000 },
+   "found": { "partIndex": 0, "offsetMs": 155000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: at the end of a chapter",
+   "place": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 540000, "bookPositionMs": 600000 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 540000, "bookPositionMs": 600000 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 250500, "bookPositionMs": 600000 },
+   "found": { "partIndex": 0, "offsetMs": 250500, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: after the last words",
+   "place": { "partFileId": "E1!OPS/two & three.xhtml", "partOffsetMs": 717000, "bookPositionMs": 1317000 },
+   "text": { "partFileId": "E1!OPS/two & three.xhtml", "partOffsetMs": 717000, "bookPositionMs": 1317000 },
+   "sound": { "partFileId": "E1!OPS/c.mp3", "partOffsetMs": 120000, "bookPositionMs": 1140000 },
+   "found": { "partIndex": 1, "offsetMs": 120000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: a page outside the reading order",
+   "place": { "partFileId": "E1!OPS/notes.xhtml", "partOffsetMs": 0, "bookPositionMs": 1320000 },
+   "text": { "partFileId": "E1!OPS/notes.xhtml", "partOffsetMs": 0, "bookPositionMs": 1320000 },
+   "sound": { "partFileId": "E1!OPS/c.mp3", "partOffsetMs": 120000, "bookPositionMs": 1140000 },
+   "found": { "partIndex": 1, "offsetMs": 120000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "read: after the narration",
+   "place": { "partFileId": "E1!OPS/thanks.xhtml", "partOffsetMs": 6000, "bookPositionMs": 1326000 },
+   "text": { "partFileId": "E1!OPS/thanks.xhtml", "partOffsetMs": 6000, "bookPositionMs": 1326000 },
+   "sound": { "partFileId": "E1!OPS/c.mp3", "partOffsetMs": 120000, "bookPositionMs": 1140000 },
+   "found": { "partIndex": 1, "offsetMs": 120000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "a unit is rounded",
+   "place": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18030, "bookPositionMs": 0 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18030, "bookPositionMs": 0 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 155000, "bookPositionMs": 300000 },
+   "found": { "partIndex": 0, "offsetMs": 155000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "a unit is rounded down",
+   "place": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18029, "bookPositionMs": 0 },
+   "text": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18029, "bookPositionMs": 0 },
+   "sound": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 60000, "bookPositionMs": 78000 },
+   "found": { "partIndex": 0, "offsetMs": 60000, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "a sound that is not in the book: by the time in the text",
+   "place": { "partFileId": "E1!OPS/gone.mp3", "partOffsetMs": 5000, "bookPositionMs": 654000 },
+   "text": { "partFileId": "E1!OPS/gone.mp3", "partOffsetMs": 5000, "bookPositionMs": 654000 },
+   "sound": { "partFileId": "E1!OPS/gone.mp3", "partOffsetMs": 5000, "bookPositionMs": 654000 },
+   "found": { "partIndex": 0, "offsetMs": 300000, "gone": true },
+   "stored": null
+  },
+  {
+   "name": "a chapter that is not in the book: by the time in the text",
+   "place": { "partFileId": "E1!OPS/gone.xhtml", "partOffsetMs": 5000, "bookPositionMs": 180000 },
+   "text": { "partFileId": "E1!OPS/gone.xhtml", "partOffsetMs": 5000, "bookPositionMs": 180000 },
+   "sound": { "partFileId": "E1!OPS/gone.xhtml", "partOffsetMs": 5000, "bookPositionMs": 180000 },
+   "found": { "partIndex": 0, "offsetMs": 155000, "gone": true },
+   "stored": null
+  },
+  {
+   "name": "a file of another book",
+   "place": { "partFileId": "E2!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "text": { "partFileId": "E2!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "sound": { "partFileId": "E2!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "found": { "partIndex": 0, "offsetMs": 60000, "gone": true },
+   "stored": null
+  },
+  {
+   "name": "the start of the book, only marked",
+   "place": { "partFileId": "", "partOffsetMs": 0, "bookPositionMs": 0 },
+   "text": { "partFileId": "", "partOffsetMs": 0, "bookPositionMs": 0 },
+   "sound": { "partFileId": "", "partOffsetMs": 0, "bookPositionMs": 0 },
+   "found": { "partIndex": 0, "offsetMs": 0, "gone": false },
+   "stored": null
+  },
+  {
+   "name": "past the end of everything",
+   "place": { "partFileId": "E2!OPS/one.xhtml", "partOffsetMs": 0, "bookPositionMs": 99999999 },
+   "text": { "partFileId": "E2!OPS/one.xhtml", "partOffsetMs": 0, "bookPositionMs": 99999999 },
+   "sound": { "partFileId": "E2!OPS/one.xhtml", "partOffsetMs": 0, "bookPositionMs": 99999999 },
+   "found": { "partIndex": 1, "offsetMs": 120000, "gone": true },
+   "stored": null
+  }
+ ],
+ "pairs": [
+  {
+   "name": "the page of the spoken sentence",
+   "a": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 60000, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "same": true
+  },
+  {
+   "name": "a page 30 s of text away",
+   "a": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 60000, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 48000, "bookPositionMs": 108000 },
+   "same": true
+  },
+  {
+   "name": "a page a little further away",
+   "a": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 60000, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 48060, "bookPositionMs": 108060 },
+   "same": false
+  },
+  {
+   "name": "far apart in the text, though one sentence is spoken from both",
+   "a": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 96000, "bookPositionMs": 156000 },
+   "b": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 155000, "bookPositionMs": 300000 },
+   "same": false
+  },
+  {
+   "name": "two places in the text",
+   "a": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 18000, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 54000, "bookPositionMs": 114000 },
+   "same": false
+  },
+  {
+   "name": "two places in the text over the border of two chapters",
+   "a": { "partFileId": "E1!OPS/one.xhtml", "partOffsetMs": 534000, "bookPositionMs": 594000 },
+   "b": { "partFileId": "E1!OPS/two & three.xhtml", "partOffsetMs": 18000, "bookPositionMs": 618000 },
+   "same": true
+  },
+  {
+   "name": "two places in the sound",
+   "a": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 100000, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 129000, "bookPositionMs": 78000 },
+   "same": true
+  },
+  {
+   "name": "two places in the sound, too far apart",
+   "a": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 100000, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 131000, "bookPositionMs": 78000 },
+   "same": false
+  },
+  {
+   "name": "two places in the sound over the border of two files",
+   "a": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 395000, "bookPositionMs": 654000 },
+   "b": { "partFileId": "E1!OPS/c.mp3", "partOffsetMs": 20000, "bookPositionMs": 900000 },
+   "same": true
+  },
+  {
+   "name": "the start and the first page",
+   "a": { "partFileId": "", "partOffsetMs": 0, "bookPositionMs": 0 },
+   "b": { "partFileId": "E1!OPS/title.xhtml", "partOffsetMs": 6000, "bookPositionMs": 6000 },
+   "same": true
+  },
+  {
+   "name": "the start and the first words: the time in the sound counts",
+   "a": { "partFileId": "", "partOffsetMs": 0, "bookPositionMs": 0 },
+   "b": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 2000, "bookPositionMs": 61200 },
+   "same": true
+  },
+  {
+   "name": "a file that is not in the book",
+   "a": { "partFileId": "E1!OPS/gone.mp3", "partOffsetMs": 0, "bookPositionMs": 78000 },
+   "b": { "partFileId": "E1!OPS/a b.mp3", "partOffsetMs": 60000, "bookPositionMs": 78000 },
+   "same": false
+  }
+ ]
+}

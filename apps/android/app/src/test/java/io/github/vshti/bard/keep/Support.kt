@@ -58,7 +58,7 @@ fun record(
 /** As `makeHandoff` writes it; [change] puts other values in. */
 fun handoffJson(record: JSONObject? = null, base: String? = null, change: JSONObject.() -> Unit = {}): JSONObject = JSONObject(
     """{"v":1,"device":{"id":"phone","name":"Phone"},
-    "book":{"id":"b1","title":"A title","author":"Somebody","read":true,
+    "book":{"id":"b1","title":"A title","author":"Somebody","read":true,"whole":true,"narration":null,
       "parts":[{"fileId":"f1","durationMs":3600000},{"fileId":"f2","durationMs":3600000},{"fileId":"f3","durationMs":3600000}],
       "chapters":[{"title":"One","startMs":0,"endMs":10800000}]},
     "record":null,"base":null,"unsent":false,"question":false,"goTo":null,"latestAt":null,"forgottenAt":null,"speed":1,"sleep":null,
@@ -254,10 +254,12 @@ private object SignedIn : SignOutMark {
 }
 
 /** The parts of [Keep] as one process has them; another one on the same [disk] is the process after it. */
-class Phone(disk: Phones, val clock: TestClock, drive: MemoryDrive, val retry: FakeRetry = FakeRetry()) {
+class Phone(
+    disk: Phones, val clock: TestClock, drive: MemoryDrive, val retry: FakeRetry = FakeRetry(), tables: Tables = NoTables,
+) {
     val google = TestGoogle(drive)
     val files = AppFiles(Tokens(google, SignedIn, clock::elapsedMs), drive)
-    val store = PlaceStore(disk.open(), clock).also { it.read() }
+    val store = PlaceStore(disk.open(), clock, tables).also { it.read() }
     val ownership = Ownership(store, clock, retry)
     val sender = Sender(store, files, ownership, clock, retry)
     val look = LookFirst(store, files, ownership)

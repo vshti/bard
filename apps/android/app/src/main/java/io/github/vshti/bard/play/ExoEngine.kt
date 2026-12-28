@@ -95,7 +95,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     private fun start(at: Spot, play: Boolean) {
         goesTo(at)
-        player.setMediaItems(files.map { MediaItem.fromUri("bard://$it") }, at.partIndex, at.offsetMs)
+        player.setMediaItems(files.map { MediaItem.fromUri(addressOf(it)) }, at.partIndex, at.offsetMs)
         player.playWhenReady = play
         player.prepare()
         boostOrNot()

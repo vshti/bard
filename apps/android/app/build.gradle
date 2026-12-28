@@ -45,7 +45,7 @@ dependencies {
 
 // The place rules are tested on the cases the web app runs; a changed case runs the tests again.
 tasks.withType(Test).configureEach {
-    ['latestPosition': 'latest-position', 'nativePlace': 'native-place'].each { name, file ->
+    ['latestPosition': 'latest-position', 'nativePlace': 'native-place', 'narrationPlace': 'narration-place'].each { name, file ->
         def cases = rootProject.file("../web/tests/fixtures/${file}.json")
         inputs.file(cases).withPropertyName(name).withPathSensitivity(PathSensitivity.NONE)
         systemProperty "bard.$name", cases.absolutePath
