@@ -944,6 +944,11 @@ export class PlayerController {
     this.notice.set(null);
   }
 
+  /** The open book's place is its page's. */
+  get isParked(): boolean {
+    return this.parked !== null;
+  }
+
   private unpark(): void {
     this.parked = null;
   }

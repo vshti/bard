@@ -55,6 +55,7 @@ import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { Reading } from '../../app/reading';
+import type { Voice } from '../../app/voice';
 import { readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
@@ -267,6 +268,8 @@ export interface AppContext {
   controller: PlayerController;
   /** Plan 4.2: the ebook that is open for reading. */
   reading: Reading;
+  /** Plan 4.3: the narration of the ebook that is open for reading. */
+  voice: Voice;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */

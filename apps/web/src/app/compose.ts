@@ -72,6 +72,7 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { createShownBooks, type ShownBooks } from './shownBooks';
+import { createVoice, takeHeldPage } from './voice';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
 
@@ -417,8 +418,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       follow: () => get(settings).followLastPosition,
       now: () => (deps.now?.() ?? new Date()).getTime(),
       flush: requestFlush,
+      isSpoken: (bookId) => controller.isPlaying(bookId),
       onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
+    // Below: it opens books.
+    voice: undefined as unknown as AppContext['voice'],
     edits,
     books,
     loadEdits,
@@ -510,6 +514,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       // Plan 4.3: it reads the whole book the first time, so what plays goes on until then.
       if (isEbook(books.rawBook(book.id) ?? book)) {
         await ctx.reading.narrationOf(book.id);
+        if (!at) await takeHeldPage(book.id, { local, sync });
         if (ticket !== openTicket) return { kind: 'superseded' as const };
       }
       if (controller.isPlaying(book.id)) return standing(book.id); // opening it again would stop it
@@ -593,6 +598,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const { openBook } = ctx;
   ctx.openBook = (book, opts) => openings.during(() => openBook(book, opts));
   tellFailedOpens(ctx);
+  const voice = (ctx.voice = createVoice({
+    controller,
+    reading: ctx.reading,
+    sync,
+    local,
+    openBook: (book, opts) => ctx.openBook(book, opts),
+    book: (bookId) => get(library).books[bookId],
+  }));
+  replaceDisposer('voice', voice.stop);
   playerTrouble.set(null);
   silence.set(null);
   // A new one is newer than a book that did not open. Native says an old one again with every change of state.

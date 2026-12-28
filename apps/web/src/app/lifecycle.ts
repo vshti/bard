@@ -46,7 +46,7 @@ export function startAutoRefresh(
 export async function recheckOpenBook(ctx: AppContext): Promise<void> {
   const bookId = ctx.controller.currentBookId;
   const st = get(controllerState);
-  if (!bookId || !st || st.playing || get(openResult)) return;
+  if (!bookId || !st || st.playing || get(openResult) || ctx.controller.isParked) return;
   if (ctx.auth.state() !== 'signed-in') return;
   if (ctx.handover && !(await ctx.handover.owns())) return;
   // Plan 1.5 Task 2: no prompt, so a closed gate means an answer is on its

@@ -255,6 +255,13 @@ export class Narration {
     return this.sentence(list[Math.max(0, countUntil(list, (i) => this.table.begin[i]! <= ms) - 1)]!);
   }
 
+  /** When the next words after this moment begin in the same file. */
+  nextIn(file: number, ms: number): number | null {
+    const list = this.inFile[file] ?? [];
+    const next = list[countUntil(list, (i) => this.table.begin[i]! <= ms)];
+    return next === undefined ? null : this.table.begin[next]!;
+  }
+
   /** Where the voice starts for a page: with the first sentence that begins on it, else with the one that goes across it, else with the next one. Null after the last. */
   startingOn(from: TextPlace, end: TextPlace): Sentence | null {
     const next = countUntil(this.inText, (i) => compare(this.startOf(i), from) < 0);

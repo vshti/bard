@@ -92,6 +92,8 @@ export interface ReadingDeps {
   follow(): boolean;
   now(): number;
   flush(): Promise<void>;
+  /** Whether its narration plays: then the place is the voice's. */
+  isSpoken?(bookId: string): boolean;
   /** A narration was read. */
   onNarration?(bookId: string, narration: Narration): void;
 }
@@ -183,7 +185,7 @@ export function createReading(deps: ReadingDeps): Reading {
       reachable: (signal) => deps.drive.reachable(signal),
       now: deps.now,
     });
-    const start = await place.start(deps.known(bookId));
+    const start = await place.start(deps.known(bookId), { resting: deps.isSpoken?.(bookId) ?? false });
 
     // ---- in the background: the lengths, then the rest of the book for reading without a connection
     const closing = new AbortController();
