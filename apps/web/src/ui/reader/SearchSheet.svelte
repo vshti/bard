@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Plan 4.2 Task 6: search in the book. */
-  import type { Hit } from '../../core/reading/bookText';
+  import { MOST_HITS, type Hit } from '../../core/reading/bookText';
   import Sheet from '../components/Sheet.svelte';
   import type { BookSearch } from './bookSearch';
 
@@ -33,6 +33,16 @@
     return out;
   });
 
+  const count = $derived($search.found.reduce((sum, { hits }) => sum + hits.length, 0));
+  const note = $derived.by(() => {
+    const { state, notHere } = $search;
+    if (state === 'searching') return 'Searching…';
+    if (state === 'short') return '';
+    const found = count === 0 ? 'Nothing found' : count >= MOST_HITS ? `The first ${MOST_HITS} are shown` : '';
+    const left = notHere === 0 ? '' : `${notHere === 1 ? "1 chapter isn't" : `${notHere} chapters aren't`} on this device yet and couldn't be searched`;
+    return [found, left].filter(Boolean).join('. ');
+  });
+
   $effect(() => {
     if (!open) return;
     search.resume();
@@ -57,7 +67,7 @@
     }}
   />
   <p class="reader-note" role="status">
-    {#if $search.state === 'searching'}Searching…{:else if $search.state === 'done' && groups.length === 0}Nothing found{/if}
+    {note}
   </p>
   {#each groups as group, g (g)}
     <h3 class="reader-group">{group.name}</h3>

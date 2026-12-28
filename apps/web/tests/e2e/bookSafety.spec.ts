@@ -151,6 +151,138 @@ test('jumps and turns at the same time end at the last jump, and the engine goes
   expect(errors).toEqual([]);
 });
 
+/** What the engine told of, in `window.told`; and chapters that come late or never. */
+async function listenIn(page: Page, scrolled: boolean): Promise<void> {
+  await page.evaluate((isScrolled) => {
+    const { view, epub } = (window as unknown as { book: InEngine }).book;
+    const told: Array<[index: number, turn: boolean]> = [];
+    view.setAttribute('max-inline-size', '720px');
+    view.setAttribute('flow', isScrolled ? 'scrolled' : 'paginated');
+    view.addEventListener('relocate', (e) => {
+      const { index, turn } = (e as CustomEvent<{ index: number; turn: boolean }>).detail;
+      told.push([index, turn]);
+    });
+    Object.assign(window, { told, sections: epub.sections });
+  }, scrolled);
+}
+const told = (page: Page): Promise<Array<[number, boolean]>> => page.evaluate(() => (window as unknown as { told: Array<[number, boolean]> }).told.splice(0));
+const longBook = async (more: Parameters<typeof makeEpub>[0] | object = {}): Promise<number[]> => [
+  ...(await makeEpub({
+    title: 'T',
+    chapters: Array.from({ length: 4 }, (_, i) => ({ title: `${i}`, body: `<h1>Chapter ${i}</h1><p>${'By the time she reached the weir, the lanterns had begun to gutter. '.repeat(120)}</p>` })),
+    ...more,
+  })),
+];
+
+test('no turn comes of a chapter that is missing or still loads', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'the same on every screen');
+  await gotoDemo(page);
+  await openInEngine(page, await longBook());
+  await listenIn(page, true);
+  // The first one shown is missing: there is no page to turn from.
+  const missing = await page.evaluate(async () => {
+    const { view, missing } = (window as unknown as { book: InEngine }).book;
+    const { sections } = window as unknown as { sections: Array<{ load(): Promise<string> }> };
+    const load = sections[2]!.load;
+    sections[2]!.load = () => Promise.reject(new Error('not here'));
+    await view.goTo({ index: 2, anchor: 0 });
+    await view.next();
+    await view.prev();
+    sections[2]!.load = load;
+    return missing.length;
+  });
+  expect(missing).toBe(1);
+  expect(await told(page)).toEqual([]);
+
+  // Far down in one chapter, then a look at another that takes a second to lay out.
+  await page.route('**/slow.png', (route) => setTimeout(() => void route.fulfill({ status: 404 }), 1000));
+  await page.evaluate(async () => {
+    const { view } = (window as unknown as { book: InEngine }).book;
+    const { sections } = window as unknown as { sections: Array<{ load(): Promise<string> }> };
+    await view.goTo({ index: 0, anchor: 0.6 });
+    const load = sections[1]!.load;
+    sections[1]!.load = async () => {
+      const text = await (await fetch(await load())).text();
+      return URL.createObjectURL(new Blob([text.replace('</body>', `<img src="${location.origin}/slow.png"/></body>`)], { type: 'application/xhtml+xml' }));
+    };
+    await view.goTo({ index: 1, anchor: 0.3 });
+    await new Promise((r) => setTimeout(r, 600));
+  });
+  const seen = await told(page);
+  expect(seen.filter(([, turn]) => turn)).toEqual([]);
+  expect(seen.at(-1)).toEqual([1, false]);
+  // And what the reader scrolls still counts.
+  await page.mouse.move(200, 300);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(async () => (await told(page)).at(-1)).toEqual([1, true]);
+});
+
+test('a turn into a missing chapter says so last of all but the old page; one that still slides can be ended', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'the same on every screen');
+  await gotoDemo(page);
+  await openInEngine(page, await longBook());
+  await listenIn(page, false);
+  const at = await page.evaluate(async () => {
+    const { view, missing } = (window as unknown as { book: InEngine }).book;
+    const { sections, told } = window as unknown as { sections: Array<{ load(): Promise<string> }>; told: unknown[] };
+    sections[1]!.load = () => Promise.reject(new Error('not here'));
+    await view.goTo({ index: 0, anchor: 1 });
+    told.length = 0;
+    await view.next();
+    const failed = [missing.length, ...told.splice(0)];
+    view.setAttribute('animated', '');
+    await view.goTo({ index: 0, anchor: 0 });
+    told.length = 0;
+    const turning = view.next();
+    await new Promise((r) => setTimeout(r, 60));
+    // The page may be laid out once more meanwhile, which is no turn.
+    const turns = (): unknown[] => told.splice(0).filter((t) => (t as [number, boolean])[1]);
+    const before = turns().length;
+    view.finish();
+    const ended = [before, ...turns(), view.page];
+    await turning;
+    return { failed, ended, after: turns().length, page: view.page };
+  });
+  expect(at.failed).toEqual([1, [0, false]]);
+  expect(at.ended).toEqual([0, [0, true], 2]);
+  expect(at).toMatchObject({ after: 0, page: 2 });
+});
+
+test('selecting text to the edge of the page turns nothing', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'the same on every screen');
+  await gotoDemo(page);
+  await openInEngine(page, await longBook());
+  await listenIn(page, false);
+  await page.evaluate(() => (window as unknown as { book: InEngine }).book.view.goTo({ index: 0, anchor: 0 }));
+  await told(page);
+  await page.mouse.move(120, 300);
+  await page.mouse.down();
+  await page.mouse.move(395, 690, { steps: 8 });
+  await page.waitForTimeout(1000);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect((await told(page)).filter(([, turn]) => turn)).toEqual([]);
+});
+
+test('a book that only its chapters call right to left goes on to the left', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'the same on every screen');
+  await gotoDemo(page);
+  await openInEngine(page, await longBook({ chapters: [{ title: 'a', body: '<h1>Chapter 0</h1>' }, { title: 'b', body: '<div dir="ltr">Chapter 1</div>' }] }));
+  const sides = await page.evaluate(async () => {
+    const { view, epub } = (window as unknown as { book: InEngine }).book;
+    const load = epub.sections[0]!.load;
+    epub.sections[0]!.load = async () => {
+      const text = await (await fetch((await load())!)).text();
+      return URL.createObjectURL(new Blob([text.replace('<body', '<body dir="rtl"')], { type: 'application/xhtml+xml' }));
+    };
+    await view.goTo({ index: 0, anchor: 0 });
+    const first = view.isRtl;
+    await view.goTo({ index: 1, anchor: 0 });
+    return [first, view.isRtl];
+  });
+  expect(sides).toEqual([true, false]);
+});
+
 test('the first chapter is never laid out in slivers', async ({ page }) => {
   test.skip(test.info().project.name !== 'desktop', 'the same on every screen');
   await gotoDemo(page);

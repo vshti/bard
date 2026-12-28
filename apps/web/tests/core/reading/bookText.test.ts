@@ -100,4 +100,16 @@ describe('search', () => {
     expect(seen).toHaveLength(1);
     expect(await search({ a: page('ab') }, '  ')).toEqual([]);
   });
+
+  it('ends after 500 in the book', async () => {
+    const found = await search(Object.fromEntries(['a', 'b', 'c', 'd'].map((n) => [n, page(`<p>${'ab '.repeat(300)}</p>`)])), 'ab');
+    expect(found.map((f) => f.hits.length)).toEqual([200, 200, 100]);
+  });
+
+  it('names the chapters that are not here, and passes over damaged ones', async () => {
+    const files = filesOf({ a: new NotOnDeviceError(), b: new Error('damaged'), c: page('ab') });
+    const found = [];
+    for await (const f of searchBook(files, ['a', 'b', 'c'].map((path) => ({ path, units: 1 })), 'ab', never)) found.push(f);
+    expect(found).toMatchObject([{ chapter: 0, hits: [], notHere: true }, { chapter: 2, hits: [{}] }]);
+  });
 });

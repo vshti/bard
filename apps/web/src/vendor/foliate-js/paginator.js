@@ -1,17 +1,3 @@
-const debounce = (f, wait, immediate) => {
-    let timeout
-    return (...args) => {
-        const later = () => {
-            timeout = null
-            if (!immediate) f(...args)
-        }
-        const callNow = immediate && !timeout
-        if (timeout) clearTimeout(timeout)
-        timeout = setTimeout(later, wait)
-        if (callNow) f(...args)
-    }
-}
-
 const lerp = (min, max, x) => x * (max - min) + min
 const easeOutQuad = x => 1 - (1 - x) * (1 - x)
 const animate = (a, b, duration, ease, render) => new Promise(resolve => {
@@ -444,7 +430,12 @@ export class Paginator extends HTMLElement {
     #margin = 0
     #index = -1
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
-    #justAnchored = false
+    // BARD: where the last way of its own ended, as the browser rounded it. A `scroll` that ends there is no reader's.
+    #anchoredAt = null
+    #scrollTimer = null // BARD
+    #finishSlide = null // BARD
+    #isLoading = false // BARD: from the old page's going until the new one stands at its place
+    #drawn = false // BARD: a page has been shown
     #locked = false // while true, prevent any further navigation
     // BARD: one way through the book at a time. Two at once left the engine waiting for a page that was gone.
     #free = Promise.resolve()
@@ -458,7 +449,6 @@ export class Paginator extends HTMLElement {
     #scrollBounds
     #touchState
     #touchScrolled
-    #lastVisibleRange
     #turning = false // BARD
     constructor() {
         super()
@@ -568,12 +558,10 @@ export class Paginator extends HTMLElement {
 
         this.#observer.observe(this.#container)
         this.#container.addEventListener('scroll', () => this.dispatchEvent(new Event('scroll')))
-        this.#container.addEventListener('scroll', debounce(() => {
-            if (this.scrolled) {
-                if (this.#justAnchored) this.#justAnchored = false
-                else this.#afterScroll('scroll')
-            }
-        }, 250))
+        this.#container.addEventListener('scroll', () => {
+            clearTimeout(this.#scrollTimer)
+            this.#scrollTimer = setTimeout(() => this.#onRest(), 250)
+        })
 
         const opts = { passive: false }
         this.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
@@ -596,36 +584,20 @@ export class Paginator extends HTMLElement {
                 else setSelectionTo(this.#anchor, -1)
             }
         })
-        const checkPointerSelection = debounce((range, sel) => {
-            if (!sel.rangeCount) return
-            const selRange = sel.getRangeAt(0)
-            const backward = selectionIsBackward(sel)
-            if (backward && selRange.compareBoundaryPoints(Range.START_TO_START, range) < 0)
-                this.prev()
-            else if (!backward && selRange.compareBoundaryPoints(Range.END_TO_END, range) > 0)
-                this.next()
-        }, 700)
+        // BARD: selecting by finger or mouse turns no page. It did, after 700 ms, and that counted as read.
         this.addEventListener('load', ({ detail: { doc } }) => {
-            let isPointerSelecting = false
-            doc.addEventListener('pointerdown', () => isPointerSelecting = true)
-            doc.addEventListener('pointerup', () => isPointerSelecting = false)
             let isKeyboardSelecting = false
             doc.addEventListener('keydown', () => isKeyboardSelecting = true)
             doc.addEventListener('keyup', () => isKeyboardSelecting = false)
             doc.addEventListener('selectionchange', () => {
                 if (this.scrolled) return
-                const range = this.#lastVisibleRange
-                if (!range) return
+                if (!isKeyboardSelecting) return
                 const sel = doc.getSelection()
                 if (!sel.rangeCount) return
-                if (isPointerSelecting && sel.type === 'Range')
-                    checkPointerSelection(range, sel)
-                else if (isKeyboardSelecting) {
-                    const selRange = sel.getRangeAt(0).cloneRange()
-                    const backward = selectionIsBackward(sel)
-                    if (!backward) selRange.collapse()
-                    this.#scrollToAnchor(selRange)
-                }
+                const selRange = sel.getRangeAt(0).cloneRange()
+                const backward = selectionIsBackward(sel)
+                if (!backward) selRange.collapse()
+                this.#scrollToAnchor(selRange)
             })
             doc.addEventListener('focusin', e => this.scrolled ? null :
                 // NOTE: `requestAnimationFrame` is needed in WebKit
@@ -637,6 +609,24 @@ export class Paginator extends HTMLElement {
             this.#background.style.background = getBackground(this.#view.document)
         }
         this.#mediaQuery.addEventListener('change', this.#mediaQueryListener)
+    }
+    // BARD: a scroll ended. Not while a chapter loads: the old page's going moves the scroll bar too.
+    #onRest() {
+        clearTimeout(this.#scrollTimer)
+        this.#scrollTimer = null
+        if (!this.scrolled || this.#isLoading || !this.#view) return
+        if (this.#container[this.scrollProp] === this.#anchoredAt) return
+        this.#anchoredAt = null
+        this.#afterScroll('scroll')
+    }
+    // BARD: ends at once what still moves, so that its `relocate` comes now: the book closes, or goes out of sight.
+    finish() {
+        this.#finishSlide?.()
+        if (this.#scrollTimer !== null) this.#onRest()
+    }
+    // BARD: the reader goes on to the left
+    get isRtl() {
+        return this.#rtl || this.bookDir === 'rtl'
     }
     attributeChangedCallback(name, _, value) {
         switch (name) {
@@ -678,6 +668,8 @@ export class Paginator extends HTMLElement {
         })
     }
     #createView() {
+        this.#isLoading = true // BARD
+        this.#finishSlide = null
         if (this.#view) {
             this.#view.destroy()
             this.#container.removeChild(this.#view.element)
@@ -805,6 +797,7 @@ export class Paginator extends HTMLElement {
         return Math.round(this.viewSize / this.size)
     }
     scrollBy(dx, dy) {
+        if (!this.#scrollBounds) return // BARD: no page yet
         const delta = this.#vertical ? dy : dx
         const element = this.#container
         const { scrollProp } = this
@@ -816,6 +809,7 @@ export class Paginator extends HTMLElement {
             element[scrollProp] + delta))
     }
     snap(vx, vy) {
+        if (!this.#scrollBounds) return // BARD
         const velocity = this.#vertical ? vy : vx
         const [offset, a, b] = this.#scrollBounds
         const { start, end, pages, size } = this
@@ -845,6 +839,7 @@ export class Paginator extends HTMLElement {
     }
     // BARD: a turn into the chapter before or after. Its `relocate` says so, and a failure puts the page back.
     async #cross(dir) {
+        if (!this.#drawn) return // BARD: there is no page to turn from. It went to the start of the book.
         let moved = false
         this.#turning = true
         try {
@@ -959,18 +954,25 @@ export class Paginator extends HTMLElement {
         if (element[scrollProp] === offset) {
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
             this.#afterScroll(reason)
-            this.#justAnchored = false // BARD: no `scroll` comes of it. The reader's next one was taken for it.
             return
         }
         // FIXME: vertical-rl only, not -lr
         if (this.scrolled && this.#vertical) offset = -offset
-        if ((reason === 'snap' || smooth) && this.hasAttribute('animated')) return animate(
-            element[scrollProp], offset, 300, easeOutQuad,
-            x => element[scrollProp] = x,
-        ).then(() => {
-            this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
-            this.#afterScroll(reason)
-        })
+        if ((reason === 'snap' || smooth) && this.hasAttribute('animated')) {
+            // BARD: can be ended early, by `finish`
+            let isDone = false
+            const end = () => {
+                if (isDone) return
+                isDone = true
+                this.#finishSlide = null
+                element[scrollProp] = offset
+                this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
+                this.#afterScroll(reason)
+            }
+            this.#finishSlide = end
+            return animate(element[scrollProp], offset, 300, easeOutQuad,
+                x => { if (!isDone) element[scrollProp] = x }).then(end)
+        }
         else {
             element[scrollProp] = offset
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
@@ -985,7 +987,7 @@ export class Paginator extends HTMLElement {
         return this.#scrollToAnchor(anchor, select ? 'selection' : 'navigation')
     }
     async #scrollToAnchor(anchor, reason = 'anchor') {
-        if (!this.#view?.document) return // BARD: gone meanwhile
+        if (!this.#view?.document || this.#isLoading) return // BARD: gone meanwhile, or not there yet
         this.#anchor = anchor
         const rects = uncollapse(anchor)?.getClientRects?.()
         // if anchor is an element or a range
@@ -1017,13 +1019,12 @@ export class Paginator extends HTMLElement {
             this.start - size, this.end - size, this.#getRectMapper())
     }
     #afterScroll(reason) {
-        if (!this.#view?.document?.body) return // BARD: the next chapter is still loading, or it is gone
+        if (this.#isLoading || !this.#view?.document?.body) return // BARD: the next chapter is still loading, or it is gone
         const range = this.#getVisibleRange()
-        this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor
         if (reason !== 'selection' && reason !== 'navigation' && reason !== 'anchor')
             this.#anchor = range
-        else this.#justAnchored = true
+        else this.#anchoredAt = this.#container[this.scrollProp] // BARD
 
         const index = this.#index
         // BARD: whether the reader turned here, also into another chapter.
@@ -1064,6 +1065,8 @@ export class Paginator extends HTMLElement {
             }))
             this.#view = view
         }
+        this.#isLoading = false // BARD
+        this.#drawn = true
         await this.scrollToAnchor((typeof anchor === 'function'
             ? anchor(this.#view.document) : anchor) ?? 0, select)
         if (hasFocus) this.focusView()

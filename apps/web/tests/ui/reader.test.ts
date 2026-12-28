@@ -174,6 +174,72 @@ describe('what counts', () => {
   });
 });
 
+describe('what must not count', () => {
+  const alert = (): HTMLElement | null => screen.queryByRole('alert');
+  it('a turn into a chapter that is not here: it says so until a page is turned', async () => {
+    await read();
+    (view.listeners.onMissing as unknown as (c: number, e: unknown) => void)(1, new NotOnDeviceError());
+    view.tell(at(0, 3), 'layout'); // the engine puts the old page back
+    await vi.waitFor(() => expect(alert()).toHaveTextContent("This chapter isn't on this device yet"));
+    await turn(at(0, 2));
+    await vi.waitFor(() => expect(alert()).toBeNull());
+  });
+
+  it('the first page can not be shown: a jump from there leads back to the stored one', async () => {
+    start = filed(at(1, 2));
+    const make = ((...a: Parameters<typeof createBookView>) => {
+      const made = createView(...a);
+      view.broken = new Error('damaged');
+      return made;
+    }) as typeof createBookView;
+    render(Reader, { bookId: 'b', onClose, createView: make });
+    await vi.waitFor(() => expect(alert()).toHaveTextContent("Bard can't show this part of the book"));
+    view.broken = null;
+    await press('Contents');
+    await press(/^Three/);
+    expect(await screen.findByRole('button', { name: `Back to page ${4 + 3}` })).toBeInTheDocument();
+    expect(place.turned).not.toHaveBeenCalled();
+  });
+
+  it('the second tap of a double one, on a bar or on what lay over the page', async () => {
+    const tap = (): void => (view.listeners.onTap as unknown as (z: string) => void)('right');
+    await read();
+    state.set({ drive: 'asked', bar: { kind: 'elsewhere', deviceName: 'Phone', toMs: 0 } as never });
+    await fireEvent.click(await screen.findByRole('button', { name: 'Stay here' }));
+    tap();
+    expect(view.right).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 420));
+    tap();
+    expect(view.right).toHaveBeenCalledOnce();
+    await press('Contents');
+    await press(/^Three/);
+    tap();
+    expect(view.right).toHaveBeenCalledOnce();
+  });
+
+  it('keys for a question that lies over the reader', async () => {
+    await read();
+    const prompt = document.body.appendChild(document.createElement('div'));
+    prompt.setAttribute('aria-modal', 'true');
+    const button = prompt.appendChild(document.createElement('button'));
+    await fireEvent.keyDown(button, { key: 'ArrowRight' });
+    await fireEvent.keyDown(button, { key: 'Escape' });
+    prompt.remove();
+    expect(view.right).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('but a page that still moves counts, however the book is closed', async () => {
+    await read();
+    view.settle.mockClear();
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(view.settle).toHaveBeenCalledOnce();
+    onClose.mockImplementation(() => expect(view.settle).toHaveBeenCalledTimes(2));
+    await press('Close book');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+});
+
 describe('the way back', () => {
   const toChapter = async (name: string): Promise<void> => {
     await press('Contents');
@@ -313,6 +379,15 @@ describe('keys and taps', () => {
 });
 
 describe('bookmarks', () => {
+  it('stand in the order of the text, whatever was stored before it was counted', async () => {
+    const mark = (id: string, p: TextPlace, bookPositionMs: number): Bookmark => ({ id, name: id, createdAt: '', ...filed(p), bookPositionMs }) as Bookmark;
+    marks = [mark('late', at(2), 10), mark('early', at(0, 1), 999_999), mark('middle', at(1), 20)];
+    await read();
+    await press('Bookmarks');
+    const names = within(await screen.findByRole('dialog')).getAllByRole('button').map((b) => /early|middle|late/.exec(b.textContent ?? '')?.[0]).filter(Boolean);
+    expect([...new Set(names)]).toEqual(['early', 'middle', 'late']);
+  });
+
   it('this page: named by its heading, removed again, and pinned beside the text', async () => {
     start = filed(at(1, 1));
     await read();

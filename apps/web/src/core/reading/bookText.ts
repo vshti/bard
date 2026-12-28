@@ -58,7 +58,9 @@ export interface Hit {
   after: string;
 }
 
-const MOST_HITS = 200;
+/** In a whole book. More than that is no help, and slow to show. */
+export const MOST_HITS = 500;
+const MOST_IN_CHAPTER = 200;
 const AROUND = 40;
 const BLOCKS = new Set([
   'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'dd', 'div', 'dl', 'dt', 'figcaption', 'figure', 'footer', 'h1', 'h2',
@@ -121,28 +123,34 @@ function fold(text: string): { folded: string; from: number[] } {
   return { folded, from };
 }
 
-/** Looks through the book, chapter by chapter in reading order. Chapters without a hit aren't named. */
+/**
+ * Looks through the book, chapter by chapter in reading order. Chapters without a hit aren't
+ * named, but those that aren't on this device are (`notHere`). Ends after `MOST_HITS`.
+ */
 export async function* searchBook(
   files: EbookFiles,
   chapters: Chapter[],
   query: string,
   signal: AbortSignal,
-): AsyncGenerator<{ chapter: number; hits: Hit[] }> {
+): AsyncGenerator<{ chapter: number; hits: Hit[]; notHere?: true }> {
   const { folded: wanted } = fold(query.replace(/\s+/g, ' ').trim());
   if (!wanted) return;
+  let room = MOST_HITS;
   for (const [chapter, { path }] of chapters.entries()) {
     await idle();
     if (signal.aborted) return;
     let body: Element;
     try {
       body = await chapterBody(files, path);
-    } catch {
-      continue; // not here, or damaged: the others can still be searched
+    } catch (err) {
+      if (signal.aborted) return;
+      if (err instanceof NotOnDeviceError) yield { chapter, hits: [], notHere: true };
+      continue; // the others can still be searched
     }
     const { text, units } = plainText(body);
     const { folded, from } = fold(text);
     const hits: Hit[] = [];
-    for (let at = folded.indexOf(wanted); at >= 0 && hits.length < MOST_HITS; at = folded.indexOf(wanted, at + wanted.length)) {
+    for (let at = folded.indexOf(wanted); at >= 0 && hits.length < Math.min(room, MOST_IN_CHAPTER); at = folded.indexOf(wanted, at + wanted.length)) {
       const start = from[at]!;
       let end = from[at + wanted.length]!;
       if (end <= start) end = start + 1;
@@ -157,5 +165,7 @@ export async function* searchBook(
     }
     if (signal.aborted) return;
     if (hits.length) yield { chapter, hits };
+    room -= hits.length;
+    if (room <= 0) return;
   }
 }

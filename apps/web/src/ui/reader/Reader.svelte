@@ -30,10 +30,13 @@
   let {
     bookId,
     onClose,
+    opener = null,
     createView = undefined,
   }: {
     bookId: string;
     onClose: () => void;
+    /** Gets the focus when the book closes. */
+    opener?: Element | null;
     /** Tests bring their own; the real one comes late, as only the reader needs the engine. */
     createView?: typeof createBookView;
   } = $props();
@@ -73,7 +76,7 @@
   let picture = $state.raw<{ src: string; alt: string } | null>(null);
   let leaving = $state('');
 
-  let marks = $state.raw<Bookmark[]>([]);
+  let unsorted = $state.raw<Bookmark[]>([]);
   let pane = $state(false);
   let usedPins = $state.raw<string[]>([]);
 
@@ -129,6 +132,8 @@
       });
       view.onPicture(showPicture);
       view.onMissing((_, error) => (missing = { place: wanted, offline: error instanceof NotOnDeviceError }));
+      // Known also when its page can't be shown: a jump from there leads back to it.
+      counted = now.start ? text(now.start) : null;
       await show(now.start ? text(now.start) : { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
     } catch (err) {
       if (!gone) problem = err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'damaged';
@@ -156,16 +161,23 @@
     untrack(() => void open());
   });
 
+  /** Before the page leaves the document: what still moves counts. */
+  const settle = (): void => view?.settle();
+  function close(): void {
+    settle();
+    onClose();
+  }
+
   onMount(() => {
     if (!layer) dropLeftStep(STEP);
     document.documentElement.classList.add('reader-open');
-    const opener = document.activeElement;
     host.focus({ preventScroll: true });
     return () => {
       gone = true;
       closeBook();
       document.documentElement.classList.remove('reader-open');
-      if (opener instanceof HTMLElement) queueMicrotask(() => document.contains(opener) && opener.focus({ preventScroll: true }));
+      const el = opener;
+      if (el instanceof HTMLElement) queueMicrotask(() => document.contains(el) && el.focus({ preventScroll: true }));
     };
   });
 
@@ -203,7 +215,7 @@
 
   function onShown(s: Shown, why: Why): void {
     shown = s;
-    missing = null;
+    if (why !== 'layout') missing = null; // a turn that failed puts the old page back
     if (why === 'jump' && !isJump) counted = s.place;
     if (why !== 'turn') return;
     controls = false;
@@ -235,6 +247,7 @@
   }
 
   async function goBack(): Promise<void> {
+    swallowTap();
     const to = backTo;
     if (!to || !opened) return;
     // Pages were turned there: the old place has to be stored again.
@@ -245,6 +258,7 @@
   }
 
   function retry(): void {
+    swallowTap();
     const place = missing?.place;
     missing = null;
     if (place) void show(place);
@@ -263,14 +277,30 @@
 
   // ---- fingers and keys --------------------------------------------------------------
 
+  /**
+   * The second tap of a double one lands on the page when the first closed what lay over it. The page is a document of
+   * its own, so `swallowSecondTap` doesn't see it.
+   */
+  let deafUntil = 0;
+  const swallowTap = (): void => void (deafUntil = performance.now() + 400);
+  $effect(() => (layer ? swallowTap : undefined));
+
   function onTap(zone: 'left' | 'middle' | 'right'): void {
     if (zone === 'middle') controls = !controls;
-    else void (zone === 'left' ? view?.left() : view?.right());
+    else if (performance.now() >= deafUntil) void (zone === 'left' ? view?.left() : view?.right());
+  }
+
+  /** To a bar about another device. */
+  function answer(act: () => void): void {
+    swallowTap();
+    act();
   }
 
   /** From the page and from around it. A sheet that is open hears its keys itself, and closes after this. */
   function onKey(e: KeyboardEvent): void {
     if (layer === 'picture' && e.key === 'Escape') return void (layer = null); // the sheets do it themselves
+    // A question over the reader, such as the one about two places.
+    if ((e.target as Element | null)?.closest?.('[aria-modal="true"]')) return;
     if (layer || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
@@ -290,7 +320,7 @@
       case ' ': return () => (e.shiftKey ? view?.prev() : view?.next());
       case 'Home': return () => edge('start');
       case 'End': return () => edge('end');
-      case 'Escape': return () => (pane ? (pane = false) : onClose());
+      case 'Escape': return () => (pane ? (pane = false) : close());
       default: return null;
     }
   }
@@ -341,17 +371,22 @@
   }
   const groupOf = (hit: Hit): string => toc[entryAt(hit.place)]?.title ?? title;
 
-  const sorted = (list: Bookmark[]): Bookmark[] => [...list].sort((a, b) => a.bookPositionMs - b.bookPositionMs);
   async function loadMarks(): Promise<void> {
-    marks = sorted(await ctx.services.loadBookmarks(bookId).catch(() => []));
+    unsorted = await ctx.services.loadBookmarks(bookId).catch(() => []);
     usedPins = (await ctx.local.get<string[]>(`reading-pins/${bookId}`).catch(() => undefined)) ?? [];
   }
   const changeMarks = async (change: Promise<Bookmark[]>): Promise<void> => {
     const list = await change.catch(() => null);
-    if (list && !gone) marks = sorted(list);
+    if (list && !gone) unsorted = list;
   };
 
   const placeOfMark = (m: Bookmark): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
+  /** By their place in the text: what they say of the whole book may come from before it was counted. */
+  const marks = $derived.by((): Bookmark[] => {
+    if (!opened) return [];
+    const placed = unsorted.map((m) => ({ m, p: placeOfMark(m) }));
+    return placed.sort((a, b) => a.p.chapter - b.p.chapter || a.p.unit - b.p.unit).map(({ m }) => m);
+  });
   const marked = $derived.by(() => {
     if (!shown || !opened) return undefined;
     const { place, end } = shown;
@@ -417,7 +452,7 @@
   const c = $derived(COLOURS[look.colour]);
 </script>
 
-<svelte:window onkeydown={onKey} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
   class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', isDark(look.colour) ? '' : 'light']}
@@ -443,7 +478,7 @@
         {:else if problem === 'offline' || problem === 'damaged'}
           <button class="reader-strong" onclick={() => void open()}>Try again</button>
         {/if}
-        <button onclick={onClose}>Close book</button>
+        <button onclick={close}>Close book</button>
       </div>
     </div>
   {:else if slow}
@@ -452,7 +487,7 @@
 
   {#if controls}
     <header class="reader-head">
-      <button class="reader-icon" aria-label="Close book" onclick={onClose}><Icon name="chevron-down" size={22} /></button>
+      <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
       <span class="reader-title">{title}</span>
       {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
     </header>
@@ -468,10 +503,10 @@
     {#if opened}
       <PlaceBar
         bar={placeState.bar}
-        onUndo={() => void opened?.place.undo()}
-        onDismiss={() => opened?.place.dismiss()}
-        onGoThere={() => void opened?.place.goThere()}
-        onStayHere={() => void opened?.place.stayHere()}
+        onUndo={() => answer(() => void opened?.place.undo())}
+        onDismiss={() => answer(() => opened?.place.dismiss())}
+        onGoThere={() => answer(() => void opened?.place.goThere())}
+        onStayHere={() => answer(() => void opened?.place.stayHere())}
         onDone={() => host.focus({ preventScroll: true })}
       />
       {#snippet back()}

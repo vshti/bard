@@ -17,7 +17,9 @@ The library calls itself unstable, so this copy is updated by hand. Everything B
 - A second finger, or a touch that the system takes over, turns no page.
 - `vw` and `vh` are searched for in a way that no style sheet can make slow.
 - A new size while a chapter loads doesn't throw.
-- Scrolling: a jump that moves nothing no longer makes the next scroll go unnoticed.
+- Scrolling: a scroll that ends where a jump ended is the jump's, any other is the reader's. While a chapter loads there is neither.
+- Selecting text turns no page. Before the first page was shown, nothing turns.
+- `finish` ends a slide or a scroll at once and tells of it. `isRtl` says to which side the book goes on.
 - `destroy` ends its size observer. The element is defined once only.
 
 `epub.js`

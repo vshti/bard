@@ -11,6 +11,7 @@ import { ReadingPlace } from '../core/reading/readingPlace';
 import { partsOf, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { driveRangeReader } from '../core/media/rangeReader';
 import type { DriveClient } from '../core/drive/driveClient';
+import { inTime } from '../core/drive/timeLimit';
 import { partsKeyOf, type IndexEntry, type LibraryIndex } from '../core/library/index';
 import type { BookParts, FilePlace } from '../core/sync/place';
 import type { SyncEngine } from '../core/sync/syncEngine';
@@ -87,8 +88,24 @@ export interface ReadingDeps {
 
 /** After a lost connection the rest of the book is fetched again at the next sign of one, or this much later. */
 const FETCH_AGAIN_MS = 60_000;
+/** For a quarter of a megabyte at most, or the file's name and size. */
+const ANSWER_MS = 20_000;
+/** After no answer in that time. */
+const DEAF_MS = 5_000;
 
 export function createReading(deps: ReadingDeps): Reading {
+  /** Until then nothing is asked: each of a chapter's pictures would wait for as long again. */
+  let deafUntil = 0;
+  /** From Drive, or not at all: chapters load one after another, so one that never came would hold up all others. */
+  async function asked<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const left = deafUntil - deps.now();
+    if (left > 0 && left <= DEAF_MS) throw new NotOnDeviceError(); // more would be a clock that was set back
+    return inTime((signal) => {
+      signal.addEventListener('abort', () => (deafUntil = deps.now() + DEAF_MS));
+      return work(signal);
+    }, ANSWER_MS);
+  }
+
   let open: { bookId: string; place: ReadingPlace; parts(): BookParts; close(): void; fetchRest(): void } | null = null;
 
   async function openBook(bookId: string, goTo: (p: FilePlace) => Promise<void>): Promise<OpenedBook> {
@@ -104,7 +121,11 @@ export function createReading(deps: ReadingDeps): Reading {
         {
           local: deps.local,
           // The library may list an older file, or none of its size.
-          reader: async () => driveRangeReader(deps.drive as DriveClient, { id: fileId, size: Number((await deps.drive.getFile(fileId)).size ?? 0) }),
+          reader: async () => {
+            const { size } = await asked(() => deps.drive.getFile(fileId));
+            const drive = { readRange: (id: string, at: number, length: number) => asked((signal) => deps.drive.readRange(id, at, length, signal)) };
+            return driveRangeReader(drive, { id: fileId, size: Number(size ?? 0) });
+          },
           now: deps.now,
         },
         { id: bookId, key: partsKeyOf(book) },
@@ -250,6 +271,7 @@ export function createReading(deps: ReadingDeps): Reading {
     },
     asleep: () => open?.place.asleep(),
     online() {
+      deafUntil = 0;
       open?.place.online();
       open?.fetchRest();
     },
@@ -257,7 +279,10 @@ export function createReading(deps: ReadingDeps): Reading {
   };
 }
 
-/** Two loads of one chapter at the same time would make two pages of it, and only one would be let go. */
+/**
+ * Two loads of one chapter at the same time would make two pages of it, and only one would be let go. The same goes for
+ * two chapters with one style sheet. Each ends in time (`ANSWER_MS`).
+ */
 function oneLoadAtATime(engine: EPUB): void {
   let before: Promise<unknown> = Promise.resolve();
   for (const section of engine.sections) {

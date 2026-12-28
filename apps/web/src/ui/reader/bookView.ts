@@ -31,7 +31,7 @@ export interface BookView {
   show(p: TextPlace): Promise<boolean>;
   next(): Promise<void>;
   prev(): Promise<void>;
-  /** To the side as it is on the screen: a book in Arabic goes on to the left. */
+  /** To the side as it is on the screen: a book in Arabic goes on to the left, also one that only its chapters say so. */
   left(): Promise<void>;
   right(): Promise<void>;
   /** The first or last page of the chapter. */
@@ -39,7 +39,7 @@ export interface BookView {
   setLook(l: Look): void;
   /** Marks a found text, until the next turn. */
   mark(p: TextPlace, length: number): void;
-  /** Tells of a scroll that has only just ended. */
+  /** Tells now of a turn that still moves, and of a scroll that has only just ended. */
   settle(): void;
   onShown(cb: (s: Shown, why: Why) => void): void;
   onTap(cb: (zone: Zone) => void): void;
@@ -137,12 +137,16 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     last = shown;
     for (const cb of shownListeners) cb(shown, why);
   };
-  const settle = (): void => {
+  const rest = (): void => {
     if (!resting) return;
     clearTimeout(resting.timer);
     const { shown } = resting;
     resting = null;
     tell(shown, 'turn');
+  };
+  const settle = (): void => {
+    pager.finish();
+    rest();
   };
 
   const onRelocate = (e: Event): void => {
@@ -167,7 +171,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     else if (same) return;
     else {
       clearMark();
-      if (reason === 'scroll') resting = { shown, timer: setTimeout(settle, SCROLL_REST_MS) };
+      if (reason === 'scroll') resting = { shown, timer: setTimeout(rest, SCROLL_REST_MS) };
       else tell(shown, 'turn');
     }
     if (!opts.quiet) prepareAfter(index);
@@ -246,7 +250,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     let pulled = 0;
     let from: { y: number; top: boolean; bottom: boolean } | null = null;
     const ends = (): { top: boolean; bottom: boolean } => ({ top: pager.start <= 1, bottom: pager.viewSize - pager.end <= 2 });
-    const go = (on: boolean): void => void (on ? pager.next() : pager.prev());
+    const go = (on: boolean): void => void (on ? next() : prev());
     doc.addEventListener('wheel', (e) => {
       if (!pager.scrolled || e.ctrlKey) return;
       const { top, bottom } = ends();
@@ -343,7 +347,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   /** On its way to a page. Once that page is there (`isDrawn`), a turn is one from it. */
   let going: Promise<unknown> | null = null;
   async function turn(go: () => Promise<void>): Promise<void> {
-    if (going && !isDrawn) return;
+    if (!last || (going && !isDrawn)) return; // no page yet to turn from
     if (turning) return void (wish = go);
     turning = true;
     try {
@@ -363,7 +367,6 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   const next = (): Promise<void> => turn(() => pager.next());
   const prev = (): Promise<void> => turn(() => pager.prev());
 
-  const isRtl = engine.dir === 'rtl';
   return {
     show: async (p) => {
       wish = null;
@@ -378,8 +381,8 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     },
     next,
     prev,
-    left: isRtl ? next : prev,
-    right: isRtl ? prev : next,
+    left: () => (pager.isRtl ? next() : prev()),
+    right: () => (pager.isRtl ? prev() : next()),
     edge: async (which) => (last ? ((await pager.goTo({ index: last.place.chapter, anchor: which === 'start' ? 0 : 1 })) ?? false) : false),
     setLook(l) {
       const was = look;

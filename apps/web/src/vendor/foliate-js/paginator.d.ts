@@ -21,6 +21,10 @@ export class Paginator extends HTMLElement {
   getContents(): Array<{ index: number; doc: Document }>;
   focusView(): void;
   destroy(): void;
+  /** Ends at once what still moves, and tells of it. */
+  finish(): void;
+  /** The next page is to the left. */
+  readonly isRtl: boolean;
   readonly page: number;
   readonly pages: number;
   readonly scrolled: boolean;

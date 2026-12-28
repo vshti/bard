@@ -19,7 +19,7 @@ const THREE: EpubOptions = {
   ],
 };
 
-interface Bench { reading: Reading; local: Kv; reads: number; online: boolean; entries: Record<string, IndexEntry>; flush: ReturnType<typeof vi.fn> }
+interface Bench { reading: Reading; local: Kv; reads: number; online: boolean; hangs?: boolean; entries: Record<string, IndexEntry>; flush: ReturnType<typeof vi.fn> }
 let bench: Bench;
 async function set(options: EpubOptions = THREE, entry: Partial<NonNullable<IndexEntry['ebook']>> = {}): Promise<Bench> {
   const bytes = await makeEpub(options);
@@ -37,7 +37,7 @@ async function set(options: EpubOptions = THREE, entry: Partial<NonNullable<Inde
     local,
     drive: {
       getFile: async () => asked({ id: 'f', name: 'three.epub', mimeType: 'application/epub+zip', size: String(bytes.length) }),
-      readRange: async (_: unknown, from: number, length: number) => asked(bytes.slice(from, from + length)),
+      readRange: async (_: unknown, from: number, length: number) => (b.hangs ? new Promise(() => {}) : asked(bytes.slice(from, from + length))),
       reachable: async () => b.online,
     } as never,
     sync: new SyncEngine(store as never, local, { id: 'd', name: 'This' }),
@@ -95,6 +95,34 @@ describe('opening', () => {
     expect(await opened.placeOf('missing.xhtml')).toBeNull();
     expect(await opened.headingOf(mid!, { ...mid!, unit: mid!.unit + 100 })).toBe('Middle');
     expect(await opened.headingOf({ chapter: 1, unit: 40 }, { chapter: 1, unit: 90 })).toBe('Two');
+  });
+
+  it('a chapter that Drive never sends gives way after 20 s, and later ones come', async () => {
+    await set();
+    const { local } = bench;
+    const first = await open();
+    await vi.waitFor(() => expect(get(first.chapters).counted).toBe(true));
+    await vi.waitFor(async () => expect((await local.keys('ebook/b/f/')).length).toBeGreaterThan(4));
+    first.close();
+    for (const key of await local.keys('ebook/b/f/')) if (/ch[12]\./.test(key)) await local.del(key);
+    // jsdom has none.
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      bench.hangs = true;
+      const again = await open();
+      const sections = (again.engine as { sections: Array<{ load(): Promise<string> }> }).sections;
+      const [one, two] = [sections[0]!.load(), sections[1]!.load()].map((p) => p.catch((e: Error) => e.name));
+      await vi.advanceTimersByTimeAsync(20_100);
+      expect(await one).toBe('NotOnDeviceError');
+      expect(await two).toBe('NotOnDeviceError'); // at once, not after 20 s more
+      bench.hangs = false;
+      bench.reading.online();
+      expect(await sections[1]!.load()).toMatch(/^blob:/);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('one book at a time', async () => {

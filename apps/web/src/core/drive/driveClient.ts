@@ -238,9 +238,10 @@ export class DriveClient {
   }
 
   /** Byte-range read; the token rides in the Authorization header, never the URL. */
-  async readRange(id: string, offset: number, length: number): Promise<Uint8Array> {
+  async readRange(id: string, offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array> {
     const res = await this.request(`${FILES_URL}/${id}?alt=media`, {
       headers: { Range: `bytes=${offset}-${offset + length - 1}` },
+      ...(signal && { signal }),
     });
     // m8: a 200 is the whole file, and more bytes than asked is a different
     // range; writing either at `offset` would corrupt the copy.

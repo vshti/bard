@@ -9,6 +9,8 @@ export interface SearchState {
   found: Array<{ chapter: number; hits: Hit[] }>;
   /** `short`: too few letters to look for. */
   state: 'short' | 'searching' | 'done';
+  /** So many chapters aren't on this device, so nobody looked there. */
+  notHere: number;
 }
 export interface BookSearch extends Readable<SearchState> {
   type(query: string): void;
@@ -22,8 +24,8 @@ const REST_MS = 300;
 const SHORTEST = 2;
 
 export function createBookSearch(files: EbookFiles, chapters: () => Chapter[]): BookSearch {
-  const store = writable<SearchState>({ query: '', found: [], state: 'short' });
-  let now: SearchState = { query: '', found: [], state: 'short' };
+  let now: SearchState = { query: '', found: [], state: 'short', notHere: 0 };
+  const store = writable(now);
   let running: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const set = (change: Partial<SearchState>): void => {
@@ -41,7 +43,7 @@ export function createBookSearch(files: EbookFiles, chapters: () => Chapter[]): 
     const run = (running = new AbortController());
     for await (const hit of searchBook(files, chapters(), now.query, run.signal)) {
       if (run.signal.aborted) return;
-      set({ found: [...now.found, hit] });
+      set(hit.notHere ? { notHere: now.notHere + 1 } : { found: [...now.found, hit] });
     }
     if (!run.signal.aborted) set({ state: 'done' });
   }
@@ -51,13 +53,13 @@ export function createBookSearch(files: EbookFiles, chapters: () => Chapter[]): 
     type(query) {
       stop();
       const enough = query.trim().length >= SHORTEST;
-      set({ query, found: [], state: enough ? 'searching' : 'short' });
+      set({ query, found: [], notHere: 0, state: enough ? 'searching' : 'short' });
       if (enough) timer = setTimeout(() => void search(), REST_MS);
     },
     pause: stop,
     resume() {
       if (now.state !== 'searching') return;
-      set({ found: [] });
+      set({ found: [], notHere: 0 });
       void search();
     },
   };

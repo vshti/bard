@@ -33,7 +33,7 @@ const LRU_CAPACITY = 64;
  * whose insertion order doubles as the LRU order.
  */
 export function driveRangeReader(
-  drive: DriveClient,
+  drive: Pick<DriveClient, 'readRange'>,
   file: { id: string; size: number },
   blockSize: number = DEFAULT_BLOCK_SIZE,
 ): RangeReader {

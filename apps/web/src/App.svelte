@@ -14,7 +14,6 @@ import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
-import Reader from './ui/reader/Reader.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
@@ -69,6 +68,8 @@ const isLayer = (r: Route): boolean => r.name === 'player' || r.name === 'read';
 
 /** Back to where the book was opened, or Home when Bard was opened with it. */
 let closingBook = false;
+/** What had the focus when a book was opened: it gets it back. By the time the reader is here, it has lost it. */
+let opener = $state.raw<Element | null>(null);
 function closeBook(): void {
   if (closingBook) return;
   closingBook = true;
@@ -80,6 +81,7 @@ function closeBook(): void {
 function follow(): void {
   const before = route;
   route = parseRoute(location.hash);
+  if (route.name === 'read' && before.name !== 'read') opener = document.activeElement;
   const open = route.name === 'player';
   const over = isLayer(route);
   if (over) notePlayerEntry(lastHash);
@@ -301,7 +303,16 @@ $effect(() => {
   {/if}
   {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
   {#if !booting && !bootError && route.name === 'read'}
-    {#key route.bookId}<Reader bookId={route.bookId} onClose={closeBook} />{/key}
+    <!-- Late, as most starts of Bard are for listening. -->
+    {#await import('./ui/reader/Reader.svelte') then { default: Reader }}
+      {#key route.bookId}<Reader bookId={route.bookId} {opener} onClose={closeBook} />{/key}
+    {:catch}
+      <div class="notice" role="alert">
+        <p>Bard couldn't load the reader. Check your connection, then try again.</p>
+        <button class="primary" onclick={() => location.reload()}>Try again</button>
+        <button onclick={closeBook}>Close book</button>
+      </div>
+    {/await}
   {/if}
   {#if !booting}<EbookSheet /><EditHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->

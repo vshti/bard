@@ -42,6 +42,12 @@ describe('what a chapter gets', () => {
   });
 });
 
+it('the page\'s colour also in first letters and what the book writes before and after', () => {
+  const after = chapterStyles(look(), '')[1];
+  const rule = after.split('\n').find((l) => l.includes('::first-letter'))!;
+  for (const part of ['::first-line', '::before', '::after', 'color:inherit !important', '-webkit-text-fill-color:currentcolor !important']) expect(rule).toContain(part);
+});
+
 describe("the book's own style sheets follow it", () => {
   const seen = (css: string): string => rewriteCss(css, (u) => u).replace(/\s+/g, '');
   it.each([
