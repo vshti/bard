@@ -289,14 +289,14 @@ describe('where ebooks can be read', () => {
     expect(bookStatusText(state(), get(library).books.plain!)).toBe('Started');
   });
 
-  it('Not started and Finished take them in, Downloaded does not', () => {
+  it('Not started, Finished and Downloaded take them in', () => {
     progressByBook.set({ plain: read('plain', 5, true) });
     downloadedIds.set(new Set(['plain']));
     const ids = (f: LibraryFilter) => filterBooks(state(), f, '').map((b) => b.id);
     expect(ids('finished')).toEqual(['plain']);
     expect(ids('notStarted')).toContain('narrated');
     expect(ids('notStarted')).not.toContain('plain');
-    expect(ids('downloaded')).toEqual([]);
+    expect(ids('downloaded')).toEqual(['plain']);
   });
 
   it('its menu marks it finished; one that is locked has no such row', async () => {
@@ -305,7 +305,7 @@ describe('where ebooks can be read', () => {
     render(LibraryScreen, { mode: 'library' });
     await fireEvent.contextMenu(tile(NAMES.plain));
     const menu = screen.getByRole('navigation', { name: 'Actions for Paper Compass' });
-    expect(within(menu).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Mark finished', 'Edit book']);
+    expect(within(menu).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Download', 'Mark finished', 'Edit book']);
     await fireEvent.click(within(menu).getByRole('button', { name: 'Mark finished' }));
     expect(markFinished).toHaveBeenCalledWith('plain', true);
     cleanup();

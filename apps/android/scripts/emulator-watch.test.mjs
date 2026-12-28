@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Watch } from './emulator-watch.mjs';
+import { bookMsOf, Watch } from './emulator-watch.mjs';
 
 const ONE = { id: 'one', files: ['one-a'], lengths: [1_440_000] };
 const TWO = { id: 'two', files: ['two-a', 'two-b'], lengths: [60_000, 180_000] };
@@ -145,4 +145,14 @@ test('on into the next file', () => {
 });
 test('another book meanwhile', () => {
   new Run().plays(0, 12, 0).paused(13, 12.5).drive(12.5, 12.5).expects(12.5).plays(16, 30, 0, { book: TWO }).drive(30, 14, { book: TWO }).expects(14, TWO).right();
+});
+
+test('a page of an ebook counts as the sentence that is spoken there, or as the next one', () => {
+  const book = {
+    id: 'e', files: ['e!a.mp3', 'e!b.mp3'], lengths: [10_000, 5_000], texts: ['e!map.xhtml', 'e!1.xhtml', 'e!2.xhtml', 'e!end.xhtml'],
+    spoken: [{ chapter: 1, to: 50, file: 0, begin: 0 }, { chapter: 1, to: 90, file: 0, begin: 6_000 }, { chapter: 2, to: 40, file: 1, begin: 1_000 }],
+  };
+  const at = (partFileId, unit) => bookMsOf(book, { partFileId, partOffsetMs: unit * 60 });
+  assert.deepEqual([at('e!map.xhtml', 3), at('e!1.xhtml', 49), at('e!1.xhtml', 50), at('e!1.xhtml', 95), at('e!end.xhtml', 0), at('x!1.xhtml', 0)], [0, 0, 6_000, 11_000, 11_000, null]);
+  assert.equal(bookMsOf(book, { partFileId: 'e!b.mp3', partOffsetMs: 2_000 }), 12_000);
 });

@@ -413,7 +413,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   function pause(): void {
     calls++;
     if (now.status === 'getting') set({ status: 'ready' });
-    void controller.pausePlaying();
+    void controller.pausePlaying().catch(() => {}); // a place that could not be stored is tried again
   }
 
   async function skip(by: 1 | -1): Promise<Sentence | null> {
