@@ -109,6 +109,8 @@
   let placeState = $state.raw<PlaceState>({ drive: 'asking', bar: null });
   let askingShows = $state(false);
   let controls = $state(true);
+  /** As tall as Android's own bars are while they show. None: they aren't over the page, and stay. */
+  let bars = $state.raw<{ top: string; bottom: string } | null>(null);
   let layer = $state<'look' | 'contents' | 'search' | 'marks' | 'picture' | 'link' | 'word' | 'note' | null>(null);
   /** `place`: where it was held; none for one that was typed. */
   let word = $state.raw<{ word: string; language: string; place: TextPlace | null }>({ word: '', language: '', place: null });
@@ -234,15 +236,25 @@
     onClose();
   }
 
+  function barsOver(): { top: string; bottom: string } | null {
+    const probe = host.parentElement!.appendChild(document.createElement('i'));
+    probe.style.cssText = 'position:absolute;visibility:hidden;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
+    const { paddingTop: top, paddingBottom: bottom } = getComputedStyle(probe);
+    probe.remove();
+    return parseFloat(top) > 0 ? { top, bottom } : null;
+  }
+
   onMount(() => {
     if (!layer) dropLeftStep(STEP);
     document.documentElement.classList.add('reader-open');
+    if (ctx.hideSystemBars) bars = barsOver();
     host.focus({ preventScroll: true });
     const uncovered = openLayer(close); // below all that opens in it
     return () => {
       gone = true;
       uncovered();
       ctx.systemBarsOver?.(!isEInk());
+      if (bars) ctx.hideSystemBars?.(false);
       closeBook();
       document.documentElement.classList.remove('reader-open');
       const el = opener;
@@ -258,6 +270,11 @@
   });
 
   $effect(() => ctx.systemBarsOver?.(drawn.dark));
+  // Only the page while one reads. Again at each page: a swipe from the edge of the screen has brought them back.
+  $effect(() => {
+    void shown;
+    if (bars) ctx.hideSystemBars?.(!controls);
+  });
   // What Android's Back closes. The sheets see to themselves.
   $effect(() => (pane ? openLayer(() => (pane = false)) : undefined));
   $effect(() => (layer === 'picture' ? openLayer(closePicture) : undefined));
@@ -792,7 +809,7 @@
 <svelte:window onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
-  class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light']}
+  class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light', bars ? 'full' : '']}
   role="region"
   aria-label={title ? `Reading ${title}` : 'Reading'}
   style:--page={c.bg}
@@ -802,6 +819,8 @@
   style:--line={c.line}
   style:--acc={c.acc}
   style:--on-acc={c.on}
+  style:--bars-top={bars?.top}
+  style:--bars-bottom={bars?.bottom}
 >
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="reader-page" bind:this={host} tabindex="0" role="document" aria-label="The book's page"></div>

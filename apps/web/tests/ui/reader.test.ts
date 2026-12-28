@@ -380,6 +380,28 @@ describe('keys and taps', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('Android’s own bars show with the buttons only, and always again after the book', async () => {
+    const hide = vi.fn();
+    (h.ctx as Record<string, unknown>).hideSystemBars = hide;
+    await read(); // no bars lie over the page here
+    expect(hide).not.toHaveBeenCalled();
+    cleanup();
+    expect(hide).not.toHaveBeenCalled();
+
+    const real = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => (el.localName === 'i' ? ({ paddingTop: '24px', paddingBottom: '16px' } as CSSStyleDeclaration) : real(el, pseudo)));
+    try {
+      await read();
+      expect(hide).toHaveBeenLastCalledWith(false);
+      await turn(at(0, 2));
+      await vi.waitFor(() => expect(hide).toHaveBeenLastCalledWith(true));
+      cleanup();
+      expect(hide).toHaveBeenLastCalledWith(false);
+    } finally {
+      styles.mockRestore();
+    }
+  });
+
   it('Android’s Back closes what lies on top, a picture over its word’s meaning alone, and then the book', async () => {
     await read();
     expect(bars).toHaveBeenLastCalledWith(true);

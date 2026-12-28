@@ -30,6 +30,7 @@ import type {
   BackButton,
   PageKeys,
   SystemBarsOver,
+  HideSystemBars,
   DownloadStatus,
   Downloads,
   Handover,
@@ -296,6 +297,7 @@ export interface AppContext {
   pageKeys?: PageKeys;
   /** Plan 4b: only on Android: who made this device. */
   maker?: () => Promise<string>;
+  hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */

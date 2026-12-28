@@ -611,8 +611,18 @@ async function showTools() {
   await until("the reader's buttons", 10 * SECOND, () => page(`!!document.querySelector('.reader-tools')?.getClientRects().length`));
 }
 const tapPage = () => shell('input tap 540 1200');
+/** Android tells once for each app how to leave the full screen, over the page, and takes every key until "Got it". */
+async function acceptFullScreen() {
+  await sleep(2 * SECOND);
+  if (!/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window'))) return;
+  await shell('input tap 926 628');
+  await until('the note about the full screen gone', 6 * SECOND, async () => !/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window')));
+}
 /** Turns as an e-reader's button does, and gives where the book is then. */
 async function turnPages(name, times = 1, isHeld = false) {
+  // The first turn would take the buttons away, and Android's note the turns after it.
+  if (await page(`!!document.querySelector('.reader-tools')?.getClientRects().length`)) await tapPage();
+  await acceptFullScreen();
   const { atMs } = await native();
   const before = await tidePage();
   for (let i = 0; i < times; i++) {
@@ -1892,6 +1902,43 @@ const CHECKS = {
       } finally {
         await setSwitch('E-ink screen', false);
       }
+    },
+  },
+
+  'full-screen': {
+    folder: 'Ebooks',
+    title: "Bard to the edges of the screen, and Android's own bars away while a book is read",
+    async run(note) {
+      const edges = () => page(`(() => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.cssText = 'position:absolute;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
+        const { paddingTop, paddingBottom } = getComputedStyle(probe);
+        probe.remove();
+        const pager = document.querySelector('.reader-pager')?.getBoundingClientRect();
+        return { top: parseFloat(paddingTop), bottom: parseFloat(paddingBottom), page: Math.round(innerHeight * devicePixelRatio), pager: pager && [pager.top, pager.height].join() };
+      })()`);
+      await go('#/library');
+      const screen = Number((await shell('wm size')).match(/x(\d+)\s*$/)[1]);
+      const { top, bottom, page: tall } = await edges();
+      expect(Math.abs(tall - screen) <= 3, `the page is ${tall} px high, the screen ${screen}`);
+      expect(top > 0 && bottom > 0, `Android's bars take ${top} and ${bottom} px`);
+      await openTide('Read');
+      await goToChapter('Fog'); // the first page is a picture, and a tap opens it
+      await showTools();
+      await sleep(SECOND);
+      const shown = await edges();
+      expect(shown.bottom > 0, 'no bars beside the buttons');
+      await tapPage();
+      await until('the bars gone', 6 * SECOND, async () => (await edges()).bottom === 0);
+      await acceptFullScreen();
+      await sleep(SECOND);
+      const { pager } = await edges();
+      expect(pager === shown.pager, `the text moved from ${shown.pager} to ${pager}`);
+      note(`bars of ${top} and ${bottom} px, away over the page, and the text stays where it is`);
+      await shot('full-screen-reading');
+      await key('BACK');
+      await until('the bars back in the library', 10 * SECOND, async () => !(await hasReader()) && (await edges()).bottom > 0);
+      await shot('full-screen-library');
     },
   },
 

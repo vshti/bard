@@ -31,6 +31,7 @@ import type {
   BackButton,
   PageKeys,
   SystemBarsOver,
+  HideSystemBars,
   Downloads,
   FileSinkFactory,
   Handover,
@@ -122,6 +123,7 @@ export interface PlatformImpl {
   pageKeys?: PageKeys;
   /** Plan 4b: only on Android: who made this device. */
   maker?: () => Promise<string>;
+  hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
 }
@@ -467,6 +469,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     systemBarsOver: platform.systemBarsOver,
     pageKeys: platform.pageKeys,
     maker: platform.maker,
+    hideSystemBars: platform.hideSystemBars,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
     getRootIds: () => {
