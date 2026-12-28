@@ -97,14 +97,15 @@ export class Watch {
       const stops = playedOn && look.state === 'PAUSED';
       const from = before.look.ms - NEAR_MS - (stops ? 0 : this.#back);
       const to = before.look.ms + NEAR_MS + heard + since;
-      if ((look.ms < from || look.ms > to) && !this.#isChosen(look)) yield `it jumps from ${clock(before.look.ms)} to ${clock(look.ms)}`;
+      if ((look.ms < from || look.ms > to) && !this.#isChosen(look, since)) yield `it jumps from ${clock(before.look.ms)} to ${clock(look.ms)}`;
       last.set(look.bookId, { look, index: i, until: this.looks[i + 1]?.atMs ?? look.atMs });
     }
   }
-  #isChosen(look) {
+  /** `since`: how long there can have been sound before a wait for more of the file. */
+  #isChosen(look, since) {
     return this.#chosen.some((c) =>
       c.bookId === look.bookId && c.atMs <= look.atMs && look.ms >= c.ms - BACK_FROM_CHOSEN_MS - NEAR_MS
-      && look.ms <= c.ms + NEAR_MS + (look.plays ? (look.atMs - c.atMs) * look.speed : 0));
+      && look.ms <= c.ms + NEAR_MS + (look.plays ? (look.atMs - c.atMs) * look.speed : since));
   }
 
   /** The place the phone sent is where the book stood at the time it gives. */

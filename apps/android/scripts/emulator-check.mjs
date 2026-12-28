@@ -625,6 +625,7 @@ async function turnPages(name, times = 1) {
   for (let i = 0; i < times; i++) {
     await key(name);
     await sleep(1_500);
+    if (i === 0) await acceptFullScreen(); // the buttons go at the first turn
   }
   await until('another page', 10 * SECOND, async () => (await tidePage()) !== before);
   const ms = await tidePlace();
