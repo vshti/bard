@@ -21,11 +21,7 @@ test('the policy alone holds a hostile book, chapter by chapter as it came', asy
     if (at >= 0) seen.splice(at, 1);
   });
   await gotoDemo(page);
-  const chapters = ATTACKS
-    // These lead the frame itself elsewhere. The policy has no say in that: only the cleaner does, and the frame stays
-    // without rights over Bard's page.
-    .filter((a) => a.name !== 'refresh')
-    .map((a) => [a.name, rawChapter(a)] as [string, string]);
+  const chapters = ATTACKS.map((a) => [a.name, rawChapter(a)] as [string, string]);
   await page.evaluate(async (list) => {
     for (const [, source] of list) {
       for (const type of ['application/xhtml+xml', 'text/html']) {

@@ -12,12 +12,19 @@ The library calls itself unstable, so this copy is updated by hand. Everything B
 - A chapter that can't be loaded leaves the page as it was, and says `missing`.
 - `relocate` says whether the reader turned the page (`turn`), also into another chapter.
 - Without `animated`, nothing follows the finger: the page turns when it lifts, 40 px or more to the side.
+- One way through the book at a time: a turn during another does nothing, `goTo` waits, and of several the last counts.
+- A chapter that can't be laid out is `missing` too. Nothing throws after `destroy`.
+- A second finger, or a touch that the system takes over, turns no page.
+- `vw` and `vh` are searched for in a way that no style sheet can make slow.
 - `destroy` ends its size observer. The element is defined once only.
 
 `epub.js`
 - Each load of a chapter counts, so two views can show the same one.
 - No `Object.groupBy` and `Map.groupBy`.
 - Odd metadata doesn't keep a book from opening.
+- Chapters are always read with `loadText(path, type)`, which cleans them, and shown as XHTML, whatever type the book gives. Scripts and pages inside pages are never loaded, and only pictures, fonts and sound are served as they are in the book.
+- Things that name each other in a circle, or are missing, are left out. The first was served uncleaned, the second took the chapter with it.
+- Addresses in style sheets are looked for only as `url("…")`, the way `src/core/reading/css.ts` writes them. No `srcset`.
 - Entries of the reading order that name no file are left out everywhere.
 
 The `.d.ts` files are Bard's and name only what Bard calls.

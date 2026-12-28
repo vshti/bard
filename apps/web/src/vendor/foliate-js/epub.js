@@ -732,6 +732,9 @@ class Loader {
     }
     async createURL(href, data, type, parent) {
         if (!data) return ''
+        // BARD: only what can be a picture, a font or a sound is served as it is in the book.
+        if (![MIME.XHTML, MIME.SVG, MIME.CSS].includes(type) && !/^(?:image|font|audio|video)\/[\w.+-]+$|^application\/[\w.+-]*(?:font|opentype)[\w.+-]*$/.test(type))
+            type = 'application/octet-stream'
         const detail = { data, type }
         Object.defineProperty(detail, 'name', { value: href }) // readonly
         const event = new CustomEvent('data', { detail })
@@ -783,38 +786,38 @@ class Loader {
         if (!item) return null
         const { href, mediaType } = item
 
-        const isScript = MIME.JS.test(item.mediaType)
-        const detail = { type: mediaType, isScript, allow: true}
-        const event = new CustomEvent('load', { detail })
-        this.eventTarget.dispatchEvent(event)
-        const allow = await event.detail.allow
-        if (!allow) return null
-
+        // BARD: a chapter is always read as text, which Bard has cleaned, and shown as XHTML,
+        // whatever the book calls it. Nothing else is ever shown as a page, and no script is loaded.
+        const isChapter = !parents.length
+        const type = isChapter ? MIME.XHTML : (mediaType ?? '').toLowerCase().split(';')[0].trim()
+        if (!isChapter && (MIME.JS.test(type) || type === MIME.HTML || type !== MIME.SVG && /xml$/.test(type)))
+            return null
         const parent = parents.at(-1)
         if (this.#cache.has(href)) return this.ref(href, parent)
-
-        const shouldReplace =
-            (isScript || [MIME.XHTML, MIME.HTML, MIME.CSS, MIME.SVG].includes(mediaType))
-            // prevent circular references
-            && parents.every(p => p !== href)
-        if (shouldReplace) return this.loadReplaced(item, parents)
+        // BARD: a circle was served as it is in the book, uncleaned, and stayed in the cache.
+        if (parents.includes(href)) return null
+        if (isChapter || type === MIME.CSS || type === MIME.SVG)
+            return this.loadReplaced({ ...item, mediaType: type }, parents)
         // NOTE: this can be replaced with `Promise.try()`
         const tryLoadBlob = Promise.resolve().then(() => this.loadBlob(href))
-        return this.createURL(href, tryLoadBlob, mediaType, parent)
+        return this.createURL(href, tryLoadBlob, type, parent)
     }
     async loadHref(href, base, parents = []) {
         if (isExternal(href)) return href
         const path = resolveURL(href, base)
         const item = this.manifest.find(item => item.href === path)
         if (!item) return href
-        return this.loadItem(item, parents.concat(base))
+        // BARD: a picture or a style sheet that can't be had is left out. It took the whole chapter with it.
+        return await this.loadItem(item, parents.concat(base)).catch(e => {
+            console.warn(e)
+        }) ?? 'data:,'
     }
     async loadReplaced(item, parents = []) {
         const { href, mediaType } = item
         const parent = parents.at(-1)
         let str = ''
         try {
-            str = await this.loadText(href)
+            str = await this.loadText(href, mediaType) // BARD: Bard cleans by the type
         } catch (e) {
             return this.createURL(href, Promise.reject(e), mediaType, parent)
         }
@@ -832,13 +835,8 @@ class Loader {
         // parse and replace in HTML
         if ([MIME.XHTML, MIME.HTML, MIME.SVG].includes(mediaType)) {
             let doc = new DOMParser().parseFromString(str, mediaType)
-            // change to HTML if it's not valid XHTML
-            if (mediaType === MIME.XHTML && (doc.querySelector('parsererror')
-            || !doc.documentElement?.namespaceURI)) {
-                console.warn(doc.querySelector('parsererror')?.innerText ?? 'Invalid XHTML')
-                item.mediaType = MIME.HTML
-                doc = new DOMParser().parseFromString(str, item.mediaType)
-            }
+            // BARD: never again as HTML. What was cleaned is always XHTML.
+            if (doc.querySelector('parsererror')) throw new Error(`Damaged: ${href}`)
             // replace hrefs in XML processing instructions
             // this is mainly for SVGs that use xml-stylesheet
             if ([MIME.XHTML, MIME.SVG].includes(item.mediaType)) {
@@ -865,11 +863,7 @@ class Loader {
             for (const el of doc.querySelectorAll('[*|href]:not([href])'))
                 el.setAttributeNS(NS.XLINK, 'href', await this.loadHref(
                     el.getAttributeNS(NS.XLINK, 'href'), href, parents))
-            for (const el of doc.querySelectorAll('[srcset]'))
-                el.setAttribute('srcset', await replaceSeries(el.getAttribute('srcset'),
-                    /(\s*)(.+?)\s*((?:\s[\d.]+[wx])+\s*(?:,|$)|,\s+|$)/g,
-                    (_, p1, p2, p3) => this.loadHref(p2, href, parents)
-                        .then(p2 => `${p1}${p2}${p3}`)))
+            // BARD: no `srcset`, which Bard takes out
             // replace inline styles
             for (const el of doc.querySelectorAll('style'))
                 if (el.textContent) el.textContent =
@@ -888,15 +882,10 @@ class Loader {
         return this.createURL(href, result, mediaType, parent)
     }
     async replaceCSS(str, href, parents = []) {
-        const replacedUrls = await replaceSeries(str,
-            /url\(\s*["']?([^'"\n]*?)\s*["']?\s*\)/gi,
-            (_, url) => this.loadHref(url, href, parents)
-                .then(url => `url("${url}")`))
-        // apart from `url()`, strings can be used for `@import` (but why?!)
-        return replaceSeries(replacedUrls,
-            /@import\s*["']([^"'\n]*?)["']/gi,
-            (_, url) => this.loadHref(url, href, parents)
-                .then(url => `@import "${url}"`))
+        // BARD: the one shape in which Bard writes addresses, `@import` too (src/core/reading/css.ts).
+        // The search for every other shape took minutes for some sheets.
+        return replaceSeries(str, /url\("([^"\n]*)"\)/g,
+            (_, url) => this.loadHref(url, href, parents).then(url => `url("${url}")`))
     }
     // find & replace all possible relative paths for all assets without parsing
     replaceString(str, href, parents = []) {

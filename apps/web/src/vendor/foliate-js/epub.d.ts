@@ -20,7 +20,11 @@ export interface TocEntry {
   subitems?: TocEntry[] | null;
 }
 export interface EpubSource {
-  loadText(path: string): Promise<string | null>;
+  /**
+   * With `type` it is for the page and must come back cleaned: a chapter
+   * (`application/xhtml+xml`, whatever it is), a drawing or a style sheet.
+   */
+  loadText(path: string, type?: string): Promise<string | null>;
   loadBlob(path: string): Promise<Blob>;
   getSize(path: string): number;
 }

@@ -216,6 +216,7 @@ class View {
     #column = true
     #size
     #layout = {}
+    #gone // BARD
     constructor({ container, onExpand }) {
         this.container = container
         this.onExpand = onExpand
@@ -250,8 +251,10 @@ class View {
     }
     async load(src, afterLoad, beforeRender) {
         if (typeof src !== 'string') throw new Error(`${src} is not string`)
-        return new Promise(resolve => {
-            this.#iframe.addEventListener('load', () => {
+        // BARD: a page that can't be laid out rejects. It never settled, and every later turn waited for it.
+        return new Promise((resolve, reject) => {
+            this.#gone = () => reject(new Error('gone'))
+            this.#iframe.addEventListener('load', () => { try {
                 const doc = this.document
                 afterLoad?.(doc)
 
@@ -276,7 +279,7 @@ class View {
                 doc.fonts.ready.then(() => this.expand())
 
                 resolve()
-            }, { once: true })
+            } catch (e) { reject(e) } }, { once: true })
             this.#iframe.src = src
         })
     }
@@ -358,6 +361,7 @@ class View {
         }
     }
     expand() {
+        if (!this.document) return // BARD: gone meanwhile
         const { documentElement } = this.document
         if (this.#column) {
             const side = this.#vertical ? 'height' : 'width'
@@ -415,7 +419,8 @@ class View {
         return this.#overlayer
     }
     destroy() {
-        if (this.document) this.#observer.unobserve(this.document.body)
+        this.#observer.disconnect()
+        this.#gone?.() // BARD
     }
 }
 
@@ -440,6 +445,11 @@ export class Paginator extends HTMLElement {
     #anchor = 0 // anchor view to a fraction (0-1), Range, or Element
     #justAnchored = false
     #locked = false // while true, prevent any further navigation
+    // BARD: one way through the book at a time. Two at once left the engine waiting for a page that was gone.
+    #free = Promise.resolve()
+    #asked = 0
+    #broken = false
+    #destroyed = false
     #styles
     #styleMap = new WeakMap()
     #mediaQuery = matchMedia('(prefers-color-scheme: dark)')
@@ -568,10 +578,12 @@ export class Paginator extends HTMLElement {
         this.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
         this.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
         this.addEventListener('touchend', this.#onTouchEnd.bind(this))
+        this.addEventListener('touchcancel', this.#onTouchCancel.bind(this)) // BARD
         this.addEventListener('load', ({ detail: { doc } }) => {
             doc.addEventListener('touchstart', this.#onTouchStart.bind(this), opts)
             doc.addEventListener('touchmove', this.#onTouchMove.bind(this), opts)
             doc.addEventListener('touchend', this.#onTouchEnd.bind(this))
+            doc.addEventListener('touchcancel', this.#onTouchCancel.bind(this)) // BARD
         })
 
         this.addEventListener('relocate', ({ detail }) => {
@@ -653,9 +665,10 @@ export class Paginator extends HTMLElement {
             detail.data = Promise.resolve(detail.data).then(data => data
                 // unprefix as most of the props are (only) supported unprefixed
                 .replace(/(?<=[{\s;])-epub-/gi, '')
+                // BARD: numbers of a length that can be, as longer ones took minutes
                 // replace vw and vh as they cause problems with layout
-                .replace(/(\d*\.?\d+)vw/gi, (_, d) => parseFloat(d) * w / 100 + 'px')
-                .replace(/(\d*\.?\d+)vh/gi, (_, d) => parseFloat(d) * h / 100 + 'px')
+                .replace(/((?:\d{1,40}\.?|\.)\d{0,40})vw/gi, (_, d) => parseFloat(d) * w / 100 + 'px')
+                .replace(/((?:\d{1,40}\.?|\.)\d{0,40})vh/gi, (_, d) => parseFloat(d) * h / 100 + 'px')
                 // `page-break-*` unsupported in columns; replace with `column-break-*`
                 .replace(/page-break-(after|before|inside)\s*:/gi, (_, x) =>
                     `-webkit-column-break-${x}:`)
@@ -814,22 +827,46 @@ export class Paginator extends HTMLElement {
 
         // BARD: straight to the next chapter, never by way of the empty page beside this one.
         const dir = page <= 0 ? -1 : page >= pages - 1 ? 1 : null
-        if (dir) return this.#cross(dir)
-        return this.#scrollToPage(page, 'snap')
+        return this.#alone(() => dir ? this.#cross(dir) : this.#scrollToPage(page, 'snap'))
+    }
+    // BARD: nothing happens while another way is under way
+    async #alone(go) {
+        if (this.#locked || this.#destroyed) return
+        this.#locked = true
+        let free
+        this.#free = new Promise(resolve => free = resolve)
+        try {
+            return await go()
+        } finally {
+            this.#locked = false
+            free()
+        }
     }
     // BARD: a turn into the chapter before or after. Its `relocate` says so, and a failure puts the page back.
     async #cross(dir) {
-        if (this.#turning) return
+        let moved = false
         this.#turning = true
         try {
             const index = this.#adjacentIndex(dir)
-            const moved = index != null && await this.#goTo({ index, anchor: dir < 0 ? () => 1 : () => 0 })
-            if (!moved) await this.#scrollToAnchor(this.#anchor)
+            moved = index != null && await this.#goTo({ index, anchor: dir < 0 ? () => 1 : () => 0 })
         } finally {
             this.#turning = false
         }
+        if (!moved) await this.#scrollToAnchor(this.#anchor)
+    }
+    // BARD: the system took the touch over, for a gesture of its own.
+    #onTouchCancel() {
+        const moved = this.#touchScrolled
+        this.#touchScrolled = false
+        if (moved && !this.scrolled && this.hasAttribute('animated')) this.#scrollToAnchor(this.#anchor)
     }
     #onTouchStart(e) {
+        // BARD: a second finger makes it no turn, whichever finger lifts first
+        if (e.touches.length > 1) {
+            if (this.#touchState) this.#touchState.pinched = true
+            this.#onTouchCancel()
+            return
+        }
         const touch = e.changedTouches[0]
         this.#touchState = {
             x: touch?.screenX, y: touch?.screenY,
@@ -839,7 +876,7 @@ export class Paginator extends HTMLElement {
     }
     #onTouchMove(e) {
         const state = this.#touchState
-        if (state.pinched) return
+        if (!state || state.pinched) return
         state.pinched = globalThis.visualViewport.scale > 1
         if (this.scrolled || state.pinched) return
         if (e.touches.length > 1) {
@@ -885,7 +922,7 @@ export class Paginator extends HTMLElement {
         // at this point I'm basically throwing `requestAnimationFrame` at
         // anything that doesn't work
         requestAnimationFrame(() => {
-            if (globalThis.visualViewport.scale === 1)
+            if (!this.#destroyed && globalThis.visualViewport.scale === 1)
                 this.snap(this.#touchState.vx, this.#touchState.vy)
         })
     }
@@ -946,6 +983,7 @@ export class Paginator extends HTMLElement {
         return this.#scrollToAnchor(anchor, select ? 'selection' : 'navigation')
     }
     async #scrollToAnchor(anchor, reason = 'anchor') {
+        if (!this.#view?.document) return // BARD: gone meanwhile
         this.#anchor = anchor
         const rects = uncollapse(anchor)?.getClientRects?.()
         // if anchor is an element or a range
@@ -1032,7 +1070,7 @@ export class Paginator extends HTMLElement {
     }
     // BARD: says whether the chapter is there. One that isn't leaves the page as it was.
     async #goTo({ index, anchor, select}) {
-        if (index === this.#index) await this.#display({ index, anchor, select })
+        if (index === this.#index && !this.#broken) await this.#display({ index, anchor, select })
         else {
             let src
             try {
@@ -1048,14 +1086,25 @@ export class Paginator extends HTMLElement {
                 this.setStyles(this.#styles)
                 this.dispatchEvent(new CustomEvent('load', { detail }))
             }
-            await this.#display({ index, src, anchor, onLoad, select })
+            // BARD: one that can't be laid out is missing too
+            try {
+                await this.#display({ index, src, anchor, onLoad, select })
+                this.#broken = false
+            } catch (error) {
+                this.#broken = true
+                if (!this.#destroyed) this.dispatchEvent(new CustomEvent('missing', { detail: { index, error } }))
+                return false
+            }
         }
         return true
     }
+    // BARD: waits for a turn under way instead of doing nothing. Of several that wait the last one counts.
     async goTo(target) {
-        if (this.#locked) return
+        const asked = ++this.#asked
         const resolved = await target
-        if (this.#canGoToIndex(resolved.index)) return this.#goTo(resolved)
+        while (this.#locked) await this.#free
+        if (asked !== this.#asked || !this.#canGoToIndex(resolved?.index)) return false
+        return await this.#alone(() => this.#goTo(resolved)) ?? false
     }
     #scrollPrev(distance) {
         if (!this.#view) return true
@@ -1093,15 +1142,11 @@ export class Paginator extends HTMLElement {
             if (this.sections[index]?.linear !== 'no') return index
     }
     async #turnPage(dir, distance) {
-        if (this.#locked) return
-        this.#locked = true
         // BARD: no fixed wait of 100 ms, and unlocked whatever happens.
-        try {
+        return this.#alone(async () => {
             const shouldGo = await (dir === -1 ? this.#scrollPrev(distance) : this.#scrollNext(distance))
             if (shouldGo) await this.#cross(dir)
-        } finally {
-            this.#locked = false
-        }
+        })
     }
     prev(distance) {
         return this.#turnPage(-1, distance)
@@ -1143,16 +1188,19 @@ export class Paginator extends HTMLElement {
         } else $style.textContent = styles
 
         // NOTE: needs `requestAnimationFrame` in Chromium
-        requestAnimationFrame(() =>
-            this.#background.style.background = getBackground(this.#view.document))
+        requestAnimationFrame(() => {
+            if (this.#view?.document?.body) // BARD: gone meanwhile
+                this.#background.style.background = getBackground(this.#view.document)
+        })
 
         // needed because the resize observer doesn't work in Firefox
-        this.#view?.document?.fonts?.ready?.then(() => this.#view.expand())
+        this.#view?.document?.fonts?.ready?.then(() => this.#view?.expand())
     }
     focusView() {
         this.#view.document.defaultView.focus()
     }
     destroy() {
+        this.#destroyed = true // BARD
         this.#observer.disconnect() // BARD: was `unobserve(this)`, which it never observed
         this.#view?.destroy()
         this.#view = null

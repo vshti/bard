@@ -44,6 +44,9 @@ export function rawChapter(a: Attack): string {
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${a.name}</title>${a.head ?? ''}</head><body>${a.body}<p epub:type="note" id="end">${a.name}, the end.</p></body></html>`;
 }
 
+/** Kinds under which a browser runs what is in a page. */
+const TYPES = ['application/xml', 'text/xml', 'application/xhtml+xml; charset=utf-8', 'Application/XHTML+XML', 'text/html;charset=utf-8', 'image/svg+xml; x=1', 'text/plain'];
+
 export function hostileEpub(): Promise<Uint8Array> {
   return makeEpub({
     title: 'The Hostile Book',
@@ -51,9 +54,12 @@ export function hostileEpub(): Promise<Uint8Array> {
     chapters: [
       ...ATTACKS.map((a) => ({ title: a.name, body: rawChapter(a), raw: true })),
       { title: 'As a web page', path: 'page.html', mediaType: 'text/html', raw: true, body: `<title/><p>before<script>${HIT}</script><img src=x onerror="${HIT_ATTRIBUTE}"><p>after` },
-      { title: 'As other XML', path: 'page.xml', mediaType: 'application/xml', raw: true, body: rawChapter(ATTACKS[0]) },
+      ...TYPES.map((mediaType, i) => ({ title: mediaType, path: `type${i}.${i % 2 ? 'xhtml' : 'xml'}`, mediaType, raw: true, body: rawChapter({ ...ATTACKS[0]!, name: mediaType }) })),
+      // Things that lead back to the chapter itself: the engine served it uncleaned then, the second time.
+      { title: 'A circle', path: 'circle.xhtml', raw: true, body: rawChapter({ name: 'circle', stays: 'p', body: `<script>${HIT}</script><img src="gone.png" alt=""/><img src="circle.xhtml" alt=""/><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a xlink:href="circle.xhtml"><text>x</text></a><use xlink:href="circle.xhtml"/><image xlink:href="gone.png"/></svg>` }) },
+      { title: 'Names', path: 'names.html', mediaType: 'text/html', raw: true, body: '<img name="defaultView" src="gone.png"><img name="body" id="documentElement"><form><input name="childNodes"><p>names, the end.</form>' },
       { title: 'As a drawing', path: 'page.svg', mediaType: 'image/svg+xml', raw: true, body: `<svg xmlns="http://www.w3.org/2000/svg" onload="${HIT_ATTRIBUTE}"><script>${HIT}</script><rect width="50" height="50"/></svg>` },
     ],
-    files: { 'evil.js': HIT, 'outside.css': `@import "${LEAK}?file";` },
+    files: { 'evil.js': HIT, 'a.css': '@import "b.css";', 'b.css': '@import "a.css"; p{background:url(names.html)}', 'outside.css': `@import "${LEAK}?file";` },
   });
 }
