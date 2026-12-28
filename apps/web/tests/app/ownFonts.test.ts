@@ -203,4 +203,32 @@ describe('own fonts', () => {
     await one.fonts.load();
     expect(names(one.fonts)).toEqual(['own-one 1', 'own-two 1']);
   });
+
+  it('a tab adds one while another fetches from Drive', async () => {
+    const remote = new Remote();
+    await (async () => {
+      const a = device(remote);
+      await a.fonts.add([file('Theirs')]);
+      await a.fonts.load();
+    })();
+    const local = new Kv();
+    const [one, two] = [device(remote, { local }), device(remote, { local })];
+    let added: Promise<unknown> | null = null;
+    remote.bad = () => {
+      if (!added) {
+        remote.online = false; // of the second tab nothing gets to Drive yet
+        added = two.fonts.add([file('Mine')]).finally(() => (remote.online = true));
+      }
+      return false;
+    };
+    const get = remote.get.bind(remote);
+    remote.get = async (name) => {
+      const answer = await get(name);
+      await added;
+      return answer;
+    };
+    await one.fonts.load();
+    await one.fonts.load();
+    expect(names(one.fonts)).toEqual(['own-mine 1', 'own-theirs 1']);
+  });
 });

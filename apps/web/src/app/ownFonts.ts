@@ -114,14 +114,20 @@ export function createOwnFonts({ local, remote, mayAsk, loads = loadsFont, urls 
       return job().finally(show);
     });
 
+  /** Read once more: while Drive was asked, another tab may have added one. */
+  async function markSent(id: string): Promise<void> {
+    await read();
+    const k = kept.find((o) => o.id === id);
+    if (k) k.sent = true;
+    await local.set(LIST, kept);
+  }
   async function send(k: Kept): Promise<void> {
     const file = await local.get<Blob>(fileKey(k.id));
     if (!file) return;
     const { id, sent: _, ...facts } = k;
     await remote.put(remoteName(id), JSON.stringify({ ...facts, data: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }));
     await remote.del(goneName(id));
-    k.sent = true;
-    await local.set(LIST, kept);
+    await markSent(id);
   }
   async function fetchOne(id: string): Promise<void> {
     if (kept.length >= MOST || gone.includes(id) || kept.some((k) => k.id === id)) return;
@@ -132,6 +138,8 @@ export function createOwnFonts({ local, remote, mayAsk, loads = loadsFont, urls 
     const bytes = base64ToBytes(said.data);
     if (bytes.length > LARGEST_FONT) return;
     await local.set(fileKey(id), new Blob([bytes]));
+    await read();
+    if (kept.some((k) => k.id === id)) return;
     kept.push({ id, family: said.family, weight: said.weight, italic: said.italic, variable: said.variable, sent: true });
     await local.set(LIST, kept);
   }

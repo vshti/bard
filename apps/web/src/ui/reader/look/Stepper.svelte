@@ -50,13 +50,8 @@
     timer = setTimeout(again, HELD_MS);
   }
   const stop = (): void => clearTimeout(timer);
-  /** No click follows. */
-  function leave(): void {
-    stop();
-    held = false;
-  }
-  function press(by: 1 | -1): void {
-    if (!held) step(by);
+  function press(by: 1 | -1, e: MouseEvent): void {
+    if (!held || e.detail === 0) step(by); // 0: by the keyboard
     held = false;
   }
   $effect(() => stop);
@@ -84,11 +79,11 @@
     <button
       aria-label={`${name}: less`}
       aria-disabled={isLeast}
-      onclick={() => press(-1)}
+      onclick={(e) => press(-1, e)}
       onpointerdown={(e) => hold(-1, e)}
       onpointerup={stop}
-      onpointerleave={leave}
-      onpointercancel={leave}>−</button>
+      onpointerleave={stop}
+      onpointercancel={stop}>−</button>
     <label>
       <input
         type="text"
@@ -104,10 +99,10 @@
     <button
       aria-label={`${name}: more`}
       aria-disabled={isMost}
-      onclick={() => press(1)}
+      onclick={(e) => press(1, e)}
       onpointerdown={(e) => hold(1, e)}
       onpointerup={stop}
-      onpointerleave={leave}
-      onpointercancel={leave}>+</button>
+      onpointerleave={stop}
+      onpointercancel={stop}>+</button>
   </div>
 </div>
