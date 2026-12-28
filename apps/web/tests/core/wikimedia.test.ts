@@ -63,6 +63,15 @@ describe('Wiktionary', () => {
     const gone = { en: [group('Verb', 'past participle of <a href="/wiki/go">go</a>')] };
     expect((await define('gone', 'en', answers({ gone, go: harbour }))).map((e) => e.word)).toEqual(['gone', 'go']);
   });
+  it.each(['deep-sea', "ship's", 'salt & pepper', 'a, b', 'x (y'])('a last link with odd signs: %s', async (link) => {
+    const x = { en: [group('Noun', `A thing of the <a href="/wiki/x">${link.replace('&', '&amp;')}</a>.`)] };
+    expect(await define('x', 'en', answers({ x }))).toHaveLength(1);
+  });
+  it('one spelling without an answer takes nothing from the other', async () => {
+    const f = vi.fn(async (input: RequestInfo | URL) => (String(input).endsWith('/Will') ? new Response(JSON.stringify(harbour)) : new Response('', { status: 503 })));
+    expect((await define('Will', 'en', f)).map((e) => e.word)).toEqual(['Will']);
+    await expect(define('Would', 'en', f)).rejects.toThrow('503');
+  });
   it("the book's language comes first", async () => {
     const both = { en: [group('Noun', 'A present.')], de: [{ ...group('Noun', 'poison'), language: 'German' }] };
     expect((await define('Gift', 'de', answers({ Gift: both })))[0]).toMatchObject({ language: 'German' });
@@ -100,6 +109,7 @@ describe('the picture of Wikipedia', () => {
     const f = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).startsWith('https://fr.') ? page('Ferry', { missing: true }) : page('Ferry'))));
     expect(await pictureOf([entry('Ferry')], 'fre', f)).toMatchObject({ page: 'https://en.wikipedia.org/wiki/Ferry' });
     expect(f).toHaveBeenCalledTimes(2);
+    expect(await pictureOf([{ ...entry('Ferry'), language: 'French' }], 'fr', f)).toBeNull();
     expect(await pictureOf([entry('Turkey'), entry('turkey')], 'en', answers({ turkey: page('Turkey') }))).toBeNull();
   });
   it('of the article with just this name, also in another spelling', async () => {

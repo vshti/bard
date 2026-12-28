@@ -70,6 +70,10 @@ describe('what a note says', () => {
     expect(note(RAISED.replace('12', '11'), lines, 'm1')?.paragraphs).toEqual(['One.']);
     expect(note(RAISED.replace('12', '13'), lines, 'm3')?.paragraphs).toEqual(['Three.']);
   });
+  it('a line that begins with a year or a number is still of the same note', () => {
+    expect(note(RAISED, '<p id="n">12 See Smith, Letters,<br/>1848, p. 3, and Jones.</p>')?.paragraphs.join(' ')).toBe('See Smith, Letters, 1848, p. 3, and Jones.');
+    expect(note(RAISED, '<ul><li id="n"><p>12 A.<br/>1702 was cold.</p></li></ul>')?.paragraphs.join(' ')).toBe('A. 1702 was cold.');
+  });
   it('found by an empty anchor before it', () => expect(note(RAISED, '<div><a id="n"></a><p>The bell.</p><p>Another.</p></div>')?.paragraphs).toEqual(['The bell.']));
   it('found by its number', () => expect(note(RAISED, '<p>11 No.</p><p><a id="n" href="b">12</a> The bell.</p>')?.paragraphs).toEqual(['The bell.']));
   it('a list, a row, and a term with what follows it', () => {

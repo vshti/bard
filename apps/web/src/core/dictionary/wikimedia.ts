@@ -49,7 +49,7 @@ function baseIn(html: string): string | null {
   if (said) return linesOf(said) || null;
   const link = [...body.querySelectorAll('a')].at(-1);
   // "A form of entertainment popular in clubs" is a text like others: it goes on, or begins with an article.
-  if (!link || !new RegExp(`\\bof ${linesOf(link).replace(/[^\p{L}\p{N}\s]/gu, '\\$&')}\\.?$`, 'u').test(linesOf(body)) || !/^(?!(?:an?|the)\b)(?:[\w\s,/()-]*)\b(?:plural|singular|past|present|participle|tense|form|spelling|comparative|superlative|gerund|inflection|possessive|genitive|dative|accusative)\b[^.;:]*\bof\b/i.test(linesOf(body))) return null;
+  if (!link || !linesOf(body).replace(/\.$/, '').endsWith(` of ${linesOf(link)}`) || !/^(?!(?:an?|the)\b)(?:[\w\s,/()-]*)\b(?:plural|singular|past|present|participle|tense|form|spelling|comparative|superlative|gerund|inflection|possessive|genitive|dative|accusative)\b[^.;:]*\bof\b/i.test(linesOf(body))) return null;
   return linesOf(link) || null;
 }
 
@@ -111,10 +111,12 @@ export function define(word: string, tag: string, fetchFn: typeof fetch, signal?
     for (const wanted of new Set([language, 'en', null])) {
       for (const some of spellings) {
         const found: Read[] = [];
+        let missed: unknown;
         for (const w of some) {
-          const read = readEntry(await answer(w), w, wanted);
+          const read = await answer(w).then((a) => readEntry(a, w, wanted), (err: unknown) => void (missed = err));
           if (read) found.push(read);
         }
+        if (!found.length && missed) throw missed;
         if (!found.length) continue;
         const base = found.at(-1)!.base;
         const from = base && !some.includes(base) ? readEntry(await answer(base).catch(() => null), base, wanted) : null;
@@ -153,7 +155,8 @@ export function pictureOf(entries: Entry[], tag: string, fetchFn: typeof fetch, 
       record(list(record(record(await ask(`${from}/w/api.php?${words}`, fetchFn, ends)).query).pages)[0]);
     let site = `https://${language}.wikipedia.org`;
     let page = await pageAt(site);
-    if (page.missing && language !== 'en') page = await pageAt((site = 'https://en.wikipedia.org'));
+    // Only of an English word: another language's can mean something else there.
+    if (page.missing && language !== 'en' && entry.language === 'English') page = await pageAt((site = 'https://en.wikipedia.org'));
     const { title, missing, pageprops, thumbnail } = page;
     if (missing || typeof title !== 'string' || 'disambiguation' in record(pageprops)) return null;
     if (!isSpelling(plainName(title), plainName(entry.word))) return null;

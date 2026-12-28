@@ -85,12 +85,17 @@ function withRest(block: Element): Element {
   return holder;
 }
 
-/** Of notes in one paragraph, a line for each, the part that is this one. Null: it holds just one. */
+/** Of notes in one paragraph, a line for each, the part that is this one. Null: it holds just one. Another one can be led to; a line that only begins with a year is of this one. */
 function lineOf(block: Element, target: Element): Element | null {
   const starts = [...block.querySelectorAll('br')].map((br) => {
     let line = '';
-    for (let next = br.nextSibling; next && next.nodeName.toLowerCase() !== 'br'; next = next.nextSibling) line += next.textContent;
-    return NUMBER.test(line) ? br.nextSibling : null;
+    let isNamed: boolean | null = null;
+    for (let next = br.nextSibling; next && next.nodeName.toLowerCase() !== 'br'; next = next.nextSibling) {
+      line += next.textContent;
+      if (next.nodeType === 1) isNamed ??= next.nodeName.toLowerCase() === 'a' || !!(next as Element).id;
+      else if (textOf(next)) isNamed ??= false;
+    }
+    return isNamed && NUMBER.test(line) ? br.nextSibling : null;
   }).filter((n) => n !== null);
   if (!starts.length) return null;
   const range = block.ownerDocument.createRange();
