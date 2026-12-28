@@ -5,6 +5,7 @@
 import { expect, test } from '@playwright/test';
 import { ATTACKS, rawChapter } from '../../src/dev/hostileEpub';
 import { gotoDemo, openBook } from './helpers';
+import { openEbook, pageText } from './readerHelpers';
 
 // The build leaves the demo's sound out, so it comes from the folder.
 test.beforeEach(({ page }) => page.route('**/demo/audio/*', (route) =>
@@ -60,5 +61,30 @@ test('Bard itself works under the policy, without one report of it', async ({ pa
   await expect.poll(() => page.evaluate(() => document.querySelector('audio')?.currentTime ?? 1)).toBeGreaterThan(0);
   await gotoDemo(page, { scenario: 'first-run' });
   await expect(page.locator('main, .app-shell').first()).toBeVisible();
+  expect(reports).toEqual([]);
+});
+
+test('an ebook is read, searched and dressed under the policy, without one report of it', async ({ page }) => {
+  const reports: string[] = [];
+  page.on('console', (m) => m.type() === 'error' && reports.push(m.text()));
+  page.on('pageerror', (e) => reports.push(e.message));
+  await gotoDemo(page);
+  await openEbook(page, 'Tidewater');
+  await expect.poll(() => pageText(page)).toContain('Map of the Sound');
+  await page.getByRole('button', { name: 'Pinned pages' }).click();
+  await page.getByRole('button', { name: 'Pin this page' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Pinned pages' }).click();
+  await expect(page.getByRole('region', { name: 'Pinned pages' })).toBeVisible();
+  await page.mouse.click(400, 300);
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('searchbox').fill('Marit untied');
+  await page.locator('.reader-hit').first().click();
+  await expect.poll(() => pageText(page)).toContain('Marit untied');
+  const font = page.waitForResponse((r) => r.url().includes('/fonts/') && r.ok());
+  await page.getByRole('button', { name: 'How the page looks' }).click();
+  await page.getByRole('button', { name: 'OpenDyslexic' }).click();
+  await font;
+  await page.waitForTimeout(300);
   expect(reports).toEqual([]);
 });

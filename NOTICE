@@ -1,4 +1,4 @@
-Bard, an audiobook player for your own Google Drive
+Bard, an audiobook player and ebook reader for your own Google Drive
 Copyright (C) 2026 Bard contributors
 
 This program is free software: you can redistribute it and/or modify it under
@@ -10,3 +10,10 @@ WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
 PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 
 The full licence is in the file LICENSE. SPDX-License-Identifier: AGPL-3.0-only
+
+Bard holds these works of others, each under its own licence:
+
+- foliate-js, Copyright (c) 2022 John Factotum, MIT licence: parts of it, changed,
+  in apps/web/src/vendor/foliate-js (its README lists the changes)
+- The fonts Literata, Atkinson Hyperlegible and OpenDyslexic, in
+  apps/web/public/fonts, with the licence of each beside it
