@@ -1,0 +1,27 @@
+/** What Bard uses of foliate-js's page view (see README.md). */
+import type { EPUB } from './epub';
+
+export interface Relocated {
+  reason: 'page' | 'snap' | 'scroll' | 'navigation' | 'anchor' | 'selection' | null;
+  range: Range;
+  index: number;
+  fraction?: number;
+  size?: number;
+  /** The reader turned the page, also into another chapter. */
+  turn: boolean;
+}
+type Anchor = number | Range | Element | null;
+/** `foliate-paginator`. Events: `load` {doc, index}, `relocate` {@link Relocated}, `missing` {index, error}. */
+export class Paginator extends HTMLElement {
+  open(book: Pick<EPUB, 'sections' | 'dir' | 'transformTarget'>): void;
+  goTo(target: { index: number; anchor?: Anchor | ((doc: Document) => Anchor) }): Promise<boolean | undefined>;
+  next(distance?: number): Promise<void>;
+  prev(distance?: number): Promise<void>;
+  setStyles(styles: [before: string, after: string]): void;
+  getContents(): Array<{ index: number; doc: Document }>;
+  focusView(): void;
+  destroy(): void;
+  readonly page: number;
+  readonly pages: number;
+  readonly scrolled: boolean;
+}
