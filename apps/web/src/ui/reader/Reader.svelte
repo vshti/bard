@@ -16,7 +16,7 @@
   import { dropLeftStep, historyStep } from '../historyStep';
   import Icon from '../icons/Icon.svelte';
   import { bookPosition } from './position';
-  import { authState, getAppContext, indexEntries, library, libraryStatus, type Bookmark } from '../stores/app';
+  import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import ContentsSheet from './ContentsSheet.svelte';
@@ -292,6 +292,7 @@
     const now = opened;
     if (!now || !isNarrated) return;
     return untrack(() => {
+      noteUse(ctx, bookId, 'read');
       const leave = ctx.voice.attach(now, () => shown);
       const stop = ctx.voice.state.subscribe(hear);
       return () => {
@@ -357,7 +358,9 @@
   /** The player comes when the voice speaks; until then the page stays, also when it can't. */
   async function listen(): Promise<void> {
     if (!said.playing) await play();
-    if (!gone && said.playing) onListen?.();
+    if (gone || !said.playing) return;
+    noteUse(ctx, bookId, 'listen');
+    onListen?.();
   }
 
   const voiceText = $derived.by((): string | null => {

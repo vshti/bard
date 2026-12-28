@@ -15,6 +15,8 @@ import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
+import AskHow from './ui/components/AskHow.svelte';
+import ListenNotice from './ui/components/ListenNotice.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -29,7 +31,7 @@ import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
-import { notePlayerEntry, playerLayer, setUnder, type LayerPhase } from './ui/playerLayer';
+import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
 
 // Hash router (plan Task 15, A15 routes; plan 1.1 Task 2 guard). At ≥900px:
 // sidebar + desktop player bar; below: tab bar + mini player (plan 1.1 Task 8).
@@ -98,7 +100,7 @@ function follow(): void {
     underHash = '#/';
   }
   setUnder(underHash);
-  if (!booting && !bootError) playerLayer.routeChanged(open, standsAlone(before) || standsAlone(route));
+  if (!booting && !bootError) playerLayer.routeChanged(open, standsAlone(before) || standsAlone(route) || (isLayer(before) && isLayer(route)));
 }
 
 /** The page's scrollbar goes while the player is there; its room stays, so nothing under it moves. */
@@ -257,6 +259,7 @@ $effect(() => {
       {/if}
 
       <PhoneNotices />
+      <ListenNotice />
 
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
@@ -305,7 +308,7 @@ $effect(() => {
   {#if !booting && !bootError && route.name === 'read'}
     <!-- Late, as most starts of Bard are for listening. -->
     {#await import('./ui/reader/Reader.svelte') then { default: Reader }}
-      {#key route.bookId}<Reader bookId={route.bookId} {opener} onClose={closeBook} />{/key}
+      {#key route.bookId}<Reader bookId={route.bookId} {opener} onClose={closeBook} onListen={() => swapLayer('#/player')} />{/key}
     {:catch}
       <div class="no-reader" role="alert">
         <p>Bard couldn't load the reader. Check your connection, then try again.</p>
@@ -314,7 +317,7 @@ $effect(() => {
       </div>
     {/await}
   {/if}
-  {#if !booting}<EbookSheet /><EditHost /><ConflictHost /><TintHost />{/if}
+  {#if !booting}<EbookSheet /><AskHow /><EditHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>

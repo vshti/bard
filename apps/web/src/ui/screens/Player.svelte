@@ -32,11 +32,14 @@
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
+  import { isEbook } from '../../core/types';
   import { orderedSeriesAudiobooks } from '../libraryView';
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
   import { draggable } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
-  import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, travelDistance, type LayerPhase } from '../playerLayer';
+  import ReadListen from '../components/ReadListen.svelte';
+  import { readerHash } from '../router';
+  import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, swapLayer, travelDistance, type LayerPhase } from '../playerLayer';
   import {
     controllerState,
     coverUrls,
@@ -66,6 +69,9 @@
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
+  const canRead = $derived(!!book && isEbook(book) && $platformHas.reader && !entry?.ebook?.locked);
+  /** Plan 4.3: Play makes no sound then, and this says why. */
+  const pastSound = $derived(st?.over ? 'Nothing is spoken after your page' : '');
   const chapters = $derived(entry?.chapters ?? []);
   const author = $derived(entry?.meta?.author);
   const bookNumber = $derived((() => {
@@ -458,7 +464,11 @@
           <section class="player-main">
             <header class={['player-top', resting ? 'ctl-hidden' : ''].join(' ')}>
               {@render collapseButton()}
+              {#if canRead && book}
+                <div class="player-switch"><ReadListen mode="listen" onRead={() => swapLayer(readerHash(book.id))} /></div>
+              {:else}
               <span class="player-series">{series ? `${series.title} · Book ${bookNumber}` : (book?.title ?? '')}</span>
+              {/if}
               {#if book}
                 {#if !$isWide}{@render chapterListButton()}{/if}
                 <button class="player-more" aria-label="Book menu" bind:this={moreBtnEl} onclick={openBookMenu}>
@@ -487,7 +497,7 @@
               <!-- Plan 1.3 Task 7/8: focus view (chapter + book percentage)
                    crossfade over the controls while they hide. -->
               <div class="focus-info" aria-hidden="true">
-                <p class="fi-chapter">{$silenceText || chapterLine}</p>
+                <p class="fi-chapter">{$silenceText || pastSound || chapterLine}</p>
                 <div class="fi-hair"><span style={`--p: ${chPct}%`}></span></div>
                 <p class="fi-pct">{bookPct}% of book</p>
               </div>
@@ -496,7 +506,7 @@
                   <BookProgress locked={!opened} onDragStart={() => (dragging = true)} onDragEnd={() => (dragging = false)} />
                   <div class="player-pill-row">
                     <button class="player-pill" aria-label="Chapters" onclick={(e) => openChapters(e.currentTarget)}>
-                      <span class="pill-text">{$silenceText || pillText}</span>
+                      <span class="pill-text">{$silenceText || pastSound || pillText}</span>
                       <Icon name="chevron-down" size={14} />
                     </button>
                   </div>

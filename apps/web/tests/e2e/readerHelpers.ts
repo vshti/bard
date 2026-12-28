@@ -4,7 +4,12 @@ import { expect, type Page } from '@playwright/test';
 export async function openEbook(page: Page, title: string): Promise<void> {
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
-  await expect(page.locator('.reader-line').first()).toContainText('chapter');
+  // The first tap on a narrated one asks.
+  const line = page.locator('.reader-line').first();
+  const read = page.locator('.ask-how').getByRole('button', { name: 'Read' });
+  await expect(line.or(read)).toBeVisible();
+  if (await read.isVisible()) await read.click();
+  await expect(line).toContainText('chapter');
 }
 /** What is on the page, as text. */
 export const pageText = (page: Page): Promise<string> =>

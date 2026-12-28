@@ -195,12 +195,12 @@ it('has its own title from the first paint of the next start', async () => {
   expect(get(library).books[EBOOK]!.title).toBe('Emma');
 });
 
-it('is never opened as audio, also not by an old copy of the book from before its file became an ebook', async () => {
+it('without narration is never opened as audio, also not by an old copy of the book from before its file became an ebook', async () => {
   const app = await bootDevice(drive, newDevice('A'));
   await openPlain(app);
   const book = get(library).books[EBOOK]!;
-  await expect(app.ctx.openBook(book)).rejects.toThrow('ebook');
-  await expect(app.ctx.openBook({ ...book, epub: undefined })).rejects.toThrow('ebook');
+  await expect(app.ctx.openBook(book)).rejects.toThrow('silent');
+  await expect(app.ctx.openBook({ ...book, epub: undefined })).rejects.toThrow('silent');
   expect(app.ctx.controller.currentBookId).toBe(BOOK);
   expect(places().filter((name) => name.includes(EBOOK))).toEqual([]);
 });

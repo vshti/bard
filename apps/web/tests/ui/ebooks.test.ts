@@ -6,6 +6,7 @@ import { get } from 'svelte/store';
 import '@testing-library/jest-dom/vitest';
 import {
   DEFAULT_SETTINGS,
+  askedHow,
   continueBook,
   controllerState,
   coverUrls,
@@ -98,7 +99,7 @@ beforeEach(async () => {
   platformHas.update((has) => ({ ...has, reader: true }));
   const services = { canMerge: () => true, loadBookmarks: async () => [] };
   const scanner = { cached: async () => ({ trees: [], old: [] }) };
-  setAppContext({ openBook, dropOpening, services, scanner, getRootIds: () => [], controller: { playOpened } } as unknown as AppContext);
+  setAppContext({ openBook, dropOpening, local: { get: async () => undefined, set: async () => {} }, services, scanner, getRootIds: () => [], controller: { playOpened } } as unknown as AppContext);
   openBook.mockClear();
   playOpened.mockClear();
 });
@@ -288,7 +289,7 @@ describe('in a series', () => {
     cleanup();
     render(SeriesScreen, { seriesId: 'ember' });
     await fireEvent.click(screen.getByRole('button', { name: 'Tidewater · Ebook with narration · #0' }));
-    expect(location.hash).toBe('#/read/narrated');
+    await vi.waitFor(() => expect(get(askedHow)).toBe('narrated'));
     expect(openBook).not.toHaveBeenCalled();
   });
 });
