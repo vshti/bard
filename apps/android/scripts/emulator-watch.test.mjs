@@ -127,6 +127,15 @@ test('killed: up to fifteen seconds are heard again, when the check says so', ()
   killed.watch.mayRepeat(17_000);
   after(killed).right();
 });
+test('a chosen place, a first sound from there, and then a wait for more of the file', () => {
+  const then = (at) => {
+    const run = new Run().plays(0, 4, 0).paused(6, 5.3);
+    run.watch.chose('one', 50_000);
+    return run.paused(30, 5.3).look(32.2, at, { state: 'BUFFERING', speed: 0 }).plays(34, 44, at + 1.8).drive(44, at + 11.8).expects(at + 11.8);
+  };
+  then(52.022).right();
+  then(55).wrong(/jumps from 5\.3 s to 55\.0 s/);
+});
 test("the iPad's place, and Undo", () => {
   const run = new Run().plays(0, 32, 0).paused(34, 32.9).drive(32.9, 32.9);
   run.watch.chose('one', 300_000);
