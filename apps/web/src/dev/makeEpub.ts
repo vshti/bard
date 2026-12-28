@@ -46,11 +46,18 @@ export interface EpubChapter {
   aside?: boolean;
   /** Not in the contents. */
   unlisted?: boolean;
+  /** Its narration (plan 4.3): what is in the `<body>` of its timing file, `<path>.smil`. */
+  smil?: string;
+}
+
+/** The pieces of a timing file: `[id, begin, end]` in seconds, of the sound at `audio`. Without an end none is given. */
+export function smilOf(chapter: string, audio: string, clips: Array<[id: string, begin: number, end?: number]>): string {
+  return clips.map(([id, begin, end]) => `<par><text src="${chapter}#${id}"/><audio src="${audio}" clipBegin="${begin}s"${end === undefined ? '' : ` clipEnd="${end}s"`}/></par>`).join('');
 }
 
 const TYPES: Record<string, string> = {
   css: 'text/css', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
-  xhtml: 'application/xhtml+xml', html: 'text/html', woff2: 'font/woff2', js: 'text/javascript', mp3: 'audio/mpeg',
+  xhtml: 'application/xhtml+xml', html: 'text/html', woff2: 'font/woff2', js: 'text/javascript', mp3: 'audio/mpeg', wav: 'audio/wav',
 };
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -169,6 +176,8 @@ export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
   const opfPath = o.opfPath ?? 'OEBPS/content.opf';
   const folder = opfPath.slice(0, opfPath.lastIndexOf('/') + 1);
   const narrated = o.narrationMs !== undefined;
+  /** A timing file and sound only to look like one. */
+  const hasStandIn = narrated && !o.chapters?.some((c) => c.smil !== undefined);
   const extension = o.cover?.mime.split('/')[1] ?? '';
   const coverHref = `images/cover.${extension}`;
 
@@ -197,11 +206,12 @@ export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
   const manifest = [
     `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
     ...chapters.map((c, i) =>
-      `<item id="ch${i + 1}" href="${escape(encodeURI(c.path))}" media-type="${c.mediaType ?? 'application/xhtml+xml'}"${narrated && i === 0 ? ' media-overlay="smil1"' : ''}/>`),
+      `<item id="ch${i + 1}" href="${escape(encodeURI(c.path))}" media-type="${c.mediaType ?? 'application/xhtml+xml'}"${c.smil !== undefined ? ` media-overlay="overlay${i + 1}"` : hasStandIn && i === 0 ? ' media-overlay="smil1"' : ''}/>`),
+    ...chapters.flatMap((c, i) => (c.smil === undefined ? [] : [`<item id="overlay${i + 1}" href="${escape(encodeURI(c.path))}.smil" media-type="application/smil+xml"/>`])),
     ...Object.keys(o.files ?? {}).map((path, i) =>
       `<item id="file${i + 1}" href="${escape(encodeURI(path))}" media-type="${TYPES[path.split('.').at(-1)!] ?? 'application/octet-stream'}"/>`),
   ];
-  if (narrated) {
+  if (hasStandIn) {
     manifest.push(
       `<item id="smil1" href="ch1.smil" media-type="application/smil+xml"/>`,
       `<item id="audio1" href="ch1.mp3" media-type="audio/mpeg"/>`,
@@ -240,7 +250,11 @@ export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
   entries[`${folder}nav.xhtml`] = page(`<nav epub:type="toc"><ol>${listed.join('')}</ol></nav>`);
   for (const c of chapters) entries[folder + c.path] = c.raw ? c.body : page(c.body, c.title, c.head);
   for (const [path, content] of Object.entries(o.files ?? {})) entries[folder + path] = content;
-  if (narrated) {
+  for (const c of chapters) {
+    if (c.smil !== undefined) entries[`${folder}${c.path}.smil`] = `<?xml version="1.0" encoding="UTF-8"?>
+<smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" version="3.0"><body>${c.smil}</body></smil>`;
+  }
+  if (hasStandIn) {
     entries[`${folder}ch1.smil`] = `<?xml version="1.0" encoding="UTF-8"?>
 <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body><par><text src="ch1.xhtml#p1"/><audio src="ch1.mp3"/></par></body></smil>`;
     entries[`${folder}ch1.mp3`] = new Uint8Array(16);

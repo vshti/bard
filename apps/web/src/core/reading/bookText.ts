@@ -1,7 +1,7 @@
 /** The text of a whole book: how long its chapters are, and search (plan 4.2 Task 2). */
 import { cleanChapter } from './clean';
 import { NotOnDeviceError, type EbookFiles } from './ebookFiles';
-import { countUnits, PICTURE_UNITS, type Chapter, type TextPlace } from './units';
+import { BLOCKS, countUnits, PICTURE_UNITS, type Chapter, type TextPlace } from './units';
 
 /** A moment when the page has nothing else to do. */
 const idle = (): Promise<void> =>
@@ -62,10 +62,6 @@ export interface Hit {
 export const MOST_HITS = 500;
 const MOST_IN_CHAPTER = 200;
 const AROUND = 40;
-const BLOCKS = new Set([
-  'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'dd', 'div', 'dl', 'dt', 'figcaption', 'figure', 'footer', 'h1', 'h2',
-  'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
-]);
 /** Between two blocks: no word goes across. */
 const BORDER = '\n';
 

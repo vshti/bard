@@ -12,11 +12,21 @@ export class BadZipError extends Error {
   override name = 'BadZipError';
 }
 
+/** Where an entry's bytes are in the file, for reading them without this. */
+export interface Located {
+  at: number;
+  packed: number;
+  size: number;
+  /** 0: as they are. 8: packed with deflate. */
+  method: 0 | 8;
+}
+
 export interface ZipFile {
   names(): string[];
   has(name: string): boolean; // exact, else percent-decoded
   size(name: string): number; // unpacked, as the file says; 0 without the entry
   read(name: string, most?: number): Promise<Uint8Array>; // most: 32 MiB unpacked
+  locate(name: string): Promise<Located>;
 }
 
 interface Entry {
@@ -26,6 +36,8 @@ interface Entry {
   size: number;
   /** Where the entry's own header starts. */
   header: number;
+  /** How long its name is, in bytes. */
+  name: number;
 }
 
 const DEFAULT_MOST = 32 * 1024 * 1024;
@@ -122,6 +134,7 @@ function readDirectory(directory: Uint8Array): Map<string, Entry> {
       packed: v.getUint32(at + 20, true),
       size: v.getUint32(at + 24, true),
       header: v.getUint32(at + 42, true),
+      name: nameEnd - at - 46,
     };
     widen(entry, directory.subarray(nameEnd, extraEnd));
     entries.set(decoder.decode(directory.subarray(at + 46, nameEnd)), entry);
@@ -131,9 +144,9 @@ function readDirectory(directory: Uint8Array): Map<string, Entry> {
 }
 
 /** Unpacks a chunk at a time and stops at the first byte too many. */
-async function inflate(reader: RangeReader, start: number, packed: number, size: number): Promise<Uint8Array> {
-  let at = start;
-  let held = new Uint8Array(0); // read from the file, not yet unpacked
+async function inflate(reader: RangeReader, start: number, packed: number, size: number, read: Uint8Array): Promise<Uint8Array> {
+  let held = new Uint8Array(read); // read from the file, not yet unpacked
+  let at = start + held.length;
   let readerFailed: { error: unknown } | undefined;
   const source = new ReadableStream<Uint8Array<ArrayBuffer>>({
     async pull(controller) {
@@ -171,20 +184,32 @@ async function inflate(reader: RangeReader, start: number, packed: number, size:
   return out;
 }
 
-async function readEntry(reader: RangeReader, entry: Entry, most: number): Promise<Uint8Array> {
+/** More room than an entry's own header takes beside its name, in nearly every file. */
+const EXTRA = 256;
+
+/** The entry's place, and what of it came with its header: `ahead` bytes were asked for. */
+async function locateEntry(reader: RangeReader, entry: Entry, ahead: number): Promise<{ start: number; read: Uint8Array }> {
   if (entry.flags & 1) throw new BadZipError('encrypted');
   if (entry.method !== 0 && entry.method !== 8) throw new BadZipError('unknown packing');
+  if (entry.method === 0 && entry.packed !== entry.size) throw new BadZipError('wrong length');
+  const head = await exact(reader, entry.header, Math.max(30, Math.min(30 + entry.name + EXTRA + ahead, reader.size - entry.header)));
+  const local = view(head);
+  if (local.getUint32(0, true) !== LOCAL) throw new BadZipError('no entry header');
+  // It may be longer than the directory's line.
+  const length = 30 + local.getUint16(26, true) + local.getUint16(28, true);
+  const start = entry.header + length;
+  if (start + entry.packed > reader.size) throw new BadZipError('points outside the file');
+  return { start, read: head.subarray(length, length + entry.packed) };
+}
+
+async function readEntry(reader: RangeReader, entry: Entry, most: number): Promise<Uint8Array> {
   // Before anything is allocated or read.
   if (entry.size > most) throw new BadZipError('too large');
-  if (entry.method === 0 && entry.packed !== entry.size) throw new BadZipError('wrong length');
   // Deflate hardly grows data. Far more than that is blocks that give nothing, read for nothing.
   if (entry.packed > 2 * entry.size + 1024) throw new BadZipError('packed too large');
-  // The entry's own header may be longer than its directory line.
-  const local = view(await exact(reader, entry.header, 30));
-  if (local.getUint32(0, true) !== LOCAL) throw new BadZipError('no entry header');
-  const start = entry.header + 30 + local.getUint16(26, true) + local.getUint16(28, true);
-  if (start + entry.packed > reader.size) throw new BadZipError('points outside the file');
-  return entry.method === 0 ? exact(reader, start, entry.size) : inflate(reader, start, entry.packed, entry.size);
+  const { start, read } = await locateEntry(reader, entry, entry.method === 0 ? entry.size : Math.min(entry.packed, CHUNK));
+  if (entry.method === 8) return inflate(reader, start, entry.packed, entry.size, read);
+  return read.length === entry.size ? read.slice() : exact(reader, start, entry.size);
 }
 
 function decoded(name: string): string {
@@ -207,6 +232,12 @@ export async function openZip(reader: RangeReader): Promise<ZipFile> {
       const entry = find(name);
       if (!entry) throw new BadZipError('entry missing');
       return readEntry(reader, entry, most);
+    },
+    async locate(name) {
+      const entry = find(name);
+      if (!entry) throw new BadZipError('entry missing');
+      const { start } = await locateEntry(reader, entry, 0);
+      return { at: start, packed: entry.packed, size: entry.size, method: entry.method as 0 | 8 };
     },
   };
 }

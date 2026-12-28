@@ -19,6 +19,9 @@ function filesOf(texts: Record<string, string | Error>): EbookFiles {
     keep: async () => {},
     chapters: undefined,
     rememberChapters: async () => {},
+    locate: async () => ({ at: 0, packed: 0, size: 0, method: 0 as const }),
+    narration: async () => undefined,
+    rememberNarration: async () => {},
   };
 }
 const never = new AbortController().signal;
