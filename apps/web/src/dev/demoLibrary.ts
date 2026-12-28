@@ -127,7 +127,7 @@ export async function buildDemoEbooks(
   };
   return folder(DEMO_EBOOKS_ROOT, 'Ebooks', null, [
     await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow', ...PAPER_COMPASS }),
-    await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000, ...TIDEWATER }),
+    await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000, ...TIDEWATER() }),
     await add(DEMO_IDS.locked, 50, { title: 'The Glass Orchard', author: 'Mira Holt', drm: true }),
   ]);
 }
