@@ -1873,6 +1873,19 @@ const CHECKS = {
       expect(!(await page(`document.documentElement.classList.contains('e-ink')`)), 'the mode is on, on a device that is no e-reader');
       await setSwitch('E-ink screen', true);
       try {
+        // Android draws its clock and battery dark where Bard says that what lies under them is light.
+        const darkIcons = async () => {
+          const windows = (await shell('dumpsys window windows')).split(/\n(?=\s*Window #\d+ )/);
+          const bard = windows.find((w) => w.split('\n')[0].includes(`${APP}/`) && w.includes('mAttrs='));
+          expect(bard, "no window of Bard in Android's list");
+          return bard.match(/mAttrs=[^]*?\n\s*\w+=/)?.[0].includes('LIGHT_STATUS_BARS') ?? false;
+        };
+        await until('dark icons over white', 5 * SECOND, darkIcons);
+        await setSwitch('White on black', true);
+        await until('light icons over black', 5 * SECOND, async () => !(await darkIcons()));
+        await shot('e-ink-white-on-black');
+        await setSwitch('White on black', false);
+        await until('dark icons over white again', 5 * SECOND, darkIcons);
         await openTide('Read');
         await speak();
         await sleep(3 * SECOND);
