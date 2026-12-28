@@ -110,6 +110,23 @@ class NarratedPlaybackTest {
         }
     }
 
+    @Test fun playAfterTheEndSaysOnlyTheLastWordsAgain() = bard {
+        read(page("E1!OPS/two & three.xhtml", 540_000), false)
+        session.play()
+        pass(200_000)
+        assertEquals(PlayState.Ended, state)
+        val end = kept!!.second!!
+        val text = keep.state!!.run { kept ?: known!!.record }.bookPositionMs
+        session.play()
+        pass(3_000)
+        session.pause()
+        now()
+        val again = keep.state!!.run { kept ?: known!!.record }
+        assertEquals(C, again.partFileId)
+        assertTrue("from ${again.partOffsetMs} after $end", again.partOffsetMs!! > end - 200_000 && again.partOffsetMs!! > 6_000)
+        assertEquals(text, again.bookPositionMs)
+    }
+
     @Test fun withoutItsTableItDoesNotPlay() = bard {
         opens()
         playback.putHandoff(handoff { narrated() }).await()

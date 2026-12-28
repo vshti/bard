@@ -430,8 +430,10 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
         }
         // Later than all that is known, as the date can be set back (R17).
         val listenedMs = maxOf(p.atMs, (state.latest[book.id] ?: 0) + 1)
+        // Without the narration the time in an ebook's text can't be told: the one before is nearer than the time in its sound.
+        val bookMs = if ('!' in file && book.files.narration == null) last?.bookPositionMs ?: 0 else storedMs(p.partIndex, offsetMs, book.files)
         val place = KeptPlace(
-            file, offsetMs, storedMs(p.partIndex, offsetMs, book.files), p.speed, p.finished || finished,
+            file, offsetMs, bookMs, p.speed, p.finished || finished,
             isoOf(listenedMs), state.base,
         )
         return saved(change(state.copy(kept = place, followed = false, latest = state.latest + (book.id to listenedMs))))

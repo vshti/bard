@@ -88,6 +88,9 @@ class Narration private constructor(
     /** The time in the text of a place in the sound, as a record holds it. */
     fun textMsOf(partFileId: String, offsetMs: Long): Long = toText(InBook(partFileId, offsetMs, 0)).bookPositionMs
 
+    /** Where the last words in a sound begin. */
+    fun lastWordsIn(partFileId: String): Long = fileAt[partFileId]?.let { inFile[it].lastOrNull() }?.let { begin[it].toLong() } ?: 0
+
     override fun equals(other: Any?) = other is Narration && other.key == key
     override fun hashCode() = key.hashCode()
 

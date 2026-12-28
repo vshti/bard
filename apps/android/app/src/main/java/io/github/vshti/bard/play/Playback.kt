@@ -991,7 +991,7 @@ class Playback(
         starting = null
         dropOldTimer()
         val to = when {
-            atEnd -> Spot(at.partIndex, 0) // as an audio element does
+            atEnd -> onceMore(at.partIndex)
             rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let { spotAfter(-it) }
             else -> null
         }
@@ -1010,6 +1010,9 @@ class Playback(
             engine.load(fileIds, at, play = true)
         }
     }
+
+    /** Play at the end: from the start of the file, as an audio element does. An ebook goes on after it, so there only the last words are said again. */
+    private fun onceMore(partIndex: Int) = Spot(partIndex, files.run { narration?.lastWordsIn(parts[partIndex].fileId) } ?: 0)
 
     private fun jumpForPlay(to: Spot) {
         before = before ?: at
@@ -1189,7 +1192,7 @@ class Playback(
             if (at.offsetMs > lengthMs + PAST_END_MS) {
                 jumpForPlay(Spot(partIndex, maxOf(0, lengthMs - BEFORE_END_MS)))
             } else if (last && fromRest && at.offsetMs >= lengthMs - AT_END_MS) {
-                jumpForPlay(Spot(partIndex, 0))
+                jumpForPlay(onceMore(partIndex))
             }
         }
         changed()
