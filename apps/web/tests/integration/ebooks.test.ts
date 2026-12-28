@@ -96,17 +96,18 @@ it("a shortcut to an EPUB, found by a refresh, has its target's size, and its en
   expect(entries).toHaveProperty('e-target');
 });
 
-describe('no place is ever written for it', () => {
-  it('not by listening to another book, nor by marking it finished', async () => {
+describe('no place is written for it by anything but reading', () => {
+  it('not by listening to another book; marked finished, it says so and names no page', async () => {
     const app = await bootDevice(drive, newDevice('A'));
     await openPlain(app);
     await app.ctx.controller.seekBook(1000);
     await app.ctx.controller.saveNow();
-    for (const finished of [true, false]) await app.ctx.services.markFinished(EBOOK, finished);
     await app.ctx.sync.flush();
     expect(places()).toEqual([`progress/${BOOK}.json`]);
-    expect((await app.ctx.local.keys('progress/')).filter((k) => k.includes(EBOOK))).toEqual([]);
-    expect(get(progressByBook)[EBOOK]).toBeUndefined();
+    for (const finished of [true, false]) {
+      await app.ctx.services.markFinished(EBOOK, finished);
+      expect(get(progressByBook)[EBOOK]).toMatchObject({ finished, partFileId: '', partOffsetMs: 0, bookPositionMs: 0 });
+    }
     expect([...get(downloadedIds)]).toEqual([]);
   });
 
