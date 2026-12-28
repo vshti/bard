@@ -284,10 +284,28 @@ describe('by the sentence', () => {
     expect(d.state().sentence).toBe(before);
   });
 
+  it('a speed chosen on the page counts from the next Play on, and is stored with the page', async () => {
+    const d = await reader(1, 1000);
+    d.voice.setSpeed(1.5);
+    expect(d.state().speed).toBe(1.5);
+    await d.turn(1, 1500);
+    expect(d.local().speed).toBe(1.5);
+    d.voice.setSpeed(2);
+    await listen(d);
+    expect(d.player.sources.length).toBeGreaterThan(0);
+    expect(d.state().speed).toBe(2);
+    expect(d.sound.rate).toBe(2);
+    d.voice.pause();
+    await settle();
+    d.voice.setSpeed(1);
+    await d.turn(1, 2000);
+    expect(d.local().speed).toBe(1);
+  });
+
   it('knows no page of a book whose reader closed', async () => {
     const d = await reader(1, PAGE);
     d.close();
-    expect(d.state()).toEqual({ bookId: null, playing: false, sentence: null, status: 'ready' });
+    expect(d.state()).toMatchObject({ bookId: null, playing: false, sentence: null, status: 'ready' });
     await d.voice.play();
     await d.voice.skip(1);
     expect(d.playing()).toBeFalsy();

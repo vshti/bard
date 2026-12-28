@@ -8,6 +8,7 @@
     look,
     own,
     canTwoColumns,
+    isNarrated = false,
     onChange,
     onClose,
   }: {
@@ -16,6 +17,7 @@
     /** Only for this book. */
     own: boolean;
     canTwoColumns: boolean;
+    isNarrated?: boolean;
     onChange: (look: Look, own: boolean) => void;
     onClose: () => void;
   } = $props();
@@ -77,6 +79,12 @@
     {#if look.flow === 'pages'}
       {@render choice('Turning', 'animate', [[true, 'Slides'], [false, 'At once']])}
       {#if canTwoColumns}{@render choice('Columns', 'columns', [[1, 'One'], [2, 'Two']])}{/if}
+    {/if}
+    {#if isNarrated}
+      <label class="look-own">
+        <span>Mark the spoken sentence</span>
+        <input type="checkbox" role="switch" checked={look.voiceMark} onchange={(e) => set({ voiceMark: e.currentTarget.checked })} />
+      </label>
     {/if}
     <label class="look-own">
       <span>Only for this book</span>

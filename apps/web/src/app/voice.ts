@@ -28,6 +28,7 @@ export interface VoiceState {
   /** The one that is spoken, or was last: Play goes on with it while the page shows it. */
   sentence: Sentence | null;
   status: VoiceStatus;
+  speed: number;
 }
 
 export interface Voice {
@@ -39,6 +40,8 @@ export interface Voice {
   pause(): void;
   /** To the next sentence, or back: in a sentence that has gone on for a moment, to its start. Gives where it went, if anywhere. */
   skip(by: 1 | -1): Promise<Sentence | null>;
+  /** For this book. While it isn't in the player, it counts from the next Play on. */
+  setSpeed(rate: number): void;
   /** The sentence spoken now, while this book plays. */
   spokenNow(bookId: string): Sentence | null;
 }
@@ -75,11 +78,11 @@ export function isOn(s: Sentence, page: { place: TextPlace; end: TextPlace }): b
 
 export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   const { controller, reading, sync, local } = deps;
-  let now: VoiceState = { bookId: null, playing: false, sentence: null, status: 'ready' };
+  let now: VoiceState = { bookId: null, playing: false, sentence: null, status: 'ready', speed: 1 };
   const store = writable(now);
   const set = (change: Partial<VoiceState>): void => {
     const next = { ...now, ...change };
-    if (next.bookId === now.bookId && next.playing === now.playing && next.sentence?.index === now.sentence?.index && next.status === now.status) return;
+    if (next.bookId === now.bookId && next.playing === now.playing && next.sentence?.index === now.sentence?.index && next.status === now.status && next.speed === now.speed) return;
     store.set((now = next));
   };
 
@@ -92,6 +95,8 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   let calls = 0;
   let speaking: string | null = null;
   let speed = 1;
+  /** The player takes the speed of the stored place first. */
+  let opening = false;
 
   /** Changes of who has the place, one after another. */
   let turn: Promise<unknown> = Promise.resolve();
@@ -127,7 +132,11 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     speaking = s.playing ? s.bookId : null;
     speed = s.speed;
     if (!attached) return;
-    const { bookId } = attached;
+    const { bookId, opened } = attached;
+    if (s.bookId === bookId && !opening) {
+      opened.place.speed = s.speed;
+      set({ speed: s.speed });
+    }
     if (plays(bookId)) {
       if (was !== bookId) {
         set({ playing: true, status: 'ready' });
@@ -169,7 +178,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     const at: Attached = (attached = { bookId, opened, page });
     calls++;
     cursor = null;
-    set({ bookId, playing: plays(bookId), sentence: null, status: 'ready' });
+    set({ bookId, playing: plays(bookId), sentence: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
     if (plays(bookId)) {
       void opened.place.rest();
       follow();
@@ -235,7 +244,11 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         if (!book) return;
         await opened.place.rest();
         try {
-          if ((await deps.openBook(book, { at: n.placeAt(from.sentence.file, from.ms) })).kind === 'superseded' || isOff()) return;
+          const wanted = now.speed;
+          opening = true;
+          const { kind } = await deps.openBook(book, { at: n.placeAt(from.sentence.file, from.ms) }).finally(() => (opening = false));
+          if (kind === 'superseded' || isOff()) return;
+          if (speed !== wanted) controller.setSpeed(wanted);
           set({ sentence: from.sentence });
           await controller.togglePlay();
         } finally {
@@ -312,6 +325,12 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     play,
     pause,
     skip,
+    setSpeed(rate) {
+      if (!attached) return;
+      attached.opened.place.speed = rate;
+      if (controller.currentBookId === attached.bookId) controller.setSpeed(rate);
+      else set({ speed: rate });
+    },
     spokenNow(bookId) {
       if (!plays(bookId)) return null;
       const { partIndex, offsetMs } = controller.exactly();

@@ -97,7 +97,8 @@ export class ReadingPlace {
   /** It is the last one of the book. */
   private shownEnd = false;
   private hadOwn = false;
-  private speed = 1;
+  /** Of its narration; stored with the next page. */
+  speed = 1;
 
   /** Every step that weighs or answers, one after another. It can wait for Drive. */
   private queue: Promise<unknown> = Promise.resolve();
