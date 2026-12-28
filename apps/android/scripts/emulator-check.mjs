@@ -620,12 +620,14 @@ async function acceptFullScreen() {
 }
 /** Turns as an e-reader's button does, and gives where the book is then. */
 async function turnPages(name, times = 1) {
+  // The first turn would take the buttons away, and Android's note the turns after it.
+  if (await page(`!!document.querySelector('.reader-tools')?.getClientRects().length`)) await tapPage();
+  await acceptFullScreen();
   const { atMs } = await native();
   const before = await tidePage();
   for (let i = 0; i < times; i++) {
     await key(name);
     await sleep(1_500);
-    if (i === 0) await acceptFullScreen(); // the buttons go at the first turn
   }
   await until('another page', 10 * SECOND, async () => (await tidePage()) !== before);
   const ms = await tidePlace();
