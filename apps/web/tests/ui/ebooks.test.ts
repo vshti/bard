@@ -26,6 +26,7 @@ import {
   type ControllerState,
   type IndexEntry,
   type LibraryFilter,
+  platformHas,
 } from '../../src/ui/stores/app';
 import { bookStatusText, recentBooks, seriesCountText, seriesSummary, type LibraryState } from '../../src/ui/libraryView';
 import { closeTopLayer } from '../../src/ui/openLayers';
@@ -234,19 +235,25 @@ describe('nothing takes one for an audiobook', () => {
     expect(next).not.toHaveTextContent(NAMES.narrated);
   });
 
-  it('a tap shows the sheet, and nothing is opened', async () => {
+  it('a tap opens the reader, or the sheet of one that no reader can open; nothing is played', async () => {
     render(LibraryScreen, { mode: 'library' });
     await fireEvent.click(tile(NAMES.plain));
-    expect(get(shownEbook)).toBe('plain');
+    expect([get(shownEbook), location.hash]).toEqual([null, '#/read/plain']);
+    location.hash = '#/library';
+    await fireEvent.click(tile(NAMES.locked));
+    expect([get(shownEbook), location.hash]).toEqual(['locked', '#/library']);
+    platformHas.update((has) => ({ ...has, reader: false }));
+    await fireEvent.click(tile(NAMES.plain));
+    expect([get(shownEbook), location.hash]).toEqual(['plain', '#/library']);
+    platformHas.update((has) => ({ ...has, reader: true }));
     expect(openBook).not.toHaveBeenCalled();
-    expect(location.hash).toBe('#/library');
     await openAndShow(LANTERN);
     expect(openBook).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('a tap on one while an audiobook is still opening', () => {
-  it.each(['opens', 'fails'])('counts: the book that then %s neither plays nor covers the sheet', async (how) => {
+  it.each(['opens', 'fails'])('counts: the book that then %s neither plays nor covers the page', async (how) => {
     let answer!: { opens: () => void; fails: () => void };
     openBook.mockImplementationOnce(
       () => new Promise((resolve, reject) => (answer = { opens: () => resolve({ kind: 'ok' }), fails: () => reject(new Error('no')) })),
@@ -256,7 +263,7 @@ describe('a tap on one while an audiobook is still opening', () => {
     expect(dropOpening).toHaveBeenCalled();
     answer[how as 'opens' | 'fails']();
     await slow;
-    expect([get(shownEbook), location.hash, playOpened.mock.calls]).toEqual(['plain', '#/library', []]);
+    expect([get(shownEbook), location.hash, playOpened.mock.calls]).toEqual([null, '#/read/plain', []]);
   });
 });
 
@@ -274,7 +281,7 @@ describe('in a series', () => {
     cleanup();
     render(SeriesScreen, { seriesId: 'ember' });
     await fireEvent.click(screen.getByRole('button', { name: 'Tidewater · Ebook with narration · #0' }));
-    expect(get(shownEbook)).toBe('narrated');
+    expect(location.hash).toBe('#/read/narrated');
     expect(openBook).not.toHaveBeenCalled();
   });
 });
@@ -290,7 +297,7 @@ it('its menu has only Edit book', async () => {
 });
 
 describe('the sheet', () => {
-  const NEXT_PART = 'Reading comes in the next part of Bard.';
+  const NEXT_PART = 'Reading comes to the Android app in a later part of Bard.';
   const sheet = () => screen.queryByRole('dialog');
   async function show(id: string): Promise<HTMLElement> {
     render(EbookSheet);

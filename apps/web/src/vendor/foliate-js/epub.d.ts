@@ -34,6 +34,7 @@ export class EPUB {
   sections: Section[];
   toc?: TocEntry[] | null;
   dir?: string | null;
+  metadata?: { language?: string | string[] };
   rendition?: { layout?: string };
   resources: { manifest: ManifestItem[]; spine: Array<{ idref: string }> };
   transformTarget: EventTarget;

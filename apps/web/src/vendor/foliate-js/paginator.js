@@ -285,6 +285,7 @@ class View {
     }
     render(layout) {
         if (!layout) return
+        if (!this.document?.body) return // BARD: resized while the chapter still loads, which lays it out itself
         this.#column = layout.flow !== 'scrolled'
         this.#layout = layout
         if (this.#column) this.columnize(layout)
@@ -958,6 +959,7 @@ export class Paginator extends HTMLElement {
         if (element[scrollProp] === offset) {
             this.#scrollBounds = [offset, this.atStart ? 0 : size, this.atEnd ? 0 : size]
             this.#afterScroll(reason)
+            this.#justAnchored = false // BARD: no `scroll` comes of it. The reader's next one was taken for it.
             return
         }
         // FIXME: vertical-rl only, not -lr
@@ -1015,6 +1017,7 @@ export class Paginator extends HTMLElement {
             this.start - size, this.end - size, this.#getRectMapper())
     }
     #afterScroll(reason) {
+        if (!this.#view?.document?.body) return // BARD: the next chapter is still loading, or it is gone
         const range = this.#getVisibleRange()
         this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor

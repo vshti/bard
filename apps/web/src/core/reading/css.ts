@@ -174,5 +174,24 @@ export function rewriteCss(css: string, address: (url: string) => string): strin
       if (c !== '\\' && c !== '\0') out.push(c);
     }
   }
-  return out.join('');
+  return followReader(out.join(''));
+}
+
+const KEYWORDS: Record<string, string> = { 'xx-small': '0.5625', 'x-small': '0.625', small: '0.8125', medium: '1', large: '1.125', 'x-large': '1.5', 'xx-large': '2' };
+
+/**
+ * What the book fixes and the reader chooses (plan 4.2 Task 5): sizes in
+ * pixels, points or words become parts of the page's size, and even or left
+ * edges follow `--bard-align` when the page sets it.
+ */
+function followReader(css: string): string {
+  const scaled = (all: string, start: string, n: string, unit: string): string => {
+    const px = parseFloat(n) * (unit.toLowerCase() === 'pt' ? 4 / 3 : 1);
+    return Number.isFinite(px) ? `${start}${Math.round((px / 16) * 1e4) / 1e4}rem` : all;
+  };
+  return css
+    .replace(/(\bfont\s{0,9}:[^;{}]{0,80}?\s?\b)(\d{1,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
+    .replace(/(\bfont-size\s{0,9}:\s{0,9})(\d{0,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
+    .replace(/(\bfont-size\s{0,9}:\s{0,9})(xx-small|x-small|small|medium|large|x-large|xx-large)(?![\w-])/gi, (_, start: string, word: string) => `${start}${KEYWORDS[word.toLowerCase()]}rem`)
+    .replace(/(\btext-align\s{0,9}:\s{0,9})(justify|left|start)(?![\w-])/gi, (_, start: string, edge: string) => `${start}var(--bard-align,${edge.toLowerCase()})`);
 }

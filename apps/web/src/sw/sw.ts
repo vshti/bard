@@ -10,12 +10,15 @@
  *
  * Tokens come from the same DOM-free `TokenStore`/`getValidAccessToken` the page
  * uses, so the SW can keep streaming when the tab's in-memory token goes stale.
- * Everything that is not a stream/local URL falls through to the precache.
+ *   - `<base>fonts/…` (plan 4.2): the reader's fonts, kept once one was used, so
+ *     that nobody loads a font they never chose.
+ * Everything else falls through to the precache.
  */
 import { clientsClaim } from 'workbox-core';
 import { precacheAndRoute } from 'workbox-precaching';
 import { getValidAccessToken } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
+import { handleFont, isFont } from './fonts';
 import { handleStream, isProxiedRequest } from './streamProxy';
 import { openLocalBlob, opfsRoot } from '../platform/web/opfsPaths';
 
@@ -48,7 +51,9 @@ async function openLocalFile(bookId: string, fileId: string): Promise<Blob | nul
 self.addEventListener('fetch', (event: FetchEvent) => {
   // The registration scope is the app's base path (e.g. `/bard/`).
   const base = new URL(self.registration.scope).pathname;
-  if (!isProxiedRequest(new URL(event.request.url), self.location.origin, base)) return;
+  const url = new URL(event.request.url);
+  if (isFont(url, self.location.origin, base)) return void event.respondWith(handleFont(event.request, caches, fetch));
+  if (!isProxiedRequest(url, self.location.origin, base)) return;
   event.respondWith(
     handleStream(event.request, {
       getToken: (force?: boolean) => getValidAccessToken(tokenStore, fetch, force),

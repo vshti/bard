@@ -70,8 +70,8 @@ it('the android-demo build sends Drive to the PC and has no service worker', asy
     expect(files.some((f) => /[\\/]sw\.js$/.test(f))).toBe(false);
     const texts = await textOf(files);
     expect(texts.some(([, t]) => t.includes('10.0.2.2:5190'))).toBe(true);
-    // The Android app has no reader yet (plan 4.5 brings both).
-    expect(texts.some(([, t]) => t.includes('Content-Security-Policy'))).toBe(false);
+    // The Android app has no reader yet, so its page has no policy (plan 4.5 brings both). Its chapters have theirs.
+    expect(texts.some(([f, t]) => f.endsWith('.html') && t.includes('Content-Security-Policy'))).toBe(false);
   });
 }, 120_000);
 

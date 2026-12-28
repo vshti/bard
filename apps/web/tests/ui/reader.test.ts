@@ -1,0 +1,339 @@
+// @vitest-environment jsdom
+/** Plan 4.2 Tasks 4, 6 and 7: what stands around the page, and what counts as read. The page itself is a stand-in. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
+import { writable, type Writable } from 'svelte/store';
+import { UnreadableError, type OpenedBook, type TocItem } from '../../src/app/reading';
+import { NotOnDeviceError } from '../../src/core/reading/ebookFiles';
+import type { PlaceState } from '../../src/core/reading/readingPlace';
+import { PAGE_UNITS, toFilePlace, type Chapter, type TextPlace } from '../../src/core/reading/units';
+import type { FilePlace } from '../../src/core/sync/place';
+import Reader from '../../src/ui/reader/Reader.svelte';
+import type { BookView, createBookView, Shown, Why } from '../../src/ui/reader/bookView';
+import { authState, library, type Bookmark } from '../../src/ui/stores/app';
+import { Kv } from '../fakes/kv';
+
+const h = vi.hoisted(() => ({ ctx: null as unknown }));
+vi.mock('../../src/ui/stores/app', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/ui/stores/app')>()),
+  getAppContext: () => h.ctx,
+}));
+
+/** Three chapters of four pages, and a note that is no part of the way through the book. */
+const list: Chapter[] = [...['one', 'two', 'three'].map((n) => ({ path: `${n}.xhtml`, units: 4 * PAGE_UNITS })), { path: 'notes.xhtml', units: 0 }];
+const at = (chapter: number, page = 0): TextPlace => ({ chapter, unit: page * PAGE_UNITS });
+const filed = (p: TextPlace): FilePlace => toFilePlace(p, 'f', list);
+
+/** Shows what it is told to. */
+class FakeView {
+  listeners: Record<string, (...a: never[]) => void> = {};
+  shown: TextPlace[] = [];
+  broken: unknown = null;
+  setLook = vi.fn();
+  mark = vi.fn();
+  settle = vi.fn();
+  destroy = vi.fn();
+  next = vi.fn(async () => {});
+  prev = vi.fn(async () => {});
+  left = vi.fn(async () => {});
+  right = vi.fn(async () => {});
+  tell(p: TextPlace, why: Why): void {
+    const page = Math.floor(p.unit / PAGE_UNITS) + 1;
+    const s: Shown = { place: p, end: { chapter: p.chapter, unit: p.unit + PAGE_UNITS }, page, pages: 4, atEnd: p.chapter === 2 && page === 4 };
+    (this.listeners.onShown as unknown as (s: Shown, why: Why) => void)(s, why);
+  }
+  async show(p: TextPlace): Promise<boolean> {
+    if (this.broken) {
+      (this.listeners.onMissing as unknown as (c: number, e: unknown) => void)(p.chapter, this.broken);
+      return false;
+    }
+    this.shown.push(p);
+    this.tell(p, 'jump');
+    return true;
+  }
+  async edge(which: 'start' | 'end'): Promise<boolean> {
+    return this.show(at(this.shown.at(-1)!.chapter, which === 'start' ? 0 : 3));
+  }
+}
+let view: FakeView;
+const createView = (() => {
+  view = new FakeView();
+  const on = (name: string) => (cb: never) => void (view.listeners[name] = cb);
+  return Object.assign(view, Object.fromEntries(['onShown', 'onTap', 'onLink', 'onPicture', 'onKey', 'onMissing', 'onZoom'].map((n) => [n, on(n)]))) as unknown as BookView;
+}) as unknown as typeof createBookView;
+
+const toc: TocItem[] = ['One', 'Two', 'Three'].map((title, chapter) => ({ title, level: 0, href: `${title}.xhtml`, place: at(chapter) }));
+let state: Writable<PlaceState>;
+let place: Record<'turned' | 'jumped' | 'undo' | 'dismiss' | 'goThere' | 'stayHere', ReturnType<typeof vi.fn>>;
+let goTo: (p: FilePlace) => Promise<void>;
+let start: FilePlace | null;
+let marks: Bookmark[];
+let local: Kv;
+let opened: OpenedBook;
+const open = vi.fn();
+const onClose = vi.fn();
+
+beforeEach(() => {
+  local = new Kv();
+  start = null;
+  marks = [];
+  state = writable<PlaceState>({ drive: 'asked', bar: null });
+  const nothing = () => vi.fn(async () => {});
+  place = { turned: nothing(), jumped: vi.fn(), undo: nothing(), dismiss: vi.fn(), goThere: nothing(), stayHere: nothing() };
+  open.mockReset().mockImplementation(async (_: string, go: typeof goTo) => {
+    goTo = go;
+    return (opened = {
+      book: { id: 'b', title: 'The Book', epub: { fileId: 'f' } },
+      files: {},
+      chapters: writable({ list, counted: true }),
+      toc: writable(toc),
+      place: { ...place, state },
+      start,
+      placeOf: async (href: string) => toc.find((t) => t.href === href)?.place ?? null,
+      headingOf: async () => 'A heading',
+      close: vi.fn(),
+    } as unknown as OpenedBook);
+  });
+  onClose.mockReset();
+  const change = (id: string, c: Partial<Bookmark>) => (marks = marks.map((m) => (m.id === id ? { ...m, ...c } : m)));
+  h.ctx = {
+    local,
+    reading: { open },
+    auth: { signIn: vi.fn(async () => {}) },
+    services: {
+      loadBookmarks: async () => marks,
+      addPageMark: vi.fn(async (_: string, p: FilePlace, name: string, pinned: boolean) => (marks = [...marks, { id: `m${marks.length}`, ...p, name, pinned, createdAt: '' }])),
+      editPageMark: vi.fn(async (_: string, id: string, c: Partial<Bookmark>) => change(id, c)),
+      deleteBookmark: vi.fn(async (_: string, id: string) => (marks = marks.filter((m) => m.id !== id))),
+    },
+  };
+  library.set({ books: { b: { id: 'b', title: 'The Book', parts: [], epub: { fileId: 'f' } } }, series: {} } as never);
+  authState.set('signed-in');
+});
+afterEach(cleanup);
+
+async function read(): Promise<void> {
+  render(Reader, { bookId: 'b', onClose, createView });
+  await vi.waitFor(() => expect(view?.shown.length).toBe(1));
+  await vi.waitFor(() => expect(screen.getByText(/chapter$/)).toBeInTheDocument());
+}
+const press = (name: string | RegExp): Promise<boolean> => fireEvent.click(screen.getByRole('button', { name }));
+const line = (): string => document.querySelector('.reader-line')!.textContent!.replace(/\s+/g, ' ').trim();
+const turn = async (p: TextPlace): Promise<void> => {
+  view.tell(p, 'turn');
+  await Promise.resolve();
+};
+
+describe('the line at the bottom', () => {
+  it('pages left, and how far', async () => {
+    await read();
+    expect(line()).toContain('3 pages left in chapter');
+    await turn(at(0, 2));
+    await vi.waitFor(() => expect(line()).toContain('1 page left in chapter'));
+    expect(line()).toContain('16%');
+    await turn(at(0, 3));
+    await vi.waitFor(() => expect(line()).toContain('Last page of chapter'));
+    await turn(at(2, 3));
+    await vi.waitFor(() => expect(line()).toContain('100%'));
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(2, 3)), atEnd: true });
+  });
+
+  it('asking shows only when it takes a while, being offline at once', async () => {
+    await read();
+    state.set({ drive: 'asking', bar: null });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(line()).toContain('pages left');
+    await vi.waitFor(() => expect(line()).toContain('Checking your place…'), 1500);
+    state.set({ drive: 'offline', bar: null });
+    await vi.waitFor(() => expect(line()).toContain('Offline, your place is kept here'));
+  });
+});
+
+describe('what counts', () => {
+  it('a turn, but no opening, jump, new size or going where Bard says', async () => {
+    start = filed(at(1, 2));
+    await read();
+    expect(view.shown).toEqual([at(1, 2)]);
+    view.tell(at(1, 2), 'layout');
+    await goTo(filed(at(2, 1)));
+    expect(view.shown.at(-1)).toEqual(at(2, 1));
+    expect(place.turned).not.toHaveBeenCalled();
+    await turn(at(2, 2));
+    expect(place.turned).toHaveBeenCalledExactlyOnceWith({ place: filed(at(2, 2)), atEnd: false });
+  });
+
+  it('goTo fails when the page is not here, and the chapter can be tried again', async () => {
+    await read();
+    view.broken = new NotOnDeviceError('two.xhtml');
+    await expect(goTo(filed(at(1)))).rejects.toThrow();
+    expect(await screen.findByRole('alert')).toHaveTextContent("This chapter isn't on this device yet. Connect to read on.");
+    view.broken = null;
+    await fireEvent(window, new Event('online'));
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(1)));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('the way back', () => {
+  const toChapter = async (name: string): Promise<void> => {
+    await press('Contents');
+    await fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }));
+  };
+
+  it('leads to the page before the first jump; nothing is written', async () => {
+    start = filed(at(0, 2));
+    await read();
+    await toChapter('Two');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(1)));
+    await toChapter('Three');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2)));
+    expect(place.jumped).toHaveBeenCalledTimes(2);
+    await press('Back to page 3');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(0, 2)));
+    expect(place.turned).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull());
+  });
+
+  it('stores the old page again after pages were turned, and goes after three more turns', async () => {
+    start = filed(at(0, 2));
+    await read();
+    await toChapter('Two');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(1)));
+    await turn(at(1, 1));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Back to page 3' }));
+    await vi.waitFor(() => expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(0, 2)), atEnd: false }));
+
+    view.tell(at(0, 2), 'layout');
+    (view.listeners.onTap as unknown as (z: string) => void)('middle');
+    await screen.findByRole('button', { name: 'Contents' });
+    await toChapter('Two');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(1)));
+    for (const p of [1, 2, 3]) await turn(at(1, p));
+    expect(await screen.findByRole('button', { name: 'Back to page 3' })).toBeInTheDocument();
+    await turn(at(2, 0));
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull());
+  });
+});
+
+describe('the bars about another device', () => {
+  it('Moved to page … has Undo and goes by its cross', async () => {
+    await read();
+    state.set({ drive: 'asked', bar: { kind: 'moved', toMs: filed(at(1)).bookPositionMs, deviceName: 'Boox' } });
+    expect(await screen.findByText('Moved to page 5 from Boox')).toBeInTheDocument();
+    await press('Undo');
+    expect(place.undo).toHaveBeenCalled();
+    await press('Dismiss');
+    expect(place.dismiss).toHaveBeenCalled();
+  });
+  it('another device further on has two answers', async () => {
+    await read();
+    state.set({ drive: 'asked', bar: { kind: 'elsewhere', toMs: filed(at(2)).bookPositionMs } });
+    expect(await screen.findByText('Another device is at page 9')).toBeInTheDocument();
+    await press('Go there');
+    await press('Stay here');
+    expect(place.goThere).toHaveBeenCalledOnce();
+    expect(place.stayHere).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a book that can not be opened says why', () => {
+  it.each([
+    ['damaged', "Bard couldn't open this book."],
+    ['fixed', "This book has fixed pages, which Bard can't show yet."],
+    ['protected', "Protected, can't be opened"],
+    ['gone', "This book isn't in your library."],
+  ] as const)('%s', async (why, words) => {
+    open.mockRejectedValueOnce(new UnreadableError(why));
+    render(Reader, { bookId: 'b', onClose, createView });
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    await fireEvent.click(screen.getAllByRole('button', { name: 'Close book' }).at(-1)!);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('no connection: opens by itself when it is back', async () => {
+    open.mockRejectedValueOnce(new UnreadableError('offline'));
+    render(Reader, { bookId: 'b', onClose, createView });
+    expect(await screen.findByRole('alert')).toHaveTextContent('This book needs a connection the first time you open it.');
+    await fireEvent(window, new Event('online'));
+    await vi.waitFor(() => expect(line()).toContain('pages left'));
+  });
+
+  it('an expired session: sign in, then it opens', async () => {
+    authState.set('expired');
+    open.mockRejectedValueOnce(new UnreadableError('offline'));
+    render(Reader, { bookId: 'b', onClose, createView });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your Google session expired.');
+    await press('Sign in again');
+    await vi.waitFor(() => expect(line()).toContain('pages left'));
+  });
+
+  it('closed while it opens: what was opened is closed too', async () => {
+    let answer!: () => void;
+    const usual = open.getMockImplementation()!;
+    open.mockImplementationOnce(async (...a: unknown[]) => {
+      await new Promise<void>((r) => (answer = r));
+      return usual(...a);
+    });
+    render(Reader, { bookId: 'b', onClose, createView });
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    cleanup();
+    answer();
+    await vi.waitFor(() => expect(opened.close).toHaveBeenCalled());
+  });
+});
+
+describe('keys and taps', () => {
+  it('move, and Escape closes what lies on top first', async () => {
+    await read();
+    const key = (k: string, more = {}) => fireEvent.keyDown(window, { key: k, ...more });
+    await key('ArrowLeft');
+    await key('ArrowRight');
+    await key('PageDown');
+    await key(' ');
+    await key(' ', { shiftKey: true });
+    expect([view.left, view.right, view.next, view.prev].map((f) => f.mock.calls.length)).toEqual([1, 1, 2, 1]);
+    await key('ArrowRight', { altKey: true });
+    expect(view.right).toHaveBeenCalledOnce();
+    await press('Contents');
+    await screen.findByRole('dialog');
+    await key('ArrowRight');
+    expect(view.right).toHaveBeenCalledOnce();
+    await key('Escape');
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    await key('Escape');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('closing lets go of the page before the book', async () => {
+    await read();
+    cleanup();
+    expect(view.destroy.mock.invocationCallOrder[0]).toBeLessThan((opened.close as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!);
+  });
+});
+
+describe('bookmarks', () => {
+  it('this page: named by its heading, removed again, and pinned beside the text', async () => {
+    start = filed(at(1, 1));
+    await read();
+    await press('Bookmarks');
+    const sheet = await screen.findByRole('dialog', { name: 'Bookmarks' });
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Bookmark this page' }));
+    await within(sheet).findByText('A heading');
+    expect(marks).toMatchObject([{ name: 'A heading', pinned: false, partFileId: 'f!two.xhtml' }]);
+    await fireEvent.click(within(sheet).getByRole('button', { name: 'Pin A heading' }));
+    await vi.waitFor(() => expect(marks[0]!.pinned).toBe(true));
+    await fireEvent.click(await within(sheet).findByRole('button', { name: 'Remove bookmark' }));
+    await vi.waitFor(() => expect(marks).toEqual([]));
+  });
+
+  it('a tap on one jumps, and the way back is called so', async () => {
+    marks = [{ id: 'm', ...filed(at(2, 1)), name: 'The map', createdAt: '' }];
+    await read();
+    await press('Bookmarks');
+    await fireEvent.click(await screen.findByRole('button', { name: /^The map/ }));
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2, 1)));
+    await press('Back to your page');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(0)));
+  });
+});

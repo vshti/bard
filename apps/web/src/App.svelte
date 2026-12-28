@@ -14,6 +14,7 @@ import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
+import Reader from './ui/reader/Reader.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
@@ -61,21 +62,36 @@ const { phase } = playerLayer;
 /** Plan 1.2 Task 13 (M10): Setup and the guide stand alone, without menu or player. */
 const standsAlone = (r: Route): boolean => r.name === 'setup' || r.name === 'guide';
 const alone = $derived(standsAlone(under));
+const reading = $derived(route.name === 'read');
+
+/** What lies over a screen: the player, and since plan 4.2 an ebook. */
+const isLayer = (r: Route): boolean => r.name === 'player' || r.name === 'read';
+
+/** Back to where the book was opened, or Home when Bard was opened with it. */
+let closingBook = false;
+function closeBook(): void {
+  if (closingBook) return;
+  closingBook = true;
+  if (typeof history.state?.from === 'string') history.back();
+  else location.replace('#/');
+}
 
 /** Takes over the address, and the player with it. */
 function follow(): void {
   const before = route;
   route = parseRoute(location.hash);
   const open = route.name === 'player';
-  if (open) notePlayerEntry(lastHash);
+  const over = isLayer(route);
+  if (over) notePlayerEntry(lastHash);
+  closingBook = false;
   lastHash = location.hash;
   // The page under the player keeps its place: the browser must not put it where it was the last time.
-  history.scrollRestoration = open ? 'manual' : 'auto';
-  if (!open && location.hash !== underHash) {
+  history.scrollRestoration = over ? 'manual' : 'auto';
+  if (!over && location.hash !== underHash) {
     under = route;
     underHash = location.hash;
     if (before.name === 'player') void tick().then(() => window.scrollTo(0, 0));
-  } else if (open && standsAlone(under)) {
+  } else if (over && standsAlone(under)) {
     under = { name: 'home' };
     underHash = '#/';
   }
@@ -176,9 +192,10 @@ async function boot(): Promise<void> {
 function applyGuard(): boolean {
   const ctx = getAppContext();
   if (!ctx) return false;
-  const { downloads, ownKey } = get(platformHas);
+  const { downloads, ownKey, reader } = get(platformHas);
   const target =
-    guardRedirect(get(authState), !!ctx.getRootId(), route, ownKey) ?? (route.name === 'downloads' && !downloads ? '#/' : null);
+    guardRedirect(get(authState), !!ctx.getRootId(), route, ownKey) ??
+    ((route.name === 'downloads' && !downloads) || (route.name === 'read' && !reader) ? '#/' : null);
   if (target) location.hash = target;
   return target !== null;
 }
@@ -208,7 +225,7 @@ $effect(() => {
   {#if !alone}
   <!-- Plan 1.3 Task 6: fade the sidebar out on the player while its chrome is
        hidden. Opacity-only (see .chrome-hidden in app.css) — no layout shift. -->
-  <nav class={['sidebar', $phase === 'open' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
+  <nav inert={reading} class={['sidebar', $phase === 'open' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
     <span class="logo"><BardMark /><span class="nav-label">{APP_NAME}</span></span>
     {#each NAV_ITEMS.filter((i) => i.name !== 'downloads' || $platformHas.downloads) as item (item.href)}
       <a
@@ -246,7 +263,7 @@ $effect(() => {
       {/if}
     </div>
 
-    <div class="under" inert={$phase !== 'closed'} style:visibility={$phase === 'open' ? 'hidden' : null}>
+    <div class="under" inert={$phase !== 'closed' || reading} style:visibility={$phase === 'open' || reading ? 'hidden' : null}>
       {#if booting}
         <p class="notice">Loading…</p>
       {:else if bootError}
@@ -272,7 +289,7 @@ $effect(() => {
   </div>
 
   {#if !alone && !(booting && route.name === 'player')}
-    <div class="under-bars" inert={$phase !== 'closed'} style:visibility={$phase === 'open' ? 'hidden' : null}>
+    <div class="under-bars" inert={$phase !== 'closed' || reading} style:visibility={$phase === 'open' || reading ? 'hidden' : null}>
       {#if $isWide}
         <!-- It takes the app context as it is mounted, and stays. -->
         {#if !booting}<PlayerBar />{/if}
@@ -283,6 +300,9 @@ $effect(() => {
     </div>
   {/if}
   {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
+  {#if !booting && !bootError && route.name === 'read'}
+    {#key route.bookId}<Reader bookId={route.bookId} onClose={closeBook} />{/key}
+  {/if}
   {#if !booting}<EbookSheet /><EditHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}

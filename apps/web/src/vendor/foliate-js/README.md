@@ -16,6 +16,8 @@ The library calls itself unstable, so this copy is updated by hand. Everything B
 - A chapter that can't be laid out is `missing` too. Nothing throws after `destroy`.
 - A second finger, or a touch that the system takes over, turns no page.
 - `vw` and `vh` are searched for in a way that no style sheet can make slow.
+- A new size while a chapter loads doesn't throw.
+- Scrolling: a jump that moves nothing no longer makes the next scroll go unnoticed.
 - `destroy` ends its size observer. The element is defined once only.
 
 `epub.js`

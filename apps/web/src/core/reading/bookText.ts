@@ -14,7 +14,7 @@ const idle = (): Promise<void> =>
 export const chapterType = (path: string): string => (/\.svg$/i.test(path) ? 'image/svg+xml' : /\.html?$/i.test(path) ? 'text/html' : 'application/xhtml+xml');
 
 /** A chapter's `body` as the page shows it, but on no page. */
-async function bodyOf(files: EbookFiles, path: string): Promise<Element> {
+export async function chapterBody(files: EbookFiles, path: string): Promise<Element> {
   const source = cleanChapter(await files.text(path), chapterType(path));
   return new DOMParser().parseFromString(source, 'application/xhtml+xml').body;
 }
@@ -32,7 +32,7 @@ export async function countChapters(files: EbookFiles, sections: Array<{ path: s
     if (!aside) {
       await idle();
       try {
-        units = countUnits(await bodyOf(files, path));
+        units = countUnits(await chapterBody(files, path));
       } catch (err) {
         if (err instanceof NotOnDeviceError) throw err;
         units = 1;
@@ -51,6 +51,8 @@ export function guessChapters(files: Pick<EbookFiles, 'size'>, sections: Array<{
 
 export interface Hit {
   place: TextPlace;
+  /** How far it goes. */
+  units: number;
   before: string;
   match: string;
   after: string;
@@ -133,7 +135,7 @@ export async function* searchBook(
     if (signal.aborted) return;
     let body: Element;
     try {
-      body = await bodyOf(files, path);
+      body = await chapterBody(files, path);
     } catch {
       continue; // not here, or damaged: the others can still be searched
     }
@@ -147,6 +149,7 @@ export async function* searchBook(
       const shown = (s: string): string => s.replaceAll(BORDER, ' ');
       hits.push({
         place: { chapter, unit: units[start]! },
+        units: units[end - 1]! - units[start]! + 1,
         before: shown(text.slice(Math.max(0, start - AROUND), start)).trimStart(),
         match: text.slice(start, end),
         after: shown(text.slice(end, end + AROUND)).trimEnd(),

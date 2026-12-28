@@ -166,6 +166,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   const loadAudio = opts.loadAudio ?? defaultLoadAudio;
   const makeCover = opts.makeCover ?? defaultMakeCover;
   const kv = new MemoryStore();
+  Object.assign(window, { demoStore: kv }); // tests look at what was stored
   const fileSinks = new MemFs();
   // Final review: never the real auth record (the demo can run on the dev origin).
   const tokens = new TokenStore(DEMO_AUTH_DB_NAME, DEMO_AUTH_CHANNEL);

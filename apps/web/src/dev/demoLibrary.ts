@@ -18,6 +18,7 @@
  */
 import type { DriveNode } from '../core/types';
 import type { FakeDrive } from './fakeDrive';
+import { HARBOUR_LIGHTS, PAPER_COMPASS, TIDEWATER } from './demoBooks';
 import { makeEpub, type EpubOptions } from './makeEpub';
 
 export type DemoAudio = 'chapters.m4b' | 'id3-chap.mp3' | 'vbr-xing.mp3' | 'cbr-no-xing.mp3';
@@ -125,8 +126,8 @@ export async function buildDemoEbooks(
     return file(id, `${epub.title}.epub`, 'application/epub+zip', DEMO_EBOOKS_ROOT, data.length);
   };
   return folder(DEMO_EBOOKS_ROOT, 'Ebooks', null, [
-    await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow' }),
-    await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000 }),
+    await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow', ...PAPER_COMPASS }),
+    await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000, ...TIDEWATER }),
     await add(DEMO_IDS.locked, 50, { title: 'The Glass Orchard', author: 'Mira Holt', drm: true }),
   ]);
 }
@@ -140,7 +141,7 @@ export async function addDemoFolders(drive: FakeDrive, audio: Uint8Array): Promi
   drive.addFolder('root', 'Photos', 'demo-photos');
   const club = drive.addFolder('root', 'Book club', 'demo-club');
   Object.assign(club, { parents: [], sharedWithMe: true });
-  const bytes = await makeEpub({ title: 'Harbour Lights', author: 'Ines Calder' });
+  const bytes = await makeEpub({ title: 'Harbour Lights', author: 'Ines Calder', ...HARBOUR_LIGHTS });
   drive.addFile(club.id, { name: 'Harbour Lights.epub', mimeType: 'application/epub+zip', bytes });
 }
 

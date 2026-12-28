@@ -4,7 +4,7 @@
  * which Setup step opens.
  */
 import { describe, expect, it } from 'vitest';
-import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
+import { guardRedirect, parseRoute, readerHash, setupStepFor } from '../../src/ui/router';
 
 describe('guardRedirect', () => {
   it('no credentials → Setup key step', () => {
@@ -53,6 +53,11 @@ describe('setupStepFor', () => {
 });
 
 describe('parseRoute', () => {
+  it('a book to read, with any id; a broken one leads Home', () => {
+    expect(parseRoute(readerHash('a b/ü'))).toEqual({ name: 'read', bookId: 'a b/ü' });
+    expect(parseRoute('#/read/%E0%A4%A')).toEqual({ name: 'home' });
+    expect(parseRoute('#/read/')).toEqual({ name: 'home' });
+  });
   it('parses setup steps and series ids', () => {
     expect(parseRoute('#/setup/folder')).toEqual({ name: 'setup', step: 'folder' });
     expect(parseRoute('#/setup')).toEqual({ name: 'setup' });

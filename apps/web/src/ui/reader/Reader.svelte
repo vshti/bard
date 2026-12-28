@@ -1,0 +1,559 @@
+<script lang="ts">
+  /**
+   * Plan 4.2: an ebook, over the screen it was opened from. The text itself is a `BookView`; this holds what lies
+   * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
+   */
+  import { onMount, untrack } from 'svelte';
+  import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
+  import { NotOnDeviceError } from '../../core/reading/ebookFiles';
+  import type { PlaceState } from '../../core/reading/readingPlace';
+  import type { Hit } from '../../core/reading/bookText';
+  import { pageOf, toFilePlace, toTextPlace, type Chapter, type TextPlace } from '../../core/reading/units';
+  import type { FilePlace } from '../../core/sync/place';
+  import Sheet from '../components/Sheet.svelte';
+  import { dropLeftStep, historyStep } from '../historyStep';
+  import Icon from '../icons/Icon.svelte';
+  import { bookPosition } from './position';
+  import { authState, getAppContext, indexEntries, library, libraryStatus, type Bookmark } from '../stores/app';
+  import type { BookView, createBookView, Shown, Why } from './bookView';
+  import { createBookSearch, type BookSearch } from './bookSearch';
+  import ContentsSheet from './ContentsSheet.svelte';
+  import { COLOURS, defaultLook, dropOwnLook, isDark, loadLook, saveLook, TWO_COLUMNS_FROM, type Look } from './look';
+  import LookSheet from './LookSheet.svelte';
+  import MarksSheet from './MarksSheet.svelte';
+  import PictureView from './PictureView.svelte';
+  import PinnedPane from './PinnedPane.svelte';
+  import PlaceBar from './PlaceBar.svelte';
+  import SearchSheet from './SearchSheet.svelte';
+  import './reader.css';
+
+  let {
+    bookId,
+    onClose,
+    createView = undefined,
+  }: {
+    bookId: string;
+    onClose: () => void;
+    /** Tests bring their own; the real one comes late, as only the reader needs the engine. */
+    createView?: typeof createBookView;
+  } = $props();
+
+  const ctx = getAppContext()!;
+  /** Between the reader's own layers and Back. */
+  const STEP = 'readerLayer';
+  /** Bard asks at every waking, mostly for a moment: that needs no word. */
+  const ASKING_SHOWS_MS = 700;
+  const OPENING_SHOWS_MS = 500;
+  /** So many turns after the one that counted, the way back to the old page stays. */
+  const BACK_STAYS_TURNS = 3;
+
+  const book = $derived($library.books[bookId]);
+  const title = $derived(book?.title ?? $indexEntries[bookId]?.meta.title ?? '');
+
+  let host: HTMLElement;
+  let makeView = $state<typeof createBookView>();
+  let view: BookView | null = null;
+  let opened = $state.raw<OpenedBook | null>(null);
+  let chapters = $state.raw<{ list: Chapter[]; counted: boolean }>({ list: [], counted: false });
+  let toc = $state.raw<TocItem[]>([]);
+  let search = $state.raw<BookSearch | null>(null);
+  let look = $state.raw<Look>(defaultLook());
+  let own = $state(false);
+
+  let problem = $state<Unreadable | null>(null);
+  let slow = $state(false);
+  let missing = $state<{ place: TextPlace | null; offline: boolean } | null>(null);
+  let gone = false;
+
+  let shown = $state.raw<Shown | null>(null);
+  let placeState = $state.raw<PlaceState>({ drive: 'asking', bar: null });
+  let askingShows = $state(false);
+  let controls = $state(true);
+  let layer = $state<'look' | 'contents' | 'search' | 'marks' | 'picture' | 'link' | null>(null);
+  let picture = $state.raw<{ src: string; alt: string } | null>(null);
+  let leaving = $state('');
+
+  let marks = $state.raw<Bookmark[]>([]);
+  let pane = $state(false);
+  let usedPins = $state.raw<string[]>([]);
+
+  let width = $state(window.innerWidth);
+  let height = $state(window.innerHeight);
+  const isBeside = $derived(width >= 900 || width > height * 1.3);
+
+  // ---- opening and closing ------------------------------------------------------
+
+  const text = (p: FilePlace): TextPlace => toTextPlace(p, opened!.book.epub!.fileId, chapters.list);
+  const filed = (p: TextPlace): FilePlace => toFilePlace(p, opened!.book.epub!.fileId, chapters.list);
+
+  /** The first page has been drawn, or tried: from then on Bard may move it. */
+  let ready: Promise<void>;
+  let isReady: () => void;
+
+  async function open(): Promise<void> {
+    problem = null;
+    missing = null;
+    ready = new Promise((resolve) => (isReady = resolve));
+    const waited = setTimeout(() => (slow = true), OPENING_SHOWS_MS);
+    try {
+      const goTo = async (p: FilePlace): Promise<void> => {
+        await ready;
+        view?.settle();
+        if (!(await show(text(p)))) throw new Error('This chapter is not here');
+        backTo = null;
+      };
+      const [seen, now, make] = await Promise.all([
+        loadLook(ctx.local, bookId),
+        ctx.reading.open(bookId, goTo),
+        createView ?? import('./bookView').then((m) => m.createBookView),
+      ]);
+      if (gone) return now.close();
+      ({ look, own } = seen);
+      opened = now;
+      makeView = make;
+      search = createBookSearch(now.files, () => chapters.list);
+      stops.push(
+        now.chapters.subscribe((c) => (chapters = c)),
+        now.toc.subscribe((t) => (toc = t)),
+        now.place.state.subscribe((s) => (placeState = s)),
+      );
+      void loadMarks();
+      view = make(host, now, { look });
+      view.onShown(onShown);
+      view.onTap(onTap);
+      view.onKey(onKey);
+      view.onLink((link) => {
+        if ('inside' in link) return void jump(link.inside);
+        leaving = link.outside;
+        layer = 'link';
+      });
+      view.onPicture(showPicture);
+      view.onMissing((_, error) => (missing = { place: wanted, offline: error instanceof NotOnDeviceError }));
+      await show(now.start ? text(now.start) : { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
+    } catch (err) {
+      if (!gone) problem = err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'damaged';
+    } finally {
+      clearTimeout(waited);
+      slow = false;
+      isReady();
+    }
+  }
+
+  const stops: Array<() => void> = [];
+  function closeBook(): void {
+    view?.destroy();
+    view = null;
+    stops.splice(0).forEach((stop) => stop());
+    opened?.close();
+    opened = null;
+  }
+
+  // The library may come a moment after the page, and a book in it later still.
+  let started = false;
+  $effect(() => {
+    if (started || (!book && $libraryStatus === 'refreshing')) return;
+    started = true;
+    untrack(() => void open());
+  });
+
+  onMount(() => {
+    if (!layer) dropLeftStep(STEP);
+    document.documentElement.classList.add('reader-open');
+    const opener = document.activeElement;
+    host.focus({ preventScroll: true });
+    return () => {
+      gone = true;
+      closeBook();
+      document.documentElement.classList.remove('reader-open');
+      if (opener instanceof HTMLElement) queueMicrotask(() => document.contains(opener) && opener.focus({ preventScroll: true }));
+    };
+  });
+
+  $effect(() => {
+    const waits = placeState.drive === 'asking' && !!opened;
+    if (!waits) return void (askingShows = false);
+    const timer = setTimeout(() => (askingShows = true), ASKING_SHOWS_MS);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => (layer ? historyStep(STEP, () => (layer = null)) : undefined));
+
+  function onOnline(): void {
+    if (problem === 'offline') void open();
+    else if (missing?.offline) retry();
+  }
+
+  // ---- pages ----------------------------------------------------------------------
+
+  /** The page that counts: turned to, or where Bard went. Not one that was looked up. */
+  let counted: TextPlace | null = null;
+  /** Where the way back leads, from the first jump on. */
+  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean } | null>(null);
+  let turnsSince = 0;
+  let isJump = false;
+  let wanted: TextPlace | null = null;
+
+  /** False when the page can't be shown; the one that shows stays. */
+  async function show(p: TextPlace): Promise<boolean> {
+    wanted = p;
+    const isThere = (await view?.show(p)) ?? false;
+    wanted = null;
+    return isThere;
+  }
+
+  function onShown(s: Shown, why: Why): void {
+    shown = s;
+    missing = null;
+    if (why === 'jump' && !isJump) counted = s.place;
+    if (why !== 'turn') return;
+    controls = false;
+    counted = s.place;
+    if (backTo && ++turnsSince > BACK_STAYS_TURNS) backTo = null;
+    void opened?.place.turned({ place: filed(s.place), atEnd: s.atEnd }).catch(() => {});
+  }
+
+  /** A look at another part of the book. It is no place until a page is turned there. */
+  async function jump(p: TextPlace, { isMark = false } = {}): Promise<void> {
+    view?.settle();
+    const from = counted ?? shown?.place;
+    if (!opened || !view) return;
+    opened.place.jumped();
+    isJump = true;
+    try {
+      if (!(await show(p))) return;
+    } finally {
+      isJump = false;
+    }
+    leadBack(from, isMark);
+  }
+
+  /** To the page before the first of several jumps; pages turned in between make a new one. */
+  function leadBack(from: TextPlace | null | undefined, isMark: boolean): void {
+    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark };
+    else if (from) backTo = { place: from, page: pageAt(from), isMark };
+    turnsSince = 0;
+  }
+
+  async function goBack(): Promise<void> {
+    const to = backTo;
+    if (!to || !opened) return;
+    // Pages were turned there: the old place has to be stored again.
+    const wasRead = turnsSince > 0;
+    if (!(await show(to.place))) return;
+    backTo = null;
+    if (wasRead) await opened.place.turned({ place: filed(to.place), atEnd: false }).catch(() => {});
+  }
+
+  function retry(): void {
+    const place = missing?.place;
+    missing = null;
+    if (place) void show(place);
+  }
+
+  const position = $derived(bookPosition(chapters.list, shown));
+  const pageAt = (p: TextPlace): number => pageOf(filed(p).bookPositionMs);
+
+  const leftText = $derived.by(() => {
+    if (askingShows) return 'Checking your place…';
+    if (placeState.drive === 'offline') return 'Offline, your place is kept here';
+    if (!shown) return '';
+    const left = shown.pages - shown.page;
+    return left <= 0 ? 'Last page of chapter' : left === 1 ? '1 page left in chapter' : `${left} pages left in chapter`;
+  });
+
+  // ---- fingers and keys --------------------------------------------------------------
+
+  function onTap(zone: 'left' | 'middle' | 'right'): void {
+    if (zone === 'middle') controls = !controls;
+    else void (zone === 'left' ? view?.left() : view?.right());
+  }
+
+  /** From the page and from around it. A sheet that is open hears its keys itself, and closes after this. */
+  function onKey(e: KeyboardEvent): void {
+    if (layer === 'picture' && e.key === 'Escape') return void (layer = null); // the sheets do it themselves
+    if (layer || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    // Around the page, some keys have a use of their own.
+    const at = (e.target as Element | null)?.closest?.('button, a, input');
+    if (at && at.ownerDocument === document && (e.key === ' ' || at.matches('input'))) return;
+    const act = keyAction(e);
+    if (!act) return;
+    e.preventDefault();
+    act();
+  }
+
+  function keyAction(e: KeyboardEvent): (() => unknown) | null {
+    switch (e.key) {
+      case 'ArrowLeft': return () => view?.left();
+      case 'ArrowRight': return () => view?.right();
+      case 'ArrowUp': case 'PageUp': return () => view?.prev();
+      case 'ArrowDown': case 'PageDown': return () => view?.next();
+      case ' ': return () => (e.shiftKey ? view?.prev() : view?.next());
+      case 'Home': return () => edge('start');
+      case 'End': return () => edge('end');
+      case 'Escape': return () => (pane ? (pane = false) : onClose());
+      default: return null;
+    }
+  }
+
+  async function edge(which: 'start' | 'end'): Promise<void> {
+    const from = counted;
+    if (!opened || !view) return;
+    opened.place.jumped();
+    isJump = true;
+    await view.edge(which).finally(() => (isJump = false));
+    leadBack(from, false);
+  }
+
+  function showPicture(src: string, alt: string): void {
+    picture = { src, alt };
+    layer = 'picture';
+  }
+
+  /** Something was picked in a sheet: it closes first, so that the page is there when it moves. */
+  function pick(go: () => unknown): void {
+    layer = null;
+    void go();
+  }
+
+  // ---- the look ----------------------------------------------------------------------
+
+  async function changeLook(next: Look, only: boolean): Promise<void> {
+    if (own && !only) next = await dropOwnLook(ctx.local, bookId).catch(() => next);
+    look = next;
+    own = only;
+    view?.setLook(next);
+    await saveLook(ctx.local, bookId, next, only).catch(() => {});
+  }
+
+  // ---- contents, search, bookmarks -------------------------------------------------------
+
+  const isUpTo = (a: TextPlace, b: TextPlace): boolean => a.chapter < b.chapter || (a.chapter === b.chapter && a.unit <= b.unit);
+  const entryAt = (p: TextPlace): number => toc.map((item) => isUpTo(item.place, p)).lastIndexOf(true);
+  const current = $derived(shown ? entryAt(shown.place) : -1);
+
+  async function goToEntry(item: TocItem): Promise<void> {
+    const place = (await opened?.placeOf(item.href)) ?? item.place;
+    await jump(place);
+  }
+  async function goToHit(hit: Hit): Promise<void> {
+    await jump(hit.place);
+    view?.mark(hit.place, hit.units);
+  }
+  const groupOf = (hit: Hit): string => toc[entryAt(hit.place)]?.title ?? title;
+
+  const sorted = (list: Bookmark[]): Bookmark[] => [...list].sort((a, b) => a.bookPositionMs - b.bookPositionMs);
+  async function loadMarks(): Promise<void> {
+    marks = sorted(await ctx.services.loadBookmarks(bookId).catch(() => []));
+    usedPins = (await ctx.local.get<string[]>(`reading-pins/${bookId}`).catch(() => undefined)) ?? [];
+  }
+  const changeMarks = async (change: Promise<Bookmark[]>): Promise<void> => {
+    const list = await change.catch(() => null);
+    if (list && !gone) marks = sorted(list);
+  };
+
+  const placeOfMark = (m: Bookmark): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
+  const marked = $derived.by(() => {
+    if (!shown || !opened) return undefined;
+    const { place, end } = shown;
+    return marks.find((m) => {
+      const { chapter, unit } = placeOfMark(m);
+      return chapter === place.chapter && (unit === place.unit || (unit > place.unit && unit < end.unit));
+    });
+  });
+
+  async function markPage(pinned: boolean): Promise<void> {
+    if (!opened || !shown) return;
+    const { place, end } = shown;
+    const name = (await opened.headingOf(place, end)) ?? toc[entryAt(place)]?.title ?? `Page ${pageAt(place)}`;
+    await changeMarks(ctx.services.addPageMark(bookId, filed(place), name, pinned));
+  }
+
+  /** In the order of their last use when the pane opened: they don't change places under the finger. */
+  let pinOrder = $state.raw<string[]>([]);
+  const pins = $derived.by(() => {
+    const rank = (m: Bookmark): number => (pinOrder.includes(m.id) ? pinOrder.indexOf(m.id) : pinOrder.length);
+    return marks.filter((m) => m.pinned).sort((a, b) => rank(a) - rank(b));
+  });
+  $effect(() => {
+    if (pane && pins.length === 0) pane = false;
+  });
+  function togglePane(): void {
+    if (pane) pane = false;
+    else if (!marks.some((m) => m.pinned)) layer = 'marks';
+    else {
+      pinOrder = usedPins;
+      pane = true;
+      controls = false;
+    }
+  }
+  function usePin(m: Bookmark): void {
+    usedPins = [m.id, ...usedPins.filter((id) => id !== m.id)].slice(0, 50);
+    void ctx.local.set(`reading-pins/${bookId}`, usedPins).catch(() => {});
+  }
+
+  // ---- words ------------------------------------------------------------------------------
+
+  const problemText = $derived.by(() => {
+    if (problem === 'offline') return $authState === 'expired' ? 'Your Google session expired.' : 'This book needs a connection the first time you open it.';
+    if (problem === 'fixed') return "This book has fixed pages, which Bard can't show yet.";
+    if (problem === 'protected') return "Protected, can't be opened";
+    if (problem === 'gone') return "This book isn't in your library.";
+    return "Bard couldn't open this book.";
+  });
+  const leavingName = $derived.by(() => {
+    try {
+      const url = new URL(leaving);
+      return url.protocol === 'mailto:' ? url.pathname : url.host;
+    } catch {
+      return leaving;
+    }
+  });
+
+  async function signIn(): Promise<void> {
+    await ctx.auth.signIn().catch(() => {});
+    if (problem) void open();
+  }
+
+  const c = $derived(COLOURS[look.colour]);
+</script>
+
+<svelte:window onkeydown={onKey} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
+
+<div
+  class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', isDark(look.colour) ? '' : 'light']}
+  role="region"
+  aria-label={title ? `Reading ${title}` : 'Reading'}
+  style:--page={c.bg}
+  style:--ink={c.fg}
+  style:--ink-dim={c.dim}
+  style:--bar={c.bar}
+  style:--line={c.line}
+  style:--acc={c.acc}
+  style:--on-acc={c.on}
+>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="reader-page" bind:this={host} tabindex="0" role="document" aria-label="The book's page"></div>
+
+  {#if problem}
+    <div class="reader-message">
+      <p role="alert">{problemText}</p>
+      <div class="reader-actions">
+        {#if problem === 'offline' && $authState === 'expired'}
+          <button class="reader-strong" onclick={() => void signIn()}>Sign in again</button>
+        {:else if problem === 'offline' || problem === 'damaged'}
+          <button class="reader-strong" onclick={() => void open()}>Try again</button>
+        {/if}
+        <button onclick={onClose}>Close book</button>
+      </div>
+    </div>
+  {:else if slow}
+    <p class="reader-message" role="status">Opening…</p>
+  {/if}
+
+  {#if controls}
+    <header class="reader-head">
+      <button class="reader-icon" aria-label="Close book" onclick={onClose}><Icon name="chevron-down" size={22} /></button>
+      <span class="reader-title">{title}</span>
+      {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
+    </header>
+  {/if}
+
+  <div class="reader-bottom">
+    {#if missing}
+      <div class="reader-bar" role="alert">
+        <span>{missing.offline ? "This chapter isn't on this device yet. Connect to read on." : "Bard can't show this part of the book. Contents leads past it."}</span>
+        {#if missing.place || !shown}<button class="reader-strong" onclick={retry}>Try again</button>{/if}
+      </div>
+    {/if}
+    {#if opened}
+      <PlaceBar
+        bar={placeState.bar}
+        onUndo={() => void opened?.place.undo()}
+        onDismiss={() => opened?.place.dismiss()}
+        onGoThere={() => void opened?.place.goThere()}
+        onStayHere={() => void opened?.place.stayHere()}
+        onDone={() => host.focus({ preventScroll: true })}
+      />
+      {#snippet back()}
+        {#if backTo}
+          <button class="reader-back" onclick={() => void goBack()}>
+            <Icon name="undo" size={20} />{backTo.isMark ? 'Back to your page' : `Back to page ${backTo.page}`}
+          </button>
+        {/if}
+      {/snippet}
+      {#if controls}
+        <footer class="reader-foot">
+          {@render back()}
+          <div class="reader-line"><span>{leftText}</span><span>{position.percent}% of book</span></div>
+          <div class="reader-progress" role="progressbar" aria-label="Read" aria-valuenow={position.percent} aria-valuemin="0" aria-valuemax="100">
+            <div style:width={`${position.exact}%`}></div>
+          </div>
+          <div class="reader-tools">
+            <button class="reader-icon" aria-label="Contents" aria-haspopup="dialog" onclick={() => (layer = 'contents')}><Icon name="list" size={22} /></button>
+            <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
+            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup="dialog" onclick={() => (layer = 'marks')}><Icon name="bookmark" size={22} /></button>
+            <button class={['reader-icon', pane ? 'on' : '']} aria-label="Pinned pages" aria-pressed={pane} onclick={togglePane}><Icon name="pin" size={22} /></button>
+          </div>
+        </footer>
+      {:else}
+        <div class="reader-line resting">
+          {#if backTo}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}%</span>
+        </div>
+      {/if}
+    {/if}
+  </div>
+
+  {#if pane && opened && makeView}
+    <PinnedPane
+      {opened}
+      {pins}
+      {look}
+      createView={makeView}
+      {placeOfMark}
+      onGoTo={(m) => void jump(placeOfMark(m), { isMark: true })}
+      onUnpin={(m) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { pinned: false }))}
+      onPicture={showPicture}
+      onClose={() => (pane = false)}
+      onUsed={usePin}
+    />
+  {/if}
+
+  {#if opened}
+    <LookSheet
+      open={layer === 'look'}
+      {look}
+      {own}
+      canTwoColumns={width >= TWO_COLUMNS_FROM && width > height}
+      onChange={(l, only) => void changeLook(l, only)}
+      onClose={() => (layer = null)}
+    />
+    <ContentsSheet
+      open={layer === 'contents'}
+      items={toc}
+      {current}
+      pageOfItem={(item) => pageAt(item.place)}
+      onPick={(item) => pick(() => goToEntry(item))}
+      onClose={() => (layer = null)}
+    />
+    {#if search}
+      <SearchSheet open={layer === 'search'} {search} {groupOf} pageOfHit={(hit) => pageAt(hit.place)} onPick={(hit) => pick(() => goToHit(hit))} onClose={() => (layer = null)} />
+    {/if}
+    <MarksSheet
+      open={layer === 'marks'}
+      {marks}
+      {marked}
+      pageOfMark={(m) => pageAt(placeOfMark(m))}
+      onMark={(pinned) => void markPage(pinned)}
+      onPick={(m) => pick(() => jump(placeOfMark(m), { isMark: true }))}
+      onPin={(m, pinned) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { pinned }))}
+      onRename={(m, name) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { name }))}
+      onRemove={(m) => void changeMarks(ctx.services.deleteBookmark(bookId, m.id))}
+      onClose={() => (layer = null)}
+    />
+    <Sheet open={layer === 'link'} title="Outside link" onClose={() => (layer = null)}>
+      <p class="reader-leaving">This link leaves Bard: {leavingName}</p>
+      <a class="reader-strong reader-leave" href={leaving} target="_blank" rel="noopener noreferrer" onclick={() => (layer = null)}>Open</a>
+    </Sheet>
+    {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} onClose={() => (layer = null)} />{/if}
+  {/if}
+</div>

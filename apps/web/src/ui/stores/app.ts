@@ -53,6 +53,8 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
+import type { Reading } from '../../app/reading';
+import { readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
@@ -214,9 +216,11 @@ export interface PlatformFeatures {
   wave: boolean;
   /** Another part of Bard plays, which has settings for calls and headphones. */
   phoneSettings: boolean;
+  /** Ebooks can be read. */
+  reader: boolean;
 }
-export const WEB_FEATURES: PlatformFeatures = { downloads: true, ownKey: true, wave: true, phoneSettings: false };
-const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ownKey: false, wave: false, phoneSettings: true };
+export const WEB_FEATURES: PlatformFeatures = { downloads: true, ownKey: true, wave: true, phoneSettings: false, reader: true };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ownKey: false, wave: false, phoneSettings: true, reader: false };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(
   import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,
@@ -260,6 +264,8 @@ export interface AppContext {
   sync: SyncEngine;
   downloads: Downloads;
   controller: PlayerController;
+  /** Plan 4.2: the ebook that is open for reading. */
+  reading: Reading;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */
@@ -383,7 +389,7 @@ let lastTap = 0;
  * the player. `plays: false` only shows it, for Android's widget: a book that
  * plays goes on. Other-device / conflict results raise the modal prompt; when
  * no service worker can serve audio the user stays put — the banner says why.
- * An ebook only shows its sheet.
+ * An ebook opens for reading; where that can't be, its sheet says why.
  */
 export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
   const tap = ++lastTap;
@@ -393,6 +399,10 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
   const isGone = () => wasThere && !get(library).books[book.id];
   if (isEbook(book)) {
     ctx?.dropOpening();
+    if (get(platformHas).reader && !get(indexEntries)[book.id]?.ebook?.locked) {
+      location.hash = readerHash(book.id);
+      return;
+    }
     return shownEbook.set(book.id);
   }
   if (ctx) {

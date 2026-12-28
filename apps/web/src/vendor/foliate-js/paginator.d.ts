@@ -13,7 +13,7 @@ export interface Relocated {
 type Anchor = number | Range | Element | null;
 /** `foliate-paginator`. Events: `load` {doc, index}, `relocate` {@link Relocated}, `missing` {index, error}. */
 export class Paginator extends HTMLElement {
-  open(book: Pick<EPUB, 'sections' | 'dir' | 'transformTarget'>): void;
+  open(book: Pick<EPUB, 'sections' | 'dir'> & { transformTarget?: EventTarget }): void;
   goTo(target: { index: number; anchor?: Anchor | ((doc: Document) => Anchor) }): Promise<boolean | undefined>;
   next(distance?: number): Promise<void>;
   prev(distance?: number): Promise<void>;
@@ -24,4 +24,9 @@ export class Paginator extends HTMLElement {
   readonly page: number;
   readonly pages: number;
   readonly scrolled: boolean;
+  /** While scrolling, in pixels: how far, how high the window is, how long the chapter. */
+  readonly start: number;
+  readonly end: number;
+  readonly size: number;
+  readonly viewSize: number;
 }
