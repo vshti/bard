@@ -19,7 +19,7 @@ const THREE: EpubOptions = {
   ],
 };
 
-interface Bench { book: Book; reading: Reading; local: Kv; reads: number; online: boolean; hangs?: boolean; entries: Record<string, IndexEntry>; flush: ReturnType<typeof vi.fn> }
+interface Bench { book: Book; reading: Reading; local: Kv; reads: number; online: boolean; hangs?: boolean; speaks?: string | null; entries: Record<string, IndexEntry>; flush: ReturnType<typeof vi.fn> }
 let bench: Bench;
 async function set(options: EpubOptions = THREE, entry: Partial<NonNullable<IndexEntry['ebook']>> = {}): Promise<Bench> {
   const bytes = await makeEpub(options);
@@ -49,6 +49,7 @@ async function set(options: EpubOptions = THREE, entry: Partial<NonNullable<Inde
     follow: () => true,
     now: () => Date.now(),
     flush: b.flush as never,
+    isSpoken: (id) => b.speaks === id,
   });
   return b;
 }
@@ -196,6 +197,17 @@ describe('the narration', () => {
     await set();
     expect(await why(bench.reading.narrationOf('b'))).toBe('silent');
     expect(await why(bench.reading.narrationOf('other'))).toBe('gone');
+  });
+
+  it('of the book that plays stays, whatever else is asked for', async () => {
+    await set(TOLD);
+    await bench.reading.narrationOf('b');
+    bench.speaks = 'b';
+    await why(bench.reading.narrationOf('other'));
+    expect(bench.reading.heard('b')).toBeDefined();
+    bench.speaks = null;
+    await why(bench.reading.narrationOf('other'));
+    expect(bench.reading.heard('b')).toBeUndefined();
   });
 
   it('is not used for another version of the book', async () => {

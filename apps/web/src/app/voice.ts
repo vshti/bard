@@ -6,6 +6,7 @@
  * place writes nothing and asks Drive nothing.
  */
 import { writable, type Readable } from 'svelte/store';
+import { partsKeyOf } from '../core/library/index';
 import type { Narration, Sentence } from '../core/reading/narration';
 import { heldKey, type ReadPage } from '../core/reading/readingPlace';
 import { toFilePlace, type TextPlace } from '../core/reading/units';
@@ -18,8 +19,8 @@ import type { KeyValueStore } from '../platform/types';
 import type { AppContext } from '../ui/stores/app';
 import type { OpenedBook, Reading, Unreadable } from './reading';
 
-/** `over`: nothing more is spoken from this page on. `sound`: it can't be played. */
-export type VoiceStatus = 'ready' | 'getting' | 'over' | 'sound' | Unreadable;
+/** `over`: nothing more is spoken from this page on. `sound`: it can't be played. `changed`: the page is an older version of the book. */
+export type VoiceStatus = 'ready' | 'getting' | 'over' | 'sound' | 'changed' | Unreadable;
 
 export interface VoiceState {
   /** The book whose page is open; null without one. */
@@ -64,10 +65,17 @@ const AGAIN_MS = 1500;
 /** The sound's clock and the timer's differ a little. */
 const LEAST_WAIT_MS = 15;
 
+interface Page {
+  place: TextPlace;
+  end: TextPlace;
+}
+
 interface Attached {
   bookId: string;
   opened: OpenedBook;
-  page(): { place: TextPlace; end: TextPlace } | null;
+  page(): Page | null;
+  /** The page that showed when the voice stopped, until another one does. */
+  stoppedOn: Page | null;
 }
 
 const isBefore = (a: TextPlace, b: TextPlace): boolean => a.chapter < b.chapter || (a.chapter === b.chapter && a.unit < b.unit);
@@ -149,6 +157,8 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       clearTimeout(timer);
       set({ playing: false });
       const at = attached;
+      at.opened.place.silent();
+      at.stoppedOn = at.page();
       void inTurn(() => handToPage(at));
     }
   });
@@ -164,7 +174,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   async function parkFor(at: Attached, heard?: ReadPage): Promise<void> {
     if (controller.currentBookId === at.bookId) {
       remember(at);
-      controller.park(() => void play());
+      controller.park(goOn);
     }
     await at.opened.place.takeBack(heard);
   }
@@ -193,7 +203,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   function attach(opened: OpenedBook, page: Attached['page']): () => void {
     const bookId = opened.book.id;
-    const at: Attached = (attached = { bookId, opened, page });
+    const at: Attached = (attached = { bookId, opened, page, stoppedOn: null });
     calls++;
     cursor = null;
     set({ bookId, playing: plays(bookId), sentence: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
@@ -208,7 +218,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         if (controller.currentBookId === bookId) {
           // Not when the book was read on since, here or elsewhere.
           if (opened.start && controller.isAt(opened.start)) remember(at);
-          controller.park(() => void play());
+          controller.park(goOn);
         }
         // It spoke when the page's place was looked up, and has stopped since.
         await opened.place.takeBack(lost);
@@ -247,7 +257,14 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     if (result && result.kind !== 'superseded') await controller.playOpened(bookId);
   }
 
-  async function play(): Promise<void> {
+  /** Play on headphones or the lock screen: whoever only looked around while it spoke goes on where it stopped. */
+  function goOn(): void {
+    const page = attached?.page();
+    const { stoppedOn } = attached ?? {};
+    void play(!!page && !!stoppedOn && isBefore(page.place, stoppedOn.end) && isBefore(stoppedOn.place, page.end));
+  }
+
+  async function play(onward = false): Promise<void> {
     const at = attached;
     if (!at || plays(at.bookId) || now.status === 'getting') return;
     const { bookId, opened } = at;
@@ -257,6 +274,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     try {
       const n = await reading.narrationOf(bookId);
       if (isOff()) return;
+      if (isOlder(at)) return set({ status: 'changed' });
       // Whoever listens on from here has said that this is the place.
       if (!opened.place.asks) await opened.place.answered(LOOK_MS);
       if (opened.place.asks) await opened.place.stayHere();
@@ -264,7 +282,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       await inTurn(async () => {
         const page = at.page();
         if (isOff() || !page) return;
-        const from = cursor && isOn(cursor.sentence, page) ? cursor : startOf(n.startingOn(page.place, page.end));
+        const from = cursor && (onward || isOn(cursor.sentence, page)) ? cursor : startOf(n.startingOn(page.place, page.end));
         if (!from) return set({ status: 'over' });
         const book = deps.book(bookId);
         if (!book) return;
@@ -276,11 +294,11 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
           if (kind === 'superseded' || isOff()) return;
           if (speed !== wanted) controller.setSpeed(wanted);
           set({ sentence: from.sentence });
-          await controller.togglePlay(true); // the page has asked Drive
+          await controller.togglePlay(true, true); // the page has asked Drive
         } finally {
           if (!plays(bookId) && attached === at) {
             cursor = from;
-            if (controller.currentBookId === bookId) controller.park(() => void play());
+            if (controller.currentBookId === bookId) controller.park(goOn);
             await opened.place.takeBack();
           }
         }
@@ -291,6 +309,12 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     } finally {
       if (attached === at && isGetting()) set({ status: 'ready' });
     }
+  }
+
+  /** The book was replaced in Drive since it was opened: its chapters may not be those of the new narration. */
+  function isOlder({ bookId, opened }: Attached): boolean {
+    const book = deps.book(bookId);
+    return !!book && partsKeyOf(book) !== partsKeyOf(opened.book);
   }
 
   const startOf = (sentence: Sentence | null): typeof cursor => sentence && { sentence, ms: sentence.beginMs };
@@ -322,6 +346,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       const n = await reading.narrationOf(at.bookId);
       const page = at.page();
       if (call !== calls || attached !== at || !page) return null;
+      if (isOlder(at)) return set({ status: 'changed' }), null;
       const current = cursor && isOn(cursor.sentence, page) ? cursor : null;
       const first = n.startingOn(page.place, page.end);
       const to = current
@@ -348,7 +373,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   return {
     state: { subscribe: store.subscribe },
     attach,
-    play,
+    play: () => play(),
     pause,
     skip,
     setSpeed(rate) {

@@ -116,8 +116,8 @@ export class ReadingPlace {
   private stopped = false;
   /** Plan 4.3: the voice has the place. */
   private resting = false;
-  /** Turned to while the voice was getting ready: it counts if nothing was spoken after all. */
-  private missed: { page: ReadPage; at: string } | null = null;
+  /** Turned to while the voice was getting ready, or since it stopped: it counts if nothing is spoken after it. `held`: what was held before. */
+  private missed: { page: ReadPage; at: string; held: Held | null } | null = null;
   private speaks = false;
 
   private wakes = 0;
@@ -180,9 +180,17 @@ export class ReadingPlace {
   /** The voice speaks: the pages turned while it got ready are none. */
   spoken(): Promise<void> {
     const rests = this.rest();
-    this.missed = null;
     this.speaks = true;
-    return rests;
+    const { missed } = this;
+    if (!missed) return rests;
+    this.missed = null;
+    this.held = missed.held;
+    return Promise.all([rests, this.note().catch(() => {})]).then(() => {});
+  }
+
+  /** The voice has stopped: what is turned from now on is later than what was heard. */
+  silent(): void {
+    this.speaks = false;
   }
 
   /**
@@ -190,21 +198,23 @@ export class ReadingPlace {
    * waking. `heard`: the place of the voice, if it could not be stored.
    */
   takeBack(heard?: ReadPage): Promise<void> {
-    if (this.stopped || !this.resting) return Promise.resolve();
+    if (this.stopped || !(this.resting || heard)) return Promise.resolve();
     return this.run(async () => {
+      if (!this.resting) return this.heardBefore(heard);
       const { record } = await this.deps.sync.standing(this.deps.bookId);
       if (this.stopped) return;
       this.resting = false;
+      const { missed } = this;
+      this.missed = null;
+      if (missed) this.held = missed.held;
       this.know(record);
       await this.dropOutdated(record);
       this.hadOwn = !!(this.held || record);
       const place = this.held?.place ?? this.ownPlace(record);
       if (place) this.shown = filePlaceOf(place);
       this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
-      const { missed } = this;
-      this.missed = null;
       this.speaks = false;
-      const page = heard ?? missed?.page;
+      const page = missed?.page ?? heard;
       if (page) {
         this.shown = page.place;
         this.shownEnd = page.atEnd;
@@ -214,6 +224,20 @@ export class ReadingPlace {
       this.wokeAt = 0;
       this.woke();
     });
+  }
+
+  /** What was heard before the book was opened here couldn't be stored, so the page opened at an older place. */
+  private async heardBefore(heard: ReadPage | undefined): Promise<void> {
+    if (!heard || this.stopped || this.turns > 0) return;
+    await this.goTo(heard.place, heard.atEnd).catch(() => {});
+    if (this.turns > 0) return;
+    this.shown = heard.place;
+    this.shownEnd = heard.atEnd;
+    this.touched = true;
+    this.settled = false;
+    await this.hold(heard, new Date(this.deps.now()).toISOString()).catch(() => {});
+    this.wokeAt = 0;
+    this.woke();
   }
 
   /** Waits for Drive's answer, no longer than this; and for what the reader has to say, not at all. */
@@ -277,8 +301,11 @@ export class ReadingPlace {
     if (this.stopped || this.moving) return Promise.resolve();
     const now = this.deps.now();
     if (this.resting) {
-      if (!this.speaks) this.missed = { page, at: new Date(now).toISOString() };
-      return Promise.resolve();
+      if (this.speaks) return Promise.resolve();
+      // On the disk too: the book can be closed before anything is spoken.
+      const at = new Date(now).toISOString();
+      this.missed = { page, at, held: this.missed ? this.missed.held : this.held };
+      return this.hold(page, at);
     }
     const since = now - this.activeAt; // below 0: the clock was set back
     if (since > ASLEEP_MS || since < 0) this.woke();

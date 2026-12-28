@@ -260,14 +260,16 @@ export function createReading(deps: ReadingDeps): Reading {
     return { book, files, engine, chapters, toc, place, start, placeOf, headingOf, close: mine.close };
   }
 
-  // ---- the narration (plan 4.3): of the book asked for last, as one plays at a time
-  let narrated: { bookId: string; key: string; at: Narration | null; coming: Promise<Narration> } | null = null;
+  // ---- the narration (plan 4.3): of the book asked for last, and of the one that plays
+  const narrated = new Map<string, { key: string; at: Narration | null; coming: Promise<Narration> }>();
   const keyOf = (bookId: string): string => {
     const book = deps.rawBook(bookId);
     return book ? partsKeyOf(book) : '';
   };
-  const heard = (bookId: string): Narration | undefined =>
-    (narrated?.bookId === bookId && narrated.key === keyOf(bookId) && narrated.at) || undefined;
+  const heard = (bookId: string): Narration | undefined => {
+    const n = narrated.get(bookId);
+    return (n?.key === keyOf(bookId) && n.at) || undefined;
+  };
 
   async function readNarration(bookId: string): Promise<Narration> {
     const isOpen = open?.bookId === bookId ? open.found : null;
@@ -306,17 +308,19 @@ export function createReading(deps: ReadingDeps): Reading {
 
   function narrationOf(bookId: string): Promise<Narration> {
     const key = keyOf(bookId);
-    if (narrated?.bookId === bookId && narrated.key === key) return narrated.coming;
-    const mine = { bookId, key, at: null as Narration | null, coming: readNarration(bookId) };
-    narrated = mine;
+    const kept = narrated.get(bookId);
+    if (kept?.key === key) return kept.coming;
+    const mine = { key, at: null as Narration | null, coming: readNarration(bookId) };
+    for (const id of [...narrated.keys()]) if (!deps.isSpoken?.(id)) narrated.delete(id);
+    narrated.set(bookId, mine);
     mine.coming = mine.coming.then(
       (narration) => {
         mine.at = narration;
-        if (narrated === mine) deps.onNarration?.(bookId, narration);
+        if (narrated.get(bookId) === mine) deps.onNarration?.(bookId, narration);
         return narration;
       },
       (err: unknown) => {
-        if (narrated === mine) narrated = null; // to be tried again
+        if (narrated.get(bookId) === mine) narrated.delete(bookId); // to be tried again
         throw err;
       },
     );

@@ -804,6 +804,11 @@ export class PlayerController {
     return this.sources.length === fileIds.length && this.sources.every((s, i) => s.fileId === fileIds[i]);
   }
 
+  /** Whether it plays from these very addresses: a new version of an ebook has its sound elsewhere, under the same names. */
+  private isFrom(sources: PlaySource[]): boolean {
+    return this.sources.length === sources.length && this.sources.every((s, i) => s.fileId === sources[i]!.fileId && s.url === sources[i]!.url);
+  }
+
   /** Where the player would stand for a recorded place, in the files it has. */
   private inFiles(place: Place): FilePlace {
     const { partIndex, offsetMs } = findIn(place, this.book);
@@ -911,7 +916,7 @@ export class PlayerController {
    * open already nothing is loaded anew. False when another opening overtook it, or it can't get there.
    */
   async openHere(book: Book, entry: IndexEntry, place: Place): Promise<boolean> {
-    const isThere = this.bookId === book.id && !this.hold && !this.incoming && this.isLoaded && this.plays(entry.parts.map((p) => p.fileId));
+    const isThere = this.bookId === book.id && !this.hold && !this.incoming && this.isLoaded && this.isFrom(this.sourcesFor(book.id, entry));
     if (!isThere) {
       const run = this.openNow(book, entry, null, place);
       this.opening = run;
@@ -923,23 +928,16 @@ export class PlayerController {
     this.notice.set(null);
     const { record } = await this.sync.standing(book.id);
     if (gen !== this.openGen) return false;
-    const { parked, lastRecord } = this;
-    this.unpark();
     this.goTo = this.lost = this.pausedAtMs = this.rewoundFrom = null;
     this.positionKnown = true;
     this.finished = record?.finished ?? false;
     const { partIndex, offsetMs } = findIn(place, this.book);
     if (!sameSpot(this.at, { partIndex, offsetMs })) {
-      this.lastRecord = null;
+      // Until it is there, the place stays with the page: what is stored meanwhile would be the old spot.
       const got = await this.moveTo({ partIndex, offsetMs }, null, true);
-      if (gen !== this.openGen) return false;
-      if (!got) {
-        // The sound stays where it was, and so does the place: with the page, if it had it.
-        this.lastRecord = lastRecord;
-        this.parked = parked;
-        return false;
-      }
+      if (gen !== this.openGen || !got) return false;
     }
+    this.unpark();
     this.lastRecord = record;
     this.lastSavedKey = this.saveKey();
     this.pushState();
@@ -1879,15 +1877,18 @@ export class PlayerController {
 
   // ------------------------------------------------------------ transport
 
-  /** While the place is with the native part, a tap shows at once and counts when it is back. */
-  async togglePlay(looked = false): Promise<void> {
+  /**
+   * While the place is with the native part, a tap shows at once and counts when it is back. `looked`: Drive was asked.
+   * `fromPage`: the page can begin inside the last sentence, which is wanted.
+   */
+  async togglePlay(looked = false, fromPage = false): Promise<void> {
     if (this.hold && this.bookId !== null) return this.want({ play: !this.shownPlaying });
     if (this.bookId === null) return;
     if (this.parked) return this.parked();
     if (!this.positionKnown) return;
     if (this.playing) return this.pausePlayer();
     if (this.starting) return; // a second tap while the first one looks
-    if (this.isPastSound) return; // its last sentence would be the place then
+    if (this.isPastSound && !fromPage) return; // its last sentence would be the place then
     const run = this.startPlaying(!looked && this.looksBeforePlay());
     this.playStarted = run.catch(() => {});
     return run;

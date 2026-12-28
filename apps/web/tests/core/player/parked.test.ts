@@ -47,6 +47,39 @@ describe('openHere', () => {
     expect(save).not.toHaveBeenCalled(); // also not for the new chapter
   });
 
+  it('loads anew when the same names lie elsewhere: the EPUB was replaced', async () => {
+    const a = device(new Drive(), 'a', { narration: n });
+    await a.open(entry);
+    const load = vi.spyOn(a.player, 'load');
+    (a.controller as unknown as { sourcesFor: unknown }).sourcesFor = (_: string, e: IndexEntry) => e.parts.map((p) => ({ fileId: p.fileId, url: `${p.fileId}?at=9` }));
+    expect(await a.controller.openHere(book, entry, page(1, 500))).toBe(true);
+    expect(load).toHaveBeenCalledOnce();
+    expect(load.mock.calls[0]![0][0]!.url).toMatch(/at=9$/);
+    expect(spot(a)).toEqual([0, 40_000]);
+  });
+
+  it('stores nothing while it is still on its way there', async () => {
+    const a = device(new Drive(), 'a', { narration: n });
+    await a.open(entry);
+    await a.hear(0, 1);
+    a.controller.park(() => {});
+    at(30);
+    await a.sync.save({ ...SAVED, ...page(2, 2000) });
+    const { seek } = a.player;
+    a.player.seek = async (part, ms) => {
+      await new Promise((r) => setTimeout(r, 500));
+      await seek.call(a.player, part, ms);
+    };
+    const here = a.controller.openHere(book, entry, page(2, 2000));
+    await vi.advanceTimersByTimeAsync(100);
+    a.controller.setSpeed(1.5);
+    await a.controller.saveNow();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await here).toBe(true);
+    expect(a.local()).toMatchObject(page(2, 2000));
+    expect(a.controller.isParked).toBe(false);
+  });
+
   it('loads a book that only stood open with a question', async () => {
     const drive = new Drive();
     const b = device(drive, 'b', { narration: n });

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takeHeldPage } from '../../src/app/voice';
 import { BOOK, Drive, settle, START } from '../core/player/placeDevices';
 import { heldKey } from '../../src/core/reading/readingPlace';
-import { entry, filed, listen, PAGE, textBook, voiceDevice } from './voiceDevice';
+import { entry, filed, listen, n, PAGE, textBook, voiceDevice } from './voiceDevice';
 
 let drive: Drive;
 beforeEach(() => {
@@ -55,6 +55,26 @@ describe('Play on a page', () => {
     expect(d.playing()).toBe(false);
     expect(d.state().status).toBe('over');
     expect(d.stored()).toEqual({ chapter: 2, unit: 5000 });
+  });
+
+  it('says the last sentence from its start, on the page that begins inside it', async () => {
+    const all = n.table.chapters;
+    const last = n.sentence(n.count - 1)!;
+    expect(all[last.place.chapter]).toBeDefined();
+    const d = await reader(last.place.chapter, last.place.unit + 10);
+    await listen(d);
+    expect(d.playing()).toBe(true);
+    expect(d.state().sentence?.index).toBe(last.index);
+  });
+
+  it('asks to open the book again when it was replaced since', async () => {
+    const d = await reader(1, 1000);
+    d.replaced({ ...textBook, epub: { fileId: 'E', modifiedTime: 't2' } } as unknown as typeof textBook);
+    await listen(d);
+    expect(d.playing()).toBe(false);
+    expect(d.state().status).toBe('changed');
+    expect(await d.voice.skip(1)).toBeNull();
+    expect(d.stored()).toEqual({ chapter: 1, unit: 1000 });
   });
 
   it('waits two seconds for Drive at most', async () => {
@@ -443,6 +463,98 @@ describe('no place is lost', () => {
     expect(d.stored()).toEqual({ chapter: 1, unit: 2000 });
   });
 
+  it('nor when the book is closed before the sound came, or failed', async () => {
+    const d = await reader(1, 1000);
+    d.player.play = () => new Promise(() => {});
+    void d.voice.play();
+    await pass(3000);
+    await d.turn(1, 2000);
+    d.close();
+    await pass(1000);
+    expect(d.stored()).toEqual({ chapter: 1, unit: 2000 });
+    expect(d.held()?.place).toMatchObject(filed(1, 2000));
+  });
+
+  it('such a page is gone from the disk once something is spoken', async () => {
+    const d = await reader(1, 1000);
+    const { play } = d.player;
+    let come!: () => void;
+    d.player.play = async () => {
+      await new Promise<void>((r) => (come = r));
+      await play();
+    };
+    const played = d.voice.play();
+    await pass(3000);
+    await d.turn(1, 2000);
+    expect(d.held()).toBeDefined();
+    come();
+    await played;
+    await settle();
+    expect(d.held()).toBeUndefined();
+    await pass(8000);
+    d.voice.pause();
+    await settle();
+    expect(d.stored()).toEqual({ chapter: 1, unit: 1100 });
+  });
+
+  it('a page turned right after a pause counts, though the voice’s place is still being stored', async () => {
+    for (const closes of [false, true]) {
+      const d = await reader(1, 1000, `d${closes}`);
+      await listen(d);
+      await pass(8000);
+      const { set } = d.kv;
+      d.kv.set = async (key: string, v: unknown) => {
+        if (key.startsWith('progress/')) await new Promise((r) => setTimeout(r, 300));
+        await set.call(d.kv, key, v);
+      };
+      d.voice.pause();
+      await pass(20);
+      await d.turn(1, 2000);
+      if (closes) d.close();
+      await pass(5000);
+      expect(d.stored()).toEqual({ chapter: 1, unit: 2000 });
+      d.close();
+      drive = new Drive();
+    }
+  });
+
+  it('what was heard counts when it couldn’t be stored before the reader opened', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    d.close();
+    await pass(8000);
+    const { save } = d.sync;
+    let fails = true;
+    d.sync.save = (p) => (fails ? Promise.reject(new Error('full')) : save.call(d.sync, p));
+    d.player.pause();
+    await pass(100);
+    await d.read();
+    await pass(2000);
+    fails = false;
+    await pass(70_000);
+    expect(d.stored()).toEqual({ chapter: 1, unit: 1100 });
+    expect(d.page()).toEqual({ chapter: 1, unit: 1000 });
+  });
+
+  it('Play on headphones goes on where it stopped, when other pages were only looked at while it spoke', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    await pass(8000);
+    await d.turn(2, 500);
+    d.voice.pause();
+    await settle();
+    await d.controller.togglePlay();
+    await pass(100);
+    expect(spot(d)[1]).toBeGreaterThanOrEqual(88_000);
+    expect(spot(d)[1]).toBeLessThan(89_000);
+    d.voice.pause();
+    await settle();
+    await d.turn(1, 2000); // read, not looked at
+    await d.controller.togglePlay();
+    await pass(100);
+    expect(spot(d)[1]).toBeGreaterThanOrEqual(160_000);
+  });
+
   it('Play on the page doesn’t follow another device', async () => {
     const d = await reader(1, 1000);
     await listen(d);
@@ -451,7 +563,7 @@ describe('no place is lost', () => {
     const toggle = vi.spyOn(d.controller, 'togglePlay');
     await pass(10 * 60_000);
     await listen(d);
-    expect(toggle).toHaveBeenLastCalledWith(true);
+    expect(toggle).toHaveBeenLastCalledWith(true, true);
   });
 
   it('the page keeps the place when the player can’t get there, and Play opens the book anew after the reader', async () => {

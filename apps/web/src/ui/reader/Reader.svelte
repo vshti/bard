@@ -231,6 +231,7 @@
     else if (why === 'layout') follow();
     if (why !== 'layout') missing = null; // a turn that failed puts the old page back
     if (why === 'jump' && !isJump) counted = s.place;
+    if (why === 'turn' || isJump) behind = false;
     if (why !== 'turn') return;
     controls = false;
     counted = s.place;
@@ -293,7 +294,7 @@
     if (!now || !isNarrated) return;
     return untrack(() => {
       noteUse(ctx, bookId, 'read');
-      const leave = ctx.voice.attach(now, () => shown);
+      const leave = ctx.voice.attach(now, pageNow);
       const stop = ctx.voice.state.subscribe(hear);
       return () => {
         stop();
@@ -301,6 +302,16 @@
       };
     });
   });
+
+  /** The voice went on while nobody looked, and the page didn't turn along. */
+  let behind = false;
+  const isHidden = (): boolean => document.visibilityState === 'hidden';
+  /** Listen was tapped: the player comes as soon as it speaks. */
+  let toPlayer = false;
+  const pageNow = (): { place: TextPlace; end: TextPlace } | null => {
+    const s = behind ? said.sentence : null;
+    return s ? { place: s.place, end: { chapter: s.place.chapter, unit: s.place.unit + s.units } } : shown;
+  };
 
   function hear(next: VoiceState): void {
     const before = said;
@@ -312,9 +323,13 @@
       counted = next.sentence.place;
       if (isAway) leadBack(counted, false);
       isAway = false;
-    } else if (next.playing) {
+    } else if (next.playing || behind || isHidden()) {
       if (isAway && isSpokenHere()) isAway = false;
       follow();
+    }
+    if (toPlayer && next.status !== 'getting') {
+      toPlayer = false;
+      if (next.playing) void openPlayer();
     }
   }
 
@@ -323,11 +338,13 @@
   /** To the page that is spoken, unless the reader looks at another one, or nobody looks. */
   function follow(): void {
     const { sentence, playing } = said;
-    if (!playing || !sentence || isAway || !shown || document.visibilityState === 'hidden') return;
+    if (!(playing || behind || isHidden()) || !sentence || isAway || !shown) return;
     const { place } = sentence;
     // It turns when a sentence begins on another page, not for the end of a long one.
     const isHere = isUpTo(shown.place, place) && !isUpTo(shown.end, place);
-    if (!isHere && !(isSpokenHere() && isJustOver(place))) void show(place);
+    if (isHere || (isSpokenHere() && isJustOver(place))) return void (behind = false);
+    if (isHidden()) return void (behind = true);
+    void show(place).then((isThere) => isThere && (behind = false));
   }
   /** Begun on the page before, which was left at its last word. */
   const isJustOver = (p: TextPlace): boolean => !isUpTo(shown!.place, p);
@@ -357,8 +374,23 @@
 
   /** The player comes when the voice speaks; until then the page stays, also when it can't. */
   async function listen(): Promise<void> {
-    if (!said.playing) await play();
-    if (gone || !said.playing) return;
+    if (!said.playing) {
+      await play();
+      if (gone) return;
+      if (said.status === 'getting') return void (toPlayer = true); // Play was tapped just before
+      if (!said.playing) return;
+    }
+    await openPlayer();
+  }
+
+  /** A sheet opened while the voice got ready goes first, with its step in the browser's history. */
+  async function openPlayer(): Promise<void> {
+    if (layer) {
+      const left = history.state?.[STEP] ? new Promise((r) => window.addEventListener('popstate', () => setTimeout(r), { once: true })) : null;
+      layer = null;
+      await left;
+      if (gone) return;
+    }
     noteUse(ctx, bookId, 'listen');
     onListen?.();
   }
@@ -367,6 +399,7 @@
     if (quiet) return null;
     switch (said.status) {
       case 'ready': case 'getting': return null;
+      case 'changed': return 'This book has a newer version in Drive. Close it and open it again to listen.';
       case 'over': return 'Nothing more is read aloud from here on.';
       case 'offline': return 'Listening to this book needs a connection the first time.';
       case 'sound': return navigator.onLine === false ? 'The narration needs a connection.' : "Bard couldn't play the narration.";

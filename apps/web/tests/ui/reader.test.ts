@@ -504,6 +504,28 @@ describe('a narrated book', () => {
     expect(lastShown()).toEqual({ chapter: 0, unit: 1500 });
   });
 
+  it('paused while nobody looked, it shows where the voice stopped, and Play goes on there', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      await read();
+      await press('Play narration');
+      const page = voice.attach.mock.calls[0]![1] as () => { place: TextPlace; end: TextPlace };
+      seen.mockReturnValue('hidden');
+      await say({ sentence: sentence(1, 500) });
+      expect(lastShown()).toEqual(at(0));
+      await say({ playing: false });
+      await say({ sentence: sentence(1, 1000) }); // the exact one, a moment later
+      expect(page()).toEqual({ place: { chapter: 1, unit: 1000 }, end: { chapter: 1, unit: 1500 } });
+      seen.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(lastShown()).toEqual({ chapter: 1, unit: 1000 }));
+      await vi.waitFor(() => expect(page().end.unit).toBeGreaterThan(1500)); // the page itself again
+      expect(place.turned).not.toHaveBeenCalled();
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
   it('opens at the sentence that is spoken', async () => {
     voice.spokenNow.mockReturnValue(sentence(1, 2000));
     start = filed(at(0, 1));
@@ -535,6 +557,19 @@ describe('a narrated book', () => {
     await press('Dismiss');
     expect(screen.queryByText(/Nothing more/)).toBeNull();
     await press('Listen');
+    await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
+  });
+
+  it('goes to the player when Play was tapped just before, with no sheet’s step left behind', async () => {
+    const onListen = vi.fn(() => expect(history.state?.readerLayer).toBeUndefined());
+    render(Reader, { bookId: 'b', onClose, createView, onListen });
+    await vi.waitFor(() => expect(screen.getByText(/chapter$/)).toBeInTheDocument());
+    voice.play.mockImplementation(async () => {});
+    await say({ status: 'getting' });
+    await press('Listen');
+    await press('Contents');
+    expect(history.state?.readerLayer).toBe(true);
+    await say({ playing: true, status: 'ready', sentence: sentence(0, 0) });
     await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
   });
 
