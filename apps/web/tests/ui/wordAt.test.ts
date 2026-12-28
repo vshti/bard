@@ -18,6 +18,10 @@ function held(html: string): { word: string; text: string } | null {
 }
 
 describe('the word', () => {
+  it('of a script without spaces, not the whole clause', () => {
+    expect(held('<p>彼は静かな港|で古い船を見ていた。</p>')?.word.length).toBeLessThan(4);
+    expect(held('<p>彼は静かな|港で古い船を見ていた。</p>')?.word).toBe('港');
+  });
   it.each([
     ['<p>the har|bour, at night</p>', 'harbour'],
     ['<p>the |harbour</p>', 'harbour'],

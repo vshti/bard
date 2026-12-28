@@ -4,6 +4,7 @@
  * already. Any number in them can be wrong.
  */
 import { plainText, tidy } from './plain';
+import { core, languageOf, straight } from './words';
 
 export interface Info {
   name: string;
@@ -142,9 +143,11 @@ const VOWEL = /[aeiouy]/;
 /** The word, without a capital, and what it can be a form of. English only: others would be guessed. */
 export function formsOf(word: string, tag: string): string[] {
   const lower = word.toLocaleLowerCase();
-  const forms = [word, lower];
-  if (!/^en\b/i.test(tag) || !/^[a-z'’-]+$/.test(lower)) return [...new Set(forms)];
-  const w = lower.replace(/['’]s?$/, '');
+  const language = languageOf(tag);
+  const less = core(word, language);
+  const forms = [word, lower, straight(word), straight(lower), ...(less ? [less, less.toLocaleLowerCase()] : [])];
+  if (language !== 'en' || !/^[a-z'’ʼ-]+$/.test(lower)) return [...new Set(forms)];
+  const w = (less ?? straight(word)).toLocaleLowerCase();
   forms.push(w);
   const add = (...more: string[]): void => void forms.push(...more.filter((f) => f.length > 1 && VOWEL.test(f)));
   const ending = (end: string, ...others: string[]): void => {

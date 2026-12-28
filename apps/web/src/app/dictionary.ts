@@ -120,16 +120,23 @@ export function createDictionary(deps: {
   const kept = writable<KeptDictionary[]>([]);
   let list: Kept[] = [];
   let online = true;
-  let loading: Promise<void> | null = null;
+  let loading: Promise<boolean> | null = null;
 
   const show = (): void => kept.set(list.map(({ id, name, words, bytes }) => ({ id, name, words, bytes })));
-  const load = (): Promise<void> =>
+  /** False when this device doesn't give it now: then nobody can know what was turned off, or what is kept. */
+  const ready = (): Promise<boolean> =>
     (loading ??= (async () => {
-      const [stored, on] = await Promise.all([local.get<unknown>(LIST), local.get<unknown>(ONLINE)]).catch(() => [undefined, undefined]);
+      const found = await Promise.all([local.get<unknown>(LIST), local.get<unknown>(ONLINE)]).catch(() => null);
+      if (!found) {
+        loading = null; // the next one tries again
+        return false;
+      }
+      const [stored, on] = found;
       list = Array.isArray(stored) ? (stored as Kept[]).filter((k) => typeof k?.id === 'string' && typeof k.name === 'string' && typeof k.info === 'object' && k.info !== null) : [];
       online = on !== false;
       isOnline.set(online);
       show();
+      return true;
     })());
 
   // ---- in memory while words are looked up
@@ -173,13 +180,13 @@ export function createDictionary(deps: {
   return {
     isOnline: { subscribe: isOnline.subscribe },
     async setOnline(on) {
-      await load();
+      await ready();
       online = on;
       isOnline.set(on);
       await local.set(ONLINE, on);
     },
     kept: { subscribe: kept.subscribe },
-    load,
+    load: () => ready().then(() => {}),
 
     async findInDrive() {
       const folders = (await drive.findFolders(FOLDER)).map((f) => f.id);
@@ -201,7 +208,7 @@ export function createDictionary(deps: {
     },
 
     async keep(found, signal, onProgress) {
-      await load();
+      if (!(await ready())) throw new KeepError('full');
       const { ifo, idx, dict, syn } = found.files;
       if (found.bytes > LARGEST) throw new KeepError('large');
       let come = 0;
@@ -235,7 +242,7 @@ export function createDictionary(deps: {
     },
 
     async drop(id) {
-      await load();
+      if (!(await ready())) throw new Error('The list of dictionaries could not be read');
       const next = list.filter((k) => k.id !== id);
       await local.set(LIST, next);
       list = next;
@@ -245,7 +252,7 @@ export function createDictionary(deps: {
 
     lookUp(word, language, signal) {
       const own = (async () => {
-        await load();
+        await ready();
         const forms = formsOf(word, language || 'en');
         const all = await Promise.all(
           list.map(async (k): Promise<Entry[]> => {
@@ -260,7 +267,10 @@ export function createDictionary(deps: {
         );
         return all.flat();
       })();
-      const asked = load().then(() => (online ? define(word, language, webFetch, signal) : null));
+      const asked = ready().then((isRead) => {
+        if (!isRead) throw new Error('Whether words may be looked up online could not be read');
+        return online ? define(word, language, webFetch, signal) : null;
+      });
       const picture = asked.then((entries) => (entries?.length ? pictureOf(entries, language, webFetch, signal) : null)).catch(() => null);
       return { own, online: asked, picture };
     },

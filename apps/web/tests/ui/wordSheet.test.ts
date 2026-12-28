@@ -13,7 +13,7 @@ const never = new Promise<never>(() => {});
 function sheet(answers: Partial<Lookup> | ((word: string) => Partial<Lookup>), props: Record<string, unknown> = {}) {
   const lookUp = vi.fn((word: string): Lookup => ({ own: Promise.resolve([]), online: Promise.resolve([]), picture: Promise.resolve(null), ...(typeof answers === 'function' ? answers(word) : answers) }));
   const dictionary = { isOnline: readable(true), lookUp } as unknown as Dictionary;
-  const all = { open: true, word: 'harbour', language: 'en', dictionary, onPicture: vi.fn(), onClose: vi.fn(), ...props };
+  const all = { open: true, word: 'harbour', language: 'en', asked: {}, dictionary, onPicture: vi.fn(), onClose: vi.fn(), ...props };
   return { ...render(WordSheet, all), lookUp, all };
 }
 const settle = async (): Promise<void> => {
@@ -26,7 +26,7 @@ it('looks it up, then shows meanings, picture and where they are from', async ()
   const { all } = sheet({ online: Promise.resolve([entry('harbour', 'a place for ships')]), picture: Promise.resolve({ url: 'https://upload.wikimedia.org/a.jpg', title: 'Harbor', page: 'https://en.wikipedia.org/wiki/Harbor' }) });
   expect(status()).toBe('Looking it up…');
   await settle();
-  expect(status()).toBe('');
+  expect(status()).toBe('Found.');
   screen.getByText('a place for ships');
   screen.getByText('2 more at Wiktionary');
   expect(screen.getByRole('link', { name: 'Wiktionary' })).toHaveProperty('rel', 'noopener noreferrer');
@@ -57,6 +57,24 @@ it('asks once more when it is told to', async () => {
   await settle();
   screen.getByText('a place');
   expect(lookUp).toHaveBeenCalledTimes(2);
+});
+
+it('the same word, held again, is asked anew', async () => {
+  let entries = [entry('harbour', 'a place')];
+  const { rerender, all } = sheet(() => ({ online: Promise.resolve(entries) }));
+  await settle();
+  entries = [entry('harbour', 'another')];
+  await rerender({ ...all, open: false });
+  await rerender({ ...all, open: true, asked: {} });
+  await settle();
+  screen.getByText('another');
+});
+
+it('its picture is asked for without a word about this site or the reader', async () => {
+  sheet({ online: Promise.resolve([entry('harbour', 'x')]), picture: Promise.resolve({ url: 'https://upload.wikimedia.org/a.jpg', title: 'Harbor', page: 'x' }) });
+  await settle();
+  const img = document.querySelector('.word-picture img')!;
+  expect([img.getAttribute('crossorigin'), img.getAttribute('referrerpolicy')]).toEqual(['anonymous', 'no-referrer']);
 });
 
 it('a second word never gets the first one’s answer', async () => {

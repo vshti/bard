@@ -74,6 +74,8 @@ const SCROLL_REST_MS = 250;
 const HOLD_MS = 350;
 /** A mouse rests longer before it selects. */
 const HOLD_MOUSE_MS = 500;
+/** After the finger has lifted. */
+const CLICK_COMES_MS = 400;
 const HOLD_PX = 10;
 /** Pulled so far past the end of a chapter, the next one opens. */
 const PULL_PX = 90;
@@ -313,8 +315,10 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   /** A word that is held for a moment. What the finger does after that is no swipe and no tap, and the browser selects nothing. */
   function listenToHolds(doc: Document, index: number): void {
     const html = doc.documentElement;
-    let waiting: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+    /** The movement is that on the screen: the page goes along with the finger. */
+    let waiting: { x: number; y: number; screenX: number; screenY: number; timer: ReturnType<typeof setTimeout> } | null = null;
     let held = false;
+    let letting: ReturnType<typeof setTimeout> | undefined;
     const stop = (): void => {
       clearTimeout(waiting?.timer);
       waiting = null;
@@ -326,6 +330,8 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       const found = wordAt(doc, x, y);
       if (!found) return;
       held = true;
+      // What the page has moved under the finger, it goes back: its own end of the touch won't come.
+      pager.dispatchEvent(new Event('touchcancel'));
       html.style.setProperty('-webkit-user-select', 'none');
       html.style.setProperty('user-select', 'none');
       doc.getSelection()?.removeAllRanges();
@@ -341,19 +347,26 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     };
     doc.addEventListener('pointerdown', (e) => {
       stop();
+      clearTimeout(letting);
       held = false;
       html.style.removeProperty('-webkit-user-select');
       html.style.removeProperty('user-select');
       const target = e.target as Element;
-      if (!e.isPrimary || e.button !== 0 || target.closest?.(`a[href],a[${OUTSIDE_LINK}],svg`) || isPicture(target)) return;
-      waiting = { x: e.clientX, y: e.clientY, timer: setTimeout(hold, e.pointerType === 'mouse' ? HOLD_MOUSE_MS : HOLD_MS) };
+      if (!e.isPrimary || e.button !== 0 || e.ctrlKey || target.closest?.(`a[href],a[${OUTSIDE_LINK}],svg`) || isPicture(target)) return;
+      waiting = { x: e.clientX, y: e.clientY, screenX: e.screenX, screenY: e.screenY, timer: setTimeout(hold, e.pointerType === 'mouse' ? HOLD_MOUSE_MS : HOLD_MS) };
     }, true);
     doc.addEventListener('pointermove', (e) => {
-      if (waiting && Math.hypot(e.clientX - waiting.x, e.clientY - waiting.y) > HOLD_PX) stop();
+      if (waiting && Math.hypot(e.screenX - waiting.screenX, e.screenY - waiting.screenY) > HOLD_PX) stop();
     }, true);
     for (const name of ['pointerup', 'pointercancel', 'scroll']) doc.addEventListener(name, stop, true);
+    // The click of this touch comes at once. A later one is from a key or a screen reader.
+    for (const name of ['pointerup', 'pointercancel']) doc.addEventListener(name, () => {
+      clearTimeout(letting);
+      letting = setTimeout(() => (held = false), CLICK_COMES_MS);
+    }, true);
     doc.addEventListener('contextmenu', (e) => {
-      if ((e as PointerEvent).pointerType === 'mouse' || (!waiting && !held)) return;
+      if ((e as PointerEvent).pointerType === 'mouse') return stop();
+      if (!waiting && !held) return;
       e.preventDefault();
       hold(); // the system was quicker
     }, true);

@@ -126,6 +126,29 @@ test('by touch: the finger that lifts turns no page, and a short tap still does'
   await expect.poll(() => pageText(page)).not.toBe(before);
 });
 
+test('a slow swipe that begins on a word turns the page, and looks nothing up', async ({ page, browserName }, info) => {
+  test.skip(info.project.name !== 'phone' || browserName !== 'chromium');
+  await firstCrossing(page);
+  const before = await pageText(page);
+  const touch = await page.context().newCDPSession(page);
+  const { x: from, y } = await wordAt(page, 'ferry');
+  const step = from > 200 ? -4 : 4; // to the side with more room; the first page of a chapter also has one before it
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from, y }] });
+  for (let i = 1; i <= 45; i++) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from + i * step, y }] });
+    await page.waitForTimeout(15);
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(() => pageText(page)).not.toBe(before);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await still(page);
+  // The whole page, not two halves.
+  expect(await page.evaluate(() => {
+    const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { start: number; size: number };
+    return Math.abs(pager.start / pager.size - Math.round(pager.start / pager.size)) < 0.01;
+  })).toBe(true);
+});
+
 test('a word that is typed, by the keyboard alone', async ({ page }) => {
   await openEbook(page, 'The Paper Compass');
   await showBars(page);
