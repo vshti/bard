@@ -8,6 +8,7 @@ import {
   type Book,
 } from '../stores/app';
 import CoverArt from '../components/CoverArt.svelte';
+import { isEbook } from '../../core/types';
 import CoverGrid from '../components/CoverGrid.svelte';
 import { goBack } from '../stores/layout';
 import { allSeriesBooks, bookStatusText, filterSeries, orderedSeriesBooks, seriesCountText, seriesSummary } from '../libraryView';
@@ -70,7 +71,7 @@ function back(): void {
           <li>
             <a class="series-row" href={`#/series/${child.id}`}>
               {#if child.summary.coverBookId}
-                <CoverArt bookId={child.summary.coverBookId} title={child.title} class="row-cover" />
+                <CoverArt bookId={child.summary.coverBookId} title={child.title} ebook={isEbook($library.books[child.summary.coverBookId]!)} class="row-cover" />
               {:else}
                 <span class="row-cover" style="background: var(--glass)" aria-hidden="true"></span>
               {/if}
@@ -82,7 +83,7 @@ function back(): void {
         {#each books as book (book.id)}
           <li>
             <button class="series-row" onclick={() => void openAndShow(book)}>
-              <CoverArt bookId={book.id} title={book.title} class="row-cover" />
+              <CoverArt bookId={book.id} title={book.title} ebook={isEbook(book)} class="row-cover" />
               <span class="row-text">{rowText(book)}</span>
             </button>
           </li>

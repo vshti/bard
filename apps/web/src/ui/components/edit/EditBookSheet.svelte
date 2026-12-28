@@ -264,7 +264,8 @@
   <CoverArt
     {bookId}
     title={form.title}
-    shape={book?.ebook && draft === own ? 'tall' : 'square'}
+    shape={book?.ebook && draft === own ? 'tall' : 'own'}
+    ebook={!!book?.ebook}
     voice={draft === audio && !audio.isOriginal}
     class="edit-cover"
     alt={draft === audio ? 'Current audiobook cover' : 'Current cover'}

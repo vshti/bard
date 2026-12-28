@@ -46,7 +46,7 @@ export function createShownBooks(deps: {
   local: KeyValueStore;
   /** The shape and the edge colours of an image; null when they can't be told. */
   look: (image: Blob) => Promise<CoverLook | null>;
-  /** The same image in the middle of a square one; null when it is square. */
+  /** The same image in the middle of a square one; null when it is square. Without it the cover goes as it is. */
   square?: (image: Blob) => Promise<Blob | null>;
   /** Resolves when nothing more important than the covers is under way. */
   ready: () => Promise<void>;
@@ -256,13 +256,16 @@ export function createShownBooks(deps: {
     return load.done;
   }
 
-  let square: { of: Blob; url: string | null } | null = null;
-  /** Plan 4.3 Task 8: a book's cover with its sides filled, as the player shows it. The last one is kept; null: it is square already, or can't be made. */
-  async function squareUrl(image: Blob): Promise<string | null> {
+  let square: { of: Blob; url: Promise<string | null> } | null = null;
+  /**
+   * Plan 4.3 Task 8: a book's cover with its sides filled, for the lock screen. The last one is kept; null: it is square already, or can't be made.
+   * Asked twice at once it is made once: the later one would take the address away that the earlier one gave.
+   */
+  function squareUrl(image: Blob): Promise<string | null> {
     if (square?.of === image) return square.url;
-    const made = await deps.square?.(image).catch(() => null);
-    if (square?.url) URL.revokeObjectURL(square.url);
-    square = { of: image, url: made ? URL.createObjectURL(made) : null };
+    void square?.url.then((url) => url && URL.revokeObjectURL(url));
+    const made = deps.square?.(image).catch(() => null) ?? Promise.resolve(null);
+    square = { of: image, url: made.then((blob) => (blob ? URL.createObjectURL(blob) : null)) };
     return square.url;
   }
 

@@ -21,6 +21,7 @@
   import ChapterList from './ChapterList.svelte';
   import Icon from '../../icons/Icon.svelte';
   import CoverArt from '../CoverArt.svelte';
+  import { isEbook } from '../../../core/types';
 
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();
 
@@ -127,7 +128,7 @@
       <section class="drawer-next">
         <h2>Up next</h2>
         <button onclick={() => openNext(upNext.book)}>
-          <CoverArt bookId={upNext.book.id} title={upNext.book.title} class="drawer-cover" />
+          <CoverArt bookId={upNext.book.id} title={upNext.book.title} ebook={isEbook(upNext.book)} class="drawer-cover" />
           <span class="drawer-next-text">
             <span class="drawer-next-title">{upNext.book.title}</span>
             <span class="drawer-next-sub">Book {upNext.number}</span>

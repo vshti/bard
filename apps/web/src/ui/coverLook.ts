@@ -16,6 +16,17 @@ export const SAME_SHAPE = 0.03;
 /** Whether the look has the colours of top and bottom. A square cover fills a square frame, and is only wide in a tall one. */
 export const isWide = (ratio: number): boolean => ratio >= 1 - SAME_SHAPE;
 
+/** A book's cover, until it is known better. */
+const TALL = 2 / 3;
+/** A narrower cover has bars again: what stands on it needs some room. */
+const NARROWEST = 0.5;
+
+/** Width / height of a cover that has its own shape: as high as a square one and narrower. A wide one stands in a square. */
+export function ownShape(look: CoverLook | null | undefined, ebook = false): number {
+  if (!look) return ebook ? TALL : 1;
+  return isWide(look.ratio) ? 1 : Math.max(look.ratio, NARROWEST);
+}
+
 const SMALL = 32;
 /** Decoded, this many take 100 MB. */
 const MOST_PIXELS = 25_000_000;

@@ -447,3 +447,24 @@ describe('many books at once', () => {
     expect(books.rawEntry('b1')!.unread).toBeUndefined();
   });
 });
+
+it("asked twice at once, an ebook's square cover for the lock screen is made once and stays", async () => {
+  const revoked = vi.fn();
+  let made = 0;
+  Object.assign(URL, { createObjectURL: () => `blob:${++made}`, revokeObjectURL: revoked });
+  const edits = { all: () => ({}), cover: async () => null } as unknown as EditStore;
+  const covers = { getCover: async () => new Blob(['tall']) } as unknown as CoverCache;
+  const square = vi.fn(() => after(100, new Blob(['square'])));
+  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, square, ready: async () => {}, onEditedCover: () => {} });
+  const epub = { fileId: 'b', name: 'b.epub' } as unknown as Book['epub'];
+  books.setLibrary({ rootId: 'r', books: { b: { ...BOOK, epub } }, series: {}, top: [{ type: 'book', id: 'b' }] });
+  books.addEntry(entry());
+  void books.showCover('b');
+  await vi.advanceTimersByTimeAsync(1_000);
+  const both = Promise.all([books.coverUrl('b'), books.coverUrl('b')]);
+  await vi.advanceTimersByTimeAsync(1_000);
+  const [one, two] = await both;
+  expect(one).toBe(two);
+  expect(square).toHaveBeenCalledTimes(1);
+  expect(revoked).not.toHaveBeenCalledWith(one);
+});

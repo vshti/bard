@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { coverUrls } from '../stores/app';
+  import { coverLooks, coverUrls, library } from '../stores/app';
+  import { isEbook } from '../../core/types';
+  import { ownShape } from '../coverLook';
   import CoverArt from './CoverArt.svelte';
 
   // One tile for a whole series (mockup §2): stacked-cover hint, title, book count.
@@ -19,6 +21,11 @@
     coverBookId?: string;
     onMenu?: (id: string, el?: HTMLElement) => void;
   } = $props();
+
+  const coverBook = $derived(coverBookId ? $library.books[coverBookId] : undefined);
+  const ebook = $derived(!!coverBook && isEbook(coverBook));
+  /** The stack has the shape of the cover on it. */
+  const shape = $derived(ownShape(coverBookId ? $coverLooks[coverBookId] : null, ebook));
 
   let tileEl = $state<HTMLElement | null>(null);
 
@@ -70,11 +77,11 @@
   ontouchmove={pressEnd}
   aria-label={`Open series ${title}`}
 >
-  <span class="cover stack" aria-hidden="true">
+  <span class="cover stack own" style={`--shape: ${shape.toFixed(4)}`} aria-hidden="true">
     <span class="stack-back"></span>
     <span class="stack-mid"></span>
     {#if coverBookId && $coverUrls[coverBookId]}
-      <CoverArt bookId={coverBookId} {title} class="stack-front" />
+      <CoverArt bookId={coverBookId} {title} {ebook} class="stack-front" />
     {:else}
       <span class="stack-front"></span>
     {/if}

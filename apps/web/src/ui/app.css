@@ -467,6 +467,11 @@ select {
   aspect-ratio: 2 / 3;
 }
 
+/* A cover in its own shape is as high as a square one: each place below takes its width from `--shape`. */
+.cover-art.own {
+  aspect-ratio: var(--shape);
+}
+
 /* ---------------------------------------------------------------- hero */
 
 .hero {
@@ -477,8 +482,7 @@ select {
 }
 
 .hero-cover {
-  width: 120px;
-  height: 120px;
+  --side: 120px;
   flex-shrink: 0;
   border-radius: 12px;
   border: none;
@@ -486,8 +490,8 @@ select {
 }
 
 .hero-art {
-  width: 100%;
-  height: 100%;
+  width: calc(var(--side) * var(--shape));
+  height: var(--side);
   border-radius: inherit;
 }
 
@@ -633,6 +637,11 @@ select {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.cover.own {
+  width: calc(100% * var(--shape));
+  aspect-ratio: var(--shape);
 }
 
 .cover.placeholder {
@@ -822,6 +831,12 @@ select {
   height: 44px;
   flex: none;
   border-radius: 8px;
+}
+
+/* In the middle of its place, so that the text of all rows begins in one line. */
+.series-row .row-cover.own {
+  width: calc(44px * var(--shape));
+  margin-inline: calc(22px * (1 - var(--shape)));
 }
 
 .series-row .row-text {
@@ -1018,7 +1033,7 @@ select {
 }
 
 .pbar-cover {
-  width: 48px;
+  width: calc(48px * var(--shape));
   height: 48px;
   flex-shrink: 0;
   border-radius: 8px;
@@ -1152,8 +1167,7 @@ select {
   }
 
   .hero-cover {
-    width: 190px;
-    height: 190px;
+    --side: 190px;
   }
 
   .hero-title {
@@ -1189,7 +1203,7 @@ select {
 }
 
 .mini-cover {
-  width: 44px;
+  width: calc(44px * var(--shape));
   height: 44px;
   flex-shrink: 0;
   border-radius: 8px;
@@ -1478,8 +1492,8 @@ html:has(.player-open .player.flat),
 }
 
 .player-cover-wrap {
-  width: min(62vw, 320px);
-  aspect-ratio: 1;
+  width: calc(min(62vw, 320px) * var(--shape));
+  aspect-ratio: var(--shape);
 }
 
 .player-cover {
@@ -1492,7 +1506,7 @@ html:has(.player-open .player.flat),
 
 /* Not the image's own shape, which would stretch the frame. */
 img.player-cover {
-  aspect-ratio: 1;
+  aspect-ratio: auto;
 }
 
 .player-cover-placeholder {
@@ -2068,7 +2082,7 @@ input[type='range'] {
 
 .drawer-cover {
   flex: none;
-  width: 38px;
+  width: calc(38px * var(--shape));
   height: 38px;
   border-radius: 6px;
 }
@@ -2212,7 +2226,9 @@ input[type='range'] {
   /* Cover: ~78% of the window at rest, a little smaller with controls. */
   .player-cover-wrap {
     flex: none;
-    width: min(78vw, 420px, 46dvh);
+    /* By its height: a tall cover has more of it, for the same width. */
+    --cover: min(78vw / var(--shape), 420px, 46dvh);
+    width: calc(var(--cover) * var(--shape));
     /* The cover starts at 18% of the height; the top bar takes 56 px of it. */
     margin: max(6px, 18dvh - 56px) auto 12px;
     transition:
@@ -2226,8 +2242,8 @@ input[type='range'] {
      * for (top bar, title, author, controls); what is still spare is split
      * above the cover and below the title. Lengths, not `auto`, so the move
      * between the two views can animate. */
-    --cover: min(74vw, 400px, max(33dvh, 100dvh - 430px));
-    width: var(--cover);
+    --cover: min(74vw / var(--shape), 400px, max(33dvh, 100dvh - 430px));
+    width: calc(var(--cover) * var(--shape));
     margin: max(
         6px,
         (100dvh - 366px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover)) / 2
@@ -2794,7 +2810,7 @@ html.sheet-open {
 
 .edit-cover {
   display: block;
-  width: 96px;
+  width: calc(96px * var(--shape));
   height: 96px;
   border-radius: 10px;
 }

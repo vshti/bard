@@ -35,6 +35,7 @@ import io.github.vshti.bard.play.Playback
 import io.github.vshti.bard.play.PlaybackListener
 import io.github.vshti.bard.play.Spot
 import io.github.vshti.bard.play.Trouble
+import io.github.vshti.bard.play.isTall
 import io.github.vshti.bard.play.sharedCover
 import io.github.vshti.bard.play.textOf
 import kotlinx.coroutines.Dispatchers
@@ -266,7 +267,11 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
     views.paint(R.id.widget_card, tint.tint1)
     views.paint(R.id.widget_card_fade, tint.tint2)
     if (across) {
-        views.show(R.id.widget_cover, picture != null)
+        // From the top, its lower part behind the button. A picture that has the shape of its place needs no view for that.
+        val fromTop = picture != null && roomDp == null && isTall(picture.width, picture.height)
+        views.show(R.id.widget_cover, picture != null && !fromTop)
+        views.show(R.id.widget_tall_cover, fromTop)
+        if (fromTop) views.setImageViewBitmap(R.id.widget_tall_cover, picture)
         views.show(R.id.widget_scrim, picture != null)
         // The cover says which book it is. Without one there is not always room for the title and what is wrong.
         views.show(R.id.widget_book, picture == null && state.trouble == null)
@@ -279,7 +284,8 @@ fun fullViews(app: Context, state: WidgetState, picture: Bitmap?, tint: Tint, fu
     }
     val shown = picture ?: if (roomDp != null && !across) lyre(app) else null
     val shaped = if (shown != null && roomDp != null) shaped(shown, full, roomDp, app.resources.getDimension(R.dimen.widget_corner) / density) else shown
-    if (shaped != null) views.setImageViewBitmap(R.id.widget_cover, shaped)
+    if (across && roomDp == null && shaped != null && isTall(shaped.width, shaped.height)) Unit // it is in the other view
+    else if (shaped != null) views.setImageViewBitmap(R.id.widget_cover, shaped)
     else if (!across) views.setImageViewResource(R.id.widget_cover, R.drawable.widget_lyre)
 
     val trouble = if (state.trouble != null) wordsOf(app, state, Line.Trouble) else null
@@ -340,7 +346,7 @@ private fun shaped(picture: Bitmap, full: Full, roomDp: Pair<Int, Int>, cornerDp
     val corner = cornerDp * scale
     val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         shader = BitmapShader(picture, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-            setLocalMatrix(Matrix().apply { setTranslate((cut.width - picture.width) / 2f, (cut.height - picture.height) / 2f) })
+            setLocalMatrix(Matrix().apply { setTranslate((cut.width - picture.width) / 2f, if (across && isTall(picture.width, picture.height)) 0f else (cut.height - picture.height) / 2f) })
         }
     }
     // At the side only its left corners are those of the widget: the right ones fall outside.

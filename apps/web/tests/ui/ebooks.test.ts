@@ -156,7 +156,7 @@ describe('the filter', () => {
     expect(titles('ebooks', 'MARLOW')).toEqual(['plain']);
   });
 
-  it('Ebooks shows tall covers, every other list square ones', async () => {
+  it('Ebooks shows tall covers, every other list each in its own shape', async () => {
     render(LibraryScreen, { mode: 'library' });
     expect(document.querySelector('.tall')).toBeNull();
     await fireEvent.click(chip('Ebooks')!);

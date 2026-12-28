@@ -57,6 +57,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       return player;
     },
     usesServiceWorker: false,
+    makesSquareCover: true,
     createScreenLock,
     prepareCover,
     backButton: {

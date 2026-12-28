@@ -18,14 +18,14 @@
   // Plan 4.1 Task 6: an ebook's says what it is, and nothing of listening; where it can be read, also how far.
   let {
     book,
-    shape = 'square',
+    shape = 'own',
     onOpen,
     onMenu,
     onPressStart,
     onPressEnd,
   }: {
     book: Book;
-    shape?: 'square' | 'tall';
+    shape?: 'own' | 'tall';
     onOpen: (book: Book) => void;
     onMenu: (book: Book, el?: HTMLElement) => void;
     onPressStart: (book: Book) => void;
@@ -74,7 +74,7 @@
   ontouchmove={onPressEnd}
   aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}`}
 >
-  <CoverArt bookId={book.id} title={book.title} {shape} class="cover">
+  <CoverArt bookId={book.id} title={book.title} {shape} {ebook} class="cover">
     {#if ebook}
       <span class="ebook-kind" aria-hidden="true">
         <Icon name="book" size={15} />

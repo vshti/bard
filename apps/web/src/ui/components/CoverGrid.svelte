@@ -18,13 +18,13 @@
   // series collapses into a single stacked tile (A8); filtered views stay flat.
   // Plan 1.2 Task 10: `seriesIds` renders those series as tiles (the Series
   // chip and the series index).
-  // Plan 4.1 Task 6: `shape` is the covers', tall where all books are ebooks.
+  // Plan 4.1 Task 6: `shape` is the covers', tall where all books are ebooks; else each has its own.
   let {
     books = [],
     grouped = false,
     seriesIds = undefined,
-    shape = 'square',
-  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[]; shape?: 'square' | 'tall' } = $props();
+    shape = 'own',
+  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[]; shape?: 'own' | 'tall' } = $props();
 
   // Task 16: long-press (600 ms) or right-click opens the book/series menu.
   let menuBook = $state<Book | null>(null);

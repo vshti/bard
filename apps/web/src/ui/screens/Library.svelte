@@ -220,7 +220,7 @@ async function forget(id: string): Promise<void> {
       {#if seriesIds}
         <CoverGrid {seriesIds} />
       {:else}
-        <CoverGrid books={visible} shape={filter === 'ebooks' ? 'tall' : 'square'} grouped={filter === 'all' && query.trim() === ''} />
+        <CoverGrid books={visible} shape={filter === 'ebooks' ? 'tall' : 'own'} grouped={filter === 'all' && query.trim() === ''} />
       {/if}
     {/if}
 

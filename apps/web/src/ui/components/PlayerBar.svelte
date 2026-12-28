@@ -17,6 +17,7 @@
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
+  import { isEbook } from '../../core/types';
   import { onDestroy } from 'svelte';
   import { draggable, sliderHold } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
@@ -73,7 +74,7 @@
 {#if st?.bookId && book}
   <section class="pbar" aria-label="Player bar" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="pbar-now" aria-label={`Open player for ${book.title}`} onclick={goPlayer}>
-      <CoverArt bookId={book.id} title={book.title} voice class="pbar-cover" />
+      <CoverArt bookId={book.id} title={book.title} voice ebook={isEbook(book)} class="pbar-cover" />
       <span class="pbar-text">
         <span class="pbar-chapter">{$silenceText || chapterTitle}</span>
         <span class="pbar-book">{book.title}</span>
