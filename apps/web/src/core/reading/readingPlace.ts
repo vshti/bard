@@ -737,9 +737,9 @@ export class ReadingPlace {
     if (this.stopped) return;
     const place = filePlaceOf(p);
     this.moving = true;
-    this.moves++;
     try {
       await this.deps.goTo(place);
+      this.moves++;
       this.shown = place;
       this.shownEnd = atEnd;
       this.touched = false;

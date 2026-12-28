@@ -109,8 +109,13 @@
       const goTo = async (p: FilePlace): Promise<void> => {
         await ready;
         view?.settle();
-        isAway = behind = false;
-        if (!(await show(text(p)))) throw new Error('This chapter is not here');
+        isAway = false;
+        const wasBehind = behind;
+        behind = false;
+        if (!(await show(text(p)))) {
+          behind = wasBehind;
+          throw new Error('This chapter is not here');
+        }
         backTo = null;
       };
       const [seen, now, make] = await Promise.all([
