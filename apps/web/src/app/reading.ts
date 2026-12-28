@@ -78,6 +78,12 @@ export interface Reading {
   /** The device woke, or Bard came back on the screen. */
   woke(): void;
   asleep(): void;
+  /**
+   * Plan 4.5: Bard has left the screen of the phone, and the native part has the place from now on. Resolves once the
+   * page's own is stored. `back`: it has given it back.
+   */
+  away(): Promise<void>;
+  back(): Promise<void>;
   online(): void;
   close(): void;
 }
@@ -97,6 +103,8 @@ export interface ReadingDeps {
   flush(): Promise<void>;
   /** Whether its narration plays: then the place is the voice's. */
   isSpoken?(bookId: string): boolean;
+  /** Plan 4.5: Bard is off the screen, or has only just come back: the place is the native part's. */
+  isAway?(): boolean;
   /** Before its place is looked up: what the player still has to store. */
   beforeStart?(bookId: string): Promise<void>;
   /** A narration was read. */
@@ -191,7 +199,8 @@ export function createReading(deps: ReadingDeps): Reading {
       now: deps.now,
     });
     await deps.beforeStart?.(bookId);
-    const start = await place.start(deps.known(bookId), { resting: deps.isSpoken?.(bookId) ?? false });
+    const begunAway = deps.isAway?.() ?? false;
+    const start = await place.start(deps.known(bookId), { resting: begunAway || (deps.isSpoken?.(bookId) ?? false) });
 
     // ---- in the background: the lengths, then the rest of the book for reading without a connection
     const closing = new AbortController();
@@ -259,8 +268,14 @@ export function createReading(deps: ReadingDeps): Reading {
     };
     open?.close();
     open = mine;
+    if (begunAway && !deps.isAway?.()) void back();
     void fetchRest();
     return { book, files, engine, chapters, toc, place, start, placeOf, noteAt: notesIn(files, engine, found.sections), headingOf, close: mine.close };
+  }
+
+  /** Not while its narration plays: then the voice has the place. */
+  async function back(): Promise<void> {
+    if (open && !deps.isSpoken?.(open.bookId)) await open.place.takeBack(undefined, { follow: true });
   }
 
   // ---- the narration (plan 4.3): of the book asked for last, and of the one that plays
@@ -346,6 +361,11 @@ export function createReading(deps: ReadingDeps): Reading {
       open?.fetchRest();
     },
     asleep: () => open?.place.asleep(),
+    async away() {
+      await open?.place.done();
+      await open?.place.rest();
+    },
+    back,
     online() {
       deafUntil = 0;
       open?.place.online();

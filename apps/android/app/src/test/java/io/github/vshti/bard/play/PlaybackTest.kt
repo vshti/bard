@@ -18,7 +18,9 @@ import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
 import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.Phones
+import io.github.vshti.bard.keep.NoTables
 import io.github.vshti.bard.keep.Sleep
+import io.github.vshti.bard.keep.Tables
 import io.github.vshti.bard.keep.TestClock
 import io.github.vshti.bard.keep.TestDisk
 import io.github.vshti.bard.keep.TestGoogle
@@ -76,7 +78,7 @@ internal class Page(var takesActions: Boolean = true) : PlaybackListener {
 }
 
 /** Bard's player on one phone, from the start of the process. The engine and Drive are not real; the rest is. */
-internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = MemoryDrive()) {
+internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = MemoryDrive(), tables: Tables = NoTables) {
     val testDisk = disk as TestDisk
     val started = test.testScheduler.currentTime
     val clock = TestClock { test.testScheduler.currentTime - started }
@@ -84,7 +86,7 @@ internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = 
     val google = TestGoogle(drive)
     val keep = Keep(
         disk.open(), AppFiles(Tokens(google, SignedIn, clock::elapsedMs), drive), clock, retry,
-        StandardTestDispatcher(test.testScheduler),
+        StandardTestDispatcher(test.testScheduler), tables = tables,
     )
     /** As `MainScope`: what fails is in the answer to who asked for it. */
     val scope = test.backgroundScope.run { CoroutineScope(coroutineContext + SupervisorJob(coroutineContext.job)) }

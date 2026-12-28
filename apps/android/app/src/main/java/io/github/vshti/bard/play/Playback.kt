@@ -808,6 +808,7 @@ class Playback(
 
     /** False when there is nothing to play. */
     private suspend fun take(): Boolean {
+        if (keep.state?.run { goTo != null || fileIds.isEmpty() } == true && keep.state?.isPastSound == true) return false
         val next = toTake() ?: return fileIds.isNotEmpty()
         val stored = keep.state!!
         engine.unload()

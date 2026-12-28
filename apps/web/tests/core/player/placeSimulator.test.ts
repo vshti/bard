@@ -381,7 +381,7 @@ async function live(seed: number, withPhone = false): Promise<void> {
       const handed = await sync.handOver(BOOK);
       const { parts } = entry(s.known, r.chance(0.3));
       const question = state().awaitingDecision || !!handed.record?.pendingConflict?.length;
-      const book = { id: BOOK, title: BOOK, author: '', read: true, parts, chapters: [] };
+      const book = { id: BOOK, title: BOOK, author: '', read: true, whole: true, narration: null, parts, chapters: [] };
       disk = structuredClone({ bookId: BOOK, handoff: { device: { id: s.id, name: s.id }, book, ...handed, question }, known: null, kept: null, from: null, full: false });
     };
 

@@ -91,7 +91,9 @@ export class NativePlayer implements PlatformPlayer {
   async load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void> {
     if (!sources[partIndex]) throw new RangeError(`no part at index ${partIndex}`);
     this.spot = null;
-    await this.move('load', this.link.command('load', { fileIds: sources.map((s) => s.fileId), partIndex, offsetMs }));
+    const sounds = sources.flatMap(({ fileId, inside }) => (inside ? [[fileId, inside] as const] : []));
+    const inside = sounds.length > 0 ? { inside: Object.fromEntries(sounds) } : {};
+    await this.move('load', this.link.command('load', { fileIds: sources.map((s) => s.fileId), partIndex, offsetMs, ...inside }));
   }
   async seek(partIndex: number, offsetMs: number): Promise<void> {
     await this.move('seek', this.link.command('seek', { partIndex, offsetMs }));

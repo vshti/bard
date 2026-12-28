@@ -9,7 +9,7 @@ import { writable, type Readable } from 'svelte/store';
 import { partsKeyOf } from '../core/library/index';
 import type { Narration, Sentence } from '../core/reading/narration';
 import { heldKey, type ReadPage } from '../core/reading/readingPlace';
-import { toFilePlace, type TextPlace } from '../core/reading/units';
+import { isHeard, toFilePlace, type TextPlace } from '../core/reading/units';
 import type { PlayerController } from '../core/player/controller';
 import type { FilePlace } from '../core/sync/place';
 import { listenedAtOf, timeOf, type ConflictEntry } from '../core/sync/records';
@@ -45,6 +45,8 @@ export interface Voice {
   skip(by: 1 | -1): Promise<Sentence | null>;
   /** For this book. While it isn't in the player, it counts from the next Play on. */
   setSpeed(rate: number): void;
+  /** Plan 4.5: the place has come back from the native part. The page has it again, or goes along with what plays. */
+  back(): Promise<void>;
   /** The sentence spoken now, while this book plays. */
   spokenNow(bookId: string): Sentence | null;
 }
@@ -56,6 +58,8 @@ export interface VoiceDeps {
   local: KeyValueStore;
   openBook: AppContext['openBook'];
   book(bookId: string): Book | undefined;
+  /** Plan 4.5: while the native part has the place, the page doesn't get it. `back` rejects when that takes long. */
+  away?: { isAway(): boolean; back(): Promise<unknown> };
 }
 
 /** How long Play waits for Drive to say where the book is, as in the player. */
@@ -78,6 +82,8 @@ interface Attached {
   page(): Page | null;
   /** `ReadingPlace.moves` when the voice stopped: as long as that is so, nothing was read since. */
   stoppedAt: number | null;
+  /** The native part had the place since the page had it last. */
+  wasAway: boolean;
 }
 
 const isBefore = (a: TextPlace, b: TextPlace): boolean => a.chapter < b.chapter || (a.chapter === b.chapter && a.unit < b.unit);
@@ -117,6 +123,14 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     turn = run.catch(() => {});
     return run;
   };
+
+  /** Until the place is the screens' again. */
+  async function here(at: Attached): Promise<void> {
+    while (deps.away?.isAway()) {
+      at.wasAway = true;
+      await deps.away.back().catch(() => {}); // it goes on trying
+    }
+  }
 
   const narration = (): Narration | undefined => (attached ? reading.heard(attached.bookId) : undefined);
   const plays = (bookId: string): boolean => speaking === bookId;
@@ -167,18 +181,71 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   /** The voice has stopped: its last place is stored, then the page goes on from there. */
   async function handToPage(at: Attached): Promise<void> {
+    await here(at);
     const lost = await unsaved();
+    await here(at);
     if (attached !== at || plays(at.bookId)) return;
     await parkFor(at, lost);
   }
 
   /** The place is the page's from now on, whatever the player has. Without this the page would count for nothing any more. */
   async function parkFor(at: Attached, heard?: ReadPage): Promise<void> {
+    const { wasAway } = at;
     if (controller.currentBookId === at.bookId) {
       remember(at);
-      controller.park(goOn);
+      controller.park(goOn, () => standsAt(at));
     }
-    await at.opened.place.takeBack(heard);
+    at.wasAway = false;
+    await handBack(at, wasAway, heard);
+  }
+
+  /** `follow`: the page goes after the voice, and that is no turn of the reader's. */
+  async function handBack(at: Attached, follow: boolean, heard?: ReadPage): Promise<void> {
+    const { place } = at.opened;
+    const isOnward = at.stoppedAt === place.moves;
+    await place.takeBack(heard, { follow });
+    if (follow && isOnward) at.stoppedAt = place.moves;
+  }
+
+  /** Where Play would start for the page, as `play` has it. After the last words it is the page itself: nothing plays from there. */
+  function standsAt(at: Attached): FilePlace | null {
+    const n = reading.heard(at.bookId);
+    const page = at.page();
+    if (!n || !page) return null;
+    const from = startFor(n, page, at.stoppedAt === at.opened.place.moves);
+    return from ? n.placeAt(from.sentence.file, from.ms) : toFilePlace(page.place, n.epubId, n.table.chapters);
+  }
+
+  /** `onward`: the page was only looked at since the voice stopped. */
+  function startFor(n: Narration, page: Page, onward: boolean): typeof cursor {
+    return cursor && (onward || isOn(cursor.sentence, page)) ? cursor : startOf(n.startingOn(page.place, page.end));
+  }
+
+  async function back(): Promise<void> {
+    const at = attached;
+    if (!at) return;
+    at.wasAway = true;
+    await inTurn(async () => {
+      await here(at);
+      if (attached !== at || !at.wasAway) return;
+      if (plays(at.bookId)) {
+        at.wasAway = false;
+        await at.opened.place.spoken();
+        return follow();
+      }
+      if (controller.currentBookId === at.bookId) {
+        const { record } = await sync.standing(at.bookId);
+        if (attached !== at || plays(at.bookId)) return;
+        // It was listened to outside: that is where Play goes on.
+        if (record && isHeard(record) && controller.isAt(record)) {
+          remember(at);
+          at.stoppedAt = at.opened.place.moves;
+        }
+        controller.park(goOn, () => standsAt(at));
+      }
+      at.wasAway = false;
+      await handBack(at, true);
+    });
   }
 
   /** The player's place is stored; or it can't be, and this is it. */
@@ -205,7 +272,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   function attach(opened: OpenedBook, page: Attached['page']): () => void {
     const bookId = opened.book.id;
-    const at: Attached = (attached = { bookId, opened, page, stoppedAt: null });
+    const at: Attached = (attached = { bookId, opened, page, stoppedAt: null, wasAway: false });
     calls++;
     cursor = null;
     set({ bookId, playing: plays(bookId), sentence: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
@@ -214,35 +281,40 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       follow();
     } else {
       void inTurn(async () => {
+        await here(at);
         const isHere = controller.currentBookId === bookId;
         const lost = isHere ? await unsaved() : undefined;
         if (attached !== at || plays(bookId)) return;
         if (controller.currentBookId === bookId) {
           // Not when the book was read on since, here or elsewhere.
           if (opened.start && controller.isAt(opened.start)) remember(at);
-          controller.park(goOn);
+          controller.park(goOn, () => standsAt(at));
         }
         // It spoke when the page's place was looked up, and has stopped since.
-        await opened.place.takeBack(lost);
+        const follow = at.wasAway;
+        at.wasAway = false;
+        await opened.place.takeBack(lost, { follow });
       });
     }
     return () => {
       if (attached !== at) return;
+      const stood = standsAt(at);
       attached = null;
       calls++;
       clearTimeout(timer);
       set({ bookId: null, playing: false, sentence: null, status: 'ready' });
-      void inTurn(() => leave(at));
+      void inTurn(() => leave(at, stood));
     };
   }
 
   /** The reader has closed, and the player isn't speaking: it stands where the page was. */
-  async function leave(at: Attached): Promise<void> {
+  async function leave(at: Attached, stood: FilePlace | null): Promise<void> {
+    await here(at);
     const { bookId, opened } = at;
     const isOver = (): boolean => attached?.bookId === bookId || plays(bookId) || controller.currentBookId !== bookId || controller.isSwitching;
     if (isOver()) return;
     // Until the player is there, and if it can't get there: the next Play opens the book anew.
-    controller.park(() => void anew(bookId));
+    controller.park(() => void anew(bookId), () => stood);
     await opened.place.done();
     const n = reading.heard(bookId);
     const known = controller.opened;
@@ -301,7 +373,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         if (isOff() || !page) return;
         // Asked only now: Drive's answer can have moved the page.
         const onward = fromOutside && at.stoppedAt === opened.place.moves;
-        const from = wanted ? startOf(holding(n, wanted)) : cursor && (onward || isOn(cursor.sentence, page)) ? cursor : startOf(n.startingOn(page.place, page.end));
+        const from = wanted ? startOf(holding(n, wanted)) : startFor(n, page, onward);
         if (!from) return set({ status: 'over' });
         const book = deps.book(bookId);
         if (!book) return;
@@ -317,7 +389,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         } finally {
           if (!plays(bookId) && attached === at) {
             cursor = from;
-            if (controller.currentBookId === bookId) controller.park(goOn);
+            if (controller.currentBookId === bookId) controller.park(goOn, () => standsAt(at));
             await opened.place.takeBack();
           }
         }
@@ -396,6 +468,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     playFrom,
     pause,
     skip,
+    back,
     setSpeed(rate) {
       if (!attached) return;
       attached.opened.place.speed = rate;

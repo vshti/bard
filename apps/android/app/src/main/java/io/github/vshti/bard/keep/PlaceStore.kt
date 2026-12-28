@@ -72,6 +72,9 @@ data class Stored(
             else -> record
         }
 
+    /** Somebody read on past the last spoken words of this ebook: nothing plays from there, and what did would drop that page. */
+    val isPastSound: Boolean get() = (goTo ?: place)?.let { handoff?.book?.files?.narration?.isAfter(it) } == true
+
     /** Whether Drive lacks something that native may send. */
     val hasToSend: Boolean
         get() = handoff != null && !handoff.question && !stopped && !forgets && hasUnsent

@@ -197,22 +197,25 @@ export class ReadingPlace {
 
   /**
    * The voice has stopped, and its place is stored: the page has it again, from there on. Drive is asked, as after
-   * waking. `heard`: the place of the voice, if it could not be stored.
+   * waking. `heard`: the place of the voice, if it could not be stored. `follow`: Bard was off the screen meanwhile, so
+   * the page goes where the voice came to.
    */
-  takeBack(heard?: ReadPage): Promise<void> {
+  takeBack(heard?: ReadPage, { follow = false } = {}): Promise<void> {
     if (this.stopped || !(this.resting || heard)) return Promise.resolve();
     return this.run(async () => {
       if (!this.resting) return this.heardBefore(heard);
       const { record } = await this.deps.sync.standing(this.deps.bookId);
       if (this.stopped) return;
       this.resting = false;
+      const before = this.shown && { place: this.shown, atEnd: this.shownEnd };
       const { missed } = this;
       this.missed = null;
       if (missed) this.held = missed.held;
       this.know(record);
       await this.dropOutdated(record);
       this.hadOwn = !!(this.held || record);
-      const place = this.held?.place ?? this.ownPlace(record);
+      const own = this.ownPlace(record);
+      const place = this.held?.place ?? own;
       if (place) this.shown = filePlaceOf(place);
       this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
       this.speaks = false;
@@ -221,6 +224,10 @@ export class ReadingPlace {
         this.shown = page.place;
         this.shownEnd = page.atEnd;
         await this.hold(page, missed?.at ?? new Date(this.deps.now()).toISOString()).catch(() => {});
+      } else if (follow && place && !(before && equalPlace(before.place, place))) {
+        await this.goTo(place, this.shownEnd).catch(() => {});
+        // Off the screen Bard goes to a newer place by itself: the way back is offered now.
+        if (before && own && !this.held && own.deviceId !== this.deps.sync.deviceId) this.announce('finished' in own ? entryOf(own) : own, before);
       }
       this.sleeping = false;
       this.wokeAt = 0;

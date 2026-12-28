@@ -69,6 +69,22 @@ fun handoffJson(record: JSONObject? = null, base: String? = null, change: JSONOb
 fun handoff(record: ProgressRecord? = null, base: String? = null, change: JSONObject.() -> Unit = {}): Handoff =
     handoffOf(handoffJson(record?.let { JSONObject(it.toJson()) }, base, change))
 
+/** An ebook with narration, as `narration-place.json` has it. */
+val TABLE = JSONObject(File(System.getProperty("bard.narrationPlace")!!).readText()).getJSONObject("packed")
+const val A = "E1!OPS/a b.mp3"
+const val C = "E1!OPS/c.mp3"
+const val ONE = "E1!OPS/one.xhtml"
+
+fun JSONObject.narrated(key: String = "k1", whole: Boolean = false) {
+    getJSONObject("book").put("narration", key).put("whole", whole).put(
+        "parts",
+        JSONArray(
+            """[{"fileId":"$A","durationMs":400000,"inside":{"fileId":"E1","at":100,"size":5000,"packed":null,"of":20000}},
+            {"fileId":"$C","durationMs":300000,"inside":{"fileId":"E1","at":5100,"size":9000,"packed":4000,"of":20000}}]""",
+        ),
+    )
+}
+
 fun goTo(n: Long, file: String = "f3", ms: Long = 5 * MIN): JSONObject = JSONObject()
     .put("partFileId", file).put("partOffsetMs", ms).put("bookPositionMs", PARTS.indexOf(file) * HOUR + ms).put("n", n)
 

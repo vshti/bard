@@ -245,7 +245,7 @@ describe('handOver', () => {
     expect(handed).toMatchObject({ record: { partFileId: 'f1', finished: true }, base: 'v1', unsent: true });
 
     // Whatever comes next, the iPad's place is still there: the native part sends, then the screens.
-    const book = { id: BOOK, title: BOOK, author: '', read: true, parts: real(THREE).parts, chapters: [] };
+    const book = { id: BOOK, title: BOOK, author: '', read: true, whole: true, narration: null, parts: real(THREE).parts, chapters: [] };
     const handoff = { ...handed, device: { id: 'phone', name: 'phone' }, book, question: false };
     const held = () => [drive.record(), ...(drive.record().pendingConflict ?? [])].map((e) => savedAt(e as ProgressRecord));
     for (const kept of [null, keptAt('f1', 40, 60, handed.base)]) {

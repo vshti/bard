@@ -4,7 +4,7 @@
  * They take an explicit `LibraryState` snapshot so they are unit-testable
  * without DOM or stores (A15).
  */
-import { isEbook, type Book, type Library } from '../core/types';
+import { isEbook, type Book, type EpubFile, type Library } from '../core/types';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { Place } from '../core/sync/place';
@@ -290,8 +290,9 @@ export function sourcesFor(book: Book, downloaded: boolean, base: string = impor
 }
 
 /** The sound of a narrated ebook: pieces of its one file, which the service worker serves as files (plan 4.3). */
-export function narrationSources(epubId: string, audio: AudioFile[], base: string = import.meta.env.BASE_URL): PlaySource[] {
+export function narrationSources({ fileId: epubId, size: of }: EpubFile, audio: AudioFile[], base: string = import.meta.env.BASE_URL): PlaySource[] {
   return audio.map(({ path, at, size, packed, method }) => ({
+    inside: { fileId: epubId, at, size, packed: method === 8 ? packed : null, of },
     fileId: chapterFileId(epubId, path),
     url: `${base}stream/${epubId}?ext=${encodeURIComponent(/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '')}&at=${at}&size=${size}${method === 8 ? `&packed=${packed}` : ''}`,
   }));

@@ -38,6 +38,9 @@ test('passes commands on, with file ids and no addresses', async () => {
   expect(plugin.load).toHaveBeenCalledWith({ fileIds: ['f1', 'f2'], partIndex: 1, offsetMs: 5_000 });
   expect(plugin.setRate).toHaveBeenCalledWith({ rate: 1.5 });
   expect([player.canSetVolume, player.canFade, player.canVisualize]).toEqual([false, true, false]);
+  const inside = { fileId: 'E', at: 9, size: 100, packed: null, of: 1000 };
+  await player.load([{ fileId: 'E!a.mp3', url: '', inside }], 0, 0);
+  expect(plugin.load).toHaveBeenLastCalledWith({ fileIds: ['E!a.mp3'], partIndex: 0, offsetMs: 0, inside: { 'E!a.mp3': inside } });
   await expect(player.load(SOURCES, 2, 0)).rejects.toBeInstanceOf(RangeError);
 });
 

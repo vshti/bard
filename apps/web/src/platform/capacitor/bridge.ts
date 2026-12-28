@@ -2,7 +2,7 @@
 import { registerPlugin } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { PlayerState, PlayerTrouble, Silence } from '../types';
+import type { Inside, PlayerState, PlayerTrouble, Silence } from '../types';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
 export interface ChosenPlace extends FilePlace {
@@ -30,7 +30,11 @@ export interface Handoff {
     author: string;
     /** False when any length is a guess. */
     read: boolean;
-    parts: { fileId: string; durationMs: number }[];
+    /** False when much of an ebook comes after its narration: hearing that to the end does not finish the book. */
+    whole: boolean;
+    /** Of an ebook: the `key` of its narration, which came by `putNarration`. Its `parts` are the sounds. */
+    narration: string | null;
+    parts: { fileId: string; durationMs: number; inside?: Inside }[];
     chapters: { title: string; startMs: number; endMs: number }[];
   };
   /** The engine's local copy. */
@@ -187,6 +191,11 @@ export interface GivenBack {
  * than the last place it gave back (R18a, at `returned`).
  */
 export interface BardNative {
+  /**
+   * The narration of an ebook, as `packNarration` writes it. It comes before the hand-off that names it, and is kept
+   * beside that one, as it is too large to go along with every place.
+   */
+  putNarration(table: string): Promise<void>;
   /**
    * Replaces what it goes on from. Resolves once that is on disk. Rejects when
    * it can't be stored; the native part goes on from it all the same, as long
@@ -366,7 +375,8 @@ export interface BardPlugin {
    */
   listen(options: Record<string, never>, cb: (e: NativeEvent | null) => void): Promise<string>;
 
-  load(options: { fileIds: string[]; partIndex: number; offsetMs: number }): Promise<void>;
+  /** `inside`: for the sounds of an ebook, by their names in `fileIds`. */
+  load(options: { fileIds: string[]; partIndex: number; offsetMs: number; inside?: Record<string, Inside> }): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seek(options: { partIndex: number; offsetMs: number }): Promise<void>;
@@ -376,6 +386,7 @@ export interface BardPlugin {
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;
 
   mayWrite(): Promise<{ ours: boolean }>;
+  putNarration(options: { table: string }): Promise<void>;
   putHandoff(options: { handoff: Handoff }): Promise<void>;
   putProgress(options: { bookId: string; progress: Progress }): Promise<void>;
   setPhone(options: PhoneSettings): Promise<void>;

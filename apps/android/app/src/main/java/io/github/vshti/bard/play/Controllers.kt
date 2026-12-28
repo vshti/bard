@@ -14,4 +14,5 @@ fun mayConnect(uid: Int, ownUid: Int, trusted: Boolean): Boolean = trusted || ui
  * Android ends an app that asks for a service in front and then has nothing to show. Null: the phone does not
  * give what is stored, now or at all. Then Play waits for it, or says so.
  */
-fun canStartPlaying(stored: Stored?, signedOut: Boolean): Boolean = !signedOut && (stored == null || stored.handoff?.book?.isReady == true)
+fun canStartPlaying(stored: Stored?, signedOut: Boolean): Boolean = !signedOut &&
+    (stored == null || (stored.handoff?.book?.isReady == true && !stored.isPastSound))

@@ -61,6 +61,17 @@ export interface Auth extends TokenProvider {
 export interface PlaySource {
   fileId: string;
   url: string;
+  /** Plan 4.5: a sound inside an ebook. */
+  inside?: Inside;
+}
+
+/** Where a sound lies in the EPUB `fileId`, which is `of` bytes long. `packed`: with deflate, in so many bytes; `size` is what it is unpacked. */
+export interface Inside {
+  fileId: string;
+  at: number;
+  size: number;
+  packed: number | null;
+  of: number;
 }
 
 /** Media Session metadata for the book being played (Task 12). */
@@ -148,6 +159,8 @@ export interface Handover {
    * Bard has left the screen so far. Rejects when that keeps failing.
    */
   ready(): Promise<number>;
+  /** Whether it is back, so that `ready` need not be waited for. */
+  isReady(): boolean;
   /** Whether the screens own the place right now. Asks the other part, as what was true earlier may not be. */
   owns(): Promise<boolean>;
   /**

@@ -20,10 +20,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-private val table = JSONObject(File(System.getProperty("bard.narrationPlace")!!).readText()).getJSONObject("packed")
-private const val A = "E1!OPS/a b.mp3"
-private const val C = "E1!OPS/c.mp3"
-private const val ONE = "E1!OPS/one.xhtml"
 
 /** An ebook on this phone: its places are in the sound here, and may be in the text elsewhere. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -36,26 +32,17 @@ class NarratedBookTest {
     private fun tables() = FolderTables(dir) { if (fails) throw IOException("full") }
     private fun TestScope.phone() = Phone(disk, TestClock { currentTime }, drive, tables = tables())
 
-    private fun JSONObject.narrated(key: String = "k1") {
-        getJSONObject("book").put("narration", key).put("whole", false).put(
-            "parts",
-            org.json.JSONArray(
-                """[{"fileId":"$A","durationMs":400000,"inside":{"fileId":"E1","at":100,"size":5000,"packed":null,"of":20000}},
-                {"fileId":"$C","durationMs":300000,"inside":{"fileId":"E1","at":5100,"size":9000,"packed":4000,"of":20000}}]""",
-            ),
-        )
-    }
     private fun rec(file: String, ms: Long, bookMs: Long, at: Long = NOON - 3 * HOUR, device: String = "phone") = ProgressRecord(
         "b1", file, ms, bookMs, 1.0, finished = false, updatedAt = isoOf(at), listenedAt = isoOf(at), deviceId = device, deviceName = device,
     )
     private fun of(record: ProgressRecord?, base: String? = null) = handoff(record, base) { narrated() }
     private fun Phone.hears(index: Int, ms: Long) =
         ownership.save(HeardPlace(listOf(A, C), index, ms, 1.0, clock.nowMs(), under = store.state.handoff.forgettingOf(listOf(A, C))))
-    private fun changed(key: String) = JSONObject(table.toString()).put("key", key).toString()
+    private fun changed(key: String) = JSONObject(TABLE.toString()).put("key", key).toString()
 
     @Test fun whatIsHeardIsKeptWithItsTimeInTheText() = runTest {
         val phone = phone()
-        phone.store.putNarration(table.toString())
+        phone.store.putNarration(TABLE.toString())
         phone.handOver(of(rec(ONE, 18_000, 78_000)))
         // Play starts at the words of the page.
         val state = phone.store.state
@@ -69,7 +56,7 @@ class NarratedBookTest {
 
     @Test fun theTableIsThereAfterARestart() = runTest {
         phone().run {
-            store.putNarration(table.toString())
+            store.putNarration(TABLE.toString())
             handOver(of(null))
         }
         val book = phone().store.state.handoff!!.book
@@ -80,20 +67,20 @@ class NarratedBookTest {
 
     @Test fun aBookWithoutItsTableIsNotReadyAndTheTableHeals() = runTest {
         phone().run {
-            store.putNarration(table.toString())
+            store.putNarration(TABLE.toString())
             handOver(of(null))
         }
         dir.listFiles()!!.single().writeText("half")
         val phone = phone()
         assertFalse(phone.store.state.handoff!!.book.isReady)
         assertNotNull(phone.store.state.handoff)
-        phone.store.putNarration(table.toString())
+        phone.store.putNarration(TABLE.toString())
         assertTrue(phone.store.state.handoff!!.book.isReady)
     }
 
     @Test fun aTableOfOtherFilesIsNotUsed() = runTest {
         val phone = phone()
-        phone.store.putNarration(JSONObject(table.toString()).put("files", org.json.JSONArray(listOf(C, A))).toString())
+        phone.store.putNarration(JSONObject(TABLE.toString()).put("files", org.json.JSONArray(listOf(C, A))).toString())
         phone.handOver(of(null))
         assertFalse(phone.store.state.handoff!!.book.isReady)
     }
@@ -117,7 +104,7 @@ class NarratedBookTest {
     @Test fun aFullDiskKeepsTheTableInMemory() = runTest {
         val phone = phone()
         fails = true
-        assertFalse(phone.store.putNarration(table.toString()))
+        assertFalse(phone.store.putNarration(TABLE.toString()))
         phone.handOver(of(null))
         assertTrue(phone.store.state.handoff!!.book.isReady)
         assertEquals(0, dir.listFiles()!!.size)
@@ -125,7 +112,7 @@ class NarratedBookTest {
 
     @Test fun aTableThatIsRefusedChangesNothing() = runTest {
         val phone = phone()
-        phone.store.putNarration(table.toString())
+        phone.store.putNarration(TABLE.toString())
         phone.handOver(of(null))
         assertThrows(Unusable::class.java) { phone.store.putNarration("{}") }
         assertTrue(phone.store.state.handoff!!.book.isReady)
@@ -133,7 +120,7 @@ class NarratedBookTest {
 
     @Test fun signingOutLeavesNoTable() = runTest {
         val tables = tables()
-        tables.put(table.toString())
+        tables.put(TABLE.toString())
         tables.drop()
         assertNull(tables.get("k1"))
         assertEquals(0, dir.listFiles()!!.size)
@@ -145,7 +132,7 @@ class NarratedBookTest {
         val mine = rec(A, 60_000, 78_000)
         val version = drive.put(mine)
         return phone().also {
-            it.store.putNarration(table.toString())
+            it.store.putNarration(TABLE.toString())
             it.handOver(of(mine, version))
         }
     }
