@@ -826,7 +826,7 @@
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <div class="reader-head-start">
         <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
-        {#if opened}<button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'sun' : 'moon'} size={22} /></button>{/if}
+        {#if opened}<button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>{/if}
       </div>
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
