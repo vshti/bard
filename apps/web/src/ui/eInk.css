@@ -23,15 +23,38 @@ html.e-ink {
   --e-off: #595959;
 }
 
+/* The other way round, for all but the page of a book. */
+html.e-ink.ink-night {
+  color-scheme: dark;
+  scrollbar-color: #fff transparent;
+  --bg: #000;
+  --text: #fff;
+  --text-dim: #ccc;
+  --glass: #000;
+  --glass-strong: #333;
+  --glass-border: #fff;
+  --surface: #000;
+  --surface-solid: #000;
+  --tint-1: #000;
+  --tint-2: #000;
+  --tint-accent: #fff;
+  --tint-on: #fff;
+  --tint-accent-on: #000;
+  --e-ink: #fff;
+  --e-paper: #000;
+  --e-rest: #555;
+  --e-off: #a6a6a6;
+}
+
 html.e-ink .player {
-  --text: #000;
-  --text-dim: #333;
-  --accent: #000;
-  --accent-on: #fff;
-  --book-accent: #000;
-  --book-accent-on: #fff;
-  --book-on: #000;
-  --read-listen-on: #fff;
+  --text: var(--e-ink);
+  --text-dim: color-mix(in srgb, var(--e-ink) 80%, var(--e-paper));
+  --accent: var(--e-ink);
+  --accent-on: var(--e-paper);
+  --book-accent: var(--e-ink);
+  --book-accent-on: var(--e-paper);
+  --book-on: var(--e-ink);
+  --read-listen-on: var(--e-paper);
 }
 
 /* The page of a book can be white on black, with all that lies over it. */
@@ -105,6 +128,11 @@ html.e-ink :is(.card, .set-advanced-actions, .notices, .unavailable, .sheet-acti
 html.e-ink :is(input[type='text'], input[type='number'], input[type='password'], input[type='search'], select) {
   background: var(--e-paper);
   border: 1px solid var(--e-ink);
+}
+/* A number between minus and plus stands in their row, not in a box of its own. */
+html.e-ink .look-steps input {
+  border: 0;
+  background: none;
 }
 html.e-ink :is(.card, .popover, .sheet, .drawer, .mini, .pbar, .welcome) {
   border: 1px solid var(--e-ink);
@@ -196,7 +224,7 @@ html.e-ink .scan-bar {
   background: var(--e-rest);
 }
 html.e-ink .setup .dim {
-  color: #333;
+  color: var(--text-dim);
 }
 
 /* A grey over everything would come and go with each sheet: its edge is enough. */

@@ -30,7 +30,7 @@ import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
 import { installPageKeys } from './ui/pageKeys';
-import { eInk, eInkNews, meetDevice, setEInk } from './ui/stores/eInk';
+import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
@@ -155,7 +155,7 @@ onMount(() => {
     void ctx.maker?.().then(meetDevice, () => {});
     const stopKeys = installPageKeys(ctx);
     // The reader sees to its own page.
-    const stopBars = eInk.subscribe((on) => void (route.name !== 'read' && ctx.systemBarsOver?.(!on)));
+    const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
     stopPhone = () => [stopKeys, stopBars].forEach((s) => s());
     if (!ctx.backButton) return;
     const stops = [stopKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
@@ -248,6 +248,11 @@ $effect(() => {
         <Icon name={item.icon} size={20} /><span class="nav-label">{item.label}</span>
       </a>
     {/each}
+    {#if $eInk}
+      <button class="nav-item" aria-label={$appInkNight ? 'Switch to light' : 'Switch to dark'} onclick={() => setAppInkNight(!$appInkNight)}>
+        <Icon name={$appInkNight ? 'moon' : 'sun'} size={20} /><span class="nav-label">{$appInkNight ? 'Dark' : 'Light'}</span>
+      </button>
+    {/if}
   </nav>
   {/if}
 

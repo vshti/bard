@@ -37,10 +37,27 @@ const coloured = (page: Page): Promise<string[]> =>
     }
     return [...bad];
   });
+/** Letters on a ground of much the same grey. */
+const unreadable = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    /** From 0 to 255. All is grey here, so one of the three will do. */
+    const grey = (value: string) => Number(value.match(/[\d.]+/)![0]) * (value.startsWith('color') ? 255 : 1);
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => !el.closest('#demo-badge, .cover-art, .cover, option') && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+      .filter((el) => el.matches('button, select, input') || [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.nodeValue!.trim()))
+      .filter((el) => {
+        let ground: Element = el;
+        // What lies thinly over the ground doesn't count.
+        while (ground.parentElement && /^rgba.*, 0(\.\d+)?\)$|\/ 0/.test(getComputedStyle(ground).backgroundColor)) ground = ground.parentElement;
+        return Math.abs(grey(getComputedStyle(el).color) - grey(getComputedStyle(ground).backgroundColor)) < 100;
+      })
+      .map((el) => el.outerHTML.slice(0, 120));
+  });
 const running = (page: Page): Promise<string[]> =>
   page.evaluate(() => document.getAnimations().map((a) => (a.effect as KeyframeEffect).target?.outerHTML.slice(0, 150) ?? '?'));
 
-test('every screen is black on white', async ({ page }) => {
+for (const night of [false, true]) test(`every screen is ${night ? 'white on black' : 'black on white'}`, async ({ page }) => {
+  if (night) await page.addInitScript(() => localStorage.setItem('bard-ink-night', 'true'));
   await start(page);
   for (const hash of ['#/', '#/library', '#/series', '#/downloads', '#/finished', '#/settings', '#/folders']) {
     await page.evaluate((h) => (location.hash = h), hash);
@@ -48,6 +65,7 @@ test('every screen is black on white', async ({ page }) => {
     await page.waitForTimeout(300);
     expect(await coloured(page), hash).toEqual([]);
     expect(await running(page), hash).toEqual([]);
+    expect(await unreadable(page), hash).toEqual([]);
   }
 });
 
@@ -174,4 +192,43 @@ test('one tap turns the page white on black and back, at the same place', async 
   expect(await pageText(page)).toBe(text);
   await page.getByRole('button', { name: 'Light page' }).click();
   expect(await ground()).toBe('rgb(255, 255, 255)');
+});
+
+test('white on black everywhere but on the page of a book, which keeps its own', async ({ page }) => {
+  await start(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await page.getByLabel('White on black').check();
+  const ground = (of: string) => page.locator(of).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await ground('html')).toBe('rgb(0, 0, 0)');
+  await openBook(page, 'The Lantern Road');
+  await playerSettled(page, 'open');
+  expect(await coloured(page)).toEqual([]);
+  expect(await unreadable(page)).toEqual([]);
+  await page.evaluate(() => (location.hash = '#/'));
+  await openEbook(page, 'The Paper Compass');
+  await showBars(page);
+  expect(await ground('.reader')).toBe('rgb(255, 255, 255)');
+  expect(await unreadable(page)).toEqual([]);
+  await page.getByRole('button', { name: 'How the page looks' }).click();
+  await expect(page.locator('.sheet')).toBeVisible();
+  expect(await unreadable(page)).toEqual([]);
+});
+
+test('the menu turns it round at one tap, on any screen and at any width', async ({ page }) => {
+  await start(page);
+  const ground = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  const tap = (name: string) => page.getByRole('button', { name, exact: true }).filter({ visible: true }).click();
+  for (const width of [674, 360, 1000]) {
+    await page.setViewportSize({ width, height: 896 });
+    for (const hash of ['#/', '#/library', '#/settings']) {
+      await page.evaluate((h) => (location.hash = h), hash);
+      await tap('Switch to dark');
+      expect(await ground()).toBe('rgb(0, 0, 0)');
+      expect(await coloured(page)).toEqual([]);
+      await tap('Switch to light');
+      expect(await ground()).toBe('rgb(255, 255, 255)');
+    }
+  }
+  await page.getByLabel('E-ink screen').uncheck();
+  await expect(page.getByRole('button', { name: 'Switch to dark' })).toHaveCount(0);
 });

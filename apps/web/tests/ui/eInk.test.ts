@@ -26,6 +26,21 @@ describe('the mode', () => {
     expect(document.documentElement).not.toHaveClass('e-ink');
   });
 
+  it('is white on black outside of books by choice, which is kept, and only while it is on', async () => {
+    const a = await fresh();
+    a.setAppInkNight(true);
+    expect(document.documentElement).not.toHaveClass('ink-night');
+    expect(get(a.appDark)).toBe(true);
+    a.setEInk(true);
+    expect(document.documentElement).toHaveClass('e-ink', 'ink-night');
+    a.setAppInkNight(false);
+    expect(document.documentElement).not.toHaveClass('ink-night');
+    expect(get(a.appDark)).toBe(false);
+    a.setAppInkNight(true);
+    vi.resetModules();
+    expect(get((await fresh()).appInkNight)).toBe(true);
+  });
+
   it('comes on by itself on a Boox, once, and says so', async () => {
     const a = await fresh();
     a.meetDevice('Google');
