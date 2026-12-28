@@ -1873,6 +1873,7 @@ const CHECKS = {
       expect(Math.abs(tall - screen) <= 3, `the page is ${tall} px high, the screen ${screen}`);
       expect(top > 0 && bottom > 0, `Android's bars take ${top} and ${bottom} px`);
       await openTide('Read');
+      await goToChapter('Fog'); // the first page is a picture, and a tap opens it
       await showTools();
       await sleep(SECOND);
       const shown = await edges();
