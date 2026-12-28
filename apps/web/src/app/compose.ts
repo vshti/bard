@@ -438,6 +438,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         if (ctx.handover) await inTime(() => ctx.handover!.ready(), PLACE_BACK_MS).catch(() => {});
         if (controller.currentBookId === bookId) await controller.savesDone().catch(() => {});
       },
+      onClosed: () => downloads.renew(),
       onHeld: () => ctx.handover?.pageHeld(),
       onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),

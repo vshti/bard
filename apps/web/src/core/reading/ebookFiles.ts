@@ -257,6 +257,9 @@ export async function openEbookFiles(
   };
 }
 
+/** The version of the book that what is kept of it is of. */
+export const keptKeyOf = async (local: KeyValueStore, bookId: string): Promise<string | undefined> => (await local.get<List>(`${EBOOK_KEY_PREFIX}${bookId}/list`))?.key;
+
 /** How much the texts, fonts and pictures of a book are. Keeps nothing. */
 export async function sizeOfTexts(deps: { local: KeyValueStore; reader(): Promise<RangeReader> }, book: { id: string; key: string }): Promise<number> {
   const list = await deps.local.get<List>(`${EBOOK_KEY_PREFIX}${book.id}/list`);

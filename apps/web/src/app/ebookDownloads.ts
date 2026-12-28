@@ -4,7 +4,7 @@
  */
 import { get } from 'svelte/store';
 import { partsKeyOf } from '../core/library/index';
-import { dropEbook, EBOOK_PIN_PREFIX, isPin, NoRoomError, type EbookPin } from '../core/reading/ebookFiles';
+import { dropEbook, EBOOK_PIN_PREFIX, isPin, keptKeyOf, NoRoomError, type EbookPin } from '../core/reading/ebookFiles';
 import { isEbook, type Book } from '../core/types';
 import type { DownloadStatus, Downloads, KeyValueStore } from '../platform/types';
 import { library } from '../ui/stores/app';
@@ -22,6 +22,8 @@ export class EbookDownloads implements Downloads {
   private readonly pins = new Map<string, EbookPin>();
   private readonly texts = new Map<string, Text>();
   private readonly runs = new Map<string, AbortController>();
+  /** The last run of each, also one that was stopped: it ends a moment later. */
+  private readonly work = new Map<string, Promise<void>>();
   /** The native part was asked for these, and hasn't said anything of them yet. */
   private readonly asked = new Set<string>();
   private readonly subscribers = new Set<(bookId: string, s: DownloadStatus) => void>();
@@ -63,7 +65,7 @@ export class EbookDownloads implements Downloads {
     }
   }
 
-  /** Texts that were here before stay. */
+  /** Texts that were here before stay, unless the ones of a newer version have taken their place already. */
   cancel(bookId: string): void {
     this.base.cancel(bookId);
     const pin = this.pins.get(bookId);
@@ -73,18 +75,27 @@ export class EbookDownloads implements Downloads {
     if (pin.key !== undefined) {
       this.pins.set(bookId, { ...pin, narration: false });
       this.texts.delete(bookId);
-      void this.save(bookId).catch(() => {});
+      void this.save(bookId).then(() => this.dropLost(bookId)).catch(() => {});
     } else {
       void this.unpin(bookId).catch(() => {});
     }
     this.tell(bookId);
   }
 
+  private async dropLost(bookId: string): Promise<void> {
+    await this.work.get(bookId);
+    const pin = this.pins.get(bookId);
+    if (!pin || this.runs.has(bookId) || (await keptKeyOf(this.deps.local, bookId)) === pin.key) return;
+    if (this.pins.get(bookId) !== pin || this.runs.has(bookId)) return; // asked for again meanwhile
+    await this.unpin(bookId);
+    this.tell(bookId);
+  }
+
   async remove(bookId: string): Promise<void> {
     if (!this.pins.has(bookId)) return this.base.remove(bookId);
+    if (this.narration) await this.base.remove(bookId); // first: if that fails all goes on as it was
     this.stop(bookId);
     this.asked.delete(bookId);
-    if (this.narration) await this.base.remove(bookId);
     await this.unpin(bookId);
     // On the page just now: it goes with the books that weren't opened for long.
     if (!this.deps.reading().isOpen(bookId)) await dropEbook(this.deps.local, bookId);
@@ -163,16 +174,25 @@ export class EbookDownloads implements Downloads {
     for (const id of this.pins.keys()) this.stop(id);
   }
 
-  /** The texts of a book of which Drive has another file by now, or that never came. The native part does the same with the EPUB. */
-  private renew(): void {
+  /**
+   * The texts of a book of which Drive has another file by now, or that never came. The native part does the same with the EPUB.
+   * Not under an open reader: its pages would come from two versions. It calls this when it closes.
+   */
+  renew(): void {
     const { books } = get(library);
     for (const [id, pin] of this.pins) {
       const book = books[id];
-      if (book && isEbook(book) && pin.key !== partsKeyOf(book) && !this.runs.has(id) && !this.texts.has(id)) void this.keepText(id);
+      if (book && isEbook(book) && pin.key !== partsKeyOf(book) && !this.runs.has(id) && !this.texts.has(id) && !this.deps.reading().isOpen(id)) void this.keepText(id);
     }
   }
 
-  private async keepText(id: string): Promise<void> {
+  private keepText(id: string): Promise<void> {
+    const run = this.loadText(id);
+    this.work.set(id, run);
+    return run;
+  }
+
+  private async loadText(id: string): Promise<void> {
     this.stop(id);
     const run = new AbortController();
     this.runs.set(id, run);

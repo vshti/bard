@@ -88,6 +88,7 @@ class DemoDoor : BroadcastReceiver() {
         val live = playback.live()
         val saved = keep.state?.run { kept ?: known?.record?.takeIf { known!!.heard } }
         return JSONObject()
+            .put("atMs", System.currentTimeMillis()) // the answer can be seconds late, when the emulator draws
             .put("state", playback.state).put("trouble", playback.problem).put("sound", playback.hasSound)
             .put("suspended", playback.isSuspended).put("part", live?.partIndex).put("offsetMs", live?.offsetMs)
             .put("savedMs", saved?.partOffsetMs).put("sleepEndsAtMs", (playback.sleep as? Sleep.Minutes)?.endsAtMs).put("inDrive", keep.state?.run { kept == null && known != null })

@@ -65,6 +65,44 @@ describe('on the web', () => {
     opened.close();
   });
 
+  it('the page that is open keeps its version when Drive has another, which comes when it closes', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await known();
+    await ctx.downloads.download(book());
+    await vi.waitFor(() => expect(state()).toMatchObject({ state: 'done' }));
+    const opened = await ctx.reading.open(TIDE, async () => {});
+    await vi.waitFor(() => expect(get(opened.chapters).counted).toBe(true));
+    await replace('Other');
+    await ctx.refreshLibrary();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await opened.files.text('OEBPS/one.xhtml')).toContain('First words');
+    expect(state()).toMatchObject({ state: 'done' });
+    opened.close();
+    expect(state()).toMatchObject({ state: 'downloading' });
+    await vi.waitFor(() => expect(state()).toMatchObject({ state: 'done' }));
+    drive.offline = true;
+    const again = await ctx.reading.open(TIDE, async () => {});
+    expect(await again.files.text('OEBPS/one.xhtml')).toContain('Other words');
+    again.close();
+  });
+
+  it('Cancel while a newer version replaces it: it is not kept any more', async () => {
+    const device = newDevice('A');
+    const { ctx } = await bootDevice(drive, device);
+    await known();
+    await ctx.downloads.download(book());
+    await vi.waitFor(() => expect(state()).toMatchObject({ state: 'done' }));
+    await replace('Other');
+    const stop = ctx.downloads.subscribe((_, s) => {
+      if (s.state !== 'downloading' || s.bytesDone === 0) return;
+      stop();
+      ctx.downloads.cancel(TIDE);
+    });
+    await ctx.refreshLibrary();
+    await vi.waitFor(() => expect(state()).toEqual({ state: 'none' }));
+    expect(await device.kv.keys('ebook-pin/')).toEqual([]);
+  });
+
   it('without a connection it waits, and goes on with the next', async () => {
     const { ctx } = await bootDevice(drive, newDevice('A'));
     await known();

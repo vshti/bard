@@ -119,6 +119,7 @@ export interface ReadingDeps {
   beforeStart?(bookId: string): Promise<void>;
   /** Plan 4.5: a page is held on this device, or no longer. */
   onHeld?(): void;
+  onClosed?(): void;
   /** A narration was read. */
   onNarration?(bookId: string, narration: Narration): void;
 }
@@ -275,6 +276,7 @@ export function createReading(deps: ReadingDeps): Reading {
         engine.destroy();
         if (open === mine) open = null;
         void deps.flush();
+        deps.onClosed?.();
       },
     };
     open?.close();

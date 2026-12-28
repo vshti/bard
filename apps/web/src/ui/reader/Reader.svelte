@@ -420,7 +420,25 @@
     if (said.sentence) await show(said.sentence.place);
   }
 
+  /** Play was tapped before the book was there, which on a slow device takes seconds: it waits for it. */
+  let waits = $state(false);
+  let goOn: ((isThere: boolean) => void) | null = null;
+  function endWait(isThere: boolean): void {
+    waits = false;
+    goOn?.(isThere);
+    goOn = null;
+  }
+  $effect(() => {
+    if (opened && shown) untrack(() => endWait(true));
+  });
+  function bookThere(): Promise<boolean> {
+    endWait(false);
+    waits = true;
+    return new Promise((resolve) => (goOn = resolve));
+  }
+
   async function play(): Promise<void> {
+    if (!(opened && shown) && (!(await bookThere()) || gone)) return;
     view?.settle();
     quiet = false;
     isAway = false;
@@ -558,7 +576,7 @@
       case ' ': return () => (e.shiftKey ? view?.prev() : view?.next());
       case 'Home': return () => edge('start');
       case 'End': return () => edge('end');
-      case 'p': return isNarrated ? () => (said.playing ? ctx.voice.pause() : play()) : null;
+      case 'p': return isNarrated ? () => (waits ? endWait(false) : said.playing ? ctx.voice.pause() : play()) : null;
       case 'Escape': return () => (pane ? (pane = false) : close());
       default: return null;
     }
@@ -838,7 +856,7 @@
           <div class="reader-tools">
             <button class="reader-icon" aria-label="Contents" aria-haspopup="dialog" onclick={() => (layer = 'contents')}><Icon name="list" size={22} /></button>
             {#if isNarrated}
-              <VoiceControls {said} onPlay={() => void play()} onPause={() => ctx.voice.pause()} onSkip={(by) => void skip(by)} onSpeed={(rate) => ctx.voice.setSpeed(rate)} />
+              <VoiceControls said={waits ? { ...said, status: 'getting' } : said} onPlay={() => void play()} onPause={() => (waits ? endWait(false) : ctx.voice.pause())} onSkip={(by) => void skip(by)} onSpeed={(rate) => ctx.voice.setSpeed(rate)} />
             {:else}
               <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
             {/if}

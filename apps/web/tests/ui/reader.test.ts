@@ -478,6 +478,29 @@ describe('a narrated book', () => {
     expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
   });
 
+  it('Play tapped before the book is there waits for it, and a second tap calls that off', async () => {
+    let come = (): void => {};
+    const slowly = ((...args: Parameters<typeof createBookView>) => {
+      const now = createView(...args);
+      const { show } = view;
+      view.show = async (p) => {
+        await new Promise<void>((resolve) => (come = resolve));
+        view.show = show;
+        return view.show(p);
+      };
+      return now;
+    }) as typeof createBookView;
+    render(Reader, { bookId: 'b', onClose, createView: slowly });
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Play narration' })).toBeInTheDocument());
+    await press('Play narration');
+    expect(voice.play).not.toHaveBeenCalled();
+    await press('Pause narration');
+    await press('Play narration');
+    come();
+    await vi.waitFor(() => expect(voice.play).toHaveBeenCalledTimes(1));
+    expect(view.shown.length).toBe(1);
+  });
+
   it('marks what is spoken, and turns when a sentence begins on another page', async () => {
     await read();
     await press('Play narration');

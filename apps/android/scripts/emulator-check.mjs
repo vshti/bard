@@ -234,7 +234,7 @@ const session = async () => { const s = await look(); return s.state === 'none' 
 
 const isPlaying = (s) => !!s?.plays;
 const untilPlaying = (ms = 20 * SECOND) => until('sound', ms, async () => { const s = await session(); return isPlaying(s) ? s : null; });
-const untilPaused = (ms = 15 * SECOND) => until('a pause', ms, async () => { const s = await session(); return s?.state === 'PAUSED' ? s : null; });
+const untilPaused = (ms = 30 * SECOND) => until('a pause', ms, async () => { const s = await session(); return s?.state === 'PAUSED' ? s : null; });
 
 /** What the native part itself says. This does ask the app, and starts it when it isn't running. */
 const native = () => door('status');
@@ -577,10 +577,12 @@ async function readTide() {
   const inBook = (path) => `${TIDE.id}!${path}`;
   Object.assign(TIDE, { files: audio.map(([path]) => inBook(path)), lengths: audio.map(([, ms]) => ms), texts: texts.map(inBook), spoken });
 }
-const hasReader = () => page(`!!document.querySelector('.reader .reader-line')`);
+const isNarrationKnown = () => page(`!!document.querySelector('.tile .ebook-kind svg:nth-of-type(2)')`);
+const hasReader = () => page(`!!document.querySelector('.reader .reader-line') && !document.querySelector('.reader').innerText.includes('Opening')`);
 /** `as`: Read or Listen. The first tap on it asks, and a later one opens it as it was used last. */
 async function openTide(as) {
   await go('#/library');
+  await until('the narration known', 30 * SECOND, isNarrationKnown); // until then a tap opens the page
   await press(TIDE.title);
   opened = TIDE;
   const isThere = as === 'Read' ? hasReader : () => page(`!!document.querySelector('.app-shell.player-open')`);
@@ -589,13 +591,21 @@ async function openTide(as) {
     return isThere();
   });
   await sleep(SECOND);
-  await readTide();
+  if (as === 'Listen') await readTide();
 }
 /** Where the page has the book, as a time in its sound. */
 const tidePlace = async () => {
-  const record = await kept(`progress/${TIDE.id}`, '(r) => ({ partFileId: r.partFileId, partOffsetMs: r.partOffsetMs })');
+  const record = await tideRecord();
   return record && bookMsOf(TIDE, record);
 };
+/** The later of the stored place and a page that is held until Drive answers. */
+async function tideRecord() {
+  const pick = (of, at) => `(r) => ({ partFileId: ${of}.partFileId, partOffsetMs: ${of}.partOffsetMs, at: ${at} })`;
+  const record = await kept(`progress/${TIDE.id}`, pick('r', 'r.listenedAt ?? r.updatedAt'));
+  const held = await kept(`reading-held/${TIDE.id}`, pick('r.place', 'r.at'));
+  return held && !(record && Date.parse(record.at) > Date.parse(held.at)) ? held : record;
+}
+const tidePage = async () => { const r = await tideRecord(); return JSON.stringify(r && [r.partFileId, r.partOffsetMs]); };
 async function showTools() {
   if (!(await page(`!!document.querySelector('.reader-tools')?.getClientRects().length`))) await tapPage();
   await until("the reader's buttons", 10 * SECOND, () => page(`!!document.querySelector('.reader-tools')?.getClientRects().length`));
@@ -604,12 +614,12 @@ const tapPage = () => shell('input tap 540 1200');
 /** Turns as an e-reader's button does, and gives where the book is then. */
 async function turnPages(name, times = 1) {
   const { atMs } = await native();
-  const before = JSON.stringify(await kept(`progress/${TIDE.id}`, '(r) => [r.partFileId, r.partOffsetMs]'));
+  const before = await tidePage();
   for (let i = 0; i < times; i++) {
     await key(name);
     await sleep(1_500);
   }
-  await until('another page', 10 * SECOND, async () => JSON.stringify(await kept(`progress/${TIDE.id}`, '(r) => [r.partFileId, r.partOffsetMs]')) !== before);
+  await until('another page', 10 * SECOND, async () => (await tidePage()) !== before);
   const ms = await tidePlace();
   watch.chose(TIDE.id, ms, atMs);
   return ms;
@@ -626,6 +636,7 @@ async function goToChapter(name) {
 async function speak(ms) {
   await showTools();
   await press('Play narration');
+  if (TIDE.files.length === 0) await readTide(); // it is read at the first Play
   const { from, ms: now } = await untilPlaying();
   if (ms !== undefined) expect(Math.abs(now - ms) <= 2 * NEAR_MS, `it speaks from ${clock(now)}, not from ${clock(ms)}`);
   return { from, ms: now };
@@ -1803,6 +1814,10 @@ const CHECKS = {
       note(`the page is Drive's place: ${await inDrive(TIDE, ms)}`);
       await sleep(3 * SECOND);
       note(`with Bard away still so: ${await inDrive(TIDE, ms)}`);
+      await show();
+      await sleep(5 * SECOND);
+      await key('HOME');
+      await sleep(5 * SECOND);
       await key('HEADSETHOOK');
       const { ms: from } = await untilPlaying();
       expect(Math.abs(from - ms) <= 2 * NEAR_MS, `it speaks from ${clock(from)}, not from the page at ${clock(ms)}`);
@@ -1829,7 +1844,7 @@ const CHECKS = {
         })()`));
         await press(name);
       };
-      await until('the narration known', 30 * SECOND, async () => page(`!!document.querySelector('.tile .ebook-kind svg:nth-of-type(2)')`));
+      await until('the narration known', 30 * SECOND, isNarrationKnown);
       await menu('Download text and narration');
       const { bytes } = await untilOnPhone('the EPUB on the phone', MINUTE, ({ isWhole }) => isWhole);
       await until('the text kept too', 30 * SECOND, () => page(`[...document.querySelectorAll('.tile')].some((t) => t.ariaLabel.startsWith(${JSON.stringify(TIDE.title)}) && t.ariaLabel.endsWith(', downloaded'))`));

@@ -354,6 +354,53 @@ describe('Bard comes back slowly', () => {
   });
 });
 
+describe('after listening outside', () => {
+  async function heardAndBack(): Promise<Reader> {
+    const r = await listening();
+    await away();
+    hear(0, 33);
+    phone.native.stop();
+    await wait(60_000);
+    return r;
+  }
+
+  it('a page turned while Bard comes back a second time is where Play outside starts', async () => {
+    const r = await heardAndBack();
+    await back();
+    expect(r.at()).toEqual([0, 1500]);
+    await away();
+    phone.native.latencyMs = 300;
+    phone.native.showAgain();
+    await wait(100);
+    await r.turn(0, 3500);
+    await wait(10_000);
+    phone.native.latencyMs = 0;
+    await away();
+    phone.native.play();
+    expect(spot()).toEqual([0, 70 * SOUND_MS]);
+  });
+
+  it.each(['outside', 'on headphones, with Bard on the screen'])('a page turned offline still counts after Bard was away and back: Play %s', async (how) => {
+    const r = await heardAndBack();
+    drive.offline = true;
+    await back();
+    await r.turn(1, 2500);
+    await wait(10_000);
+    await away();
+    await back();
+    await wait(10_000);
+    expect(r.at()).toEqual([1, 2500]);
+    if (how === 'outside') {
+      await away();
+      phone.native.play();
+    } else {
+      void phone.ctx.controller.togglePlay();
+      await wait(5_000);
+    }
+    expect(spot()).toEqual([1, 50 * SOUND_MS]);
+  });
+});
+
 describe('pages turned without a connection', () => {
   it('are known to the native part at once: Play outside starts there after Android ended Bard on the screen', async () => {
     const r = await listening(0, 500);

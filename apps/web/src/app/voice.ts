@@ -233,18 +233,20 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         await at.opened.place.spoken();
         return follow();
       }
+      let wasHeard = false;
       if (controller.currentBookId === at.bookId) {
         const { record } = await sync.standing(at.bookId);
         if (attached !== at || plays(at.bookId)) return;
         // It was listened to outside: that is where Play goes on.
-        if (record && isHeard(record) && controller.isAt(record)) {
-          remember(at);
-          at.stoppedAt = at.opened.place.moves;
-        }
+        wasHeard = !!record && isHeard(record) && controller.isAt(record);
         controller.park(goOn, () => standsAt(at));
       }
       at.wasAway = false;
       await handBack(at, true);
+      if (wasHeard && !at.opened.place.holds) {
+        remember(at);
+        at.stoppedAt = at.opened.place.moves;
+      }
     });
   }
 

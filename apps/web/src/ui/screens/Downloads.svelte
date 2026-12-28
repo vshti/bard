@@ -87,7 +87,7 @@
   // Plan 3.2: only Android gives these.
   const WAITS = { wifi: 'Waiting for Wi-Fi', connection: 'Waiting for a connection', turn: 'Waiting' };
   const WHY = {
-    full: 'Not enough room on this phone',
+    full: `Not enough room on this ${$platformHas.phoneSettings ? 'phone' : 'device'}`,
     signin: 'Sign in again, then retry',
     gone: 'This file is no longer in Drive',
     changed: 'This file changed in Drive. Refresh your library, then retry',
@@ -135,7 +135,7 @@
             <span class="dl-actions">
               <button class="dl-remove" onclick={() => retry(bookId)}>Retry</button>
               <!-- What is there of it stays on the phone, for the retry. -->
-              {#if $platformHas.phoneSettings}
+              {#if $platformHas.phoneSettings || $library.books[bookId]?.epub}
                 <button class="dl-remove" onclick={() => ctx?.downloads.cancel(bookId)}>Cancel</button>
               {/if}
             </span>
