@@ -70,6 +70,32 @@ test('the first start: sign in, choose the folder, no key', async ({ page }) => 
   await chooseFolder(page);
 });
 
+test('Bard reaches the edges of the screen, and nothing to press or read lies under Android’s bars', async ({ page }) => {
+  const [top, bottom] = [40, 24];
+  const { width, height } = page.viewportSize()!;
+  await gotoLibrary(page);
+  await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/);
+  await (await page.context().newCDPSession(page)).send('Emulation.setSafeAreaInsetsOverride' as never, { insets: { top, bottom } } as never);
+  const box = async (what: string) => (await page.locator(what).first().boundingBox())!;
+  await expect.poll(async () => (await box('.content input[type=search]')).y).toBeGreaterThanOrEqual(top);
+  const tabs = await box('.tabbar');
+  expect(tabs.y + tabs.height).toBe(height);
+  const tab = await box('.tabbar .tab');
+  expect(tab.y + tab.height).toBeLessThanOrEqual(height - bottom);
+  await page.mouse.wheel(0, 200);
+  expect(await page.evaluate(() => getComputedStyle(document.querySelector('.app-shell')!, '::before').height)).toBe(`${top}px`);
+
+  await openBook(page, 'The Lantern Road');
+  await playerSettled(page, 'open');
+  await wakePhone(page);
+  const scene = await box('.player-scene');
+  expect([scene.x, scene.y, scene.width, scene.height]).toEqual([0, 0, width, height]);
+  expect((await box('.player-collapse')).y).toBeGreaterThanOrEqual(top);
+  const controls = await box('.player-controls');
+  expect(controls.y + controls.height).toBeLessThanOrEqual(height - bottom);
+  expect(await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+});
+
 test('downloads: from the menu, waiting, on its way, failed, there, and gone', async ({ page }) => {
   await gotoLibrary(page);
   await openBook(page, 'The Lantern Road');

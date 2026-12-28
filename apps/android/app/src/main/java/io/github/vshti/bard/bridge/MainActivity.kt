@@ -1,7 +1,9 @@
 package io.github.vshti.bard.bridge
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import androidx.core.view.WindowCompat
 import com.getcapacitor.BridgeActivity
 
 /** A tap on the widget: Bard opens with its book in the player. */
@@ -16,6 +18,9 @@ class MainActivity : BridgeActivity() {
         // Android brings the screen back, or its task from the list of recent ones: that tap was acted on long ago.
         val again = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (again) intent.action = Intent.ACTION_MAIN
+        // Bard's own colours to the edges of the screen, also before Android 15, and no strip of Android's behind its buttons.
+        WindowCompat.enableEdgeToEdge(window)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
     }
 }

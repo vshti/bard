@@ -438,3 +438,4 @@ export const Bard = registerPlugin<BardPlugin>('Bard');
 
 /** Android's own signs over a dark page are light, and the other way round. */
 export const setBarsOver = (dark: boolean): void => void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
+export const hideBars = (hidden: boolean): void => void (hidden ? SystemBars.hide() : SystemBars.show()).catch(() => {});

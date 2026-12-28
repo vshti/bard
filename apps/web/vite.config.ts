@@ -27,6 +27,12 @@ function m4bType(): Plugin {
 /** The Android app's screens: normal, and the demo app's. */
 const isAndroid = (mode: string): boolean => mode === 'android' || mode === 'android-demo';
 
+/** The Android app's page lies under Android's own bars, so its colours reach the edges of the screen. */
+const underBars = (): Plugin => ({
+  name: 'bard-under-bars',
+  transformIndexHtml: (html) => html.replace('initial-scale=1.0', 'initial-scale=1.0, viewport-fit=cover'),
+});
+
 export default defineConfig(({ mode }) => ({
   base: process.env.GITHUB_PAGES && !isAndroid(mode) ? '/bard/' : '/',
   // `--mode fake-drive` is only the fake Drive for the emulator, on this PC only.
@@ -39,6 +45,7 @@ export default defineConfig(({ mode }) => ({
     // Plan 1.2 Task 13 (M12): the setup guide is converted to HTML at build time.
     markdownHtml(),
     m4bType(),
+    isAndroid(mode) && underBars(),
     ownParts(isAndroid(mode)),
     contentPolicy(!isAndroid(mode)),
     svelte(),

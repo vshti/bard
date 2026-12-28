@@ -29,6 +29,7 @@ import type {
   AuthState,
   BackButton,
   SystemBarsOver,
+  HideSystemBars,
   DownloadStatus,
   Downloads,
   Handover,
@@ -291,6 +292,7 @@ export interface AppContext {
   backButton?: BackButton;
   /** Plan 4.5: only on Android, for the reader: the rest of Bard is always dark. */
   systemBarsOver?: SystemBarsOver;
+  hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */

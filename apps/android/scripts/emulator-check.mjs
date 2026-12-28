@@ -1855,6 +1855,41 @@ const CHECKS = {
     },
   },
 
+  'full-screen': {
+    folder: 'Ebooks',
+    title: "Bard to the edges of the screen, and Android's own bars away while a book is read",
+    async run(note) {
+      const edges = () => page(`(() => {
+        const probe = document.body.appendChild(document.createElement('i'));
+        probe.style.cssText = 'position:absolute;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';
+        const { paddingTop, paddingBottom } = getComputedStyle(probe);
+        probe.remove();
+        const pager = document.querySelector('.reader-pager')?.getBoundingClientRect();
+        return { top: parseFloat(paddingTop), bottom: parseFloat(paddingBottom), page: Math.round(innerHeight * devicePixelRatio), pager: pager && [pager.top, pager.height].join() };
+      })()`);
+      await go('#/library');
+      const screen = Number((await shell('wm size')).match(/x(\d+)\s*$/)[1]);
+      const { top, bottom, page: tall } = await edges();
+      expect(Math.abs(tall - screen) <= 3, `the page is ${tall} px high, the screen ${screen}`);
+      expect(top > 0 && bottom > 0, `Android's bars take ${top} and ${bottom} px`);
+      await openTide('Read');
+      await showTools();
+      await sleep(SECOND);
+      const shown = await edges();
+      expect(shown.bottom > 0, 'no bars beside the buttons');
+      await tapPage();
+      await until('the bars gone', 6 * SECOND, async () => (await edges()).bottom === 0);
+      await sleep(SECOND);
+      const { pager } = await edges();
+      expect(pager === shown.pager, `the text moved from ${shown.pager} to ${pager}`);
+      note(`bars of ${top} and ${bottom} px, away over the page, and the text stays where it is`);
+      await shot('full-screen-reading');
+      await key('BACK');
+      await until('the bars back in the library', 10 * SECOND, async () => !(await hasReader()) && (await edges()).bottom > 0);
+      await shot('full-screen-library');
+    },
+  },
+
   'ebook-download': {
     folder: 'Ebooks',
     title: 'An ebook kept with its narration, then read and heard in airplane mode',
