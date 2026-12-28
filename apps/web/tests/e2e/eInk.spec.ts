@@ -213,3 +213,22 @@ test('white on black everywhere but on the page of a book, which keeps its own',
   await expect(page.locator('.sheet')).toBeVisible();
   expect(await unreadable(page)).toEqual([]);
 });
+
+test('the menu turns it round at one tap, on any screen and at any width', async ({ page }) => {
+  await start(page);
+  const ground = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  const tap = (name: string) => page.getByRole('button', { name, exact: true }).filter({ visible: true }).click();
+  for (const width of [674, 360, 1000]) {
+    await page.setViewportSize({ width, height: 896 });
+    for (const hash of ['#/', '#/library', '#/settings']) {
+      await page.evaluate((h) => (location.hash = h), hash);
+      await tap('Switch to dark');
+      expect(await ground()).toBe('rgb(0, 0, 0)');
+      expect(await coloured(page)).toEqual([]);
+      await tap('Switch to light');
+      expect(await ground()).toBe('rgb(255, 255, 255)');
+    }
+  }
+  await page.getByLabel('E-ink screen').uncheck();
+  await expect(page.getByRole('button', { name: 'Switch to dark' })).toHaveCount(0);
+});

@@ -199,7 +199,7 @@
         <input type="checkbox" aria-describedby="ink-night-note" checked={$appInkNight} onchange={(e) => setAppInkNight(e.currentTarget.checked)} />
         <span>White on black</span>
       </label>
-      <p class="set-note" id="ink-night-note">Home, library and player. The page of a book has its own button, beside the arrow that closes it.</p>
+      <p class="set-note" id="ink-night-note">Home, library and player, as with the sun and moon in the menu. The page of a book has its own button.</p>
     {/if}
   </section>
 

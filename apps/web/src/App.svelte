@@ -30,7 +30,7 @@ import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
 import { installPageKeys } from './ui/pageKeys';
-import { appDark, eInkNews, meetDevice, setEInk } from './ui/stores/eInk';
+import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
@@ -248,6 +248,11 @@ $effect(() => {
         <Icon name={item.icon} size={20} /><span class="nav-label">{item.label}</span>
       </a>
     {/each}
+    {#if $eInk}
+      <button class="nav-item" aria-label={$appInkNight ? 'Switch to light' : 'Switch to dark'} onclick={() => setAppInkNight(!$appInkNight)}>
+        <Icon name={$appInkNight ? 'moon' : 'sun'} size={20} /><span class="nav-label">{$appInkNight ? 'Dark' : 'Light'}</span>
+      </button>
+    {/if}
   </nav>
   {/if}
 
