@@ -611,6 +611,13 @@ async function showTools() {
   await until("the reader's buttons", 10 * SECOND, () => page(`!!document.querySelector('.reader-tools')?.getClientRects().length`));
 }
 const tapPage = () => shell('input tap 540 1200');
+/** Android tells once for each app how to leave the full screen, over the page, and takes every key until "Got it". */
+async function acceptFullScreen() {
+  await sleep(2 * SECOND);
+  if (!/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window'))) return;
+  await shell('input tap 926 628');
+  await until('the note about the full screen gone', 6 * SECOND, async () => !/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window')));
+}
 /** Turns as an e-reader's button does, and gives where the book is then. */
 async function turnPages(name, times = 1) {
   const { atMs } = await native();
@@ -1880,6 +1887,7 @@ const CHECKS = {
       expect(shown.bottom > 0, 'no bars beside the buttons');
       await tapPage();
       await until('the bars gone', 6 * SECOND, async () => (await edges()).bottom === 0);
+      await acceptFullScreen();
       await sleep(SECOND);
       const { pager } = await edges();
       expect(pager === shown.pager, `the text moved from ${shown.pager} to ${pager}`);
