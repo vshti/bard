@@ -57,6 +57,8 @@ const AT_ONCE = 8;
 const MOST_UNITS = 600;
 /** Words without an end, before the last pause of their file. */
 const NO_END_MS = 1000;
+/** So much of a book may come after its narration, as thanks and a page about the author do, and hearing it all still finishes it. */
+const MOST_UNSPOKEN = 0.05;
 const ENDS = /[.!?…。！？]["'”’»)\]」』]*\s*$/;
 const SHORT = /(?:^|[\s"'“‘«([])(?:Mr|Mrs|Ms|Dr|St|Prof)\.\s*$/;
 
@@ -212,6 +214,7 @@ export class Narration {
     this.parts = {
       parts: table.audio.map((a) => ({ fileId: chapterFileId(epubId, a.path), durationMs: a.durationMs })),
       read: true,
+      whole: this.unspoken <= MOST_UNSPOKEN,
       translate: (p) => this.toAudio(p),
       stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
       finer: { ...finer, translate: (p) => this.toText(p) },
@@ -224,6 +227,15 @@ export class Narration {
 
   get count(): number {
     return this.table.begin.length;
+  }
+
+  /** The share of the text after the last spoken words. */
+  private get unspoken(): number {
+    const { chapters, chapter, to } = this.table;
+    const before = (end: number): number => chapters.slice(0, end).reduce((sum, c) => sum + c.units, 0);
+    const last = this.inText.at(-1);
+    const total = before(chapters.length);
+    return last === undefined || total === 0 ? 0 : 1 - (before(chapter[last]!) + to[last]!) / total;
   }
 
   private startOf(i: number): TextPlace {

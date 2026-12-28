@@ -34,6 +34,8 @@ export interface BookParts {
   translate?(p: Place): Place;
   /** With `translate`: as a record holds a place in these files. */
   stored?(p: FilePlace): FilePlace;
+  /** False when much of the book comes after the end of these files, so that hearing it all doesn't finish it. */
+  whole?: boolean;
   /** The files that places of two forms are compared in. Absent: these. */
   finer?: BookParts;
 }

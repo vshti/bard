@@ -32,6 +32,8 @@ interface List {
 }
 
 export interface EbookFiles {
+  /** What is kept is of an older version, and the new one can't be had now. */
+  readonly isOld: boolean;
   has(path: string): boolean;
   size(path: string): number;
   text(path: string): Promise<string>;
@@ -158,6 +160,7 @@ export async function openEbookFiles(
   }
 
   return {
+    isOld: old,
     has: (path) => nameOf(path) !== undefined,
     size: (path) => files.get(nameOf(path) ?? '') ?? 0,
     text: async (path) => textFrom(await read(path, true)),

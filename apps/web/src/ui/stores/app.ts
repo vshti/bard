@@ -18,6 +18,7 @@ export type { Settings } from '../../core/sync/settingsStore';
 export type { AuthState, DownloadStatus, KeyValueStore, PlaySource } from '../../platform/types';
 export type { ControllerState, PositionMove } from '../../core/player/controller';
 
+import type { Place } from '../../core/sync/place';
 import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
@@ -301,8 +302,11 @@ export interface AppContext {
    * `onProgress` counts the folders listed by scans.
    */
   refreshLibrary(onProgress?: (foldersDone: number) => void): Promise<boolean>;
-  /** Rejects for an ebook. `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
-  openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
+  /**
+   * Opens a book in the player; an ebook for its narration. `toLook`: only to look at it, so a book that is open stays as
+   * it is, and Drive is not asked. `at`: at this place, which the ebook's reader has, without asking Drive.
+   */
+  openBook(book: Book, opts?: { toLook?: boolean; at?: Place }): Promise<ControllerOpenResult>;
   /** Something else was tapped: a book that is still on its way to the player does not come to it. */
   dropOpening(): void;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */

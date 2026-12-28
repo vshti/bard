@@ -20,6 +20,7 @@ import { LibraryScanner, NothingReadError, type ScanResult } from '../core/libra
 import { AuthExpiredError, DriveClient } from '../core/drive/driveClient';
 import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
+import type { AudioFile } from '../core/reading/narration';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
@@ -34,7 +35,7 @@ import type {
   ScreenLock,
   OutsideTaps,
 } from '../platform/types';
-import { continueBook, sourcesFor } from '../ui/libraryView';
+import { continueBook, narrationSources, sourcesFor } from '../ui/libraryView';
 import {
   authState,
   signInError,
@@ -96,6 +97,8 @@ export interface PlatformImpl {
   prepareCover(file: Blob): Promise<CoverImage>;
   /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
+  /** Plan 4.3: the same for the sound inside an ebook. */
+  narrationSources?(epubId: string, audio: AudioFile[]): PlaySource[];
   /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
   createHandover?(ctx: AppContext): Handover;
   /** Plan 3.1: only on Android. */
@@ -204,6 +207,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sourcesFor: (bookId, entry) => {
       const book = get(library).books[bookId];
       if (!book) return [];
+      if (book.epub) {
+        const audio = ctx.reading.heard(bookId)?.table.audio ?? [];
+        return (platform.narrationSources ?? narrationSources)(book.epub.fileId, audio);
+      }
       const sources = platform.sourcesFor ?? sourcesFor;
       const streamed = sources(book, false);
       const local = get(downloadedIds).has(bookId) ? sources(book, true) : null;
@@ -215,6 +222,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         return local && downloads.hasPart(bookId, fileId) ? local[i]! : streamed[i]!;
       });
     },
+    partsFor: (bookId, entry) => ctx.reading.heard(bookId)?.parts ?? partsOfEntry(entry),
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
     ...(platform.createHandover
@@ -409,6 +417,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       follow: () => get(settings).followLastPosition,
       now: () => (deps.now?.() ?? new Date()).getTime(),
       flush: requestFlush,
+      onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
     edits,
     books,
@@ -480,8 +489,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       }
       return changed;
     },
-    openBook: async (book, { toLook = false } = {}) => {
-      if (isEbook(books.rawBook(book.id) ?? book)) throw new Error('An ebook has nothing to play');
+    openBook: async (book, { toLook = false, at } = {}) => {
       // Plan 1.1 Task 6: without a service worker no audio URL can load —
       // refuse with the reason instead of failing silently.
       // C1 (found by the plan 1.2 smoke test): the tap order is fixed here,
@@ -497,6 +505,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (ctx.handover) {
         // What the controller knows of the sound is old until the place is back.
         await ctx.handover.ready();
+        if (ticket !== openTicket) return { kind: 'superseded' as const };
+      }
+      // Plan 4.3: it reads the whole book the first time, so what plays goes on until then.
+      if (isEbook(books.rawBook(book.id) ?? book)) {
+        await ctx.reading.narrationOf(book.id);
         if (ticket !== openTicket) return { kind: 'superseded' as const };
       }
       if (controller.isPlaying(book.id)) return standing(book.id); // opening it again would stop it
@@ -523,7 +536,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         books.opened(entry);
         void books.showCover(book.id); // the others wait for this opening
         // As they show now: an edit may have come meanwhile.
-        const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
+        const shown = [get(library).books[book.id] ?? book, get(indexEntries)[book.id]!] as const;
+        const opened = at
+          ? controller.openHere(...shown, at).then(async (isThere) => (isThere ? standing(book.id) : { kind: 'superseded' as const }))
+          : controller.open(...shown);
         // Plan 1.6.1: a guess is read again behind it, for the next opening.
         if (tries === 1 && needsReading(entry)) void readAgain(book.id);
         // Plan 3.1: without another tap, the place was taken away meanwhile. See above, once it is back.

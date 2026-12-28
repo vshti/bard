@@ -8,6 +8,7 @@ import { cleanChapter } from '../../../src/core/reading/clean';
 const page = (body: string): string => `<html xmlns="http://www.w3.org/1999/xhtml"><body>${body}</body></html>`;
 function filesOf(texts: Record<string, string | Error>): EbookFiles {
   return {
+    isOld: false,
     has: (p) => p in texts,
     size: (p) => String(texts[p]).length,
     text: async (p) => {
