@@ -109,7 +109,7 @@
       const goTo = async (p: FilePlace): Promise<void> => {
         await ready;
         view?.settle();
-        isAway = false;
+        isAway = behind = false;
         if (!(await show(text(p)))) throw new Error('This chapter is not here');
         backTo = null;
       };
@@ -323,9 +323,11 @@
       counted = next.sentence.place;
       if (isAway) leadBack(counted, false);
       isAway = false;
-    } else if (next.playing || behind || isHidden()) {
-      if (isAway && isSpokenHere()) isAway = false;
-      follow();
+    } else {
+      // A moment after a pause the exact sentence can be a later one.
+      const wentOn = isHidden() && !!next.sentence && next.sentence.index !== before.sentence?.index;
+      if (next.playing && isAway && isSpokenHere()) isAway = false;
+      if (next.playing || behind || wentOn) follow(wentOn);
     }
     if (toPlayer && next.status !== 'getting') {
       toPlayer = false;
@@ -336,9 +338,9 @@
   const mark = (): void => view?.speak(look.voiceMark ? (said.sentence?.place ?? null) : null, said.sentence?.units);
 
   /** To the page that is spoken, unless the reader looks at another one, or nobody looks. */
-  function follow(): void {
+  function follow(wentOn = false): void {
     const { sentence, playing } = said;
-    if (!(playing || behind || isHidden()) || !sentence || isAway || !shown) return;
+    if (!(playing || behind || wentOn) || !sentence || isAway || !shown) return;
     const { place } = sentence;
     // It turns when a sentence begins on another page, not for the end of a long one.
     const isHere = isUpTo(shown.place, place) && !isUpTo(shown.end, place);
@@ -610,7 +612,7 @@
   const c = $derived(COLOURS[look.colour]);
 </script>
 
-<svelte:document onvisibilitychange={follow} />
+<svelte:document onvisibilitychange={() => follow()} />
 <svelte:window onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div

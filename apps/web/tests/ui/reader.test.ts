@@ -526,6 +526,41 @@ describe('a narrated book', () => {
     }
   });
 
+  it('read on after a pause, or moved by Bard: out of sight and back changes nothing', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get');
+    const turnTo = (state: 'hidden' | 'visible') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      await read();
+      const page = voice.attach.mock.calls[0]![1] as () => { place: TextPlace };
+      await press('Play narration');
+      await say({ playing: false });
+      await turn(at(1, 2));
+      const shows = view.shown.length;
+      turnTo('hidden');
+      await say({ status: 'getting' });
+      await say({ status: 'ready' });
+      expect(page().place).toEqual(at(1, 2));
+      turnTo('visible');
+      await say({});
+      expect(view.shown.length).toBe(shows);
+
+      await say({ playing: true, sentence: sentence(0, 0) });
+      turnTo('hidden');
+      await say({ sentence: sentence(0, 3000) });
+      await say({ playing: false });
+      await goTo(filed(at(2, 1)));
+      expect(page().place).toEqual(at(2, 1));
+      turnTo('visible');
+      await say({});
+      expect(lastShown()).toEqual(at(2, 1));
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
   it('opens at the sentence that is spoken', async () => {
     voice.spokenNow.mockReturnValue(sentence(1, 2000));
     start = filed(at(0, 1));

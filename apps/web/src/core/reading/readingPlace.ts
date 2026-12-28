@@ -105,6 +105,8 @@ export class ReadingPlace {
   /** The writes of `Held`, which never wait for that. */
   private notes: Promise<unknown> = Promise.resolve();
   private turns = 0;
+  /** Counts what makes another page the one that is read: a turn, a look elsewhere, a move by Bard. Not a turn while the voice speaks. */
+  moves = 0;
   /** Bard is moving the page; what was turned just before that doesn't count. */
   private moving = false;
   private activeAt = 0;
@@ -302,6 +304,7 @@ export class ReadingPlace {
     const now = this.deps.now();
     if (this.resting) {
       if (this.speaks) return Promise.resolve();
+      this.moves++;
       // On the disk too: the book can be closed before anything is spoken.
       const at = new Date(now).toISOString();
       this.missed = { page, at, held: this.missed ? this.missed.held : this.held };
@@ -311,6 +314,7 @@ export class ReadingPlace {
     if (since > ASLEEP_MS || since < 0) this.woke();
     this.activeAt = now;
     this.turns++;
+    this.moves++;
     this.touched = true;
     this.shown = page.place;
     this.shownEnd = page.atEnd;
@@ -326,6 +330,7 @@ export class ReadingPlace {
   /** The reader looks at another part of the book. That is no place, but the page doesn't move by itself any more. */
   jumped(): void {
     this.touched = true;
+    if (!this.speaks) this.moves++;
     this.turns++;
   }
 
@@ -732,6 +737,7 @@ export class ReadingPlace {
     if (this.stopped) return;
     const place = filePlaceOf(p);
     this.moving = true;
+    this.moves++;
     try {
       await this.deps.goTo(place);
       this.shown = place;

@@ -555,6 +555,36 @@ describe('no place is lost', () => {
     expect(spot(d)[1]).toBeGreaterThanOrEqual(160_000);
   });
 
+  it('but not when pages were turned since, or Bard went to another device’s page', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    await pass(8000);
+    await d.turn(2, 0);
+    d.voice.pause();
+    await settle();
+    await d.turn(2, 500);
+    await d.turn(2, 0); // the page that was looked at when it stopped, now read
+    await d.controller.togglePlay();
+    await pass(100);
+    expect(spot(d)[0]).toBe(1);
+    d.voice.pause();
+    await settle();
+    await pass(60_000);
+    d.place().asleep();
+
+    const b = await reader(2, 3000, 'b');
+    await pass(60_000);
+    await b.turn(2, 3500);
+    await pass(60_000);
+    d.place().woke();
+    const played = d.controller.togglePlay();
+    await pass(4000);
+    await played;
+    expect(d.page()).toEqual({ chapter: 2, unit: 3500 });
+    expect(d.state().sentence!.place.unit).toBeGreaterThanOrEqual(3500);
+    b.close();
+  });
+
   it('Play on the page doesn’t follow another device', async () => {
     const d = await reader(1, 1000);
     await listen(d);
