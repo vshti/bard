@@ -37,8 +37,10 @@
   const entries = $derived(result.kind === 'conflict' ? sortEntries(result.entries) : []);
 
   // Plan 1.6.1: times by this device's file lengths, so each says where its choice lands.
-  const parts = $derived($indexEntries[(result.kind === 'conflict' ? result.record : result.remote).bookId]?.parts);
-  const clock = (place: Parameters<typeof placeMs>[0]): string => formatClock(placeMs(place, parts));
+  const entry = $derived($indexEntries[(result.kind === 'conflict' ? result.record : result.remote).bookId]);
+  const controller = getAppContext()?.controller;
+  const clock = (place: Parameters<typeof placeMs>[0]): string =>
+    formatClock(entry?.ebook && controller ? controller.msOf(place) : placeMs(place, entry?.parts));
 
   const heading = $derived(
     result.kind === 'other-device'

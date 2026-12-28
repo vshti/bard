@@ -7,6 +7,7 @@
 import { isEbook, type Book, type Library } from '../core/types';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
+import type { Place } from '../core/sync/place';
 import type { ProgressRecord } from '../core/sync/records';
 import type { AudioFile } from '../core/reading/narration';
 import { chapterFileId } from '../core/reading/units';
@@ -140,9 +141,18 @@ function haystack(state: LibraryState, book: Book): string {
 
 /** Total duration from the index, or 0 while unknown. An ebook's is its text, in the same measure as places in it. */
 export function bookTotalMs(state: Pick<LibraryState, 'index'>, bookId: string): number {
-  const text = state.index[bookId]?.ebook?.textMs;
-  if (text !== undefined) return text;
-  return state.index[bookId]?.parts.reduce((sum, p) => sum + p.durationMs, 0) ?? 0;
+  const entry = state.index[bookId];
+  if (entry?.ebook) return entry.ebook.textMs ?? 0;
+  return entry?.parts.reduce((sum, p) => sum + p.durationMs, 0) ?? 0;
+}
+
+/**
+ * How far a place is into its book. Of an ebook by its text, also where it was heard: a record has that time, so it
+ * can be told without the narration's own lengths.
+ */
+export function progressOf(entry: IndexEntry | undefined, place: Place): { ms: number; totalMs: number } {
+  if (entry?.ebook) return { ms: place.bookPositionMs, totalMs: entry.ebook.textMs ?? 0 };
+  return { ms: placeMs(place, entry?.parts), totalMs: entry?.parts.reduce((sum, p) => sum + p.durationMs, 0) ?? 0 };
 }
 
 /** "6h 10m", "45m", "<1m". */

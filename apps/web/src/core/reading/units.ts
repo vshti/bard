@@ -212,12 +212,24 @@ export function visibleAt(root: Node, unit: number): Range | Element {
 /** The file of a place in an ebook: a chapter's file inside the EPUB. */
 export const chapterFileId = (epubId: string, path: string): string => `${epubId}!${path}`;
 
+const TEXT_FILE = /\.(?:xhtml|html?|xml|svg)$/i;
+/** Whether it is a place in the sound of an ebook, not in its text. */
+export function isHeard(p: Pick<Place, 'partFileId'>): boolean {
+  const at = p.partFileId?.indexOf('!') ?? -1;
+  return at > 0 && !TEXT_FILE.test(p.partFileId!);
+}
+
 /** The chapters as the files of a book. `counted`: their lengths are the real ones. */
 export function partsOf(epubId: string, chapters: Chapter[], counted: boolean): BookParts {
-  return {
-    parts: chapters.map((c) => ({ fileId: chapterFileId(epubId, c.path), durationMs: c.units * UNIT_MS })),
-    read: counted,
+  const parts = chapters.map((c) => ({ fileId: chapterFileId(epubId, c.path), durationMs: c.units * UNIT_MS }));
+  // A place that was heard has its time in the text with it: that is enough to find the page.
+  const translate = (p: Place): Place => {
+    if (!isHeard(p) || !counted) return p;
+    const { partIndex, offsetMs } = findPlace(p, parts);
+    const fileId = parts[partIndex]?.fileId;
+    return fileId ? { partFileId: fileId, partOffsetMs: offsetMs, bookPositionMs: p.bookPositionMs } : p;
   };
+  return { parts, read: counted, translate };
 }
 
 export function toFilePlace(p: TextPlace, epubId: string, chapters: Chapter[]): FilePlace {

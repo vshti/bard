@@ -3,8 +3,8 @@
 import { describe, expect, it } from 'vitest';
 import { countChapters } from '../../../src/core/reading/bookText';
 import { NotOnDeviceError, openEbookFiles, type EbookFiles } from '../../../src/core/reading/ebookFiles';
-import { buildNarration, isHeard, Narration, type NarrationInput } from '../../../src/core/reading/narration';
-import { spansOf, UNIT_MS } from '../../../src/core/reading/units';
+import { buildNarration, Narration, type NarrationInput } from '../../../src/core/reading/narration';
+import { isHeard, spansOf, UNIT_MS } from '../../../src/core/reading/units';
 import { makeEpub, smilOf, type EpubChapter } from '../../../src/dev/makeEpub';
 import { Kv } from '../../fakes/kv';
 
@@ -110,7 +110,7 @@ describe('the sound as files, and the contents', () => {
     ]);
     expect(n.chapters).toEqual([{ title: 'One', startMs: 0 }]);
     const foreword = { partFileId: 'E!OEBPS/f.xhtml', partOffsetMs: 3 * UNIT_MS, bookPositionMs: 180 };
-    expect(n.toAudio(foreword)).toEqual({ partFileId: 'E!OEBPS/a.mp3', partOffsetMs: 1000, bookPositionMs: 1000 });
+    expect(n.toAudio(foreword)).toEqual({ partFileId: 'E!OEBPS/a.mp3', partOffsetMs: 1000, bookPositionMs: 11 * UNIT_MS + 5 * UNIT_MS });
     expect(n.toText(foreword)).toBe(foreword);
     // The page of the notes: nothing more is spoken.
     expect(n.startingOn({ chapter: 2, unit: 0 }, { chapter: 2, unit: 6 })).toBeNull();

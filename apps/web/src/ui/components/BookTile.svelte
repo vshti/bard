@@ -4,12 +4,11 @@
     downloadStates,
     downloadedIds,
     indexEntries,
-    placeMs,
     platformHas,
     progressByBook,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
-  import { bookStatusText, bookTotalMs } from '../libraryView';
+  import { bookStatusText, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
 
@@ -37,8 +36,8 @@
 
   const ebook = $derived(isEbook(book));
   const rec = $derived(ebook && !$platformHas.reader ? undefined : $progressByBook[book.id]);
-  const totalMs = $derived(bookTotalMs({ index: $indexEntries }, book.id));
-  const pct = $derived(rec && totalMs > 0 ? Math.min(1, Math.max(0, placeMs(rec, $indexEntries[book.id]?.parts) / totalMs)) : 0);
+  const progress = $derived(rec && progressOf($indexEntries[book.id], rec));
+  const pct = $derived(progress && progress.totalMs > 0 ? Math.min(1, Math.max(0, progress.ms / progress.totalMs)) : 0);
   const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook, reader: $platformHas.reader }, book));
   const downloaded = $derived($downloadedIds.has(book.id));
   const dl = $derived($downloadStates[book.id]);
@@ -82,7 +81,7 @@
         {#if $indexEntries[book.id]?.ebook?.narrated}<Icon name="headphones" size={15} />{/if}
       </span>
     {/if}
-    {#if rec && totalMs > 0 && !rec.finished}
+    {#if rec && progress && progress.totalMs > 0 && !rec.finished}
       <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
         <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
         <circle

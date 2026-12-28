@@ -37,10 +37,10 @@ import {
 } from '../sync/records';
 import {
   bookMsAt,
-  bookMsOf,
+  bookMsIn,
   equalPlace,
   filePlaceOf,
-  findPlace,
+  findIn,
   partsOfEntry,
   placeDistance,
   samePlace,
@@ -228,6 +228,8 @@ export interface ControllerDeps {
   settings: () => Settings;
   /** Media sources for a book: `/stream/…` or `/local/…` per download state (Task 15). */
   sourcesFor(bookId: string, entry: IndexEntry): PlaySource[];
+  /** Plan 4.3: the same files for telling places apart; those of an ebook know its text too. */
+  partsFor?(bookId: string, entry: IndexEntry): BookParts;
   /**
    * Plan 1.6.1: a place is in a file the open book doesn't have, so the list
    * may be old. Null when Drive could not tell.
@@ -323,6 +325,7 @@ export class PlayerController {
   private readonly sync: SyncEngine;
   private readonly getSettings: () => Settings;
   private readonly sourcesFor: (bookId: string, entry: IndexEntry) => PlaySource[];
+  private readonly partsFor: (bookId: string, entry: IndexEntry) => BookParts;
   private readonly now: () => number;
   private readonly onFinished?: (bookId: string) => void;
   private readonly onExtended?: (leftMs: number) => void;
@@ -425,6 +428,7 @@ export class PlayerController {
     this.sync = deps.sync;
     this.getSettings = deps.settings;
     this.sourcesFor = deps.sourcesFor;
+    this.partsFor = deps.partsFor?.bind(deps) ?? ((_, entry) => partsOfEntry(entry));
     this.now = deps.now ?? (() => Date.now());
     this.onFinished = deps.onFinished;
     this.onExtended = deps.onExtended;
@@ -627,7 +631,7 @@ export class PlayerController {
         await rest?.();
       };
     }
-    const files = kept ? this.book : partsOfEntry(entry);
+    const files = kept ? this.book : this.partsFor(book.id, entry);
     const spot: Spot = { partIndex: live?.partIndex ?? 0, offsetMs: live?.offsetMs ?? 0 };
     const question = same ? this.pendingDecision : null;
     const waits = question !== null && !live?.playing;
@@ -678,7 +682,7 @@ export class PlayerController {
     this.lookedAtMs = live.lookedAtMs ?? NEVER;
     this.refusedAtMs = NEVER;
     // What the engine has is where a paused player stands, give or take a moment nobody heard.
-    const found = record && !live.playing && !lost ? findPlace(record, this.book.parts) : null;
+    const found = record && !live.playing && !lost ? findIn(record, this.book) : null;
     const at = found && !found.gone ? { partIndex: found.partIndex, offsetMs: found.offsetMs } : spot;
     const chapter = this.timeline!.chapterAt(this.bookMsOfSpot(at));
     this.chapterIndex = chapter.index; // not a change of chapter
@@ -791,7 +795,7 @@ export class PlayerController {
 
   /** Where the player would stand for a recorded place, in the files it has. */
   private inFiles(place: Place): FilePlace {
-    const { partIndex, offsetMs } = findPlace(place, this.book.parts);
+    const { partIndex, offsetMs } = findIn(place, this.book);
     return this.placeOf({ partIndex, offsetMs });
   }
 
@@ -1019,7 +1023,7 @@ export class PlayerController {
     this.sources = this.sourcesFor(bookId, entry);
     this.timeline = new Timeline(entry.parts, entry.chapters);
     this.chapters = entry.chapters;
-    this.book = partsOfEntry(entry);
+    this.book = this.partsFor(bookId, entry);
   }
 
   private setNames(book: Book, entry: IndexEntry): void {
@@ -1401,15 +1405,15 @@ export class PlayerController {
     }
     this.finishedHere = false;
     // This position is what sync holds: not a change to save.
-    this.lastSavedKey = this.saveKey();
     this.lastRecord = record;
+    this.lastSavedKey = this.saveKey();
     return true;
   }
 
   private announce(bookId: string, to: ProgressRecord, home: ConflictEntry | null): void {
     if (!home || samePlace(home, to, this.book)) return;
     const missing = this.lost ? this.notice.current?.missing : undefined;
-    const toMs = bookMsOf(to, this.book.parts);
+    const toMs = bookMsIn(to, this.book);
     this.notice.set({ bookId, toMs, deviceName: to.deviceName, previous: home, ...(missing ? { missing } : {}) });
   }
 
@@ -1710,16 +1714,18 @@ export class PlayerController {
     if (!this.timeline || bookId === null) return false;
     let missing: PositionMove['missing'];
     let fresh: FreshParts | null = null;
-    if (place.partFileId && findPlace(place, this.book.parts).gone) {
+    if (place.partFileId && findIn(place, this.book).gone) {
       fresh = (await this.lookAgain?.(bookId).catch(() => null)) ?? null;
       if (gen !== this.openGen) return false;
-      if (findPlace(place, fresh?.entry.parts ?? this.book.parts).gone) missing = fresh ? 'gone' : 'unknown';
+      if (findIn(place, fresh ? this.partsFor(bookId, fresh.entry) : this.book).gone) missing = fresh ? 'gone' : 'unknown';
     }
     if (this.mayCommand && (!(await this.mayCommand()) || gen !== this.openGen)) return false;
     const { sources, timeline, chapters, book } = this;
     if (fresh) this.useParts(bookId, fresh.entry);
-    const found = findPlace(place, this.book.parts);
+    const found = findIn(place, this.book);
     const { partIndex } = found;
+    // Plan 4.3: from a page the voice starts where it was read to, however long ago.
+    if (this.book.translate && place.partFileId && !this.book.parts.some((p) => p.fileId === place.partFileId)) this.pausedAtMs = null;
     const offsetMs = missing ? this.beforeEnd(partIndex, found.offsetMs) : found.offsetMs;
     const bookMs = bookMsAt(partIndex, offsetMs, this.book.parts);
     const chapter = this.timeline.chapterAt(bookMs);
@@ -1934,7 +1940,7 @@ export class PlayerController {
   async seekPlace(place: Place): Promise<void> {
     const { bookId } = this;
     if (bookId === null || !this.positionKnown) return;
-    const { gone, partIndex, offsetMs } = findPlace(place, this.book.parts);
+    const { gone, partIndex, offsetMs } = findIn(place, this.book);
     if (!gone) return void (await this.moveTo({ partIndex, offsetMs }, null));
     const spot = { partIndex, offsetMs: this.beforeEnd(partIndex, offsetMs) };
     const arrived = await this.moveTo(spot, null);
@@ -2177,15 +2183,18 @@ export class PlayerController {
 
   /** The place to save and compare: the player's, but an auto-rewind counts only once it plays. */
   private place(): FilePlace {
+    // Plan 4.3: a page stays the place until something else is heard: the player only stands at the sentence nearest to it.
+    if (this.book.translate && this.lastRecord?.partFileId && this.atRecordedPlace()) return filePlaceOf(this.lastRecord);
     return this.lost ?? this.placeOf(this.rewoundFrom ?? this.at);
   }
 
   private placeOf({ partIndex, offsetMs }: Spot): FilePlace {
-    return {
+    const place = {
       partFileId: this.sources[partIndex]?.fileId ?? '',
       partOffsetMs: offsetMs,
       bookPositionMs: this.bookMsOfSpot({ partIndex, offsetMs }),
     };
+    return this.book.stored?.(place) ?? place;
   }
 
   private bookMsOfSpot({ partIndex, offsetMs }: Spot): number {
@@ -2195,8 +2204,13 @@ export class PlayerController {
   /** Whether the player is still where sync last knew it; a book without a record starts at 0. */
   private atRecordedPlace(): boolean {
     if (this.lost) return !!this.lastRecord && equalPlace(this.lost, this.lastRecord);
-    const { gone, ...recorded } = findPlace(this.lastRecord ?? START, this.book.parts);
+    const { gone, ...recorded } = findIn(this.lastRecord ?? START, this.book);
     return !gone && sameSpot(recorded, this.rewoundFrom ?? this.at);
+  }
+
+  /** Plan 4.3: a place as a time in the open book, as the player counts. */
+  msOf(place: Place): number {
+    return bookMsIn(place, this.book);
   }
 
   /** Whether the open book is at this place already, give or take a second (m2). */

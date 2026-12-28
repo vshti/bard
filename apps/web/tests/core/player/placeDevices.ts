@@ -3,6 +3,7 @@
  * in-memory Drive, for the tests of places by audio file. Each file of the
  * book lasts an hour, unless a test says otherwise.
  */
+import type { Narration } from '../../../src/core/reading/narration';
 import { expect, vi } from 'vitest';
 import type { DriveClient } from '../../../src/core/drive/driveClient';
 import { LibraryIndex, type IndexEntry } from '../../../src/core/library/index';
@@ -130,7 +131,7 @@ export async function guess(ids: string[], kbps = 128): Promise<IndexEntry> {
 
 export const THREE = ['f1', 'f2', 'f3'];
 
-export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, owns = undefined as (() => boolean) | undefined, code = { SyncEngine, PlayerController } } = {}) {
+export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, owns = undefined as (() => boolean) | undefined, narration = undefined as Narration | undefined, code = { SyncEngine, PlayerController } } = {}) {
   const net = { offline: false };
   const online = <T>(fn: () => Promise<T>) => (net.offline ? Promise.reject<T>(new TypeError('Failed to fetch')) : fn());
   const remote: AppDataStore = {
@@ -140,7 +141,7 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     list: drive.list,
   };
   let entry: IndexEntry | undefined;
-  const sync = new code.SyncEngine(remote, kv, { id, name: id }, undefined, () => entry && partsOfEntry(entry));
+  const sync = new code.SyncEngine(remote, kv, { id, name: id }, undefined, () => narration?.parts ?? (entry && partsOfEntry(entry)));
   const player = new Player();
   /** What another look at the folder gives; null: Drive can't be asked. */
   const folder: { now: IndexEntry | null; looks: number } = { now: null, looks: 0 };
@@ -149,6 +150,7 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     sync,
     settings: () => ({ ...DEFAULT_SETTINGS, followLastPosition: follow }),
     sourcesFor: (_b, e) => e.parts.map((p) => ({ fileId: p.fileId, url: p.fileId })),
+    ...(narration ? { partsFor: () => narration.parts } : {}),
     ...(owns ? { ownsPlace: async () => owns(), mayCommand: async () => owns() } : {}),
     lookAgain: async (): Promise<FreshParts | null> => {
       folder.looks++;

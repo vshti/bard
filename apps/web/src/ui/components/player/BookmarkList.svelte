@@ -18,8 +18,8 @@
   // that read `st` re-run per tick. The load effect below tracks only this
   // primitive (Task 7 review), so ticks never reload the list.
   const bookId = $derived($controllerState?.bookId);
-  const parts = $derived(bookId ? $indexEntries[bookId]?.parts : undefined);
-  const chapters = $derived(bookId ? ($indexEntries[bookId]?.chapters ?? []) : []);
+  const entry = $derived(bookId ? $indexEntries[bookId] : undefined);
+  const chapters = $derived(entry?.chapters ?? []);
 
   let bookmarks = $state<Bookmark[]>([]);
   /** Plan 1.2 Task 9 (M4): the bookmark whose note is being edited, and its draft. */
@@ -29,7 +29,7 @@
   const sortedBookmarks = $derived(
     bookmarks
       .filter((b) => !b.deleted)
-      .map((b) => ({ ...b, atMs: placeMs(b, parts) }))
+      .map((b) => ({ ...b, atMs: entry?.ebook && ctx ? ctx.controller.msOf(b) : placeMs(b, entry?.parts) }))
       .sort((a, b) => a.atMs - b.atMs),
   );
 

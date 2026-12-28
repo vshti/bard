@@ -10,7 +10,7 @@ import type { BookChapter } from '../types';
 import { bookMsAt, type BookParts, type FilePlace, type Place } from '../sync/place';
 import { chapterBody } from './bookText';
 import type { EbookFiles } from './ebookFiles';
-import { chapterFileId, spansOf, toFilePlace, UNIT_MS, type Chapter, type Span, type TextPlace } from './units';
+import { chapterFileId, isHeard, partsOf, spansOf, toFilePlace, UNIT_MS, type Chapter, type Span, type TextPlace } from './units';
 
 export interface AudioFile extends Located {
   path: string;
@@ -194,13 +194,6 @@ function contentsOf(toc: NarrationInput['toc'], rows: Row[]): NarrationTable['co
   return out.sort((a, b) => a.sentence - b.sentence);
 }
 
-const TEXT = /\.(?:xhtml|html?|xml|svg)$/i;
-/** Whether it is a place in the sound of an ebook, not in its text. */
-export function isHeard(p: Pick<Place, 'partFileId'>): boolean {
-  const at = p.partFileId?.indexOf('!') ?? -1;
-  return at > 0 && !TEXT.test(p.partFileId!);
-}
-
 export class Narration {
   /** The files of the sound, as those of an audiobook. */
   readonly parts: BookParts;
@@ -215,7 +208,14 @@ export class Narration {
     this.inFile = table.audio.map(() => []);
     for (let i = 0; i < count; i++) this.inFile[table.file[i]!]!.push(i);
     this.inText = Array.from({ length: count }, (_, i) => i).sort((a, b) => compare(this.startOf(a), this.startOf(b)) || a - b);
-    this.parts = { parts: table.audio.map((a) => ({ fileId: chapterFileId(epubId, a.path), durationMs: a.durationMs })), read: true };
+    const finer = partsOf(epubId, table.chapters, true);
+    this.parts = {
+      parts: table.audio.map((a) => ({ fileId: chapterFileId(epubId, a.path), durationMs: a.durationMs })),
+      read: true,
+      translate: (p) => this.toAudio(p),
+      stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
+      finer: { ...finer, translate: (p) => this.toText(p) },
+    };
     this.chapters = table.contents.map(({ title, sentence }, i) => ({
       title,
       startMs: i === 0 ? 0 : bookMsAt(table.file[sentence]!, table.begin[sentence]!, this.parts.parts),
@@ -281,7 +281,7 @@ export class Narration {
 
   placeAt(file: number, ms: number): FilePlace {
     const { parts } = this.parts;
-    return { partFileId: parts[file]?.fileId ?? '', partOffsetMs: ms, bookPositionMs: bookMsAt(file, ms, parts) };
+    return this.parts.stored!({ partFileId: parts[file]?.fileId ?? '', partOffsetMs: ms, bookPositionMs: 0 });
   }
 }
 

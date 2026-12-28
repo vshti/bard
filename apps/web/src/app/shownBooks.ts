@@ -79,7 +79,12 @@ export function createShownBooks(deps: {
   const editsOf = (bookId: string): BookEdits | undefined => edits.all()[bookId];
   const wantedCover = (bookId: string): string => editedCover(editsOf(bookId));
 
-  function withEdits(raw: IndexEntry, e: BookEdits | undefined): IndexEntry {
+  /** Plan 4.3: what an ebook has to play, once this device knows it. Not in its index entry, which all devices share. */
+  const narrations = new Map<string, Pick<IndexEntry, 'parts' | 'chapters'>>();
+
+  function withEdits(found: IndexEntry, e: BookEdits | undefined): IndexEntry {
+    const narration = found.ebook && narrations.get(found.bookId);
+    const raw = narration ? { ...found, ...narration } : found;
     if (!e) return raw;
     const entry = applyToEntry(raw, e, rawLibrary?.books[raw.bookId]?.title);
     if (e.series && 'value' in e.series && e.series.value) {
@@ -293,6 +298,13 @@ export function createShownBooks(deps: {
       waiting = null;
       this.addEntry(raw);
       openBookId = raw.bookId;
+    },
+    /** Plan 4.3: the sound of an ebook, for the player and its screens; null when its book has changed. */
+    setNarration(bookId: string, narration: Pick<IndexEntry, 'parts' | 'chapters'> | null): void {
+      if (narration) narrations.set(bookId, narration);
+      else if (!narrations.delete(bookId)) return;
+      const raw = rawEntries[bookId];
+      if (raw) indexEntries.update((m) => ({ ...m, [bookId]: withEdits(raw, editsOf(bookId)) }));
     },
     /** A raw entry as it shows, with the edits laid over. */
     shown: (raw: IndexEntry): IndexEntry => withEdits(raw, editsOf(raw.bookId)),
