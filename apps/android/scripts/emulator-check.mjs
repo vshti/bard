@@ -1884,6 +1884,8 @@ const CHECKS = {
         await setSwitch('White on black', true);
         await until('light icons over black', 5 * SECOND, async () => !(await darkIcons()));
         await shot('e-ink-white-on-black');
+        await sleep(4 * SECOND);
+        expect(!(await page(`/bars-on/.test(document.documentElement.className)`)), 'a strip behind signs that can be read without one');
         await setSwitch('White on black', false);
         await until('dark icons over white again', 5 * SECOND, darkIcons);
         await openTide('Read');

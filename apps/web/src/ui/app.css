@@ -131,6 +131,21 @@ body {
   pointer-events: none;
 }
 
+/* Where Android keeps its signs dark over a dark page, or light over a light one (`barsOver.ts`). */
+:is(.bars-on-white, .bars-on-black) body::after {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 200;
+  height: env(safe-area-inset-top, 0px);
+  background: #fff;
+  pointer-events: none;
+}
+
+.bars-on-black body::after {
+  background: #000;
+}
+
 /* Plan 1.4: a slim rail of icons. Names float beside the icon on hover and on
  * keyboard focus, and are always in the page for screen readers. The rail
  * sits above the content so a name is never covered, and never clips it. */

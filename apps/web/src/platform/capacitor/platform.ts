@@ -6,7 +6,8 @@ import { prepareCover } from '../web/coverImage';
 import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { NativeAuth } from './auth';
-import { Bard, hideBars, setBarsOver, type BardPlugin } from './bridge';
+import { createBarsOver } from './barsOver';
+import { Bard, hideBars, setBarStyle, type BardPlugin } from './bridge';
 import { NativeDownloads } from './downloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
@@ -69,7 +70,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       },
       leaveScreen,
     },
-    systemBarsOver: setBarsOver,
+    systemBarsOver: createBarsOver(setBarStyle, async () => (await plugin.barSigns()).dark),
     pageKeys: {
       take: (on) => void plugin.setPageKeys({ on }).catch(() => {}),
       handle: (cb) => theLink().on('pageKey', ({ by }) => cb(by)),
