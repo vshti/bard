@@ -89,13 +89,13 @@ describe('online', () => {
     const d = make();
     expect(await d.lookUp('harbour', 'en', go).online).toEqual([]);
     expect(webFetch.mock.calls.length).toBeGreaterThan(0);
-    for (const [url] of webFetch.mock.calls) expect(String(url)).toMatch(/^https:\/\/en\.wiktionary\.org\//);
+    for (const [url] of webFetch.mock.calls) expect(String(url)).toMatch(/^https:\/\/en\.(wiktionary|wikipedia)\.org\/.*harbour/);
     webFetch.mockClear();
     await d.setOnline(false);
     for (const one of [d, make()]) {
       const asked = one.lookUp('harbour', 'en', go);
       expect(await asked.online).toBeNull();
-      expect(await asked.picture).toBeNull();
+      expect(await asked.article).toBeNull();
     }
     expect(webFetch).not.toHaveBeenCalled();
   });
@@ -120,7 +120,7 @@ describe('online', () => {
     webFetch.mockRejectedValue(new TypeError('offline'));
     const asked = make().lookUp('harbour', 'en', go);
     await expect(asked.online).rejects.toThrow();
-    expect(await asked.picture).toBeNull();
+    expect(await asked.article).toBeNull();
     expect(await asked.own).toEqual([]);
   });
 });

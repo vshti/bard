@@ -75,6 +75,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       handle: (cb) => theLink().on('pageKey', ({ by }) => cb(by)),
     },
     maker: async () => (await plugin.device()).maker,
+    searchOver: (url, dark) => plugin.openPanel({ url, dark }),
     hideSystemBars: hideBars,
     outsideTaps: {
       handle(on) {

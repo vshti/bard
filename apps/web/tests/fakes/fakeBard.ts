@@ -343,6 +343,10 @@ export class FakeBard implements BardPlugin {
   async device(): Promise<{ maker: string }> {
     return { maker: this.maker };
   }
+  readonly panels: string[] = [];
+  async openPanel({ url }: { url: string; dark: boolean }): Promise<void> {
+    this.panels.push(url);
+  }
   async setPageKeys({ on }: { on: boolean }): Promise<void> {
     this.takesPageKeys = on;
   }

@@ -4,7 +4,7 @@
  */
 import { writable, type Readable } from 'svelte/store';
 import { formsOf, lookUp as lookUpIn, readInfo, type Info, type StarDict } from '../core/dictionary/starDict';
-import { define, pictureOf, type Entry, type Picture } from '../core/dictionary/wikimedia';
+import { articleOf, define, type Article, type Entry } from '../core/dictionary/wikimedia';
 import type { DriveClient } from '../core/drive/driveClient';
 import type { DriveNode } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
@@ -29,7 +29,7 @@ export interface Lookup {
   /** Null: turned off. Empty: there is no such word. Rejects without an answer. */
   online: Promise<Entry[] | null>;
   /** Never rejects. */
-  picture: Promise<Picture | null>;
+  article: Promise<Article | null>;
 }
 export type KeepProblem = 'offline' | 'large' | 'full' | 'damaged';
 export class KeepError extends Error {
@@ -271,8 +271,8 @@ export function createDictionary(deps: {
         if (!isRead) throw new Error('Whether words may be looked up online could not be read');
         return online ? define(word, language, webFetch, signal) : null;
       });
-      const picture = asked.then((entries) => (entries?.length ? pictureOf(entries, language, webFetch, signal) : null)).catch(() => null);
-      return { own, online: asked, picture };
+      const article = asked.then((entries) => entries && articleOf(word, entries, language, webFetch, signal)).catch(() => null);
+      return { own, online: asked, article };
     },
   };
 }

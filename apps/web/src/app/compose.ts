@@ -123,6 +123,8 @@ export interface PlatformImpl {
   pageKeys?: PageKeys;
   /** Plan 4b: only on Android: who made this device. */
   maker?: () => Promise<string>;
+  /** Only on Android: a web page in a panel over the lower part of the screen. */
+  searchOver?: (url: string, dark: boolean) => Promise<void>;
   hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
@@ -469,6 +471,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     systemBarsOver: platform.systemBarsOver,
     pageKeys: platform.pageKeys,
     maker: platform.maker,
+    searchOver: platform.searchOver,
     hideSystemBars: platform.hideSystemBars,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,

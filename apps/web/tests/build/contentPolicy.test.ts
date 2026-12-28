@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
-import { define, pictureOf } from '../../src/core/dictionary/wikimedia';
+import { articleOf, define } from '../../src/core/dictionary/wikimedia';
 import { POLICY } from '../../build/contentPolicy';
 
 /** The built pages themselves are looked at in tests/dev/buildGuard.test.ts. */
@@ -27,9 +27,9 @@ test('the policy lets Bard look words up', async () => {
   }) as unknown as typeof fetch;
   const go = new AbortController().signal;
   const entries = await define('ferry', 'en', fetchFn, go);
-  await pictureOf(entries, 'de', fetchFn, go).catch(() => null);
+  await articleOf('ferry', entries, 'de', fetchFn, go).catch(() => null);
   expect(asked.some((u) => u.includes('wikipedia'))).toBe(true);
   for (const url of asked) expect(allows('connect-src', url), url).toBe(true);
-  expect(allows('img-src', 'https://upload.wikimedia.org/a.jpg')).toBe(true);
+  for (const host of ['thumb', 'upload']) expect(allows('img-src', `https://${host}.wikimedia.org/a.jpg`)).toBe(true);
   expect(allows('img-src', 'https://example.com/a.jpg')).toBe(false);
 });
