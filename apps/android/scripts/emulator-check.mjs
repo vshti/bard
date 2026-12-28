@@ -1788,7 +1788,7 @@ const CHECKS = {
     },
   },
 
-  'ebook-page-first': {
+  'ebook-page': {
     folder: 'Ebooks',
     title: 'Pages turned after the voice, then a headset key: it speaks from the page',
     async run(note) {

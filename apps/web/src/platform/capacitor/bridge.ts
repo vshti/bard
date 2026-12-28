@@ -1,5 +1,5 @@
 /** The native part of the Android app, as the screens see it. The only import of Capacitor. */
-import { registerPlugin } from '@capacitor/core';
+import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
 import type { Inside, PlayerState, PlayerTrouble, Silence } from '../types';
@@ -435,3 +435,6 @@ export interface BardPlugin {
 }
 
 export const Bard = registerPlugin<BardPlugin>('Bard');
+
+/** Android's own signs over a dark page are light, and the other way round. */
+export const setBarsOver = (dark: boolean): void => void SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});

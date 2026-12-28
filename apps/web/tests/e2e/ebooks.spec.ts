@@ -1,6 +1,7 @@
 /** Plan 4.1 Task 6: ebooks in the library of the demo, in a real layout and with a real Back. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
+import { openEbook, pageText } from './readerHelpers';
 
 const tile = (page: Page, title: string) => page.getByRole('button', { name: new RegExp(`^${title},`) });
 
@@ -61,4 +62,29 @@ test('the words, the pictures and the chips fit on every tile', async ({ page })
     }
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('kept as text, it is read without a connection, and Downloads takes it away again', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  const setOffline = (offline: boolean) =>
+    page.evaluate((o) => void ((window as unknown as { __demo: { drive: { offline: boolean } } }).__demo.drive.offline = o), offline);
+  await expect(tile(page, 'Tidewater').locator('.ebook-kind svg')).toHaveCount(2); // its file was read
+  await tile(page, 'Tidewater').click({ button: 'right' });
+  const keep = page.getByRole('button', { name: /^Download text only \(.+B\)$/ });
+  await expect(keep).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: /^Download text and/ })).toHaveCount(0); // a browser has no way to
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/keep-${page.viewportSize()!.width}.png` });
+  await keep.click();
+  await expect(tile(page, 'Tidewater')).toHaveAccessibleName(/, downloaded$/);
+  await page.getByRole('button', { name: 'Downloaded', exact: true }).click();
+  await expect(tile(page, 'Tidewater')).toBeVisible();
+  await setOffline(true);
+  await openEbook(page, 'Tidewater');
+  await expect.poll(() => pageText(page)).not.toBe('');
+  await page.goBack();
+  await page.evaluate(() => (location.hash = '#/downloads'));
+  const row = page.getByRole('listitem').filter({ hasText: 'Tidewater' });
+  await expect(row).toContainText('Text only');
+  await row.getByRole('button', { name: 'Remove Tidewater' }).click();
+  await expect(row).toHaveCount(0);
 });
