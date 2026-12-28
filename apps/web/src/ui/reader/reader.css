@@ -57,6 +57,21 @@ html.reader-open {
   padding-bottom: var(--page-bottom, 44px);
 }
 
+/* Android's own bars come and go with the controls, and take no part in the page's size: what is on it would move at
+ * every tap. The room at the top stays, as a camera may sit there; the lines at the foot need none for a hidden bar. */
+.reader.full .reader-page {
+  padding-top: calc(var(--page-top, 64px) + max(var(--bars-top), env(safe-area-inset-top)));
+  padding-bottom: var(--page-bottom, 44px);
+}
+
+.reader.full .reader-pane {
+  padding-bottom: var(--bars-bottom);
+}
+
+.reader.full.pane-beside .reader-pane {
+  padding-top: max(var(--bars-top), env(safe-area-inset-top));
+}
+
 .reader-pager {
   display: block;
   width: 100%;
@@ -69,7 +84,7 @@ html.reader-open {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 60px;
+  height: calc(60px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
   background: var(--page);
 }

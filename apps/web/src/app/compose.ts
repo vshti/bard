@@ -30,6 +30,7 @@ import type {
   Auth,
   BackButton,
   SystemBarsOver,
+  HideSystemBars,
   Downloads,
   FileSinkFactory,
   Handover,
@@ -117,6 +118,7 @@ export interface PlatformImpl {
   backButton?: BackButton;
   /** Plan 4.5: only on Android. */
   systemBarsOver?: SystemBarsOver;
+  hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
 }
@@ -460,6 +462,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,
     systemBarsOver: platform.systemBarsOver,
+    hideSystemBars: platform.hideSystemBars,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
     getRootIds: () => {

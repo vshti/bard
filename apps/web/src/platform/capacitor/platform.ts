@@ -6,7 +6,7 @@ import { prepareCover } from '../web/coverImage';
 import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { NativeAuth } from './auth';
-import { Bard, setBarsOver, type BardPlugin } from './bridge';
+import { Bard, hideBars, setBarsOver, type BardPlugin } from './bridge';
 import { NativeDownloads } from './downloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
@@ -70,6 +70,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       leaveScreen,
     },
     systemBarsOver: setBarsOver,
+    hideSystemBars: hideBars,
     outsideTaps: {
       handle(on) {
         onTap = on;

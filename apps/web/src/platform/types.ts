@@ -194,6 +194,8 @@ export interface BackButton {
 
 /** Plan 4.5: Android's own signs over the top and the bottom of the page. `dark`: the page is, so they are light. */
 export type SystemBarsOver = (dark: boolean) => void;
+/** They go while a book is read, and come back with its buttons. */
+export type HideSystemBars = (hidden: boolean) => void;
 
 /** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), and the notification of a download (plan 3.2). */
 export interface OutsideTaps {

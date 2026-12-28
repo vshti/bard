@@ -92,19 +92,23 @@ export class Watch {
       const heard = before.look.plays ? (before.until - before.look.atMs) * before.look.speed : 0;
       const playedOn = before.look.plays && before.index === i - 1;
       // While it waits for more of the file, there was sound just before; Android gives no speed for that time.
-      const since = (look.plays || look.state === 'BUFFERING') && !playedOn ? (look.atMs - this.looks[i - 1].atMs) * (look.speed || 1) : 0;
+      // For a moment after Play it tells the state from before; the next look finds the book playing.
+      const next = this.looks[i + 1];
+      const begins = look.state === 'BUFFERING' || (next?.plays && next.bookId === look.bookId);
+      const since = (look.plays || begins) && !playedOn ? (look.atMs - this.looks[i - 1].atMs) * (look.speed || 1) : 0;
       // It goes back only to play, and never when it stops.
       const stops = playedOn && look.state === 'PAUSED';
       const from = before.look.ms - NEAR_MS - (stops ? 0 : this.#back);
       const to = before.look.ms + NEAR_MS + heard + since;
-      if ((look.ms < from || look.ms > to) && !this.#isChosen(look)) yield `it jumps from ${clock(before.look.ms)} to ${clock(look.ms)}`;
+      if ((look.ms < from || look.ms > to) && !this.#isChosen(look, since)) yield `it jumps from ${clock(before.look.ms)} to ${clock(look.ms)}`;
       last.set(look.bookId, { look, index: i, until: this.looks[i + 1]?.atMs ?? look.atMs });
     }
   }
-  #isChosen(look) {
+  /** `since`: how long there can have been sound before a wait for more of the file. */
+  #isChosen(look, since) {
     return this.#chosen.some((c) =>
       c.bookId === look.bookId && c.atMs <= look.atMs && look.ms >= c.ms - BACK_FROM_CHOSEN_MS - NEAR_MS
-      && look.ms <= c.ms + NEAR_MS + (look.plays ? (look.atMs - c.atMs) * look.speed : 0));
+      && look.ms <= c.ms + NEAR_MS + (look.plays ? (look.atMs - c.atMs) * look.speed : since));
   }
 
   /** The place the phone sent is where the book stood at the time it gives. */

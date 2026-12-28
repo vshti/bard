@@ -127,6 +127,27 @@ test('killed: up to fifteen seconds are heard again, when the check says so', ()
   killed.watch.mayRepeat(17_000);
   after(killed).right();
 });
+test('a chosen place, a first sound from there, and then a wait for more of the file', () => {
+  const then = (at) => {
+    const run = new Run().plays(0, 4, 0).paused(6, 5.3);
+    run.watch.chose('one', 50_000);
+    return run.paused(30, 5.3).look(32.2, at, { state: 'BUFFERING', speed: 0 }).plays(34, 44, at + 1.8).drive(44, at + 11.8).expects(at + 11.8);
+  };
+  then(52.022).right();
+  then(55).wrong(/jumps from 5\.3 s to 55\.0 s/);
+});
+test('the same waits, while Android still tells the state from before Play', () => {
+  const first = (state) => new Run().nothing(2).look(5.8, 2.042, { state, speed: 0 });
+  first('NONE').plays(9.8, 20, 6).drive(20, 16.2).expects(16.2).right();
+  first('NONE').look(8, 2.042, { state: 'PAUSED', speed: 0 }).drive(8, 2.042).expects(2.042).wrong(/jumps from 0\.0 s to 2\.0 s/);
+  const then = (at) => {
+    const run = new Run().plays(0, 4, 0).paused(6, 5.3);
+    run.watch.chose('one', 144_000);
+    return run.paused(42, 5.3).paused(44.3, at).plays(46.3, 56.3, at + 1.9).drive(56.3, at + 11.9).expects(at + 11.9);
+  };
+  then(146.011).right();
+  then(149).wrong(/jumps from 5\.3 s to 149\.0 s/);
+});
 test("the iPad's place, and Undo", () => {
   const run = new Run().plays(0, 32, 0).paused(34, 32.9).drive(32.9, 32.9);
   run.watch.chose('one', 300_000);
