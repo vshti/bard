@@ -1619,6 +1619,7 @@ const CHECKS = {
       const beside = 'green blue red other'; // top, bottom, just before its edge, just after it
       const expected = { own: '341x512', square: '512x512', '179x196': 'green green green', '179x400': 'green green red', '364x196': beside, '364x96': beside, '179x96': beside };
       for (const [what, right] of Object.entries(expected)) expect(shapes[what] === right, `${what}: "${shapes[what]}", not "${right}"`);
+      await goToWidget();
       await until('the tall cover on the widget itself', MINUTE, async () => {
         const parts = await widgetParts();
         const [x1, y1, x2, y2] = partOf(parts, 'widget_cover')?.box ?? [0, 0, 1, 1];
