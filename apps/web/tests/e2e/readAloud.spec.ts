@@ -1,13 +1,22 @@
 /** Plan 4.3 Task 6: a book read aloud in a real browser: its page follows, and marks what is spoken. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
-import { openEbook, showBars, still } from './readerHelpers';
+import { openEbook, pageText, showBars, still } from './readerHelpers';
 
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
   errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    const pressed: Record<string, unknown> = {};
+    Object.assign(window, { pressed });
+    const own = navigator.mediaSession.setActionHandler.bind(navigator.mediaSession);
+    navigator.mediaSession.setActionHandler = (action, run) => {
+      pressed[action] = run;
+      own(action, run);
+    };
+  });
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
 });
@@ -61,3 +70,42 @@ for (const [width, height] of [[320, 640], [390, 844], [844, 390], [1280, 800]] 
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/read-${width}.png` });
   });
 }
+
+test('closed while it speaks, it goes on; opened again, the page is where it speaks', async ({ page }) => {
+  await button(page, 'Play narration').click();
+  await expect.poll(() => marked(page)).not.toBe('');
+  const first = await marked(page);
+  await showBars(page);
+  await button(page, 'Close book').click();
+  await expect(page.locator('.reader')).toHaveCount(0);
+  const small = page.locator('.mini, .pbar');
+  await expect(small.getByRole('button', { name: 'Pause' })).toBeVisible();
+  // Out of sight and back, as an e-reader's screen goes off and on.
+  for (const state of ['hidden', 'visible']) {
+    await page.evaluate((s) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+    await page.waitForTimeout(1500);
+  }
+  await openEbook(page, 'Tidewater');
+  await expect.poll(() => marked(page)).not.toBe('');
+  expect(await marked(page)).not.toBe(first);
+  await showBars(page);
+  await expect(button(page, 'Pause narration')).toBeVisible();
+});
+
+test('Play on headphones starts on the page that is open', async ({ page }) => {
+  await button(page, 'Play narration').click();
+  await expect.poll(() => marked(page)).not.toBe('');
+  await showBars(page);
+  await button(page, 'Pause narration').click();
+  const before = await marked(page);
+  for (let i = 0; i < 3; i++) await page.keyboard.press('PageDown');
+  await still(page);
+  const shown = await pageText(page);
+  await page.evaluate(() => (window as unknown as { pressed: Record<string, () => void> }).pressed.play!());
+  await expect.poll(() => marked(page)).not.toBe(before);
+  await expect.poll(async () => (await marked(page)).length).toBeGreaterThan(5);
+  expect(shown).toContain((await marked(page)).replace(/\s+/g, ' ').trim().slice(0, 12));
+});
