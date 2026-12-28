@@ -111,7 +111,8 @@ describe('Wiktionary', () => {
 
 describe('the article of Wikipedia', () => {
   const entry = (word: string, kind = 'Noun'): Entry => ({ word, language: 'English', source: '', meanings: [{ kind, texts: [{ text: 'x' }], more: 0 }] });
-  const thumbnail = { source: 'https://upload.wikimedia.org/a.jpg' };
+  // As Wikipedia gave it on 2026-12-28.
+  const thumbnail = { source: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/2/27/Human_fingers_both_sides_2.jpg/500px-Human_fingers_both_sides_2.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail' };
   const page = (title: string, more: object = {}, query: object = {}) => ({ query: { ...query, pages: [{ title, thumbnail, description: 'Digit of the forelimb', extract: 'A finger is a digit.\nMore.', ...more }] } });
   const ask = (word: string, answer: object) => articleOf(word, [entry(word)], 'en', answers({ [word]: answer }));
 
@@ -140,6 +141,7 @@ describe('the article of Wikipedia', () => {
   });
   it('text without a picture, and no address of others', async () => {
     expect(await ask('theory', page('Theory', { thumbnail: undefined }))).toMatchObject({ picture: null, text: 'A finger is a digit.' });
+    expect(await ask('boat', page('Boat', { thumbnail: { source: 'https://upload.wikimedia.org/a.jpg' } }))).toMatchObject({ picture: 'https://upload.wikimedia.org/a.jpg' });
     expect(await ask('boat', page('Boat', { thumbnail: { source: 'https://upload.wikimedia.org.evil.example/a.jpg' } }))).toMatchObject({ picture: null });
   });
   it('a long start ends with a sentence', async () => {

@@ -1987,6 +1987,28 @@ const CHECKS = {
     },
   },
 
+  'word-google': {
+    folder: 'Ebooks',
+    title: "Google's results for a held word lie over the lower part of the book",
+    async run(note) {
+      // Chrome's welcome would come first.
+      await shell(`echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome`);
+      undoCheck.push(() => shell('am clear-debug-app; rm -f /data/local/tmp/chrome-command-line; am force-stop com.android.chrome'));
+      await openTide('Read');
+      await goToChapter('Fog');
+      await shell('input swipe 400 1200 400 1200 900');
+      await press('Search Google');
+      const panel = async () => /topResumedActivity=.* com\.android\.chrome\//.test(await shell('dumpsys activity activities'));
+      await until("Google's panel", 30 * SECOND, panel);
+      await sleep(5 * SECOND);
+      expect((await page('document.visibilityState')) === 'visible', 'the panel hides the whole book');
+      note('Google is in front, and the page is still seen behind it');
+      await key('BACK');
+      await until('Bard in front again', 10 * SECOND, isInFront);
+      expect(await hasReader(), 'the book is closed');
+    },
+  },
+
   'ebook-back': {
     folder: 'Ebooks',
     title: 'Back closes what lies over the page, then the book, while it reads aloud',

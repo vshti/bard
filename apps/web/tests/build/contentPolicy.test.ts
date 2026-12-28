@@ -30,6 +30,6 @@ test('the policy lets Bard look words up', async () => {
   await articleOf('ferry', entries, 'de', fetchFn, go).catch(() => null);
   expect(asked.some((u) => u.includes('wikipedia'))).toBe(true);
   for (const url of asked) expect(allows('connect-src', url), url).toBe(true);
-  expect(allows('img-src', 'https://upload.wikimedia.org/a.jpg')).toBe(true);
+  for (const host of ['thumb', 'upload']) expect(allows('img-src', `https://${host}.wikimedia.org/a.jpg`)).toBe(true);
   expect(allows('img-src', 'https://example.com/a.jpg')).toBe(false);
 });

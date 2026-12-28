@@ -907,7 +907,8 @@ html.reader-open {
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid var(--glass-border);
-  border-radius: 22px;
+  border-radius: 10px
+10px;
   background: none;
   color: inherit;
   font: inherit;

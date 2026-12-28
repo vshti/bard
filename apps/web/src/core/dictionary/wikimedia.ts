@@ -133,6 +133,8 @@ export function define(word: string, tag: string, fetchFn: typeof fetch, signal?
 }
 
 const PICTURE_PX = 500;
+/** Small ones come from the first since 2026, the others from the second. The content policy names them too. */
+const PICTURES = /^https:\/\/(?:thumb|upload)\.wikimedia\.org\//;
 const LONGEST_INTRO = 420;
 /** Its first sentences. */
 function introOf(text: string): string {
@@ -164,7 +166,7 @@ export function articleOf(word: string, entries: Entry[], tag: string, fetchFn: 
       if (missing || invalid || typeof title !== 'string' || 'disambiguation' in record(pageprops)) return null;
       if (list(query.redirects).some((r) => record(r).tofragment)) return null;
       const { source } = record(thumbnail);
-      const picture = typeof source === 'string' && source.startsWith('https://upload.wikimedia.org/') ? source : null;
+      const picture = typeof source === 'string' && PICTURES.test(source) ? source : null;
       const text = typeof extract === 'string' ? introOf(extract) : '';
       if (!picture && !text) return null;
       return { title: plainText(title), about: typeof description === 'string' ? plainText(description) : '', text, picture, page: `${from}/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}` };
