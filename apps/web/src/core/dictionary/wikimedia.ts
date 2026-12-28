@@ -1,5 +1,5 @@
 /**
- * Plan 4.4: what a word means, from Wiktionary, and the picture of its article, from Wikipedia. Only this one word is
+ * Plan 4.4: what a word means, from Wiktionary, and the start of its article with the picture, from Wikipedia. Only this one word is
  * sent. Anyone can have written the answers: they are read as text, and a picture's address only when it is Wikimedia's.
  */
 import { limited, request } from '../covers/ask';
@@ -21,10 +21,14 @@ export interface Entry {
   source: string;
   url?: string;
 }
-export interface Picture {
-  url: string;
+export interface Article {
   title: string;
-  /** The article. */
+  /** In a few words; may be empty. */
+  about: string;
+  /** Its first sentences; may be empty. */
+  text: string;
+  /** Its address at Wikimedia. */
+  picture: string | null;
   page: string;
 }
 
@@ -45,7 +49,8 @@ const record = (v: unknown): Record<string, unknown> => (typeof v === 'object' &
 /** "plural of harbour": the word it speaks of. */
 function baseIn(html: string): string | null {
   const body = bodyOf(html);
-  const said = body.querySelector('.form-of-definition-link a, .form-of-definition a');
+  // "plural of finger": plural, too, is a link, to the glossary.
+  const said = body.querySelector('.form-of-definition-link a') ?? [...body.querySelectorAll('.form-of-definition a:not([href*="Appendix:"])')].at(-1);
   if (said) return linesOf(said) || null;
   const link = [...body.querySelectorAll('a')].at(-1);
   // "A form of entertainment popular in clubs" is a text like others: it goes on, or begins with an article.
@@ -128,40 +133,49 @@ export function define(word: string, tag: string, fetchFn: typeof fetch, signal?
 }
 
 const PICTURE_PX = 500;
-const plainName = (title: string): string => title.normalize('NFC').toLocaleLowerCase().replace(/[_\s]+/g, ' ').trim();
-/** Harbour and harbor: one letter more, less or another, in a word that isn't short. */
-function isSpelling(a: string, b: string): boolean {
-  if (a === b) return true;
-  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
-  let from = 0;
-  while (from < a.length && a[from] === b[from]) from++;
-  let end = 0;
-  while (end < Math.min(a.length, b.length) - from && a.at(-1 - end) === b.at(-1 - end)) end++;
-  return Math.max(a.length, b.length) - from - end <= 1;
+const LONGEST_INTRO = 420;
+/** Its first sentences. */
+function introOf(text: string): string {
+  const all = plainText(text.trim().split('\n')[0]!.replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+  if (all.length <= LONGEST_INTRO) return all;
+  const some = all.slice(0, LONGEST_INTRO);
+  const end = Math.max(...['. ', '! ', '? '].map((e) => some.lastIndexOf(e)));
+  return end > LONGEST_INTRO / 3 ? some.slice(0, end + 1) : `${some.slice(0, some.lastIndexOf(' '))}…`;
 }
+const isNoun = (entry: Entry): boolean => entry.meanings.some((m) => /^(proper )?noun$/i.test(m.kind));
 
-/** Null: no article is just this word, it lists meanings, or it has no picture. Never one that is only near. */
-export function pictureOf(entries: Entry[], tag: string, fetchFn: typeof fetch, signal?: AbortSignal): Promise<Picture | null> {
-  const entry = entries.at(-1); // the base form
-  if (!entry || !/^(proper )?noun$/i.test(entry.meanings[0]?.kind ?? '')) return Promise.resolve(null);
-  // Turkey and turkey: which of the two is meant would be a guess.
-  if (entries.some((e) => e !== entry && plainName(e.word) === plainName(entry.word))) return Promise.resolve(null);
+/**
+ * What Wikipedia says of the word, or of the one that it is a form of; also of a name that Wiktionary doesn't know. It
+ * shows under its own title, so that the reader sees what it is about. Null: there is none, it lists meanings, only a
+ * part of an article speaks of it, or the word names no thing.
+ */
+export function articleOf(word: string, entries: Entry[], tag: string, fetchFn: typeof fetch, signal?: AbortSignal): Promise<Article | null> {
   const language = languageOf(tag);
+  if (entries.length && !entries.some(isNoun)) return Promise.resolve(null);
+  const names = entries.length ? entries.filter(isNoun).map((e) => e.word).reverse() : [core(word, language) || straight(word)];
+  const isEnglish = !entries.length || entries.at(-1)!.language === 'English';
   return limited(ASK_MS, signal, async (ends) => {
-    const words = new URLSearchParams({
-      action: 'query', format: 'json', formatversion: '2', origin: '*', redirects: '1', prop: 'pageimages|pageprops', ppprop: 'disambiguation', piprop: 'thumbnail', pithumbsize: String(PICTURE_PX), titles: entry.word,
-    });
-    const pageAt = async (from: string): Promise<Record<string, unknown>> =>
-      record(list(record(record(await ask(`${from}/w/api.php?${words}`, fetchFn, ends)).query).pages)[0]);
-    let site = `https://${language}.wikipedia.org`;
-    let page = await pageAt(site);
-    // Only of an English word: another language's can mean something else there.
-    if (page.missing && language !== 'en' && entry.language === 'English') page = await pageAt((site = 'https://en.wikipedia.org'));
-    const { title, missing, pageprops, thumbnail } = page;
-    if (missing || typeof title !== 'string' || 'disambiguation' in record(pageprops)) return null;
-    if (!isSpelling(plainName(title), plainName(entry.word))) return null;
-    const { source } = record(thumbnail);
-    if (typeof source !== 'string' || !source.startsWith('https://upload.wikimedia.org/')) return null;
-    return { url: source, title: plainText(title), page: `${site}/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}` };
+    const read = async (from: string, name: string): Promise<Article | null> => {
+      const words = new URLSearchParams({
+        action: 'query', format: 'json', formatversion: '2', origin: '*', redirects: '1', prop: 'pageimages|pageprops|extracts|description', ppprop: 'disambiguation', piprop: 'thumbnail', pithumbsize: String(PICTURE_PX), exintro: '1', explaintext: '1', titles: name,
+      });
+      const query = record(record(await ask(`${from}/w/api.php?${words}`, fetchFn, ends)).query);
+      const { title, missing, invalid, pageprops, thumbnail, extract, description } = record(list(query.pages)[0]);
+      if (missing || invalid || typeof title !== 'string' || 'disambiguation' in record(pageprops)) return null;
+      if (list(query.redirects).some((r) => record(r).tofragment)) return null;
+      const { source } = record(thumbnail);
+      const picture = typeof source === 'string' && source.startsWith('https://upload.wikimedia.org/') ? source : null;
+      const text = typeof extract === 'string' ? introOf(extract) : '';
+      if (!picture && !text) return null;
+      return { title: plainText(title), about: typeof description === 'string' ? plainText(description) : '', text, picture, page: `${from}/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}` };
+    };
+    // Another language's word can mean something else in the English one.
+    for (const site of new Set([language, ...(isEnglish ? ['en'] : [])])) {
+      for (const name of new Set(names)) {
+        const found = await read(`https://${site}.wikipedia.org`, name);
+        if (found) return found;
+      }
+    }
+    return null;
   });
 }

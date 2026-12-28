@@ -9,6 +9,7 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -62,6 +63,7 @@ class BardPlugin : Plugin() {
     private val scope = MainScope()
     private lateinit var tokens: Tokens
     private lateinit var googleScreen: ActivityResultLauncher<IntentSenderRequest>
+    private lateinit var webPanel: ActivityResultLauncher<Intent>
     private lateinit var screen: Stage.Screen
     private lateinit var calls: Calls
     private lateinit var downloads: Downloads
@@ -81,6 +83,7 @@ class BardPlugin : Plugin() {
         val app = context.applicationContext
         tokens = sharedTokens(app)
         googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
+        webPanel = bridge.registerForActivityResult(StartActivityForResult()) {}
         val playback = sharedPlayback(app)
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
@@ -184,6 +187,9 @@ class BardPlugin : Plugin() {
     // ---- the device
 
     @PluginMethod fun device(call: PluginCall) = answer(call) { JSONObject().put("maker", Build.MANUFACTURER) }
+    @PluginMethod fun openPanel(call: PluginCall) = carryOut(call) {
+        webPanel.launch(panelFor(activity, it.getString("url"), it.getBoolean("dark")))
+    }
     @PluginMethod fun setPageKeys(call: PluginCall) = carryOut(call) { pageKeys.on = it.getBoolean("on") }
 
     // ---- the player

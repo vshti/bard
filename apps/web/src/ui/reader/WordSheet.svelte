@@ -1,7 +1,8 @@
 <script lang="ts">
   /** Plan 4.4: what a held word means. */
   import type { Dictionary } from '../../app/dictionary';
-  import type { Entry, Picture } from '../../core/dictionary/wikimedia';
+  import type { Article, Entry } from '../../core/dictionary/wikimedia';
+  import { googleFor } from '../../core/dictionary/words';
   import Sheet from '../components/Sheet.svelte';
 
   let {
@@ -11,6 +12,7 @@
     asked,
     dictionary,
     onListen = undefined,
+    onSearch = undefined,
     onPicture,
     onClose,
   }: {
@@ -22,6 +24,8 @@
     dictionary: Dictionary;
     /** In a narrated book, for a word of its text. */
     onListen?: () => void;
+    /** Where Google can lie over the page; else it opens as a page of its own. */
+    onSearch?: () => void;
     onPicture: (src: string, alt: string) => void;
     onClose: () => void;
   } = $props();
@@ -29,7 +33,9 @@
   type Online = { state: 'asking' | 'off' | 'offline' | 'silent' } | { state: 'here'; entries: Entry[] };
   let own = $state.raw<Entry[] | null>(null);
   let online = $state.raw<Online>({ state: 'asking' });
-  let picture = $state.raw<Picture | null>(null);
+  let article = $state.raw<Article | null>(null);
+  /** It can't be shown. */
+  let noPicture = $state(false);
   let tries = $state(0);
 
   /** Of the word whose answers are here: another layer may have come between. */
@@ -39,12 +45,13 @@
     if (!word) return;
     own = null;
     online = { state: 'asking' };
-    picture = null;
+    article = null;
+    noPicture = false;
     const stop = new AbortController();
     const { signal } = stop;
     const answers = dictionary.lookUp(word, language, signal);
     void answers.own.then((entries) => signal.aborted || (own = entries));
-    void answers.picture.then((p) => signal.aborted || (picture = p));
+    void answers.article.then((a) => signal.aborted || (article = a));
     answers.online.then(
       (entries) => signal.aborted || (online = entries ? { state: 'here', entries } : { state: 'off' }),
       () => signal.aborted || (online = { state: navigator.onLine === false ? 'offline' : 'silent' }),
@@ -76,18 +83,36 @@
   {/each}
 {/snippet}
 
+{#snippet licence()}<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA</a>{/snippet}
+
 <Sheet {open} title={word} {onClose}>
   <div class="word">
-    {#if onListen}<button class="reader-strong word-listen" onclick={onListen}>Listen from here</button>{/if}
-    {#if picture}
-      <button class="word-picture" aria-label={`Picture: ${picture.title}`} onclick={() => picture && onPicture(picture.url, picture.title)}>
-        <img crossorigin="anonymous" referrerpolicy="no-referrer" src={picture.url} alt="" onerror={() => (picture = null)} />
-      </button>
-    {/if}
+    <div class="word-does">
+      {#if onListen}<button class="reader-strong" onclick={onListen}>Listen from here</button>{/if}
+      {#if onSearch}<button class="word-google" onclick={onSearch}>Search Google</button>
+      {:else}<a class="word-google" href={googleFor(word)} target="_blank" rel="noopener noreferrer">Search Google</a>{/if}
+    </div>
     {#each found as entry, i (i)}{@render meanings(entry, entry.word !== word)}{/each}
     <p class="reader-note word-status" role="status">{status}{#if found.length}<span class="visually-hidden">Found.</span>{/if}</p>
     {#if online.state === 'silent' || online.state === 'offline'}
       <button class="word-again" onclick={() => tries++}>Try again</button>
+    {/if}
+    {#if found[0]}
+      <p class="word-source"><a href={found[0].url} target="_blank" rel="noopener noreferrer">Wiktionary</a> ({@render licence()})</p>
+    {/if}
+    {#if article}
+      <section class="word-article" aria-label={`Wikipedia: ${article.title}`}>
+        {#if article.picture && !noPicture}
+          <button class="word-picture" aria-label={`Picture: ${article.title}`} onclick={() => article?.picture && onPicture(article.picture, article.title)}>
+            <img crossorigin="anonymous" referrerpolicy="no-referrer" src={article.picture} alt="" onerror={() => (noPicture = true)} />
+            <span class="word-name"><b>{article.title}</b>{#if article.about}<span>{article.about}</span>{/if}</span>
+          </button>
+        {:else}
+          <p class="word-name"><b>{article.title}</b>{#if article.about}<span>{article.about}</span>{/if}</p>
+        {/if}
+        {#if article.text}<p class="word-intro">{article.text}</p>{/if}
+        <p class="word-source"><a href={article.page} target="_blank" rel="noopener noreferrer">Wikipedia</a> ({@render licence()})</p>
+      </section>
     {/if}
     {#each own ?? [] as entry, i (i)}
       <section class="word-own">
@@ -95,12 +120,5 @@
         {@render meanings(entry, false)}
       </section>
     {/each}
-    {#if found[0]}
-      <p class="word-source">
-        From <a href={found[0].url} target="_blank" rel="noopener noreferrer">Wiktionary</a>{#if picture}, picture from
-          <a href={picture.page} target="_blank" rel="noopener noreferrer">Wikipedia: {picture.title}</a>{/if}.
-        Text under <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA</a>.
-      </p>
-    {/if}
   </div>
 </Sheet>

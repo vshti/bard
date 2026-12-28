@@ -297,6 +297,8 @@ export interface AppContext {
   pageKeys?: PageKeys;
   /** Plan 4b: only on Android: who made this device. */
   maker?: () => Promise<string>;
+  /** Only on Android: a web page in a panel over the lower part of the screen. Rejects without a browser. */
+  searchOver?: (url: string, dark: boolean) => Promise<void>;
   hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;

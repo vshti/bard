@@ -26,3 +26,6 @@ export function core(word: string, language: string): string | null {
     : null;
   return found ?? null;
 }
+
+/** Google's page about a word. */
+export const googleFor = (word: string): string => `https://www.google.com/search?${new URLSearchParams({ q: word })}`;

@@ -39,6 +39,7 @@
   import SearchSheet from './SearchSheet.svelte';
   import VoiceControls from './VoiceControls.svelte';
   import NoteSheet from './NoteSheet.svelte';
+  import { googleFor } from '../../core/dictionary/words';
   import WordSheet from './WordSheet.svelte';
   import './reader.css';
 
@@ -485,6 +486,11 @@
     quiet = false;
     isAway = false;
     await ctx.voice.play();
+  }
+
+  /** Google lies over the lower part of the page. */
+  function searchOver(text: string): void {
+    ctx.searchOver?.(googleFor(text), drawn.dark).catch(() => window.open(googleFor(text), '_blank', 'noopener'));
   }
 
   /** From a word that was held. */
@@ -1003,7 +1009,8 @@
         asked={word}
         dictionary={ctx.dictionary}
         onListen={isNarrated && word.place ? () => pick(() => word.place && listenFrom(word.place)) : undefined}
-        onPicture={(src, alt) => showPicture(src, alt, true)}
+        onSearch={ctx.searchOver ? () => searchOver(word.word) : undefined}
+          onPicture={(src, alt) => showPicture(src, alt, true)}
         onClose={() => (layer = null)}
       />
     {/if}
