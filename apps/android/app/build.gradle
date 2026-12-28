@@ -31,6 +31,8 @@ android {
 dependencies {
     implementation project(':capacitor-android')
     implementation 'androidx.appcompat:appcompat:1.8.0'
+    // The version that Capacitor brings.
+    implementation 'androidx.core:core:1.19.1'
     implementation 'com.google.android.gms:play-services-auth:22.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2'
     implementation 'androidx.media3:media3-datasource:1.11.2'
