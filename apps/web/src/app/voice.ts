@@ -243,7 +243,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       }
       at.wasAway = false;
       await handBack(at, true);
-      if (wasHeard && !at.opened.place.holds) {
+      if (wasHeard && attached === at && !at.opened.place.holds) {
         remember(at);
         at.stoppedAt = at.opened.place.moves;
       }

@@ -501,6 +501,35 @@ describe('a narrated book', () => {
     expect(view.shown.length).toBe(1);
   });
 
+  it('Listen tapped while the book needs a connection: nothing speaks by itself when that comes', async () => {
+    open.mockRejectedValueOnce(new UnreadableError('offline'));
+    const onListen = vi.fn();
+    render(Reader, { bookId: 'b', onClose, createView, onListen } as never);
+    await screen.findByRole('alert');
+    await press('Listen');
+    await fireEvent(window, new Event('online'));
+    await vi.waitFor(() => expect(view?.shown.length).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(voice.play).not.toHaveBeenCalled();
+    expect(onListen).not.toHaveBeenCalled();
+    await press('Listen');
+    await vi.waitFor(() => expect(voice.play).toHaveBeenCalledTimes(1));
+  });
+
+  it('Listen tapped while it opens shows that it waits, and an open that fails ends that', async () => {
+    let fail = (): void => {};
+    open.mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(new UnreadableError('offline')))));
+    render(Reader, { bookId: 'b', onClose, createView } as never);
+    await press('Listen');
+    expect(screen.getByRole('button', { name: 'Listen' })).toHaveAttribute('aria-busy', 'true');
+    fail();
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Listen' })).toHaveAttribute('aria-busy', 'false');
+    await fireEvent(window, new Event('online'));
+    await vi.waitFor(() => expect(view?.shown.length).toBe(1));
+    expect(voice.play).not.toHaveBeenCalled();
+  });
+
   it('marks what is spoken, and turns when a sentence begins on another page', async () => {
     await read();
     await press('Play narration');

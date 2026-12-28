@@ -176,13 +176,12 @@ export class EbookDownloads implements Downloads {
 
   /**
    * The texts of a book of which Drive has another file by now, or that never came. The native part does the same with the EPUB.
-   * Not under an open reader: its pages would come from two versions. It calls this when it closes.
    */
   renew(): void {
     const { books } = get(library);
     for (const [id, pin] of this.pins) {
       const book = books[id];
-      if (book && isEbook(book) && pin.key !== partsKeyOf(book) && !this.runs.has(id) && !this.texts.has(id) && !this.deps.reading().isOpen(id)) void this.keepText(id);
+      if (book && isEbook(book) && pin.key !== partsKeyOf(book) && !this.runs.has(id) && !this.timers.has(id) && this.texts.get(id)?.state !== 'failed') void this.keepText(id);
     }
   }
 
@@ -194,6 +193,12 @@ export class EbookDownloads implements Downloads {
 
   private async loadText(id: string): Promise<void> {
     this.stop(id);
+    if (this.deps.reading().showsOlder(id)) {
+      // Its pages would come from two versions. The reader calls `renew` when it closes.
+      if (this.pins.get(id)?.key === undefined) this.texts.set(id, { state: 'going', done: 0, total: 0, waits: true });
+      else this.texts.delete(id);
+      return this.tell(id);
+    }
     const run = new AbortController();
     this.runs.set(id, run);
     const { signal } = run;

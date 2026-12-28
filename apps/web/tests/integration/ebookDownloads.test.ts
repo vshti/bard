@@ -86,6 +86,32 @@ describe('on the web', () => {
     again.close();
   });
 
+  it('nor does it change under the page when the connection comes back', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await known();
+    await ctx.downloads.download(book());
+    await vi.waitFor(() => expect(state()).toMatchObject({ state: 'done' }));
+    await replace('Other');
+    const stop = ctx.downloads.subscribe((_, s) => {
+      if (s.state === 'downloading') drive.offline = true;
+    });
+    await ctx.refreshLibrary();
+    await vi.waitFor(() => expect(state()).toMatchObject({ state: 'downloading', waits: 'connection' }));
+    stop();
+    const opened = await ctx.reading.open(TIDE, async () => {});
+    await vi.waitFor(() => expect(get(opened.chapters).counted).toBe(true));
+    drive.offline = false;
+    window.dispatchEvent(new Event('online'));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await opened.files.text('OEBPS/one.xhtml')).toContain('First words');
+    opened.close();
+    await vi.waitFor(() => expect(state()).toMatchObject({ state: 'done' }));
+    drive.offline = true;
+    const again = await ctx.reading.open(TIDE, async () => {});
+    expect(await again.files.text('OEBPS/one.xhtml')).toContain('Other words');
+    again.close();
+  });
+
   it('Cancel while a newer version replaces it: it is not kept any more', async () => {
     const device = newDevice('A');
     const { ctx } = await bootDevice(drive, device);

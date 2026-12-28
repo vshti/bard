@@ -187,7 +187,10 @@
         word = w;
         layer = 'word';
       });
-      view.onMissing((_, error) => (missing = { place: wanted, offline: error instanceof NotOnDeviceError }));
+      view.onMissing((_, error) => {
+        missing = { place: wanted, offline: error instanceof NotOnDeviceError };
+        endWait(false);
+      });
       // Known also when its page can't be shown: a jump from there leads back to it.
       // While the voice speaks, the page opens where it is.
       const spoken = ctx.voice?.spokenNow(bookId)?.place;
@@ -195,6 +198,7 @@
       await show(counted ?? { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
     } catch (err) {
       if (!gone) problem = err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'damaged';
+      endWait(false);
     } finally {
       clearTimeout(waited);
       slow = false;
@@ -308,6 +312,7 @@
     view?.settle();
     const from = counted ?? shown?.place;
     if (!opened || !view) return;
+    endWait(false); // it would speak from a page that is only looked at
     opened.place.jumped();
     isJump = true;
     try {
@@ -420,7 +425,7 @@
     if (said.sentence) await show(said.sentence.place);
   }
 
-  /** Play was tapped before the book was there, which on a slow device takes seconds: it waits for it. */
+  /** Play was tapped before the book was there, which on a slow device takes seconds: it waits for it, unless it can't be shown: sound that comes much later is a surprise. */
   let waits = $state(false);
   let goOn: ((isThere: boolean) => void) | null = null;
   function endWait(isThere: boolean): void {
@@ -438,7 +443,7 @@
   }
 
   async function play(): Promise<void> {
-    if (!(opened && shown) && (!(await bookThere()) || gone)) return;
+    if (!(opened && shown) && (problem || missing || !(await bookThere()) || gone)) return;
     view?.settle();
     quiet = false;
     isAway = false;
@@ -585,6 +590,7 @@
   async function edge(which: 'start' | 'end'): Promise<void> {
     const from = counted;
     if (!opened || !view) return;
+    endWait(false);
     opened.place.jumped();
     isJump = true;
     if (await view.edge(which).finally(() => (isJump = false))) lookedAway(from, false);
@@ -797,7 +803,7 @@
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
       {#if isNarrated}
-        <ReadListen mode="read" busy={said.status === 'getting'} onListen={() => void listen()} />
+        <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
       {:else}
         <span class="reader-title">{title}</span>
       {/if}

@@ -81,6 +81,8 @@ export interface Reading {
   /** How much that would be, if Drive or this device can say it. */
   sizeOf(bookId: string): Promise<number>;
   isOpen(bookId: string): boolean;
+  /** On the page is a version from before the one that Drive has by now. */
+  showsOlder(bookId: string): boolean;
   /** The files of the book by which its places are told apart, if they are known: for the sync engine. */
   partsOf(bookId: string): BookParts | undefined;
   /** The device woke, or Bard came back on the screen. */
@@ -405,6 +407,7 @@ export function createReading(deps: ReadingDeps): Reading {
       return sizeOfTexts({ local: deps.local, reader: readerOf(book.epub.fileId) }, { id: bookId, key: partsKeyOf(book) });
     },
     isOpen: (bookId) => open?.bookId === bookId,
+    showsOlder: (bookId) => open?.bookId === bookId && (open.found.files.isOld || partsKeyOf(open.found.book) !== keyOf(bookId)),
     partsOf: (bookId) => heard(bookId)?.parts ?? (open?.bookId === bookId ? open.parts() : undefined),
     woke() {
       open?.place.woke();
