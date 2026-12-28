@@ -9,16 +9,16 @@ let asked: string[] = [];
 async function wikimedia(page: Page): Promise<void> {
   asked = [];
   const headers = { 'access-control-allow-origin': '*' };
-  await page.route(/https:\/\/(?:\w+\.wiktionary|\w+\.wikipedia|upload\.wikimedia)\.org\//, async (route) => {
+  await page.route(/https:\/\/(?:\w+\.wiktionary|\w+\.wikipedia|(?:thumb|upload)\.wikimedia)\.org\//, async (route) => {
     const url = new URL(route.request().url());
     asked.push(url.href);
-    if (url.host === 'upload.wikimedia.org') return route.fulfill({ body: PIXEL, contentType: 'image/png', headers });
+    if (url.host.endsWith('.wikimedia.org')) return route.fulfill({ body: PIXEL, contentType: 'image/png', headers });
     const word = decodeURIComponent(url.pathname.split('/').at(-1)!).toLowerCase();
     if (url.host === 'en.wiktionary.org' && ['ferry', 'bell'].includes(word))
       return route.fulfill({ headers, json: { en: [{ partOfSpeech: 'Noun', language: 'English', definitions: [{ definition: `A <b>${word}</b>, as Wiktionary says.` }] }] } });
     if (url.host.endsWith('wikipedia.org')) {
       const title = url.searchParams.get('titles') ?? 'x';
-      return route.fulfill({ headers, json: { query: { pages: [{ title, thumbnail: { source: 'https://upload.wikimedia.org/a.png', width: 1, height: 1 }, original: { source: 'https://upload.wikimedia.org/a.png', width: 1, height: 1 } }] } } });
+      return route.fulfill({ headers, json: { query: { pages: [{ title, description: 'Boat that carries people', extract: 'A ferry is a boat that carries people, and sometimes cars, over water.', thumbnail: { source: 'https://thumb.wikimedia.org/a.png', width: 1, height: 1 }, original: { source: 'https://upload.wikimedia.org/a.png', width: 1, height: 1 } }] } } });
     }
     return route.fulfill({ status: 404, headers, json: {} });
   });
@@ -85,6 +85,8 @@ test('a held word: its meaning, its picture, and the page stays', async ({ page 
   const sheet = page.getByRole('dialog', { name: 'ferry' });
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText('A ferry, as Wiktionary says.');
+  await expect(sheet).toContainText('A ferry is a boat');
+  await expect(sheet.getByRole('link', { name: 'Search Google' })).toHaveAttribute('href', 'https://www.google.com/search?q=ferry');
   expect(await marked(page)).toBe('ferry');
   expect(asked.every((url) => /ferry|a\.png/i.test(url))).toBe(true);
 

@@ -33,6 +33,7 @@ export function fakePlugin() {
     setDownloads: done(),
     downloads: vi.fn(async (): Promise<NativeDownloads> => ({ whole: [], loading: [], freeBytes: 0 })),
     device: vi.fn(async () => ({ maker: 'Google' })),
+    openPanel: vi.fn(async () => {}),
     setPageKeys: done(),
     isSignedIn: vi.fn(async () => ({ signedIn: true })),
     getToken: vi.fn(async (_options: { force: boolean }) => ({ token: 'a-token' })),

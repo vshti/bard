@@ -58,7 +58,7 @@
     <input type="checkbox" aria-describedby="online-note" checked={$isOnline} onchange={(e) => void dictionary.setOnline(e.currentTarget.checked).catch(() => {})} />
     <span>Look words up online</span>
   </label>
-  <p class="set-note" id="online-note">Hold a word in an ebook to see what it means. Only that word is sent, to Wiktionary and Wikipedia.</p>
+  <p class="set-note" id="online-note">Hold a word in an ebook to see what it means. Only that word is sent, to Wiktionary and Wikipedia; to Google only when you tap “Search Google”.</p>
   {#each $kept as k (k.id)}
     <div class="set-dict">
       <span class="set-label">{k.name}<small class="set-small">{k.words.toLocaleString('en')} words, {formatBytes(k.bytes)}</small></span>

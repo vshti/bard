@@ -16,7 +16,7 @@ export const POLICY = [
   "style-src 'self' 'unsafe-inline' blob:",
   "font-src 'self' blob: data:",
   // Covers found on the web: Open Library sends them on to the Internet Archive. Words: Wiktionary and Wikipedia.
-  "img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org",
+  "img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org https://thumb.wikimedia.org",
   "media-src 'self' blob:",
   "connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://en.wiktionary.org https://*.wikipedia.org",
   'frame-src blob:',

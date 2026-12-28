@@ -907,34 +907,95 @@ html.reader-open {
 }
 
 /* ---- a word's meaning, and notes (plan 4.4) */
-.reader .word-listen {
-  width: 100%;
+.word-does {
+  display: flex;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
+.word-does > * {
+  flex: 1;
+}
+
+.reader .word-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px
+10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.word-article {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--glass-border);
+}
+
 .reader .word-picture {
-  float: right;
-  width: 38%;
-  max-width: 180px;
-  margin: 4px 0 10px 14px;
+  position: relative;
+  display: block;
+  width: 100%;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   overflow: hidden;
   background: none;
+  text-align: left;
 }
 
 .word-picture img {
   display: block;
   width: 100%;
-  max-height: 200px;
+  height: 170px;
   object-fit: cover;
+  object-position: 50% 30%;
 }
 
-.word::after {
+/* Its name lies over it, on a shade that makes white readable on any picture. */
+.word-picture::after {
   content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(0 0 0 / 0.15) 20%, rgb(0 0 0 / 0.8));
+}
+
+.word-name {
   display: block;
-  clear: both;
+  margin: 0;
+  color: var(--ink-dim);
+}
+
+.word-name b {
+  display: block;
+  font-size: 19px;
+  color: var(--ink);
+}
+
+.word-picture .word-name,
+.word-picture .word-name b {
+  color: #fff;
+}
+
+.word-picture .word-name {
+  position: absolute;
+  z-index: 1;
+  right: 14px;
+  bottom: 10px;
+  left: 14px;
+}
+
+.word-intro {
+  margin: 10px 0 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .word-kind {
@@ -973,11 +1034,6 @@ html.reader-open {
   color: var(--ink-dim);
 }
 
-.word-source {
-  clear: both;
-  padding-top: 8px;
-}
-
 .word-source a {
   color: inherit;
   text-decoration: underline;
@@ -988,7 +1044,7 @@ html.reader-open {
 }
 
 .word-own {
-  clear: both;
+  margin-top: 14px;
 }
 
 .reader .word-again {
