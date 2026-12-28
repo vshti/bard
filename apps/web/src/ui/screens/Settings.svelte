@@ -8,7 +8,7 @@
   import { onMount } from 'svelte';
   import { getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
-  import { eInk, setEInk } from '../stores/eInk';
+  import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import Icon from '../icons/Icon.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
 
@@ -194,6 +194,13 @@
       <span>E-ink screen</span>
     </label>
     <p class="set-note" id="e-ink-note">For e-readers: black on white, and nothing moves. Only on this device.</p>
+    {#if $eInk}
+      <label class="set-check">
+        <input type="checkbox" aria-describedby="ink-night-note" checked={$appInkNight} onchange={(e) => setAppInkNight(e.currentTarget.checked)} />
+        <span>White on black</span>
+      </label>
+      <p class="set-note" id="ink-night-note">Home, library and player, as with the sun and moon in the menu. The page of a book has its own button.</p>
+    {/if}
   </section>
 
   {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}

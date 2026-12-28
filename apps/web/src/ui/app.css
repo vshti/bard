@@ -181,8 +181,15 @@ body {
   text-decoration: none;
 }
 
-.nav-item:last-child {
+a.nav-item:last-of-type {
   margin-top: auto;
+}
+
+/* The one button among the links (plan 4b). */
+button:is(.nav-item, .tab) {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .nav-item:hover {

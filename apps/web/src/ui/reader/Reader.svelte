@@ -16,7 +16,7 @@
   import ReadListen from '../components/ReadListen.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
-  import { clearDue, clearEvery, eInk, isEInk } from '../stores/eInk';
+  import { clearDue, clearEvery, appDark, eInk, isEInk } from '../stores/eInk';
   import { readerTakesKeys } from '../pageKeys';
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
@@ -253,7 +253,7 @@
     return () => {
       gone = true;
       uncovered();
-      ctx.systemBarsOver?.(!isEInk());
+      ctx.systemBarsOver?.(get(appDark));
       if (bars) ctx.hideSystemBars?.(false);
       closeBook();
       document.documentElement.classList.remove('reader-open');

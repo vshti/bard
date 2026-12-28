@@ -3,7 +3,7 @@
  * on `<html>` is all that `eInk.css` needs; what moves or draws by itself asks `isEInk`.
  */
 import { derived, get, writable, type Readable, type Writable } from 'svelte/store';
-import { CLEAR_EVERY_KEY, E_INK_KEY, VOLUME_TURNS_KEY } from '../../platform/web/storageKeys';
+import { CLEAR_EVERY_KEY, E_INK_KEY, INK_NIGHT_KEY, VOLUME_TURNS_KEY } from '../../platform/web/storageKeys';
 
 /** Nothing is stored before a choice, so that a device can still be met for the first time. */
 function chosen<T extends string>(key: string, values: readonly T[]): Writable<T | null> {
@@ -40,6 +40,13 @@ export function setEInk(on: boolean): void {
   eInkNews.set(false);
 }
 
+const nightChoice = chosen(INK_NIGHT_KEY, ON_OFF);
+/** White on black, all but the page of a book, which has its own (`inkNight` in `reader/look.ts`). Stored while the mode is off. */
+export const appInkNight: Readable<boolean> = derived(nightChoice, (n) => n === 'true');
+export const setAppInkNight = (night: boolean): void => nightChoice.set(word(night));
+/** What lies outside a book is dark: always, but for black on white. */
+export const appDark: Readable<boolean> = derived([eInk, appInkNight], ([ink, night]) => !ink || night);
+
 /** Makers whose devices all have such a screen. */
 const E_INK_MAKERS: ReadonlySet<string> = new Set(['onyx']);
 /** At each start of the app: on, unless the reader ever chose. */
@@ -69,8 +76,9 @@ export function clearDue(every: ClearEvery, turns: number, newChapter: boolean):
 if (typeof document !== 'undefined') {
   const bar = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   const dark = bar?.content;
-  eInk.subscribe((on) => {
+  derived([eInk, appInkNight], (both) => both).subscribe(([on, night]) => {
     document.documentElement.classList.toggle('e-ink', on);
-    if (bar && dark) bar.content = on ? '#ffffff' : dark;
+    document.documentElement.classList.toggle('ink-night', on && night);
+    if (bar && dark) bar.content = !on ? dark : night ? '#000000' : '#ffffff';
   });
 }

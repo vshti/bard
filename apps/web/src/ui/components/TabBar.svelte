@@ -5,6 +5,7 @@
   import Icon from '../icons/Icon.svelte';
   import type { IconName } from '../icons/paths';
   import { platformHas } from '../stores/app';
+  import { appInkNight, eInk, setAppInkNight } from '../stores/eInk';
 
   let { current }: { current: string } = $props();
   const TABS: Array<{ href: string; name: string; label: string; icon: IconName }> = [
@@ -22,4 +23,11 @@
       <span class="tab-label">{t.label}</span>
     </a>
   {/each}
+  <!-- Plan 4b: all but the page of a book, at one tap. Like the button in a book, it shows what is. -->
+  {#if $eInk}
+    <button class="tab" aria-label={$appInkNight ? 'Switch to light' : 'Switch to dark'} onclick={() => setAppInkNight(!$appInkNight)}>
+      <span class="tab-icon"><Icon name={$appInkNight ? 'moon' : 'sun'} size={20} /></span>
+      <span class="tab-label">{$appInkNight ? 'Dark' : 'Light'}</span>
+    </button>
+  {/if}
 </nav>
