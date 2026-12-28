@@ -7,7 +7,7 @@ import type { Narration } from '../../../src/core/reading/narration';
 import { expect, vi } from 'vitest';
 import type { DriveClient } from '../../../src/core/drive/driveClient';
 import { LibraryIndex, type IndexEntry } from '../../../src/core/library/index';
-import { PlayerController, type ControllerState, type FreshParts, type PositionMove } from '../../../src/core/player/controller';
+import { PlayerController, type ControllerDeps, type ControllerState, type FreshParts, type PositionMove } from '../../../src/core/player/controller';
 import { DEFAULT_SETTINGS } from '../../../src/core/player/rules';
 import { partsOfEntry } from '../../../src/core/sync/place';
 import type { PendingOpenResult, ProgressRecord } from '../../../src/core/sync/records';
@@ -131,7 +131,7 @@ export async function guess(ids: string[], kbps = 128): Promise<IndexEntry> {
 
 export const THREE = ['f1', 'f2', 'f3'];
 
-export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, owns = undefined as (() => boolean) | undefined, narration = undefined as Narration | undefined, code = { SyncEngine, PlayerController } } = {}) {
+export function device(drive: AppDataStore, id: string, { follow = true, kv = new Kv(), lookAgain = undefined as (() => Promise<IndexEntry | null>) | undefined, owns = undefined as (() => boolean) | undefined, narration = undefined as Narration | undefined, heldPage = undefined as ControllerDeps['heldPage'], code = { SyncEngine, PlayerController } } = {}) {
   const net = { offline: false };
   const online = <T>(fn: () => Promise<T>) => (net.offline ? Promise.reject<T>(new TypeError('Failed to fetch')) : fn());
   const remote: AppDataStore = {
@@ -151,6 +151,7 @@ export function device(drive: AppDataStore, id: string, { follow = true, kv = ne
     settings: () => ({ ...DEFAULT_SETTINGS, followLastPosition: follow }),
     sourcesFor: (_b, e) => e.parts.map((p) => ({ fileId: p.fileId, url: p.fileId })),
     ...(narration ? { partsFor: () => narration.parts } : {}),
+    ...(heldPage ? { heldPage } : {}),
     ...(owns ? { ownsPlace: async () => owns(), mayCommand: async () => owns() } : {}),
     lookAgain: async (): Promise<FreshParts | null> => {
       folder.looks++;

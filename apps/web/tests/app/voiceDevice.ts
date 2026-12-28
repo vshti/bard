@@ -3,7 +3,7 @@
  * memory, and a player whose sound runs with the (fake) clock.
  */
 import { vi } from 'vitest';
-import { createVoice, type VoiceState } from '../../src/app/voice';
+import { createVoice, heldPage, type VoiceState } from '../../src/app/voice';
 import type { OpenedBook } from '../../src/app/reading';
 import type { IndexEntry } from '../../src/core/library';
 import { heldKey, ReadingPlace, type PlaceState } from '../../src/core/reading/readingPlace';
@@ -11,7 +11,7 @@ import { toFilePlace, toTextPlace, type TextPlace } from '../../src/core/reading
 import type { FilePlace } from '../../src/core/sync/place';
 import type { Book } from '../../src/core/types';
 import { twoChapters } from '../fakes/narration';
-import { BOOK, device, type Drive, type Player } from '../core/player/placeDevices';
+import { BOOK, device, Kv, type Drive, type Player } from '../core/player/placeDevices';
 
 export const n = twoChapters();
 export const PAGE = 500; // ten sentences
@@ -58,7 +58,8 @@ function run(player: Player, lengths: number[]): { rate: number } {
 }
 
 export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
-  const d = device(drive, id, { narration: n, follow });
+  const kv = new Kv();
+  const d: ReturnType<typeof device> = device(drive, id, { narration: n, follow, kv, heldPage: (bookId) => heldPage(bookId, { local: kv, sync: d.sync, deviceName: id }) });
   const sound = run(d.player, n.parts.parts.map((p) => p.durationMs));
   let gets: Promise<unknown> = Promise.resolve();
   const voice = createVoice({
@@ -75,6 +76,7 @@ export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
   /** The page on the screen. */
   let page: TextPlace = { chapter: 0, unit: 0 };
   let place: ReadingPlace | null = null;
+  let began: FilePlace | null = null;
   let detach: (() => void) | null = null;
   const self = {
     ...d,
@@ -92,10 +94,17 @@ export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
     /** What this device would open at. A held page is dropped at the next opening when something was heard after it. */
     stored(): TextPlace {
       const [held, record] = [self.held(), d.local()];
-      const isLate = held && !(record?.deviceId === id && Date.parse(record.listenedAt!) > Date.parse(held.at));
-      return toTextPlace(isLate ? held.place : record, 'E', n.table.chapters);
+      const mine = record?.deviceId === id ? record : record?.pendingConflict?.find((e) => e.deviceId === id);
+      const isLate = held && !(mine && Date.parse(mine.listenedAt!) > Date.parse(held.at));
+      return toTextPlace(isLate ? held.place : (mine ?? record), 'E', n.table.chapters);
     },
     async read(): Promise<void> {
+      await self.begin();
+      self.join();
+    },
+    /** The reader looks up its place; the voice doesn't know of it yet. */
+    async begin(): Promise<void> {
+      await d.controller.savesDone().catch(() => {});
       const opening = new ReadingPlace({
         sync: d.sync,
         local: d.kv,
@@ -110,6 +119,10 @@ export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
       opening.state.subscribe((s) => (placeState = s));
       page = pageWith(start ? toTextPlace(start, 'E', n.table.chapters) : { chapter: 0, unit: 0 });
       place = opening;
+      began = start;
+    },
+    join(): void {
+      const [opening, start] = [place!, began];
       detach = voice.attach({ book: textBook, place: opening, start } as unknown as OpenedBook, () => ({ place: page, end: { ...page, unit: page.unit + PAGE } }));
     },
     close(): void {

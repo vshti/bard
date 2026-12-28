@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { takeHeldPage } from '../../src/app/voice';
 import { BOOK, Drive, settle, START } from '../core/player/placeDevices';
+import { heldKey } from '../../src/core/reading/readingPlace';
 import { entry, filed, listen, PAGE, textBook, voiceDevice } from './voiceDevice';
 
 let drive: Drive;
@@ -309,5 +310,178 @@ describe('by the sentence', () => {
     await d.voice.play();
     await d.voice.skip(1);
     expect(d.playing()).toBeFalsy();
+  });
+});
+
+/** What the review of Task 5 found. */
+describe('no place is lost', () => {
+  /** b has read on elsewhere; a, which doesn't follow, listens on from its own page without a word on that. */
+  async function parted() {
+    const a = voiceDevice(drive, 'a', { follow: false });
+    await a.read();
+    await pass(1000);
+    await a.turn(1, 1000);
+    await listen(a);
+    await pass(2000);
+    a.net.offline = true;
+    const b = voiceDevice(drive, 'b', { follow: false });
+    await b.read();
+    await pass(1000);
+    await b.turn(2, 3000);
+    await b.place().stayHere();
+    await pass(6000);
+    a.net.offline = false;
+    return { a, b };
+  }
+
+  it('without following: "Stay here" after listening means the place that was heard', async () => {
+    const { a, b } = await parted();
+    a.voice.pause();
+    await settle();
+    await pass(5000);
+    expect(a.placeState().bar?.kind).toBe('elsewhere');
+    expect(a.stored()).toEqual({ chapter: 1, unit: 1100 });
+    await a.place().stayHere();
+    await settle();
+    expect(a.stored()).toEqual({ chapter: 1, unit: 1100 });
+    expect(drive.record().pendingConflict).toBeUndefined();
+    b.close();
+  });
+
+  it('Play in the player says nothing after the narration’s end: the page stays the place', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    d.voice.pause();
+    await settle();
+    await d.turn(2, 5000);
+    await pass(2000);
+    d.close();
+    await settle();
+    const over = () => {
+      let is: true | undefined;
+      d.controller.state.subscribe((s) => (is = s.over))();
+      return is;
+    };
+    expect(over()).toBe(true);
+    await d.controller.togglePlay();
+    await d.controller.playOpened(BOOK);
+    await pass(5000);
+    expect(d.playing()).toBe(false);
+    expect(d.stored()).toEqual({ chapter: 2, unit: 5000 });
+    // Asked for by a jump there, it speaks.
+    await d.controller.seekPlace(filed(1, 1000));
+    expect(over()).toBeUndefined();
+    await d.controller.togglePlay();
+    expect(d.playing()).toBe(true);
+  });
+
+  it.each([true, false])('the player asks about a held page and another device’s, as the page did (following: %s)', async (follow) => {
+    const place = filed(1, 1500);
+    const other = { ...filed(2, 2000), deviceId: 'b', deviceName: 'b', listenedAt: new Date(START - 60_000).toISOString() };
+    const d = voiceDevice(drive, 'a', { follow });
+    d.kv.map.set(heldKey(BOOK), { place, finished: false, at: new Date(START - 1000).toISOString(), on: null, over: other });
+    const record = { bookId: BOOK, ...filed(2, 2000), speed: 1, finished: false, schemaVersion: 1, updatedAt: other.listenedAt, listenedAt: other.listenedAt, deviceId: 'b', deviceName: 'b' };
+    await drive.put(`progress/${BOOK}.json`, JSON.stringify(record));
+    await takeHeldPage(BOOK, { local: d.kv, sync: d.sync });
+    expect(d.held()).toBeDefined();
+    await d.open(entry);
+    await settle();
+    if (!follow) {
+      const question = d.asked();
+      expect(question?.kind === 'conflict' && question.entries.map((e) => e.deviceId).sort()).toEqual(['a', 'b']);
+      return;
+    }
+    expect(d.stored()).toEqual({ chapter: 1, unit: 1500 }); // the later one, as between two devices with an audiobook
+    await pass(1000);
+    await d.controller.recheck();
+    expect(d.asked()).toBeNull();
+  });
+
+  it('pages count when the voice stopped while the reader was opening', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    d.close();
+    await pass(8000);
+    await d.begin();
+    d.player.pause();
+    await settle();
+    d.join();
+    await settle();
+    await d.turn(1, 2000);
+    expect(d.stored()).toEqual({ chapter: 1, unit: 2000 });
+  });
+
+  it('what was heard stays when the storage fails at the pause, for a moment or longer', async () => {
+    for (const fails of [1, 100]) {
+      const d = await reader(1, 1000, `d${fails}`);
+      await listen(d);
+      await pass(8000);
+      const { save } = d.sync;
+      let left = fails;
+      d.sync.save = (p) => (left-- > 0 ? Promise.reject(new Error('full')) : save.call(d.sync, p));
+      d.voice.pause();
+      await pass(1500);
+      left = 0;
+      await pass(70_000);
+      expect(d.stored()).toEqual({ chapter: 1, unit: 1100 });
+      d.close();
+      drive = new Drive();
+    }
+  });
+
+  it('a page turned while the sound was loading counts when none came', async () => {
+    const d = await reader(1, 1000);
+    let fail!: () => void;
+    d.player.play = () => new Promise((_, no) => (fail = () => no(new Error('no sound'))));
+    const played = d.voice.play();
+    await pass(3000);
+    await d.turn(1, 2000);
+    fail();
+    await played;
+    await settle();
+    expect(d.state().status).toBe('sound');
+    expect(d.stored()).toEqual({ chapter: 1, unit: 2000 });
+  });
+
+  it('Play on the page doesn’t follow another device', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    d.voice.pause();
+    await settle();
+    const toggle = vi.spyOn(d.controller, 'togglePlay');
+    await pass(10 * 60_000);
+    await listen(d);
+    expect(toggle).toHaveBeenLastCalledWith(true);
+  });
+
+  it('the page keeps the place when the player can’t get there, and Play opens the book anew after the reader', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    d.voice.pause();
+    await settle();
+    await d.turn(1, 2000);
+    const { seek } = d.player;
+    d.player.seek = () => Promise.reject(new Error('no'));
+    await listen(d);
+    expect(d.playing()).toBe(false);
+    expect(d.controller.isParked).toBe(true);
+    await d.turn(1, 2500);
+    expect(d.stored()).toEqual({ chapter: 1, unit: 2500 });
+    await pass(2000);
+    d.close();
+    await settle();
+    expect(d.controller.isParked).toBe(true);
+    d.player.seek = seek;
+    expect(d.stored()).toEqual({ chapter: 1, unit: 2500 });
+  });
+
+  it('a tap on another book isn’t called off by the voice that it stops', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    await pass(5000);
+    const opened = d.controller.open({ id: 'other', title: 'other' } as typeof textBook, { ...entry, bookId: 'other' });
+    await pass(100);
+    expect((await opened).kind).not.toBe('superseded');
+    expect(d.controller.currentBookId).toBe('other');
   });
 });

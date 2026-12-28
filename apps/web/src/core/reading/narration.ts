@@ -215,6 +215,7 @@ export class Narration {
       parts: table.audio.map((a) => ({ fileId: chapterFileId(epubId, a.path), durationMs: a.durationMs })),
       read: true,
       whole: this.unspoken <= MOST_UNSPOKEN,
+      over: (p) => this.isAfter(p),
       translate: (p) => this.toAudio(p),
       stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
       finer: { ...finer, translate: (p) => this.toText(p) },
@@ -291,6 +292,15 @@ export class Narration {
     const place = { chapter, unit: Math.round((p.partOffsetMs ?? 0) / UNIT_MS) };
     const next = countUntil(this.inText, (i) => compare(this.startOf(i), place) < 0);
     return this.placeOf(this.sentence(this.inText[Math.min(next, this.count - 1)]!)!);
+  }
+
+  /** Whether a page has nothing spoken from there on. */
+  private isAfter(p: Place): boolean {
+    const path = isHeard(p) ? null : this.pathOf(p);
+    const chapter = path === null ? -1 : this.table.chapters.findIndex((c) => c.path === path);
+    const last = this.inText.at(-1);
+    if (chapter < 0 || last === undefined) return false;
+    return compare(this.startOf(last), { chapter, unit: Math.round((p.partOffsetMs ?? 0) / UNIT_MS) }) < 0;
   }
 
   /** The start of a sentence, as a place of the sound. */

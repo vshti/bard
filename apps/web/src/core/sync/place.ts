@@ -36,6 +36,8 @@ export interface BookParts {
   stored?(p: FilePlace): FilePlace;
   /** False when much of the book comes after the end of these files, so that hearing it all doesn't finish it. */
   whole?: boolean;
+  /** Whether nothing in these files comes after this place of the other form. */
+  over?(p: Place): boolean;
   /** The files that places of two forms are compared in. Absent: these. */
   finer?: BookParts;
 }

@@ -72,7 +72,7 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { createShownBooks, type ShownBooks } from './shownBooks';
-import { createVoice, takeHeldPage } from './voice';
+import { createVoice, heldPage, takeHeldPage } from './voice';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
 
@@ -226,6 +226,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     partsFor: (bookId, entry) => ctx.reading.heard(bookId)?.parts ?? partsOfEntry(entry),
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
+    heldPage: (bookId) => heldPage(bookId, { local, sync, deviceName: device.name }),
     ...(platform.createHandover
       ? {
           ownsPlace: async () => (await ctx.handover?.owns()) ?? false,
@@ -419,6 +420,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       now: () => (deps.now?.() ?? new Date()).getTime(),
       flush: requestFlush,
       isSpoken: (bookId) => controller.isPlaying(bookId),
+      beforeStart: async (bookId) => {
+        if (controller.currentBookId === bookId) await controller.savesDone().catch(() => {});
+      },
       onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
     // Below: it opens books.

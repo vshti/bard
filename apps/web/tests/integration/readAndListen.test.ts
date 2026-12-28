@@ -47,12 +47,19 @@ const heardNow = (d: Device): number => {
   return line(n.at(partIndex, offsetMs)!.place);
 };
 
-async function story(seed: number): Promise<void> {
+async function story(seed: number, follow: boolean): Promise<void> {
   vi.setSystemTime(START);
   const drive = new Drive();
-  const pair = [voiceDevice(drive, 'Boox'), voiceDevice(drive, 'Phone')];
+  const pair = [voiceDevice(drive, 'Boox', { follow }), voiceDevice(drive, 'Phone', { follow })];
   const pick = random(seed);
   const reached = new Reached();
+  // Every change of what sounds, also between two looks below: a question can end it at any moment.
+  for (const d of pair) {
+    d.controller.state.subscribe((s) => {
+      const at = s.playing && n.at(d.player.part, d.player.ms);
+      if (at) reached.add(line(at.place));
+    });
+  }
   const log: string[] = [];
   const tale = (): string => `seed ${seed}: ${log.join(' ')}`;
   /** Lets things happen, and notes what sounds meanwhile. */
@@ -112,7 +119,11 @@ async function story(seed: number): Promise<void> {
       if (d.isOpen()) d.place().woke();
       else await d.controller.recheck();
     } else if (!d.isOpen()) {
-      // Play on the mini player or the lock screen.
+      // Play on the mini player or the lock screen, and sometimes a jump there first.
+      if (!spoke && d.controller.currentBookId && !d.controller.isParked && !d.asked() && pick(3) === 0) {
+        await d.controller.seekPlace(n.placeOf(n.sentence(pick(n.count))!));
+        reached.add((mine = heardNow(d)));
+      }
       const played = d.controller.togglePlay();
       await pass(2500);
       await played;
@@ -170,10 +181,10 @@ async function story(seed: number): Promise<void> {
 }
 
 
-test.each(Array.from({ length: 10 }, (_, i) => i))('500 random stories, part %i', async (part) => {
+test.each(Array.from({ length: 20 }, (_, i) => i))('1,000 random stories, following and not, part %i', async (part) => {
   const bad: string[] = [];
   for (let seed = part * 50; seed < (part + 1) * 50; seed++) {
-    await story(seed).catch((err: Error) => bad.push(err.message.slice(0, 700)));
+    await story(seed, seed % 2 === 0).catch((err: Error) => bad.push(err.message.slice(0, 700)));
     vi.clearAllTimers();
   }
   expect(bad.length, `${bad.length} of 50\n${bad.slice(0, 2).join('\n\n')}`).toBe(0);

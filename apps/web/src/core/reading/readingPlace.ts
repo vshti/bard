@@ -116,6 +116,9 @@ export class ReadingPlace {
   private stopped = false;
   /** Plan 4.3: the voice has the place. */
   private resting = false;
+  /** Turned to while the voice was getting ready: it counts if nothing was spoken after all. */
+  private missed: { page: ReadPage; at: string } | null = null;
+  private speaks = false;
 
   private wakes = 0;
   private wokeAt = 0;
@@ -150,7 +153,7 @@ export class ReadingPlace {
     this.know(record);
     await this.dropOutdated(record);
     this.hadOwn = !!(this.held || record);
-    const place = this.held?.place ?? record ?? known;
+    const place = this.held?.place ?? this.ownPlace(record) ?? known;
     this.shown = place ? filePlaceOf(place) : null;
     this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
     this.woke();
@@ -174,8 +177,19 @@ export class ReadingPlace {
     return this.run(async () => void (this.question = null));
   }
 
-  /** The voice has stopped, and its place is stored: the page has it again, from there on. Drive is asked, as after waking. */
-  takeBack(): Promise<void> {
+  /** The voice speaks: the pages turned while it got ready are none. */
+  spoken(): Promise<void> {
+    const rests = this.rest();
+    this.missed = null;
+    this.speaks = true;
+    return rests;
+  }
+
+  /**
+   * The voice has stopped, and its place is stored: the page has it again, from there on. Drive is asked, as after
+   * waking. `heard`: the place of the voice, if it could not be stored.
+   */
+  takeBack(heard?: ReadPage): Promise<void> {
     if (this.stopped || !this.resting) return Promise.resolve();
     return this.run(async () => {
       const { record } = await this.deps.sync.standing(this.deps.bookId);
@@ -184,9 +198,18 @@ export class ReadingPlace {
       this.know(record);
       await this.dropOutdated(record);
       this.hadOwn = !!(this.held || record);
-      const place = this.held?.place ?? record;
+      const place = this.held?.place ?? this.ownPlace(record);
       if (place) this.shown = filePlaceOf(place);
-      this.shownEnd = (this.held ?? record)?.finished ?? false;
+      this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
+      const { missed } = this;
+      this.missed = null;
+      this.speaks = false;
+      const page = heard ?? missed?.page;
+      if (page) {
+        this.shown = page.place;
+        this.shownEnd = page.atEnd;
+        await this.hold(page, missed?.at ?? new Date(this.deps.now()).toISOString()).catch(() => {});
+      }
       this.sleeping = false;
       this.wokeAt = 0;
       this.woke();
@@ -228,9 +251,20 @@ export class ReadingPlace {
     await this.notes;
   }
 
+  /** What this device has stored: in an open question the record itself can be another device's. */
+  private ownPlace(record: ProgressRecord | null): ProgressRecord | ConflictEntry | null {
+    const { deviceId } = this.deps.sync;
+    if (!record?.pendingConflict?.length || record.deviceId === deviceId) return record;
+    return sortEntries(record.pendingConflict.filter((e) => e.deviceId === deviceId))[0] ?? record;
+  }
+
   /** What was heard here since is later than a page that is still held. */
   private async dropOutdated(record: ProgressRecord | null): Promise<void> {
-    if (!this.held || record?.deviceId !== this.deps.sync.deviceId || timeOf(listenedAtOf(record)) <= timeOf(this.held.at)) return;
+    const own = this.ownPlace(record);
+    if (!this.held || own?.deviceId !== this.deps.sync.deviceId) return;
+    const since = timeOf('finished' in own ? listenedAtOf(own) : own.listenedAt) - timeOf(this.held.at);
+    // The answer to an open question can be this very page.
+    if (since < 0 || (since === 0 && !this.held.over)) return;
     this.held = null;
     await this.note();
   }
@@ -240,8 +274,12 @@ export class ReadingPlace {
    * While Bard moves the page there are no turns: the page's own view sees to that.
    */
   turned(page: ReadPage): Promise<void> {
-    if (this.stopped || this.moving || this.resting) return Promise.resolve();
+    if (this.stopped || this.moving) return Promise.resolve();
     const now = this.deps.now();
+    if (this.resting) {
+      if (!this.speaks) this.missed = { page, at: new Date(now).toISOString() };
+      return Promise.resolve();
+    }
     const since = now - this.activeAt; // below 0: the clock was set back
     if (since > ASLEEP_MS || since < 0) this.woke();
     this.activeAt = now;

@@ -7,11 +7,11 @@
  */
 import { writable, type Readable } from 'svelte/store';
 import type { Narration, Sentence } from '../core/reading/narration';
-import { heldKey } from '../core/reading/readingPlace';
+import { heldKey, type ReadPage } from '../core/reading/readingPlace';
 import { toFilePlace, type TextPlace } from '../core/reading/units';
 import type { PlayerController } from '../core/player/controller';
 import type { FilePlace } from '../core/sync/place';
-import { listenedAtOf, timeOf } from '../core/sync/records';
+import { listenedAtOf, timeOf, type ConflictEntry } from '../core/sync/records';
 import type { SyncEngine } from '../core/sync/syncEngine';
 import type { Book } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
@@ -57,6 +57,8 @@ export interface VoiceDeps {
 
 /** How long Play waits for Drive to say where the book is, as in the player. */
 const LOOK_MS = 2000;
+/** The storage of the device can fail for a moment. */
+const SAVE_AGAIN_MS = [0, 200, 1000];
 /** So far into a sentence, "previous" says it again. */
 const AGAIN_MS = 1500;
 /** The sound's clock and the timer's differ a little. */
@@ -140,7 +142,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     if (plays(bookId)) {
       if (was !== bookId) {
         set({ playing: true, status: 'ready' });
-        void attached.opened.place.rest();
+        void attached.opened.place.spoken();
         follow();
       } else if (hadSpeed !== speed || strayed()) follow();
     } else if (was === bookId) {
@@ -153,13 +155,29 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   /** The voice has stopped: its last place is stored, then the page goes on from there. */
   async function handToPage(at: Attached): Promise<void> {
-    await controller.savesDone().catch(() => {});
+    const lost = await unsaved();
     if (attached !== at || plays(at.bookId)) return;
+    await parkFor(at, lost);
+  }
+
+  /** The place is the page's from now on, whatever the player has. Without this the page would count for nothing any more. */
+  async function parkFor(at: Attached, heard?: ReadPage): Promise<void> {
     if (controller.currentBookId === at.bookId) {
       remember(at);
       controller.park(() => void play());
     }
-    await at.opened.place.takeBack();
+    await at.opened.place.takeBack(heard);
+  }
+
+  /** The player's place is stored; or it can't be, and this is it. */
+  async function unsaved(): Promise<ReadPage | undefined> {
+    for (const wait of SAVE_AGAIN_MS) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      await controller.savesDone().catch(() => {});
+      const place = controller.unsaved;
+      if (!place) return undefined;
+      if (wait === SAVE_AGAIN_MS.at(-1)) return { place, atEnd: false };
+    }
   }
 
   function remember(at: Attached): void {
@@ -180,15 +198,20 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     cursor = null;
     set({ bookId, playing: plays(bookId), sentence: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
     if (plays(bookId)) {
-      void opened.place.rest();
+      void opened.place.spoken();
       follow();
-    } else if (controller.currentBookId === bookId) {
+    } else {
       void inTurn(async () => {
-        await controller.savesDone().catch(() => {});
+        const isHere = controller.currentBookId === bookId;
+        const lost = isHere ? await unsaved() : undefined;
         if (attached !== at || plays(bookId)) return;
-        // Not when the book was read on since, here or elsewhere.
-        if (opened.start && controller.isAt(opened.start)) remember(at);
-        controller.park(() => void play());
+        if (controller.currentBookId === bookId) {
+          // Not when the book was read on since, here or elsewhere.
+          if (opened.start && controller.isAt(opened.start)) remember(at);
+          controller.park(() => void play());
+        }
+        // It spoke when the page's place was looked up, and has stopped since.
+        await opened.place.takeBack(lost);
       });
     }
     return () => {
@@ -203,15 +226,18 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   /** The reader has closed, and the player isn't speaking: it stands where the page was. */
   async function leave({ bookId, opened }: Attached): Promise<void> {
-    if (attached?.bookId === bookId || plays(bookId) || controller.currentBookId !== bookId) return;
+    const isOver = (): boolean => attached?.bookId === bookId || plays(bookId) || controller.currentBookId !== bookId || controller.isSwitching;
+    if (isOver()) return;
+    // Until the player is there, and if it can't get there: the next Play opens the book anew.
+    controller.park(() => void anew(bookId));
     await opened.place.done();
     const n = reading.heard(bookId);
     const known = controller.opened;
-    // Whether the page counts is still to be told by Drive: the next Play opens the book anew.
-    if (opened.place.holds || !n || !known) return controller.park(() => void anew(bookId));
+    // Whether the page counts is still to be told by Drive.
+    if (opened.place.holds || !n || !known) return;
     const { record } = await sync.standing(bookId);
-    if (attached?.bookId === bookId || plays(bookId) || controller.currentBookId !== bookId) return;
-    if (record) await controller.openHere(known.book, known.entry, record);
+    if (isOver()) return;
+    if (record) await controller.openHere(known.book, known.entry, record).catch(() => {});
   }
 
   async function anew(bookId: string): Promise<void> {
@@ -250,7 +276,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
           if (kind === 'superseded' || isOff()) return;
           if (speed !== wanted) controller.setSpeed(wanted);
           set({ sentence: from.sentence });
-          await controller.togglePlay();
+          await controller.togglePlay(true); // the page has asked Drive
         } finally {
           if (!plays(bookId) && attached === at) {
             cursor = from;
@@ -347,6 +373,20 @@ interface HeldPage {
   place: FilePlace;
   finished: boolean;
   at: string;
+  over?: unknown;
+}
+
+/**
+ * A page of this device that its reader was asked about, and hasn't answered: the sync engine takes another device's
+ * place for settled, so the player asks. The note goes when the book is opened for reading after something was heard.
+ */
+export async function heldPage(bookId: string, { local, sync, deviceName }: Pick<VoiceDeps, 'local'> & { sync: Pick<SyncEngine, 'standing' | 'deviceId'>; deviceName: string }): Promise<ConflictEntry | null> {
+  const held = await local.get<HeldPage>(heldKey(bookId)).catch(() => undefined);
+  if (!held?.over || !held.place?.partFileId) return null;
+  const { record } = await sync.standing(bookId);
+  const { deviceId } = sync;
+  if (record?.deviceId === deviceId && timeOf(listenedAtOf(record)) >= timeOf(held.at)) return null;
+  return { ...held.place, deviceId, deviceName, listenedAt: held.at, offline: true };
 }
 
 /**
@@ -358,6 +398,7 @@ export async function takeHeldPage(bookId: string, { local, sync }: Pick<VoiceDe
   if (!held?.place?.partFileId) return;
   const { record } = await sync.standing(bookId);
   if (record && timeOf(listenedAtOf(record)) > timeOf(held.at)) return;
+  if (held.over) return; // read on elsewhere, and nobody has said which counts: `heldPage`
   await sync.save({ bookId, ...held.place, speed: record?.speed ?? 1, finished: held.finished, listenedAt: held.at });
   await local.del(heldKey(bookId));
 }
