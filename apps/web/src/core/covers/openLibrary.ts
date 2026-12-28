@@ -3,6 +3,8 @@
  * is not told which page asks. What it answers was written by anyone: text is only ever shown as text, and an id is a
  * number before it gets into an address.
  */
+import { limited, request } from './ask';
+
 export interface FoundCover {
   id: number;
   title: string;
@@ -30,23 +32,6 @@ const MOST_BYTES = 10 * 1024 * 1024;
 /** Its search can take long. */
 const SEARCH_MS = 20_000;
 const PICTURE_MS = 30_000;
-
-/** Runs with a signal that ends it after `ms`, or when `outer` does. */
-async function limited<T>(ms: number, outer: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  outer?.throwIfAborted();
-  const own = new AbortController();
-  const stop = (): void => own.abort();
-  outer?.addEventListener('abort', stop);
-  const timer = setTimeout(stop, ms);
-  try {
-    return await run(own.signal);
-  } finally {
-    clearTimeout(timer);
-    outer?.removeEventListener('abort', stop);
-  }
-}
-
-const request = (signal: AbortSignal): RequestInit => ({ credentials: 'omit', referrerPolicy: 'no-referrer', signal });
 
 /** On one line, and without the characters that turn the direction of what follows. */
 function textOf(value: unknown): string {
