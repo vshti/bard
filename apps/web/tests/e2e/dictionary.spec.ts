@@ -53,6 +53,16 @@ const wordAt = (page: Page, word: string): Promise<{ x: number; y: number }> =>
     }
     throw new Error(`${w} is not on the page`);
   }, word);
+/** The demo's narrated book has a ferry, a bell and a note at the start of its first chapter. */
+async function firstCrossing(page: Page): Promise<void> {
+  await openEbook(page, 'Tidewater');
+  await showBars(page);
+  await page.getByRole('button', { name: 'Contents' }).click();
+  await page.getByRole('button', { name: /The First Crossing/ }).click();
+  await expect.poll(() => pageText(page)).toContain('Marit untied');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await still(page);
+}
 async function hold(page: Page, word: string): Promise<void> {
   await still(page);
   const { x, y } = await wordAt(page, word);
@@ -61,22 +71,20 @@ async function hold(page: Page, word: string): Promise<void> {
   await expect(page.getByRole('dialog', { name: word })).toBeVisible();
   await page.mouse.up();
 }
-const marked = (page: Page): Promise<string> =>
-  page.evaluate(() => {
+const marked = (page: Page, as = 'bard-found'): Promise<string> =>
+  page.evaluate((name) => {
     const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { getContents(): Array<{ doc: Document }> };
     const view = pager.getContents()[0]!.doc.defaultView as unknown as { CSS: { highlights: Map<string, Set<Range>> } };
-    return [...(view.CSS.highlights.get('bard-found') ?? [])].map(String).join();
-  });
+    return [...(view.CSS.highlights.get(name) ?? [])].map(String).join();
+  }, as);
 
 test('a held word: its meaning, its picture, and the page stays', async ({ page }) => {
-  await openEbook(page, 'The Paper Compass');
-  await still(page);
+  await firstCrossing(page);
   const before = await pageText(page);
   await hold(page, 'ferry');
   const sheet = page.getByRole('dialog', { name: 'ferry' });
   await expect(sheet).toBeVisible();
   await expect(sheet).toContainText('A ferry, as Wiktionary says.');
-  await expect(sheet.getByRole('button', { name: 'Listen from here' })).toHaveCount(0);
   expect(await marked(page)).toBe('ferry');
   expect(asked.every((url) => /ferry|a\.png/i.test(url))).toBe(true);
 
@@ -99,8 +107,7 @@ test('a held word: its meaning, its picture, and the page stays', async ({ page 
 
 test('by touch: the finger that lifts turns no page, and a short tap still does', async ({ page, browserName }, info) => {
   test.skip(info.project.name !== 'phone' || browserName !== 'chromium');
-  await openEbook(page, 'The Paper Compass');
-  await still(page);
+  await firstCrossing(page);
   const before = await pageText(page);
   const touch = await page.context().newCDPSession(page);
   const at = await wordAt(page, 'ferry');
@@ -126,22 +133,35 @@ test('a word that is typed, by the keyboard alone', async ({ page }) => {
   await page.getByRole('searchbox').fill('bell');
   await page.getByRole('button', { name: 'Look up “bell”' }).press('Enter');
   await expect(page.getByRole('dialog', { name: 'bell' })).toContainText('A bell, as Wiktionary says.');
+  // Only in a book that speaks, and for a word of its page.
+  await expect(page.getByRole('button', { name: 'Listen from here' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.reader')).toBeVisible();
 });
 
 test('Listen from here starts at the held word', async ({ page }) => {
-  await openEbook(page, 'Tidewater');
-  await still(page);
+  await firstCrossing(page);
+  // The second sentence that is spoken on this page.
   const word = await page.evaluate(() => {
     const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { getContents(): Array<{ doc: Document }> };
-    const p = [...pager.getContents()[0]!.doc.querySelectorAll('p')][1]!;
-    return /\p{L}{4,}/u.exec(p.textContent!)![0];
+    const said = [...pager.getContents()[0]!.doc.querySelectorAll('p:not(.first) span')][1]!;
+    said.id = 'wanted';
+    const text = said.firstChild!;
+    const range = said.ownerDocument.createRange();
+    const [w] = /\p{L}{4,}/u.exec(text.nodeValue!)!;
+    range.setStart(text, text.nodeValue!.indexOf(w));
+    range.setEnd(text, text.nodeValue!.indexOf(w) + w.length);
+    const r = range.getBoundingClientRect();
+    const frame = said.ownerDocument.defaultView!.frameElement!.getBoundingClientRect();
+    return { w, x: frame.left + r.left + r.width / 2, y: frame.top + r.top + r.height / 2, sentence: said.textContent! };
   });
-  await hold(page, word);
+  await page.mouse.move(word.x, word.y);
+  await page.mouse.down();
+  await page.getByRole('dialog', { name: word.w }).getByRole('button', { name: 'Listen from here' }).waitFor();
+  await page.mouse.up();
   await page.getByRole('button', { name: 'Listen from here' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(() => marked(page, 'bard-spoken')).toBe(word.sentence);
   await showBars(page);
   await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
 });
@@ -152,7 +172,7 @@ test('an own dictionary from Drive answers when online is off', async ({ page })
   await page.getByRole('button', { name: 'Find in Drive' }).click();
   await page.getByRole('button', { name: 'Keep harbour on this device' }).click();
   await expect(page.getByRole('button', { name: 'Remove Harbour words' })).toBeVisible();
-  await openEbook(page, 'The Paper Compass');
+  await firstCrossing(page);
   await hold(page, 'ferry');
   const sheet = page.getByRole('dialog', { name: 'ferry' });
   await expect(sheet).toContainText('A boat that carries people and goods across water');
@@ -161,8 +181,7 @@ test('an own dictionary from Drive answers when online is off', async ({ page })
 });
 
 test('a footnote lies over the page; its place is one tap away, and so is the way back', async ({ page }) => {
-  await openEbook(page, 'The Paper Compass');
-  await still(page);
+  await firstCrossing(page);
   const before = await line(page);
   await tapInBook(page, 'sup');
   const sheet = page.getByRole('dialog', { name: 'Note 1' });

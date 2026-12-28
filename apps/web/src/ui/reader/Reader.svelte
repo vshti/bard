@@ -521,7 +521,10 @@
 
   /** From the page and from around it. A sheet that is open hears its keys itself, and closes after this. */
   function onKey(e: KeyboardEvent): void {
-    if (layer === 'picture' && e.key === 'Escape') return void closePicture(); // the sheets do it themselves
+    if (layer === 'picture' && e.key === 'Escape') {
+      e.stopImmediatePropagation(); // or the word's sheet below it closes with it
+      return closePicture();
+    } // the sheets do it themselves
     // A question over the reader, such as the one about two places.
     if ((e.target as Element | null)?.closest?.('[aria-modal="true"]')) return;
     if (layer || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
