@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /** Plan 4.1 Task 4: ebooks in the real app: read by the start, and never given a place, a download or a hand-over. */
+import { Blob as NodeBlob } from 'node:buffer';
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeEpub } from '../../src/dev/makeEpub';
 import { isEbook } from '../../src/core/types';
-import { controllerState, coverUrls, downloadedIds, filterBooks, indexEntries, knownTitles, library, placeAway, positionMove, progressByBook } from '../../src/ui/stores/app';
+import { controllerState, coverUrls, downloadedIds, filterBooks, heardCover, indexEntries, knownTitles, library, placeAway, positionMove, progressByBook } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { Phone, rest, wait } from './androidPhone';
 import { BOOK, bootDevice, newDevice, openPlain } from './devices';
@@ -238,4 +239,43 @@ it('a remembered title is the one it has in the library, also while its file can
   expect(get(library).books[EBOOK]!.title).toBe('Emma, final');
   await ctx.loadProgress();
   expect(get(knownTitles)[EBOOK]!.title).toBe('Emma, final');
+});
+
+describe('the cover for listening (plan 4.3 Task 8)', () => {
+  const image = (...bytes: number[]) => ({ mime: 'image/jpeg' as const, data: new Uint8Array(bytes) });
+  const bytesOf = async (id: string): Promise<number[]> => [...new Uint8Array(await blobs.get(get(coverUrls)[id]!)!.arrayBuffer())];
+  const blobs = new Map<string, Blob>();
+  beforeEach(() => {
+    vi.stubGlobal('Blob', NodeBlob); // jsdom's own doesn't survive IndexedDB
+    let n = 0;
+    Object.assign(URL, { createObjectURL: (b: Blob) => (blobs.set(`blob:${++n}`, b), `blob:${n}`) });
+  });
+  const AUDIO = `${EBOOK}!audio`;
+
+  it('is a second one beside the book’s, on every device, and each is reset by itself', async () => {
+    const { ctx } = await bootDevice(drive, newDevice('A'));
+    await vi.waitFor(() => expect(blobs.has(get(coverUrls)[EBOOK]!)).toBe(true)); // not one of a test before
+    const own = await bytesOf(EBOOK);
+    expect(heardCover(get(coverUrls), EBOOK)).toBe(EBOOK);
+    await ctx.services.saveAudioCover(EBOOK, image(7, 8, 9));
+    await vi.waitFor(async () => expect(await bytesOf(AUDIO)).toEqual([7, 8, 9]));
+    expect(heardCover(get(coverUrls), EBOOK)).toBe(AUDIO);
+    expect(await bytesOf(EBOOK)).toEqual(own);
+    await ctx.syncEdits();
+    // What an older Bard finds: the book's own record isn't there, and this one says nothing of the book.
+    expect(drive.appData(`edits/${EBOOK}.json`)).toBeNull();
+    expect(Object.keys(JSON.parse(drive.appData(`edits/${AUDIO}.json`)!.text)).sort()).toEqual(['bookId', 'cover', 'schemaVersion']);
+
+    const b = await bootDevice(drive, newDevice('B'));
+    await vi.waitFor(async () => expect(await bytesOf(AUDIO)).toEqual([7, 8, 9]));
+    expect(await b.ctx.books.coverUrl(EBOOK)).toBe(get(coverUrls)[AUDIO]);
+    await b.ctx.services.saveBookEdit(EBOOK, {}, image(1, 2));
+    await vi.waitFor(async () => expect(await bytesOf(EBOOK)).toEqual([1, 2]));
+    await b.ctx.services.saveBookEdit(EBOOK, { cover: null });
+    await vi.waitFor(async () => expect(await bytesOf(EBOOK)).toEqual(own));
+    expect(await bytesOf(AUDIO)).toEqual([7, 8, 9]);
+    await b.ctx.services.saveAudioCover(EBOOK, null);
+    await vi.waitFor(() => expect(get(coverUrls)[AUDIO]).toBeUndefined());
+    expect(await bytesOf(EBOOK)).toEqual(own);
+  });
 });

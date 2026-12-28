@@ -64,7 +64,8 @@ import {
   sleepExtended,
   type AppContext,
 } from '../ui/stores/app';
-import { coverLook } from '../ui/coverLook';
+import { audioCoverId, coverOwner } from '../core/library/edits';
+import { coverLook, squareCover } from '../ui/coverLook';
 import { describeSignInError } from '../ui/signInErrors';
 import { loadDeviceIdentity } from './device';
 import { installLifecycle, startAutoRefresh } from './lifecycle';
@@ -250,12 +251,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
-  const books = createShownBooks({ edits, covers, local, look: coverLook, ready: openings.over, onEditedCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, square: squareCover, ready: openings.over, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {
       books.editsChanged(bookIds);
-      bookIds.forEach(tellPlayer);
+      new Set(bookIds.map(coverOwner)).forEach(tellPlayer);
     }),
   );
   controller.state.subscribe((s) => controllerState.set(s));
@@ -586,6 +587,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           // No index for this book — it may still have an edited cover.
         }
         await books.showCover(bookId, true); // without one, tiles fall back to placeholders
+        if (edits.all()[audioCoverId(bookId)]) await books.showCover(audioCoverId(bookId));
       }).then(() =>
         // Plan 1.6.1: then the guesses, so that no cover waits for them.
         runPool(ids, 2, async (bookId) => {

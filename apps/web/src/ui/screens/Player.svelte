@@ -43,6 +43,7 @@
   import {
     controllerState,
     coverUrls,
+    heardCover,
     downloadedIds,
     getAppContext,
     indexEntries,
@@ -83,7 +84,7 @@
   const chStart = $derived(chapters[chIndex]?.startMs ?? 0);
   const chEnd = $derived(chapters[chIndex + 1]?.startMs ?? st?.totalMs ?? 0);
   const chElapsed = $derived(Math.max(0, (st?.bookMs ?? 0) - chStart));
-  const coverUrl = $derived(st?.bookId ? $coverUrls[st.bookId] : undefined);
+  const coverUrl = $derived(st?.bookId ? $coverUrls[heardCover($coverUrls, st.bookId)] : undefined);
 
   // ---- Plan 1.3 Task 7: auto-hiding controls -------------------------------
 
@@ -480,7 +481,7 @@
 
             <div class="player-cover-wrap" bind:this={coverEl}>
               {#if coverUrl}
-                <CoverArt bookId={st.bookId} title={book?.title ?? ''} class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
+                <CoverArt bookId={st.bookId} title={book?.title ?? ''} voice class="player-cover" alt={`Cover of ${book?.title ?? 'the book'}`} />
               {:else}
                 <div class="player-cover player-cover-placeholder">
                   <span>{book?.title ?? ''}</span>

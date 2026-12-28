@@ -97,3 +97,28 @@ export async function coverLook(image: Blob): Promise<CoverLook | null> {
     () => shapeOnly,
   );
 }
+
+/** For a lock screen, as large as phones show it. */
+const SQUARE = 720;
+
+/** Plan 4.3 Task 8: a cover of another shape in the middle of a square, with its own colours beside it. Null when it is square already. */
+export async function squareCover(image: Blob): Promise<Blob | null> {
+  const look = await coverLook(image);
+  if (!look || Math.abs(look.ratio - 1) <= SAME_SHAPE) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = SQUARE;
+  const g = canvas.getContext('2d');
+  if (!g) return null;
+  const [w, h] = look.ratio > 1 ? [SQUARE, SQUARE / look.ratio] : [SQUARE * look.ratio, SQUARE];
+  const [x, y] = [(SQUARE - w) / 2, (SQUARE - h) / 2];
+  const isTall = x > 0;
+  look.sides.forEach((colour, i) => {
+    g.fillStyle = colour === 'transparent' ? '#14121f' : colour;
+    if (isTall) g.fillRect(i ? SQUARE / 2 : 0, 0, SQUARE / 2, SQUARE);
+    else g.fillRect(0, i ? SQUARE / 2 : 0, SQUARE, SQUARE / 2);
+  });
+  const bitmap = await createImageBitmap(image, { resizeWidth: Math.round(w), resizeHeight: Math.round(h), resizeQuality: 'high' });
+  g.drawImage(bitmap, x, y, w, h);
+  bitmap.close();
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+}

@@ -11,7 +11,7 @@
  */
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
-import { applyToEntry, applyToLibrary, editedCover, type BookEdits } from '../core/library/edits';
+import { applyToEntry, applyToLibrary, audioCoverId, coverOwner, editedCover, type BookEdits } from '../core/library/edits';
 import { hasOwnNames, type IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
 import { isEbook, type Book, type Library } from '../core/types';
@@ -46,6 +46,8 @@ export function createShownBooks(deps: {
   local: KeyValueStore;
   /** The shape and the edge colours of an image; null when they can't be told. */
   look: (image: Blob) => Promise<CoverLook | null>;
+  /** The same image in the middle of a square one; null when it is square. */
+  square?: (image: Blob) => Promise<Blob | null>;
   /** Resolves when nothing more important than the covers is under way. */
   ready: () => Promise<void>;
   /** An edited cover came or went. */
@@ -144,7 +146,7 @@ export function createShownBooks(deps: {
     showEntries();
   }
 
-  const dropGone = (lib: Library): void => looks.keepOnly((id) => lib.books[id] !== undefined);
+  const dropGone = (lib: Library): void => looks.keepOnly((id) => lib.books[coverOwner(id)] !== undefined);
 
   async function originalCover(bookId: string): Promise<Blob | null> {
     const entry = rawEntries[bookId];
@@ -175,7 +177,8 @@ export function createShownBooks(deps: {
    * came or is on its way otherwise goes first. Never rejects.
    */
   async function showKeptCovers(): Promise<void> {
-    const ids = Object.keys(rawLibrary?.books ?? {});
+    const books = Object.keys(rawLibrary?.books ?? {});
+    const ids = [...books, ...books.map(audioCoverId).filter((id) => wantedCover(id))];
     const originals = ids.filter((id) => !wantedCover(id));
     const read = looks.read().then(() => rawLibrary && dropGone(rawLibrary));
     const edited = read.then(() => Promise.all(ids.filter((id) => wantedCover(id)).map((id) => showCover(id))));
@@ -225,7 +228,7 @@ export function createShownBooks(deps: {
       coverUrls.update(({ [bookId]: _, ...rest }) => rest);
     }
     if (!coverShown.has(bookId)) looks.drop(bookId);
-    if (from || before) deps.onEditedCover(bookId);
+    if (from || before) deps.onEditedCover(coverOwner(bookId));
   }
 
   /** Shows the cover that counts now. `reload`: also when the original shows already. Never rejects. */
@@ -251,6 +254,16 @@ export function createShownBooks(deps: {
         if (isLast()) coverLoading.delete(bookId);
       });
     return load.done;
+  }
+
+  let square: { of: Blob; url: string | null } | null = null;
+  /** Plan 4.3 Task 8: a book's cover with its sides filled, as the player shows it. The last one is kept; null: it is square already, or can't be made. */
+  async function squareUrl(image: Blob): Promise<string | null> {
+    if (square?.of === image) return square.url;
+    const made = await deps.square?.(image).catch(() => null);
+    if (square?.url) URL.revokeObjectURL(square.url);
+    square = { of: image, url: made ? URL.createObjectURL(made) : null };
+    return square.url;
   }
 
   return {
@@ -316,7 +329,7 @@ export function createShownBooks(deps: {
     editsChanged(bookIds: string[]): void {
       showLibrary();
       showTitles();
-      for (const id of bookIds) if (rawLibrary?.books[id]) void showCover(id);
+      for (const id of bookIds) if (rawLibrary?.books[coverOwner(id)]) void showCover(id);
     },
 
     /** Shows the titles of ebooks that still wait to show together. */
@@ -340,13 +353,20 @@ export function createShownBooks(deps: {
     retryCovers(): void {
       for (const id of Object.keys(edits.all())) {
         const wanted = wantedCover(id);
-        if (wanted && rawLibrary?.books[id] && coverShown.get(id) !== wanted) void showCover(id);
+        if (wanted && rawLibrary?.books[coverOwner(id)] && coverShown.get(id) !== wanted) void showCover(id);
       }
     },
     /** For the lock screen. */
     async coverUrl(bookId: string): Promise<string | null> {
-      if (wantedCover(bookId) || coverShown.get(bookId)) await showCover(bookId);
-      return get(coverUrls)[bookId] ?? covers.getCoverUrl(bookId);
+      const book = rawLibrary?.books[bookId];
+      const audio = audioCoverId(bookId);
+      const id = book && isEbook(book) && wantedCover(audio) ? audio : bookId;
+      if (wantedCover(id) || coverShown.get(id)) await showCover(id);
+      if (id !== bookId && !get(coverUrls)[id]) await showCover(bookId); // not to be had now
+      const url = get(coverUrls)[id] ?? get(coverUrls)[bookId] ?? (await covers.getCoverUrl(bookId));
+      const image = coverImage.get(id) ?? coverImage.get(bookId);
+      if (!book || !isEbook(book) || !image) return url;
+      return (await squareUrl(image)) ?? url;
     },
   };
 }

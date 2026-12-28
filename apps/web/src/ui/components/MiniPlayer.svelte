@@ -40,7 +40,7 @@ function goPlayer(): void {
 {#if st?.bookId && book}
   <div class="mini" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="mini-open" onclick={goPlayer} aria-label={`Open player for ${book.title}`}>
-      <CoverArt bookId={book.id} title={book.title} class="mini-cover" />
+      <CoverArt bookId={book.id} title={book.title} voice class="mini-cover" />
       <span class="mini-text">
         <span class="mini-title">{$silenceText || chapterTitle}</span>
         <span class="mini-bar"><span class="mini-fill" style="width: {(pct * 100).toFixed(2)}%"></span></span>

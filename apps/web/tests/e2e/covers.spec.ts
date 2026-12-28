@@ -137,3 +137,55 @@ test('rows of a grid with tall, wide and square covers stay even', async ({ page
     expect(t.cover[0]).toBe(t.cover[1]);
   }
 });
+
+/** Plan 4.3 Task 8 */
+test('a narrated ebook has a cover of its own for listening; the lock screen always gets a square one', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await expect(page.getByRole('button', { name: /^Tidewater,.*narration/ })).toBeVisible();
+  const artwork = () =>
+    page.evaluate(async () => {
+      const src = navigator.mediaSession.metadata?.artwork[0]?.src;
+      if (!src) return null;
+      const img = Object.assign(new Image(), { src });
+      await img.decode();
+      return [img.naturalWidth, img.naturalHeight];
+    });
+  const listen = async (): Promise<void> => {
+    await tile(page, 'Tidewater').click({ button: 'right' });
+    await page.getByRole('button', { name: 'Listen', exact: true }).click();
+    await expect(page).toHaveURL(/#\/player$/);
+  };
+  const edit = async (): Promise<Locator> => {
+    await tile(page, 'Tidewater').click({ button: 'right' });
+    await page.getByRole('button', { name: 'Edit book' }).click();
+    return page.getByRole('dialog');
+  };
+  await listen();
+  await expect.poll(artwork).toEqual([720, 720]); // the book's, with its sides filled
+  await page.goBack();
+  await expect(page.locator('.player')).toHaveCount(0);
+
+  const b64 = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 300, height: 300 });
+    const g = canvas.getContext('2d')!;
+    g.fillStyle = 'rgb(200, 60, 40)';
+    g.fillRect(0, 0, 300, 300);
+    return canvas.toDataURL('image/png').split(',')[1]!;
+  });
+  const sheet = await edit();
+  await expect(sheet.getByRole('img', { name: 'Current audiobook cover' })).toBeVisible();
+  if (process.env.SHOTS) await page.waitForTimeout(700).then(() => page.screenshot({ path: `${process.env.SHOTS}/edit-${page.viewportSize()!.width}.png` }));
+  await sheet.getByRole('button', { name: 'Change audiobook cover' }).click();
+  await sheet.locator('input[type="file"]').setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+  await expect(sheet.getByText('New cover. Save to keep it.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(artwork).toEqual([300, 300]);
+  const red = async (cover: Locator) => (await drawn(cover)).edges.every(([r, g]) => r! > 150 && g! < 110);
+  expect(await red(page.locator('.mini-cover, .pbar-cover').first())).toBe(true);
+  await expect.poll(() => tile(page, 'Tidewater').locator('.cover-art').evaluate((el) => el.getAttribute('style'))).not.toBeNull();
+  expect(await red(tile(page, 'Tidewater').locator('.cover-art'))).toBe(false); // the library keeps the book's
+  await (await edit()).getByRole('button', { name: 'Reset audiobook cover' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
+  await expect.poll(artwork).toEqual([720, 720]);
+});

@@ -5,12 +5,13 @@
   // it costs nothing on a slow screen. `class` gives the frame its size.
   import type { Snippet } from 'svelte';
   import { isWide, SAME_SHAPE, type CoverLook } from '../coverLook';
-  import { coverLooks, coverUrls, placeholderGradient } from '../stores/app';
+  import { coverLooks, coverUrls, heardCover, placeholderGradient } from '../stores/app';
 
   let {
     bookId,
     title,
     shape = 'square',
+    voice = false,
     class: frame = '',
     alt = undefined,
     picture = undefined,
@@ -19,6 +20,8 @@
     bookId: string;
     title: string;
     shape?: 'square' | 'tall';
+    /** Plan 4.3: where it stands for listening, a narrated ebook can have another cover. */
+    voice?: boolean;
     class?: string;
     /** The name of the picture. Without one it is decoration, beside the title. */
     alt?: string;
@@ -27,8 +30,9 @@
     children?: Snippet;
   } = $props();
 
-  const url = $derived(picture === undefined ? $coverUrls[bookId] : picture?.url);
-  const look = $derived(picture === undefined ? $coverLooks[bookId] : picture?.look);
+  const id = $derived(voice ? heardCover($coverUrls, bookId) : bookId);
+  const url = $derived(picture === undefined ? $coverUrls[id] : picture?.url);
+  const look = $derived(picture === undefined ? $coverLooks[id] : picture?.look);
   /** The cover's shape by the frame's: below 1 it has bars left and right, above 1 at top and bottom. */
   const fit = $derived(look ? look.ratio / (shape === 'tall' ? 2 / 3 : 1) : undefined);
   const fills = $derived(fit !== undefined && Math.abs(fit - 1) <= SAME_SHAPE);

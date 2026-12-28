@@ -2849,6 +2849,17 @@ html.sheet-open {
 
 /* ---- another cover (Plan 4.1 Task 8) ---- */
 
+.edit-cover-actions:has(.edit-cover-name) {
+  grid-template-rows: auto 40px 40px;
+  gap: 8px;
+}
+
+.edit-cover-name {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
 .edit-cover-actions .edit-note {
   align-self: center;
 }

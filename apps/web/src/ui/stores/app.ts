@@ -68,6 +68,7 @@ import { resetServiceWorker, StreamingUnavailableError } from '../../app/service
 export { DEFAULT_SETTINGS };
 export { applyTint, applyTintFromBlob, applyBookTint, applyBookTintFromBlob, DEFAULT_TINT, dominantColors, placeholderGradient } from '../theme/coverTint';
 
+import { audioCoverId } from '../../core/library/edits';
 import type { CoverLook } from '../coverLook';
 import type { SignInError } from '../signInErrors';
 import type { DeviceIdentity } from '../../app/device';
@@ -150,6 +151,8 @@ export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
 export const coverUrls: Writable<Record<string, string>> = writable({});
+/** Plan 4.3 Task 8: the id of the cover that shows while the book is heard. */
+export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
 /** Plan 4.1 Task 5: set together with `coverUrls` when it is known, else a little later. */
 export const coverLooks: Writable<Record<string, CoverLook>> = writable({});
 /** Plan 1.2 Task 13: the last failed sign-in, shown on Setup step 2 until Sign in is pressed again. */
