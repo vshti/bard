@@ -8,6 +8,8 @@ import { isEbook, type Book, type Library } from '../core/types';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { ProgressRecord } from '../core/sync/records';
+import type { AudioFile } from '../core/reading/narration';
+import { chapterFileId } from '../core/reading/units';
 import type { PlaySource } from '../platform/types';
 import { placeMs } from './stores/place';
 
@@ -274,5 +276,13 @@ export function sourcesFor(book: Book, downloaded: boolean, base: string = impor
     url: downloaded
       ? `${base}local/${book.id}/${part.fileId}?ext=${part.ext}`
       : `${base}stream/${part.fileId}?ext=${part.ext}&size=${part.size}`,
+  }));
+}
+
+/** The sound of a narrated ebook: pieces of its one file, which the service worker serves as files (plan 4.3). */
+export function narrationSources(epubId: string, audio: AudioFile[], base: string = import.meta.env.BASE_URL): PlaySource[] {
+  return audio.map(({ path, at, size, packed, method }) => ({
+    fileId: chapterFileId(epubId, path),
+    url: `${base}stream/${epubId}?ext=${encodeURIComponent(/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '')}&at=${at}&size=${size}${method === 8 ? `&packed=${packed}` : ''}`,
   }));
 }
