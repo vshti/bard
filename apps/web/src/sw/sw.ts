@@ -18,7 +18,7 @@ import { clientsClaim } from 'workbox-core';
 import { precacheAndRoute } from 'workbox-precaching';
 import { getValidAccessToken } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
-import { handleFont, isFont } from './fonts';
+import { dropOldFonts, handleFont, isFont } from './fonts';
 import { handleStream, isProxiedRequest } from './streamProxy';
 import { openLocalBlob, opfsRoot } from '../platform/web/opfsPaths';
 
@@ -31,6 +31,7 @@ self.addEventListener('install', () => {
 });
 
 clientsClaim();
+self.addEventListener('activate', (event) => event.waitUntil(dropOldFonts(caches).catch(() => {})));
 
 precacheAndRoute(self.__WB_MANIFEST);
 

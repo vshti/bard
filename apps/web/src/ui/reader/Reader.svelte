@@ -3,13 +3,13 @@
    * Plan 4.2: an ebook, over the screen it was opened from. The text itself is a `BookView`; this holds what lies
    * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
    */
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
   import { isOn, type VoiceState } from '../../app/voice';
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
   import type { PlaceState } from '../../core/reading/readingPlace';
   import type { Hit } from '../../core/reading/bookText';
-  import { pageOf, toFilePlace, toTextPlace, type Chapter, type TextPlace } from '../../core/reading/units';
+  import { pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
   import type { FilePlace } from '../../core/sync/place';
   import ReadListen from '../components/ReadListen.svelte';
   import Sheet from '../components/Sheet.svelte';
@@ -20,7 +20,10 @@
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import ContentsSheet from './ContentsSheet.svelte';
-  import { COLOURS, defaultLook, dropOwnLook, isDark, loadLook, saveLook, TWO_COLUMNS_FROM, type Look } from './look';
+  import type { OwnFamily } from './fonts';
+  import { defaultLook, draw, dropOwnLook, loadLook, saveLook, type Look } from './look';
+  import PageLines from './PageLines.svelte';
+  import { isNight, loadThemes, saveThemes, type Theme } from './themes';
   import LookSheet from './LookSheet.svelte';
   import MarksSheet from './MarksSheet.svelte';
   import PictureView from './PictureView.svelte';
@@ -69,6 +72,24 @@
   let search = $state.raw<BookSearch | null>(null);
   let look = $state.raw<Look>(defaultLook());
   let own = $state(false);
+  let themes = $state.raw<Theme[]>([]);
+  let families = $state.raw<OwnFamily[]>([]);
+  const darkDevice = window.matchMedia?.('(prefers-color-scheme: dark)');
+  let prefersDark = $state(darkDevice?.matches ?? true);
+  const night = $derived(isNight(look.mode, prefersDark));
+  /** Of the theme editor: on the page only, until it is saved. */
+  let trial = $state.raw<Theme | null>(null);
+  const drawn = $derived(
+    trial
+      ? draw({ ...look, theme: trial.id }, { prefersDark, themes: [trial], own: families })
+      : draw(look, { prefersDark, themes, own: families }),
+  );
+  $effect(() => {
+    const onChange = (): void => void (prefersDark = darkDevice!.matches);
+    darkDevice?.addEventListener?.('change', onChange);
+    return () => darkDevice?.removeEventListener?.('change', onChange);
+  });
+  $effect(() => ctx.fonts?.families.subscribe((f) => (families = f)));
 
   let problem = $state<Unreadable | null>(null);
   let slow = $state(false);
@@ -118,13 +139,16 @@
         }
         backTo = null;
       };
-      const [seen, now, make] = await Promise.all([
+      void ctx.fonts?.load();
+      const [seen, mine, now, make] = await Promise.all([
         loadLook(ctx.local, bookId),
+        loadThemes(ctx.local),
         ctx.reading.open(bookId, goTo),
         createView ?? import('./bookView').then((m) => m.createBookView),
       ]);
       if (gone) return now.close();
       ({ look, own } = seen);
+      themes = mine;
       opened = now;
       makeView = make;
       search = createBookSearch(now.files, () => chapters.list);
@@ -134,7 +158,7 @@
         now.place.state.subscribe((s) => (placeState = s)),
       );
       void loadMarks();
-      view = make(host, now, { look });
+      view = make(host, now, { look: drawn });
       view.onShown(onShown);
       view.onTap(onTap);
       view.onKey(onKey);
@@ -430,10 +454,12 @@
   const position = $derived(bookPosition(chapters.list, shown));
   const pageAt = (p: TextPlace): number => pageOf(filed(p).bookPositionMs);
 
-  const leftText = $derived.by(() => {
+  const note = $derived.by(() => {
     if (gettingShows) return 'Getting the narration…';
     if (askingShows) return 'Checking your place…';
-    if (placeState.drive === 'offline') return 'Offline, your place is kept here';
+    return placeState.drive === 'offline' ? 'Offline, your place is kept here' : '';
+  });
+  const pagesLeft = $derived.by(() => {
     if (!shown) return '';
     const left = shown.pages - shown.page;
     return left <= 0 ? 'Last page of chapter' : left === 1 ? '1 page left in chapter' : `${left} pages left in chapter`;
@@ -451,7 +477,10 @@
 
   function onTap(zone: 'left' | 'middle' | 'right'): void {
     if (zone === 'middle') controls = !controls;
-    else if (performance.now() >= deafUntil) void (zone === 'left' ? view?.left() : view?.right());
+    else if (!look.tapTurns) controls = !controls;
+    else if (performance.now() < deafUntil) return;
+    else if (look.bothForward) void view?.next();
+    else void ((zone === 'left') !== look.swapSides ? view?.left() : view?.right());
   }
 
   /** To a bar about another device. */
@@ -515,10 +544,46 @@
     if (own && !only) next = await dropOwnLook(ctx.local, bookId).catch(() => next);
     look = next;
     own = only;
-    view?.setLook(next);
-    mark();
     await saveLook(ctx.local, bookId, next, only).catch(() => {});
   }
+  // Also when the device goes dark, a theme is changed, or a font comes.
+  $effect(() => {
+    const now = drawn;
+    untrack(() => {
+      view?.setLook(now);
+      mark();
+    });
+  });
+  function changeThemes(next: Theme[]): void {
+    themes = next;
+    void saveThemes(ctx.local, next).catch(() => {});
+  }
+
+  /** The device lets the screen go off again by itself when the page is hidden. */
+  const screenLock = ctx.createScreenLock?.({ onRefused: () => {} });
+  $effect(() => screenLock?.set(look.awake && !!opened));
+  onDestroy(() => screenLock?.dispose());
+
+  interface Battery extends EventTarget {
+    level: number;
+  }
+  let battery = $state<number | null>(null);
+  $effect(() => {
+    if (!look.battery && layer !== 'look') return;
+    let from: Battery | null = null;
+    let over = false;
+    const tell = (): void => void (battery = from?.level ?? null);
+    void (navigator as { getBattery?: () => Promise<Battery> }).getBattery?.().then((b) => {
+      if (over) return;
+      from = b;
+      tell();
+      b.addEventListener('levelchange', tell);
+    }, () => {});
+    return () => {
+      over = true;
+      from?.removeEventListener('levelchange', tell);
+    };
+  });
 
   // ---- contents, search, bookmarks -------------------------------------------------------
 
@@ -614,18 +679,19 @@
     if (problem) void open();
   }
 
-  const c = $derived(COLOURS[look.colour]);
+  const leftText = $derived(note || pagesLeft);
+  const c = $derived(drawn.colours);
 </script>
 
 <svelte:document onvisibilitychange={() => follow()} />
 <svelte:window onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
-  class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', isDark(look.colour) ? '' : 'light']}
+  class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light']}
   role="region"
   aria-label={title ? `Reading ${title}` : 'Reading'}
   style:--page={c.bg}
-  style:--ink={c.fg}
+  style:--ink={c.ink}
   style:--ink-dim={c.dim}
   style:--bar={c.bar}
   style:--line={c.line}
@@ -666,6 +732,11 @@
     </header>
   {/if}
 
+  {#if opened && !controls && look.head}
+    <div class="reader-line resting head" style:font-size={`${look.lineSize}px`} style:opacity={look.lineOpacity}>
+      <span>{title}</span><span>{current >= 0 && toc[current]?.title !== title ? toc[current]?.title : ''}</span>
+    </div>
+  {/if}
   <div class="reader-bottom">
     {#if missing}
       <div class="reader-bar" role="alert">
@@ -718,9 +789,18 @@
           </div>
         </footer>
       {:else}
-        <div class="reader-line resting">
-          {#if backTo || isAway}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}%</span>
-        </div>
+        <PageLines
+          {look}
+          {note}
+          {pagesLeft}
+          unitsLeft={shown ? Math.max(0, (chapters.list[shown.place.chapter]?.units ?? 0) - shown.place.unit) : 0}
+          page={shown ? pageAt(shown.place) : 0}
+          pages={pageOf(chapters.list.reduce((sum, ch) => sum + ch.units, 0) * UNIT_MS)}
+          percent={position.percent}
+          exact={position.exact}
+          {battery}
+          back={backTo || isAway ? back : undefined}
+        />
       {/if}
     {/if}
   </div>
@@ -729,7 +809,7 @@
     <PinnedPane
       {opened}
       {pins}
-      {look}
+      look={drawn}
       createView={makeView}
       {placeOfMark}
       onGoTo={(m) => void jump(placeOfMark(m), { isMark: true })}
@@ -746,8 +826,17 @@
       {look}
       {own}
       {isNarrated}
-      canTwoColumns={width >= TWO_COLUMNS_FROM && width > height}
+      {night}
+      {themes}
+      {families}
+      fonts={ctx.fonts}
+      {width}
+      {height}
+      canKeepAwake={screenLock?.supported ?? false}
+      hasBattery={battery !== null}
       onChange={(l, only) => void changeLook(l, only)}
+      onThemes={changeThemes}
+      onTry={(t) => (trial = t)}
       onClose={() => (layer = null)}
     />
     <ContentsSheet

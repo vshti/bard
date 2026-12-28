@@ -7,7 +7,7 @@ import type { EPUB, Section } from '../../vendor/foliate-js/epub';
 import type { OpenedBook } from '../../app/reading';
 import { OUTSIDE_LINK } from '../../core/reading/clean';
 import { rangeAt, unitsBefore, visibleAt, type TextPlace } from '../../core/reading/units';
-import { chapterStyles, MARGINS, TWO_COLUMNS_FROM, type Look } from './look';
+import { chapterStyles, fitHeight, fitPage, type Drawn } from './look';
 
 /** `turn`: the reader turned here. `jump`: `show` led here. `layout`: the same place at another size. */
 export type Why = 'turn' | 'jump' | 'layout';
@@ -36,7 +36,7 @@ export interface BookView {
   right(): Promise<void>;
   /** The first or last page of the chapter. */
   edge(which: 'start' | 'end'): Promise<boolean>;
-  setLook(l: Look): void;
+  setLook(l: Drawn): void;
   /** Marks a found text, until the next turn. */
   mark(p: TextPlace, length: number): void;
   /** Marks what is spoken, on whatever page it is, until told otherwise. */
@@ -75,7 +75,7 @@ export function zoneOf(x: number, width: number): Zone {
  * `quiet`: a second view beside the first (a pinned page). It scrolls, whatever
  * the look says, and prepares nothing ahead.
  */
-export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { look: Look; quiet?: boolean }): BookView {
+export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { look: Drawn; quiet?: boolean }): BookView {
   const engine = opened.engine as EPUB;
   const { sections } = engine;
   const lastRead = sections.map((s) => s.linear !== 'no').lastIndexOf(true);
@@ -98,20 +98,32 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     if (pager.getAttribute(name) !== value) pager.setAttribute(name, value);
   };
 
+  let lastInner = '';
   function fit(): void {
     const { clientWidth: width, clientHeight: height } = host;
     if (!width || !height) return;
     const scrolling = opts.quiet || look.flow === 'scrolling';
-    const two = !scrolling && look.columns === 2 && width >= TWO_COLUMNS_FROM && width > height;
-    const side = MARGINS[look.margins] * (two ? 2 : 1);
+    const { pad, gap, columns, columnWidth, columnHeight } = fitPage(look, width, height, scrolling);
+    if (!opts.quiet) {
+      const { top, bottom } = fitHeight(look, height);
+      host.style.setProperty('--page-top', `${top}px`);
+      host.style.setProperty('--page-bottom', `${bottom}px`);
+    }
+    pager.style.marginLeft = `${pad.left}px`;
+    pager.style.width = `calc(100% - ${pad.left + pad.right}px)`;
     setAttribute('margin', scrolling ? '16px' : '0px');
-    setAttribute('max-column-count', two ? '2' : '1');
-    setAttribute('max-block-size', '3000px');
-    setAttribute('gap', `${((side / width) * 100).toFixed(3)}%`);
+    setAttribute('max-column-count', String(columns));
+    setAttribute('max-block-size', `${columnHeight}px`);
+    setAttribute('gap', `${((gap / (width - pad.left - pad.right)) * 100).toFixed(3)}%`);
     pager.toggleAttribute('animated', look.animate && !opts.quiet);
+    pager.toggleAttribute('no-swipe', !look.swipeTurns);
+    pager.toggleAttribute('no-scrollbar', look.hideScrollbar);
     setAttribute('flow', scrolling ? 'scrolled' : 'paginated');
-    // Last: it lays the page out. About 70 letters a line on a wide screen.
-    setAttribute('max-inline-size', `${Math.round(36 * look.size)}px`);
+    // Last: it lays the page out, also when only what stands between the columns has changed.
+    const inner = `${columns} ${gap}`;
+    if (inner !== lastInner) pager.setAttribute('max-inline-size', `${columnWidth}px`);
+    else setAttribute('max-inline-size', `${columnWidth}px`);
+    lastInner = inner;
   }
 
   // ---- what is on it ----------------------------------------------------------

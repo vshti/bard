@@ -21,6 +21,7 @@ The library calls itself unstable, so this copy is updated by hand. Everything B
 - Selecting text turns no page. Before the first page was shown, nothing turns.
 - `finish` ends a slide or a scroll at once and tells of it. `isRtl` says to which side the book goes on.
 - `destroy` ends its size observer. The element is defined once only.
+- `no-swipe`: a finger turns nothing. `no-scrollbar`: none is shown while scrolling.
 
 `epub.js`
 - Each load of a chapter counts, so two views can show the same one.

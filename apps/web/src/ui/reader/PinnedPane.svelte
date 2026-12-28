@@ -9,7 +9,7 @@
   import Icon from '../icons/Icon.svelte';
   import type { Bookmark } from '../stores/app';
   import type { BookView, createBookView } from './bookView';
-  import type { Look } from './look';
+  import type { Drawn } from './look';
 
   let {
     opened,
@@ -26,7 +26,7 @@
     opened: OpenedBook;
     /** The last used first. */
     pins: Bookmark[];
-    look: Look;
+    look: Drawn;
     createView: typeof createBookView;
     placeOfMark: (mark: Bookmark) => TextPlace;
     onGoTo: (mark: Bookmark) => void;
