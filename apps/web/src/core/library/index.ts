@@ -51,7 +51,13 @@ export interface IndexEntry {
    */
   unlisted?: true;
   /** Plan 4.1: set on an ebook, whose `parts` and `chapters` are empty. `locked`: why it can't be opened. */
-  ebook?: { narrated: boolean; narrationMs?: number; locked?: 'protected' | 'damaged' };
+  ebook?: {
+    narrated: boolean;
+    narrationMs?: number;
+    locked?: 'protected' | 'damaged';
+    /** Plan 4.2: the length of its text, 60 ms for each character. Known once a device has opened the book. */
+    textMs?: number;
+  };
 }
 
 interface IndexFile {
@@ -259,6 +265,14 @@ export class LibraryIndex {
     if (read.unread && !read.namesRead) return now ?? guess;
     this.put(read);
     return read;
+  }
+
+  /** Plan 4.2: how long an ebook's text is, for the share that was read. Counted when it is opened. Whether that was news. */
+  setTextLength(book: Book, textMs: number): boolean {
+    const entry = this.entries[book.id];
+    if (!entry?.ebook || entry.ebook.textMs === textMs || entry.partsKey !== partsKeyOf(book)) return false;
+    this.put({ ...entry, ebook: { ...entry.ebook, textMs } });
+    return true;
   }
 
   /** Write the index to remote and local cache now (cancels the debounce). */

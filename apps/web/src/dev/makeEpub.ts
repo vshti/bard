@@ -22,9 +22,36 @@ export interface EpubOptions {
   obfuscatedFont?: boolean;
   opfPath?: string;
   deflate?: boolean;
+  /** The reading order (plan 4.2). Without it: one short chapter, `ch1.xhtml`. */
+  chapters?: EpubChapter[];
+  /** More files of the book, by their path beside the package file. */
+  files?: Record<string, string | Uint8Array>;
+  /** `pre-paginated`: a book with fixed pages. */
+  layout?: string;
+  rtl?: boolean;
   /** Size of a filler entry ahead of the rest, for a large book. */
   pad?: number;
 }
+
+export interface EpubChapter {
+  /** Default: ch1.xhtml, ch2.xhtml, … */
+  path?: string;
+  title: string;
+  /** What is in `<body>`, or the whole file with `raw`. */
+  body: string;
+  head?: string;
+  mediaType?: string;
+  raw?: boolean;
+  /** Not in the reading order proper (`linear="no"`). */
+  aside?: boolean;
+  /** Not in the contents. */
+  unlisted?: boolean;
+}
+
+const TYPES: Record<string, string> = {
+  css: 'text/css', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+  xhtml: 'application/xhtml+xml', html: 'text/html', woff2: 'font/woff2', js: 'text/javascript', mp3: 'audio/mpeg',
+};
 
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 
@@ -137,13 +164,18 @@ function encryption(algorithm: string, uri: string): string {
 </encryption>`;
 }
 
-/** A one-chapter EPUB. Its audio and fonts are stand-ins, not playable. */
+/** An EPUB, of one short chapter unless `chapters` says more. Its audio and fonts are stand-ins, not playable. */
 export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
   const opfPath = o.opfPath ?? 'OEBPS/content.opf';
   const folder = opfPath.slice(0, opfPath.lastIndexOf('/') + 1);
   const narrated = o.narrationMs !== undefined;
   const extension = o.cover?.mime.split('/')[1] ?? '';
   const coverHref = `images/cover.${extension}`;
+
+  const chapters = (o.chapters ?? [{ title: 'One', body: '<p id="p1">Once upon a time.</p>' }]).map((c, i) => ({
+    ...c,
+    path: c.path ?? `ch${i + 1}.xhtml`,
+  }));
 
   const metadata = [
     `<dc:identifier id="id">urn:bard:test</dc:identifier>`,
@@ -158,12 +190,16 @@ export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
       `<meta refines="#series" property="group-position">${o.series[1]}</meta>`,
     );
   }
+  if (o.layout) metadata.push(`<meta property="rendition:layout">${o.layout}</meta>`);
   if (narrated) metadata.push(`<meta property="media:duration">${o.narrationMs! / 1000}s</meta>`);
   if (o.cover?.epub2) metadata.push(`<meta name="cover" content="img"/>`);
 
   const manifest = [
     `<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>`,
-    `<item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"${narrated ? ' media-overlay="smil1"' : ''}/>`,
+    ...chapters.map((c, i) =>
+      `<item id="ch${i + 1}" href="${escape(encodeURI(c.path))}" media-type="${c.mediaType ?? 'application/xhtml+xml'}"${narrated && i === 0 ? ' media-overlay="smil1"' : ''}/>`),
+    ...Object.keys(o.files ?? {}).map((path, i) =>
+      `<item id="file${i + 1}" href="${escape(encodeURI(path))}" media-type="${TYPES[path.split('.').at(-1)!] ?? 'application/octet-stream'}"/>`),
   ];
   if (narrated) {
     manifest.push(
@@ -177,9 +213,9 @@ export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
   }
   if (o.obfuscatedFont) manifest.push(`<item id="font" href="font.otf" media-type="font/otf"/>`);
 
-  const page = (body: string): string =>
+  const page = (body: string, title = o.title, head = ''): string =>
     `<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${escape(o.title)}</title></head><body>${body}</body></html>`;
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>${escape(title)}</title>${head}</head><body>${body}</body></html>`;
 
   const entries: Record<string, string | Uint8Array> = {
     mimetype: 'application/epub+zip',
@@ -198,10 +234,12 @@ export async function makeEpub(o: EpubOptions): Promise<Uint8Array> {
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">${metadata.join('')}</metadata>
   <manifest>${manifest.join('')}</manifest>
-  <spine><itemref idref="ch1"/></spine>
+  <spine${o.rtl ? ' page-progression-direction="rtl"' : ''}>${chapters.map((c, i) => `<itemref idref="ch${i + 1}"${c.aside ? ' linear="no"' : ''}/>`).join('')}</spine>
 </package>`;
-  entries[`${folder}nav.xhtml`] = page('<nav epub:type="toc"><ol><li><a href="ch1.xhtml">One</a></li></ol></nav>');
-  entries[`${folder}ch1.xhtml`] = page('<p id="p1">Once upon a time.</p>');
+  const listed = chapters.filter((c) => !c.unlisted).map((c) => `<li><a href="${escape(encodeURI(c.path))}">${escape(c.title)}</a></li>`);
+  entries[`${folder}nav.xhtml`] = page(`<nav epub:type="toc"><ol>${listed.join('')}</ol></nav>`);
+  for (const c of chapters) entries[folder + c.path] = c.raw ? c.body : page(c.body, c.title, c.head);
+  for (const [path, content] of Object.entries(o.files ?? {})) entries[folder + path] = content;
   if (narrated) {
     entries[`${folder}ch1.smil`] = `<?xml version="1.0" encoding="UTF-8"?>
 <smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body><par><text src="ch1.xhtml#p1"/><audio src="ch1.mp3"/></par></body></smil>`;

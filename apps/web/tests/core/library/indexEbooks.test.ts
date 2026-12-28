@@ -480,3 +480,20 @@ test('another device reads the entry from Drive as it was written, and sends it 
   expect(entries['e1']!.ebook).toEqual({ narrated: true, narrationMs: 1000, locked: 'protected' });
   expect(Object.keys(entries)).toEqual(['e1', 'e2']);
 });
+
+test('the length of its text, once counted, reaches the other devices, and goes with a new edition', async () => {
+  const { index, next, ebook } = setup();
+  const book = ebook(await makeEpub({ title: 'T' }));
+  expect(index.setTextLength(book, 60_000)).toBe(false); // not read yet
+  await index.ensure(book);
+  expect(index.setTextLength(book, 60_000)).toBe(true);
+  expect(index.setTextLength(book, 60_000)).toBe(false);
+  await index.save();
+  const other = next();
+  await other.load();
+  expect(other.entry(book)?.ebook).toEqual({ narrated: false, textMs: 60_000 });
+
+  const newer = ebook(await makeEpub({ title: 'T2' }), {}, 'bbb');
+  expect(other.setTextLength(newer, 1)).toBe(false);
+  expect((await other.ensure(newer)).ebook).toEqual({ narrated: false });
+});

@@ -26,6 +26,7 @@ import {
   type ControllerState,
   type IndexEntry,
   type LibraryFilter,
+  platformHas,
 } from '../../src/ui/stores/app';
 import { bookStatusText, recentBooks, seriesCountText, seriesSummary, type LibraryState } from '../../src/ui/libraryView';
 import { closeTopLayer } from '../../src/ui/openLayers';
@@ -74,7 +75,10 @@ const state = (): LibraryState => ({
   index: get(indexEntries),
   progress: get(progressByBook),
   downloaded: get(downloadedIds),
+  reader: get(platformHas).reader,
 });
+/** The Android app until plan 4.5: everything as in plan 4.1. */
+const withoutReader = (): void => platformHas.update((has) => ({ ...has, reader: false }));
 
 const openBook = vi.fn(async (): Promise<{ kind: string }> => ({ kind: 'none' }));
 const dropOpening = vi.fn();
@@ -91,6 +95,7 @@ beforeEach(async () => {
   settings.set({ ...DEFAULT_SETTINGS });
   libraryStatus.set('ok');
   shownEbook.set(null);
+  platformHas.update((has) => ({ ...has, reader: true }));
   const services = { canMerge: () => true, loadBookmarks: async () => [] };
   const scanner = { cached: async () => ({ trees: [], old: [] }) };
   setAppContext({ openBook, dropOpening, services, scanner, getRootIds: () => [], controller: { playOpened } } as unknown as AppContext);
@@ -120,7 +125,8 @@ describe('tiles', () => {
     expect(icons(el)).toEqual(pictures);
   });
 
-  it('nothing of listening or downloading shows on one, whatever is stored for it', () => {
+  it('without the reader nothing of a place or a download shows on one, whatever is stored for it', () => {
+    withoutReader();
     progressByBook.set({ narrated: rec('narrated', 5000), plain: rec('plain', 9000, true) });
     downloadedIds.set(new Set(['narrated']));
     downloadStates.set({ plain: { state: 'downloading', bytesDone: 1, bytesTotal: 2 } });
@@ -161,7 +167,8 @@ describe('the filter', () => {
     expect(titles('audiobooks').some((id) => EBOOKS.includes(id))).toBe(false);
   });
 
-  it('Not started, Finished and Downloaded are of audiobooks only', () => {
+  it('Not started, Finished and Downloaded are of audiobooks only where nothing can be read', () => {
+    withoutReader();
     progressByBook.set({ plain: rec('plain', 5, true), lantern: rec('lantern', 5, true) });
     downloadedIds.set(new Set(['plain', 'lantern']));
     expect(titles('finished')).toEqual(['lantern']);
@@ -215,7 +222,8 @@ describe('the filter', () => {
 });
 
 describe('nothing takes one for an audiobook', () => {
-  it('not Continue, nor Recent, even with a stray place', () => {
+  it('not Continue, nor Recent, even with a stray place, without the reader', () => {
+    withoutReader();
     progressByBook.set({
       narrated: rec('narrated', 5, false, '2026-12-05T00:00:00Z'),
       lantern: rec('lantern', 5, false, '2026-12-01T00:00:00Z'),
@@ -234,19 +242,25 @@ describe('nothing takes one for an audiobook', () => {
     expect(next).not.toHaveTextContent(NAMES.narrated);
   });
 
-  it('a tap shows the sheet, and nothing is opened', async () => {
+  it('a tap opens the reader, or the sheet of one that no reader can open; nothing is played', async () => {
     render(LibraryScreen, { mode: 'library' });
     await fireEvent.click(tile(NAMES.plain));
-    expect(get(shownEbook)).toBe('plain');
+    expect([get(shownEbook), location.hash]).toEqual([null, '#/read/plain']);
+    location.hash = '#/library';
+    await fireEvent.click(tile(NAMES.locked));
+    expect([get(shownEbook), location.hash]).toEqual(['locked', '#/library']);
+    platformHas.update((has) => ({ ...has, reader: false }));
+    await fireEvent.click(tile(NAMES.plain));
+    expect([get(shownEbook), location.hash]).toEqual(['plain', '#/library']);
+    platformHas.update((has) => ({ ...has, reader: true }));
     expect(openBook).not.toHaveBeenCalled();
-    expect(location.hash).toBe('#/library');
     await openAndShow(LANTERN);
     expect(openBook).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('a tap on one while an audiobook is still opening', () => {
-  it.each(['opens', 'fails'])('counts: the book that then %s neither plays nor covers the sheet', async (how) => {
+  it.each(['opens', 'fails'])('counts: the book that then %s neither plays nor covers the page', async (how) => {
     let answer!: { opens: () => void; fails: () => void };
     openBook.mockImplementationOnce(
       () => new Promise((resolve, reject) => (answer = { opens: () => resolve({ kind: 'ok' }), fails: () => reject(new Error('no')) })),
@@ -256,7 +270,7 @@ describe('a tap on one while an audiobook is still opening', () => {
     expect(dropOpening).toHaveBeenCalled();
     answer[how as 'opens' | 'fails']();
     await slow;
-    expect([get(shownEbook), location.hash, playOpened.mock.calls]).toEqual(['plain', '#/library', []]);
+    expect([get(shownEbook), location.hash, playOpened.mock.calls]).toEqual([null, '#/read/plain', []]);
   });
 });
 
@@ -274,12 +288,13 @@ describe('in a series', () => {
     cleanup();
     render(SeriesScreen, { seriesId: 'ember' });
     await fireEvent.click(screen.getByRole('button', { name: 'Tidewater · Ebook with narration · #0' }));
-    expect(get(shownEbook)).toBe('narrated');
+    expect(location.hash).toBe('#/read/narrated');
     expect(openBook).not.toHaveBeenCalled();
   });
 });
 
-it('its menu has only Edit book', async () => {
+it('its menu has only Edit book, without the reader', async () => {
+  withoutReader();
   intoEmber('narrated', 0);
   render(LibraryScreen, { mode: 'library' });
   await fireEvent.click(chip('Ebooks')!);
@@ -289,8 +304,70 @@ it('its menu has only Edit book', async () => {
   expect(menu).toHaveTextContent(/^\s*Edit book\s*$/);
 });
 
+describe('where ebooks can be read', () => {
+  const read = (id: string, pages: number, finished = false, at?: string) => rec(id, pages * 90_000, finished, at);
+  const withLength = (): void => indexEntries.set({ ...get(indexEntries), plain: entry('plain', 'Ida Marlow', { narrated: false, textMs: 100 * 90_000 }) });
+
+  it('Home goes on with the one that was read last', async () => {
+    withLength();
+    progressByBook.set({ plain: read('plain', 42, false, '2026-12-05T00:00:00Z'), lantern: rec('lantern', 5, false, '2026-12-01T00:00:00Z') });
+    expect(continueBook(state())!.id).toBe('plain');
+    expect(recentBooks(state(), 'plain')).toEqual([LANTERN]);
+    render(LibraryScreen, { mode: 'home' });
+    const hero = screen.getByRole('region', { name: 'Continue reading' });
+    expect(hero).toHaveTextContent('42% read');
+    await fireEvent.click(within(hero).getByRole('button', { name: 'Read' }));
+    expect(location.hash).toBe('#/read/plain');
+  });
+
+  it.each([
+    ['nothing', undefined, 'Ebook'],
+    ['a place', read('plain', 42), '42% read'],
+    ['the first page', read('plain', 0.1), '1% read'],
+    ['the last page, not finished', read('plain', 100), '99% read'],
+    ['finished', read('plain', 100, true), 'Finished'],
+  ])('%s is said on its tile', (_, record, words) => {
+    withLength();
+    if (record) progressByBook.set({ plain: record });
+    render(LibraryScreen, { mode: 'library' });
+    expect(tile(NAMES.plain)).toHaveAccessibleName(`${NAMES.plain}, ${words}`);
+    expect(tile(NAMES.plain).querySelector('.ring') !== null).toBe(record !== undefined && !record.finished);
+    expect(tile(NAMES.plain).querySelector('.status-finished') !== null).toBe(words === 'Finished');
+  });
+
+  it('Started while the length is not known', () => {
+    progressByBook.set({ plain: read('plain', 42) });
+    expect(bookStatusText(state(), get(library).books.plain!)).toBe('Started');
+  });
+
+  it('Not started and Finished take them in, Downloaded does not', () => {
+    progressByBook.set({ plain: read('plain', 5, true) });
+    downloadedIds.set(new Set(['plain']));
+    const ids = (f: LibraryFilter) => filterBooks(state(), f, '').map((b) => b.id);
+    expect(ids('finished')).toEqual(['plain']);
+    expect(ids('notStarted')).toContain('narrated');
+    expect(ids('notStarted')).not.toContain('plain');
+    expect(ids('downloaded')).toEqual([]);
+  });
+
+  it('its menu marks it finished; one that is locked has no such row', async () => {
+    const markFinished = vi.fn(async () => {});
+    setAppContext({ services: { canMerge: () => true, markFinished }, scanner: { cached: async () => ({ trees: [], old: [] }) }, getRootIds: () => [] } as unknown as AppContext);
+    render(LibraryScreen, { mode: 'library' });
+    await fireEvent.contextMenu(tile(NAMES.plain));
+    const menu = screen.getByRole('navigation', { name: 'Actions for Paper Compass' });
+    expect(within(menu).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Mark finished', 'Edit book']);
+    await fireEvent.click(within(menu).getByRole('button', { name: 'Mark finished' }));
+    expect(markFinished).toHaveBeenCalledWith('plain', true);
+    cleanup();
+    render(LibraryScreen, { mode: 'library' });
+    await fireEvent.contextMenu(tile(NAMES.locked));
+    expect(within(screen.getByRole('navigation', { name: 'Actions for Glass Orchard' })).getAllByRole('button')).toHaveLength(1);
+  });
+});
+
 describe('the sheet', () => {
-  const NEXT_PART = 'Reading comes in the next part of Bard.';
+  const NEXT_PART = 'Reading comes to the Android app in a later part of Bard.';
   const sheet = () => screen.queryByRole('dialog');
   async function show(id: string): Promise<HTMLElement> {
     render(EbookSheet);

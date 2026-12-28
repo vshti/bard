@@ -8,11 +8,14 @@ import { get } from 'svelte/store';
 import type { EditChange } from '../core/library/edits';
 import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
+import type { FilePlace } from '../core/sync/place';
 import type { Bookmark } from '../core/sync/records';
+import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
+import { EBOOK_KEY_PREFIX } from '../core/reading/ebookFiles';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
@@ -20,6 +23,7 @@ import {
   folderProblems,
   folderScans,
   library,
+  platformHas,
   progressByBook,
   signOutState,
   type AppContext,
@@ -50,7 +54,7 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 
 /** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
 const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY];
-const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
+const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EBOOK_KEY_PREFIX];
 
 export interface AppServices {
   /** Does nothing for an ebook: no place is written for one. */
@@ -65,6 +69,9 @@ export interface AppServices {
   addBookmark(bookId: string, atMs: number, note?: string): Promise<Bookmark[]>;
   editBookmark(bookId: string, id: string, note: string): Promise<Bookmark[]>;
   deleteBookmark(bookId: string, id: string): Promise<Bookmark[]>;
+  /** Plan 4.2 Task 7: a page of an ebook, under a name; `pinned` keeps it beside the text. */
+  addPageMark(bookId: string, place: FilePlace, name: string, pinned?: boolean): Promise<Bookmark[]>;
+  editPageMark(bookId: string, id: string, change: { name?: string; pinned?: boolean }): Promise<Bookmark[]>;
   /** Throws `ForgetOfflineError` when Drive can't be reached, and `PlaceAwayError`. */
   forget(bookId: string): Promise<void>;
   clearCache(): Promise<void>;
@@ -132,6 +139,11 @@ export function createServices(ctx: AppContext): AppServices {
     return true; // with a hand-over the page starts anew now
   };
 
+  const newMarkId = (): string => `bm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  /** A change of the bookmark with this id, stamped so that it wins over what other devices have. */
+  const changeMark = (bookId: string, id: string, change: Partial<Bookmark>): Promise<Bookmark[]> =>
+    editBookmarks(bookId, (list) => list.map((b) => (b.id === id ? { ...b, ...change, changedAt: new Date().toISOString() } : b)));
+
   const editBookmarks = async (bookId: string, edit: (list: Bookmark[]) => Bookmark[]) => {
     const list = edit(await ctx.sync.loadBookmarks(bookId));
     await ctx.sync.saveBookmarks(bookId, list);
@@ -155,7 +167,12 @@ export function createServices(ctx: AppContext): AppServices {
   return {
     async markFinished(bookId, finished) {
       const book = get(library).books[bookId];
-      if (book && isEbook(book)) return;
+      if (book && isEbook(book)) {
+        if (!get(platformHas).reader) return;
+        // Pages that were turned without a connection still wait to be stored: they are of a finished book now, or not.
+        const held = await ctx.local.get<{ finished: boolean }>(heldKey(bookId));
+        if (held) await ctx.local.set(heldKey(bookId), { ...held, finished });
+      }
       if (ctx.handover) await ctx.handover.ready();
       if (get(controllerState)?.bookId === bookId) {
         await ctx.controller.markFinished(finished);
@@ -179,7 +196,7 @@ export function createServices(ctx: AppContext): AppServices {
       const place = ctx.controller.currentBookId === bookId ? ctx.controller.placeAt(atMs) : { bookPositionMs: atMs };
       return editBookmarks(bookId, (list) => {
         const bm: Bookmark = {
-          id: `bm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          id: newMarkId(),
           ...place,
           createdAt: new Date().toISOString(),
         };
@@ -188,18 +205,23 @@ export function createServices(ctx: AppContext): AppServices {
       });
     },
 
-    editBookmark: (bookId, id, note) =>
-      editBookmarks(bookId, (list) =>
-        list.map((b) => (b.id === id ? { ...b, note: note.trim() || undefined } : b)),
-      ),
+    editBookmark: (bookId, id, note) => changeMark(bookId, id, { note: note.trim() || undefined }),
 
-    deleteBookmark: (bookId, id) =>
-      editBookmarks(bookId, (list) => list.map((b) => (b.id === id ? { ...b, deleted: true } : b))),
+    deleteBookmark: (bookId, id) => changeMark(bookId, id, { deleted: true }),
+
+    addPageMark: (bookId, { partFileId, partOffsetMs, bookPositionMs }, name, pinned = false) =>
+      editBookmarks(bookId, (list) => [
+        ...list,
+        { id: newMarkId(), bookPositionMs, partFileId, partOffsetMs, name, ...(pinned ? { pinned } : {}), createdAt: new Date().toISOString() },
+      ]),
+
+    editPageMark: (bookId, id, change) => changeMark(bookId, id, change),
 
     async forget(bookId) {
       const back = (await ctx.handover?.allBack()) ?? true; // or what it has would come back later
       try {
         await ctx.sync.forget(bookId);
+        await ctx.local.del(heldKey(bookId)); // else pages turned without a connection would bring it back
       } catch (err) {
         if (!back || (ctx.handover && !(await ctx.handover.owns()))) throw new PlaceAwayError();
         throw err;

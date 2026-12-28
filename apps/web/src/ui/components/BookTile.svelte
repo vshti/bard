@@ -16,7 +16,7 @@
   // One book tile: cover (or title placeholder), progress ring, download
   // status. Split out of CoverGrid so the grid loop needs no deprecated
   // `{@const}` and the derived per-book values live with the tile.
-  // Plan 4.1 Task 6: an ebook's says what it is, and nothing of listening.
+  // Plan 4.1 Task 6: an ebook's says what it is, and nothing of listening; where it can be read, also how far.
   let {
     book,
     shape = 'square',
@@ -36,18 +36,18 @@
   let tileEl = $state<HTMLElement | null>(null);
 
   const ebook = $derived(isEbook(book));
-  const rec = $derived(ebook ? undefined : $progressByBook[book.id]);
+  const rec = $derived(ebook && !$platformHas.reader ? undefined : $progressByBook[book.id]);
   const totalMs = $derived(bookTotalMs({ index: $indexEntries }, book.id));
   const pct = $derived(rec && totalMs > 0 ? Math.min(1, Math.max(0, placeMs(rec, $indexEntries[book.id]?.parts) / totalMs)) : 0);
-  const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook }, book));
+  const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook, reader: $platformHas.reader }, book));
   const downloaded = $derived($downloadedIds.has(book.id));
   const dl = $derived($downloadStates[book.id]);
 
   // Plan 1.2 Task 10 (H2): ✓ finished first, then ⬇ downloaded, ☁ otherwise;
   // a download in progress shows its percentage, a failed one shows !.
   const badge = $derived.by(() => {
-    if (ebook) return null;
     if (rec?.finished) return { icon: 'check' as const, cls: 'finished' };
+    if (ebook) return null;
     if (!$platformHas.downloads) return null; // every book is streamed: that says nothing
     if (downloaded) return { icon: 'download' as const, cls: 'downloaded' };
     if (dl?.state === 'downloading') {

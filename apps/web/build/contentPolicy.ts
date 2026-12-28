@@ -1,0 +1,38 @@
+import type { Plugin } from 'vite';
+
+/**
+ * What Bard's page may load and run (plan 4.2 Task 1). Pages of books are shown
+ * in frames made from blobs, and those take this policy over: it holds even if
+ * something in a book got past `core/reading/clean.ts`.
+ *
+ * The sign-in goes to Google as a whole page, so it needs no entry.
+ */
+export const POLICY = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+  // Svelte sets styles on elements; book pages bring theirs as blobs.
+  "style-src 'self' 'unsafe-inline' blob:",
+  "font-src 'self' blob: data:",
+  // Covers found on the web: Open Library sends them on to the Internet Archive.
+  "img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org",
+  "media-src 'self' blob:",
+  "connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org",
+  'frame-src blob:',
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+
+/** Puts the policy first in the head of the built page. The dev server puts scripts into the page, so it has none. */
+export function contentPolicy(on: boolean): Plugin {
+  return {
+    name: 'bard-content-policy',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: () => (on ? [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY }, injectTo: 'head-prepend' }] : []),
+    },
+  };
+}

@@ -15,6 +15,7 @@ export class BadZipError extends Error {
 export interface ZipFile {
   names(): string[];
   has(name: string): boolean; // exact, else percent-decoded
+  size(name: string): number; // unpacked, as the file says; 0 without the entry
   read(name: string, most?: number): Promise<Uint8Array>; // most: 32 MiB unpacked
 }
 
@@ -201,6 +202,7 @@ export async function openZip(reader: RangeReader): Promise<ZipFile> {
   return {
     names: () => [...entries.keys()],
     has: (name) => find(name) !== undefined,
+    size: (name) => find(name)?.size ?? 0,
     async read(name, most = DEFAULT_MOST) {
       const entry = find(name);
       if (!entry) throw new BadZipError('entry missing');

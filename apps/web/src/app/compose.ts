@@ -7,6 +7,7 @@
  * what the first screen needs. Every platform passes its own implementations:
  * the web's are `webPlatform` (`./web`).
  */
+import { createReading } from './reading';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
 import { isEbook, type Book, type DriveNode, type Library, type Overrides } from '../core/types';
@@ -186,7 +187,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   let lastRootIds = await local.get<string>('library-root').then((id) => (id ? [id] : []));
   const sync = new SyncEngine(remote, local, device, deps.now, (bookId) => {
     const entry = books.rawEntry(bookId);
-    return entry && partsOfEntry(entry);
+    return entry?.ebook ? ctx.reading.partsOf(bookId) : entry && partsOfEntry(entry);
   });
   const scanner = new LibraryScanner(drive, local);
   const index = new LibraryIndex(remote, local, drive);
@@ -276,7 +277,18 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   );
 
   // Plan 1.2 Task 0: `SyncEngine.flush()` is already serialized; one layer.
-  const requestFlush = (): Promise<void> => sync.flush().catch(() => {});
+  let pagesTimer: ReturnType<typeof setTimeout> | undefined;
+  const requestFlush = (): Promise<void> => {
+    clearTimeout(pagesTimer);
+    return sync.flush().catch(() => {});
+  };
+  replaceDisposer('pages', () => clearTimeout(pagesTimer));
+  /** Plan 4.2: whoever turns page after page sends the last one only, unless Bard is about to go. */
+  const flushAfterPages = (): void => {
+    clearTimeout(pagesTimer);
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') void requestFlush();
+    else pagesTimer = setTimeout(() => void requestFlush(), PAGES_REST_MS);
+  };
 
   // Every local write updates the UI's progress map (#10) and goes to Drive (#1).
   replaceDisposer(
@@ -292,7 +304,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           return next;
         });
       }
-      if (auth.state() === 'signed-in') void requestFlush();
+      if (auth.state() !== 'signed-in') return;
+      if (c.kind === 'progress' && books.rawEntry(c.record.bookId)?.ebook) flushAfterPages();
+      else void requestFlush();
     }),
   );
 
@@ -383,6 +397,19 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sync,
     downloads,
     controller,
+    reading: createReading({
+      local,
+      drive,
+      sync,
+      index,
+      rawBook: (bookId) => books.rawBook(bookId),
+      rawEntry: (bookId) => books.rawEntry(bookId),
+      addEntry: (entry) => books.addEntry(entry),
+      known: (bookId) => get(progressByBook)[bookId],
+      follow: () => get(settings).followLastPosition,
+      now: () => (deps.now?.() ?? new Date()).getTime(),
+      flush: requestFlush,
+    }),
     edits,
     books,
     loadEdits,
@@ -520,6 +547,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         index: get(indexEntries),
         progress: get(progressByBook),
         downloaded: get(downloadedIds),
+        reader: get(platformHas).reader,
       });
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
@@ -563,7 +591,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ownKey: auth.needsCredentials,
     wave: player.canVisualize ?? true,
     phoneSettings: !!ctx.handover,
+    reader: !ctx.handover, // plan 4.5 brings it to the phone's app
   });
+  replaceDisposer('reading', () => ctx.reading.close());
 
   // Auth state → store (covers the auth ctor's initial reload()).
   authState.set(auth.state());
@@ -707,6 +737,8 @@ async function hydrateDownloads(ctx: AppContext): Promise<void> {
   downloadedIds.set(downloaded);
 }
 
+/** Plan 4.2: a page counts as read here at once, and goes to Drive when no other has followed for so long. */
+const PAGES_REST_MS = 3000;
 /** How long opening a book may wait for its files to be listed again, like the reads that decide a position. */
 const LOOK_AGAIN_MS = 15_000;
 /** Plan 3.1: how often a tapped book is opened anew when the native part gave no answer. */

@@ -16,7 +16,8 @@ export type Route =
   | { name: 'downloads' }
   | { name: 'settings' }
   | { name: 'folders' }
-  | { name: 'player' };
+  | { name: 'player' }
+  | { name: 'read'; bookId: string };
 
 const SETUP_STEPS: readonly SetupStepName[] = ['key', 'signin', 'folder'];
 
@@ -39,10 +40,24 @@ export function parseRoute(hash: string): Route {
       return { name: parts[1] === 'folders' ? 'folders' : 'settings' };
     case 'player':
       return { name: 'player' };
+    case 'read': {
+      const bookId = decoded(parts[1]);
+      return bookId ? { name: 'read', bookId } : { name: 'home' };
+    }
     case 'series':
       return parts[1] ? { name: 'series', seriesId: parts[1] } : { name: 'series' };
     default:
       return { name: 'home' };
+  }
+}
+
+export const readerHash = (bookId: string): string => `#/read/${encodeURIComponent(bookId)}`;
+
+function decoded(part: string | undefined): string {
+  try {
+    return decodeURIComponent(part ?? '');
+  } catch {
+    return ''; // typed by hand
   }
 }
 

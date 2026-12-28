@@ -46,6 +46,12 @@ const textOf = async (files: string[]): Promise<Array<[string, string]>> =>
 
 it('the GITHUB_PAGES build contains no FakeDrive, demo/audio, Capacitor, BardNative, hand-over or makeEpub', async () => {
   await withBuild('production', async (files) => {
+    // Plan 4.2 Task 1: the policy is there once, first in the head, and the page's encoding still early enough.
+    const page = await readFile(files.find((f) => /[\\/]index\.html$/.test(f))!, 'utf8');
+    expect(page).toMatch(/<head>\s*<meta http-equiv="Content-Security-Policy" content="default-src/);
+    expect(page.split('Content-Security-Policy')).toHaveLength(2);
+    expect(page.indexOf('charset=')).toBeLessThan(1000);
+    expect(page).not.toMatch(/<script(?![^>]* src=)/);
     expect(files.some((f) => /demo[\\/]audio/.test(f))).toBe(false);
     for (const [f, text] of await textOf(files)) {
       expect(text, f).not.toMatch(/FakeDrive/);
@@ -64,6 +70,8 @@ it('the android-demo build sends Drive to the PC and has no service worker', asy
     expect(files.some((f) => /[\\/]sw\.js$/.test(f))).toBe(false);
     const texts = await textOf(files);
     expect(texts.some(([, t]) => t.includes('10.0.2.2:5190'))).toBe(true);
+    // The Android app has no reader yet, so its page has no policy (plan 4.5 brings both). Its chapters have theirs.
+    expect(texts.some(([f, t]) => f.endsWith('.html') && t.includes('Content-Security-Policy'))).toBe(false);
   });
 }, 120_000);
 

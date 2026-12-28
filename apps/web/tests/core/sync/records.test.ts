@@ -82,3 +82,21 @@ test('sortEntries: an unreadable date is the oldest and never disturbs the rest'
     '',
   ]);
 });
+
+/** Plan 4.2 Task 7: names and pins change after the bookmark was made. */
+test('mergeBookmarks: the later change wins, in either order; without one, as before', () => {
+  const made = bm('b1', 0, { name: 'Map' });
+  const renamed = { ...made, name: 'The coast', changedAt: '2026-12-28T10:00:00.000Z' };
+  const pinned = { ...renamed, pinned: true, changedAt: '2026-12-28T11:00:00.000Z' };
+  for (const [x, y] of [[made, renamed], [renamed, made]] as const) expect(mergeBookmarks([x], [y])).toEqual([renamed]);
+  for (const [x, y] of [[pinned, renamed], [renamed, pinned]] as const) expect(mergeBookmarks([x], [y])).toEqual([pinned]);
+});
+
+test('mergeBookmarks: an older Bard, which knows no changedAt, loses no name and its deletion counts', () => {
+  const pinned = bm('b1', 0, { name: 'Map', pinned: true, changedAt: '2026-12-28T11:00:00.000Z' });
+  // It adds one of its own and writes the whole list back.
+  expect(mergeBookmarks([pinned], [pinned, bm('b2', 5)])).toEqual([pinned, bm('b2', 5)]);
+  const deleted = { ...bm('b1', 0), deleted: true };
+  expect(mergeBookmarks([pinned], [deleted])[0]).toMatchObject({ deleted: true });
+  expect(mergeBookmarks([deleted], [pinned])[0]).toMatchObject({ deleted: true });
+});

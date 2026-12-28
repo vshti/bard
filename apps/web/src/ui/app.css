@@ -280,6 +280,26 @@ body {
   }
 }
 
+/* The code of the reader didn't come. What is under it is hidden, and may be scrolled. */
+.no-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 13;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--bg);
+}
+
+.no-reader p {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+
 /* ---------------------------------------------------------------- primitives */
 
 .notice {
@@ -663,6 +683,12 @@ select {
   width: 34px;
   height: 34px;
   transform: rotate(-90deg);
+}
+
+/* An ebook has what it is in that corner. */
+.ebook-kind ~ .ring {
+  top: 8px;
+  bottom: auto;
 }
 
 .ring-bg {

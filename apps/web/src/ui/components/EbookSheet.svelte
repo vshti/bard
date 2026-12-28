@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Plan 4.1 Task 6: what a tap on an ebook shows, once at the app root, until
-  // Bard can open one. Like a page it takes a step of the browser's history,
+  // Plan 4.1 Task 6: what a tap on an ebook shows where it can't be read, once at the
+  // app root. Like a page it takes a step of the browser's history,
   // so that Back closes it there too.
   import { onMount } from 'svelte';
   import { indexEntries, library, shownEbook } from '../stores/app';
   import { ebookLockText, formatLength } from '../libraryView';
+  import { dropLeftStep, historyStep } from '../historyStep';
   import CoverArt from './CoverArt.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -22,26 +23,11 @@
     if ($shownEbook !== null && !open) close();
   });
 
-  /**
-   * A reload with the sheet open left its step, which Back would only take away. One is left too when another
-   * screen is opened from outside the sheet; coming back to that is harmless, for it shows the screen it was opened on.
-   */
   onMount(() => {
-    if (history.state?.ebookSheet && $shownEbook === null) history.back();
+    if ($shownEbook === null) dropLeftStep('ebookSheet');
   });
 
-  $effect(() => {
-    if (!open) return;
-    history.pushState({ ebookSheet: true }, '');
-    window.addEventListener('popstate', close);
-    window.addEventListener('hashchange', close); // to another screen, from outside the sheet
-    return () => {
-      window.removeEventListener('popstate', close);
-      window.removeEventListener('hashchange', close);
-      // Closed otherwise, its step goes. After Back, or on another screen, this one isn't it any more.
-      if (history.state?.ebookSheet) history.back();
-    };
-  });
+  $effect(() => (open ? historyStep('ebookSheet', close) : undefined));
 </script>
 
 <Sheet {open} title={book?.title} onClose={close}>
@@ -51,7 +37,7 @@
       <div>
         {#if entry?.meta.author}<p>{entry.meta.author}</p>{/if}
         {#if narrationMs}<p>{formatLength(narrationMs)} of narration</p>{/if}
-        <p class="ebook-note">{ebookLockText(entry) || 'Reading comes in the next part of Bard.'}</p>
+        <p class="ebook-note">{ebookLockText(entry) || 'Reading comes to the Android app in a later part of Bard.'}</p>
       </div>
     </div>
   {/if}

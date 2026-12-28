@@ -1,0 +1,551 @@
+/* Plan 4.2: the reader (docs/mockups/ebooks-canvas). It takes the page's colours, which `look.ts` holds, and hands
+ * them to the sheets inside it by the names those know. */
+
+html.reader-open {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.reader {
+  --surface-solid: var(--bar);
+  --surface: var(--bar);
+  --text: var(--ink);
+  --text-dim: var(--ink-dim);
+  --glass: color-mix(in srgb, var(--ink) 7%, transparent);
+  --glass-strong: color-mix(in srgb, var(--ink) 14%, transparent);
+  --glass-border: var(--line);
+  --accent: var(--acc);
+  --tint-on: var(--acc);
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--ink);
+  color-scheme: dark;
+  font-size: 15px;
+  overscroll-behavior: none;
+}
+
+.reader.light {
+  color-scheme: light;
+}
+
+.reader.pane-below {
+  --below: 50%;
+}
+
+.reader.pane-beside {
+  --beside: min(420px, 50%);
+}
+
+.reader button {
+  min-height: 44px;
+}
+
+.reader-page {
+  position: absolute;
+  inset: 0 var(--beside, 0px) var(--below, 0px) 0;
+  padding: calc(64px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(44px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  box-sizing: border-box;
+  outline: none;
+  touch-action: pan-y;
+}
+
+.pane-below .reader-page {
+  padding-bottom: 44px;
+}
+
+.reader-pager {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.reader-head {
+  position: absolute;
+  inset: 0 var(--beside, 0px) auto 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 60px;
+  padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
+  background: var(--page);
+}
+
+.reader-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.reader .reader-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.reader .reader-icon.on {
+  color: var(--acc);
+}
+
+.reader-bottom {
+  position: absolute;
+  inset: auto var(--beside, 0px) var(--below, 0px) 0;
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  pointer-events: none;
+}
+
+.reader-bottom > * {
+  pointer-events: auto;
+}
+
+.reader-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.reader-line.resting {
+  height: 40px;
+  padding: 0 calc(16px + env(safe-area-inset-right)) env(safe-area-inset-bottom) 16px;
+  background: var(--page);
+  /* A tap here is one on the page, and only the way back is a button. */
+  pointer-events: none;
+}
+
+.reader-line.resting button {
+  pointer-events: auto;
+}
+
+.reader-foot {
+  --aside: max(20px, 50% - 280px);
+  box-sizing: border-box;
+  padding: 12px var(--aside) calc(8px + env(safe-area-inset-bottom));
+  background: var(--page);
+  border-top: 1px solid var(--line);
+}
+
+.pane-below .reader-foot,
+.pane-below .reader-line.resting {
+  padding-bottom: 0;
+}
+
+.reader-progress {
+  height: 3px;
+  margin: 8px 0 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.reader-progress > div {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--acc);
+}
+
+.reader-tools {
+  display: flex;
+  justify-content: space-between;
+}
+
+.reader .reader-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 10px 0 0;
+  background: none;
+  color: var(--acc);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.reader-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  max-width: 560px;
+  box-sizing: border-box;
+  margin: 0 auto 8px;
+  width: calc(100% - 24px);
+  padding: 6px 6px 6px 16px;
+  border-radius: 14px;
+  background: var(--bar);
+  border: 1px solid var(--line);
+}
+
+.reader-bar > span {
+  flex: 1 1 150px;
+}
+
+.reader .reader-strong {
+  background: var(--acc);
+  color: var(--on-acc);
+  font-weight: 600;
+}
+
+.reader .reader-outlined {
+  background: none;
+  border-color: var(--line);
+}
+
+.reader-message {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(320px, 86%);
+  height: fit-content;
+  text-align: center;
+}
+
+.reader-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ---- sheets */
+
+.reader-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reader .reader-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: start;
+}
+
+.reader .reader-row.current {
+  color: var(--acc);
+  font-weight: 600;
+}
+
+.reader-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reader-row-name small {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.reader-row-name b {
+  color: var(--acc);
+}
+
+.reader-row-page {
+  color: var(--ink-dim);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.reader .reader-hit {
+  font-size: 14px;
+}
+
+.reader-group {
+  margin: 14px 0 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+.reader-note {
+  margin: 10px 0;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.reader-search,
+.reader-rename input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--page);
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px; /* smaller, and an iPhone zooms in */
+}
+
+.reader-mark-now {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.reader-mark-now button {
+  flex: 1;
+  min-height: 46px;
+  border-radius: 12px;
+}
+
+.reader-mark {
+  display: flex;
+  align-items: center;
+  min-height: 58px;
+}
+
+.reader-rename {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+}
+
+.reader-rename input {
+  flex: 1;
+  min-width: 0;
+}
+
+.reader-leaving {
+  overflow-wrap: anywhere;
+}
+
+.reader-leave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  border-radius: 12px;
+  text-decoration: none;
+}
+
+/* ---- the look */
+
+.look-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.look-name {
+  flex: 0 0 64px;
+  font-size: 14px;
+  color: var(--ink-dim);
+}
+
+.look-group {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--glass);
+  overflow: hidden;
+}
+
+.look-fonts {
+  flex-wrap: wrap;
+}
+
+.look-group button {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font-size: 14px;
+}
+
+.look-group button[aria-pressed='true'] {
+  background: var(--acc);
+  color: var(--on-acc);
+  font-weight: 600;
+}
+
+.look-size {
+  align-self: center;
+  min-width: 40px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.look-small {
+  font-size: 14px;
+}
+
+.look-large {
+  font-size: 22px;
+}
+
+.look-colours {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  flex: 1;
+  gap: 8px;
+}
+
+.look-colours button {
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+.look-colours button[aria-pressed='true'] {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 1px var(--acc);
+}
+
+.look-own {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.look-own input {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--acc);
+}
+
+/* ---- a picture, and pinned pages */
+
+.reader-picture {
+  position: absolute;
+  inset: 0;
+  z-index: 45;
+  background: var(--page);
+}
+
+.reader-picture-area {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.reader-picture-area img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.reader .reader-picture > button {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: calc(8px + env(safe-area-inset-right));
+  border-radius: 50%;
+  background: var(--bar);
+}
+
+.reader-pane {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--below);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--page);
+  border-top: 1px solid var(--line);
+}
+
+.pane-beside .reader-pane {
+  inset: 0 0 0 auto;
+  width: var(--beside);
+  height: auto;
+  padding-top: env(safe-area-inset-top);
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
+
+.reader-pane-head {
+  display: flex;
+  align-items: center;
+  background: var(--bar);
+}
+
+.reader-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.reader-tabs button {
+  flex: none;
+  max-width: 180px;
+  height: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--ink-dim);
+}
+
+.reader-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--acc);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.reader-pane-page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto hidden;
+}
+
+.reader-pane-view {
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+}
+
+.reader-pane-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.reader-pane-foot button {
+  background: none;
+  color: var(--acc);
+  font-weight: 600;
+}

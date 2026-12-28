@@ -19,6 +19,8 @@ export type IconName =
   | 'back'
   | 'forward'
   | 'chevron-down'
+  | 'letters'
+  | 'pin'
   | 'list'
   | 'more'
   | 'moon'
@@ -50,6 +52,8 @@ export type IconName =
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
+  'letters',
+  'pin',
   'home',
   'library',
   'series',
@@ -214,6 +218,9 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   // Buttons and badges that used to be symbol characters (owner rule, 2026-12-22).
   'chevron-left': ['M14.5 6 L9 12 L14.5 18'],
   'chevron-right': ['M9.5 6 L15 12 L9.5 18'],
+  // "Aa", and a drawing pin.
+  letters: ['M3.5 18 L8.5 6 L13.5 18', 'M5.3 14 H11.7', 'M20.5 12 V18', 'M20.5 15 A2.8 2.8 0 1 1 14.9 15 A2.8 2.8 0 1 1 20.5 15 Z'],
+  pin: ['M9 4 H15 L14.3 10 L17.5 13.5 H6.5 L9.7 10 Z', 'M12 13.5 V20'],
   close: ['M6.5 6.5 L17.5 17.5', 'M17.5 6.5 L6.5 17.5'],
   refresh: ['M19 12 A7 7 0 1 1 16.5 6.6', 'M17.2 3 V7.2 H13'],
   undo: ['M5.5 9.5 H14 C17 9.5 19 11.5 19 14.2 C19 17 17 19 14 19 H9', 'M9.5 5.5 L5.5 9.5 L9.5 13.5'],

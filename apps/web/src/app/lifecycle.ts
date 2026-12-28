@@ -75,6 +75,44 @@ export async function recheckOpenBook(ctx: AppContext): Promise<void> {
 }
 
 /**
+ * Plan 4.2 Task 4: tells the open ebook when the device may have slept, so that Drive is asked before a page
+ * turned now counts more than one read elsewhere.
+ */
+function watchReading(ctx: AppContext): () => void {
+  const { reading } = ctx;
+  if (!reading) return () => {};
+  /** The window lost the focus. Not to the book's own frame, which the browser tells in the same way. */
+  let away = false;
+  let checking: ReturnType<typeof setTimeout> | undefined;
+  const onVisibility = (): void => (document.visibilityState === 'hidden' ? reading.asleep() : reading.woke());
+  const onShow = (e: PageTransitionEvent): void => {
+    if (e.persisted) reading.woke();
+  };
+  const onBlur = (): void => {
+    checking = setTimeout(() => (away ||= !document.hasFocus()));
+  };
+  const onFocus = (): void => {
+    clearTimeout(checking);
+    if (away) reading.woke();
+    away = false;
+  };
+  const onOnline = (): void => reading.online();
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pageshow', onShow);
+  window.addEventListener('blur', onBlur);
+  window.addEventListener('focus', onFocus);
+  window.addEventListener('online', onOnline);
+  return () => {
+    clearTimeout(checking);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pageshow', onShow);
+    window.removeEventListener('blur', onBlur);
+    window.removeEventListener('focus', onFocus);
+    window.removeEventListener('online', onOnline);
+  };
+}
+
+/**
  * Plan 1.1 Task 4 (#7): lifecycle wiring. Hiding or leaving the page saves
  * the position and flushes; coming back online flushes; coming back to the
  * foreground re-checks the open (paused) book for moves made elsewhere.
@@ -137,10 +175,12 @@ export function installLifecycle(ctx: AppContext): () => void {
     window.addEventListener('pagehide', saveAndFlush);
   }
   window.addEventListener('online', onOnline);
+  const stopReading = watchReading(ctx);
   window.addEventListener('focus', lookAgain);
   const timer = setInterval(lookAgain, LOOK_INTERVAL_MS);
   return () => {
     disposed = true;
+    stopReading();
     clearInterval(timer);
     window.removeEventListener('focus', lookAgain);
     document.removeEventListener('visibilitychange', onVisibility);

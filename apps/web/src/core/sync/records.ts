@@ -52,7 +52,12 @@ export interface Bookmark {
   partFileId?: string;
   partOffsetMs?: number;
   note?: string;
+  /** Plan 4.2: of a page in an ebook: what it is called, and whether it is kept beside the text. */
+  name?: string;
+  pinned?: boolean;
   createdAt: string;
+  /** Set by every change since plan 4.2: of two versions the later change wins. */
+  changedAt?: string;
   deleted?: boolean;
 }
 
@@ -133,7 +138,9 @@ function mergeBookmark(x: Bookmark, y: Bookmark): Bookmark {
 function wins(x: Bookmark, y: Bookmark): Bookmark {
   if (x.deleted && !y.deleted) return x;
   if (y.deleted && !x.deleted) return y;
-  // Same deletedness: the newer createdAt wins; ties keep x (stable order).
+  const [xAt, yAt] = [x.changedAt ?? '', y.changedAt ?? ''];
+  if (xAt !== yAt) return yAt > xAt ? y : x;
+  // Never changed, or by an older Bard: the newer createdAt wins; ties keep x (stable order).
   return y.createdAt > x.createdAt ? y : x;
 }
 

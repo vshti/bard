@@ -25,7 +25,7 @@ vi.mock('../../src/ui/stores/app', async (importOriginal) => {
   return { ...actual, startApp: vi.fn(async () => {}), getAppContext: () => h.ctx };
 });
 
-const ANDROID = { downloads: true, ownKey: false, wave: false, phoneSettings: true };
+const ANDROID = { downloads: true, ownKey: false, wave: false, phoneSettings: true, reader: false };
 const WOK: Book = {
   id: 'wok', kind: 'folder', title: 'The Way of Kings', seriesId: null, seriesIndex: null, sidecars: {},
   parts: [{ fileId: 'f', name: 'a.m4b', ext: 'm4b', size: 9 }],
