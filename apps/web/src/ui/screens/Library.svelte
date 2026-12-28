@@ -63,7 +63,6 @@ const libState = $derived({
   index: $indexEntries,
   progress: $progressByBook,
   downloaded: $downloadedIds,
-  reader: $platformHas.reader,
 } satisfies LibraryState);
 const isHome = $derived(mode === 'home');
 const showHero = $derived(isHome);

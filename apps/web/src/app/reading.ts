@@ -6,12 +6,12 @@
 import { get, writable, type Readable } from 'svelte/store';
 import { chapterBody, countChapters, guessChapters } from '../core/reading/bookText';
 import { bookSource } from '../core/reading/bookSource';
-import { NotOnDeviceError, openEbookFiles, type EbookFiles } from '../core/reading/ebookFiles';
+import { dropEbook, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts, type EbookFiles } from '../core/reading/ebookFiles';
 import { buildNarration, Narration, type NarrationTable } from '../core/reading/narration';
-import { ReadingPlace } from '../core/reading/readingPlace';
+import { heldIn, ReadingPlace } from '../core/reading/readingPlace';
 import { partsOf, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { noteFrom, type Note } from '../core/reading/notes';
-import { driveRangeReader } from '../core/media/rangeReader';
+import { driveRangeReader, type RangeReader } from '../core/media/rangeReader';
 import type { DriveClient } from '../core/drive/driveClient';
 import { inTime } from '../core/drive/timeLimit';
 import { partsKeyOf, type IndexEntry, type LibraryIndex } from '../core/library/index';
@@ -73,12 +73,30 @@ export interface Reading {
   narrationOf(bookId: string): Promise<Narration>;
   /** The same if it is at hand already. */
   heard(bookId: string): Narration | undefined;
+  /**
+   * Plan 4.5: keeps the texts, fonts and pictures of a book on this device; `narration`: the table of its narration too.
+   * Resolves with which version it was, and its size. Rejects with `UnreadableError`, `NoRoomError`, and the signal's reason.
+   */
+  keep(bookId: string, how: { signal: AbortSignal; narration: boolean; onProgress(done: number, total: number): void }): Promise<{ key: string; bytes: number }>;
+  /** How much that would be, if Drive or this device can say it. */
+  sizeOf(bookId: string): Promise<number>;
+  isOpen(bookId: string): boolean;
+  /** On the page is a version from before the one that Drive has by now. */
+  showsOlder(bookId: string): boolean;
   /** The files of the book by which its places are told apart, if they are known: for the sync engine. */
   partsOf(bookId: string): BookParts | undefined;
   /** The device woke, or Bard came back on the screen. */
   woke(): void;
   asleep(): void;
+  /**
+   * Plan 4.5: Bard has left the screen of the phone, and the native part has the place from now on. Resolves once the
+   * page's own is stored. `back`: it has given it back.
+   */
+  away(): Promise<void>;
+  back(): Promise<void>;
   online(): void;
+  /** A page that was turned here without a connection, and that nobody is asked about. */
+  heldOf(bookId: string): Promise<{ place: FilePlace; at: string } | null>;
   close(): void;
 }
 
@@ -97,8 +115,13 @@ export interface ReadingDeps {
   flush(): Promise<void>;
   /** Whether its narration plays: then the place is the voice's. */
   isSpoken?(bookId: string): boolean;
+  /** Plan 4.5: Bard is off the screen, or has only just come back: the place is the native part's. */
+  isAway?(): boolean;
   /** Before its place is looked up: what the player still has to store. */
   beforeStart?(bookId: string): Promise<void>;
+  /** Plan 4.5: a page is held on this device, or no longer. */
+  onHeld?(): void;
+  onClosed?(): void;
   /** A narration was read. */
   onNarration?(bookId: string, narration: Narration): void;
 }
@@ -125,6 +148,13 @@ export function createReading(deps: ReadingDeps): Reading {
 
   let open: { bookId: string; found: Found; place: ReadingPlace; parts(): BookParts; close(): void; fetchRest(): void } | null = null;
 
+  /** The library may list an older file, or none of its size. */
+  const readerOf = (fileId: string) => async (): Promise<RangeReader> => {
+    const { size } = await asked(() => deps.drive.getFile(fileId));
+    const drive = { readRange: (id: string, at: number, length: number) => asked((signal) => deps.drive.readRange(id, at, length, signal)) };
+    return driveRangeReader(drive, { id: fileId, size: Number(size ?? 0) });
+  };
+
   async function find(bookId: string): Promise<Found> {
     const book = deps.rawBook(bookId);
     if (!book?.epub) throw new UnreadableError('gone');
@@ -135,16 +165,7 @@ export function createReading(deps: ReadingDeps): Reading {
     try {
       const { EPUB } = await import('../vendor/foliate-js/epub');
       files = await openEbookFiles(
-        {
-          local: deps.local,
-          // The library may list an older file, or none of its size.
-          reader: async () => {
-            const { size } = await asked(() => deps.drive.getFile(fileId));
-            const drive = { readRange: (id: string, at: number, length: number) => asked((signal) => deps.drive.readRange(id, at, length, signal)) };
-            return driveRangeReader(drive, { id: fileId, size: Number(size ?? 0) });
-          },
-          now: deps.now,
-        },
+        { local: deps.local, reader: readerOf(fileId), now: deps.now },
         { id: bookId, key: partsKeyOf(book) },
       );
       engine = await new EPUB(bookSource(files)).init();
@@ -189,9 +210,11 @@ export function createReading(deps: ReadingDeps): Reading {
       goTo,
       reachable: (signal) => deps.drive.reachable(signal),
       now: deps.now,
+      onHeld: deps.onHeld,
     });
     await deps.beforeStart?.(bookId);
-    const start = await place.start(deps.known(bookId), { resting: deps.isSpoken?.(bookId) ?? false });
+    const begunAway = deps.isAway?.() ?? false;
+    const start = await place.start(deps.known(bookId), { resting: begunAway || (deps.isSpoken?.(bookId) ?? false) });
 
     // ---- in the background: the lengths, then the rest of the book for reading without a connection
     const closing = new AbortController();
@@ -255,12 +278,22 @@ export function createReading(deps: ReadingDeps): Reading {
         engine.destroy();
         if (open === mine) open = null;
         void deps.flush();
+        deps.onClosed?.();
       },
     };
     open?.close();
     open = mine;
+    if (begunAway && !deps.isAway?.()) void back();
     void fetchRest();
     return { book, files, engine, chapters, toc, place, start, placeOf, noteAt: notesIn(files, engine, found.sections), headingOf, close: mine.close };
+  }
+
+  /** Counts how often Bard has left the screen or come back. */
+  let visits = 0;
+  /** Not while its narration plays: then the voice has the place. */
+  async function back(): Promise<void> {
+    visits++;
+    if (open && !deps.isSpoken?.(open.bookId)) await open.place.takeBack(undefined, { follow: true });
   }
 
   // ---- the narration (plan 4.3): of the book asked for last, and of the one that plays
@@ -273,6 +306,33 @@ export function createReading(deps: ReadingDeps): Reading {
     const n = narrated.get(bookId);
     return (n?.key === keyOf(bookId) && n.at) || undefined;
   };
+
+  async function keep(bookId: string, { signal, narration, onProgress }: Parameters<Reading['keep']>[1]): Promise<{ key: string; bytes: number }> {
+    const found = await find(bookId);
+    const { book, files, engine, sections } = found;
+    try {
+      signal.throwIfAborted();
+      const bytes = await files.keepAll(signal, onProgress);
+      if (!keptChapters(found)) {
+        const chapters = await countChapters(files, sections, signal);
+        await files.rememberChapters(chapters);
+        tellLength(book, chapters);
+      }
+      if (narration && deps.rawEntry(bookId)?.ebook?.narrated) {
+        await readNarration(bookId).catch((err: unknown) => {
+          // It can be read all the same.
+          if (!(err instanceof UnreadableError) || err.why === 'offline') throw err;
+        });
+      }
+      signal.throwIfAborted();
+      return { key: partsKeyOf(book), bytes };
+    } catch (err) {
+      if (signal.aborted || err instanceof UnreadableError || err instanceof NoRoomError) throw err;
+      throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
+    } finally {
+      engine.destroy();
+    }
+  }
 
   async function readNarration(bookId: string): Promise<Narration> {
     const isOpen = open?.bookId === bookId ? open.found : null;
@@ -340,17 +400,33 @@ export function createReading(deps: ReadingDeps): Reading {
     open: openBook,
     narrationOf,
     heard,
+    keep,
+    async sizeOf(bookId) {
+      const book = deps.rawBook(bookId);
+      if (!book?.epub) throw new UnreadableError('gone');
+      return sizeOfTexts({ local: deps.local, reader: readerOf(book.epub.fileId) }, { id: bookId, key: partsKeyOf(book) });
+    },
+    isOpen: (bookId) => open?.bookId === bookId,
+    showsOlder: (bookId) => open?.bookId === bookId && (open.found.files.isOld || partsKeyOf(open.found.book) !== keyOf(bookId)),
     partsOf: (bookId) => heard(bookId)?.parts ?? (open?.bookId === bookId ? open.parts() : undefined),
     woke() {
       open?.place.woke();
       open?.fetchRest();
     },
     asleep: () => open?.place.asleep(),
+    async away() {
+      const visit = ++visits;
+      await open?.place.done();
+      // A slow disk: Bard is back already, and the page has the place.
+      if (visit === visits) await open?.place.rest();
+    },
+    back,
     online() {
       deafUntil = 0;
       open?.place.online();
       open?.fetchRest();
     },
+    heldOf: (bookId) => heldIn(deps.local, bookId),
     close: () => open?.close(),
   };
 }

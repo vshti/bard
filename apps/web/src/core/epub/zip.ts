@@ -19,6 +19,8 @@ export interface Located {
   size: number;
   /** 0: as they are. 8: packed with deflate. */
   method: 0 | 8;
+  /** The size of the whole file. Absent in what an earlier Bard kept. */
+  of?: number;
 }
 
 export interface ZipFile {
@@ -237,7 +239,7 @@ export async function openZip(reader: RangeReader): Promise<ZipFile> {
       const entry = find(name);
       if (!entry) throw new BadZipError('entry missing');
       const { start } = await locateEntry(reader, entry, 0);
-      return { at: start, packed: entry.packed, size: entry.size, method: entry.method as 0 | 8 };
+      return { at: start, packed: entry.packed, size: entry.size, method: entry.method as 0 | 8, of: reader.size };
     },
   };
 }

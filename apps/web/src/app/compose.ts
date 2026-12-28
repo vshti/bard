@@ -7,12 +7,13 @@
  * what the first screen needs. Every platform passes its own implementations:
  * the web's are `webPlatform` (`./web`).
  */
+import { EbookDownloads } from './ebookDownloads';
 import { createReading } from './reading';
 import { createDictionary } from './dictionary';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
-import { isEbook, type Book, type DriveNode, type Library, type Overrides } from '../core/types';
+import { isEbook, type Book, type DriveNode, type EpubFile, type Library, type Overrides } from '../core/types';
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
 import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
@@ -28,6 +29,7 @@ import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
   Auth,
   BackButton,
+  SystemBarsOver,
   Downloads,
   FileSinkFactory,
   Handover,
@@ -75,9 +77,13 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { createShownBooks, type ShownBooks } from './shownBooks';
+import { inTime } from '../core/drive/timeLimit';
 import { createVoice, heldPage, takeHeldPage } from './voice';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
+
+/** So long a page waits for the place that was heard with Bard off the screen. */
+const PLACE_BACK_MS = 3000;
 
 /** Player surface `bootstrap()` needs: platform player + effect toggles. */
 export type AppPlayer = PlatformPlayer & {
@@ -102,11 +108,13 @@ export interface PlatformImpl {
   /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
   /** Plan 4.3: the same for the sound inside an ebook. */
-  narrationSources?(epubId: string, audio: AudioFile[]): PlaySource[];
+  narrationSources?(epub: EpubFile, audio: AudioFile[]): PlaySource[];
   /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
   createHandover?(ctx: AppContext): Handover;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
+  /** Plan 4.5: only on Android. */
+  systemBarsOver?: SystemBarsOver;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
 }
@@ -199,7 +207,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const scanner = new LibraryScanner(drive, local);
   const index = new LibraryIndex(remote, local, drive);
   const covers = new CoverCache(drive, remote, local);
-  const downloads = platform.createDownloads(drive, deps.fileSinks);
+  const downloads = new EbookDownloads(platform.createDownloads(drive, deps.fileSinks), { local, reading: () => ctx.reading });
+  replaceDisposer('ebookDownloads', () => downloads.stopAll());
   const edits = new EditStore({ remote, local, now: deps.now });
   const settingsSync = createSettingsSync({ remote, local, settings });
 
@@ -213,7 +222,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (!book) return [];
       if (book.epub) {
         const audio = ctx.reading.heard(bookId)?.table.audio ?? [];
-        return (platform.narrationSources ?? narrationSources)(book.epub.fileId, audio);
+        return (platform.narrationSources ?? narrationSources)(book.epub, audio);
       }
       const sources = platform.sourcesFor ?? sourcesFor;
       const streamed = sources(book, false);
@@ -423,9 +432,14 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       now: () => (deps.now?.() ?? new Date()).getTime(),
       flush: requestFlush,
       isSpoken: (bookId) => controller.isPlaying(bookId),
+      isAway: () => ctx.handover?.isReady() === false,
       beforeStart: async (bookId) => {
+        // What was heard while Bard was off the screen comes first. A page opens without it too, if it can't be had.
+        if (ctx.handover) await inTime(() => ctx.handover!.ready(), PLACE_BACK_MS).catch(() => {});
         if (controller.currentBookId === bookId) await controller.savesDone().catch(() => {});
       },
+      onClosed: () => downloads.renew(),
+      onHeld: () => ctx.handover?.pageHeld(),
       onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
     fonts: createOwnFonts({ local, remote, mayAsk: () => auth.state() === 'signed-in' && navigator.onLine !== false }),
@@ -443,6 +457,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,
+    systemBarsOver: platform.systemBarsOver,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,
     getRootIds: () => {
@@ -577,7 +592,6 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         index: get(indexEntries),
         progress: get(progressByBook),
         downloaded: get(downloadedIds),
-        reader: get(platformHas).reader,
       });
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];
@@ -615,6 +629,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     local,
     openBook: (book, opts) => ctx.openBook(book, opts),
     book: (bookId) => get(library).books[bookId],
+    ...(ctx.handover ? { away: { isAway: () => !ctx.handover!.isReady(), back: () => ctx.handover!.ready() } } : {}),
   }));
   replaceDisposer('voice', voice.stop);
   playerTrouble.set(null);
@@ -628,10 +643,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('silence', player.onSilence?.((why) => silence.set(why)) ?? (() => {}));
   platformHas.set({
     downloads: downloads.available,
+    ebookSound: downloads.narration,
     ownKey: auth.needsCredentials,
     wave: player.canVisualize ?? true,
     phoneSettings: !!ctx.handover,
-    reader: !ctx.handover, // plan 4.5 brings it to the phone's app
   });
   replaceDisposer('reading', () => ctx.reading.close());
 

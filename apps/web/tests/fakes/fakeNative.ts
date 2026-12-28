@@ -5,6 +5,8 @@
  */
 import type { BardNative, GivenBack, Handoff, KeptPlace, NativeReturn, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState, PlaySource } from '../../src/platform/types';
+import { Narration } from '../../src/core/reading/narration';
+import { filePlaceOf, type FilePlace } from '../../src/core/sync/place';
 import { listenedAtOf, type ConflictEntry, type ProgressRecord } from '../../src/core/sync/records';
 import { attempt } from '../core/sync/nativePart';
 import type { FakeDrive } from '../integration/fakeDrive';
@@ -61,7 +63,18 @@ export class SharedPlayer extends FakePlayer {
 }
 
 type Event = { shown: boolean; atMs: number } | 'given';
-type Call = 'letGo' | 'setSleep' | 'putHandoff' | 'putProgress' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause' | 'setPhone';
+/** What `packNarration` wrote. The lengths of the sounds are in the hand-off, and nobody asks here when a sentence ends. */
+export function unpackNarration(text: string): { key: string; narration: Narration } {
+  const { key, chapters, files, count, rows } = JSON.parse(text) as { key: string; chapters: { fileId: string; units: number }[]; files: string[]; count: number; rows: string };
+  const bytes = new DataView(Uint8Array.from(atob(rows), (c) => c.charCodeAt(0)).buffer);
+  const [chapter, from, file, begin] = [0, 1, 2, 3].map((k) => Uint32Array.from({ length: count }, (_, i) => bytes.getUint32((k * count + i) * 4, true))) as [Uint32Array, Uint32Array, Uint32Array, Uint32Array];
+  const pathOf = (fileId: string): string => fileId.slice(fileId.indexOf('!') + 1);
+  const audio = files.map((f) => ({ path: pathOf(f), durationMs: 0, at: 0, packed: 0, size: 0, method: 0 as const }));
+  const epubId = files[0]!.slice(0, files[0]!.indexOf('!'));
+  return { key, narration: new Narration(epubId, { v: 1, chapters: chapters.map((c) => ({ path: pathOf(c.fileId), units: c.units })), audio, chapter, from, to: from, file, begin, end: begin, contents: [] }) };
+}
+
+type Call = 'letGo' | 'setSleep' | 'putNarration' | 'putHandoff' | 'putProgress' | 'leave' | 'mayWrite' | 'takeBack' | 'returned' | 'pause' | 'setPhone';
 
 export class FakeNative implements BardNative {
   onScreenNow = true;
@@ -88,6 +101,8 @@ export class FakeNative implements BardNative {
   /** Every call, in order; `mayWrite` and `setPhone` are left out. */
   calls: string[] = [];
   handoffs: Handoff[] = [];
+  /** On disk, by the names that hand-offs have for them. */
+  readonly tables = new Map<string, Narration>();
   /** Hand-offs that came when the place was native. */
   ignored = 0;
   /** What it wrote to Drive. */
@@ -174,8 +189,23 @@ export class FakeNative implements BardNative {
     this.followed = goTo;
     this.put(goTo);
   }
+  private get narration(): Narration | undefined {
+    const key = this.handoff?.book.narration;
+    return key ? this.tables.get(key) : undefined;
+  }
+  /** Without its narration an ebook doesn't play, nor from a page after all that is spoken. */
+  private get isMute(): boolean {
+    const { goTo = null, book, record } = this.handoff!;
+    if (!book.narration) return false;
+    if (!this.narration) return true;
+    const chosen = goTo && goTo.n > this.done ? goTo : null;
+    if (!chosen && this.player.loaded) return false;
+    const place = chosen ?? this.kept ?? this.followed ?? this.known?.record ?? record;
+    return !!place && this.narration.parts.over!(filePlaceOf(place as FilePlace));
+  }
   /** Loads the book of the hand-off at this place. */
-  private put({ partFileId, partOffsetMs }: { partFileId: string; partOffsetMs: number }): void {
+  private put(place: { partFileId: string; partOffsetMs: number; bookPositionMs?: number }): void {
+    const { partFileId, partOffsetMs } = (this.narration?.toAudio(place as FilePlace) ?? place) as FilePlace;
     const { parts } = this.handoff!.book;
     const partIndex = Math.max(0, parts.findIndex((p) => p.fileId === partFileId));
     const loaded = this.player.loaded?.sources[partIndex]?.fileId === parts[partIndex]!.fileId ? this.player.loaded : null;
@@ -244,12 +274,13 @@ export class FakeNative implements BardNative {
   }
   play(): void {
     this.trouble = null;
+    if (this.isMute) return;
     this.follow();
     const { book, record } = this.handoff!;
     const loaded = this.player.loaded?.sources ?? [];
     const others = loaded.length !== book.parts.length || loaded.some((s, i) => s.fileId !== book.parts[i]!.fileId);
     if (!loaded.length || (others && !this.given)) {
-      this.put(this.kept ?? this.followed ?? this.known?.record ?? record ?? { partFileId: '', partOffsetMs: 0 });
+      this.put(this.kept ?? this.followed ?? this.known?.record ?? record ?? { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 });
     }
     this.state('playing');
     this.pausedAtMs = null;
@@ -278,7 +309,7 @@ export class FakeNative implements BardNative {
     this.kept = {
       partFileId: fileId,
       partOffsetMs: offsetMs,
-      bookPositionMs: parts.slice(0, partIndex).reduce((sum, p) => sum + p.durationMs, 0) + offsetMs,
+      bookPositionMs: this.narration?.placeAt(partIndex, offsetMs).bookPositionMs ?? parts.slice(0, partIndex).reduce((sum, p) => sum + p.durationMs, 0) + offsetMs,
       speed: this.player.rate,
       finished,
       listenedAt,
@@ -320,12 +351,19 @@ export class FakeNative implements BardNative {
     await this.waking?.promise;
     if (failing > 0) throw new Error(`${call} failed`);
   }
+  async putNarration(table: string): Promise<void> {
+    await this.answer('putNarration');
+    const { key, narration } = unpackNarration(table);
+    this.tables.set(key, narration);
+  }
   async putHandoff(handoff: Handoff): Promise<void> {
     await this.answer('putHandoff');
     if (this.ownsPlace) {
       this.ignored++;
       return;
     }
+    // As the native part checks it.
+    for (const { inside: s } of handoff.book.parts) if (s && s.at + (s.packed ?? s.size) > s.of) throw new Error('at');
     if (this.handoff?.goTo?.n !== handoff.goTo?.n) this.settle();
     this.handoff = structuredClone(handoff);
     this.followed = null;

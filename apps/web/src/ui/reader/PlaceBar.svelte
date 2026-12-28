@@ -35,7 +35,7 @@
 <div class="reader-place" role="status">
   {#if bar?.kind === 'moved'}
     <div class="reader-bar">
-      <span>Moved to page {pageOf(bar.toMs)} from {device || 'another device'}</span>
+      <span>Moved to page {pageOf(bar.toMs)}{bar.heard ? ', where you stopped listening' : ` from ${device || 'another device'}`}</span>
       <button class="reader-strong" onclick={(e) => answer(e, onUndo)}>Undo</button>
       <button aria-label="Dismiss" onclick={(e) => answer(e, onDismiss)}><Icon name="close" size={18} /></button>
     </div>

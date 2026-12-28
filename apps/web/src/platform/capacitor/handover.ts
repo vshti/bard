@@ -11,8 +11,11 @@ import { get } from 'svelte/store';
 import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
-import { equalPlace, filePlaceOf, type FilePlace } from '../../core/sync/place';
-import { entryOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
+import { partsKeyOf } from '../../core/library/index';
+import type { Narration } from '../../core/reading/narration';
+import { isHeard } from '../../core/reading/units';
+import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type Place } from '../../core/sync/place';
+import { entryOf, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
 import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
@@ -20,6 +23,7 @@ import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
 import { codeOf } from './nativeLink';
 import { readReturn } from './nativeReturn';
+import { packNarration } from './packNarration';
 
 /** The native part takes over by itself this long after Bard left the screen. */
 export const TAKEOVER_MS = 15_000;
@@ -43,6 +47,10 @@ const AT_ONCE = 3;
 const SIGN_OUT_MS = 5_000;
 /** How long a start waits for the files of a book that plays already, when they aren't known here. */
 const FILES_MS = 2_000;
+/** And for the narration of an ebook, which is read out of the device's storage. */
+const NARRATION_MS = 8_000;
+/** So long the page of an ebook has for storing its place, when Bard leaves. */
+const PAGE_MS = 2_000;
 /** An Undo is offered again for this long, unless its bar was on screen long enough. */
 const MOVE_KEPT_MS = 7 * 24 * 60 * 60_000;
 /** While its bar shows, how long that was is stored this often. */
@@ -280,15 +288,65 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return numbered.n;
   }
 
+  /**
+   * The place of an ebook is a page, and the player stands paused at the first words after it, or at the last ones of
+   * all. That is no place of a listener: the native part has to go by the page, as something to go to. The same object
+   * as long as the record is the same one, and the player was not sent anywhere since: that makes the last `goTo` void.
+   */
+  let page: { of: string; place: FilePlace } | null = null;
+  function pageIn(record: ProgressRecord | null, sent: number): FilePlace | null {
+    const raw = record && ctx.books.rawBook(record.bookId);
+    if (!raw || !isEbook(raw) || !record.partFileId || isHeard(record) || get(controllerState)?.playing) return null;
+    const of = `${record.bookId} ${listenedAtOf(record)} ${record.partFileId} ${record.partOffsetMs} ${sent}`;
+    if (page?.of !== of) page = { of, place: filePlaceOf(record as FilePlace) };
+    return page.place;
+  }
+
+  /** A page turned without a connection, which no record has yet: later than all that is stored. */
+  let heldThere: { of: string; place: FilePlace } | null = null;
+  async function heldIn(record: ProgressRecord | null, bookId: string): Promise<FilePlace | null> {
+    const raw = ctx.books.rawBook(bookId);
+    if (!raw || !isEbook(raw) || get(controllerState)?.playing) return null;
+    const held = await ctx.reading.heldOf(bookId);
+    if (!held || (record && Date.parse(listenedAtOf(record)) >= Date.parse(held.at))) return null;
+    const of = JSON.stringify([bookId, held]);
+    if (heldThere?.of !== of) heldThere = { of, place: filePlaceOf(held.place) };
+    return heldThere.place;
+  }
+
+  /** The narration of the open ebook, and the version of the book that it is of. The library can have another one by now. */
+  let narrated: { of: BookParts; narration: Narration; key: string } | null = null;
+  /** The last one that the native part got. */
+  let tableThere = '';
+  /** Null for an audiobook. Without the narration of an ebook, what the native part gets has a name for it that leads nowhere: it doesn't play then. */
+  async function narrationKey(book: BookParts, bookId: string, isInside: boolean): Promise<string | null> {
+    if (!isInside) return null;
+    if (narrated?.of !== book) {
+      const narration = ctx.reading.heard(bookId);
+      const raw = ctx.books.rawBook(bookId);
+      if (narration?.parts !== book || !raw) return 'none';
+      narrated = { of: book, narration, key: partsKeyOf(raw) };
+    }
+    const { narration, key } = narrated;
+    if (tableThere !== key) {
+      await within(native.putNarration(packNarration(narration, key)), CALL_MS);
+      tableThere = key;
+    }
+    return key;
+  }
+
   async function makeHandoff(): Promise<Handoff | null> {
     const session = controller.session;
     if (!session) return null;
     const { record, base, unsent, question, latestAt, forgottenAt } = await sync.handOver(session.bookId);
     const now = controller.session;
     if (now?.bookId !== session.bookId) return makeHandoff();
-    const place = now.goTo; // it may have been reached since
-    const goTo = place && { ...place, n: await numberOf(place) };
-    const { bookId: id, title, author, book, speed, sleep, undecided } = session;
+    const place = now.goTo ?? (await heldIn(record, session.bookId)) ?? pageIn(record, now.sent); // it may have been reached since
+    // Where the voice was last, there is nothing to go to.
+    const isThere = !!place && !!record && isHeard(record) && equalPlace(place, filePlaceOf(record as FilePlace));
+    const goTo = place && !isThere ? { ...place, n: await numberOf(place) } : null;
+    const { bookId: id, title, author, book, sources, speed, sleep, undecided } = session;
+    const narration = await narrationKey(book, id, sources.some((s) => s.inside));
     const { skipBackMs, skipForwardMs, skipSilence, volumeBoost, followLastPosition } = get(settings);
     const totalMs = book.parts.reduce((sum, p) => sum + p.durationMs, 0);
     return {
@@ -299,7 +357,12 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         title,
         author,
         read: book.read,
-        parts: book.parts.map(({ fileId, durationMs }) => ({ fileId, durationMs })),
+        whole: book.whole !== false,
+        narration,
+        parts: book.parts.map(({ fileId, durationMs }, i) => {
+          const inside = sources[i]?.fileId === fileId && sources[i]!.inside;
+          return { fileId, durationMs, ...(inside ? { inside } : {}) };
+        }),
         chapters: session.chapters.map(({ title, startMs }, i, all) => ({
           title,
           startMs,
@@ -366,6 +429,12 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     return run;
   };
 
+  /** A place as the bar shows it: for an ebook in the time of its sound, as the player does. */
+  function shownMsOf(bookId: string, place: Place): number {
+    const parts = ctx.reading.heard(bookId)?.parts;
+    return parts ? bookMsIn(place, parts) : place.bookPositionMs;
+  }
+
   function moveOf({ bookId, moved }: NativeReturn): PositionMove | null {
     if (!moved) return null;
     const { from, toMs, deviceName } = moved;
@@ -375,7 +444,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       deviceName: ctx.device.name,
       listenedAt: from.listenedAt,
     };
-    return { bookId, toMs, deviceName, previous };
+    return { bookId, toMs: shownMsOf(bookId, { bookPositionMs: toMs }), deviceName, previous };
   }
 
   async function keepMove(move: PositionMove, asks?: string[]): Promise<KeptMove> {
@@ -555,7 +624,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       const done = finishReturn();
       refresh();
       notify();
-      void done.then(afterReturn);
+      void done.then(pageBack).then(afterReturn);
     } catch (e) {
       if (stale()) return dropHold();
       failures++;
@@ -579,6 +648,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   async function store(back: GivenBack, again: boolean, stale: () => boolean): Promise<boolean> {
     const { place, unreadable } = readReturn(back.place);
     const anew = !again || mustAttach(place);
+    // Where a place of the sound is in the text: without it two places of an ebook can't be compared.
+    if (place && (place.kept || place.known || place.live)) await narrationHere(place.bookId);
     if (stale()) return again ? (await dropHold(), false) : false;
     handedBook = place?.bookId ?? null;
     const unread = JSON.stringify(unreadable);
@@ -608,7 +679,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await sync.takeBack(place, {
         again,
         leaving: async (left, to) => {
-          move = { bookId: place.bookId, toMs: to.bookPositionMs, deviceName: ctx.device.name, previous: entryOf(left) };
+          move = { bookId: place.bookId, toMs: shownMsOf(place.bookId, to), deviceName: ctx.device.name, previous: entryOf(left) };
           await keep(move);
         },
       });
@@ -685,16 +756,30 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
 
   async function fromLibrary(bookId: string): Promise<ReturnType<typeof opened>> {
     const raw = ctx.books.rawBook(bookId);
-    const entry = raw && !isEbook(raw) && (await within(ctx.index.ensure(raw), FILES_MS).catch(() => null));
+    if (raw && isEbook(raw) && !(await narrationHere(bookId))) return null;
+    const entry = raw && (await within(ctx.index.ensure(raw), FILES_MS).catch(() => null));
     if (!entry) return null;
     ctx.books.opened(entry);
     return opened(bookId);
+  }
+
+  /** Whether what is known of this book is enough for its places: of an ebook that is its narration. */
+  async function narrationHere(bookId: string): Promise<boolean> {
+    const raw = ctx.books.rawBook(bookId);
+    if (!raw || !isEbook(raw) || ctx.reading.heard(bookId)) return true;
+    return within(ctx.reading.narrationOf(bookId), NARRATION_MS).then(() => true, () => false);
   }
 
   function opened(bookId: string): typeof controller.opened {
     const book = get(library).books[bookId];
     const entry = get(indexEntries)[bookId];
     return book && entry ? { book, entry } : null;
+  }
+
+  /** The page of the open ebook has its place again, or goes along with what plays. */
+  async function pageBack(): Promise<void> {
+    await ctx.voice.back().catch(() => {});
+    await ctx.reading.back().catch(() => {});
   }
 
   /** What coming back to the screen does on the web too. */
@@ -726,6 +811,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await orChange(controller.finishing(Math.min(LATE_OPEN_MS, left(SETTLE_MS)))); // a headset's Play just before
       holds++;
       await controller.detach();
+      // The page of an ebook stores its place, and what is turned from now on waits until Bard is back.
+      await orChange(within(ctx.reading.away(), PAGE_MS).catch(() => {}));
       const gone = (): boolean => !shown && visit === visits && phase === 'leaving' && !disposed;
       if (gone()) {
         void ctx.requestFlush();
@@ -858,11 +945,13 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await Promise.race([first, pause(START_MS)]);
     },
     ready: () => (usable ? Promise.resolve(visits) : new Promise((resolve, reject) => waiters.push({ resolve, reject }))),
+    isReady: () => usable,
     owns,
     mayCommand,
     mustAsk,
     allBack,
     tryAgain: () => hurry(),
+    pageHeld: refresh,
     async beforeSignOut() {
       await allBack();
       const playing = get(controllerState)?.playing;
@@ -870,6 +959,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       await Promise.race([controller.savesDone(), pause(OWNER_MS)]).catch(() => {});
       void ctx.requestFlush();
       await sync.settled(SIGN_OUT_MS);
+      tableThere = ''; // it goes with the account
     },
     dispose() {
       disposed = true;

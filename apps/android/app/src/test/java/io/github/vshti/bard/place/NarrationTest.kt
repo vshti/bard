@@ -1,0 +1,83 @@
+package io.github.vshti.bard.place
+
+import io.github.vshti.bard.keep.Unusable
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private val shared = JSONObject(File(System.getProperty("bard.narrationPlace")!!).readText())
+private fun JSONArray.all() = (0 until length()).map(::getJSONObject).also { check(it.isNotEmpty()) }
+
+private data class P(override val partFileId: String?, override val partOffsetMs: Long?, override val bookPositionMs: Long) : Place
+private fun JSONObject.place(name: String) =
+    getJSONObject(name).run { P(getString("partFileId"), getLong("partOffsetMs"), getLong("bookPositionMs")) }
+private fun Place.plain() = P(partFileId, partOffsetMs, bookPositionMs)
+
+/** The cases that the web app passes too. */
+class NarrationTest {
+    private val narration = Narration.of(shared.getJSONObject("packed").toString())
+    private val book = BookParts(
+        shared.getJSONArray("audio").all().map { Part("${shared.getString("epubId")}!${it.getString("path")}", it.getLong("durationMs")) },
+        read = true, narration = narration,
+    )
+
+    @Test fun placesAreWhereTheWebAppHasThem() {
+        for (case in shared.getJSONArray("places").all()) {
+            val name = case.getString("name")
+            val place = case.place("place")
+            assertEquals(name, case.place("text"), narration.toText(place).plain())
+            assertEquals(name, case.place("sound"), narration.toAudio(place).plain())
+            val found = case.getJSONObject("found")
+            assertEquals(name, Found(found.getInt("partIndex"), found.getLong("offsetMs"), found.getBoolean("gone")), findIn(place, book))
+            if (!case.isNull("stored")) assertEquals(name, case.getLong("stored"), narration.textMsOf(place.partFileId!!, place.partOffsetMs!!))
+        }
+    }
+
+    @Test fun andTheSamePlacesAreTheSame() {
+        for (case in shared.getJSONArray("pairs").all()) {
+            val (a, b) = case.place("a") to case.place("b")
+            assertEquals(case.getString("name"), case.getBoolean("same"), samePlace(a, b, book))
+            assertEquals(case.getString("name"), case.getBoolean("same"), samePlace(b, a, book))
+        }
+    }
+
+    @Test fun onlyAPageAfterTheLastWordsIsAfterThem() {
+        fun page(file: String, ms: Long) = P("E1!OPS/$file", ms, 0)
+        assertTrue(narration.isAfter(page("thanks.xhtml", 0)))
+        assertTrue(narration.isAfter(page("two & three.xhtml", 717_000)))
+        assertFalse(narration.isAfter(page("two & three.xhtml", 540_000)))
+        assertFalse(narration.isAfter(page("title.xhtml", 0)))
+        assertFalse(narration.isAfter(page("c.mp3", 299_000)))
+        assertFalse(narration.isAfter(P("", 0, 0)))
+    }
+
+    @Test fun withoutItsTableAPlaceInTheTextIsNotFoundInTheSound() {
+        val bare = book.copy(narration = null)
+        assertTrue(findIn(P("E1!OPS/one.xhtml", 18_000, 78_000), bare).gone)
+        assertFalse(samePlace(P("E1!OPS/one.xhtml", 18_000, 78_000), P("E1!OPS/a b.mp3", 60_000, 78_000), bare))
+        val other = P("f1", 5, 5)
+        assertSame(other, narration.toAudio(other))
+    }
+
+    @Test fun aTableThatCannotBeRightIsRefused() {
+        fun refused(change: JSONObject.() -> Unit) {
+            val text = JSONObject(shared.getJSONObject("packed").toString()).apply(change).toString()
+            assertThrows(Unusable::class.java) { Narration.of(text) }
+        }
+        refused { put("v", 2) }
+        refused { put("key", "") }
+        refused { put("count", getInt("count") + 1) }
+        refused { put("count", 0).put("rows", "") }
+        refused { put("rows", "no*base64") }
+        refused { put("rows", getString("rows").reversed().trimStart('=')) }
+        refused { put("chapters", JSONArray(listOf(getJSONArray("chapters").getJSONObject(0)))) }
+        refused { put("files", JSONArray(listOf(getJSONArray("files").getString(0)))) }
+        assertThrows(Unusable::class.java) { Narration.of("not json") }
+    }
+}

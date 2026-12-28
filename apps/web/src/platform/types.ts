@@ -61,6 +61,17 @@ export interface Auth extends TokenProvider {
 export interface PlaySource {
   fileId: string;
   url: string;
+  /** Plan 4.5: a sound inside an ebook. */
+  inside?: Inside;
+}
+
+/** Where a sound lies in the EPUB `fileId`, which is `of` bytes long. `packed`: with deflate, in so many bytes; `size` is what it is unpacked. */
+export interface Inside {
+  fileId: string;
+  at: number;
+  size: number;
+  packed: number | null;
+  of: number;
 }
 
 /** Media Session metadata for the book being played (Task 12). */
@@ -148,6 +159,8 @@ export interface Handover {
    * Bard has left the screen so far. Rejects when that keeps failing.
    */
   ready(): Promise<number>;
+  /** Whether it is back, so that `ready` need not be waited for. */
+  isReady(): boolean;
   /** Whether the screens own the place right now. Asks the other part, as what was true earlier may not be. */
   owns(): Promise<boolean>;
   /**
@@ -161,6 +174,8 @@ export interface Handover {
   allBack(): Promise<boolean>;
   /** The listener wants the place back now: the next try doesn't wait. */
   tryAgain(): void;
+  /** Plan 4.5: a page of an ebook is kept on this device only, until Drive has been asked; or no longer. */
+  pageHeld(): void;
   /**
    * Before signing out: takes back what was heard elsewhere, stops the sound and stores its place. Sends it too if
    * that goes fast. What can't be sent stays stored on this device until the next sign-in, as on the web.
@@ -176,6 +191,9 @@ export interface BackButton {
   /** Bard goes to the background, as with Home. Nothing ends. */
   leaveScreen(): void;
 }
+
+/** Plan 4.5: Android's own signs over the top and the bottom of the page. `dark`: the page is, so they are light. */
+export type SystemBarsOver = (dark: boolean) => void;
 
 /** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), and the notification of a download (plan 3.2). */
 export interface OutsideTaps {
@@ -196,7 +214,8 @@ export interface ScreenLock {
 export type DownloadStatus =
   | { state: 'none' }
   | { state: 'downloading'; bytesDone: number; bytesTotal: number; waits?: 'wifi' | 'connection' | 'turn' }
-  | { state: 'done'; bytes: number }
+  /** `textOnly`: of an ebook, without its narration. */
+  | { state: 'done'; bytes: number; textOnly?: true }
   | { state: 'error'; message: string; why?: 'signin' | 'full' | 'gone' | 'changed' };
 
 /** One downloadable file in the injected filesystem (Task 14). */
@@ -230,7 +249,8 @@ export interface FileSinkFactory {
 
 /** Book download manager (Task 14). Implemented by `WebDownloads` on web. */
 export interface Downloads {
-  download(book: Book): Promise<void>;
+  /** `narration`, of an ebook: with all of its sound. As before when it isn't said. */
+  download(book: Book, how?: { narration?: boolean }): Promise<void>;
   cancel(bookId: string): void;
   remove(bookId: string): Promise<void>;
   status(bookId: string): DownloadStatus;
@@ -243,4 +263,8 @@ export interface Downloads {
   hasPart(bookId: string, fileId: string): boolean;
   /** False where the platform cannot keep books. */
   readonly available: boolean;
+  /** Plan 4.5: it can keep an ebook's EPUB, and with it the narration. */
+  readonly narration: boolean;
+  /** The connection is back. */
+  online?(): void;
 }

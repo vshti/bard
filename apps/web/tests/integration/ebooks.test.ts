@@ -118,7 +118,6 @@ describe('no place is written for it by anything but reading', () => {
     try {
       await phone.boot();
       expect(get(library).books[EBOOK]).toBeDefined();
-      await phone.ctx.services.markFinished(EBOOK, true);
       await phone.open();
       await phone.toggle();
       phone.player.reach(600_000);

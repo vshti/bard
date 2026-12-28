@@ -28,6 +28,7 @@ import type {
   Auth,
   AuthState,
   BackButton,
+  SystemBarsOver,
   DownloadStatus,
   Downloads,
   Handover,
@@ -222,17 +223,17 @@ export const positionMove: Writable<PositionMove | null> = writable(null);
 export interface PlatformFeatures {
   /** Books can be kept on the device. */
   downloads: boolean;
+  /** Plan 4.5: an ebook's narration too. */
+  ebookSound: boolean;
   /** The listener brings a Google key of their own, entered in Setup. */
   ownKey: boolean;
   /** The player gives something to draw the sound wave from. */
   wave: boolean;
   /** Another part of Bard plays, which has settings for calls and headphones. */
   phoneSettings: boolean;
-  /** Ebooks can be read. */
-  reader: boolean;
 }
-export const WEB_FEATURES: PlatformFeatures = { downloads: true, ownKey: true, wave: true, phoneSettings: false, reader: true };
-const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ownKey: false, wave: false, phoneSettings: true, reader: false };
+export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, ownKey: true, wave: true, phoneSettings: false };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(
   import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,
@@ -288,6 +289,8 @@ export interface AppContext {
   handover?: Handover;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
+  /** Plan 4.5: only on Android, for the reader: the rest of Bard is always dark. */
+  systemBarsOver?: SystemBarsOver;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
@@ -438,7 +441,7 @@ export async function openAndShow(book: Book, { plays = true, as = undefined as 
   const isGone = () => wasThere && !get(library).books[book.id];
   if (isEbook(book)) {
     const entry = get(indexEntries)[book.id];
-    if (!ctx || !get(platformHas).reader || entry?.ebook?.locked) {
+    if (!ctx || entry?.ebook?.locked) {
       ctx?.dropOpening();
       return shownEbook.set(book.id);
     }

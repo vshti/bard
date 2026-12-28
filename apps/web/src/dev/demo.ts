@@ -12,7 +12,7 @@
 import type { AudioFile } from '../core/reading/narration';
 import { chapterFileId } from '../core/reading/units';
 import { DEMO_AUTH_CHANNEL, DEMO_AUTH_DB_NAME } from '../platform/web/storageKeys';
-import type { Book, DriveNode } from '../core/types';
+import type { Book, DriveNode, EpubFile } from '../core/types';
 import type { ProgressRecord } from '../core/sync/records';
 import { DEFAULT_SETTINGS, type Settings } from '../core/sync/settingsStore';
 import { SETTINGS_KEY } from '../app/settingsSync';
@@ -106,7 +106,7 @@ const demoEbooks = new Map<string, Uint8Array>();
 const demoSounds = new Map<string, string>();
 
 /** The sound inside an ebook, taken out of it: the demo has no service worker that could. */
-function demoNarration(epubId: string, audio: AudioFile[]): PlaySource[] {
+function demoNarration({ fileId: epubId }: EpubFile, audio: AudioFile[]): PlaySource[] {
   return audio.map(({ path, at, size }) => {
     const fileId = chapterFileId(epubId, path);
     let url = demoSounds.get(fileId);

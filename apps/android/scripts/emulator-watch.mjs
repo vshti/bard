@@ -10,15 +10,26 @@ export const NEAR_MS = 2 * SECOND;
 const BACK_MS = 2 * SECOND;
 /** An iPad's place, long ago, is rewound more. */
 const BACK_FROM_CHOSEN_MS = 10 * SECOND;
+/** One character of an ebook's text, on the time scale of places. */
+const UNIT_MS = 60;
 /** Looks that may fail in one check: an emulator that is changing its network can miss an answer. */
 const MISSED = 3;
 
 export const clock = (ms) => `${(ms / SECOND).toFixed(1)} s`;
 
-/** Where in the book a record is; null when it names a file the book doesn't have. */
+/**
+ * Where in the book a record is; null when it names a file the book doesn't have. An ebook's page counts as the start
+ * of the sentence that is spoken there, or of the next one: `book.texts` has the chapters' files in order, and
+ * `book.spoken` the sentences, `{ chapter, to, file, begin }`.
+ */
 export function bookMsOf(book, record) {
   const file = book.files.indexOf(record.partFileId);
-  return file < 0 ? null : bookMsAt(book, file, record.partOffsetMs);
+  if (file >= 0) return bookMsAt(book, file, record.partOffsetMs);
+  const chapter = book.texts?.indexOf(record.partFileId) ?? -1;
+  if (chapter < 0) return null;
+  const unit = record.partOffsetMs / UNIT_MS;
+  const next = book.spoken.find((s) => s.chapter > chapter || (s.chapter === chapter && s.to > unit)) ?? book.spoken.at(-1);
+  return bookMsAt(book, next.file, next.begin);
 }
 export const bookMsAt = (book, file, ms) => book.lengths.slice(0, file).reduce((sum, length) => sum + length, ms);
 
@@ -53,9 +64,9 @@ export class Watch {
     this.#gone.set(bookId, this.places.length);
   }
 
-  /** The listener, or a followed place, went to `ms`. From the last look on, that is no fault. */
-  chose(bookId, ms) {
-    this.#chosen.push({ bookId, ms, atMs: this.looks.at(-1).atMs });
+  /** The listener, or a followed place, went to `ms`. From the last look on, or from `atMs`, that is no fault. */
+  chose(bookId, ms, atMs = this.looks.at(-1).atMs) {
+    this.#chosen.push({ bookId, ms, atMs });
   }
   /** The process was killed: what was not saved is heard again. */
   mayRepeat(ms) {
@@ -80,8 +91,8 @@ export class Watch {
       const before = last.get(look.bookId) ?? { look: { ms: 0 }, until: 0 };
       const heard = before.look.plays ? (before.until - before.look.atMs) * before.look.speed : 0;
       const playedOn = before.look.plays && before.index === i - 1;
-      // While it waits for more of the file, there was sound just before.
-      const since = (look.plays || look.state === 'BUFFERING') && !playedOn ? (look.atMs - this.looks[i - 1].atMs) * look.speed : 0;
+      // While it waits for more of the file, there was sound just before; Android gives no speed for that time.
+      const since = (look.plays || look.state === 'BUFFERING') && !playedOn ? (look.atMs - this.looks[i - 1].atMs) * (look.speed || 1) : 0;
       // It goes back only to play, and never when it stops.
       const stops = playedOn && look.state === 'PAUSED';
       const from = before.look.ms - NEAR_MS - (stops ? 0 : this.#back);
@@ -102,6 +113,8 @@ export class Watch {
       const book = this.#books.get(place.bookId);
       if (!book) yield `Drive got a place of ${place.bookId}`;
       else if (bookMsOf(book, place) === null) yield `Drive got a place in a file that is not in ${book.id}`;
+      // A new book is noted at its start as never listened to; it loses to every place that was.
+      else if (Date.parse(place.listenedAt) === 0 && bookMsOf(book, place) === 0) continue;
       else if (place.deviceId !== 'ipad' && !this.#wasThere(book.id, bookMsOf(book, place), Date.parse(place.listenedAt))) {
         yield `Drive got ${clock(bookMsOf(book, place))}, which nobody heard at that time`;
       }

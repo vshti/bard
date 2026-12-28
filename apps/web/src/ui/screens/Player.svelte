@@ -70,7 +70,7 @@
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
-  const canRead = $derived(!!book && isEbook(book) && $platformHas.reader && !entry?.ebook?.locked);
+  const canRead = $derived(!!book && isEbook(book) && !entry?.ebook?.locked);
   /** Plan 4.3: Play makes no sound then, and this says why. */
   const pastSound = $derived(st?.over ? 'Nothing is spoken after your page' : '');
   const chapters = $derived(entry?.chapters ?? []);

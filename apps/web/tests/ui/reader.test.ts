@@ -10,6 +10,7 @@ import { PAGE_UNITS, toFilePlace, type Chapter, type TextPlace } from '../../src
 import type { FilePlace } from '../../src/core/sync/place';
 import Reader from '../../src/ui/reader/Reader.svelte';
 import type { BookView, createBookView, Shown, Why } from '../../src/ui/reader/bookView';
+import { closeTopLayer } from '../../src/ui/openLayers';
 import type { VoiceState } from '../../src/app/voice';
 import { authState, indexEntries, library, type Bookmark } from '../../src/ui/stores/app';
 import { Kv } from '../fakes/kv';
@@ -74,6 +75,7 @@ let local: Kv;
 let opened: OpenedBook;
 const open = vi.fn();
 const onClose = vi.fn();
+const bars = vi.fn();
 
 beforeEach(() => {
   local = new Kv();
@@ -100,6 +102,7 @@ beforeEach(() => {
   const change = (id: string, c: Partial<Bookmark>) => (marks = marks.map((m) => (m.id === id ? { ...m, ...c } : m)));
   h.ctx = {
     local,
+    systemBarsOver: bars,
     reading: { open },
     auth: { signIn: vi.fn(async () => {}) },
     services: {
@@ -377,6 +380,24 @@ describe('keys and taps', () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  it('Android’s Back closes what lies on top, a picture over its word’s meaning alone, and then the book', async () => {
+    await read();
+    expect(bars).toHaveBeenLastCalledWith(true);
+    await press('Contents');
+    await screen.findByRole('dialog');
+    expect(closeTopLayer()).toBe(true);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    (view.listeners.onPicture as unknown as (src: string, alt: string) => void)('blob:map', 'A map');
+    await screen.findByRole('dialog', { name: 'A map' });
+    closeTopLayer();
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onClose).not.toHaveBeenCalled();
+    closeTopLayer();
+    expect(onClose).toHaveBeenCalledOnce();
+    cleanup();
+    expect(closeTopLayer()).toBe(false);
+  });
+
   it('closing lets go of the page before the book', async () => {
     await read();
     cleanup();
@@ -455,6 +476,58 @@ describe('a narrated book', () => {
     await read();
     for (const name of ['Listen', 'Play narration']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
+  });
+
+  it('Play tapped before the book is there waits for it, and a second tap calls that off', async () => {
+    let come = (): void => {};
+    const slowly = ((...args: Parameters<typeof createBookView>) => {
+      const now = createView(...args);
+      const { show } = view;
+      view.show = async (p) => {
+        await new Promise<void>((resolve) => (come = resolve));
+        view.show = show;
+        return view.show(p);
+      };
+      return now;
+    }) as typeof createBookView;
+    render(Reader, { bookId: 'b', onClose, createView: slowly });
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Play narration' })).toBeInTheDocument());
+    await press('Play narration');
+    expect(voice.play).not.toHaveBeenCalled();
+    await press('Pause narration');
+    await press('Play narration');
+    come();
+    await vi.waitFor(() => expect(voice.play).toHaveBeenCalledTimes(1));
+    expect(view.shown.length).toBe(1);
+  });
+
+  it('Listen tapped while the book needs a connection: nothing speaks by itself when that comes', async () => {
+    open.mockRejectedValueOnce(new UnreadableError('offline'));
+    const onListen = vi.fn();
+    render(Reader, { bookId: 'b', onClose, createView, onListen } as never);
+    await screen.findByRole('alert');
+    await press('Listen');
+    await fireEvent(window, new Event('online'));
+    await vi.waitFor(() => expect(view?.shown.length).toBe(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(voice.play).not.toHaveBeenCalled();
+    expect(onListen).not.toHaveBeenCalled();
+    await press('Listen');
+    await vi.waitFor(() => expect(voice.play).toHaveBeenCalledTimes(1));
+  });
+
+  it('Listen tapped while it opens shows that it waits, and an open that fails ends that', async () => {
+    let fail = (): void => {};
+    open.mockImplementationOnce(() => new Promise((_, reject) => (fail = () => reject(new UnreadableError('offline')))));
+    render(Reader, { bookId: 'b', onClose, createView } as never);
+    await press('Listen');
+    expect(screen.getByRole('button', { name: 'Listen' })).toHaveAttribute('aria-busy', 'true');
+    fail();
+    await screen.findByRole('alert');
+    expect(screen.getByRole('button', { name: 'Listen' })).toHaveAttribute('aria-busy', 'false');
+    await fireEvent(window, new Event('online'));
+    await vi.waitFor(() => expect(view?.shown.length).toBe(1));
+    expect(voice.play).not.toHaveBeenCalled();
   });
 
   it('marks what is spoken, and turns when a sentence begins on another page', async () => {

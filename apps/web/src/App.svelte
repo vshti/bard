@@ -196,10 +196,10 @@ async function boot(): Promise<void> {
 function applyGuard(): boolean {
   const ctx = getAppContext();
   if (!ctx) return false;
-  const { downloads, ownKey, reader } = get(platformHas);
+  const { downloads, ownKey } = get(platformHas);
   const target =
     guardRedirect(get(authState), !!ctx.getRootId(), route, ownKey) ??
-    ((route.name === 'downloads' && !downloads) || (route.name === 'read' && !reader) ? '#/' : null);
+    (route.name === 'downloads' && !downloads ? '#/' : null);
   if (target) location.hash = target;
   return target !== null;
 }

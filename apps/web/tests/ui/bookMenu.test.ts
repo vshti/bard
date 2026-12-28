@@ -19,11 +19,14 @@ import {
   coverUrls,
   downloadStates,
   downloadedIds,
+  platformHas,
+  WEB_FEATURES,
   indexEntries,
   library,
   progressByBook,
   settings,
 } from '../../src/ui/stores/app';
+import type { DownloadStatus } from '../../src/platform/types';
 import type { DriveNode } from '../../src/core/types';
 import type { AppDataStore } from '../../src/core/sync/syncEngine';
 import { buildLibrary } from '../../src/core/library/classify';
@@ -368,5 +371,49 @@ describe('BookMenu layout (plan 1.2 Task 13, L5)', () => {
     expect(summary.tagName).toBe('SUMMARY');
     expect(summary.closest('details')).not.toHaveAttribute('open');
     expect(screen.getByRole('button', { name: 'Mark finished' }).querySelector('[aria-hidden="true"]')).not.toBeNull();
+  });
+});
+
+describe('an ebook in its menu (plan 4.5 Task 6)', () => {
+  const MB = 1_000_000;
+  const EMMA = { id: 'emma', kind: 'file', title: 'Emma', parts: [], seriesId: null, seriesIndex: null, sidecars: {}, epub: { fileId: 'emma', name: 'emma.epub', size: 200 * MB } } as Book;
+  const download = vi.fn(async () => {});
+  const remove = vi.fn(async () => {});
+  const show = async (narrated: boolean, phone: boolean, state: DownloadStatus = { state: 'none' }): Promise<string[]> => {
+    h.ctx = { downloads: { download, remove, cancel: vi.fn() }, reading: { sizeOf: async () => 3 * MB } };
+    indexEntries.set({ emma: { ebook: { narrated } } } as never);
+    platformHas.set({ ...WEB_FEATURES, ebookSound: phone });
+    downloadStates.set({ emma: state });
+    render(BookMenu, { props: { book: EMMA, downloaded: state.state === 'done', onClose: vi.fn() } });
+    await new Promise((resolve) => setTimeout(resolve));
+    return screen.getAllByRole('button').map((b) => b.textContent!.trim()).filter((t) => /ownload/.test(t));
+  };
+  afterEach(() => {
+    platformHas.set(WEB_FEATURES);
+    downloadStates.set({});
+    indexEntries.set({});
+    vi.clearAllMocks();
+  });
+
+  it('the phone offers its text, or that and its narration, each with its size', async () => {
+    expect(await show(true, true)).toEqual(['Download text only (3 MB)', 'Download text and narration (203 MB)']);
+    await fireEvent.click(screen.getByRole('button', { name: /narration/ }));
+    expect(download).toHaveBeenLastCalledWith(EMMA, { narration: true });
+    await fireEvent.click(screen.getByRole('button', { name: /text only/ }));
+    expect(download).toHaveBeenLastCalledWith(EMMA, { narration: false });
+  });
+
+  it('the web can keep only the text, and says so of a book with a narration', async () => {
+    expect(await show(true, false)).toEqual(['Download text only (3 MB)']);
+    cleanup();
+    expect(await show(false, true)).toEqual(['Download (3 MB)']);
+  });
+
+  it('kept as text, its narration can still come; kept whole, it can only go', async () => {
+    expect(await show(true, true, { state: 'done', bytes: 1, textOnly: true })).toEqual(['Download narration (200 MB)', 'Remove download']);
+    cleanup();
+    expect(await show(true, true, { state: 'done', bytes: 1 })).toEqual(['Remove download']);
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove download' }));
+    expect(remove).toHaveBeenCalledWith('emma');
   });
 });

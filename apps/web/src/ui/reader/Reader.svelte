@@ -16,6 +16,7 @@
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
   import Icon from '../icons/Icon.svelte';
+  import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
   import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
@@ -186,7 +187,10 @@
         word = w;
         layer = 'word';
       });
-      view.onMissing((_, error) => (missing = { place: wanted, offline: error instanceof NotOnDeviceError }));
+      view.onMissing((_, error) => {
+        missing = { place: wanted, offline: error instanceof NotOnDeviceError };
+        endWait(false);
+      });
       // Known also when its page can't be shown: a jump from there leads back to it.
       // While the voice speaks, the page opens where it is.
       const spoken = ctx.voice?.spokenNow(bookId)?.place;
@@ -194,6 +198,7 @@
       await show(counted ?? { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
     } catch (err) {
       if (!gone) problem = err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'damaged';
+      endWait(false);
     } finally {
       clearTimeout(waited);
       slow = false;
@@ -229,8 +234,11 @@
     if (!layer) dropLeftStep(STEP);
     document.documentElement.classList.add('reader-open');
     host.focus({ preventScroll: true });
+    const uncovered = openLayer(close); // below all that opens in it
     return () => {
       gone = true;
+      uncovered();
+      ctx.systemBarsOver?.(true);
       closeBook();
       document.documentElement.classList.remove('reader-open');
       const el = opener;
@@ -244,6 +252,11 @@
     const timer = setTimeout(() => (askingShows = true), ASKING_SHOWS_MS);
     return () => clearTimeout(timer);
   });
+
+  $effect(() => ctx.systemBarsOver?.(drawn.dark));
+  // What Android's Back closes. The sheets see to themselves.
+  $effect(() => (pane ? openLayer(() => (pane = false)) : undefined));
+  $effect(() => (layer === 'picture' ? openLayer(closePicture) : undefined));
 
   // One step for all of them: from a word's sheet to its picture and back is no way of its own.
   const isCovered = $derived(layer !== null);
@@ -299,6 +312,7 @@
     view?.settle();
     const from = counted ?? shown?.place;
     if (!opened || !view) return;
+    endWait(false); // it would speak from a page that is only looked at
     opened.place.jumped();
     isJump = true;
     try {
@@ -411,7 +425,25 @@
     if (said.sentence) await show(said.sentence.place);
   }
 
+  /** Play was tapped before the book was there, which on a slow device takes seconds: it waits for it, unless it can't be shown: sound that comes much later is a surprise. */
+  let waits = $state(false);
+  let goOn: ((isThere: boolean) => void) | null = null;
+  function endWait(isThere: boolean): void {
+    waits = false;
+    goOn?.(isThere);
+    goOn = null;
+  }
+  $effect(() => {
+    if (opened && shown) untrack(() => endWait(true));
+  });
+  function bookThere(): Promise<boolean> {
+    endWait(false);
+    waits = true;
+    return new Promise((resolve) => (goOn = resolve));
+  }
+
   async function play(): Promise<void> {
+    if (!(opened && shown) && (problem || missing || !(await bookThere()) || gone)) return;
     view?.settle();
     quiet = false;
     isAway = false;
@@ -549,7 +581,7 @@
       case ' ': return () => (e.shiftKey ? view?.prev() : view?.next());
       case 'Home': return () => edge('start');
       case 'End': return () => edge('end');
-      case 'p': return isNarrated ? () => (said.playing ? ctx.voice.pause() : play()) : null;
+      case 'p': return isNarrated ? () => (waits ? endWait(false) : said.playing ? ctx.voice.pause() : play()) : null;
       case 'Escape': return () => (pane ? (pane = false) : close());
       default: return null;
     }
@@ -558,6 +590,7 @@
   async function edge(which: 'start' | 'end'): Promise<void> {
     const from = counted;
     if (!opened || !view) return;
+    endWait(false);
     opened.place.jumped();
     isJump = true;
     if (await view.edge(which).finally(() => (isJump = false))) lookedAway(from, false);
@@ -770,7 +803,7 @@
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
       {#if isNarrated}
-        <ReadListen mode="read" busy={said.status === 'getting'} onListen={() => void listen()} />
+        <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
       {:else}
         <span class="reader-title">{title}</span>
       {/if}
@@ -829,7 +862,7 @@
           <div class="reader-tools">
             <button class="reader-icon" aria-label="Contents" aria-haspopup="dialog" onclick={() => (layer = 'contents')}><Icon name="list" size={22} /></button>
             {#if isNarrated}
-              <VoiceControls {said} onPlay={() => void play()} onPause={() => ctx.voice.pause()} onSkip={(by) => void skip(by)} onSpeed={(rate) => ctx.voice.setSpeed(rate)} />
+              <VoiceControls said={waits ? { ...said, status: 'getting' } : said} onPlay={() => void play()} onPause={() => (waits ? endWait(false) : ctx.voice.pause())} onSkip={(by) => void skip(by)} onSpeed={(rate) => ctx.voice.setSpeed(rate)} />
             {:else}
               <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
             {/if}

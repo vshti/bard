@@ -12,23 +12,66 @@ import io.github.vshti.bard.drive.DriveStream
 import io.github.vshti.bard.drive.LENGTH_UNKNOWN
 import io.github.vshti.bard.drive.OTHER_RANGE
 import io.github.vshti.bard.drive.OutOfRange
+import io.github.vshti.bard.keep.Slice
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import java.io.RandomAccessFile
+
+/** The sound can't be had from the ebook as it is. ExoPlayer tries any other [IOException] again, and this one it must not. */
+class NotReadable : FileNotFoundException("not in this file")
 
 /**
  * The bytes of one file of a book: from this phone when [whole] has all of it, else from Drive. Which of the two
  * is decided anew at each [open]; what is open is read to its end, also when the file is removed meanwhile.
- * As [DriveStream] in everything else.
+ * As [DriveStream] in everything else. A sound inside an ebook reads as if it were a file of its own.
  */
-class BookStream(private val whole: (fileId: String) -> File?, private val drive: DriveStream) {
+class BookStream(
+    private val whole: (fileId: String) -> File?,
+    private val drive: DriveStream,
+    private val slices: Slices = Slices(),
+    private val unpacked: Unpacked? = null,
+) {
     private var file: RandomAccessFile? = null
 
     /** How much of [file] is still to be read. */
     private var left = 0L
 
-    fun open(fileId: String, position: Long, length: Long): Long {
+    fun open(partId: String, position: Long, length: Long): Long {
         close()
+        // Of a file of its own only the player's name is known.
+        if ('!' !in partId) return openFile(partId, position, length)
+        val slice = slices[partId] ?: throw NotReadable()
+        if (position < 0) throw IOException("not a file")
+        if (position > slice.size) throw OutOfRange()
+        val most = slice.size - position
+        val wanted = if (length == LENGTH_UNKNOWN) most else minOf(length, most)
+        if (slice.packed == null) openIn(slice, slice.at + position, wanted)
+        else {
+            val here = opened(unpacked!!.fileOf(slice) { openIn(slice, slice.at, slice.packed); Packed() }) ?: throw IOException("cut off")
+            close()
+            here.seek(position)
+            file = here
+            left = wanted
+        }
+        return if (length == LENGTH_UNKNOWN) wanted else length
+    }
+
+    /** Bytes of the EPUB, if it is still the one that the book was read from. */
+    private fun openIn(slice: Slice, position: Long, length: Long) {
+        drive.expect(slice.fileId, slice.of)
+        openFile(slice.fileId, position, length)
+    }
+
+    /** What is open now, to its end. */
+    private inner class Packed : InputStream() {
+        override fun read(): Int = throw IOException("one at a time")
+        override fun read(b: ByteArray, off: Int, len: Int): Int = this@BookStream.read(b, off, len)
+        override fun close() = this@BookStream.close()
+    }
+
+    private fun openFile(fileId: String, position: Long, length: Long): Long {
         val here = if (position < 0) null else whole(fileId)?.let(::opened)
         if (here == null) return drive.open(fileId, position, length)
         val size = here.length()
@@ -69,11 +112,19 @@ class BookStream(private val whole: (fileId: String) -> File?, private val drive
     }
 }
 
-/** What ExoPlayer reads `bard://<fileId>` with: a [BookStream], where the rules are. It is called on the loader thread. */
+/** The address of a file of a book, or of a sound inside an ebook: that one's name has a path in it, with any signs. */
+fun addressOf(partId: String): Uri = Uri.parse("bard://${Uri.encode(partId)}")
+
+/** What ExoPlayer reads [addressOf] with: a [BookStream], where the rules are. It is called on the loader thread. */
 @OptIn(UnstableApi::class)
 class BookSource private constructor(private val stream: BookStream) : BaseDataSource(true) {
-    class Factory(private val whole: (fileId: String) -> File?, private val drive: () -> DriveStream) : DataSource.Factory {
-        override fun createDataSource() = BookSource(BookStream(whole, drive()))
+    class Factory(
+        private val whole: (fileId: String) -> File?,
+        private val drive: () -> DriveStream,
+        private val slices: Slices,
+        private val unpacked: Unpacked,
+    ) : DataSource.Factory {
+        override fun createDataSource() = BookSource(BookStream(whole, drive(), slices, unpacked))
     }
 
     private var uri: Uri? = null
@@ -82,9 +133,9 @@ class BookSource private constructor(private val stream: BookStream) : BaseDataS
     override fun open(dataSpec: DataSpec): Long {
         uri = dataSpec.uri
         transferInitializing(dataSpec)
-        val fileId = dataSpec.uri.authority.takeIf { dataSpec.uri.scheme == "bard" }.orEmpty()
+        val partId = dataSpec.uri.authority.takeIf { dataSpec.uri.scheme == "bard" }.orEmpty()
         val length = try {
-            stream.open(fileId, dataSpec.position, dataSpec.length)
+            stream.open(partId, dataSpec.position, dataSpec.length)
         } catch (e: OutOfRange) {
             throw DataSourceException(e, PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         }

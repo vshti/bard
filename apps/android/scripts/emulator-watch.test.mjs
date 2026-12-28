@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Watch } from './emulator-watch.mjs';
+import { bookMsOf, Watch } from './emulator-watch.mjs';
 
 const ONE = { id: 'one', files: ['one-a'], lengths: [1_440_000] };
 const TWO = { id: 'two', files: ['two-a', 'two-b'], lengths: [60_000, 180_000] };
@@ -102,13 +102,13 @@ test('many looks that failed', () => {
 });
 
 test('further on than there was time for, waiting for more of the file', () => {
-  new Run().nothing(2).look(4, 6, { state: 'BUFFERING' }).plays(6, 20, 6).drive(20, 20).expects(20).wrong(/jumps from 0\.0 s to 6\.0 s/);
+  new Run().nothing(2).look(4, 6, { state: 'BUFFERING', speed: 0 }).plays(6, 20, 6).drive(20, 20).expects(20).wrong(/jumps from 0\.0 s to 6\.0 s/);
 });
 
 // ---- what is right, and must not be reported
 
 test('a first sound between two looks, and then a wait for more of the file', () => {
-  new Run().nothing(2).look(4.2, 2.1, { state: 'BUFFERING' }).plays(8, 20, 4.5).drive(20, 16.5).expects(16.5).right();
+  new Run().nothing(2).look(4.2, 2.1, { state: 'BUFFERING', speed: 0 }).plays(8, 20, 4.5).drive(20, 16.5).expects(16.5).right();
 });
 test('ten minutes with a look every ten seconds', () => {
   new Run().plays(0, 600, 0, { every: 10 }).paused(608, 606).drive(123, 123).drive(244.5, 244.5).drive(606, 606).expects(606).right();
@@ -145,4 +145,24 @@ test('on into the next file', () => {
 });
 test('another book meanwhile', () => {
   new Run().plays(0, 12, 0).paused(13, 12.5).drive(12.5, 12.5).expects(12.5).plays(16, 30, 0, { book: TWO }).drive(30, 14, { book: TWO }).expects(14, TWO).right();
+});
+
+test('a page of an ebook counts as the sentence that is spoken there, or as the next one', () => {
+  const book = {
+    id: 'e', files: ['e!a.mp3', 'e!b.mp3'], lengths: [10_000, 5_000], texts: ['e!map.xhtml', 'e!1.xhtml', 'e!2.xhtml', 'e!end.xhtml'],
+    spoken: [{ chapter: 1, to: 50, file: 0, begin: 0 }, { chapter: 1, to: 90, file: 0, begin: 6_000 }, { chapter: 2, to: 40, file: 1, begin: 1_000 }],
+  };
+  const at = (partFileId, unit) => bookMsOf(book, { partFileId, partOffsetMs: unit * 60 });
+  assert.deepEqual([at('e!map.xhtml', 3), at('e!1.xhtml', 49), at('e!1.xhtml', 50), at('e!1.xhtml', 95), at('e!end.xhtml', 0), at('x!1.xhtml', 0)], [0, 0, 6_000, 11_000, 11_000, null]);
+  assert.equal(bookMsOf(book, { partFileId: 'e!b.mp3', partOffsetMs: 2_000 }), 12_000);
+});
+
+// A new book is noted at its start as never listened to (1970).
+const NEVER = -T0 / 1000;
+test('the note of a new book, before its first place', () => {
+  new Run().plays(0, 40, 0).drive(NEVER, 0).paused(42, 41).drive(41, 41).expects(41).right();
+});
+test('that note anywhere but at the start, or over a real place', () => {
+  new Run().plays(0, 40, 0).drive(NEVER, 12).wrong(/Drive got 12\.0 s/);
+  new Run().plays(0, 40, 0).paused(42, 41).drive(41, 41).drive(NEVER, 0).wrong(/older place 0\.0 s replaced the newer 41\.0 s/);
 });

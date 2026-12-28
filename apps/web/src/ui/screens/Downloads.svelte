@@ -10,6 +10,7 @@
     downloadStates,
     formatBytes,
     getAppContext,
+    indexEntries,
     library,
     platformHas,
     settings,
@@ -47,6 +48,12 @@
     return $library.books[bookId]?.title ?? bookId;
   }
 
+  /** Of a book that has a narration too: otherwise it goes without saying. */
+  function isTextOnly(bookId: string): boolean {
+    const s = $downloadStates[bookId];
+    return s?.state === 'done' && !!s.textOnly && !!$indexEntries[bookId]?.ebook?.narrated;
+  }
+
   function totalLabel(): string {
     if (!usage) return '…';
     const available = usage.quotaBytes !== null ? ` of about ${formatBytes(usage.quotaBytes)} available` : '';
@@ -80,7 +87,7 @@
   // Plan 3.2: only Android gives these.
   const WAITS = { wifi: 'Waiting for Wi-Fi', connection: 'Waiting for a connection', turn: 'Waiting' };
   const WHY = {
-    full: 'Not enough room on this phone',
+    full: `Not enough room on this ${$platformHas.phoneSettings ? 'phone' : 'device'}`,
     signin: 'Sign in again, then retry',
     gone: 'This file is no longer in Drive',
     changed: 'This file changed in Drive. Refresh your library, then retry',
@@ -128,7 +135,7 @@
             <span class="dl-actions">
               <button class="dl-remove" onclick={() => retry(bookId)}>Retry</button>
               <!-- What is there of it stays on the phone, for the retry. -->
-              {#if $platformHas.phoneSettings}
+              {#if $platformHas.phoneSettings || $library.books[bookId]?.epub}
                 <button class="dl-remove" onclick={() => ctx?.downloads.cancel(bookId)}>Cancel</button>
               {/if}
             </span>
@@ -139,13 +146,13 @@
   {/if}
 
   {#if usage && completed.length === 0 && active.length === 0}
-    <p class="notice">No downloads yet. Download a book from its menu to listen offline.</p>
+    <p class="notice">No downloads yet. Download a book from its menu to have it offline.</p>
   {:else if usage}
     <ul class="dl-list">
       {#each completed as [bookId, bytes] (bookId)}
         <li class="dl-row">
           <span class="dl-title">{titleOf(bookId)}</span>
-          <span class="dl-size">{formatBytes(bytes)}</span>
+          <span class="dl-size">{formatBytes(bytes)}{isTextOnly(bookId) ? ' · Text only' : ''}</span>
           <button
             class="dl-remove"
             aria-label={`Remove ${titleOf(bookId)}`}

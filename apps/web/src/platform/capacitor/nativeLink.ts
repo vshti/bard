@@ -68,6 +68,9 @@ export class NativeLink implements BardNative {
 
   // ---- BardNative
 
+  putNarration(table: string): Promise<void> {
+    return this.plugin.putNarration({ table });
+  }
   putHandoff(handoff: Handoff): Promise<void> {
     return this.plugin.putHandoff({ handoff });
   }

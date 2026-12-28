@@ -4,7 +4,7 @@
  * They take an explicit `LibraryState` snapshot so they are unit-testable
  * without DOM or stores (A15).
  */
-import { isEbook, type Book, type Library } from '../core/types';
+import { isEbook, type Book, type EpubFile, type Library } from '../core/types';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { Place } from '../core/sync/place';
@@ -47,8 +47,6 @@ export interface LibraryState {
   index: Record<string, IndexEntry>;
   progress: Record<string, ProgressRecord>;
   downloaded: Set<string>;
-  /** Plan 4.2 Task 8: ebooks can be read here (`platformHas.reader`), so they have a place, and are started and finished. */
-  reader?: boolean;
 }
 
 export type LibraryFilter = 'all' | 'audiobooks' | 'ebooks' | 'notStarted' | 'downloaded' | 'finished' | 'series';
@@ -186,10 +184,10 @@ export function readText(state: Pick<LibraryState, 'index'>, rec: ProgressRecord
  * Plan 1.2 Task 10 (M1): a book's caption — time left, "Not started" or
  * "Finished"; "Started" while the duration is still unknown. An ebook's says what it is.
  */
-export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress' | 'reader'>, book: Book): string {
+export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, book: Book): string {
   if (isEbook(book)) {
     const entry = state.index[book.id];
-    const read = state.reader ? state.progress[book.id] : undefined;
+    const read = state.progress[book.id];
     const place = read?.finished ? 'Finished' : read && read.bookPositionMs > 0 ? readText(state, read) || 'Started' : '';
     return ebookLockText(entry) || place || (entry?.ebook?.narrated ? 'Ebook with narration' : 'Ebook');
   }
@@ -206,13 +204,12 @@ export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress' | 
  * always returns a flat list in library order, at any depth (plan 1.2
  * Task 10), series books ordered by index then natural name. The `series`
  * filter is rendered as series tiles by the caller; here it matches as `all`.
- * Only audiobooks are downloaded, and only what can be read here is started or finished.
  */
 export function filterBooks(state: LibraryState, filter: LibraryFilter, query: string): Book[] {
   const q = query.trim().toLowerCase();
   const out: Book[] = [];
   const seen = new Set<string>();
-  const isOfBoth = filter === 'all' || filter === 'series' || (!!state.reader && (filter === 'notStarted' || filter === 'finished'));
+  const isOfBoth = filter === 'all' || filter === 'series' || filter === 'notStarted' || filter === 'finished' || filter === 'downloaded';
   const kinds = isOfBoth ? 'both' : filter === 'ebooks' ? 'ebooks' : 'audiobooks';
   const consider = (book: Book | undefined): void => {
     if (!book || seen.has(book.id)) return;
@@ -243,10 +240,9 @@ export function filterSeries(state: LibraryState, query: string): string[] {
     .map((s) => s.id);
 }
 
-/** Its book is in the library, and can be gone on with here. */
+/** Its book is in the library. */
 function isInUse(state: LibraryState, rec: ProgressRecord): boolean {
-  const book = state.library.books[rec.bookId];
-  return book !== undefined && (!isEbook(book) || !!state.reader);
+  return state.library.books[rec.bookId] !== undefined;
 }
 
 /** Plan 1.2 Task 10 (L9): Home's "Recent" — played books still in the library, newest first. */
@@ -290,8 +286,9 @@ export function sourcesFor(book: Book, downloaded: boolean, base: string = impor
 }
 
 /** The sound of a narrated ebook: pieces of its one file, which the service worker serves as files (plan 4.3). */
-export function narrationSources(epubId: string, audio: AudioFile[], base: string = import.meta.env.BASE_URL): PlaySource[] {
-  return audio.map(({ path, at, size, packed, method }) => ({
+export function narrationSources({ fileId: epubId, size: listed }: EpubFile, audio: AudioFile[], base: string = import.meta.env.BASE_URL): PlaySource[] {
+  return audio.map(({ path, at, size, packed, method, of = listed }) => ({
+    inside: { fileId: epubId, at, size, packed: method === 8 ? packed : null, of },
     fileId: chapterFileId(epubId, path),
     url: `${base}stream/${epubId}?ext=${encodeURIComponent(/\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '')}&at=${at}&size=${size}${method === 8 ? `&packed=${packed}` : ''}`,
   }));

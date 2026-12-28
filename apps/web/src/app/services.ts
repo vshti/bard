@@ -16,7 +16,7 @@ import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
 import { audioCoverId } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
-import { EBOOK_KEY_PREFIX } from '../core/reading/ebookFiles';
+import { dropUnpinned } from '../core/reading/ebookFiles';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
@@ -24,7 +24,6 @@ import {
   folderProblems,
   folderScans,
   library,
-  platformHas,
   progressByBook,
   signOutState,
   type AppContext,
@@ -55,7 +54,7 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 
 /** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
 const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY];
-const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EBOOK_KEY_PREFIX];
+const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/'];
 
 export interface AppServices {
   /** Does nothing for an ebook: no place is written for one. */
@@ -171,7 +170,6 @@ export function createServices(ctx: AppContext): AppServices {
     async markFinished(bookId, finished) {
       const book = get(library).books[bookId];
       if (book && isEbook(book)) {
-        if (!get(platformHas).reader) return;
         // Pages that were turned without a connection still wait to be stored: they are of a finished book now, or not.
         const held = await ctx.local.get<{ finished: boolean }>(heldKey(bookId));
         if (held) await ctx.local.set(heldKey(bookId), { ...held, finished });
@@ -248,6 +246,7 @@ export function createServices(ctx: AppContext): AppServices {
           if (key.startsWith(prefix)) await ctx.local.del(key);
         }
       }
+      await dropUnpinned(ctx.local);
       try {
         await ctx.refreshLibrary();
       } catch {

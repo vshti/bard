@@ -2,6 +2,9 @@
 
 package io.github.vshti.bard.bridge
 
+import io.github.vshti.bard.keep.A
+import io.github.vshti.bard.keep.C
+import io.github.vshti.bard.keep.FolderTables
 import io.github.vshti.bard.keep.HOUR
 import io.github.vshti.bard.keep.MIN
 import io.github.vshti.bard.keep.NOON
@@ -10,12 +13,14 @@ import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
 import io.github.vshti.bard.keep.PhoneSettings
 import io.github.vshti.bard.keep.Sleep
+import io.github.vshti.bard.keep.TABLE
 import io.github.vshti.bard.keep.TestDisk
 import io.github.vshti.bard.keep.Unusable
 import io.github.vshti.bard.keep.goTo
 import io.github.vshti.bard.keep.handoff
 import io.github.vshti.bard.keep.handoffJson
 import io.github.vshti.bard.keep.isWrite
+import io.github.vshti.bard.keep.narrated
 import io.github.vshti.bard.keep.record
 import io.github.vshti.bard.place.ConflictEntry
 import io.github.vshti.bard.place.entryOf
@@ -92,7 +97,7 @@ class CallsTest {
     @get:Rule val folder = TemporaryFolder()
 
     private fun bard(work: suspend Bard.(Window) -> Unit) = runTest {
-        Bard(this, TestDisk(folder.newFolder())).run {
+        Bard(this, TestDisk(folder.newFolder()), tables = FolderTables(folder.newFolder())).run {
             page.takesActions = false
             work(Window(this, Stage(playback, clock, scope)))
         }
@@ -151,6 +156,20 @@ class CallsTest {
         pass(SECOND)
         page.calls.pause()
         assertEquals(PlayState.Paused, state)
+    }
+
+    @Test fun anEbookComesWithItsNarrationAndTheSoundsInIt() = bard { page ->
+        page.opens()
+        page.takes()
+        val slice = JSONObject().put("fileId", "E1").put("at", 100).put("size", 5_000).put("packed", JSONObject.NULL).put("of", 20_000)
+        val load = JSONObject().put("fileIds", JSONArray(listOf(A, C))).put("partIndex", 0).put("offsetMs", 0)
+        assertEquals("bad-call", code { page.calls.load(load.put("inside", JSONObject().put(A, JSONObject().put("fileId", "E1")))) })
+        page.calls.load(load.put("inside", JSONObject().put(A, slice)))
+        assertEquals("bad-call", code { page.calls.putNarration(JSONObject()) })
+        assertEquals("bad-call", code { page.calls.putNarration(json("table", "{}")) })
+        page.calls.putNarration(json("table", TABLE.toString()))
+        page.hands { narrated() }
+        assertTrue(keep.state!!.handoff!!.book.isReady)
     }
 
     @Test fun whatMakesNoSenseIsRejectedAndNamesNothing() = bard { page ->

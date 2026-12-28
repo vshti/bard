@@ -185,7 +185,7 @@
     <p class="set-note">{deviceSaved ? 'Saved.' : 'Your other devices show this name when you last listened here.'}</p>
   </section>
 
-  {#if ctx?.dictionary && $platformHas.reader}<DictionarySettings dictionary={ctx.dictionary} />{/if}
+  {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}
 
   <section class="card set-advanced">
     <h2>Advanced</h2>

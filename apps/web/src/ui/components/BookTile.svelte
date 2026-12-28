@@ -35,10 +35,10 @@
   let tileEl = $state<HTMLElement | null>(null);
 
   const ebook = $derived(isEbook(book));
-  const rec = $derived(ebook && !$platformHas.reader ? undefined : $progressByBook[book.id]);
+  const rec = $derived($progressByBook[book.id]);
   const progress = $derived(rec && progressOf($indexEntries[book.id], rec));
   const pct = $derived(progress && progress.totalMs > 0 ? Math.min(1, Math.max(0, progress.ms / progress.totalMs)) : 0);
-  const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook, reader: $platformHas.reader }, book));
+  const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook }, book));
   const downloaded = $derived($downloadedIds.has(book.id));
   const dl = $derived($downloadStates[book.id]);
 
@@ -46,7 +46,6 @@
   // a download in progress shows its percentage, a failed one shows !.
   const badge = $derived.by(() => {
     if (rec?.finished) return { icon: 'check' as const, cls: 'finished' };
-    if (ebook) return null;
     if (!$platformHas.downloads) return null; // every book is streamed: that says nothing
     if (downloaded) return { icon: 'download' as const, cls: 'downloaded' };
     if (dl?.state === 'downloading') {
@@ -54,7 +53,8 @@
       return { text: `${p}%`, cls: 'downloading', pct: p };
     }
     if (dl?.state === 'error') return { text: '!', cls: 'error' };
-    return { icon: 'cloud' as const, cls: 'cloud' };
+    // Of an ebook the text is kept anyway, once it was opened.
+    return ebook ? null : { icon: 'cloud' as const, cls: 'cloud' };
   });
 </script>
 
@@ -72,7 +72,7 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
-  aria-label={`${book.title}, ${caption}${ebook || !$platformHas.downloads ? '' : downloaded ? ', downloaded' : ', streaming'}`}
+  aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}`}
 >
   <CoverArt bookId={book.id} title={book.title} {shape} class="cover">
     {#if ebook}

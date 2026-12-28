@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { get } from 'svelte/store';
 import '@testing-library/jest-dom/vitest';
 import {
-  askedHow, indexEntries, library, listenNotice, openAndShow, platformHas, progressByBook, resetAppContext, setAppContext,
+  askedHow, indexEntries, library, listenNotice, openAndShow, progressByBook, resetAppContext, setAppContext,
   type AppContext, type Book, type IndexEntry, type ProgressRecord,
 } from '../../src/ui/stores/app';
 import AskHow from '../../src/ui/components/AskHow.svelte';
@@ -32,7 +32,6 @@ beforeEach(() => {
   library.set({ books: { t: T, p: PLAIN }, series: {}, top: [] } as never);
   indexEntries.set({ t: entry('t', true), p: entry('p', false) });
   progressByBook.set({});
-  platformHas.update((has) => ({ ...has, reader: true }));
   askedHow.set(null);
   listenNotice.set(null);
   setAppContext({

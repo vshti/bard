@@ -15,7 +15,25 @@ export class NotOnDeviceError extends Error {
   override name = 'NotOnDeviceError';
 }
 
+/** The device has no room for all of it. */
+export class NoRoomError extends Error {
+  override name = 'NoRoomError';
+}
+
 export const EBOOK_KEY_PREFIX = 'ebook/';
+/** Plan 4.5: the books that the listener wants to keep here, by their ids. */
+export const EBOOK_PIN_PREFIX = 'ebook-pin/';
+export interface EbookPin {
+  v: 1;
+  /** With its sound: all of the EPUB. */
+  narration: boolean;
+  /** The version whose texts, fonts and pictures are all here, and their size; none until they are. */
+  key?: string;
+  bytes?: number;
+}
+export const isPin = (pin: EbookPin | undefined): pin is EbookPin => pin?.v === 1;
+const pinnedIn = async (local: KeyValueStore): Promise<Set<string>> => new Set((await local.keys(EBOOK_PIN_PREFIX)).map((k) => k.slice(EBOOK_PIN_PREFIX.length)));
+
 /** So many books stay on the device, those opened last. */
 const MOST_BOOKS = 10;
 /** So much of one book. Texts come first, so it is pictures that are left out. */
@@ -43,6 +61,11 @@ export interface EbookFiles {
    * full. Without a connection it rejects with NotOnDeviceError, to be tried again.
    */
   keep(signal: AbortSignal): Promise<void>;
+  /**
+   * Keeps all of that, however much it is, and resolves with its size. Rejects with NoRoomError when it doesn't fit, with
+   * NotOnDeviceError without a connection, and with the signal's reason.
+   */
+  keepAll(signal: AbortSignal, onProgress?: (done: number, total: number) => void): Promise<number>;
   /** The chapters' lengths, from an earlier time. */
   readonly chapters: Chapter[] | undefined;
   rememberChapters(chapters: Chapter[]): Promise<void>;
@@ -60,6 +83,9 @@ const KINDS: string[][] = [
   ['otf', 'ttf', 'woff', 'woff2'],
   ['svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp'],
 ];
+
+const isKept = (path: string): boolean => KINDS.some((k) => k.includes(extensionOf(path)));
+const sizeOfKept = (files: Iterable<[path: string, size: number]>): number => [...files].reduce((sum, [path, size]) => sum + (isKept(path) ? size : 0), 0);
 
 function textFrom(bytes: Uint8Array): string {
   const [a, b] = bytes;
@@ -153,7 +179,7 @@ export async function openEbookFiles(
     } catch (err) {
       throw isAnswer(err) ? err : new NotOnDeviceError();
     }
-    if (!full && (isText || KINDS.some((k) => k.includes(extensionOf(name))))) {
+    if (!full && (isText || isKept(name))) {
       await local.set(fileKey(name), bytes).then(() => kept.add(name), () => void (full = true));
     }
     return bytes;
@@ -187,6 +213,28 @@ export async function openEbookFiles(
       return table?.v === 1 ? table : undefined;
     },
     rememberNarration: (table) => local.set(narrationKey, table).catch(() => {}),
+    async keepAll(signal, onProgress) {
+      if (old) throw new NotOnDeviceError();
+      full = false; // there may be room again
+      const total = sizeOfKept(files);
+      let done = 0;
+      for (const [path, size] of files) {
+        if (!isKept(path)) continue;
+        signal.throwIfAborted();
+        if (!kept.has(path)) {
+          try {
+            await read(path);
+          } catch (err) {
+            if (!(err instanceof BadZipError)) throw err; // one bad file doesn't matter here
+          }
+          if (full) throw new NoRoomError();
+        }
+        onProgress?.((done += size), total);
+      }
+      await store();
+      if (full) throw new NoRoomError();
+      return total;
+    },
     async keep(signal) {
       if (old) return;
       let sum = 0;
@@ -209,14 +257,35 @@ export async function openEbookFiles(
   };
 }
 
-/** Forgets all but the books opened last. */
+/** The version of the book that what is kept of it is of. */
+export const keptKeyOf = async (local: KeyValueStore, bookId: string): Promise<string | undefined> => (await local.get<List>(`${EBOOK_KEY_PREFIX}${bookId}/list`))?.key;
+
+/** How much the texts, fonts and pictures of a book are. Keeps nothing. */
+export async function sizeOfTexts(deps: { local: KeyValueStore; reader(): Promise<RangeReader> }, book: { id: string; key: string }): Promise<number> {
+  const list = await deps.local.get<List>(`${EBOOK_KEY_PREFIX}${book.id}/list`);
+  if (list?.schemaVersion === 1 && list.key === book.key && Array.isArray(list.files)) return sizeOfKept(list.files);
+  const zip = await openZip(await deps.reader());
+  return sizeOfKept(zip.names().map((n) => [n, zip.size(n)]));
+}
+
+/** Forgets what is kept of all books but those that the listener wants to keep. */
+export async function dropUnpinned(local: KeyValueStore): Promise<void> {
+  const pinned = await pinnedIn(local);
+  for (const key of await local.keys(EBOOK_KEY_PREFIX)) {
+    if (!pinned.has(key.slice(EBOOK_KEY_PREFIX.length).split('/')[0]!)) await local.del(key);
+  }
+}
+
+/** Forgets all but the books opened last, and those that the listener wants to keep. */
 async function dropOldest(local: KeyValueStore, current: string): Promise<void> {
   const all = await local.keys(EBOOK_KEY_PREFIX);
-  const lists = all.filter((k) => k.endsWith('/list') && !k.includes('/f/'));
+  const pinned = await pinnedIn(local);
+  const idOf = (key: string): string => key.slice(EBOOK_KEY_PREFIX.length, -'/list'.length);
+  const lists = all.filter((k) => k.endsWith('/list') && !k.includes('/f/') && !pinned.has(idOf(k)));
   if (lists.length <= MOST_BOOKS) return;
   const used: Array<[id: string, at: number]> = [];
   for (const key of lists) {
-    const id = key.slice(EBOOK_KEY_PREFIX.length, -'/list'.length);
+    const id = idOf(key);
     used.push([id, id === current ? Infinity : ((await local.get<List>(key))?.usedAt ?? 0)]);
   }
   used.sort((x, y) => y[1] - x[1]);

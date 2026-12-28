@@ -4,7 +4,7 @@
  * everything whenever Bard is back.
  */
 import { get } from 'svelte/store';
-import { isEbook, type Book, type Part } from '../../core/types';
+import type { Book, EpubFile, Part } from '../../core/types';
 import { library } from '../../ui/stores/app';
 import { downloadOnWifiOnly } from '../../ui/stores/playerPrefs';
 import type { DownloadStatus, Downloads } from '../types';
@@ -29,19 +29,23 @@ function statusOf({ state, done = 0, total = 0, waits, why }: NativeDownload): D
   }
 }
 
-const downloadedPart = ({ fileId, size, md5, modifiedTime }: Part): DownloadedPart => ({
+const downloadedPart = ({ fileId, size, md5, modifiedTime }: Part | EpubFile): DownloadedPart => ({
   fileId, size, md5: md5 ?? null, modified: modifiedTime ?? null,
 });
 
+/** Of an ebook the EPUB, narration and all. */
+const filesOf = (book: Book): Array<Part | EpubFile> => (book.epub ? [book.epub] : book.parts);
+
 /** Whether Drive has another file under this id now. One that was only touched has the same md5. */
-const isOther = (now: Part, was: DownloadedPart | undefined): boolean =>
+const isOther = (now: Part | EpubFile, was: DownloadedPart | undefined): boolean =>
   !!was &&
-  !now.sizeUnknown &&
+  !('sizeUnknown' in now && now.sizeUnknown) &&
   (now.size !== was.size ||
     (now.md5 && was.md5 ? now.md5 !== was.md5 : !!now.modifiedTime && !!was.modified && now.modifiedTime !== was.modified));
 
 export class NativeDownloads implements Downloads {
   readonly available = true;
+  readonly narration = true;
   private readonly statuses = new Map<string, DownloadStatus>();
   /** The files of each whole book, and of those asked for from this page. */
   private readonly files = new Map<string, ReadonlyMap<string, DownloadedPart>>();
@@ -89,18 +93,18 @@ export class NativeDownloads implements Downloads {
   }
 
   async download(book: Book): Promise<void> {
-    if (isEbook(book)) throw new Error('An ebook is not downloaded');
-    if (book.parts.some((p) => p.sizeUnknown)) {
+    const files = filesOf(book);
+    if (files.some((p) => ('sizeUnknown' in p && p.sizeUnknown) || (book.epub && !p.size))) {
       const message = 'The size of a file is not known yet';
       this.put(book.id, { state: 'error', message });
       throw new Error(message);
     }
-    this.files.set(book.id, new Map(book.parts.map((p) => [p.fileId, downloadedPart(p)])));
+    this.files.set(book.id, new Map(files.map((p) => [p.fileId, downloadedPart(p)])));
     try {
       await this.plugin.download({
         bookId: book.id,
         title: book.title,
-        parts: book.parts.map((p) => ({
+        parts: files.map((p) => ({
           fileId: p.fileId,
           size: p.size,
           ...(p.md5 ? { md5: p.md5 } : {}),
@@ -159,7 +163,7 @@ export class NativeDownloads implements Downloads {
     const { books } = get(library);
     for (const [bookId, had] of this.files) {
       const book = books[bookId];
-      if (!book || !this.isDownloaded(bookId) || !book.parts.some((p) => isOther(p, had.get(p.fileId)))) continue;
+      if (!book || !this.isDownloaded(bookId) || !filesOf(book).some((p) => isOther(p, had.get(p.fileId)))) continue;
       void this.download(book).catch(() => {});
     }
   }

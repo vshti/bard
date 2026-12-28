@@ -267,11 +267,11 @@ export class FakeBard implements BardPlugin {
     return 'callback';
   }
 
-  load(o: { fileIds: string[]; partIndex: number; offsetMs: number }): Promise<void> {
-    const { fileIds, partIndex, offsetMs } = copy(o);
+  load(o: Parameters<BardPlugin['load']>[0]): Promise<void> {
+    const { fileIds, partIndex, offsetMs, inside } = copy(o);
     return this.command('load', () => {
       this.heardAtMs = null;
-      return this.native.player.load(fileIds.map((fileId) => ({ fileId, url: '' })), partIndex, offsetMs);
+      return this.native.player.load(fileIds.map((fileId) => ({ fileId, url: '', inside: inside?.[fileId] })), partIndex, offsetMs);
     });
   }
   play(): Promise<void> {
@@ -305,6 +305,9 @@ export class FakeBard implements BardPlugin {
   }
   putHandoff({ handoff }: { handoff: Handoff }): Promise<void> {
     return this.call('putHandoff', () => (this.account.signedIn ? this.native.putHandoff(copy(handoff)) : undefined));
+  }
+  putNarration({ table }: { table: string }): Promise<void> {
+    return this.call('putNarration', () => (this.account.signedIn ? this.native.putNarration(table) : undefined));
   }
   putProgress({ bookId, progress }: { bookId: string; progress: Progress }): Promise<void> {
     return this.call('putProgress', () => (this.account.signedIn ? this.native.putProgress(bookId, copy(progress)) : undefined));

@@ -96,7 +96,10 @@ function watchReading(ctx: AppContext): () => void {
     if (away) reading.woke();
     away = false;
   };
-  const onOnline = (): void => reading.online();
+  const onOnline = (): void => {
+    reading.online();
+    ctx.downloads?.online?.(); // after it: until then nothing is asked
+  };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pageshow', onShow);
   window.addEventListener('blur', onBlur);
