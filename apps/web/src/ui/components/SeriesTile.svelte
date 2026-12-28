@@ -63,6 +63,7 @@
 
 <button
   class="tile series-tile"
+  style:--shape={shape.toFixed(4)}
   bind:this={tileEl}
   onclick={open}
   oncontextmenu={(e) => {
@@ -77,7 +78,7 @@
   ontouchmove={pressEnd}
   aria-label={`Open series ${title}`}
 >
-  <span class="cover stack own" style={`--shape: ${shape.toFixed(4)}`} aria-hidden="true">
+  <span class="cover stack own" aria-hidden="true">
     <span class="stack-back"></span>
     <span class="stack-mid"></span>
     {#if coverBookId && $coverUrls[coverBookId]}

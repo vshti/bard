@@ -607,16 +607,39 @@ select {
 
 /* ---------------------------------------------------------------- grid + tiles */
 
+/* Each book is as wide as its cover. A row takes as many as fit when they are
+ * `--least` high, then they grow together to its full width, so they stay
+ * equally high. Square covers alone stand in columns. */
 .grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 16px;
+  --least: 140px;
+  --below: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 16px;
+  margin-bottom: calc(-1 * var(--below));
+}
+
+.grid > .tile {
+  flex: var(--shape) 1 calc(var(--least) * var(--shape));
+  min-width: 0;
+  margin-bottom: var(--below); /* a row gap would also count for rows of `.grid-rest` */
+}
+
+/* Takes the rest of the last row, so that its books grow no more than others. */
+.grid-rest {
+  flex: 1 1 var(--least);
 }
 
 /* Plan 4.1 Task 6: tall covers, three beside each other on a phone. */
 .grid-tall {
+  display: grid;
   grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
   gap: 20px 14px;
+  margin-bottom: 0;
+}
+
+.grid-tall > .tile {
+  margin-bottom: 0;
 }
 
 .tile {
@@ -640,7 +663,6 @@ select {
 }
 
 .cover.own {
-  width: calc(100% * var(--shape));
   aspect-ratio: var(--shape);
 }
 
@@ -760,7 +782,7 @@ select {
 }
 
 /* A narrow tile: two lines hold most titles. */
-.grid-tall .tile-title {
+.grid .tile-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1153,11 +1175,13 @@ select {
   }
 
   .grid {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-    gap: 26px 20px;
+    --least: 160px;
+    --below: 26px;
+    column-gap: 20px;
   }
 
   .grid-tall {
+    gap: 26px 20px;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   }
 

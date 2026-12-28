@@ -117,33 +117,60 @@ for (const [name, width, height] of [
   });
 }
 
-test('rows of a grid with tall, wide and square covers stay even', async ({ page }) => {
+/** The tiles' covers by row, with where each title is below its cover. */
+const rowsOf = (page: Page) =>
+  page.locator('.tile').evaluateAll((tiles) => {
+    const byTop = new Map<number, Array<{ left: number; right: number; width: number; height: number; tile: number; title: number }>>();
+    for (const el of tiles) {
+      const { left, right, top, width, height } = el.querySelector('.cover')!.getBoundingClientRect();
+      const title = Math.round(el.querySelector('.tile-title')!.getBoundingClientRect().top - top);
+      const row = Math.round(top + scrollY);
+      byTop.set(row, [...(byTop.get(row) ?? []), { left, right, width, height, tile: el.getBoundingClientRect().width, title }]);
+    }
+    return [...byTop.values()];
+  });
+
+test('each book is as wide as its cover, and the rows are even and full', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
   await giveCover(page, 800, 400);
   await isDrawn(tile(page, BOOK).locator('.cover'), 2);
   await isDrawn(tile(page, 'The Paper Compass').locator('.cover'), 2 / 3); // an ebook, its cover is tall
   await expect(tile(page, 'The Lantern Road').locator('.cover')).toHaveClass(/fills/);
-  const rows = await page.locator('.tile').evaluateAll((tiles) => {
-    const byTop = new Map<number, Array<{ cover: number[]; title: number }>>();
-    for (const el of tiles) {
-      const box = el.querySelector('.cover')!.getBoundingClientRect();
-      const top = Math.round(box.top + scrollY);
-      const title = Math.round(el.querySelector('.tile-title')!.getBoundingClientRect().top - box.top);
-      byTop.set(top, [...(byTop.get(top) ?? []), { cover: [box.width, box.height], title }]);
+  const size = page.viewportSize()!;
+  for (const width of [size.width, 360, 600, 1000, 1900]) {
+    await page.setViewportSize({ ...size, width });
+    const rows = await rowsOf(page);
+    const grid = (await page.locator('.grid').boundingBox())!;
+    for (const [i, row] of rows.entries()) {
+      const at = `row ${i + 1} at ${width} px`;
+      for (const [j, one] of row.entries()) {
+        expect(Math.abs(one.tile - one.width), at).toBeLessThan(0.5); // nothing kept free beside it
+        expect(Math.abs(one.height - row[0]!.height), at).toBeLessThan(0.5);
+        expect(Math.abs(one.title - row[0]!.title), at).toBeLessThanOrEqual(1);
+        if (j) expect(Math.abs(one.left - row[j - 1]!.right - (row[1]!.left - row[0]!.right)), at).toBeLessThan(0.5);
+      }
+      if (i < rows.length - 1) expect(Math.abs(row.at(-1)!.right - grid.x - grid.width), at).toBeLessThan(1);
     }
-    return [...byTop.values()];
-  });
-  const perRow = rows[0]!.length;
-  expect(perRow).toBeGreaterThan(1);
-  for (const row of rows.slice(0, -1)) expect(row).toHaveLength(perRow);
-  const all = rows.flat();
-  for (const t of all) {
-    expect(Math.abs(t.cover[1]! - all[0]!.cover[1]!)).toBeLessThan(0.5);
-    expect(Math.abs(t.title - all[0]!.title)).toBeLessThanOrEqual(1);
+    // The last row's books are not blown up to fill it.
+    const heights = rows.map((row) => row[0]!.height);
+    expect(Math.max(...heights) / Math.min(...heights), `at ${width} px`).toBeLessThan(1.6);
+    // Three ebooks are narrower; all others are square.
+    const shapes = rows.flat().map((t) => (t.width / t.height).toFixed(1)).sort();
+    expect(shapes.slice(0, 4)).toEqual(['0.7', '0.7', '0.7', '1.0']);
   }
-  // Three ebooks are narrower; all others are square.
-  const shapes = all.map((t) => (t.cover[0]! / t.cover[1]!).toFixed(1)).sort();
-  expect(shapes.slice(0, 4)).toEqual(['0.7', '0.7', '0.7', '1.0']);
+});
+
+test('square covers alone stand in columns', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await page.getByRole('button', { name: 'Audiobooks' }).click();
+  await expect(tile(page, 'The Glass Orchard')).toHaveCount(0);
+  await expect(page.locator('.tile .cover:not(.fills)')).toHaveCount(0);
+  const rows = await rowsOf(page);
+  expect(rows.length).toBeGreaterThan(1);
+  for (const row of rows) for (const [j, one] of row.entries()) {
+    expect(Math.abs(one.left - rows[0]![j]!.left)).toBeLessThan(0.5);
+    expect(Math.abs(one.width - rows[0]![0]!.width)).toBeLessThan(0.5);
+  }
 });
 
 /** Plan 4.3 Task 8 */

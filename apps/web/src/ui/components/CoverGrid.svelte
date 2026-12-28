@@ -26,6 +26,9 @@
     shape = 'own',
   }: { books?: Book[]; grouped?: boolean; seriesIds?: string[]; shape?: 'own' | 'tall' } = $props();
 
+  /** Of square covers, on a very wide window. */
+  const MOST_IN_A_ROW = 20;
+
   // Task 16: long-press (600 ms) or right-click opens the book/series menu.
   let menuBook = $state<Book | null>(null);
   let menuSeries = $state<Series | null>(null);
@@ -161,6 +164,9 @@
       />
     {/if}
   {/each}
+  {#if shape === 'own'}
+    {#each { length: MOST_IN_A_ROW } as _}<span class="grid-rest" aria-hidden="true"></span>{/each}
+  {/if}
 </div>
 
 <PlayerMenu

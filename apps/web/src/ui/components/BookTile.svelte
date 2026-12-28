@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Book } from '../stores/app';
   import {
+    coverLooks,
     downloadStates,
     downloadedIds,
     indexEntries,
@@ -8,6 +9,7 @@
     progressByBook,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
+  import { ownShape } from '../coverLook';
   import { bookStatusText, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
@@ -60,6 +62,7 @@
 
 <button
   class="tile"
+  style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}
   bind:this={tileEl}
   onclick={() => onOpen(book)}
   oncontextmenu={(e) => {
