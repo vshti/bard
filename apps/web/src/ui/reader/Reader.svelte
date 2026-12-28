@@ -249,7 +249,10 @@
   const isCovered = $derived(layer !== null);
   $effect(() => (isCovered ? historyStep(STEP, () => (layer = null)) : undefined));
   /** The word stays marked for as long as its meaning is asked for. */
-  $effect(() => (word.place && (layer === 'word' || (layer === 'picture' && ofWord)) ? () => view?.mark(null) : undefined));
+  /** The picture that is open is the one of the word, not one of the book. */
+  let ofWord = $state(false);
+  const isAsking = $derived(!!word.place && (layer === 'word' || (layer === 'picture' && ofWord)));
+  $effect(() => (isAsking ? () => view?.mark(null) : undefined));
 
   function onOnline(): void {
     if (problem === 'offline') void open();
@@ -561,7 +564,6 @@
   }
 
   /** The picture lies over a word's meaning. */
-  let ofWord = $state(false);
   const closePicture = (): void => void (layer = ofWord ? 'word' : null);
 
   function showPicture(src: string, alt: string, forWord = false): void {
@@ -918,6 +920,7 @@
         open={layer === 'word'}
         word={word.word}
         language={word.language}
+        asked={word}
         dictionary={ctx.dictionary}
         onListen={isNarrated && word.place ? () => pick(() => word.place && listenFrom(word.place)) : undefined}
         onPicture={(src, alt) => showPicture(src, alt, true)}
@@ -927,6 +930,6 @@
     {#if footnote}
       <NoteSheet open={layer === 'note'} note={footnote} onGoTo={() => pick(() => footnote && jump(footnote.place))} onClose={() => (layer = null)} />
     {/if}
-    {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} onClose={closePicture} />{/if}
+    {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} outside={ofWord} onClose={closePicture} />{/if}
   {/if}
 </div>

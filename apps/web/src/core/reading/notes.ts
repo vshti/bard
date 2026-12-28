@@ -29,15 +29,21 @@ const RETURNS = /^(?:[↩↑⤴⏎^←\ufe0e\ufe0f\s]+|back|return)$/i;
 
 function isRaised(link: Element): boolean {
   if (link.closest('sup') || link.querySelector('sup')) return true;
-  const align = link.ownerDocument.defaultView?.getComputedStyle(link).verticalAlign;
-  return align === 'super' || align === 'top' || align === 'text-top';
+  // The style is often that of an element around it, or of the only one in it.
+  const around: Element[] = [link];
+  for (let e = link.parentElement; e && !BLOCKS.has(e.localName) && e.localName !== 'body'; e = e.parentElement) around.push(e);
+  for (let e = link.firstElementChild; e && textOf(e) === textOf(link); e = e.firstElementChild) around.push(e);
+  return around.some((e) => {
+    const align = link.ownerDocument.defaultView?.getComputedStyle(e).verticalAlign ?? '';
+    return align === 'super' || align === 'top' || align === 'text-top' || parseFloat(align) > 0;
+  });
 }
-/** Nothing stands before it in its line: the number of a note, which leads back. */
-function isFirst(link: Element): boolean {
+/** Nothing stands before it in its line, or only other ways back (^ a b): the number of a note, which leads back. */
+function isFirst(link: Element, line: Element = blockOf(link)): boolean {
   const range = link.ownerDocument.createRange();
-  range.setStart(blockOf(link), 0);
+  range.setStart(line, 0);
   range.setEndBefore(link);
-  return range.toString().trim() === '';
+  return /^\s*[[(]?\s*$|^\s*[\^↑](?:[\s,]|\b[a-z]\b)*$/.test(range.toString());
 }
 
 /** 0: a link like others. 1: a note's, if what it leads to is no heading. 2: it says so itself. */
@@ -65,33 +71,71 @@ function whole(target: Element): Element[] | null {
   return parts;
 }
 
+/** A number, a star … as notes begin with. */
+const NUMBER = /^\s*(?:[[(](?:\d{1,4}|[*†‡§¶]{1,3})[\])]|\d{1,4}(?!\d|[.,]\d)|[*†‡§¶]{1,3})/;
+
+/** The paragraphs that go with a numbered one, when their element holds this one note. */
+function withRest(block: Element): Element {
+  const holder = block.parentElement;
+  if (!holder || !['div', 'li', 'aside'].includes(holder.localName) || !NUMBER.test(textOf(block))) return block;
+  if (!textOf(holder).startsWith(textOf(block))) return block;
+  for (let next = block.nextElementSibling; next; next = next.nextElementSibling) {
+    if (next.id || next.querySelector('[id]') || NUMBER.test(textOf(next)) || /^h[1-6]$/.test(next.localName)) return block;
+  }
+  return holder;
+}
+
+/** Of notes in one paragraph, a line for each, the part that is this one. Null: it holds just one. */
+function lineOf(block: Element, target: Element): Element | null {
+  const starts = [...block.querySelectorAll('br')].map((br) => {
+    let line = '';
+    for (let next = br.nextSibling; next && next.nodeName.toLowerCase() !== 'br'; next = next.nextSibling) line += next.textContent;
+    return NUMBER.test(line) ? br.nextSibling : null;
+  }).filter((n) => n !== null);
+  if (!starts.length) return null;
+  const range = block.ownerDocument.createRange();
+  range.selectNodeContents(block);
+  for (const start of starts) {
+    if (start === target || start.contains(target) || start.compareDocumentPosition(target) & 4) range.setStartBefore(start);
+    else {
+      range.setEndBefore(start);
+      break;
+    }
+  }
+  const line = block.cloneNode(false) as Element;
+  line.append(range.cloneContents());
+  return line;
+}
+
 /** What the note says, or null when the link is better followed: there is no text, or a whole chapter. */
 export function noteFrom(link: Element, body: Element, target: Element, chapter: number): Note | null {
   const kind = markOf(link);
   if ((!kind && (!up(target, saysNote) || up(link, saysNote) || isBack(link))) || target === body) return null;
-  const parts = whole(target);
-  if (!parts || parts.includes(body)) return null;
+  const found = whole(target);
+  if (!found || found.includes(body)) return null;
+  const parts = found.length > 1 || up(target, saysNote) ? found : [lineOf(found[0]!, target) ?? withRest(found[0]!)];
   const mark = textOf(link).replace(/^[[(]|[\])]?\.?$/g, '');
+  let isBare = false; // its number was a link, and is gone
   const paragraphs = parts.flatMap((part) => {
     const copy = part.cloneNode(true) as Element;
     for (const a of [...copy.querySelectorAll('a')]) {
       const text = textOf(a);
-      if (isBack(a) || RETURNS.test(text) || (SHORT.test(text) && isFirstIn(copy, a))) a.remove();
+      const isNumber = SHORT.test(text) && isFirst(a, copy);
+      if (isNumber) isBare = true;
+      if (isBack(a) || RETURNS.test(text) || isNumber) a.remove();
     }
     return linesOf(copy).split('\n');
   });
-  // The number once more, now that its link is gone.
-  if (paragraphs[0] !== undefined) paragraphs[0] = paragraphs[0].replace(/^[\s.:)\]]+/, '');
-  if (/^(?:[\d*†‡§¶]+)$/.test(mark) && paragraphs[0]?.startsWith(mark)) paragraphs[0] = paragraphs[0].slice(mark.length).replace(/^[\s.:)\]]+/, '');
+  const first = paragraphs[0] ?? '';
+  // A year that the note begins with is not its number.
+  if (isBare) paragraphs[0] = first.replace(/^\s*(?:[[(]\s*[\])])?(?:[.:)\]](?!\.))?\s*/, '');
+  else if (/^[\d*†‡§¶]+$/.test(mark)) {
+    const number = new RegExp(`^\\s*[[(]?${mark.replace(/\*/g, '\\*')}(?!\\d|[.,]\\d)[\\])]?(?:[.:](?!\\.))?\\s*`);
+    paragraphs[0] = first.replace(number, '');
+  }
   const said = paragraphs.filter(Boolean);
   const length = said.reduce((sum, p) => sum + p.length, 0);
   if (!length || length > LONGEST) return null;
-  const at = parts[0]!;
+  const at = found[0]!;
   return { mark, paragraphs: said, place: { chapter, unit: unitsBefore(body, at.parentNode!, [...at.parentNode!.childNodes].indexOf(at)) } };
-}
-function isFirstIn(root: Element, a: Element): boolean {
-  const range = a.ownerDocument.createRange();
-  range.setStart(root, 0);
-  range.setEndBefore(a);
-  return range.toString().trim() === '';
 }

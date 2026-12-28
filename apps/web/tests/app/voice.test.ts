@@ -45,6 +45,32 @@ describe('Listen from here', () => {
     expect(d.state().sentence?.index).toBe(20);
   });
 
+  it('while Play is still on its way, it stays "getting" until the second one plays', async () => {
+    const d = await reader(1, 0);
+    let first: () => void = () => {};
+    d.slowly(new Promise<void>((r) => (first = r)));
+    void d.voice.play();
+    await settle();
+    let second: () => void = () => {};
+    d.slowly(new Promise<void>((r) => (second = r)));
+    void d.voice.playFrom({ chapter: 1, unit: 1010 });
+    first();
+    await settle();
+    expect(d.state().status).toBe('getting');
+    second();
+    await settle();
+    expect(d.state()).toMatchObject({ playing: true, status: 'ready', sentence: { index: 20 } });
+  });
+
+  it('says that the book was replaced, when that is why it cannot tell the sentence', async () => {
+    const d = await reader(1, 0);
+    await listen(d);
+    d.unread();
+    void d.voice.playFrom({ chapter: 1, unit: 1010 });
+    await settle();
+    expect(d.state()).toMatchObject({ playing: true, status: 'changed' });
+  });
+
   it('after the last sentence it says so, and what speaks goes on', async () => {
     const d = await reader(1, 0);
     await listen(d);

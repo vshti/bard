@@ -3,7 +3,8 @@
   import Icon from '../icons/Icon.svelte';
   import { zoomable, type Zoomed } from './zoom';
 
-  let { src, alt, onClose }: { src: string; alt: string; onClose: () => void } = $props();
+  /** `outside`: it is on somebody else's site, which hears nothing of this one or of the reader. */
+  let { src, alt, outside = false, onClose }: { src: string; alt: string; outside?: boolean; onClose: () => void } = $props();
 
   let at = $state<Zoomed>({ scale: 1, x: 0, y: 0 });
   let button: HTMLButtonElement;
@@ -19,7 +20,7 @@
 
 <div class="reader-picture" role="dialog" aria-modal="true" aria-label={alt || 'Picture'}>
   <div class="reader-picture-area" {@attach zoomable(8, (z) => (at = z))}>
-    <img {src} {alt} draggable="false" style:transform={`translate(${at.x}px, ${at.y}px) scale(${at.scale})`} />
+    <img {...outside ? { crossorigin: 'anonymous' as const, referrerpolicy: 'no-referrer' as const } : {}} {src} {alt} draggable="false" style:transform={`translate(${at.x}px, ${at.y}px) scale(${at.scale})`} />
   </div>
   <button
     class="reader-icon"

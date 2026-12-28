@@ -99,6 +99,23 @@ describe('online', () => {
     }
     expect(webFetch).not.toHaveBeenCalled();
   });
+  it('while this device cannot say that it is turned off, nothing is asked and nothing is written over', async () => {
+    const before = make();
+    const [found] = await before.findInDrive();
+    await before.keep(found!, go, () => {});
+    await before.setOnline(false);
+    const d = make();
+    const real = local.get.bind(local);
+    local.get = (async () => { throw new Error('busy'); }) as typeof local.get;
+    await expect(d.lookUp('ferry', 'en', go).online).rejects.toThrow();
+    await expect(d.keep(found!, go, () => {})).rejects.toBeInstanceOf(KeepError);
+    await expect(d.drop(found!.id)).rejects.toThrow();
+    expect(webFetch).not.toHaveBeenCalled();
+    local.get = real;
+    expect(await d.lookUp('ferry', 'en', go).online).toBeNull();
+    expect(await own(d, 'ferry')).toHaveLength(1);
+  });
+
   it('no answer is not the same as no such word, and brings no unhandled error', async () => {
     webFetch.mockRejectedValue(new TypeError('offline'));
     const asked = make().lookUp('harbour', 'en', go);

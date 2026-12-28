@@ -272,8 +272,9 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     const at = attached;
     if (!at) return;
     if (now.status === 'getting') pause(); // it was to begin elsewhere
-    const n = plays(at.bookId) ? reading.heard(at.bookId) : undefined;
-    if (!n) return play(false, place);
+    if (!plays(at.bookId)) return play(false, place);
+    const n = reading.heard(at.bookId);
+    if (!n) return set({ status: 'changed' }); // the book was replaced while it speaks
     const to = holding(n, place);
     if (!to) return set({ status: 'over' });
     await controller.seekPlace(n.placeOf(to));
@@ -325,7 +326,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       const isRefused = (err as { name?: string }).name === 'NotAllowedError'; // the browser wants another tap
       if (!isOff() && !isRefused) set({ status: err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'sound' });
     } finally {
-      if (attached === at && isGetting()) set({ status: 'ready' });
+      if (call === calls && attached === at && isGetting()) set({ status: 'ready' });
     }
   }
 

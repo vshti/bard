@@ -63,9 +63,10 @@ export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
   const sound = run(d.player, n.parts.parts.map((p) => p.durationMs));
   let inLibrary = textBook;
   let gets: Promise<unknown> = Promise.resolve();
+  let isKnown = true;
   const voice = createVoice({
     controller: d.controller,
-    reading: { narrationOf: async () => (await gets, n), heard: () => n },
+    reading: { narrationOf: async () => (await gets, n), heard: () => (isKnown ? n : undefined) },
     sync: d.sync,
     local: d.kv,
     openBook: async (book, opts) => ((await d.controller.openHere(book, entry, opts!.at!)) ? { kind: 'none' } : { kind: 'superseded' }),
@@ -91,6 +92,8 @@ export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
     isOpen: () => place !== null,
     /** A newer version of the EPUB is found in Drive. */
     replaced: (book: Book) => void (inLibrary = book),
+    /** The narration of the book as it is in Drive now has not been read. */
+    unread: () => void (isKnown = false),
     /** The narration takes until this to be read. */
     slowly: (p: Promise<unknown>) => void (gets = p),
     held: () => d.kv.map.get(heldKey(BOOK)) as { place: FilePlace; at: string } | undefined,

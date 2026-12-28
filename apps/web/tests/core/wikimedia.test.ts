@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /** Plan 4.4: words and pictures from Wikimedia, by answers as its interface gives them. */
 import { describe, expect, it, vi } from 'vitest';
-import { define, languageOf, pictureOf, type Entry } from '../../src/core/dictionary/wikimedia';
+import { define, pictureOf, type Entry } from '../../src/core/dictionary/wikimedia';
+import { languageOf } from '../../src/core/dictionary/words';
 
 const answers = (pages: Record<string, unknown>) =>
   vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
@@ -44,6 +45,24 @@ describe('Wiktionary', () => {
     expect((await define('Harbour', 'en', answers({ harbour }))).map((e) => e.word)).toEqual(['harbour']);
     expect(await define('xqzt', 'en', answers({}))).toEqual([]);
   });
+  it.each([['captain’s', 'en', 'captain'], ['dogs’', 'en', 'dogs'], ['don’t', 'eng', "don't"], ['l’homme', 'fr', 'homme'], ['Dell’acqua', 'it', 'acqua']])(
+    '%s in %s is found as %s', async (word, language, as) => {
+      expect((await define(word, language, answers({ [`/${encodeURIComponent(as)}`]: harbour }))).map((e) => e.word)).toEqual([as]);
+    });
+  it("a capital at a sentence's start: no other language, and both when both are words", async () => {
+    const child = { de: [{ ...group('Noun', 'child'), language: 'German' }] };
+    const kind = { en: [group('Noun', 'A type.')] };
+    expect((await define('Kind', 'en', answers({ Kind: child, kind }))).map((e) => e.word)).toEqual(['kind']);
+    expect((await define('Kind', 'en', answers({ Kind: child })))[0]).toMatchObject({ language: 'German' });
+    expect((await define('Will', 'en', answers({ Will: kind, will: kind }))).map((e) => e.word)).toEqual(['Will', 'will']);
+    expect((await define('Kind', 'de', answers({ Kind: child, kind }))).map((e) => e.word)).toEqual(['Kind']);
+  });
+  it('a text that only sounds like a form names no other word', async () => {
+    const karaoke = { en: [group('Noun', 'A form of <a href="/wiki/entertainment">entertainment</a> popular in clubs, singing along to <a href="/wiki/song">songs</a>')] };
+    expect(await define('karaoke', 'en', answers({ karaoke, songs: harbour }))).toHaveLength(1);
+    const gone = { en: [group('Verb', 'past participle of <a href="/wiki/go">go</a>')] };
+    expect((await define('gone', 'en', answers({ gone, go: harbour }))).map((e) => e.word)).toEqual(['gone', 'go']);
+  });
   it("the book's language comes first", async () => {
     const both = { en: [group('Noun', 'A present.')], de: [{ ...group('Noun', 'poison'), language: 'German' }] };
     expect((await define('Gift', 'de', answers({ Gift: both })))[0]).toMatchObject({ language: 'German' });
@@ -69,7 +88,7 @@ describe('Wiktionary', () => {
     await expect(define('x', 'en', answers({}), stop.signal)).rejects.toThrow();
   });
   it('a language of a book', () => {
-    expect(['en-GB', 'DE', 'nds_NL', '', undefined, 'x-klingon', 'evil.example/'].map(languageOf)).toEqual(['en', 'de', 'nds', 'en', 'en', 'en', 'en']);
+    expect(['en-GB', 'DE', 'nds_NL', 'eng', 'en_US', 'ger', 'und', '', undefined, 'x-klingon', 'evil.example/'].map(languageOf)).toEqual(['en', 'de', 'nds', 'en', 'en', 'de', 'en', 'en', 'en', 'en', 'en']);
   });
 });
 
@@ -77,6 +96,12 @@ describe('the picture of Wikipedia', () => {
   const entry = (word: string, kind = 'Noun'): Entry => ({ word, language: 'English', source: '', meanings: [{ kind, texts: [{ text: 'x' }], more: 0 }] });
   const page = (title: string, more: object = { thumbnail: { source: 'https://upload.wikimedia.org/a.jpg' } }) => ({ query: { pages: [{ title, ...more }] } });
   const ask = (word: string, answer: object, kind?: string) => pictureOf([entry('forms'), entry(word, kind)], 'en', answers({ [word]: answer }));
+  it('of the English one when the language has none, and none when two words are meant', async () => {
+    const f = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).startsWith('https://fr.') ? page('Ferry', { missing: true }) : page('Ferry'))));
+    expect(await pictureOf([entry('Ferry')], 'fre', f)).toMatchObject({ page: 'https://en.wikipedia.org/wiki/Ferry' });
+    expect(f).toHaveBeenCalledTimes(2);
+    expect(await pictureOf([entry('Turkey'), entry('turkey')], 'en', answers({ turkey: page('Turkey') }))).toBeNull();
+  });
   it('of the article with just this name, also in another spelling', async () => {
     expect(await ask('lighthouse', page('Lighthouse'))).toEqual({ url: 'https://upload.wikimedia.org/a.jpg', title: 'Lighthouse', page: 'https://en.wikipedia.org/wiki/Lighthouse' });
     expect(await ask('harbour', page('Harbor'))).toMatchObject({ title: 'Harbor' });

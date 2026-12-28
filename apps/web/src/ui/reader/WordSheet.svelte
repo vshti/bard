@@ -8,6 +8,7 @@
     open,
     word,
     language,
+    asked,
     dictionary,
     onListen = undefined,
     onPicture,
@@ -16,6 +17,8 @@
     open: boolean;
     word: string;
     language: string;
+    /** Another one each time that a word is asked for, also when it is the same word. */
+    asked: unknown;
     dictionary: Dictionary;
     /** In a narrated book, for a word of its text. */
     onListen?: () => void;
@@ -32,16 +35,17 @@
   /** Of the word whose answers are here: another layer may have come between. */
   $effect(() => {
     void tries;
+    void asked;
     if (!word) return;
     own = null;
     online = { state: 'asking' };
     picture = null;
     const stop = new AbortController();
     const { signal } = stop;
-    const asked = dictionary.lookUp(word, language, signal);
-    void asked.own.then((entries) => signal.aborted || (own = entries));
-    void asked.picture.then((p) => signal.aborted || (picture = p));
-    asked.online.then(
+    const answers = dictionary.lookUp(word, language, signal);
+    void answers.own.then((entries) => signal.aborted || (own = entries));
+    void answers.picture.then((p) => signal.aborted || (picture = p));
+    answers.online.then(
       (entries) => signal.aborted || (online = entries ? { state: 'here', entries } : { state: 'off' }),
       () => signal.aborted || (online = { state: navigator.onLine === false ? 'offline' : 'silent' }),
     );
@@ -77,11 +81,11 @@
     {#if onListen}<button class="reader-strong word-listen" onclick={onListen}>Listen from here</button>{/if}
     {#if picture}
       <button class="word-picture" aria-label={`Picture: ${picture.title}`} onclick={() => picture && onPicture(picture.url, picture.title)}>
-        <img src={picture.url} alt="" referrerpolicy="no-referrer" onerror={() => (picture = null)} />
+        <img crossorigin="anonymous" referrerpolicy="no-referrer" src={picture.url} alt="" onerror={() => (picture = null)} />
       </button>
     {/if}
     {#each found as entry, i (i)}{@render meanings(entry, entry.word !== word)}{/each}
-    <p class="reader-note word-status" role="status">{status}</p>
+    <p class="reader-note word-status" role="status">{status}{#if found.length}<span class="visually-hidden">Found.</span>{/if}</p>
     {#if online.state === 'silent' || online.state === 'offline'}
       <button class="word-again" onclick={() => tries++}>Try again</button>
     {/if}
