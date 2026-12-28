@@ -69,6 +69,7 @@ test('a link to a note and back, one out of Bard, and the map', async ({ page },
   await page.getByRole('button', { name: /The First Crossing/ }).click();
   await expect.poll(() => pageText(page)).toContain('Marit untied');
   await tapInBook(page, 'a#ref1');
+  await page.getByRole('button', { name: 'Go to the note' }).click();
   await expect.poll(() => pageText(page)).toContain('long frost');
   await page.getByRole('button', { name: /^Back to page/ }).click();
   await expect.poll(() => pageText(page)).toContain('Map of the Sound');

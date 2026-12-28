@@ -9,6 +9,7 @@
   import { getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
+  import DictionarySettings from './DictionarySettings.svelte';
 
   const ctx = getAppContext();
 
@@ -183,6 +184,8 @@
     </label>
     <p class="set-note">{deviceSaved ? 'Saved.' : 'Your other devices show this name when you last listened here.'}</p>
   </section>
+
+  {#if ctx?.dictionary && $platformHas.reader}<DictionarySettings dictionary={ctx.dictionary} />{/if}
 
   <section class="card set-advanced">
     <h2>Advanced</h2>

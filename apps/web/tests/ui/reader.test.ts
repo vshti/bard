@@ -61,7 +61,7 @@ let view: FakeView;
 const createView = (() => {
   view = new FakeView();
   const on = (name: string) => (cb: never) => void (view.listeners[name] = cb);
-  return Object.assign(view, Object.fromEntries(['onShown', 'onTap', 'onLink', 'onPicture', 'onKey', 'onMissing', 'onZoom'].map((n) => [n, on(n)]))) as unknown as BookView;
+  return Object.assign(view, Object.fromEntries(['onShown', 'onTap', 'onLink', 'onPicture', 'onKey', 'onMissing', 'onWord', 'onZoom'].map((n) => [n, on(n)]))) as unknown as BookView;
 }) as unknown as typeof createBookView;
 
 const toc: TocItem[] = ['One', 'Two', 'Three'].map((title, chapter) => ({ title, level: 0, href: `${title}.xhtml`, place: at(chapter) }));

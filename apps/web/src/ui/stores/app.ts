@@ -56,6 +56,7 @@ import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
+import type { Dictionary } from '../../app/dictionary';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
 import { readerHash } from '../router';
@@ -279,6 +280,8 @@ export interface AppContext {
   reading: Reading;
   /** Plan 4.3.1: the reader's own font files. */
   fonts?: OwnFonts;
+  /** Plan 4.4: what words mean. */
+  dictionary?: Dictionary;
   /** Plan 4.3: the narration of the ebook that is open for reading. */
   voice: Voice;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */

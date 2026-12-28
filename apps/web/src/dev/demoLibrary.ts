@@ -132,13 +132,36 @@ export async function buildDemoEbooks(
   ]);
 }
 
+/** A small StarDict dictionary, for Settings › Dictionary. In a folder below another, as Bard finds it by its name. */
+function addDemoDictionary(drive: FakeDrive, parent: string): void {
+  const words = [
+    ['bell', 'A hollow piece of metal that sounds when it is struck.'],
+    ['ferry', 'A boat that carries people and goods across water, to and fro.'],
+    ['harbour', 'A place where ships lie safe from the sea.'],
+  ] as const;
+  const utf = new TextEncoder();
+  const index: number[] = [];
+  let at = 0;
+  for (const [word, text] of words) {
+    const size = utf.encode(text).length;
+    index.push(...utf.encode(word), 0, ...[at, size].flatMap((n) => [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255]));
+    at += size;
+  }
+  const own = drive.addFolder(drive.addFolder(parent, 'Dictionaries').id, 'Harbour words').id;
+  const add = (end: string, bytes: Uint8Array): void => void drive.addFile(own, { name: `harbour.${end}`, mimeType: 'application/octet-stream', bytes });
+  add('ifo', utf.encode(`StarDict's dict ifo file\nversion=2.4.2\nbookname=Harbour words\nwordcount=${words.length}\nsametypesequence=m\n`));
+  add('idx', new Uint8Array(index));
+  add('dict', utf.encode(words.map(([, text]) => text).join('')));
+}
+
 /** Folders to add on Settings › Library folders. */
 export async function addDemoFolders(drive: FakeDrive, audio: Uint8Array): Promise<void> {
   const plays = drive.addFolder('root', 'Radio plays', 'demo-plays').id;
   for (const name of ['The Night Ferry', 'Signal Hill']) {
     drive.addFile(drive.addFolder(plays, name).id, { name: `${name}.mp3`, mimeType: 'audio/mpeg', bytes: audio });
   }
-  drive.addFolder('root', 'Photos', 'demo-photos');
+  const photos = drive.addFolder('root', 'Photos', 'demo-photos').id;
+  addDemoDictionary(drive, photos);
   const club = drive.addFolder('root', 'Book club', 'demo-club');
   Object.assign(club, { parents: [], sharedWithMe: true });
   const bytes = await makeEpub({ title: 'Harbour Lights', author: 'Ines Calder', ...HARBOUR_LIGHTS });

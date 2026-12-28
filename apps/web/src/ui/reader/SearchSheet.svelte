@@ -10,6 +10,7 @@
     groupOf,
     pageOfHit,
     onPick,
+    onLookUp = undefined,
     onClose,
   }: {
     open: boolean;
@@ -18,6 +19,7 @@
     groupOf: (hit: Hit) => string;
     pageOfHit: (hit: Hit) => number;
     onPick: (hit: Hit) => void;
+    onLookUp?: (word: string) => void;
     onClose: () => void;
   } = $props();
 
@@ -33,6 +35,8 @@
     return out;
   });
 
+  /** One word: it can be looked up without holding it on the page. */
+  const single = $derived(/^\p{L}[\p{L}\p{M}'’-]{0,59}$/u.exec($search.query.trim())?.[0] ?? null);
   const count = $derived($search.found.reduce((sum, { hits }) => sum + hits.length, 0));
   const note = $derived.by(() => {
     const { state, notHere } = $search;
@@ -69,6 +73,7 @@
   <p class="reader-note" role="status">
     {note}
   </p>
+  {#if single && onLookUp}<button class="word-again" onclick={() => onLookUp(single)}>Look up “{single}”</button>{/if}
   {#each groups as group, g (g)}
     <h3 class="reader-group">{group.name}</h3>
     <ul class="reader-rows">

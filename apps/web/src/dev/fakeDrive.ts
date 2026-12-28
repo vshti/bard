@@ -9,7 +9,7 @@
  * `DriveClient` and `WebPkceAuth` actually call, exposed as one `fetch`
  * function so the real clients (not fakes) run against it:
  *
- * - `files.list` — `'x' in parents` queries, folders with `sharedWithMe=true`, `spaces=appDataFolder`, offset paging
+ * - `files.list` — `'x' in parents` queries, folders with `sharedWithMe=true` or by name, `spaces=appDataFolder`, offset paging
  * - `files.get` — metadata, plus `alt=media` with an HTTP `Range` header
  * - `files.delete`
  * - uploads — `uploadType=multipart` create into appDataFolder,
@@ -332,10 +332,11 @@ export class FakeDrive {
       const q = parsed.searchParams.get('q') ?? '';
       const parentMatch = /'([^']+)' in parents/.exec(q);
       const sharedFolders = q.startsWith(`sharedWithMe=true and mimeType='${FOLDER_MIME}'`);
-      if (!parentMatch && !sharedFolders) throw new Error(`FakeDrive: unsupported q: ${q}`);
+      const named = /^name='((?:[^'\\]|\\.)*)' and mimeType='application\/vnd\.google-apps\.folder'/.exec(q)?.[1]?.replace(/\\(.)/g, '$1');
+      if (!parentMatch && !sharedFolders && named === undefined) throw new Error(`FakeDrive: unsupported q: ${q}`);
       const includeTrashed = !q.includes('trashed=false');
       const asked = (f: FakeFile): boolean =>
-        parentMatch ? f.parents.includes(parentMatch[1]) : !!f.sharedWithMe && f.mimeType === FOLDER_MIME;
+        named !== undefined ? f.name === named && f.mimeType === FOLDER_MIME : parentMatch ? f.parents.includes(parentMatch[1]) : !!f.sharedWithMe && f.mimeType === FOLDER_MIME;
       files = [...this.files.values()].filter((f) => asked(f) && (includeTrashed || !f.trashed));
     }
     files.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));

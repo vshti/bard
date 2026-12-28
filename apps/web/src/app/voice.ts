@@ -38,6 +38,8 @@ export interface Voice {
   attach(opened: OpenedBook, page: () => { place: TextPlace; end: TextPlace } | null): () => void;
   /** Speaks from the page on: from the exact moment heard last when that is on it. Never rejects; `status` says why not. */
   play(): Promise<void>;
+  /** Speaks from the sentence that holds this place, or from the next one after it, also when it speaks already. */
+  playFrom(place: TextPlace): Promise<void>;
   pause(): void;
   /** To the next sentence, or back: in a sentence that has gone on for a moment, to its start. Gives where it went, if anywhere. */
   skip(by: 1 | -1): Promise<Sentence | null>;
@@ -263,7 +265,23 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     void play(true);
   }
 
-  async function play(fromOutside = false): Promise<void> {
+  /** The sentence that holds it, else the next. */
+  const holding = (n: Narration, place: TextPlace): Sentence | null => n.startingOn(place, { ...place, unit: place.unit + 1 });
+
+  async function playFrom(place: TextPlace): Promise<void> {
+    const at = attached;
+    if (!at) return;
+    if (now.status === 'getting') pause(); // it was to begin elsewhere
+    if (!plays(at.bookId)) return play(false, place);
+    const n = reading.heard(at.bookId);
+    if (!n) return set({ status: 'changed' }); // the book was replaced while it speaks
+    const to = holding(n, place);
+    if (!to) return set({ status: 'over' });
+    await controller.seekPlace(n.placeOf(to));
+    follow();
+  }
+
+  async function play(fromOutside = false, wanted?: TextPlace): Promise<void> {
     const at = attached;
     if (!at || plays(at.bookId) || now.status === 'getting') return;
     const { bookId, opened } = at;
@@ -283,17 +301,17 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         if (isOff() || !page) return;
         // Asked only now: Drive's answer can have moved the page.
         const onward = fromOutside && at.stoppedAt === opened.place.moves;
-        const from = cursor && (onward || isOn(cursor.sentence, page)) ? cursor : startOf(n.startingOn(page.place, page.end));
+        const from = wanted ? startOf(holding(n, wanted)) : cursor && (onward || isOn(cursor.sentence, page)) ? cursor : startOf(n.startingOn(page.place, page.end));
         if (!from) return set({ status: 'over' });
         const book = deps.book(bookId);
         if (!book) return;
         await opened.place.rest();
         try {
-          const wanted = now.speed;
+          const pace = now.speed;
           opening = true;
           const { kind } = await deps.openBook(book, { at: n.placeAt(from.sentence.file, from.ms) }).finally(() => (opening = false));
           if (kind === 'superseded' || isOff()) return;
-          if (speed !== wanted) controller.setSpeed(wanted);
+          if (speed !== pace) controller.setSpeed(pace);
           set({ sentence: from.sentence });
           await controller.togglePlay(true, true); // the page has asked Drive
         } finally {
@@ -308,7 +326,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       const isRefused = (err as { name?: string }).name === 'NotAllowedError'; // the browser wants another tap
       if (!isOff() && !isRefused) set({ status: err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'sound' });
     } finally {
-      if (attached === at && isGetting()) set({ status: 'ready' });
+      if (call === calls && attached === at && isGetting()) set({ status: 'ready' });
     }
   }
 
@@ -375,6 +393,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     state: { subscribe: store.subscribe },
     attach,
     play: () => play(),
+    playFrom,
     pause,
     skip,
     setSpeed(rate) {
