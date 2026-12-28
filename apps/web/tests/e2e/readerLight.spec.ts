@@ -1,4 +1,4 @@
-/** The button at the head of a book: the light and the dark of the chosen theme, at one tap. */
+/** The button at the foot of a book: the light and the dark of the chosen theme, at one tap. */
 import { expect, test } from '@playwright/test';
 import { gotoDemo } from './helpers';
 import { openEbook, showBars } from './readerHelpers';

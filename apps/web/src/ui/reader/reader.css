@@ -112,9 +112,18 @@ html.reader-open {
   }
 }
 @media (max-width: 349px) {
-  .reader-head.narrated .reader-light {
+  .reader .reader-head.narrated .reader-head-pin,
+  .reader .reader-tools:has(.reader-play) .reader-light {
     display: none;
   }
+}
+@media (min-width: 350px) {
+  .reader .reader-tools .reader-foot-pin {
+    display: none;
+  }
+}
+.reader .reader-tools:not(:has(.reader-play)) .reader-foot-pin {
+  display: none;
 }
 
 .reader-title {
@@ -257,6 +266,14 @@ html.reader-open {
 
 .reader-tools {
   align-items: center;
+}
+
+/* Light and dark lies under the same finger as in the menu: the middle of the last of its five, as high as its icon. */
+@media (min-width: 390px) and (max-width: 899px) {
+  html.e-ink .reader-tools {
+    min-height: 54px;
+    margin: 0 calc(10vw - 22px - max(20px, 50vw - 280px)) 1px;
+  }
 }
 
 .reader-foot .reader-title {
