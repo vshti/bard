@@ -59,6 +59,12 @@ class Device {
   readonly read = new Set<number>();
   moves: number[] = [];
   answers = 0;
+  /** How long Drive takes. */
+  delay = 50;
+  /** How often Drive was tried. */
+  reaches = 0;
+  /** So many times the page can't be shown. */
+  failGoTo = 0;
 
   constructor(readonly name: string) {
     devices.push(this);
@@ -67,7 +73,7 @@ class Device {
   boot(): void {
     const reach = async <T>(what: () => T): Promise<T> => {
       if (this.hangs) return new Promise(() => {});
-      await new Promise((r) => setTimeout(r, 50));
+      await new Promise((r) => setTimeout(r, this.delay));
       if (!this.online) throw new TypeError('Failed to fetch');
       return what();
     };
@@ -93,12 +99,14 @@ class Device {
       follow: () => this.follow,
       parts: () => book,
       goTo: async (p) => {
+        if (this.failGoTo-- > 0) throw new Error('the chapter is not here');
         this.page = pageOf(p);
         this.moves.push(this.page);
       },
       reachable: async () => {
+        this.reaches++;
         if (this.hangs) return new Promise(() => {});
-        await new Promise((r) => setTimeout(r, 50));
+        await new Promise((r) => setTimeout(r, this.delay));
         return this.online;
       },
       now: () => Date.now(),
@@ -154,6 +162,8 @@ afterEach(() => {
   for (const d of devices.splice(0)) d.place?.stop();
   vi.useRealTimers();
 });
+
+const heldOf = (d: Device): unknown => d.local.map.get(heldKey(BOOK));
 
 /** The usual evening: read on the Boox to page 20, asleep, then on the phone to page 40. */
 async function readOnElsewhere(): Promise<void> {
@@ -670,4 +680,259 @@ describe('anything can happen', () => {
       for (const d of pair) expect(d.local.map.has(heldKey(BOOK)), story).toBe(false);
     }
   }, 60_000);
+});
+
+describe('at the wrong moment', () => {
+  test("asks on after a quick hide and show", async () => {
+    await readOnElsewhere();
+    boox.place.woke();
+    await pass(300);
+    boox.place.asleep();
+    await pass(200);
+    boox.place.woke();
+    boox.online = true;
+    await pass(10 * MINUTE);
+    expect(boox.state.drive).toBe('asked');
+  });
+  test("asks on when the clock is set back meanwhile", async () => {
+    await readOnElsewhere();
+    boox.place.woke();
+    await pass(500);
+    vi.setSystemTime(Date.now() - HOUR);
+    await pass(1000);
+    boox.online = true;
+    await pass(10 * MINUTE);
+    expect(boox.state.drive).toBe('asked');
+  });
+  test("asks nothing while Bard is out of sight", async () => {
+    await readOnElsewhere();
+    boox.place.woke();
+    await pass(20);
+    boox.place.asleep();
+    const n = boox.reaches;
+    await pass(HOUR);
+    expect(boox.reaches - n).toBe(0);
+  });
+  test("an answer during a look is not asked for again", async () => {
+    await readOnElsewhere();
+    boox.place.woke();
+    await boox.turn(2);
+    boox.online = true;
+    await pass(5 * SECOND);
+    expect(boox.state.bar?.kind).toBe('elsewhere');
+    await pass(HOUR);
+    boox.delay = 500;
+    boox.place.woke();
+    await pass(900);
+    await tap(boox.place.stayHere());
+    await pass(10 * SECOND);
+    expect(boox.state.bar).toBeNull();
+  });
+  test("asks when the phone read on later by a clock that is behind", async () => {
+    await readTo(boox, 20);
+    await pass(MINUTE);
+    boox.online = false;
+    await boox.turn();
+    await pass(MINUTE); // saved by the engine, queued
+    const t = Date.now();
+    await phone.open();
+    await pass(SECOND);
+    vi.setSystemTime(t - 10 * MINUTE + 5 * MINUTE); // the phone's clock is behind
+    await readTo(phone, 40);
+    phone.close();
+    vi.setSystemTime(t + HOUR);
+    expect(pageOf(drive.record!)).toBe(40);
+    boox.online = true;
+    boox.place.woke();
+    await pass(10 * SECOND);
+    expect(boox.state.bar?.kind).toBe('elsewhere');
+  });
+  test("asks when a page was turned here after the phone read on", async () => {
+    await readTo(boox, 20);
+    await phone.open();
+    await pass(SECOND);
+    boox.online = false; 
+    await readTo(phone, 40);
+    phone.close();
+    await boox.turn();
+    await pass(HOUR);
+    boox.online = true;
+    boox.place.woke();
+    await pass(10 * SECOND);
+    expect(boox.state.bar?.kind).toBe('elsewhere');
+  });
+  test("a jump while Bard takes over the other place loses neither", async () => {
+    await readOnElsewhere();
+    boox.online = true;
+    boox.place.woke();
+    await pass(130);
+    boox.place.jumped();
+    await pass(SECOND);
+    expect(boox.state.bar?.kind).toBe('elsewhere');
+    await boox.restart();
+    await pass(5 * SECOND);
+    expect(boox.state.bar?.kind === 'elsewhere' || boox.page === 20).toBe(true);
+  });
+  test("no question about an own page when the phone’s clock is ahead", async () => {
+    await readTo(boox, 20);
+    boox.online = false;
+    vi.setSystemTime(Date.now() + 10 * MINUTE);
+    await phone.open();
+    await pass(SECOND);
+    await readTo(phone, 40);
+    phone.close();
+    vi.setSystemTime(Date.now() - 9 * MINUTE);
+    boox.online = true;
+    boox.place.woke();
+    await pass(SECOND);
+    await boox.turn();
+    await pass(5 * SECOND); // 41, own
+    boox.online = false;
+    boox.place.woke();
+    await boox.turn();
+    boox.online = true;
+    await pass(MINUTE);
+    expect(boox.state.bar).toBeNull();
+  });
+  test("no question about an own page when the clock was set back", async () => {
+    await readTo(boox, 20);
+    vi.setSystemTime(Date.now() - 10 * MINUTE);
+    boox.online = false;
+    boox.place.woke();
+    await pass(2000);
+    boox.place.asleep(); 
+    vi.setSystemTime(Date.now() + MINUTE);
+    boox.place.woke();
+    await boox.turn(3);
+    boox.online = true;
+    await pass(2 * MINUTE);
+    expect(boox.state.bar).toBeNull();
+  });
+  test("Undo from the last page elsewhere: not finished", async () => {
+    await readTo(boox, 20);
+    await pass(HOUR);
+    await phone.open();
+    await pass(SECOND);
+    await readTo(phone, 99);
+    phone.close();
+    await pass(HOUR);
+    boox.place.woke();
+    await pass(SECOND);
+    expect(boox.page).toBe(99);
+    await tap(boox.place.undo());
+    await pass(5 * SECOND);
+    expect(drive.record!.finished).toBe(false);
+  });
+  test("Undo to the last page here: finished", async () => {
+    await readTo(boox, 99);
+    await pass(HOUR);
+    await phone.open();
+    await pass(SECOND);
+    await phone.turn(-59);
+    await pass(5 * SECOND);
+    phone.close();
+    await pass(HOUR);
+    boox.place.woke();
+    await pass(SECOND);
+    expect(boox.page).toBe(40);
+    await tap(boox.place.undo());
+    await pass(5 * SECOND);
+    expect(drive.record!.finished).toBe(true);
+  });
+  test("Stay here, finished elsewhere: not finished", async () => {
+    await readTo(boox, 20);
+    await pass(HOUR);
+    await phone.open();
+    await pass(SECOND);
+    await readTo(phone, 99);
+    phone.close();
+    await pass(HOUR);
+    boox.follow = false;
+    boox.place.woke();
+    await pass(SECOND);
+    await tap(boox.place.stayHere());
+    await pass(5 * SECOND);
+    expect(drive.record!.finished).toBe(false);
+  });
+  test("a page that can’t be shown is tried again", async () => {
+    await readOnElsewhere();
+    boox.online = true;
+    boox.failGoTo = 1;
+    boox.place.woke();
+    await pass(10 * SECOND);
+    await boox.turn();
+    await pass(10 * SECOND);
+    expect(pageOf(drive.record!)).not.toBe(21);
+  });
+  test("another window’s page stays held", async () => {
+    await readTo(boox, 20);
+    const b = new Device('Boox'); Object.assign(b, { local: boox.local }); b.boot();
+    await b.open();
+    await pass(SECOND);
+    await phone.open();
+    await pass(SECOND);
+    await readTo(phone, 40);
+    phone.close();
+    await pass(HOUR);
+    boox.place.woke();
+    await boox.turn(2);
+    await pass(5 * SECOND);
+    expect(boox.state.bar?.kind).toBe('elsewhere');
+    expect(heldOf(boox)).toBeTruthy();
+    b.place.woke();
+    await pass(5 * SECOND);
+    boox.close(); b.close();
+    await boox.restart();
+    await pass(5 * SECOND);
+    expect(boox.page).toBe(22);
+  });
+  test("Undo stays when it can’t be stored", async () => {
+    await readOnElsewhere();
+    boox.online = true;
+    boox.place.woke();
+    await pass(3 * SECOND);
+    const set = boox.local.set.bind(boox.local);
+    let fail = 1;
+    boox.local.set = async (k: string, v: any) => { if (fail-- > 0) throw new Error('full'); return set(k, v); };
+    await Promise.all([boox.place.undo(), pass(SECOND)]);
+    await boox.turn();
+    await pass(HOUR);
+    expect(pageOf(drive.record!)).toBe(21);
+  });
+  test("Go there on a conflict counts though Drive hangs", async () => {
+    await readTo(boox, 20);
+    await phone.open();
+    await pass(SECOND);
+    await readTo(phone, 40);
+    await boox.turn();
+    await pass(5 * SECOND);
+    expect(drive.record!.pendingConflict).toBeTruthy();
+    await boox.turn();
+    boox.hangs = true;
+    void boox.place.goThere();
+    await pass(SECOND);
+    expect(boox.page).toBe(40);
+    await boox.restart();
+    boox.hangs = false;
+    expect(boox.page).toBe(40);
+  });
+  test("the speed survives a conflict", async () => {
+    const r = { schemaVersion: 1, bookId: BOOK, speed: 1.4, finished: false, updatedAt: new Date(START - HOUR).toISOString() };
+    drive.put(FILE, JSON.stringify({ ...r, ...at(3), deviceId: 'T', deviceName: 'T', pendingConflict: [{ ...at(9), deviceId: 'U', deviceName: 'U', listenedAt: new Date(START - 2 * HOUR).toISOString() }] }));
+    await boox.open();
+    await pass(5 * SECOND);
+    await boox.turn();
+    await pass(5 * SECOND);
+    expect(drive.record!.speed).toBe(1.4);
+  });
+  test('the first turn after a night counts at once when Drive has answered', async () => {
+    await readTo(boox, 20);
+    await pass(HOUR);
+    boox.place.woke();
+    await pass(5 * SECOND);
+    boox.online = false;
+    await boox.turn();
+    expect(heldOf(boox)).toBeUndefined();
+    expect(pageOf(boox.stored!)).toBe(21);
+  });
 });
