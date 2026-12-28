@@ -847,11 +847,15 @@
     <p class="reader-message" role="status">Opening…</p>
   {/if}
 
+  <!-- At the head; at the foot where a very narrow head has no room for it. -->
+  {#snippet pinned(place: string)}
+    <button class={['reader-icon', place, pane ? 'on' : '']} aria-label="Pinned pages" aria-pressed={pane} onclick={togglePane}><Icon name="pin" size={22} /></button>
+  {/snippet}
   {#if controls}
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <div class="reader-head-start">
         <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
-        {#if opened}<button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>{/if}
+        {#if opened}{@render pinned('reader-head-pin')}{/if}
       </div>
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
@@ -918,7 +922,9 @@
               <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
             {/if}
             <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup="dialog" onclick={() => (layer = 'marks')}><Icon name="bookmark" size={22} /></button>
-            <button class={['reader-icon', pane ? 'on' : '']} aria-label="Pinned pages" aria-pressed={pane} onclick={togglePane}><Icon name="pin" size={22} /></button>
+            {@render pinned('reader-foot-pin')}
+            <!-- Where the menu has its own, on an e-ink screen. -->
+            <button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>
           </div>
         </footer>
       {:else}

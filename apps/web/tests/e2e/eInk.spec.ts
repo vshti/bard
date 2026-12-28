@@ -232,3 +232,24 @@ test('the menu turns it round at one tap, on any screen and at any width', async
   await page.getByLabel('E-ink screen').uncheck();
   await expect(page.getByRole('button', { name: 'Switch to dark' })).toHaveCount(0);
 });
+
+for (const width of [674, 412])
+  test(`light and dark lies at the same spot in a book and in the menu, ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 896 });
+    await start(page);
+    // Across, as a part of the width: here the menu makes room for a scrollbar, which a phone lays over the page.
+    const middle = async (name: string, within: string) => {
+      const box = (await page.getByRole('button', { name }).filter({ visible: true }).locator('svg').boundingBox())!;
+      const all = (await page.locator(within).boundingBox())!;
+      return { x: ((box.x + box.width / 2) / all.width) * width, y: box.y + box.height / 2 };
+    };
+    const inMenu = await middle('Switch to dark', '.tabbar');
+    for (const title of ['The Paper Compass', 'Tidewater']) {
+      await openEbook(page, title);
+      await showBars(page);
+      const inBook = await middle('Dark page', '.reader');
+      expect(Math.abs(inBook.x - inMenu.x), `${title}, across`).toBeLessThanOrEqual(2);
+      expect(Math.abs(inBook.y - inMenu.y), `${title}, down`).toBeLessThanOrEqual(2);
+      await page.getByRole('button', { name: 'Close book' }).click();
+    }
+  });
