@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import { expect, test } from 'vitest';
+import { define, pictureOf } from '../../src/core/dictionary/wikimedia';
 import { POLICY } from '../../build/contentPolicy';
 
 /** The built pages themselves are looked at in tests/dev/buildGuard.test.ts. */
@@ -12,4 +14,22 @@ test('the policy lets nothing run that is not a file of Bard', () => {
   expect(rules['base-uri']).toEqual(["'none'"]);
   expect(rules['form-action']).toEqual(["'none'"]);
   for (const [name, sources] of Object.entries(rules)) expect(sources, name).not.toContain('*');
+});
+
+/** The dev server has no policy: only here is it seen that the built page may ask what Bard asks. */
+test('the policy lets Bard look words up', async () => {
+  const allows = (rule: string, url: string): boolean =>
+    POLICY.split('; ').find((r) => r.startsWith(rule))!.split(' ').some((s) => new RegExp(`^${s.replaceAll('.', '\\.').replace('*', '[^/]+')}/`).test(url));
+  const asked: string[] = [];
+  const fetchFn = (async (url: string) => {
+    asked.push(url);
+    return url.includes('wiktionary') ? Response.json({ en: [{ partOfSpeech: 'Noun', language: 'English', definitions: [{ definition: 'a boat' }] }] }) : Response.json({});
+  }) as unknown as typeof fetch;
+  const go = new AbortController().signal;
+  const entries = await define('ferry', 'en', fetchFn, go);
+  await pictureOf(entries, 'de', fetchFn, go).catch(() => null);
+  expect(asked.some((u) => u.includes('wikipedia'))).toBe(true);
+  for (const url of asked) expect(allows('connect-src', url), url).toBe(true);
+  expect(allows('img-src', 'https://upload.wikimedia.org/a.jpg')).toBe(true);
+  expect(allows('img-src', 'https://example.com/a.jpg')).toBe(false);
 });
