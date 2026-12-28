@@ -51,11 +51,12 @@ test('speaks, marks and turns; the reader can turn away and come back', async ({
   await expect.poll(() => marked(page)).toBe(at);
 });
 
-for (const [width, height] of [[320, 640], [390, 844], [844, 390], [1280, 800]] as const) {
+for (const [width, height] of [[320, 640], [360, 740], [390, 844], [844, 390], [1280, 800]] as const) {
   test(`nothing overlaps or is cut at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    const bars = page.locator('.reader-head button, .reader-tools button');
-    await expect(bars).toHaveCount(12);
+    const bars = page.locator('.reader-head button, .reader-tools button').filter({ visible: true });
+    // Light and dark is in the sheet alone where there is no room.
+    await expect(bars).toHaveCount(width < 350 ? 12 : 13);
     const boxes = await bars.evaluateAll((all) => all.map((el) => ({ name: el.ariaLabel ?? el.textContent, ...el.getBoundingClientRect().toJSON() }) as { name: string; left: number; right: number; top: number; bottom: number; width: number; height: number }));
     for (const b of boxes) {
       expect(b.left, b.name).toBeGreaterThanOrEqual(0);

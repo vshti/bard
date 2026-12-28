@@ -11,6 +11,7 @@
     placeMs,
     type Bookmark,
   } from '../../stores/app';
+  import { clockText, drawnState } from '../../stores/drawnState';
 
   const ctx = getAppContext();
   const st = $derived($controllerState);
@@ -91,7 +92,7 @@
 </script>
 
 <div class="bm-add">
-  <button class="bm-add-now" onclick={() => void addBookmark()}>＋ Add at {formatClock(st?.bookMs ?? 0)}</button>
+  <button class="bm-add-now" onclick={() => void addBookmark()}>＋ Add at {$clockText($drawnState?.bookMs ?? 0)}</button>
 </div>
 {#if sortedBookmarks.length === 0}
   <p class="notice">No bookmarks yet.</p>

@@ -135,7 +135,7 @@ const adb = (...args) => {
 const shell = (command) => adb('shell', command);
 /** Some commands say what they have to say with an exit code of 1. */
 const ask = (command) => shell(`${command}; true`);
-const key = (name) => shell(`input keyevent KEYCODE_${name}`);
+const key = (name, isHeld = false) => shell(`input keyevent ${isHeld ? '--longpress ' : ''}KEYCODE_${name}`);
 
 async function emulators() {
   const lines = (await run(ADB, ['devices'])).split('\n').map((line) => line.split('\t'));
@@ -619,14 +619,14 @@ async function acceptFullScreen() {
   await until('the note about the full screen gone', 6 * SECOND, async () => !/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window')));
 }
 /** Turns as an e-reader's button does, and gives where the book is then. */
-async function turnPages(name, times = 1) {
+async function turnPages(name, times = 1, isHeld = false) {
   // The first turn would take the buttons away, and Android's note the turns after it.
   if (await page(`!!document.querySelector('.reader-tools')?.getClientRects().length`)) await tapPage();
   await acceptFullScreen();
   const { atMs } = await native();
   const before = await tidePage();
   for (let i = 0; i < times; i++) {
-    await key(name);
+    await key(name, isHeld);
     await sleep(1_500);
   }
   await until('another page', 10 * SECOND, async () => (await tidePage()) !== before);
@@ -1862,6 +1862,46 @@ const CHECKS = {
       note(await inDrive(TIDE, end));
       await show();
       note(await onTidePage(end));
+    },
+  },
+
+  'e-ink-keys': {
+    folder: 'Ebooks',
+    title: 'The e-ink mode: volume keys turn pages, once for each press, and set the volume in the player',
+    async run(note) {
+      const volume = async () => Number((await shell('cmd media_session volume --stream 3 --get')).match(/volume is (\d+)/)[1]);
+      expect(!(await page(`document.documentElement.classList.contains('e-ink')`)), 'the mode is on, on a device that is no e-reader');
+      await setSwitch('E-ink screen', true);
+      try {
+        await openTide('Read');
+        await speak();
+        await sleep(3 * SECOND);
+        await press('Pause narration');
+        await untilPaused();
+        const loud = await volume();
+        const start = await turnPages('VOLUME_DOWN');
+        const on = await turnPages('VOLUME_DOWN');
+        expect(on > start, `a page on from ${clock(start)} is ${clock(on)}`);
+        const back = await turnPages('VOLUME_UP');
+        expect(back === start, `a page back from ${clock(on)} is ${clock(back)}, not ${clock(start)}`);
+        const held = await turnPages('VOLUME_DOWN', 1, true);
+        expect(held === on, `a held key goes to ${clock(held)}, not one page on to ${clock(on)}`);
+        expect((await volume()) === loud, `the volume went from ${loud} to ${await volume()}`);
+        note(`pages at ${clock(start)} and ${clock(on)}; the volume stays at ${loud}`);
+        await shot('e-ink-page');
+
+        await showTools();
+        await press('Listen');
+        await until('the player', 10 * SECOND, () => page(`!!document.querySelector('.app-shell.player-open')`));
+        await sleep(SECOND);
+        await shot('e-ink-player');
+        await key('VOLUME_DOWN');
+        await until('a lower volume', 5 * SECOND, async () => (await volume()) < loud);
+        await key('VOLUME_UP');
+        note('in the player they are for the volume');
+      } finally {
+        await setSwitch('E-ink screen', false);
+      }
     },
   },
 

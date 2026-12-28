@@ -4,6 +4,7 @@
    * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
    */
   import { onDestroy, onMount, untrack } from 'svelte';
+  import { get } from 'svelte/store';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
   import { isOn, type VoiceState } from '../../app/voice';
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
@@ -15,12 +16,15 @@
   import ReadListen from '../components/ReadListen.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
+  import { clearDue, clearEvery, eInk, isEInk } from '../stores/eInk';
+  import { readerTakesKeys } from '../pageKeys';
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
   import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
+  import ScreenClearer from './ScreenClearer.svelte';
   import ContentsSheet from './ContentsSheet.svelte';
   import type { EPUB } from '../../vendor/foliate-js/epub';
   import type { OwnFamily } from './fonts';
@@ -86,8 +90,8 @@
   let trial = $state.raw<Theme | null>(null);
   const drawn = $derived(
     trial
-      ? draw({ ...look, theme: trial.id }, { prefersDark, themes: [trial], own: families })
-      : draw(look, { prefersDark, themes, own: families }),
+      ? draw({ ...look, theme: trial.id }, { prefersDark, themes: [trial], own: families, eInk: $eInk })
+      : draw(look, { prefersDark, themes, own: families, eInk: $eInk }),
   );
   $effect(() => {
     const onChange = (): void => void (prefersDark = darkDevice!.matches);
@@ -249,7 +253,7 @@
     return () => {
       gone = true;
       uncovered();
-      ctx.systemBarsOver?.(true);
+      ctx.systemBarsOver?.(!isEInk());
       if (bars) ctx.hideSystemBars?.(false);
       closeBook();
       document.documentElement.classList.remove('reader-open');
@@ -277,6 +281,10 @@
 
   // One step for all of them: from a word's sheet to its picture and back is no way of its own.
   const isCovered = $derived(layer !== null);
+  $effect(() => {
+    readerTakesKeys.set(!isCovered);
+    return () => readerTakesKeys.set(false);
+  });
   $effect(() => (isCovered ? historyStep(STEP, () => (layer = null)) : undefined));
   /** The word stays marked for as long as its meaning is asked for. */
   /** The picture that is open is the one of the word, not one of the book. */
@@ -307,7 +315,19 @@
     return isThere;
   }
 
+  // Plan 4b: an e-ink screen keeps a trace of the pages before, until it is black and white once.
+  let turnsKept = 0;
+  let clearings = $state(0);
+  function clearAfter(s: Shown): void {
+    const from = shown?.place;
+    if (!isEInk() || look.flow === 'scrolling' || !from || (from.chapter === s.place.chapter && from.unit === s.place.unit)) return;
+    if (!clearDue(get(clearEvery), ++turnsKept, from.chapter !== s.place.chapter)) return;
+    turnsKept = 0;
+    clearings++;
+  }
+
   function onShown(s: Shown, why: Why): void {
+    if (why !== 'layout') clearAfter(s);
     shown = s;
     if (why === 'turn') said.status === 'ready' || (quiet = true);
     if (isAway && isSpokenHere()) isAway = false;
@@ -578,8 +598,7 @@
       return closePicture();
     } // the sheets do it themselves
     // A question over the reader, such as the one about two places.
-    if ((e.target as Element | null)?.closest?.('[aria-modal="true"]')) return;
-    if (layer || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (layer || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
     if (at && at.ownerDocument === document && (e.key === ' ' || at.matches('input'))) return;
@@ -635,6 +654,10 @@
     look = next;
     own = only;
     await saveLook(ctx.local, bookId, next, only).catch(() => {});
+  }
+  /** One tap between the light and the dark of the theme that is chosen, or black and white on an e-ink screen. */
+  function swapLight(): void {
+    void changeLook({ ...look, ...($eInk ? { inkNight: !drawn.dark } : { mode: drawn.dark ? 'light' : 'dark' }) }, own);
   }
   // Also when the device goes dark, a theme is changed, or a font comes.
   $effect(() => {
@@ -820,7 +843,10 @@
 
   {#if controls}
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
-      <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
+      <div class="reader-head-start">
+        <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
+        {#if opened}<button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>{/if}
+      </div>
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
       {:else}
@@ -834,7 +860,7 @@
   {/if}
 
   {#if opened && !controls && look.head}
-    <div class="reader-line resting head" style:font-size={`${look.lineSize}px`} style:opacity={look.lineOpacity}>
+    <div class="reader-line resting head" style:font-size={`${look.lineSize}px`} style:opacity={drawn.lineOpacity}>
       <span>{title}</span><span>{current >= 0 && toc[current]?.title !== title ? toc[current]?.title : ''}</span>
     </div>
   {/if}
@@ -891,7 +917,7 @@
         </footer>
       {:else}
         <PageLines
-          {look}
+          look={drawn}
           {note}
           {pagesLeft}
           unitsLeft={shown ? Math.max(0, (chapters.list[shown.place.chapter]?.units ?? 0) - shown.place.unit) : 0}
@@ -905,6 +931,8 @@
       {/if}
     {/if}
   </div>
+
+  {#key clearings}{#if clearings}<ScreenClearer />{/if}{/key}
 
   {#if pane && opened && makeView}
     <PinnedPane

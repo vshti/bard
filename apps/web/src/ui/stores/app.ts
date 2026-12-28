@@ -28,6 +28,7 @@ import type {
   Auth,
   AuthState,
   BackButton,
+  PageKeys,
   SystemBarsOver,
   HideSystemBars,
   DownloadStatus,
@@ -290,8 +291,12 @@ export interface AppContext {
   handover?: Handover;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
-  /** Plan 4.5: only on Android, for the reader: the rest of Bard is always dark. */
+  /** Plan 4.5: only on Android, for the reader and the e-ink mode: the rest of Bard is dark. */
   systemBarsOver?: SystemBarsOver;
+  /** Plan 4b: only on Android. */
+  pageKeys?: PageKeys;
+  /** Plan 4b: only on Android: who made this device. */
+  maker?: () => Promise<string>;
   hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;

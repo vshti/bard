@@ -2,10 +2,11 @@
   // The open book's chapters: the chapters sheet and the desktop drawer show
   // the same list. A click jumps there. Whoever scrolls it finds the current
   // chapter by `aria-current`.
-  import { controllerState, formatClock, getAppContext, indexEntries } from '../../stores/app';
+  import { formatClock, getAppContext, indexEntries } from '../../stores/app';
+  import { clockText, drawnState } from '../../stores/drawnState';
 
   const ctx = getAppContext();
-  const st = $derived($controllerState);
+  const st = $derived($drawnState);
   const chapters = $derived(st?.bookId ? ($indexEntries[st.bookId]?.chapters ?? []) : []);
 
   function chapterLength(i: number): number {
@@ -25,7 +26,7 @@
           <span>{i + 1}. {chp.title}</span>
           <span class="ch-dur">
             {#if st.chapterIndex === i}
-              {formatClock(Math.max(0, st.bookMs - chp.startMs))} / {formatClock(chapterLength(i))}
+              {$clockText(Math.max(0, st.bookMs - chp.startMs))} / {formatClock(chapterLength(i))}
             {:else}
               {formatClock(chapterLength(i))}
             {/if}

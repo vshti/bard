@@ -1,6 +1,7 @@
 package io.github.vshti.bard.bridge
 
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
@@ -90,9 +91,13 @@ class BardPlugin : Plugin() {
         downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
         downloads.add(hearDownload)
         notifications = notificationsOnce(activity)
+        pageKeys.turn = { screen.pageKey(it) }
         activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
-            override fun onPageStarted(webView: WebView) = screen.pageStarted()
+            override fun onPageStarted(webView: WebView) {
+                pageKeys.on = false // until the new page asks
+                screen.pageStarted()
+            }
 
             /** Without this Android would end the process, and the sound with it. */
             override fun onRenderProcessGone(webView: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -136,6 +141,8 @@ class BardPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         downloads.remove(hearDownload)
+        pageKeys.on = false
+        pageKeys.turn = null
         screen.end()
         scope.cancel()
     }
@@ -173,6 +180,11 @@ class BardPlugin : Plugin() {
 
     @PluginMethod fun actOnBack(call: PluginCall) = answer(call) { calls.actOnBack(it) }
     @PluginMethod fun leaveScreen(call: PluginCall) = carryOut(call) { toBackground() }
+
+    // ---- the device
+
+    @PluginMethod fun device(call: PluginCall) = answer(call) { JSONObject().put("maker", Build.MANUFACTURER) }
+    @PluginMethod fun setPageKeys(call: PluginCall) = carryOut(call) { pageKeys.on = it.getBoolean("on") }
 
     // ---- the player
 

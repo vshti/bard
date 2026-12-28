@@ -5,7 +5,8 @@
   // anchor the popover to it); Mark adds a bookmark at the current position
   // and confirms with a toast. The nav keeps the "Player options" name the
   // smoke and layout tests scope by.
-  import { bookmarksRev, controllerState, formatClock, getAppContext, settings, volumeRev } from '../../stores/app';
+  import { bookmarksRev, controllerState, getAppContext, settings, volumeRev } from '../../stores/app';
+  import { clockText, drawnState } from '../../stores/drawnState';
   import { playerSheet, sheetAnchor } from '../../stores/layout';
   import { keepScreenOn } from '../../stores/playerPrefs';
   import Icon from '../../icons/Icon.svelte';
@@ -29,7 +30,7 @@
 
   const sleepLabel = $derived(
     st?.sleepRemainingMs != null
-      ? formatClock(st.sleepRemainingMs)
+      ? $clockText($drawnState?.sleepRemainingMs ?? st.sleepRemainingMs)
       : st?.sleep?.kind === 'endOfChapter'
         ? 'Ch. end'
         : 'Off',

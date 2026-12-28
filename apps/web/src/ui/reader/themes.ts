@@ -119,6 +119,12 @@ export function paletteNow(t: Theme, night: boolean): { colours: Colours; dark: 
   return { colours: drawn ? { ...drawn, ink: drawn.fg } : coloursOf(palette), dark: isDarkPage(palette) };
 }
 
+/** Plan 4b: all that an e-ink screen shows well. */
+export function inkPalette(night: boolean): { colours: Colours; dark: boolean } {
+  const [paper, ink, dim] = night ? ['#000000', '#ffffff', '#cccccc'] : ['#ffffff', '#000000', '#333333'];
+  return { colours: { bg: paper, fg: ink, ink, dim, bar: paper, line: ink, acc: ink, on: paper }, dark: night };
+}
+
 // ---- the reader's own, on this device
 
 const KEY = 'reading-themes';

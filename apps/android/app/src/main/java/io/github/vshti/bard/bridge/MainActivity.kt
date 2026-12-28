@@ -3,6 +3,7 @@ package io.github.vshti.bard.bridge
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.core.view.WindowCompat
 import com.getcapacitor.BridgeActivity
 
@@ -23,4 +24,7 @@ class MainActivity : BridgeActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        pageKeys.take(event.keyCode, event.action, event.repeatCount) || super.dispatchKeyEvent(event)
 }

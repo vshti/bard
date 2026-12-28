@@ -4,7 +4,8 @@
   // Seeks on change (release); shows dragged value on input without seeking.
   import { onDestroy } from 'svelte';
   import { sliderHold } from '../../gestures/drag';
-  import { controllerState, indexEntries, formatClock, getAppContext } from '../../stores/app';
+  import { indexEntries, getAppContext } from '../../stores/app';
+  import { clockText, timeLeft, drawNow, drawnState } from '../../stores/drawnState';
   import { bookFraction, chapterTicks, bookMsAt } from '../../progress';
 
   interface Props {
@@ -16,7 +17,7 @@
   let { locked = false, onDragStart, onDragEnd }: Props = $props();
 
   const ctx = getAppContext();
-  const st = $derived($controllerState);
+  const st = $derived($drawnState);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
   const chapters = $derived(entry?.chapters ?? []);
 
@@ -28,9 +29,9 @@
   const shownFraction = $derived(dragFraction ?? bookFraction(bookMs, totalMs));
   const shownBookMs = $derived(Math.round(shownFraction * totalMs));
 
-  const elapsed = $derived(formatClock(shownBookMs));
+  const elapsed = $derived($clockText(shownBookMs));
   const percent = $derived(Math.round(shownFraction * 100));
-  const left = $derived(formatClock(Math.max(0, totalMs - shownBookMs)));
+  const left = $derived($clockText(Math.max(0, totalMs - shownBookMs)));
 
   const ticks = $derived(chapterTicks(chapters, totalMs));
 
@@ -83,6 +84,7 @@
     <input
       class="pl-slider bp-slider"
       type="range"
+      onkeydown={drawNow}
       aria-label="Book position"
       min="0"
       max="1"
@@ -104,7 +106,7 @@
   <div class="pl-labels">
     <span class="pl-label bp-elapsed">{elapsed}</span>
     <span class="pl-label bp-mid">Book · {percent}%</span>
-    <span class="pl-label">−{left}</span>
+    <span class="pl-label">{timeLeft(left)}</span>
   </div>
 </div>
 

@@ -29,6 +29,8 @@ import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
+import { installPageKeys } from './ui/pageKeys';
+import { eInk, eInkNews, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
@@ -149,8 +151,14 @@ onMount(() => {
   let gone = false;
   void boot().then(() => {
     const ctx = getAppContext();
-    if (!ctx?.backButton || gone) return;
-    const stops = [installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
+    if (!ctx || gone) return;
+    void ctx.maker?.().then(meetDevice, () => {});
+    const stopKeys = installPageKeys(ctx);
+    // The reader sees to its own page.
+    const stopBars = eInk.subscribe((on) => void (route.name !== 'read' && ctx.systemBarsOver?.(!on)));
+    stopPhone = () => [stopKeys, stopBars].forEach((s) => s());
+    if (!ctx.backButton) return;
+    const stops = [stopKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
   });
   return () => {
@@ -256,6 +264,15 @@ $effect(() => {
 
       {#if !$streamingAvailable}
         <div class="banner" role="alert">{STREAMING_UNAVAILABLE_MESSAGE}</div>
+      {/if}
+
+      <!-- Plan 4b: once, on an e-reader that Bard knows. -->
+      {#if $eInkNews}
+        <div class="banner" role="status">
+          Bard is set for your e-ink screen: black on white, and nothing moves.
+          <button class="primary" onclick={() => eInkNews.set(false)}>OK</button>
+          <button onclick={() => setEInk(false)}>Turn off</button>
+        </div>
       {/if}
 
       <PhoneNotices />

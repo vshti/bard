@@ -328,6 +328,8 @@ export type NativeEvent =
   | ({ type: 'download' } & NativeDownload)
   /** The notification of a download was tapped. */
   | { type: 'openDownloads' }
+  /** A volume key, while `setPageKeys` is on: 1 is on, -1 is back. */
+  | { type: 'pageKey'; by: number }
   | { type: 'screen'; shown: boolean; atMs: number }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
   | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }
@@ -418,6 +420,11 @@ export interface BardPlugin {
   downloads(): Promise<NativeDownloads>;
 
   /** False after a sign-out and before the first sign-in. It asks nobody. */
+  /** Who made this device, as Android says it. */
+  device(): Promise<{ maker: string }>;
+  /** Volume keys come as `pageKey` and leave the volume alone, for as long as Bard is in front. */
+  setPageKeys(options: { on: boolean }): Promise<void>;
+
   isSignedIn(): Promise<{ signedIn: boolean }>;
   /**
    * `force` replaces a token Drive refused. Rejects with code `needs-ui` (sign

@@ -1,13 +1,15 @@
 /** How the page looks (plan 4.2 Task 5): chosen by the reader, kept on this device only. */
 import type { KeyValueStore } from '../../platform/types';
 import { fontFaces, fontFamily, isCodeFont, isFont, type OwnFamily } from './fonts';
-import { isNight, paletteNow, themeOf, type Colours, type Mode, type Theme } from './themes';
+import { inkPalette, isNight, paletteNow, themeOf, type Colours, type Mode, type Theme } from './themes';
 
 export interface Look {
   mode: Mode;
   /** Of `THEMES`, or one of the reader's own. */
   theme: string;
   bookColours: boolean;
+  /** On an e-ink screen, which has no themes: white on black. */
+  inkNight: boolean;
   /** Pictures' colours are turned round on a dark page. */
   invert: boolean;
   /** The sentence that is spoken shows (plan 4.3). */
@@ -107,11 +109,15 @@ export const columnsAt = (l: Pick<Look, 'columns' | 'size'>, width: number, heig
 export interface Drawn extends Look {
   colours: Colours;
   dark: boolean;
+  /** Black and white alone: lines say what a colour would. */
+  eInk: boolean;
   /** The reader's own fonts. */
   own: OwnFamily[];
 }
-export function draw(look: Look, { prefersDark = true, themes = [] as Theme[], own = [] as OwnFamily[] } = {}): Drawn {
-  return { ...look, own, ...paletteNow(themeOf(look.theme, themes), isNight(look.mode, prefersDark)) };
+export function draw(look: Look, { prefersDark = true, themes = [] as Theme[], own = [] as OwnFamily[], eInk = false } = {}): Drawn {
+  // What was chosen for another screen stays stored.
+  if (eInk) return { ...look, animate: false, bookColours: false, invert: false, lineOpacity: 1, eInk, own, ...inkPalette(look.inkNight) };
+  return { ...look, eInk, own, ...paletteNow(themeOf(look.theme, themes), isNight(look.mode, prefersDark)) };
 }
 
 /** Drawings and formulas keep what they are drawn with. */
@@ -170,7 +176,8 @@ ${family ? `html,body,body *:not(${NOT_TEXT},pre,code,kbd,samp,pre *,code *){fon
 ${changed.join('\n')}
 a[href],a[data-bard-outside]{color:${c.acc} !important;-webkit-text-fill-color:${c.acc} !important;cursor:pointer}
 *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
-::highlight(bard-spoken){background-color:color-mix(in srgb,${c.acc} 30%,${c.bg})}
+${l.eInk ? 'a[href],a[data-bard-outside]{text-decoration:underline !important}' : ''}
+::highlight(bard-spoken){${l.eInk ? 'text-decoration:underline 2px' : `background-color:color-mix(in srgb,${c.acc} 30%,${c.bg})`}}
 ::highlight(bard-found){background-color:${c.acc};color:${c.on}}
 `;
   return [before, after];
@@ -225,7 +232,7 @@ const reducedMotion = (): boolean => globalThis.matchMedia?.('(prefers-reduced-m
 
 export function defaultLook(): Look {
   return {
-    mode: 'dark', theme: 'bard', bookColours: false, invert: false, voiceMark: true,
+    mode: 'dark', theme: 'bard', bookColours: false, inkNight: false, invert: false, voiceMark: true,
     size: 18, least: 8, weight: 400, font: 'book', code: 'device',
     lines: 1.6, paragraph: null, indent: null, words: 0, letters: 0, align: 'even', hyphens: true,
     top: 64, bottom: 44, left: 26, right: 26, columns: 2, gap: 52, columnWidth: null, columnHeight: 3000,
@@ -239,7 +246,7 @@ export function defaultLook(): Look {
 export const TABS = {
   font: ['size', 'least', 'weight', 'font', 'code'],
   layout: ['lines', 'paragraph', 'indent', 'words', 'letters', 'align', 'hyphens', 'top', 'bottom', 'left', 'right', 'columns', 'gap', 'columnWidth', 'columnHeight'],
-  colours: ['mode', 'theme', 'bookColours', 'invert', 'voiceMark'],
+  colours: ['mode', 'theme', 'bookColours', 'inkNight', 'invert', 'voiceMark'],
   page: ['flow', 'animate', 'hideScrollbar', 'tapTurns', 'swipeTurns', 'bothForward', 'swapSides', 'head', 'progress', 'pagesLeft', 'timeLeft', 'clock', 'battery', 'bar', 'lineSize', 'lineOpacity', 'awake'],
 } satisfies Record<string, Array<keyof Look>>;
 export type Tab = keyof typeof TABS;

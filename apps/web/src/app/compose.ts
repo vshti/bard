@@ -29,6 +29,7 @@ import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
   Auth,
   BackButton,
+  PageKeys,
   SystemBarsOver,
   HideSystemBars,
   Downloads,
@@ -118,6 +119,10 @@ export interface PlatformImpl {
   backButton?: BackButton;
   /** Plan 4.5: only on Android. */
   systemBarsOver?: SystemBarsOver;
+  /** Plan 4b: only on Android. */
+  pageKeys?: PageKeys;
+  /** Plan 4b: only on Android: who made this device. */
+  maker?: () => Promise<string>;
   hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
@@ -462,6 +467,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,
     systemBarsOver: platform.systemBarsOver,
+    pageKeys: platform.pageKeys,
+    maker: platform.maker,
     hideSystemBars: platform.hideSystemBars,
     outsideTaps: platform.outsideTaps,
     prepareCover: platform.prepareCover,

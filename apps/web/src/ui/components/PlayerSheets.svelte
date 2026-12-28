@@ -9,7 +9,8 @@
   import VolumePanel from './player/VolumePanel.svelte';
   import BookmarkList from './player/BookmarkList.svelte';
   import ChapterList from './player/ChapterList.svelte';
-  import { controllerState, formatClock, getAppContext } from '../stores/app';
+  import { getAppContext } from '../stores/app';
+  import { clockText, drawnState } from '../stores/drawnState';
   import { isWide, playerSheet, sheetAnchor } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
 
@@ -21,7 +22,7 @@
   const SLEEP_MINUTES = [15, 30, 45, 60];
 
   const ctx = getAppContext();
-  const st = $derived($controllerState);
+  const st = $derived($drawnState);
   const anchor = $derived($sheetAnchor);
   let chapterList = $state<HTMLElement | null>(null);
 
@@ -87,7 +88,7 @@
 
   <PlayerMenu open={$playerSheet === 'sleep'} anchor={anchor} title="Sleep timer" onClose={closeSheet}>
     {#if st.sleepRemainingMs !== null}
-      <p class="sleep-now">{formatClock(st.sleepRemainingMs)} remaining</p>
+      <p class="sleep-now">{$clockText(st.sleepRemainingMs)} remaining</p>
     {:else if st.sleep?.kind === 'endOfChapter'}
       <p class="sleep-now">Stops at the end of this chapter</p>
     {/if}

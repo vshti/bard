@@ -42,7 +42,6 @@
   import { readerHash } from '../router';
   import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, swapLayer, travelDistance, type LayerPhase } from '../playerLayer';
   import {
-    controllerState,
     coverLooks,
     coverUrls,
     heardCover,
@@ -57,6 +56,9 @@
     formatClock,
   } from '../stores/app';
 
+  import { drawnState } from '../stores/drawnState';
+  import { eInk } from '../stores/eInk';
+
   let { phase = 'open' }: { phase?: LayerPhase } = $props();
   const { progress } = playerLayer;
   const opened = $derived(phase === 'open');
@@ -67,7 +69,7 @@
   // Plan 1.3 Task 2: anchor element for the book menu popover.
   let moreBtnEl = $state<HTMLElement | null>(null);
 
-  const st = $derived($controllerState);
+  const st = $derived($drawnState);
   const hasBook = $derived(!!st?.bookId);
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
@@ -114,7 +116,7 @@
     };
   });
 
-  const shown = $derived(!hasBook || controlsShown($controlsMode, idleVis));
+  const shown = $derived(!hasBook || $eInk || controlsShown($controlsMode, idleVis));
   /** Resting: wide screens use `resting`, the phone scene uses `rest` (Task 8). */
   const resting = $derived(!shown);
 
@@ -442,7 +444,7 @@
     coverUrl !== undefined ? 'player-tinted' : '',
     resting ? ($isWide ? 'resting' : 'rest') : '',
     $controlsMode === 'hide' ? 'hidemode' : '',
-    $playerBackground === 'minimal' || !hasBook ? 'flat' : '',
+    $eInk || $playerBackground === 'minimal' || !hasBook ? 'flat' : '',
     opened ? '' : 'moving',
     phase === 'settling' ? 'settling' : '',
   ].join(' ')}
@@ -460,7 +462,7 @@
       </div>
     {:else}
       <!-- Plan 1.3 Task 5: live cover background -->
-      <PlayerBackdrop coverUrl={coverUrl} seed={st.bookId} animated={$animatedPlayer} paused={!opened} background={$playerBackground} />
+      {#if !$eInk}<PlayerBackdrop coverUrl={coverUrl} seed={st.bookId} animated={$animatedPlayer} paused={!opened} background={$playerBackground} />{/if}
 
       <div class="player-body">
         <!-- Plan 1.3 Task 8: the phone scene fades to the cover at rest -->
@@ -528,7 +530,7 @@
         </div>
 
         <!-- Plan 1.3 Task 8: the phone hint, first three opens only -->
-        {#if !$isWide && showHint}
+        {#if !$isWide && showHint && !$eInk}
           <p class="player-hint">Tap to show controls</p>
         {/if}
 
@@ -537,7 +539,7 @@
       </div>
 
       <!-- Plan 1.3 Task 5: audio wave visualizer -->
-      {#if $platformHas.wave}<AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />{/if}
+      {#if $platformHas.wave && !$eInk}<AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />{/if}
     {/if}
   </div>
 

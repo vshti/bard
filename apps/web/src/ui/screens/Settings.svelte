@@ -8,6 +8,7 @@
   import { onMount } from 'svelte';
   import { getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
+  import { eInk, setEInk } from '../stores/eInk';
   import Icon from '../icons/Icon.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
 
@@ -140,7 +141,8 @@
       </label>
     {/if}
 
-    <!-- Plan 1.4 Task 5: kept on this device, like the toggle below -->
+    <!-- Plan 1.4 Task 5: kept on this device, like the toggle below. An e-ink screen shows neither. -->
+    {#if !$eInk}
     <label class="set-row">
       <span class="set-label">Player background</span>
       <select
@@ -165,6 +167,8 @@
     </label>
     <p class="set-note">{$platformHas.wave ? 'Moving background and audio wave in the player' : 'Moving background in the player'}</p>
 
+    {/if}
+
     {#if !$platformHas.phoneSettings}
       <p class="set-note">Paused while the screen is locked on iPhone/iPad</p>
     {/if}
@@ -183,6 +187,13 @@
       />
     </label>
     <p class="set-note">{deviceSaved ? 'Saved.' : 'Your other devices show this name when you last listened here.'}</p>
+
+    <!-- Plan 4b -->
+    <label class="set-check">
+      <input type="checkbox" aria-describedby="e-ink-note" checked={$eInk} onchange={(e) => setEInk(e.currentTarget.checked)} />
+      <span>E-ink screen</span>
+    </label>
+    <p class="set-note" id="e-ink-note">For e-readers: black on white, and nothing moves. Only on this device.</p>
   </section>
 
   {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}

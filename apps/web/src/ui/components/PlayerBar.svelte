@@ -6,14 +6,13 @@
   // be set (A12).
   import PlayerSheets from './PlayerSheets.svelte';
   import {
-    controllerState,
-    formatClock,
     getAppContext,
     indexEntries,
     library,
     settings,
     silenceText,
   } from '../stores/app';
+  import { clockText, timeLeft, drawNow, drawnState } from '../stores/drawnState';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
@@ -25,7 +24,7 @@
 
   const ctx = getAppContext();
   const { phase, progress } = playerLayer;
-  const st = $derived($controllerState);
+  const st = $derived($drawnState);
   const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
   const chapterTitle = $derived(
@@ -103,9 +102,10 @@
         <button class="ctl" aria-label="Next chapter" onclick={() => void ctx?.controller.nextChapter()}><Icon name="next" size={20} /></button>
       </div>
       <div class="pbar-scrub">
-        <span class="pbar-time">{formatClock(shownMs)}</span>
+        <span class="pbar-time">{$clockText(shownMs)}</span>
         <input
           type="range"
+          onkeydown={drawNow}
           aria-label="Seek"
           min="0"
           max={Math.max(1, chEnd - chStart)}
@@ -126,14 +126,14 @@
             void ctx?.controller.seekBook(chStart + v);
           }}
         />
-        <span class="pbar-time">−{formatClock(Math.max(0, chEnd - chStart - shownMs))}</span>
+        <span class="pbar-time">{timeLeft($clockText(Math.max(0, chEnd - chStart - shownMs)))}</span>
       </div>
     </div>
 
     <div class="pbar-right">
       <button aria-label={`Speed ${st.speed}×`} onclick={() => playerSheet.set('speed')}>{st.speed}×</button>
       <button
-        aria-label={sleeping ? `Sleep timer, ${formatClock(st.sleepRemainingMs ?? 0)} left` : 'Sleep timer'}
+        aria-label={sleeping ? `Sleep timer, ${$clockText(st.sleepRemainingMs ?? 0)} left` : 'Sleep timer'}
         class={sleeping ? 'active' : ''}
         onclick={() => playerSheet.set('sleep')}
       ><Icon name="moon" size={18} /></button>

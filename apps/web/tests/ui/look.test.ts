@@ -166,3 +166,19 @@ describe("the book's own style sheets follow it", () => {
   ])('%s', (css, part) => expect(seen(css)).toContain(part));
   it.each(['p{font-size:1.2em}', 'h1{text-align:center}', 'p.first-letter{color:red}', 'p{margin:14px}', 'p{font-size:120%}', 'p{font-size:0%}', 'p{font-size:.0em}'])('%s stays', (css) => expect(seen(css)).toBe(css.replace(/\s+/g, '')));
 });
+
+describe('on an e-ink screen (plan 4b)', () => {
+  it('black on white whatever was chosen, or the other way round, and that choice stays', () => {
+    const mine = look({ theme: 'sepia', animate: true, bookColours: true, lineOpacity: 0.4 });
+    const day = draw(mine, { eInk: true });
+    expect(day).toMatchObject({ theme: 'sepia', animate: false, bookColours: false, lineOpacity: 1, dark: false, colours: { bg: '#ffffff', fg: '#000000' } });
+    expect(draw({ ...mine, inkNight: true }, { eInk: true })).toMatchObject({ dark: true, colours: { bg: '#000000', fg: '#ffffff' } });
+    expect(draw(mine)).toMatchObject({ animate: true, bookColours: true, lineOpacity: 0.4 });
+  });
+  it('a line marks links and the spoken sentence, not a shade', () => {
+    const [, ink] = chapterStyles(draw(look(), { eInk: true }), '');
+    expect(ink).toContain('::highlight(bard-spoken){text-decoration:underline 2px}');
+    expect(ink).toMatch(/a\[href\][^}]*text-decoration:underline !important/);
+    expect(chapterStyles(draw(look()), '')[1]).toContain('color-mix');
+  });
+});
