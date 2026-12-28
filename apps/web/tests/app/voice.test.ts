@@ -24,6 +24,37 @@ async function reader(chapter: number, unit: number, id = 'a') {
   return d;
 }
 
+describe('Listen from here', () => {
+  it('starts with the sentence that holds the word, not with the page’s first', async () => {
+    const d = await reader(1, 0);
+    void d.voice.playFrom({ chapter: 1, unit: 1010 });
+    await settle();
+    expect(d.playing()).toBe(true);
+    expect(d.state()).toMatchObject({ playing: true, sentence: { index: 20 } });
+    expect(spot(d)).toEqual([0, 80_000]);
+  });
+
+  it('at the first letter of a sentence, with that one, also when it speaks already', async () => {
+    const d = await reader(1, 0);
+    await listen(d);
+    await pass(3000);
+    void d.voice.playFrom({ chapter: 1, unit: 1000 });
+    await settle();
+    expect(d.playing()).toBe(true);
+    expect(spot(d)).toEqual([0, 80_000]);
+    expect(d.state().sentence?.index).toBe(20);
+  });
+
+  it('after the last sentence it says so, and what speaks goes on', async () => {
+    const d = await reader(1, 0);
+    await listen(d);
+    void d.voice.playFrom({ chapter: 2, unit: 5000 });
+    await settle();
+    expect(d.state().status).toBe('over');
+    expect(d.playing()).toBe(true);
+  });
+});
+
 describe('Play on a page', () => {
   it('starts at the first sentence that begins on it', async () => {
     const d = await reader(1, 1010); // in the middle of the 21st

@@ -205,6 +205,11 @@ export class DriveClient {
     return this.listFiles(`sharedWithMe=true and mimeType='${FOLDER_MIME}' and trashed=false`);
   }
 
+  /** Plan 4.4: folders of this name, wherever they are. */
+  findFolders(name: string): Promise<DriveNode[]> {
+    return this.listFiles(`name='${name.replace(/[\\']/g, '\\$&')}' and mimeType='${FOLDER_MIME}' and trashed=false`);
+  }
+
   private async listFiles(q: string): Promise<DriveNode[]> {
     const nodes: DriveNode[] = [];
     let pageToken: string | undefined;

@@ -858,3 +858,98 @@ html.reader-open {
     width: 44px;
   }
 }
+
+/* ---- a word's meaning, and notes (plan 4.4) */
+.reader .word-listen {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.reader .word-picture {
+  float: right;
+  width: 38%;
+  max-width: 180px;
+  margin: 4px 0 10px 14px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: none;
+}
+
+.word-picture img {
+  display: block;
+  width: 100%;
+  max-height: 200px;
+  object-fit: cover;
+}
+
+.word::after {
+  content: '';
+  display: block;
+  clear: both;
+}
+
+.word-kind {
+  margin: 10px 0 2px;
+  font-style: italic;
+  color: var(--ink-dim);
+}
+
+.word-texts {
+  margin: 0;
+  padding-left: 1.4em;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.word-texts.single {
+  padding-left: 0;
+  list-style: none;
+}
+
+.word-texts li {
+  margin: 4px 0;
+  white-space: pre-line;
+}
+
+.word-example {
+  display: block;
+  color: var(--ink-dim);
+  font-style: italic;
+}
+
+.word-more,
+.word-source {
+  margin: 6px 0;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+
+.word-source {
+  clear: both;
+  padding-top: 8px;
+}
+
+.word-source a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.word-status:empty {
+  display: none;
+}
+
+.word-own {
+  clear: both;
+}
+
+.reader .word-again {
+  min-height: 44px;
+}
+
+.reader-footnote p {
+  margin: 0 0 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

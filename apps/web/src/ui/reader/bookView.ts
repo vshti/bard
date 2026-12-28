@@ -6,8 +6,10 @@ import { Paginator, type Relocated } from '../../vendor/foliate-js/paginator';
 import type { EPUB, Section } from '../../vendor/foliate-js/epub';
 import type { OpenedBook } from '../../app/reading';
 import { OUTSIDE_LINK } from '../../core/reading/clean';
+import type { Note } from '../../core/reading/notes';
 import { rangeAt, unitsBefore, visibleAt, type TextPlace } from '../../core/reading/units';
 import { chapterStyles, fitHeight, fitPage, type Drawn } from './look';
+import { wordAt } from './wordAt';
 
 /** `turn`: the reader turned here. `jump`: `show` led here. `layout`: the same place at another size. */
 export type Why = 'turn' | 'jump' | 'layout';
@@ -24,7 +26,15 @@ export interface Shown {
 }
 
 export type Zone = 'left' | 'middle' | 'right';
-export type Link = { inside: TextPlace } | { outside: string };
+export type Link = { inside: TextPlace } | { outside: string } | { note: Note };
+
+export interface HeldWord {
+  word: string;
+  place: TextPlace;
+  length: number;
+  /** What the book says it is written in. */
+  language: string;
+}
 
 export interface BookView {
   /** False when the chapter can't be shown, which `onMissing` then says. */
@@ -38,7 +48,9 @@ export interface BookView {
   edge(which: 'start' | 'end'): Promise<boolean>;
   setLook(l: Drawn): void;
   /** Marks a found text, until the next turn. */
-  mark(p: TextPlace, length: number): void;
+  mark(p: TextPlace | null, length?: number): void;
+  /** A word was held. */
+  onWord(cb: (w: HeldWord) => void): void;
   /** Marks what is spoken, on whatever page it is, until told otherwise. */
   speak(p: TextPlace | null, length?: number): void;
   /** Tells now of a turn that still moves, and of a scroll that has only just ended. */
@@ -58,6 +70,11 @@ export interface BookView {
 const SIDE = 0.28;
 /** A scroll counts as read this long after it stopped; the engine waits half of it by itself. */
 const SCROLL_REST_MS = 250;
+/** A word held so long is looked up. Before the system's own wait is over, 400 or 500 ms, as it would select it. */
+const HOLD_MS = 350;
+/** A mouse rests longer before it selects. */
+const HOLD_MOUSE_MS = 500;
+const HOLD_PX = 10;
 /** Pulled so far past the end of a chapter, the next one opens. */
 const PULL_PX = 90;
 
@@ -90,6 +107,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   const pictureListeners: Array<(src: string, alt: string) => void> = [];
   const keyListeners: Array<(e: KeyboardEvent) => void> = [];
   const missingListeners: Array<(chapter: number, error: unknown) => void> = [];
+  const wordListeners: Array<(w: HeldWord) => void> = [];
   const zoomListeners: Array<(factor: number) => void> = [];
 
   // ---- the page's own size --------------------------------------------------
@@ -236,7 +254,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       e.preventDefault();
       const outside = link.getAttribute(OUTSIDE_LINK);
       if (outside) for (const cb of linkListeners) cb({ outside });
-      else void followLink(index, link.getAttribute('href') ?? '');
+      else void followLink(index, link);
       return;
     }
     if (e.button !== 0 || (doc.getSelection()?.type === 'Range' && doc.getSelection()?.toString().trim())) return;
@@ -253,8 +271,14 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     if (frame) tapAt(frame.getBoundingClientRect().left + e.clientX);
   }
 
-  async function followLink(index: number, href: string): Promise<void> {
-    const path = sections[index]?.resolveHref(href);
+  async function followLink(index: number, link: Element): Promise<void> {
+    const path = sections[index]?.resolveHref(link.getAttribute('href') ?? '');
+    const note = path ? await opened.noteAt(link, path) : null;
+    if (destroyed) return;
+    if (note) {
+      for (const cb of linkListeners) cb({ note });
+      return;
+    }
     const inside = path ? await opened.placeOf(path) : null;
     if (inside && !destroyed) for (const cb of linkListeners) cb({ inside });
   }
@@ -284,6 +308,57 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       else if (far < -PULL_PX && from.top) go(false);
       from = null;
     });
+  }
+
+  /** A word that is held for a moment. What the finger does after that is no swipe and no tap, and the browser selects nothing. */
+  function listenToHolds(doc: Document, index: number): void {
+    const html = doc.documentElement;
+    let waiting: { x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
+    let held = false;
+    const stop = (): void => {
+      clearTimeout(waiting?.timer);
+      waiting = null;
+    };
+    const hold = (): void => {
+      if (!waiting || destroyed) return;
+      const { x, y } = waiting;
+      stop();
+      const found = wordAt(doc, x, y);
+      if (!found) return;
+      held = true;
+      html.style.setProperty('-webkit-user-select', 'none');
+      html.style.setProperty('user-select', 'none');
+      doc.getSelection()?.removeAllRanges();
+      const { word, range, language } = found;
+      const place = placeOf(index, doc.body, range.startContainer, range.startOffset);
+      const end = placeOf(index, doc.body, range.endContainer, range.endOffset);
+      for (const cb of wordListeners) cb({ word, place, length: end.unit - place.unit, language });
+    };
+    const swallow = (e: Event): void => {
+      if (!held) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    doc.addEventListener('pointerdown', (e) => {
+      stop();
+      held = false;
+      html.style.removeProperty('-webkit-user-select');
+      html.style.removeProperty('user-select');
+      const target = e.target as Element;
+      if (!e.isPrimary || e.button !== 0 || target.closest?.(`a[href],a[${OUTSIDE_LINK}],svg`) || isPicture(target)) return;
+      waiting = { x: e.clientX, y: e.clientY, timer: setTimeout(hold, e.pointerType === 'mouse' ? HOLD_MOUSE_MS : HOLD_MS) };
+    }, true);
+    doc.addEventListener('pointermove', (e) => {
+      if (waiting && Math.hypot(e.clientX - waiting.x, e.clientY - waiting.y) > HOLD_PX) stop();
+    }, true);
+    for (const name of ['pointerup', 'pointercancel', 'scroll']) doc.addEventListener(name, stop, true);
+    doc.addEventListener('contextmenu', (e) => {
+      if ((e as PointerEvent).pointerType === 'mouse' || (!waiting && !held)) return;
+      e.preventDefault();
+      hold(); // the system was quicker
+    }, true);
+    for (const name of ['touchmove', 'touchend']) doc.addEventListener(name, swallow, { capture: true, passive: false });
+    doc.addEventListener('click', swallow, true);
   }
 
   function listenToZoom(doc: Document): void {
@@ -320,7 +395,10 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       for (const cb of keyListeners) cb(ev);
     });
     if (opts.quiet) listenToZoom(doc);
-    else listenToPulls(doc);
+    else {
+      listenToHolds(doc, index);
+      listenToPulls(doc);
+    }
     if (spoken?.place.chapter === index) paint('bard-spoken', spoken.place, spoken.length);
   };
 
@@ -420,9 +498,9 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       if (JSON.stringify(chapterStyles(was, '')) !== JSON.stringify(chapterStyles(l, ''))) pager.setStyles(chapterStyles(l, FONT_BASE()));
       fit();
     },
-    mark(p, length) {
+    mark(p, length = 0) {
       clearMark();
-      marked = paint('bard-found', p, length);
+      if (p) marked = paint('bard-found', p, length);
     },
     speak(p, length = 0) {
       if (spoken && p && spoken.place.chapter === p.chapter && spoken.place.unit === p.unit && spoken.length === length) return;
@@ -436,6 +514,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     onTap: (cb) => void tapListeners.push(cb),
     onLink: (cb) => void linkListeners.push(cb),
     onPicture: (cb) => void pictureListeners.push(cb),
+    onWord: (cb) => void wordListeners.push(cb),
     onKey: (cb) => void keyListeners.push(cb),
     onMissing: (cb) => void missingListeners.push(cb),
     onZoom: (cb) => void zoomListeners.push(cb),

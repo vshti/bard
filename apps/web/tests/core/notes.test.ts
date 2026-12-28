@@ -1,0 +1,59 @@
+// @vitest-environment jsdom
+/** Plan 4.4: which links are notes, and what those say. */
+import { describe, expect, it } from 'vitest';
+import { markOf, noteFrom } from '../../src/core/reading/notes';
+
+const bodyOf = (html: string): HTMLElement =>
+  new DOMParser().parseFromString(`<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>${html}</body></html>`, 'application/xhtml+xml').body ??
+  (() => { throw new Error('no body'); })();
+const link = (html: string): Element => bodyOf(html).querySelector('#l') ?? (() => { throw new Error('no link'); })();
+const note = (from: string, html: string, id = 'n') => {
+  const body = bodyOf(html);
+  return noteFrom(link(from), body, body.querySelector(`#${id}`)!, 3);
+};
+const RAISED = '<p>Marit went<sup><a id="l" href="x">12</a></sup> on.</p>';
+
+describe('the mark of a note', () => {
+  it.each<[string, string, 0 | 1 | 2]>([
+    ['says so', '<p>a <a id="l" epub:type="noteref" href="x">see this</a></p>', 2],
+    ['says so by its role', '<p>a <a id="l" role="doc-noteref" href="x">3</a></p>', 2],
+    ['a raised number', RAISED, 1],
+    ['the raised part inside', '<p>a<a id="l" href="x"><sup>3</sup></a></p>', 1],
+    ['a star, raised', '<p>a<sup><a id="l" href="x">*</a></sup></p>', 1],
+    ['in brackets', '<p>a <a id="l" href="x">[4]</a></p>', 1],
+    ['a number in a line of text', '<p>see page <a id="l" href="x">4</a></p>', 0],
+    ['words', '<p>see <a id="l" href="x"><sup>chapter two</sup></a></p>', 0],
+    ['the number of a note itself', '<p><sup><a id="l" href="x">12</a></sup> The bell.</p>', 0],
+    ['the way back', '<p>a <a id="l" epub:type="backlink" href="x"><sup>1</sup></a></p>', 0],
+    ['inside a note', '<aside epub:type="footnote"><p>As in<sup><a id="l" href="x">2</a></sup></p></aside>', 0],
+  ])('%s', (_, html, kind) => expect(markOf(link(html))).toBe(kind));
+});
+
+describe('what a note says', () => {
+  it('its paragraphs, without its number and the way back', () => {
+    const got = note(RAISED, '<h1>Notes</h1><aside epub:type="endnote" id="n"><p><a href="b">12</a>. The <i>bell</i>.</p><p>Cast in 1702. <a href="b">↩</a></p></aside>');
+    expect(got).toMatchObject({ mark: '12', paragraphs: ['The bell.', 'Cast in 1702.'], place: { chapter: 3 } });
+    expect(got!.place.unit).toBeGreaterThan(0);
+  });
+  it('a paragraph with a number of its own', () => expect(note(RAISED, '<p>11. No.</p><p id="n">12. The bell. <a href="b">Back</a></p>')?.paragraphs).toEqual(['The bell.']));
+  it('a number that belongs to the text stays', () => expect(note(RAISED, '<p id="n">1702 was cold.</p>')?.paragraphs).toEqual(['1702 was cold.']));
+  it('found by an empty anchor before it', () => expect(note(RAISED, '<div><a id="n"></a><p>The bell.</p><p>Another.</p></div>')?.paragraphs).toEqual(['The bell.']));
+  it('found by its number', () => expect(note(RAISED, '<p>11 No.</p><p><a id="n" href="b">12</a> The bell.</p>')?.paragraphs).toEqual(['The bell.']));
+  it('a list, a row, and a term with what follows it', () => {
+    expect(note(RAISED, '<ol><li>No.</li><li id="n"><p>The bell.</p></li></ol>')?.paragraphs).toEqual(['The bell.']);
+    expect(note(RAISED, '<table><tr><td id="n"><a href="b">12</a></td><td>The bell.</td></tr></table>')?.paragraphs.join(' ')).toContain('The bell.');
+    expect(note(RAISED, '<dl><dt id="n">12</dt><dd>The bell.</dd><dt>13</dt><dd>No.</dd></dl>')?.paragraphs.join(' ')).toMatch(/^The bell\.$/);
+  });
+  it('a plain word that leads to a note', () => {
+    const words = '<p>see <a id="l" href="x">the bell</a></p>';
+    expect(note(words, '<aside epub:type="footnote" id="n">Cast.</aside>')?.paragraphs).toEqual(['Cast.']);
+    expect(note(words, '<p id="n">Cast.</p>')).toBeNull();
+  });
+  it('is followed: a heading, a chapter, too long, empty', () => {
+    expect(note(RAISED, '<h2 id="n">Two</h2><p>x</p>')).toBeNull();
+    expect(note(RAISED, `<p id="n">${'long '.repeat(1100)}</p>`)).toBeNull();
+    expect(note(RAISED, '<p id="n"> </p>')).toBeNull();
+    const body = bodyOf('<p>x</p>');
+    expect(noteFrom(link(RAISED), body, body, 0)).toBeNull();
+  });
+});

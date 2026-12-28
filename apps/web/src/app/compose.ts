@@ -8,6 +8,7 @@
  * the web's are `webPlatform` (`./web`).
  */
 import { createReading } from './reading';
+import { createDictionary } from './dictionary';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -428,6 +429,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
     fonts: createOwnFonts({ local, remote, mayAsk: () => auth.state() === 'signed-in' && navigator.onLine !== false }),
+    dictionary: createDictionary({ local, drive, webFetch: (input, init) => fetch(input, init) }),
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,

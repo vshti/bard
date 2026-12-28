@@ -10,6 +10,7 @@ import { NotOnDeviceError, openEbookFiles, type EbookFiles } from '../core/readi
 import { buildNarration, Narration, type NarrationTable } from '../core/reading/narration';
 import { ReadingPlace } from '../core/reading/readingPlace';
 import { partsOf, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
+import { noteFrom, type Note } from '../core/reading/notes';
 import { driveRangeReader } from '../core/media/rangeReader';
 import type { DriveClient } from '../core/drive/driveClient';
 import { inTime } from '../core/drive/timeLimit';
@@ -43,6 +44,8 @@ export interface OpenedBook {
   start: FilePlace | null;
   /** Where an address inside the book leads; null when it isn't in the book, or not here. */
   placeOf(href: string): Promise<TextPlace | null>;
+  /** The note that a link's mark leads to; null when the link is no note's, or better followed. */
+  noteAt(link: Element, href: string): Promise<Note | null>;
   /** The heading that a page belongs to: the last one before it in its chapter, or the first on it. */
   headingOf(from: TextPlace, end: TextPlace): Promise<string | null>;
   close(): void;
@@ -257,7 +260,7 @@ export function createReading(deps: ReadingDeps): Reading {
     open?.close();
     open = mine;
     void fetchRest();
-    return { book, files, engine, chapters, toc, place, start, placeOf, headingOf, close: mine.close };
+    return { book, files, engine, chapters, toc, place, start, placeOf, noteAt: notesIn(files, engine, found.sections), headingOf, close: mine.close };
   }
 
   // ---- the narration (plan 4.3): of the book asked for last, and of the one that plays
@@ -382,6 +385,20 @@ function placesIn(files: EbookFiles, engine: EPUB, sections: Found['sections']):
       return at === body ? start : { chapter: found.index, unit: unitsBefore(body, at.parentNode!, [...at.parentNode!.childNodes].indexOf(at)) };
     } catch {
       return start;
+    }
+  };
+}
+
+function notesIn(files: EbookFiles, engine: EPUB, sections: Found['sections']): OpenedBook['noteAt'] {
+  return async (link, href) => {
+    const found = resolved(engine, href);
+    if (!found || !sections[found.index] || !/#.+$/.test(href)) return null;
+    try {
+      const body = await chapterBody(files, sections[found.index]!.path);
+      const target = found.anchor(body.ownerDocument);
+      return target && typeof target !== 'number' && 'nodeType' in target && body.contains(target) ? noteFrom(link, body, target as Element, found.index) : null;
+    } catch {
+      return null; // the link itself says what is wrong
     }
   };
 }

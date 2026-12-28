@@ -3170,6 +3170,30 @@ html.sheet-open {
   font-size: 14px;
 }
 
+.set-dict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+
+.set-dict > .set-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.set-dict > button {
+  flex: none;
+}
+
+.set-small {
+  display: block;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
 .set-check {
   display: flex;
   align-items: center;

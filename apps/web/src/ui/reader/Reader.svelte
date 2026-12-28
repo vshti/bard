@@ -9,6 +9,7 @@
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
   import type { PlaceState } from '../../core/reading/readingPlace';
   import type { Hit } from '../../core/reading/bookText';
+  import type { Note } from '../../core/reading/notes';
   import { pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
   import type { FilePlace } from '../../core/sync/place';
   import ReadListen from '../components/ReadListen.svelte';
@@ -20,6 +21,7 @@
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import ContentsSheet from './ContentsSheet.svelte';
+  import type { EPUB } from '../../vendor/foliate-js/epub';
   import type { OwnFamily } from './fonts';
   import { defaultLook, draw, dropOwnLook, loadLook, saveLook, type Look } from './look';
   import PageLines from './PageLines.svelte';
@@ -31,6 +33,8 @@
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
   import VoiceControls from './VoiceControls.svelte';
+  import NoteSheet from './NoteSheet.svelte';
+  import WordSheet from './WordSheet.svelte';
   import './reader.css';
 
   let {
@@ -100,7 +104,10 @@
   let placeState = $state.raw<PlaceState>({ drive: 'asking', bar: null });
   let askingShows = $state(false);
   let controls = $state(true);
-  let layer = $state<'look' | 'contents' | 'search' | 'marks' | 'picture' | 'link' | null>(null);
+  let layer = $state<'look' | 'contents' | 'search' | 'marks' | 'picture' | 'link' | 'word' | 'note' | null>(null);
+  /** `place`: where it was held; none for one that was typed. */
+  let word = $state.raw<{ word: string; language: string; place: TextPlace | null }>({ word: '', language: '', place: null });
+  let footnote = $state.raw<Note | null>(null);
   let picture = $state.raw<{ src: string; alt: string } | null>(null);
   let leaving = $state('');
 
@@ -164,10 +171,21 @@
       view.onKey(onKey);
       view.onLink((link) => {
         if ('inside' in link) return void jump(link.inside);
+        if ('note' in link) {
+          footnote = link.note;
+          layer = 'note';
+          return;
+        }
         leaving = link.outside;
         layer = 'link';
       });
       view.onPicture(showPicture);
+      view.onWord((w) => {
+        if (layer || !ctx.dictionary) return;
+        view?.mark(w.place, w.length);
+        word = w;
+        layer = 'word';
+      });
       view.onMissing((_, error) => (missing = { place: wanted, offline: error instanceof NotOnDeviceError }));
       // Known also when its page can't be shown: a jump from there leads back to it.
       // While the voice speaks, the page opens where it is.
@@ -227,7 +245,11 @@
     return () => clearTimeout(timer);
   });
 
-  $effect(() => (layer ? historyStep(STEP, () => (layer = null)) : undefined));
+  // One step for all of them: from a word's sheet to its picture and back is no way of its own.
+  const isCovered = $derived(layer !== null);
+  $effect(() => (isCovered ? historyStep(STEP, () => (layer = null)) : undefined));
+  /** The word stays marked for as long as its meaning is asked for. */
+  $effect(() => (word.place && (layer === 'word' || (layer === 'picture' && ofWord)) ? () => view?.mark(null) : undefined));
 
   function onOnline(): void {
     if (problem === 'offline') void open();
@@ -393,6 +415,14 @@
     await ctx.voice.play();
   }
 
+  /** From a word that was held. */
+  async function listenFrom(place: TextPlace): Promise<void> {
+    view?.settle();
+    quiet = false;
+    isAway = false;
+    await ctx.voice.playFrom(place);
+  }
+
   async function skip(by: 1 | -1): Promise<void> {
     view?.settle();
     quiet = false;
@@ -491,7 +521,7 @@
 
   /** From the page and from around it. A sheet that is open hears its keys itself, and closes after this. */
   function onKey(e: KeyboardEvent): void {
-    if (layer === 'picture' && e.key === 'Escape') return void (layer = null); // the sheets do it themselves
+    if (layer === 'picture' && e.key === 'Escape') return void closePicture(); // the sheets do it themselves
     // A question over the reader, such as the one about two places.
     if ((e.target as Element | null)?.closest?.('[aria-modal="true"]')) return;
     if (layer || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -527,8 +557,13 @@
     if (await view.edge(which).finally(() => (isJump = false))) lookedAway(from, false);
   }
 
-  function showPicture(src: string, alt: string): void {
+  /** The picture lies over a word's meaning. */
+  let ofWord = $state(false);
+  const closePicture = (): void => void (layer = ofWord ? 'word' : null);
+
+  function showPicture(src: string, alt: string, forWord = false): void {
     picture = { src, alt };
+    ofWord = forWord;
     layer = 'picture';
   }
 
@@ -584,6 +619,15 @@
       from?.removeEventListener('levelchange', tell);
     };
   });
+
+  const bookLanguage = (): string => {
+    const said = [(opened?.engine as EPUB | undefined)?.metadata?.language].flat()[0];
+    return typeof said === 'string' ? said : '';
+  };
+  function lookUpTyped(typed: string): void {
+    word = { word: typed, language: bookLanguage(), place: null };
+    layer = 'word';
+  }
 
   // ---- contents, search, bookmarks -------------------------------------------------------
 
@@ -848,7 +892,7 @@
       onClose={() => (layer = null)}
     />
     {#if search}
-      <SearchSheet open={layer === 'search'} {search} {groupOf} pageOfHit={(hit) => pageAt(hit.place)} onPick={(hit) => pick(() => goToHit(hit))} onClose={() => (layer = null)} />
+      <SearchSheet open={layer === 'search'} {search} {groupOf} pageOfHit={(hit) => pageAt(hit.place)} onPick={(hit) => pick(() => goToHit(hit))} onLookUp={ctx.dictionary ? lookUpTyped : undefined} onClose={() => (layer = null)} />
     {/if}
     <MarksSheet
       open={layer === 'marks'}
@@ -866,6 +910,20 @@
       <p class="reader-leaving">This link leaves Bard: {leavingName}</p>
       <a class="reader-strong reader-leave" href={leaving} target="_blank" rel="noopener noreferrer" onclick={() => (layer = null)}>Open</a>
     </Sheet>
-    {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} onClose={() => (layer = null)} />{/if}
+    {#if ctx.dictionary}
+      <WordSheet
+        open={layer === 'word'}
+        word={word.word}
+        language={word.language}
+        dictionary={ctx.dictionary}
+        onListen={isNarrated && word.place ? () => pick(() => word.place && listenFrom(word.place)) : undefined}
+        onPicture={(src, alt) => showPicture(src, alt, true)}
+        onClose={() => (layer = null)}
+      />
+    {/if}
+    {#if footnote}
+      <NoteSheet open={layer === 'note'} note={footnote} onGoTo={() => pick(() => footnote && jump(footnote.place))} onClose={() => (layer = null)} />
+    {/if}
+    {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} onClose={closePicture} />{/if}
   {/if}
 </div>
