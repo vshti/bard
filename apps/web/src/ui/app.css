@@ -615,6 +615,7 @@ select {
   --below: 16px;
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start; /* a title of two lines makes the others no higher */
   column-gap: 16px;
   margin-bottom: calc(-1 * var(--below));
 }
