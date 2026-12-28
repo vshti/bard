@@ -182,7 +182,7 @@ const KEYWORDS: Record<string, string> = { 'xx-small': '0.5625', 'x-small': '0.6
 /**
  * What the book fixes and the reader chooses (plan 4.2 Task 5): sizes in
  * pixels, points or words become parts of the page's size, and even or left
- * edges follow `--bard-align` when the page sets it. First letters and lines
+ * edges follow `--bard-align` when the page sets it, and small sizes `--bard-least`. First letters and lines
  * have no colours of their own: undone by the page's sheet, as all other colours
  * are, they would make a long chapter a fifth slower to lay out.
  */
@@ -197,5 +197,7 @@ function followReader(css: string): string {
     .replace(/(\bfont\s{0,9}:[^;{}]{0,80}?\s?\b)(\d{1,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
     .replace(/(\bfont-size\s{0,9}:\s{0,9})(\d{0,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
     .replace(/(\bfont-size\s{0,9}:\s{0,9})(xx-small|x-small|small|medium|large|x-large|xx-large)(?![\w-])/gi, (_, start: string, word: string) => `${start}${KEYWORDS[word.toLowerCase()]}rem`)
+    // Small ones are never smaller than the reader allows (plan 4.3.1).
+    .replace(/(\bfont-size\s{0,9}:\s{0,9})(0?\.\d{1,40}r?em|\d{1,2}(?:\.\d{0,40})?%)(?![\w-])/gi, '$1max(var(--bard-least,0px),$2)')
     .replace(/(\btext-align\s{0,9}:\s{0,9})(justify|left|start)(?![\w-])/gi, (_, start: string, edge: string) => `${start}var(--bard-align,${edge.toLowerCase()})`);
 }

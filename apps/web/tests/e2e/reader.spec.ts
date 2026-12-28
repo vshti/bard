@@ -128,11 +128,18 @@ test('the look: colours of the page win, sizes keep the place, a choice stays', 
   await showBars(page);
   await page.getByRole('button', { name: 'How the page looks' }).click();
   const sheet = page.getByRole('dialog', { name: 'How the page looks' });
-  for (const name of ['Black', 'Sepia', 'White', 'Night']) {
-    await sheet.getByRole('button', { name, exact: true }).click();
-    await expect.poll(() => contrast(page), name).toBeGreaterThanOrEqual(4.5);
-    await page.screenshot({ path: info.outputPath(`${name}.png`) });
+  await sheet.getByRole('tab', { name: 'Colours' }).click();
+  const themes = await sheet.getByRole('group', { name: 'Theme' }).getByRole('button').allTextContents();
+  expect(themes.length).toBe(13);
+  for (const mode of ['Light', 'Dark']) {
+    await sheet.getByRole('button', { name: mode, exact: true }).click();
+    for (const name of themes.slice(0, -1).map((t) => t.replace(/^Aa\s*/, ''))) {
+      await sheet.getByRole('button', { name, exact: true }).click();
+      await expect.poll(() => contrast(page), `${name} ${mode}`).toBeGreaterThanOrEqual(4.5);
+      if (name === 'Sepia' || name === 'Nord') await page.screenshot({ path: info.outputPath(`${name}-${mode}.png`) });
+    }
   }
+  await sheet.getByRole('tab', { name: 'Font' }).click();
   for (let i = 0; i < 6; i += 1) await sheet.getByRole('button', { name: 'Larger' }).click();
   for (let i = 0; i < 9; i += 1) await sheet.getByRole('button', { name: 'Smaller' }).click();
   for (let i = 0; i < 3; i += 1) await sheet.getByRole('button', { name: 'Larger' }).click();
@@ -144,11 +151,14 @@ test('the look: colours of the page win, sizes keep the place, a choice stays', 
   await expect.poll(() => fonts.length).toBeGreaterThan(0);
   expect(new Set(fonts).size).toBe(fonts.length);
   await expect.poll(() => firstWords(page, true)).toContain(words);
+  await sheet.getByRole('tab', { name: 'Page' }).click();
   await sheet.getByRole('button', { name: 'Scrolling' }).click();
   await still(page);
   await expect.poll(() => firstWords(page, true)).toContain(words);
   await page.screenshot({ path: info.outputPath('scrolling.png') });
   await sheet.getByRole('button', { name: 'Pages', exact: true }).click();
+  await sheet.getByRole('tab', { name: 'Colours' }).click();
+  await sheet.getByRole('button', { name: 'Light', exact: true }).click();
   await sheet.getByRole('button', { name: 'Sepia' }).click();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
@@ -158,7 +168,7 @@ test('the look: colours of the page win, sizes keep the place, a choice stays', 
   await still(page);
   await expect.poll(() => firstWords(page, true)).toContain(words);
   expect(await page.locator('.reader').evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgb(11, 11, 13)');
-  expect(await kept(page, 'reading-look')).toMatchObject({ colour: 'sepia', font: 'atkinson', flow: 'pages' });
+  expect(await kept(page, 'reading-look')).toMatchObject({ v: 2, theme: 'sepia', mode: 'light', font: 'atkinson', flow: 'pages' });
 });
 
 /** Of the first paragraph on what is behind it. */
@@ -180,6 +190,7 @@ test('scrolling: a wheel moves, resting counts, past the end comes the next chap
   await gotoDemo(page);
   await openEbook(page, 'The Paper Compass');
   await page.getByRole('button', { name: 'How the page looks' }).click();
+  await page.getByRole('dialog').getByRole('tab', { name: 'Page' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Scrolling' }).click();
   await page.keyboard.press('Escape');
   await still(page);
@@ -200,6 +211,7 @@ test('a turn without animation costs little', async ({ page }) => {
   await gotoDemo(page);
   await openEbook(page, 'The Paper Compass');
   await page.getByRole('button', { name: 'How the page looks' }).click();
+  await page.getByRole('dialog').getByRole('tab', { name: 'Page' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'At once' }).click();
   await page.keyboard.press('Escape');
   await still(page);

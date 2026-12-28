@@ -1,94 +1,188 @@
 <script lang="ts">
-  /** Plan 4.2 Task 5: how the page looks. Each choice shows on the page at once. */
+  /** Plan 4.3.1: how the page looks, in four tabs. Each choice shows on the page at once. */
+  import type { OwnFonts } from '../../app/ownFonts';
   import Sheet from '../components/Sheet.svelte';
-  import { COLOURS, fontFamily, LARGEST, SMALLEST, type Look } from './look';
+  import { FONTS, type OwnFamily } from './fonts';
+  import { columnsAt, fitted, LIMITS, resetTab, type Look, type NumberKey, type Tab } from './look';
+  import Choice from './look/Choice.svelte';
+  import FontPicker from './look/FontPicker.svelte';
+  import Stepper from './look/Stepper.svelte';
+  import Switch from './look/Switch.svelte';
+  import ThemeEditor from './look/ThemeEditor.svelte';
+  import ThemePicker from './look/ThemePicker.svelte';
+  import { TEMPLATES, type Theme } from './themes';
 
   let {
     open,
     look,
     own,
-    canTwoColumns,
+    night,
+    themes,
+    families,
+    fonts,
+    width,
+    height,
     isNarrated = false,
+    canKeepAwake = false,
+    hasBattery = false,
     onChange,
+    onThemes,
     onClose,
   }: {
     open: boolean;
     look: Look;
     /** Only for this book. */
     own: boolean;
-    canTwoColumns: boolean;
+    /** The page is dark now. */
+    night: boolean;
+    themes: Theme[];
+    families: OwnFamily[];
+    fonts?: OwnFonts;
+    width: number;
+    height: number;
     isNarrated?: boolean;
+    canKeepAwake?: boolean;
+    hasBattery?: boolean;
     onChange: (look: Look, own: boolean) => void;
+    onThemes: (themes: Theme[]) => void;
     onClose: () => void;
   } = $props();
 
-  const set = (change: Partial<Look>): void => onChange({ ...look, ...change }, own);
+  let tab = $state<Tab>('font');
+  let editing = $state.raw<{ theme: Theme; isNew: boolean; before: { theme: string; themes: Theme[] } } | null>(null);
+  const tabs: Array<[Tab, string]> = [['font', 'Font'], ['layout', 'Layout'], ['colours', 'Colours'], ['page', 'Page']];
 
-  const colours: Array<[Look['colour'], string]> = [['night', 'Night'], ['black', 'Black'], ['sepia', 'Sepia'], ['white', 'White']];
-  const fonts: Array<[Look['font'], string]> = [
-    ['book', "Book's own"], ['literata', 'Literata'], ['georgia', 'Georgia'], ['atkinson', 'Atkinson'], ['opendyslexic', 'OpenDyslexic'],
-  ];
+  const set = (change: Partial<Look>): void => onChange({ ...look, ...change }, own);
+  const canColumns = $derived(columnsAt({ columns: 4 }, width, height) > 1);
+  const isPaged = $derived(look.flow === 'pages');
+
+  function edit(theme: Theme, isNew: boolean): void {
+    editing = { theme, isNew, before: { theme: look.theme, themes } };
+    if (isNew) tryOut(theme);
+  }
+  function tryOut(theme: Theme): void {
+    onThemes([...themes.filter((t) => t.id !== theme.id), theme]);
+    if (look.theme !== theme.id) set({ theme: theme.id });
+  }
+  function cancel(): void {
+    if (!editing) return;
+    const { before } = editing;
+    editing = null;
+    onThemes(before.themes);
+    if (look.theme !== before.theme) set({ theme: before.theme });
+  }
+  function remove(): void {
+    const id = editing?.theme.id;
+    editing = null;
+    onThemes(themes.filter((t) => t.id !== id));
+    set({ theme: 'bard' });
+  }
+  const newTheme = (): Theme => ({ id: `own-${crypto.randomUUID()}`, name: '', light: { ...TEMPLATES[0]!.light }, dark: { ...TEMPLATES[0]!.dark } });
+
+  function close(): void {
+    cancel();
+    onClose();
+  }
+
+  function onTabKey(e: KeyboardEvent): void {
+    const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    const at = tabs.findIndex(([id]) => id === tab);
+    tab = tabs[(at + by + tabs.length) % tabs.length]![0];
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')[tabs.findIndex(([id]) => id === tab)]?.focus();
+  }
 </script>
 
-{#snippet choice<K extends keyof Look>(name: string, key: K, options: Array<[Look[K], string]>)}
-  <div class="look-row">
-    <span class="look-name" id={`look-${key}`}>{name}</span>
-    <div class="look-group" role="group" aria-labelledby={`look-${key}`}>
-      {#each options as [value, label] (value)}
-        <button aria-pressed={look[key] === value} onclick={() => set({ [key]: value } as Partial<Look>)}>{label}</button>
-      {/each}
-    </div>
-  </div>
+{#snippet number(name: string, key: NumberKey, unit = '', more: { orNull?: string; from?: number } = {})}
+  <Stepper {name} {key} {unit} value={look[key]} {...more} onChange={(v) => set({ [key]: v } as Partial<Look>)} />
+{/snippet}
+{#snippet toggle(name: string, key: { [K in keyof Look]: Look[K] extends boolean ? K : never }[keyof Look], disabled = false)}
+  <Switch {name} on={look[key]} {disabled} onChange={(on) => set({ [key]: on } as Partial<Look>)} />
 {/snippet}
 
-<Sheet {open} title="How the page looks" {onClose}>
-  <div class="look">
-    <div class="look-row">
-      <span class="look-name" id="look-colour">Colour</span>
-      <div class="look-colours" role="group" aria-labelledby="look-colour">
-        {#each colours as [value, label] (value)}
-          <button
-            aria-pressed={look.colour === value}
-            style:background={COLOURS[value].bg}
-            style:color={COLOURS[value].fg}
-            onclick={() => set({ colour: value })}>{label}</button>
+<Sheet {open} title="How the page looks" clear onClose={close}>
+  {#if editing}
+    <ThemeEditor theme={editing.theme} isNew={editing.isNew} onTry={tryOut} onSave={(t) => { editing = null; tryOut(t); }} onDelete={remove} onCancel={cancel} />
+  {:else}
+    <div class="look">
+      <div class="sheet-tabs" role="tablist" tabindex="-1" aria-label="How the page looks" onkeydown={onTabKey}>
+        {#each tabs as [id, name] (id)}
+          <button role="tab" id={`look-tab-${id}`} aria-selected={tab === id} aria-controls="look-panel" tabindex={tab === id ? 0 : -1} onclick={() => (tab = id)}>{name}</button>
         {/each}
       </div>
-    </div>
-    <div class="look-row">
-      <span class="look-name" id="look-size">Size</span>
-      <div class="look-group" role="group" aria-labelledby="look-size">
-        <button aria-label="Smaller" disabled={look.size <= SMALLEST} onclick={() => set({ size: look.size - 1 })}><span class="look-small">A</span></button>
-        <output class="look-size" aria-live="polite">{look.size}</output>
-        <button aria-label="Larger" disabled={look.size >= LARGEST} onclick={() => set({ size: look.size + 1 })}><span class="look-large">A</span></button>
+      <div role="tabpanel" id="look-panel" aria-labelledby={`look-tab-${tab}`}>
+        {#if tab === 'font'}
+          <div class="look-row">
+            <span class="look-name" id="look-size">Size</span>
+            <div class="look-group" role="group" aria-labelledby="look-size">
+              <button aria-label="Smaller" disabled={look.size <= LIMITS.size.from} onclick={() => set({ size: fitted('size', look.size - 1) })}><span class="look-small">A</span></button>
+              <output class="look-size" aria-live="polite">{look.size}</output>
+              <button aria-label="Larger" disabled={look.size >= LIMITS.size.to} onclick={() => set({ size: fitted('size', look.size + 1) })}><span class="look-large">A</span></button>
+            </div>
+          </div>
+          {@render number('Smallest size', 'least', 'px')}
+          {@render number('Weight', 'weight')}
+          <FontPicker chosen={look.font} {families} {fonts} onChoose={(font) => set({ font })} />
+          <Choice
+            name="For code"
+            value={look.code}
+            options={[['device', "Device's"], ...Object.entries(FONTS).filter(([, f]) => f.kind === 'code').map(([id, f]) => [id, f.name] as [string, string])]}
+            onChange={(code) => set({ code })} />
+        {:else if tab === 'layout'}
+          {@render number('Line spacing', 'lines')}
+          {@render number('Paragraph gap', 'paragraph', 'em', { orNull: "Book's", from: 0.6 })}
+          {@render number('First line', 'indent', 'em', { orNull: "Book's", from: 1.5 })}
+          {@render number('Word spacing', 'words', 'px')}
+          {@render number('Letter spacing', 'letters', 'px')}
+          <Choice name="Edges" value={look.align} options={[['even', 'Even'], ['left', 'Left']]} onChange={(align) => set({ align })} />
+          {@render toggle('Hyphens', 'hyphens')}
+          <h3 class="look-kind">Margins</h3>
+          {@render number('Top', 'top', 'px')}
+          {@render number('Bottom', 'bottom', 'px')}
+          {@render number('Left', 'left', 'px')}
+          {@render number('Right', 'right', 'px')}
+          {@render number('Line width', 'columnWidth', 'px', { orNull: 'By letters', from: fitted('columnWidth', 36 * look.size) })}
+          {#if isPaged}{@render number('Page height', 'columnHeight', 'px')}{/if}
+          {#if isPaged && canColumns}
+            <h3 class="look-kind">Columns</h3>
+            {@render number('At most', 'columns')}
+            {#if look.columns > 1}{@render number('Between them', 'gap', 'px')}{/if}
+          {/if}
+        {:else if tab === 'colours'}
+          <Choice name="Page" value={look.mode} options={[['light', 'Light'], ['dark', 'Dark'], ['auto', 'As device']]} onChange={(mode) => set({ mode })} />
+          <ThemePicker chosen={look.theme} {night} own={themes} onChoose={(theme) => set({ theme })} onEdit={(t) => edit(t, false)} onNew={() => edit(newTheme(), true)} />
+          {@render toggle("Keep the book's own colours", 'bookColours')}
+          {@render toggle('Invert pictures on a dark page', 'invert')}
+          {#if isNarrated}{@render toggle('Mark the spoken sentence', 'voiceMark')}{/if}
+        {:else}
+          <Choice name="Page" value={look.flow} options={[['pages', 'Pages'], ['scrolling', 'Scrolling']]} onChange={(flow) => set({ flow })} />
+          {#if isPaged}
+            <Choice name="Turning" value={look.animate} options={[[true, 'Slides'], [false, 'At once']]} onChange={(animate) => set({ animate })} />
+            {@render toggle('Swipe to turn', 'swipeTurns')}
+          {:else}
+            {@render toggle('Hide the scroll bar', 'hideScrollbar')}
+          {/if}
+          {@render toggle('Tap the sides to turn', 'tapTurns')}
+          {@render toggle('Both sides go forward', 'bothForward', !look.tapTurns)}
+          {@render toggle('Swap the sides', 'swapSides', !look.tapTurns || look.bothForward)}
+          {#if canKeepAwake}{@render toggle('Keep the screen on', 'awake')}{/if}
+          <h3 class="look-kind">Above and below the text</h3>
+          {@render toggle('Title and chapter above', 'head')}
+          <Choice name="Progress" value={look.progress} options={[['percent', 'Percent'], ['page', 'Page'], ['off', 'Off']]} onChange={(progress) => set({ progress })} />
+          {@render toggle('Pages left in chapter', 'pagesLeft')}
+          {@render toggle('Time left in chapter', 'timeLeft')}
+          <Choice name="Clock" value={look.clock} options={[['off', 'Off'], ['24', '24 h'], ['12', '12 h']]} onChange={(clock) => set({ clock })} />
+          {#if hasBattery}{@render toggle('Battery', 'battery')}{/if}
+          {@render toggle('Progress bar', 'bar')}
+          {@render number('Text size', 'lineSize', 'px')}
+          {@render number('Strength', 'lineOpacity')}
+        {/if}
+      </div>
+      <div class="look-end">
+        <Switch name="Only for this book" on={own} onChange={(only) => onChange(look, only)} />
+        <button class="look-wide" onclick={() => onChange(resetTab(look, tab), own)}>Reset “{tabs.find(([id]) => id === tab)![1]}”</button>
       </div>
     </div>
-    <div class="look-row">
-      <span class="look-name" id="look-font">Font</span>
-      <div class="look-group look-fonts" role="group" aria-labelledby="look-font">
-        {#each fonts as [value, label] (value)}
-          <button aria-pressed={look.font === value} style:font-family={value === 'georgia' ? fontFamily(value) : null} onclick={() => set({ font: value })}>{label}</button>
-        {/each}
-      </div>
-    </div>
-    {@render choice('Lines', 'lines', [['tight', 'Tight'], ['normal', 'Normal'], ['airy', 'Airy']])}
-    {@render choice('Margins', 'margins', [['narrow', 'Narrow'], ['normal', 'Normal'], ['wide', 'Wide']])}
-    {@render choice('Edges', 'align', [['even', 'Even'], ['left', 'Left']])}
-    {@render choice('Hyphens', 'hyphens', [[true, 'On'], [false, 'Off']])}
-    {@render choice('Page', 'flow', [['pages', 'Pages'], ['scrolling', 'Scrolling']])}
-    {#if look.flow === 'pages'}
-      {@render choice('Turning', 'animate', [[true, 'Slides'], [false, 'At once']])}
-      {#if canTwoColumns}{@render choice('Columns', 'columns', [[1, 'One'], [2, 'Two']])}{/if}
-    {/if}
-    {#if isNarrated}
-      <label class="look-own">
-        <span>Mark the spoken sentence</span>
-        <input type="checkbox" role="switch" checked={look.voiceMark} onchange={(e) => set({ voiceMark: e.currentTarget.checked })} />
-      </label>
-    {/if}
-    <label class="look-own">
-      <span>Only for this book</span>
-      <input type="checkbox" role="switch" checked={own} onchange={(e) => onChange(look, e.currentTarget.checked)} />
-    </label>
-  </div>
+  {/if}
 </Sheet>

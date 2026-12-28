@@ -2369,6 +2369,28 @@ html.sheet-open {
   z-index: 40;
 }
 
+/* Plan 4.3.1: a sheet that changes what is behind it. */
+.sheet-backdrop.clear {
+  background: none;
+}
+
+.sheet.clear {
+  max-height: 56vh;
+  box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.35);
+}
+
+@media (min-width: 900px), (max-height: 500px) {
+  .sheet.clear {
+    left: auto;
+    right: 12px;
+    bottom: 12px;
+    width: min(420px, 60vw);
+    max-height: calc(100vh - 24px);
+    border-bottom: 1px solid var(--glass-border);
+    border-radius: 18px;
+  }
+}
+
 /* Plan 1.2 Task 9 (H1): the panel is its own fixed layer above the backdrop. */
 .sheet {
   position: fixed;

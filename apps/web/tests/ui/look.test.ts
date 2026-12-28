@@ -1,6 +1,8 @@
-/** Plan 4.2 Task 5: how the page looks: what is kept, and what a chapter gets of it. */
+/** Plans 4.2 and 4.3.1: how the page looks: what is kept, and what a chapter gets of it. */
 import { describe, expect, it } from 'vitest';
-import { chapterStyles, defaultLook, dropOwnLook, loadLook, saveLook, type Look } from '../../src/ui/reader/look';
+import {
+  chapterStyles, columnsAt, defaultLook, draw, dropOwnLook, fitHeight, fitPage, fitted, LIMITS, loadLook, resetTab, saveLook, TABS, type Look, type NumberKey,
+} from '../../src/ui/reader/look';
 import { rewriteCss } from '../../src/core/reading/css';
 import { Kv } from '../fakes/kv';
 
@@ -11,39 +13,121 @@ describe('what is kept', () => {
     const local = new Kv();
     expect(await loadLook(local, 'a')).toEqual({ look: defaultLook(), own: false });
     await saveLook(local, 'a', look({ size: 22 }), false);
-    await saveLook(local, 'b', look({ colour: 'sepia' }), true);
+    await saveLook(local, 'b', look({ theme: 'sepia', paragraph: 0.6 }), true);
     expect(await loadLook(local, 'c')).toEqual({ look: look({ size: 22 }), own: false });
-    expect(await loadLook(local, 'b')).toEqual({ look: look({ colour: 'sepia' }), own: true });
+    expect(await loadLook(local, 'b')).toEqual({ look: look({ theme: 'sepia', paragraph: 0.6 }), own: true });
     expect(await dropOwnLook(local, 'b')).toEqual(look({ size: 22 }));
     expect(await loadLook(local, 'b')).toEqual({ look: look({ size: 22 }), own: false });
   });
 
+  it.each([
+    ['night', 'dark', 'bard'],
+    ['black', 'dark', 'quiet'],
+    ['sepia', 'light', 'sepia'],
+    ['white', 'light', 'bard'],
+  ])('the words of 4.2 as numbers: %s', async (colour, mode, theme) => {
+    const local = new Kv();
+    await local.set('reading-look', { size: 21, colour, lines: 'airy', margins: 'wide', font: 'literata', columns: 1 });
+    expect((await loadLook(local, 'a')).look).toEqual(look({ size: 21, mode: mode as Look['mode'], theme, lines: 1.85, left: 38, right: 38, gap: 76, font: 'literata', columns: 1 }));
+  });
+
   it('a damaged value falls back alone', async () => {
     const local = new Kv();
-    await local.set('reading-look', { ...look({ lines: 'airy' }), size: 400, colour: 'pink', font: 7, columns: 3, hyphens: 'yes' });
+    await local.set('reading-look', { v: 2, ...look({ lines: 1.85 }), size: 400, mode: 'pink', font: 7, columns: 9, hyphens: 'yes', left: null, clock: 24, weight: NaN, theme: 5 });
     const { look: seen } = await loadLook(local, 'a');
-    expect(seen).toMatchObject({ lines: 'airy', colour: defaultLook().colour, font: defaultLook().font, columns: defaultLook().columns, hyphens: defaultLook().hyphens });
-    expect(seen.size).toBeGreaterThanOrEqual(12);
-    expect(seen.size).toBeLessThanOrEqual(36);
-    await local.set('reading-look', 'nonsense');
+    expect(seen).toEqual(look({ lines: 1.85, size: LIMITS.size.to, columns: 4 }));
+    for (const broken of ['nonsense', 7, null, []]) {
+      await local.set('reading-look', broken);
+      expect((await loadLook(local, 'a')).look).toEqual(defaultLook());
+    }
+    await local.set('reading-look', { colour: 'constructor', lines: '__proto__', margins: 3 });
     expect((await loadLook(local, 'a')).look).toEqual(defaultLook());
+  });
+
+  it('a font of the reader stays chosen while its files are away', async () => {
+    const local = new Kv();
+    await saveLook(local, 'a', look({ font: 'own-garamond' }), false);
+    expect((await loadLook(local, 'a')).look.font).toBe('own-garamond');
+  });
+
+  it('steps stay on the grid and within the limits', () => {
+    expect(fitted('lines', 1.62)).toBe(1.6);
+    expect(fitted('lines', 0.1 + 0.2 + 1.35)).toBe(1.65);
+    expect(fitted('top', 999)).toBe(144);
+    for (const key of Object.keys(LIMITS) as NumberKey[]) {
+      const value = defaultLook()[key];
+      if (value !== null) expect(fitted(key, value), key).toBe(value);
+    }
+  });
+
+  it('every setting belongs to one tab, whose reset sets it back', () => {
+    const all = Object.values(TABS).flat();
+    expect([...all].sort()).toEqual(Object.keys(defaultLook()).sort());
+    const changed = look({ size: 30, top: 0 });
+    expect(resetTab(changed, 'font')).toEqual(look({ top: 0 }));
   });
 });
 
 describe('what a chapter gets', () => {
-  const css = (change: Partial<Look>): string => chapterStyles(look(change), 'https://bard.test/fonts/').join('\n');
+  const css = (change: Partial<Look>, more = {}): string => chapterStyles(draw(look(change), more), 'https://bard.test/fonts/').join('\n');
   it('size, lines, edges, hyphens and font', () => {
     expect(css({ size: 21 })).toContain('21px');
-    expect(css({ lines: 'airy' })).toContain('1.85');
+    expect(css({ size: 10, least: 14 })).toContain('font-size:14px');
+    expect(css({ lines: 1.85 })).toContain('line-height:1.85');
     expect(css({ align: 'left' })).toMatch(/--bard-align:\s*(left|start)/);
     expect(css({ hyphens: false })).toMatch(/hyphens:\s*(none|manual)/);
     expect(css({ font: 'atkinson' })).toContain('https://bard.test/fonts/atkinson');
     expect(css({ font: 'book' })).not.toContain('https://bard.test');
+    expect(css({ code: 'fira-code' })).toContain('fonts/fira-code');
+  });
+  it('spacing only where it was chosen', () => {
+    const plain = css({});
+    for (const word of ['word-spacing', 'letter-spacing', 'text-indent', 'font-weight', 'invert(']) expect(plain).not.toContain(word);
+    expect(css({ words: 2, letters: -0.5, paragraph: 0, indent: 1.5, weight: 500 })).toMatch(/font-weight:500[^]*font-weight:800[^]*word-spacing:2px[^]*letter-spacing:-0.5px[^]*margin-top:0em[^]*text-indent:1.5em/);
+  });
+  it("the book's own colours, and pictures turned round on a dark page only", () => {
+    expect(css({ bookColours: true })).not.toContain('body *:not(svg,svg *,math,math *){color:inherit');
+    expect(css({ invert: true })).toContain('invert(1)');
+    expect(css({ invert: true, mode: 'light' })).not.toContain('invert(1)');
+    expect(css({ mode: 'auto' }, { prefersDark: false })).toContain('color-scheme:light');
+    expect(css({ mode: 'auto' }, { prefersDark: true })).toContain('color-scheme:dark');
+  });
+  it("a file's own name never gets into the style sheet", () => {
+    const own = [{ id: 'own-x', name: '";}body{display:none}', faces: [{ url: 'blob:x', weight: 400, italic: false, variable: false }] }];
+    expect(css({ font: 'own-x' }, { own })).toContain('"Bard Own 0"');
+    expect(css({ font: 'own-x' }, { own })).not.toContain('display:none');
+  });
+});
+
+describe('the page', () => {
+  it('has text left whatever the margins say', () => {
+    for (const [width, height] of [[320, 480], [390, 844], [844, 390], [1280, 800], [2400, 1300]] as const) {
+      for (const size of [8, 18, 72]) {
+        for (const m of [0, 26, 144]) {
+          for (const columns of [1, 2, 4]) {
+            const l = look({ size, left: m, right: m, top: m, bottom: m, columns, gap: 200 });
+            const f = fitPage(l, width, height);
+            const text = width - f.pad.left - f.pad.right - 2 * f.gap - (f.columns - 1) * f.gap;
+            expect(text / f.columns, `${width} ${size} ${m} ${columns}`).toBeGreaterThanOrEqual(39);
+            expect(f.gap).toBeGreaterThanOrEqual(0);
+            const h = fitHeight(l, height);
+            expect(height - h.top - h.bottom).toBeGreaterThanOrEqual(Math.min(height, 3 * size * l.lines) - 1);
+          }
+        }
+      }
+    }
+  });
+  it('columns only where they fit', () => {
+    expect(columnsAt({ columns: 4 }, 390, 844)).toBe(1);
+    expect(columnsAt({ columns: 4 }, 1000, 1200)).toBe(1);
+    expect(columnsAt({ columns: 4 }, 1000, 700)).toBe(3);
+    expect(columnsAt({ columns: 2 }, 2000, 1000)).toBe(2);
+    expect(columnsAt({ columns: 4 }, 2000, 1000)).toBe(4);
   });
 });
 
 it('the page\'s colour also in what the book writes before and after', () => {
-  const after = chapterStyles(look(), '')[1];
+  const after = chapterStyles(draw(look()), '')[1];
   const rule = after.split('\n').find((l) => l.includes('::before'))!;
   for (const part of ['::after', 'color:inherit !important', '-webkit-text-fill-color:currentcolor !important']) expect(rule).toContain(part);
 });
@@ -58,6 +142,8 @@ describe("the book's own style sheets follow it", () => {
     ['p::first-letter{color:#111;background-color:#fff;font-size:2em}', 'p::first-letter{--bard-own:#111;--bard-own:#fff;font-size:2em}'],
     ['p:first-line, a { border:0; color : red }', 'border:0;--bard-own:red'],
     ['p{text-align:justify}', 'var(--bard-align,justify)'],
+    ['p{font-size:.7em}', 'max(var(--bard-least,0px),.7em)'],
+    ['p{font-size:80%!important}', 'max(var(--bard-least,0px),80%)!important'],
   ])('%s', (css, part) => expect(seen(css)).toContain(part));
-  it.each(['p{font-size:1.2em}', 'h1{text-align:center}', 'p.first-letter{color:red}', 'p{margin:14px}'])('%s stays', (css) => expect(seen(css)).toBe(css.replace(/\s+/g, '')));
+  it.each(['p{font-size:1.2em}', 'h1{text-align:center}', 'p.first-letter{color:red}', 'p{margin:14px}', 'p{font-size:120%}'])('%s stays', (css) => expect(seen(css)).toBe(css.replace(/\s+/g, '')));
 });

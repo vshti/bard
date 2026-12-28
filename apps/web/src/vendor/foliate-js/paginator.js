@@ -514,6 +514,10 @@ export class Paginator extends HTMLElement {
             grid-row: 1 / -1;
             overflow: auto;
         }
+        /* BARD */
+        :host([no-scrollbar]) #container {
+            scrollbar-width: none;
+        }
         #header {
             grid-column: 3 / 4;
             grid-row: 1;
@@ -880,6 +884,7 @@ export class Paginator extends HTMLElement {
             return
         }
         e.preventDefault()
+        if (this.hasAttribute('no-swipe')) return // BARD
         const touch = e.changedTouches[0]
         const x = touch.screenX, y = touch.screenY
         const dx = state.x - x, dy = state.y - y

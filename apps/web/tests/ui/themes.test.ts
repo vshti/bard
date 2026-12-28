@@ -1,0 +1,44 @@
+/** Plan 4.3.1: themes, each for a light and a dark page. */
+import { describe, expect, it } from 'vitest';
+import { coloursOf, contrast, isNight, loadThemes, paletteNow, saveThemes, TEMPLATES, themeOf, THEMES, type Theme } from '../../src/ui/reader/themes';
+import { Kv } from '../fakes/kv';
+
+const all = [...THEMES, ...TEMPLATES.map((t, i): Theme => ({ id: `own-${i}`, name: '', ...t }))];
+
+describe('themes', () => {
+  it.each(all.flatMap((t) => [[t, true], [t, false]] as Array<[Theme, boolean]>))('$id can be read, night %s', (t, night) => {
+    const { colours: c, dark } = paletteNow(t, night);
+    expect(dark).toBe(night);
+    expect(contrast(c.fg, c.bg)).toBeGreaterThanOrEqual(4.5);
+    for (const on of [c.bg, c.bar]) {
+      expect(contrast(c.dim, on)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c.acc, on)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(c.on, c.acc)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('names and ids are single, and an unknown one is the first', () => {
+    expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
+    expect(new Set(THEMES.map((t) => t.name)).size).toBe(THEMES.length);
+    expect(themeOf('gone', [])).toBe(THEMES[0]);
+  });
+  it('as the device says, or as chosen', () => {
+    expect([isNight('auto', true), isNight('auto', false), isNight('dark', false), isNight('light', true)]).toEqual([true, false, true, false]);
+  });
+  it("any colours of the reader's own still give links that show", () => {
+    for (const bg of ['#777777', '#808080', '#ff0000', '#000000', '#ffffff']) {
+      const c = coloursOf({ bg, fg: bg, acc: bg });
+      expect(contrast(c.acc, c.bg), bg).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
+it("the reader's own are kept; what is damaged is left out", async () => {
+  const local = new Kv();
+  const mine: Theme = { id: 'own-1', name: 'Dusk', light: { bg: '#ffffff', fg: '#111111', acc: '#0000ff' }, dark: { bg: '#111111', fg: '#eeeeee', acc: '#88aaff' } };
+  await saveThemes(local, [mine]);
+  expect(await loadThemes(local)).toEqual([mine]);
+  await local.set('reading-themes', [null, 3, { ...mine, id: 'bard' }, { ...mine, dark: { bg: 'red;}' } }, { ...mine, id: 'own-2', extra: 1 }]);
+  expect(await loadThemes(local)).toEqual([{ ...mine, id: 'own-2' }]);
+  await local.set('reading-themes', 'x');
+  expect(await loadThemes(local)).toEqual([]);
+});

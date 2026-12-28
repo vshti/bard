@@ -20,6 +20,7 @@
     open = false,
     title = '',
     aside = '',
+    clear = false,
     onClose = undefined,
     children,
   }: {
@@ -27,6 +28,8 @@
     title?: string;
     /** Small text beside the title. */
     aside?: string;
+    /** What is behind it can be seen: it changes with what is chosen here. */
+    clear?: boolean;
     onClose?: () => void;
     children?: import('svelte').Snippet;
   } = $props();
@@ -101,8 +104,8 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div class="sheet-backdrop" onclick={close} aria-hidden="true" {@attach drag.backdrop}></div>
-  <div class="sheet" role="dialog" aria-modal="true" aria-label={title} bind:this={panel} {@attach drag.panel}>
+  <div class={['sheet-backdrop', clear ? 'clear' : '']} onclick={close} aria-hidden="true" {@attach drag.backdrop}></div>
+  <div class={['sheet', clear ? 'clear' : '']} role="dialog" aria-modal="true" aria-label={title} bind:this={panel} {@attach drag.panel}>
     <header class="sheet-head" {@attach drag.handle}>
       <h2 class="sheet-title">{title}</h2>
       {#if aside}<span class="sheet-aside">{aside}</span>{/if}
