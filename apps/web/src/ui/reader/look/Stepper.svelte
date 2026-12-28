@@ -26,32 +26,47 @@
   const AGAIN_MS = 90;
   const limits = $derived(LIMITS[key]);
   const id = $derived(`look-${key}`);
+  const isLeast = $derived(value !== null && value <= limits.from);
+  const isMost = $derived(value !== null && value >= limits.to);
   const start = (): number => value ?? from ?? limits.from;
   const text = $derived(value === null ? '' : `${String(value).replace('-', '−')}`);
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   function step(by: 1 | -1): void {
+    if (by < 0 ? isLeast : isMost) return stop();
     onChange(value === null ? start() : fitted(key, start() + by * limits.step));
   }
   /** The buttons were held: the click that ends it isn't one more step. */
   let held = false;
-  function hold(by: 1 | -1): void {
+  function hold(by: 1 | -1, e: PointerEvent): void {
     stop();
     held = false;
+    if (e.button !== 0) return;
     const again = (): void => {
       held = true;
-      if (value !== null && (by < 0 ? value <= limits.from : value >= limits.to)) return;
-      step(by);
       timer = setTimeout(again, AGAIN_MS);
+      step(by);
     };
     timer = setTimeout(again, HELD_MS);
   }
   const stop = (): void => clearTimeout(timer);
+  /** No click follows. */
+  function leave(): void {
+    stop();
+    held = false;
+  }
   function press(by: 1 | -1): void {
     if (!held) step(by);
     held = false;
   }
   $effect(() => stop);
+
+  function onKey(e: KeyboardEvent): void {
+    const by = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    step(by);
+  }
 
   function typed(e: Event & { currentTarget: HTMLInputElement }): void {
     const number = parseFloat(e.currentTarget.value.replace(',', '.').replace('−', '-'));
@@ -68,23 +83,31 @@
   <div class={['look-steps', value === null ? 'unset' : '']} role="group" aria-labelledby={id}>
     <button
       aria-label={`${name}: less`}
-      disabled={value !== null && value <= limits.from}
+      aria-disabled={isLeast}
       onclick={() => press(-1)}
-      onpointerdown={() => hold(-1)}
+      onpointerdown={(e) => hold(-1, e)}
       onpointerup={stop}
-      onpointerleave={stop}
-      onpointercancel={stop}>−</button>
+      onpointerleave={leave}
+      onpointercancel={leave}>−</button>
     <label>
-      <input type="text" inputmode="decimal" aria-labelledby={id} value={text} placeholder="–" onchange={typed} onfocus={(e) => e.currentTarget.select()} />
+      <input
+        type="text"
+        inputmode="decimal"
+        role="spinbutton"
+        aria-valuenow={value ?? undefined}
+        aria-valuemin={limits.from}
+        aria-valuemax={limits.to}
+        aria-valuetext={value === null ? orNull : `${text} ${unit}`}
+        onkeydown={onKey} aria-labelledby={id} value={text} placeholder="–" onchange={typed} onfocus={(e) => e.currentTarget.select()} />
       {#if unit && value !== null}<span>{unit}</span>{/if}
     </label>
     <button
       aria-label={`${name}: more`}
-      disabled={value !== null && value >= limits.to}
+      aria-disabled={isMost}
       onclick={() => press(1)}
-      onpointerdown={() => hold(1)}
+      onpointerdown={(e) => hold(1, e)}
       onpointerup={stop}
-      onpointerleave={stop}
-      onpointercancel={stop}>+</button>
+      onpointerleave={leave}
+      onpointercancel={leave}>+</button>
   </div>
 </div>

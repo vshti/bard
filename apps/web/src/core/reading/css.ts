@@ -198,6 +198,8 @@ function followReader(css: string): string {
     .replace(/(\bfont-size\s{0,9}:\s{0,9})(\d{0,4}(?:\.\d{0,40})?)(px|pt)\b/gi, scaled)
     .replace(/(\bfont-size\s{0,9}:\s{0,9})(xx-small|x-small|small|medium|large|x-large|xx-large)(?![\w-])/gi, (_, start: string, word: string) => `${start}${KEYWORDS[word.toLowerCase()]}rem`)
     // Small ones are never smaller than the reader allows (plan 4.3.1).
-    .replace(/(\bfont-size\s{0,9}:\s{0,9})(0?\.\d{1,40}r?em|\d{1,2}(?:\.\d{0,40})?%)(?![\w-])/gi, '$1max(var(--bard-least,0px),$2)')
+    .replace(/(\bfont-size\s{0,9}:\s{0,9})smaller(?![\w-])/gi, '$1.83em')
+    .replace(/(\bfont-size\s{0,9}:\s{0,9})((?!0?\.?0{1,9}(?:r?em|%))(?:0?\.\d{1,40}r?em|\d{1,2}(?:\.\d{0,40})?%))(?![\w-])/gi, '$1max(var(--bard-least,0px),$2)')
+    .replace(/(\bfont\s{0,9}:(?:[^;{}]{0,80}?\s)?)(0?\.\d{1,40}r?em|\d{1,2}(?:\.\d{0,40})?%)(?=[\s/])/gi, '$1max(var(--bard-least,0px),$2)')
     .replace(/(\btext-align\s{0,9}:\s{0,9})(justify|left|start)(?![\w-])/gi, (_, start: string, edge: string) => `${start}var(--bard-align,${edge.toLowerCase()})`);
 }

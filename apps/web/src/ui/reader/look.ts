@@ -100,8 +100,8 @@ export function fitted(key: NumberKey, value: number): number {
 export const TWO_COLUMNS_FROM = 1000;
 /** A third and a fourth only when each has this much. */
 const LEAST_COLUMN = 300;
-export const columnsAt = (l: Pick<Look, 'columns'>, width: number, height: number): number =>
-  width < TWO_COLUMNS_FROM || width <= height ? 1 : Math.min(l.columns, Math.max(2, Math.floor(width / LEAST_COLUMN)));
+export const columnsAt = (l: Pick<Look, 'columns' | 'size'>, width: number, height: number): number =>
+  width < TWO_COLUMNS_FROM || width <= height ? 1 : Math.min(l.columns, Math.max(2, Math.floor(width / Math.max(LEAST_COLUMN, 12.5 * l.size))));
 
 /** A look with all that depends on the device and on what the reader made: what a page is drawn with. */
 export interface Drawn extends Look {
@@ -135,6 +135,7 @@ export function chapterStyles(l: Drawn, fontBase: string): [before: string, afte
 html{font-family:Georgia,"Times New Roman",serif;text-align:${align};orphans:2;widows:2}
 ${HEADINGS},caption,figcaption,th{text-align:start}
 img{max-width:100%}
+small,sup,sub{font-size:max(var(--bard-least,0px),.83em)}
 `;
   const colours = l.bookColours
     ? ''
@@ -185,6 +186,10 @@ export interface Fit {
 }
 /** At least so much of the page is text, whatever the margins say: a word a line, and three lines. */
 const LEAST_LETTERS = 8;
+/** Pages that touch would each count the edge of the other as theirs. */
+const LEAST_GAP = 4;
+/** The lines above and below the text, which never lie over it. */
+const LINE_PX = 40;
 
 /** How the engine lays out a page of this size: it keeps `gap` free at both sides, and between columns. */
 export function fitPage(l: Look, width: number, height: number, scrolling = l.flow === 'scrolling'): Fit {
@@ -195,7 +200,7 @@ export function fitPage(l: Look, width: number, height: number, scrolling = l.fl
   const between = columns > 1 ? l.gap : 0;
   const share = Math.min(1, Math.max(0, width - least) / Math.max(1, l.left + l.right + between));
   const [left, right] = [l.left, l.right].map((m) => (m + between / 2) * share) as [number, number];
-  const gap = columns > 1 ? Math.min(l.gap, (width - left - right - columns * 60) / (columns - 1)) : Math.min(left, right);
+  const gap = Math.max(LEAST_GAP, columns > 1 ? Math.min(l.gap, (width - left - right - columns * 60) / (columns - 1)) : Math.min(left, right));
   const free = width - left - right;
   const wish = l.columnWidth ?? Math.round(36 * size);
   return {
@@ -206,10 +211,14 @@ export function fitPage(l: Look, width: number, height: number, scrolling = l.fl
     columnHeight: l.columnHeight,
   };
 }
-/** The margins above and below, with room left for three lines. */
+export const hasFoot = (l: Look): boolean => l.progress !== 'off' || l.pagesLeft || l.timeLeft || l.clock !== 'off' || l.battery || l.bar;
+/** The margins above and below, with room left for three lines, and always for what stands there. */
 export function fitHeight(l: Look, height: number): { top: number; bottom: number } {
-  const share = Math.min(1, Math.max(0, height - 3 * l.lines * l.size) / Math.max(1, l.top + l.bottom));
-  return { top: l.top * share, bottom: l.bottom * share };
+  const least = { top: l.head ? LINE_PX : 0, bottom: hasFoot(l) ? LINE_PX : 0 };
+  const more = { top: Math.max(0, l.top - least.top), bottom: Math.max(0, l.bottom - least.bottom) };
+  const free = height - least.top - least.bottom - 3 * l.lines * l.size;
+  const share = Math.min(1, Math.max(0, free) / Math.max(1, more.top + more.bottom));
+  return { top: least.top + more.top * share, bottom: least.bottom + more.bottom * share };
 }
 
 const reducedMotion = (): boolean => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -289,7 +298,8 @@ export async function loadLook(local: KeyValueStore, bookId: string): Promise<{ 
   const read = (key: string): Promise<unknown> => local.get<unknown>(key).catch(() => undefined);
   const forAll = readLook(await read(LOOK_KEY), defaultLook());
   const mine = await read(ownKey(bookId));
-  return typeof mine === 'object' && mine !== null ? { look: readLook(mine, forAll), own: true } : { look: forAll, own: false };
+  // One of plan 4.2 or 4.3 looked as it did then, whatever new settings the others have now.
+  return typeof mine === 'object' && mine !== null ? { look: readLook(mine, 'v' in mine ? forAll : defaultLook()), own: true } : { look: forAll, own: false };
 }
 
 export async function saveLook(local: KeyValueStore, bookId: string, look: Look, own: boolean): Promise<void> {

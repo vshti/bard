@@ -83,11 +83,13 @@ const WEIGHTS: Array<[RegExp, number]> = [
 ];
 /** WOFF2 is packed in a way that only the browser can read: its file's name has to do. */
 function byFileName(fileName: string): FontFacts | null {
-  const stem = fileName.replace(/\.[^.]*$/, '');
+  const stem = fileName
+    .replace(/\.[^.]*$/, '')
+    .replace(/([a-z])(?=(?:Thin|Hairline|Extra|Ultra|Light|Regular|Medium|Semi|Demi|Bold|Black|Heavy|Italic|Oblique)(?:[A-Z_ -]|$))/, '$1-');
   const family = clean(stem.replace(/\[.*\]/, '').split(/[-_ ]+(?=(?:thin|hairline|extra|ultra|light|regular|normal|medium|semi|demi|bold|black|heavy|italic|oblique|variable|wght|\d{3})+(?:[-_ ]|$))/i)[0]!.replace(/_/g, ' '));
   if (!family) return null;
   const rest = stem.slice(family.length);
-  return { family, weight: WEIGHTS.find(([word]) => word.test(rest))?.[1] ?? 400, italic: /italic|oblique/i.test(rest), variable: /variable|wght|\[/i.test(rest) };
+  return { family, weight: WEIGHTS.find(([word]) => word.test(rest))?.[1] ?? +(/(?:^|\D)([1-9]00)(?:\D|$)/.exec(rest)?.[1] ?? 400), italic: /italic|oblique/i.test(rest), variable: /variable|wght|\[/i.test(rest) };
 }
 
 /** Null: no font, or a broken one. */

@@ -40,6 +40,7 @@ const GONE = 'own-fonts-gone';
 const fileKey = (id: string): string => `own-font/${id}`;
 const REMOTE = 'fonts/';
 const remoteName = (id: string): string => `${REMOTE}${id}.json`;
+const goneName = (id: string): string => `${REMOTE}${id}.gone`;
 const MOST = 40;
 
 const loadsFont = async (source: string): Promise<boolean> => {
@@ -55,7 +56,7 @@ const isFacts = (v: unknown): v is FontFacts => {
   const f = v as FontFacts | null;
   return typeof f === 'object' && f !== null && typeof f.family === 'string' && f.family !== '' && Number.isFinite(f.weight) && typeof f.italic === 'boolean' && typeof f.variable === 'boolean';
 };
-export const familyId = (family: string): string => (/\bbookerly\b/i.test(family) ? BOOKERLY : `own-${family.toLowerCase()}`);
+export const familyId = (family: string): string => (/\bbookerly/i.test(family) ? BOOKERLY : `own-${family.toLowerCase()}`);
 
 async function idOf(bytes: Uint8Array): Promise<string> {
   const hash = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
@@ -68,7 +69,6 @@ export function createOwnFonts({ local, remote, mayAsk, loads = loadsFont, urls 
   /** Removed here, and not yet in Drive. */
   let gone: string[] = [];
   const faces = new Map<string, OwnFace>();
-  let isRead = false;
 
   /** One change after another. */
   let queue: Promise<unknown> = Promise.resolve();
@@ -101,69 +101,103 @@ export function createOwnFonts({ local, remote, mayAsk, loads = loadsFont, urls 
     families.set([...shown.values()].sort((a, b) => a.name.localeCompare(b.name)));
   }
 
+  /** Each time anew: another tab may have changed it. */
   async function read(): Promise<void> {
-    if (isRead) return;
     const [list, removed] = await Promise.all([local.get<unknown>(LIST), local.get<unknown>(GONE)]);
     kept = Array.isArray(list) ? list.filter((k): k is Kept => isFacts(k) && typeof (k as Kept).id === 'string') : [];
     gone = Array.isArray(removed) ? removed.filter((id): id is string => typeof id === 'string') : [];
-    isRead = true;
-    await show();
+  }
+  /** One change of what is kept, told at once. */
+  const change = <T>(job: () => Promise<T>): Promise<T> =>
+    inTurn(async () => {
+      await read();
+      return job().finally(show);
+    });
+
+  async function send(k: Kept): Promise<void> {
+    const file = await local.get<Blob>(fileKey(k.id));
+    if (!file) return;
+    const { id, sent: _, ...facts } = k;
+    await remote.put(remoteName(id), JSON.stringify({ ...facts, data: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }));
+    await remote.del(goneName(id));
+    k.sent = true;
+    await local.set(LIST, kept);
+  }
+  async function fetchOne(id: string): Promise<void> {
+    if (kept.length >= MOST || gone.includes(id) || kept.some((k) => k.id === id)) return;
+    const file = await remote.get(remoteName(id));
+    if (!file) return;
+    const said = JSON.parse(file.text) as FontFacts & { data: string };
+    if (!isFacts(said) || typeof said.data !== 'string') return;
+    const bytes = base64ToBytes(said.data);
+    if (bytes.length > LARGEST_FONT) return;
+    await local.set(fileKey(id), new Blob([bytes]));
+    kept.push({ id, family: said.family, weight: said.weight, italic: said.italic, variable: said.variable, sent: true });
+    await local.set(LIST, kept);
   }
 
-  /** Drive and this device alike: what each has and the other hasn't, unless it was removed. */
-  async function meet(): Promise<void> {
+  /**
+   * Drive and this device alike. One that was removed leaves a small file that says so: one that is only missing in
+   * Drive, as in another account, is never removed here. What fails is left for the next time, and holds up no other.
+   */
+  async function meetOnce(): Promise<void> {
     if (!mayAsk()) return;
-    const there = new Set((await remote.list(REMOTE)).map(({ name }) => name.slice(REMOTE.length).replace(/\.json$/, '')));
-    for (const id of [...gone]) {
-      if (there.has(id)) await remote.del(remoteName(id));
-      there.delete(id);
-      gone = gone.filter((g) => g !== id);
-      await local.set(GONE, gone);
-    }
-    for (const k of [...kept]) {
-      if (there.has(k.id)) k.sent = true;
-      else if (k.sent) {
-        // Another device removed it.
+    const names = (await remote.list(REMOTE)).map(({ name }) => name.slice(REMOTE.length));
+    const there = new Set(names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)));
+    const removed = new Set(names.filter((n) => n.endsWith('.gone')).map((n) => n.slice(0, -5)));
+    await change(async () => {
+      for (const id of gone) {
+        try {
+          await remote.put(goneName(id), '{}');
+          if (there.has(id)) await remote.del(remoteName(id));
+          gone = gone.filter((g) => g !== id);
+          await local.set(GONE, gone);
+        } catch {
+          // later
+        }
+        there.delete(id);
+      }
+      for (const k of kept.filter((o) => o.sent && !there.has(o.id) && removed.has(o.id))) {
         kept = kept.filter((o) => o !== k);
+        await local.set(LIST, kept);
         await local.del(fileKey(k.id)).catch(() => {});
-      } else {
-        const file = await local.get<Blob>(fileKey(k.id));
-        if (!file) continue;
-        const { id: _, sent: __, ...facts } = k;
-        await remote.put(remoteName(k.id), JSON.stringify({ ...facts, data: bytesToBase64(new Uint8Array(await file.arrayBuffer())) }));
-        k.sent = true;
       }
-      await local.set(LIST, kept);
+    });
+    const ids = await inTurn(async () => kept.filter((k) => !k.sent || !there.has(k.id)).map((k) => k.id));
+    for (const id of ids) {
+      await change(async () => {
+        const k = kept.find((o) => o.id === id);
+        if (!k) return;
+        if (!there.has(id)) await send(k);
+        else {
+          k.sent = true;
+          await local.set(LIST, kept);
+        }
+      }).catch(() => {});
     }
-    for (const id of there) {
-      if (kept.length >= MOST || kept.some((k) => k.id === id)) continue;
-      const file = await remote.get(remoteName(id));
-      if (!file) continue;
-      try {
-        const said = JSON.parse(file.text) as FontFacts & { data: string };
-        if (!isFacts(said) || typeof said.data !== 'string') continue;
-        const bytes = base64ToBytes(said.data);
-        if (bytes.length > LARGEST_FONT) continue;
-        await local.set(fileKey(id), new Blob([bytes]));
-        kept.push({ id, family: said.family, weight: said.weight, italic: said.italic, variable: said.variable, sent: true });
-      } catch {
-        continue; // a damaged one doesn't keep the others away
+    for (const id of there) await change(() => fetchOne(id)).catch(() => {});
+  }
+  let meeting: Promise<void> | null = null;
+  let again = false;
+  function meet(): Promise<void> {
+    again = true;
+    meeting ??= (async () => {
+      while (again) {
+        again = false;
+        await meetOnce().catch(() => {}); // later, without a connection
       }
-      await local.set(LIST, kept);
-    }
-    await show();
+    })().finally(() => (meeting = null));
+    return meeting;
   }
 
   return {
     families: { subscribe: families.subscribe },
-    load: () =>
-      inTurn(async () => {
-        await read();
-        await meet();
-      }).catch(() => {}),
+    async load() {
+      await change(async () => {}).catch(() => {});
+      await meet();
+    },
     async add(files) {
-      const result = await inTurn(async () => {
-        await read();
+      const result = await change(async () => {
         const ids = new Set<string>();
         const refused: Array<{ name: string; why: string }> = [];
         for (const file of files) {
@@ -179,8 +213,10 @@ export function createOwnFonts({ local, remote, mayAsk, loads = loadsFont, urls 
             continue;
           }
           const id = await idOf(bytes);
-          ids.add(familyId(facts.family));
-          if (kept.some((k) => k.id === id)) continue;
+          if (kept.some((k) => k.id === id)) {
+            ids.add(familyId(facts.family));
+            continue;
+          }
           if (kept.length >= MOST) {
             refuse(`there are ${MOST} files already.`);
             continue;
@@ -192,29 +228,34 @@ export function createOwnFonts({ local, remote, mayAsk, loads = loadsFont, urls 
             refuse("this browser can't use it.");
             continue;
           }
-          await local.set(fileKey(id), blob);
+          try {
+            await local.set(fileKey(id), blob);
+            await local.set(GONE, gone.filter((g) => g !== id));
+            await local.set(LIST, [...kept, { id, ...facts }]);
+          } catch {
+            await local.del(fileKey(id)).catch(() => {});
+            refuse("there is no room for it on this device.");
+            continue;
+          }
           kept.push({ id, ...facts });
           gone = gone.filter((g) => g !== id);
-          await Promise.all([local.set(LIST, kept), local.set(GONE, gone)]);
+          ids.add(familyId(facts.family));
         }
-        await show();
-        return { added: get(families).filter((f) => ids.has(f.id)), refused };
+        return { ids, refused };
       });
-      void inTurn(meet).catch(() => {}); // later, without a connection
-      return result;
+      void meet();
+      return { added: get(families).filter((f) => result.ids.has(f.id)), refused: result.refused };
     },
     async remove(familyIdOf) {
-      await inTurn(async () => {
-        await read();
+      await change(async () => {
         const ids = kept.filter((k) => familyId(k.family) === familyIdOf).map((k) => k.id);
         gone = [...new Set([...gone, ...ids])];
         await local.set(GONE, gone);
         kept = kept.filter((k) => !ids.includes(k.id));
         await local.set(LIST, kept);
         for (const id of ids) await local.del(fileKey(id)).catch(() => {});
-        await show();
       });
-      void inTurn(meet).catch(() => {});
+      void meet();
     },
     isOnDevice: (name) => loads(`local("${name.replace(/["\\]/g, '')}")`),
   };

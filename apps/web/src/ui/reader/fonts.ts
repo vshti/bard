@@ -69,7 +69,11 @@ export const isCodeFont = (id: string): boolean => id === 'device' || known[id]?
 /** One family a file set: the browser asks for the second only when a letter isn't in the first. */
 const setName = (family: string, set: string): string => (set === 'latin' ? family : `${family} Ext`);
 /** The reader's own go by a name of Bard's: what a file calls itself never gets into a style sheet. */
-const ownName = (f: OwnFamily, own: OwnFamily[]): string => `Bard Own ${own.indexOf(f)}`;
+const numbers = new Map<string, number>();
+function ownName({ id }: OwnFamily): string {
+  if (!numbers.has(id)) numbers.set(id, numbers.size);
+  return `Bard Own ${numbers.get(id)}`;
+}
 
 const face = (family: string, style: string, weight: string | number, src: string): string =>
   `@font-face{font-family:"${family}";font-style:${style};font-weight:${weight};font-display:swap;src:${src}}`;
@@ -77,7 +81,7 @@ const face = (family: string, style: string, weight: string | number, src: strin
 export function fontFaces(id: string, base: string, own: OwnFamily[] = []): string {
   const mine = own.find((f) => f.id === id);
   if (mine) {
-    return mine.faces.map((f) => face(ownName(mine, own), f.italic ? 'italic' : 'normal', f.variable ? '100 900' : f.weight, `url("${f.url}")`)).join('\n');
+    return mine.faces.map((f) => face(ownName(mine), f.italic ? 'italic' : 'normal', f.variable ? '100 900' : f.weight, `url("${f.url}")`)).join('\n');
   }
   const font = known[id];
   if (!font?.files) return '';
@@ -97,6 +101,6 @@ export function fontFamily(id: string, own: OwnFamily[] = []): string | null {
   const mine = own.find((f) => f.id === id);
   const font = known[id];
   if (!mine && !font) return null;
-  const names = [...(font && !font.files ? [font.family] : []), ...(mine ? [ownName(mine, own)] : []), ...(font?.sets ?? []).map((set) => setName(font!.family, set))];
+  const names = [...(font && !font.files ? [font.family] : []), ...(mine ? [ownName(mine)] : []), ...(font?.sets ?? []).map((set) => setName(font!.family, set))];
   return [...names.map((n) => `"${n}"`), font?.fallback ?? SERIF].join(',');
 }

@@ -98,6 +98,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     if (pager.getAttribute(name) !== value) pager.setAttribute(name, value);
   };
 
+  let lastInner = '';
   function fit(): void {
     const { clientWidth: width, clientHeight: height } = host;
     if (!width || !height) return;
@@ -118,8 +119,11 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     pager.toggleAttribute('no-swipe', !look.swipeTurns);
     pager.toggleAttribute('no-scrollbar', look.hideScrollbar);
     setAttribute('flow', scrolling ? 'scrolled' : 'paginated');
-    // Last: it lays the page out.
-    setAttribute('max-inline-size', `${columnWidth}px`);
+    // Last: it lays the page out, also when only what stands between the columns has changed.
+    const inner = `${columns} ${gap}`;
+    if (inner !== lastInner) pager.setAttribute('max-inline-size', `${columnWidth}px`);
+    else setAttribute('max-inline-size', `${columnWidth}px`);
+    lastInner = inner;
   }
 
   // ---- what is on it ----------------------------------------------------------

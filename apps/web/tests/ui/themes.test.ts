@@ -28,6 +28,8 @@ describe('themes', () => {
     for (const bg of ['#777777', '#808080', '#ff0000', '#000000', '#ffffff']) {
       const c = coloursOf({ bg, fg: bg, acc: bg });
       expect(contrast(c.acc, c.bg), bg).toBeGreaterThanOrEqual(3);
+      expect(contrast(c.ink, c.bar), bg).toBeGreaterThanOrEqual(4);
+      expect(c.fg).toBe(bg);
     }
   });
 });

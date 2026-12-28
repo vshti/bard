@@ -7,6 +7,8 @@ import type { KeyValueStore } from '../../platform/types';
 export interface Colours {
   bg: string;
   fg: string;
+  /** `fg` as Bard's own words use it: it can always be read, whatever the reader chose. */
+  ink: string;
   dim: string;
   bar: string;
   line: string;
@@ -63,6 +65,7 @@ export function coloursOf(p: Palette): Colours {
   return {
     bg: p.bg,
     fg: p.fg,
+    ink: readable(p.fg, end, on, 4.6),
     dim: readable(mix(p.bg, p.fg, 0.62), end, on, 4.6),
     bar,
     line: mix(p.bg, p.fg, 0.18),
@@ -92,7 +95,7 @@ export const THEMES: Theme[] = [
 ];
 
 /** The four of plan 4.2, as they were drawn. */
-const DRAWN: Record<string, Colours> = {
+const DRAWN: Record<string, Omit<Colours, 'ink'>> = {
   'bard/dark': { bg: '#0b0b0d', fg: '#d6d3cc', dim: '#96949b', bar: '#17171b', line: '#2a2a30', acc: '#f0d68e', on: '#14121f' },
   'quiet/dark': { bg: '#000000', fg: '#b9b6af', dim: '#8b8990', bar: '#111114', line: '#26262b', acc: '#f0d68e', on: '#14121f' },
   'sepia/light': { bg: '#eadfc8', fg: '#3a2f22', dim: '#6b5c48', bar: '#f3ead7', line: '#d3c4a6', acc: '#74501a', on: '#fff8ea' },
@@ -112,13 +115,14 @@ export const isNight = (mode: Mode, prefersDark: boolean): boolean => (mode === 
 /** `dark`: what the browser draws its own parts for. An own theme can be dark in both. */
 export function paletteNow(t: Theme, night: boolean): { colours: Colours; dark: boolean } {
   const palette = night ? t.dark : t.light;
-  return { colours: DRAWN[`${t.id}/${night ? 'dark' : 'light'}`] ?? coloursOf(palette), dark: isDarkPage(palette) };
+  const drawn = DRAWN[`${t.id}/${night ? 'dark' : 'light'}`];
+  return { colours: drawn ? { ...drawn, ink: drawn.fg } : coloursOf(palette), dark: isDarkPage(palette) };
 }
 
 // ---- the reader's own, on this device
 
 const KEY = 'reading-themes';
-const MOST = 50;
+export const MOST_THEMES = 50;
 const NAME_LENGTH = 40;
 const isColour = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 const isPalette = (v: unknown): v is Palette => {
@@ -137,4 +141,4 @@ export async function loadThemes(local: KeyValueStore): Promise<Theme[]> {
   );
 }
 
-export const saveThemes = (local: KeyValueStore, themes: Theme[]): Promise<void> => local.set(KEY, themes.slice(0, MOST));
+export const saveThemes = (local: KeyValueStore, themes: Theme[]): Promise<void> => local.set(KEY, themes.slice(0, MOST_THEMES));

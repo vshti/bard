@@ -77,7 +77,13 @@
   const darkDevice = window.matchMedia?.('(prefers-color-scheme: dark)');
   let prefersDark = $state(darkDevice?.matches ?? true);
   const night = $derived(isNight(look.mode, prefersDark));
-  const drawn = $derived(draw(look, { prefersDark, themes, own: families }));
+  /** Of the theme editor: on the page only, until it is saved. */
+  let trial = $state.raw<Theme | null>(null);
+  const drawn = $derived(
+    trial
+      ? draw({ ...look, theme: trial.id }, { prefersDark, themes: [trial], own: families })
+      : draw(look, { prefersDark, themes, own: families }),
+  );
   $effect(() => {
     const onChange = (): void => void (prefersDark = darkDevice!.matches);
     darkDevice?.addEventListener?.('change', onChange);
@@ -685,7 +691,7 @@
   role="region"
   aria-label={title ? `Reading ${title}` : 'Reading'}
   style:--page={c.bg}
-  style:--ink={c.fg}
+  style:--ink={c.ink}
   style:--ink-dim={c.dim}
   style:--bar={c.bar}
   style:--line={c.line}
@@ -830,6 +836,7 @@
       hasBattery={battery !== null}
       onChange={(l, only) => void changeLook(l, only)}
       onThemes={changeThemes}
+      onTry={(t) => (trial = t)}
       onClose={() => (layer = null)}
     />
     <ContentsSheet

@@ -45,6 +45,9 @@ it.each([
   ['EB_Garamond-SemiBold.woff2', 'EB Garamond', 600, false, false],
   ['Literata[opsz,wght].woff2', 'Literata', 400, false, true],
   ['Bookerly.woff2', 'Bookerly', 400, false, false],
+  ['Bookerly-700.woff2', 'Bookerly', 700, false, false],
+  ['bitter-latin-700-normal.woff2', 'bitter-latin', 700, false, false],
+  ['BookerlyBoldItalic.woff2', 'Bookerly', 700, true, false],
   ['Bookerly Bold.woff2', 'Bookerly', 700, false, false],
   ['Bookerly-LightItalic.woff2', 'Bookerly', 300, true, false],
 ])('a WOFF2 by its file name: %s', async (name, family, weight, italic, variable) => {

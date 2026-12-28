@@ -424,8 +424,18 @@ html.reader-open {
 .look-row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 12px;
+}
+
+#look-panel:focus,
+.look-editor:focus {
+  outline: none;
+}
+
+.look .look-group {
+  flex: 1 1 auto;
 }
 
 .look-name {
@@ -498,7 +508,7 @@ html.reader-open {
 .look-steps {
   display: flex;
   flex: 1;
-  min-width: 0;
+  min-width: 156px;
   border-radius: 12px;
   background: var(--glass);
   overflow: hidden;
@@ -516,7 +526,7 @@ html.reader-open {
   user-select: none;
 }
 
-.look-steps button:disabled {
+.look-steps button[aria-disabled='true'] {
   opacity: 0.35;
 }
 

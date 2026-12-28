@@ -39,7 +39,7 @@ test('steps, typed numbers, a held button, and back to the start', async ({ page
   const sheet = await openLook(page, 'Layout');
   await sheet.getByRole('button', { name: 'Line spacing: more' }).click();
   await expect.poll(async () => parseFloat(await styled(page, 'line-height'))).toBeCloseTo(18 * 1.65, 1);
-  const words = sheet.getByRole('textbox', { name: 'Word spacing' });
+  const words = sheet.getByRole('spinbutton', { name: 'Word spacing' });
   await words.fill('3');
   await words.press('Enter');
   await expect.poll(() => styled(page, 'word-spacing')).toBe('3px');
@@ -49,7 +49,7 @@ test('steps, typed numbers, a held button, and back to the start', async ({ page
   await words.fill('no');
   await words.press('Enter');
   await expect(words).toHaveValue('8');
-  const top = sheet.getByRole('textbox', { name: 'Top', exact: true });
+  const top = sheet.getByRole('spinbutton', { name: 'Top', exact: true });
   const more = sheet.getByRole('button', { name: 'Top: more' });
   await more.click({ delay: 900 });
   const value = Number(await top.inputValue());
@@ -178,3 +178,74 @@ test('the lines around the text, and what a tap does', async ({ page }, info) =>
   expect(await pageText(page)).toBe(now);
   expect(await kept(page, 'reading-look')).toMatchObject({ v: 2, tapTurns: false, clock: '24', progress: 'page' });
 });
+
+test('no setting moves the place or hides text, margins of 0 included', async ({ page }, info) => {
+  await gotoDemo(page);
+  await openEbook(page, 'The Paper Compass');
+  await still(page);
+  for (let i = 0; i < 3; i += 1) {
+    await page.keyboard.press('ArrowRight');
+    await still(page);
+  }
+  const place = await expect.poll(() => kept(page, 'progress/demo-paper-compass')).toBeTruthy().then(() => kept(page, 'progress/demo-paper-compass'));
+  const sheet = await openLook(page, 'Layout');
+  for (const name of ['Top', 'Bottom', 'Left', 'Right']) {
+    const box = sheet.getByRole('spinbutton', { name, exact: true });
+    await box.fill('0');
+    await box.press('Enter');
+  }
+  for (const name of ['Line spacing', 'Paragraph gap', 'First line', 'Word spacing', 'Letter spacing']) await sheet.getByRole('button', { name: `${name}: more` }).click();
+  await sheet.getByRole('tab', { name: 'Font' }).click();
+  await sheet.getByRole('button', { name: 'Weight: more' }).click();
+  await sheet.getByRole('button', { name: 'Vollkorn' }).click();
+  await sheet.getByRole('tab', { name: 'Colours' }).click();
+  await sheet.getByRole('button', { name: 'Nord' }).click();
+  await still(page);
+  await shut(page);
+  if (await page.locator('.reader-head').count()) await page.mouse.click(page.viewportSize()!.width / 2, page.viewportSize()!.height / 2);
+  await still(page);
+  await page.waitForTimeout(500);
+  expect(await kept(page, 'progress/demo-paper-compass')).toEqual(place);
+  await page.screenshot({ path: info.outputPath('zero.png') });
+  // The text ends above the line at the bottom, and no word of the next page counts as here.
+  const seen = await page.evaluate(() => {
+    const pager = document.querySelector('.reader-page foliate-paginator')!;
+    return { bottom: pager.getBoundingClientRect().bottom, line: document.querySelector('.reader-line.resting')!.getBoundingClientRect().top };
+  });
+  expect(seen.bottom).toBeLessThanOrEqual(seen.line);
+});
+
+test('Back in the theme editor keeps nothing of it', async ({ page }) => {
+  await gotoDemo(page);
+  await openEbook(page, 'Tidewater');
+  await still(page);
+  const sheet = await openLook(page, 'Colours');
+  await sheet.getByRole('button', { name: 'Your own' }).click();
+  await expect(sheet.getByRole('group', { name: 'Your theme' })).toBeFocused();
+  for (const part of ['Page', 'Text']) await sheet.getByLabel(`Dark: ${part}`).fill('#102030');
+  await expect(sheet.getByText('hard to read')).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => back(page)).toBe('rgb(11, 11, 13)');
+  expect(await kept(page, 'reading-themes')).toBeFalsy();
+  await openLook(page, 'Colours');
+  await expect(sheet.getByRole('button', { name: 'Bard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheet.getByRole('button', { name: 'No name' })).toHaveCount(0);
+});
+
+for (const [width, height] of [[320, 568], [844, 390]] as const) {
+  test(`every row of the sheet fits at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await gotoDemo(page);
+    await openEbook(page, 'Tidewater');
+    await still(page);
+    const sheet = await openLook(page, 'Font');
+    for (const tab of ['Font', 'Layout', 'Colours', 'Page']) {
+      await sheet.getByRole('tab', { name: tab }).click();
+      const cut = await sheet.evaluate((el) =>
+        [...el.querySelectorAll('.look-row, .look-steps, .look-group, .look-chips, .look-themes')].filter((r) => r.scrollWidth > r.clientWidth + 1).map((r) => r.textContent!.trim()),
+      );
+      expect(cut, tab).toEqual([]);
+    }
+  });
+}

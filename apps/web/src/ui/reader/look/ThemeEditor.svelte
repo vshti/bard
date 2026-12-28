@@ -12,6 +12,9 @@
     onCancel: () => void;
   } = $props();
 
+  let root = $state<HTMLElement>();
+  $effect(() => root?.focus());
+
   // svelte-ignore state_referenced_locally
   let made = $state<Theme>($state.snapshot(theme));
   const parts: Array<[keyof Palette, string]> = [['bg', 'Page'], ['fg', 'Text'], ['acc', 'Links']];
@@ -30,7 +33,7 @@
   }
 </script>
 
-<div class="look-editor">
+<div class="look-editor" role="group" aria-label="Your theme" tabindex="-1" bind:this={root}>
   <input class="reader-search" aria-label="Name of the theme" maxlength="40" bind:value={made.name} placeholder="Name" />
   {#if isNew}
     <div class="look-row">

@@ -10,7 +10,8 @@
   import Switch from './look/Switch.svelte';
   import ThemeEditor from './look/ThemeEditor.svelte';
   import ThemePicker from './look/ThemePicker.svelte';
-  import { TEMPLATES, type Theme } from './themes';
+  import { MOST_THEMES, TEMPLATES, type Theme } from './themes';
+  import { tick, untrack } from 'svelte';
 
   let {
     open,
@@ -27,6 +28,7 @@
     hasBattery = false,
     onChange,
     onThemes,
+    onTry,
     onClose,
   }: {
     open: boolean;
@@ -45,44 +47,52 @@
     hasBattery?: boolean;
     onChange: (look: Look, own: boolean) => void;
     onThemes: (themes: Theme[]) => void;
+    /** Shows it on the page, and keeps nothing. Null: the chosen one again. */
+    onTry: (theme: Theme | null) => void;
     onClose: () => void;
   } = $props();
 
   let tab = $state<Tab>('font');
-  let editing = $state.raw<{ theme: Theme; isNew: boolean; before: { theme: string; themes: Theme[] } } | null>(null);
+  let editing = $state.raw<{ theme: Theme; isNew: boolean } | null>(null);
+  let panel = $state<HTMLElement>();
   const tabs: Array<[Tab, string]> = [['font', 'Font'], ['layout', 'Layout'], ['colours', 'Colours'], ['page', 'Page']];
 
-  const set = (change: Partial<Look>): void => onChange({ ...look, ...change }, own);
-  const canColumns = $derived(columnsAt({ columns: 4 }, width, height) > 1);
+  function set(change: Partial<Look>): void {
+    const next = { ...look, ...change };
+    // The smallest size is never above the size.
+    next.least = Math.min(next.least, next.size);
+    onChange(next, own);
+  }
+  const canColumns = $derived(columnsAt({ columns: 4, size: 8 }, width, height) > 1);
   const isPaged = $derived(look.flow === 'pages');
 
   function edit(theme: Theme, isNew: boolean): void {
-    editing = { theme, isNew, before: { theme: look.theme, themes } };
-    if (isNew) tryOut(theme);
+    editing = { theme, isNew };
+    if (isNew) onTry(theme);
   }
-  function tryOut(theme: Theme): void {
-    onThemes([...themes.filter((t) => t.id !== theme.id), theme]);
-    if (look.theme !== theme.id) set({ theme: theme.id });
-  }
-  function cancel(): void {
+  function endEdit(): void {
     if (!editing) return;
-    const { before } = editing;
     editing = null;
-    onThemes(before.themes);
-    if (look.theme !== before.theme) set({ theme: before.theme });
+    onTry(null);
+    // What had the focus is gone.
+    void tick().then(() => panel?.focus());
+  }
+  function save(theme: Theme): void {
+    onThemes([...themes.filter((t) => t.id !== theme.id), theme]);
+    set({ theme: theme.id });
+    endEdit();
   }
   function remove(): void {
     const id = editing?.theme.id;
-    editing = null;
     onThemes(themes.filter((t) => t.id !== id));
     set({ theme: 'bard' });
+    endEdit();
   }
+  // Also when Back closes it.
+  $effect(() => {
+    if (!open) untrack(endEdit);
+  });
   const newTheme = (): Theme => ({ id: `own-${crypto.randomUUID()}`, name: '', light: { ...TEMPLATES[0]!.light }, dark: { ...TEMPLATES[0]!.dark } });
-
-  function close(): void {
-    cancel();
-    onClose();
-  }
 
   function onTabKey(e: KeyboardEvent): void {
     const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
@@ -101,9 +111,9 @@
   <Switch {name} on={look[key]} {disabled} onChange={(on) => set({ [key]: on } as Partial<Look>)} />
 {/snippet}
 
-<Sheet {open} title="How the page looks" clear onClose={close}>
+<Sheet {open} title="How the page looks" clear {onClose}>
   {#if editing}
-    <ThemeEditor theme={editing.theme} isNew={editing.isNew} onTry={tryOut} onSave={(t) => { editing = null; tryOut(t); }} onDelete={remove} onCancel={cancel} />
+    <ThemeEditor theme={editing.theme} isNew={editing.isNew} {onTry} onSave={save} onDelete={remove} onCancel={endEdit} />
   {:else}
     <div class="look">
       <div class="sheet-tabs" role="tablist" tabindex="-1" aria-label="How the page looks" onkeydown={onTabKey}>
@@ -111,7 +121,7 @@
           <button role="tab" id={`look-tab-${id}`} aria-selected={tab === id} aria-controls="look-panel" tabindex={tab === id ? 0 : -1} onclick={() => (tab = id)}>{name}</button>
         {/each}
       </div>
-      <div role="tabpanel" id="look-panel" aria-labelledby={`look-tab-${tab}`}>
+      <div role="tabpanel" id="look-panel" tabindex="-1" bind:this={panel} aria-labelledby={`look-tab-${tab}`}>
         {#if tab === 'font'}
           <div class="look-row">
             <span class="look-name" id="look-size">Size</span>
@@ -151,7 +161,7 @@
           {/if}
         {:else if tab === 'colours'}
           <Choice name="Page" value={look.mode} options={[['light', 'Light'], ['dark', 'Dark'], ['auto', 'As device']]} onChange={(mode) => set({ mode })} />
-          <ThemePicker chosen={look.theme} {night} own={themes} onChoose={(theme) => set({ theme })} onEdit={(t) => edit(t, false)} onNew={() => edit(newTheme(), true)} />
+          <ThemePicker chosen={look.theme} {night} own={themes} onChoose={(theme) => set({ theme })} onEdit={(t) => edit(t, false)} onNew={themes.length < MOST_THEMES ? () => edit(newTheme(), true) : undefined} />
           {@render toggle("Keep the book's own colours", 'bookColours')}
           {@render toggle('Invert pictures on a dark page', 'invert')}
           {#if isNarrated}{@render toggle('Mark the spoken sentence', 'voiceMark')}{/if}
