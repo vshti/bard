@@ -53,6 +53,15 @@ const CHAPTER_TOLERANCE_MS = 1000;
  */
 const LAST_MS = 8e15;
 
+const AUDIO = '!audio';
+/**
+ * Plan 4.3 Task 8: a narrated ebook's cover for listening has an edits record of its own under this id, with only
+ * `cover` in it: an older Bard would drop a field it doesn't know, and leaves a record alone.
+ */
+export const audioCoverId = (bookId: string): string => bookId + AUDIO;
+/** The book of a cover's id. */
+export const coverOwner = (id: string): string => (id.endsWith(AUDIO) ? id.slice(0, -AUDIO.length) : id);
+
 /** The file name of the edited cover, or '' when the original counts. */
 export function editedCover(edits: BookEdits | undefined): string {
   return edits?.cover && 'value' in edits.cover ? edits.cover.value : '';

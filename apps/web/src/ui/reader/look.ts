@@ -15,6 +15,8 @@ export interface Look {
   animate: boolean;
   /** 2 only where there is room for them. */
   columns: 1 | 2;
+  /** The sentence that is spoken shows (plan 4.3). */
+  voiceMark: boolean;
 }
 
 export const SMALLEST = 12;
@@ -121,6 +123,7 @@ pre{white-space:pre-wrap !important}
 ${family ? `html,body,body *:not(${NOT_TEXT},pre,code,kbd,samp,pre *,code *){font-family:${family} !important}` : ''}
 a[href],a[data-bard-outside]{color:${c.acc} !important;-webkit-text-fill-color:${c.acc} !important;cursor:pointer}
 *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+::highlight(bard-spoken){background-color:color-mix(in srgb,${c.acc} 30%,${c.bg})}
 ::highlight(bard-found){background-color:${c.acc};color:${c.on}}
 `;
   return [before, after];
@@ -130,7 +133,7 @@ const reducedMotion = (): boolean => globalThis.matchMedia?.('(prefers-reduced-m
 
 export function defaultLook(): Look {
   return {
-    colour: 'night', size: 18, font: 'book', lines: 'normal', margins: 'normal', align: 'even', hyphens: true, flow: 'pages', animate: !reducedMotion(), columns: 2,
+    colour: 'night', size: 18, font: 'book', lines: 'normal', margins: 'normal', align: 'even', hyphens: true, flow: 'pages', animate: !reducedMotion(), columns: 2, voiceMark: true,
   };
 }
 
@@ -144,6 +147,7 @@ const CHOICES: { [K in keyof Look]?: ReadonlyArray<Look[K]> } = {
   flow: ['pages', 'scrolling'],
   animate: [true, false],
   columns: [1, 2],
+  voiceMark: [true, false],
 };
 
 /** What is stored may be of another version, or damaged: each value counts by itself. */

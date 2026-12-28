@@ -14,6 +14,7 @@
     getAppContext,
     indexEntries,
     library,
+    openAndShow,
     platformHas,
     progressByBook,
     type Book,
@@ -106,6 +107,15 @@
     onClose?.();
   }
 
+  /** Plan 4.3. The menu goes first, as in `edit`. */
+  async function open(as: 'read' | 'listen'): Promise<void> {
+    if (!book) return;
+    const shown = book;
+    onClose?.();
+    await tick();
+    return openAndShow(shown, { as });
+  }
+
   /** Plan 1.6 Task 4. The menu goes first: it gives focus back to its opener, where the sheet returns it later. */
   async function edit(id: string): Promise<void> {
     onClose?.();
@@ -172,11 +182,39 @@
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
 
+{#snippet controlsItems()}
+  {#if playerControls}
+    <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
+         controls-mode choice. Selecting keeps the menu open so the user can
+         watch the controls change behind it. -->
+    <p class="bm-sub">Player controls</p>
+    <label class="bm-radio">
+      <input type="radio" name="controls-mode" value="auto" checked={$controlsMode === 'auto'} onchange={() => controlsMode.set('auto')} />
+      Auto-hide
+    </label>
+    <label class="bm-radio">
+      <input type="radio" name="controls-mode" value="pin" checked={$controlsMode === 'pin'} onchange={() => controlsMode.set('pin')} />
+      Always show
+    </label>
+    <label class="bm-radio">
+      <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
+      Hidden
+    </label>
+  {/if}
+{/snippet}
+
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
   {#if book && isEbook(book)}
-    {#if $platformHas.reader && !$indexEntries[book.id]?.ebook?.locked}{@render finishItem()}{/if}
+    {#if $platformHas.reader && !$indexEntries[book.id]?.ebook?.locked}
+      {#if $indexEntries[book.id]?.ebook?.narrated && !playerControls}
+        <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
+        <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
+      {/if}
+      {@render finishItem()}
+    {/if}
     {@render editItem(book.id)}
+    {@render controlsItems()}
   {:else}
     {#if book}
       {#if !$platformHas.downloads}
@@ -198,24 +236,7 @@
     {#if series}
       <p class="bm-sub">{seriesCountText}</p>
     {/if}
-    {#if playerControls}
-      <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
-           controls-mode choice. Selecting keeps the menu open so the user can
-           watch the controls change behind it. -->
-      <p class="bm-sub">Player controls</p>
-      <label class="bm-radio">
-        <input type="radio" name="controls-mode" value="auto" checked={$controlsMode === 'auto'} onchange={() => controlsMode.set('auto')} />
-        Auto-hide
-      </label>
-      <label class="bm-radio">
-        <input type="radio" name="controls-mode" value="pin" checked={$controlsMode === 'pin'} onchange={() => controlsMode.set('pin')} />
-        Always show
-      </label>
-      <label class="bm-radio">
-        <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
-        Hidden
-      </label>
-    {/if}
+    {@render controlsItems()}
     <button class="bm-item" disabled={!splitApplies} onclick={() => void doSplit()}>
       <span class="bm-icon"><Icon name="split" size={18} /></span>Split into separate books
     </button>

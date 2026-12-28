@@ -97,13 +97,16 @@ export class ReadingPlace {
   /** It is the last one of the book. */
   private shownEnd = false;
   private hadOwn = false;
-  private speed = 1;
+  /** Of its narration; stored with the next page. */
+  speed = 1;
 
   /** Every step that weighs or answers, one after another. It can wait for Drive. */
   private queue: Promise<unknown> = Promise.resolve();
   /** The writes of `Held`, which never wait for that. */
   private notes: Promise<unknown> = Promise.resolve();
   private turns = 0;
+  /** Counts what makes another page the one that is read: a turn, a look elsewhere, a move by Bard. Not a turn while the voice speaks. */
+  moves = 0;
   /** Bard is moving the page; what was turned just before that doesn't count. */
   private moving = false;
   private activeAt = 0;
@@ -113,6 +116,11 @@ export class ReadingPlace {
   /** Counts the answers: what Drive said before one is out of date. */
   private answers = 0;
   private stopped = false;
+  /** Plan 4.3: the voice has the place. */
+  private resting = false;
+  /** Turned to while the voice was getting ready, or since it stopped: it counts if nothing is spoken after it. `held`: what was held before. */
+  private missed: { page: ReadPage; at: string; held: Held | null } | null = null;
+  private speaks = false;
 
   private wakes = 0;
   private wokeAt = 0;
@@ -126,7 +134,7 @@ export class ReadingPlace {
   constructor(private readonly deps: ReadingPlaceDeps) {
     this.unsubscribe = deps.sync.onConflict((bookId) => {
       // Both read on without knowing of each other. The page here was turned, so it doesn't move.
-      if (bookId !== deps.bookId || this.stopped) return;
+      if (bookId !== deps.bookId || this.stopped || this.resting) return;
       this.settled = false;
       this.touched = true;
       this.look(true);
@@ -135,21 +143,156 @@ export class ReadingPlace {
 
   /**
    * The page to show now, without asking Drive; `known` is what the library
-   * shows for the book. Drive is asked from now on. Null: the first page.
+   * shows for the book. Drive is asked from now on, unless the voice has the place (`resting`). Null: the first page.
    */
-  async start(known?: FilePlace): Promise<FilePlace | null> {
+  async start(known?: FilePlace, { resting = false } = {}): Promise<FilePlace | null> {
     const { local, bookId, sync } = this.deps;
     this.held = (await local.get<Held>(heldKey(bookId)).catch(() => undefined)) ?? null;
     if (this.held && !isPlace(this.held.place)) this.held = null;
     this.noted = this.held && JSON.stringify(this.held);
+    this.resting = resting;
     const { record } = await sync.standing(bookId);
     this.know(record);
+    await this.dropOutdated(record);
     this.hadOwn = !!(this.held || record);
-    const place = this.held?.place ?? record ?? known;
+    const place = this.held?.place ?? this.ownPlace(record) ?? known;
     this.shown = place ? filePlaceOf(place) : null;
     this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
     this.woke();
     return this.shown;
+  }
+
+  /**
+   * Plan 4.3: the voice has the place from now on. Pages turned while it speaks are not the reader's place, Drive isn't
+   * asked, and no bar shows. A page that is held stays on the disk until the voice has stored a later place.
+   */
+  rest(): Promise<void> {
+    if (this.stopped || this.resting) return Promise.resolve();
+    this.resting = true;
+    this.settled = false;
+    this.wakes++; // what Drive says to a question before this is of no use any more
+    for (const timer of [this.lookTimer, this.offlineTimer, this.movedTimer]) clearTimeout(timer ?? undefined);
+    this.lookTimer = null;
+    this.before = null;
+    this.set({ bar: null, drive: 'asked' });
+    // What was under way ends first, so that it isn't stored over the voice's place.
+    return this.run(async () => void (this.question = null));
+  }
+
+  /** The voice speaks: the pages turned while it got ready are none. */
+  spoken(): Promise<void> {
+    const rests = this.rest();
+    this.speaks = true;
+    const { missed } = this;
+    if (!missed) return rests;
+    this.missed = null;
+    this.held = missed.held;
+    return Promise.all([rests, this.note().catch(() => {})]).then(() => {});
+  }
+
+  /** The voice has stopped: what is turned from now on is later than what was heard. */
+  silent(): void {
+    this.speaks = false;
+  }
+
+  /**
+   * The voice has stopped, and its place is stored: the page has it again, from there on. Drive is asked, as after
+   * waking. `heard`: the place of the voice, if it could not be stored.
+   */
+  takeBack(heard?: ReadPage): Promise<void> {
+    if (this.stopped || !(this.resting || heard)) return Promise.resolve();
+    return this.run(async () => {
+      if (!this.resting) return this.heardBefore(heard);
+      const { record } = await this.deps.sync.standing(this.deps.bookId);
+      if (this.stopped) return;
+      this.resting = false;
+      const { missed } = this;
+      this.missed = null;
+      if (missed) this.held = missed.held;
+      this.know(record);
+      await this.dropOutdated(record);
+      this.hadOwn = !!(this.held || record);
+      const place = this.held?.place ?? this.ownPlace(record);
+      if (place) this.shown = filePlaceOf(place);
+      this.shownEnd = (this.held ?? (place === record ? record : null))?.finished ?? false;
+      this.speaks = false;
+      const page = missed?.page ?? heard;
+      if (page) {
+        this.shown = page.place;
+        this.shownEnd = page.atEnd;
+        await this.hold(page, missed?.at ?? new Date(this.deps.now()).toISOString()).catch(() => {});
+      }
+      this.sleeping = false;
+      this.wokeAt = 0;
+      this.woke();
+    });
+  }
+
+  /** What was heard before the book was opened here couldn't be stored, so the page opened at an older place. */
+  private async heardBefore(heard: ReadPage | undefined): Promise<void> {
+    if (!heard || this.stopped || this.turns > 0) return;
+    await this.goTo(heard.place, heard.atEnd).catch(() => {});
+    if (this.turns > 0) return;
+    this.shown = heard.place;
+    this.shownEnd = heard.atEnd;
+    this.touched = true;
+    this.settled = false;
+    await this.hold(heard, new Date(this.deps.now()).toISOString()).catch(() => {});
+    this.wokeAt = 0;
+    this.woke();
+  }
+
+  /** Waits for Drive's answer, no longer than this; and for what the reader has to say, not at all. */
+  answered(limitMs: number): Promise<void> {
+    if (this.settled || this.question) return this.run(async () => {});
+    return new Promise((resolve) => {
+      let stop = (): void => {};
+      const timer = setTimeout(end, limitMs);
+      function end(): void {
+        clearTimeout(timer);
+        stop();
+        resolve();
+      }
+      let first = true;
+      stop = this.state.subscribe((s) => {
+        if (!first && (s.drive !== 'asking' || s.bar)) queueMicrotask(end);
+        first = false;
+      });
+    });
+  }
+
+  /** Another device's place waits for the reader's word. */
+  get asks(): boolean {
+    return this.question !== null;
+  }
+
+  /** Pages wait on this device for Drive's answer. */
+  get holds(): boolean {
+    return this.held !== null;
+  }
+
+  /** Everything given to it so far is stored. */
+  async done(): Promise<void> {
+    await this.run(async () => {});
+    await this.notes;
+  }
+
+  /** What this device has stored: in an open question the record itself can be another device's. */
+  private ownPlace(record: ProgressRecord | null): ProgressRecord | ConflictEntry | null {
+    const { deviceId } = this.deps.sync;
+    if (!record?.pendingConflict?.length || record.deviceId === deviceId) return record;
+    return sortEntries(record.pendingConflict.filter((e) => e.deviceId === deviceId))[0] ?? record;
+  }
+
+  /** What was heard here since is later than a page that is still held. */
+  private async dropOutdated(record: ProgressRecord | null): Promise<void> {
+    const own = this.ownPlace(record);
+    if (!this.held || own?.deviceId !== this.deps.sync.deviceId) return;
+    const since = timeOf('finished' in own ? listenedAtOf(own) : own.listenedAt) - timeOf(this.held.at);
+    // The answer to an open question can be this very page.
+    if (since < 0 || (since === 0 && !this.held.over)) return;
+    this.held = null;
+    await this.note();
   }
 
   /**
@@ -159,10 +302,19 @@ export class ReadingPlace {
   turned(page: ReadPage): Promise<void> {
     if (this.stopped || this.moving) return Promise.resolve();
     const now = this.deps.now();
+    if (this.resting) {
+      if (this.speaks) return Promise.resolve();
+      this.moves++;
+      // On the disk too: the book can be closed before anything is spoken.
+      const at = new Date(now).toISOString();
+      this.missed = { page, at, held: this.missed ? this.missed.held : this.held };
+      return this.hold(page, at);
+    }
     const since = now - this.activeAt; // below 0: the clock was set back
     if (since > ASLEEP_MS || since < 0) this.woke();
     this.activeAt = now;
     this.turns++;
+    this.moves++;
     this.touched = true;
     this.shown = page.place;
     this.shownEnd = page.atEnd;
@@ -178,12 +330,13 @@ export class ReadingPlace {
   /** The reader looks at another part of the book. That is no place, but the page doesn't move by itself any more. */
   jumped(): void {
     this.touched = true;
+    if (!this.speaks) this.moves++;
     this.turns++;
   }
 
   /** The device was asleep, or Bard out of sight: another device may have read on. */
   woke(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.resting) return;
     const now = this.deps.now();
     // Two events tell of one waking.
     if (!this.settled && !this.sleeping && this.wakes > 0 && now >= this.wokeAt && now - this.wokeAt < 1000) return;
@@ -201,6 +354,7 @@ export class ReadingPlace {
 
   /** Bard is out of sight: Drive isn't asked until `woke`. */
   asleep(): void {
+    if (this.resting) return;
     this.sleeping = true;
     clearTimeout(this.lookTimer ?? undefined);
     this.lookTimer = null;
@@ -209,7 +363,7 @@ export class ReadingPlace {
 
   /** The device says that it has a connection. Often too early, but worth a try. */
   online(): void {
-    if (!this.settled && !this.question && !this.stopped) this.look(true);
+    if (!this.settled && !this.question && !this.stopped && !this.resting) this.look(true);
   }
 
   stop(): void {
@@ -381,7 +535,7 @@ export class ReadingPlace {
   private look(now: boolean): void {
     clearTimeout(this.lookTimer ?? undefined);
     this.lookTimer = null;
-    if (this.stopped) return;
+    if (this.stopped || this.resting) return;
     const since = Math.max(0, this.deps.now() - this.wokeAt);
     const next = TRIES_MS[this.tries];
     const wait = now ? 0 : next === undefined ? LATER_MS : Math.max(0, next - since);
@@ -413,7 +567,7 @@ export class ReadingPlace {
     } finally {
       this.looking = false;
     }
-    if (this.stopped) return;
+    if (this.stopped || this.resting) return;
     if (answered && wakes === this.wakes) {
       clearTimeout(this.offlineTimer ?? undefined);
       this.set({ drive: 'asked' });
@@ -445,7 +599,7 @@ export class ReadingPlace {
 
   /** What Drive's answer means for the page here. Runs in the queue. */
   private async weigh(result: OpenResult): Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.resting) return;
     const pending = result.kind === 'conflict' || result.kind === 'other-device' ? result : null;
     if (pending) return this.weighQuestion(pending);
     if (result.kind === 'ok') {
@@ -585,6 +739,7 @@ export class ReadingPlace {
     this.moving = true;
     try {
       await this.deps.goTo(place);
+      this.moves++;
       this.shown = place;
       this.shownEnd = atEnd;
       this.touched = false;

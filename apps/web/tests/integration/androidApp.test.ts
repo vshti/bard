@@ -804,7 +804,7 @@ describe('a book whose progress the listener deletes', () => {
     expect(minOf(phone.native.kept)).toBe(10);
     phone.native.send();
     expect(inDrive()).toBe(10);
-    expect(unhandled.splice(0).map(String)).toEqual(expect.arrayContaining(['Error: full'])); // each save that failed
+    expect(unhandled).toEqual([]); // a save that failed is tried again, and never an error nobody catches (plan 4.3)
   });
 
   test('forgotten just as Bard comes back: what was heard off screen goes too', async () => {

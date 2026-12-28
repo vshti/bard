@@ -158,12 +158,25 @@ export function setUnder(hash: string): void {
   under = hash;
 }
 
+let swapped: { state: unknown } | null = null;
+/** Plan 4.3: from the player to the book's page, or back, in the same entry: Back leads to where the first of the two was opened. */
+export function swapLayer(hash: string): void {
+  if (location.hash === hash) return;
+  swapped = { state: history.state };
+  location.replace(hash);
+}
+
 /**
  * Notes in the player's history entry which address came before it, `null` for
  * none of Bard's. The note is there again after Back, Forward and a reload; an
  * entry that has one keeps it.
  */
 export function notePlayerEntry(from: string | null): void {
+  if (swapped) {
+    history.replaceState(swapped.state, '');
+    swapped = null;
+    return;
+  }
   if (history.state?.from === undefined) history.replaceState({ ...history.state, from }, '');
 }
 

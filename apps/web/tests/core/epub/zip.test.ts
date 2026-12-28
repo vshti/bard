@@ -76,6 +76,31 @@ describe('openZip', () => {
     expect(zip.has('toString')).toBe(false);
   });
 
+  it('says where an entry lies, and reads it in one request, unless its header is unusually long', async () => {
+    for (const [localExtra, reads] of [[0, 1], [40, 1], [3000, 2]] as const) {
+      const data = await makeZip(files, { localExtra });
+      const reader = memReader(data);
+      const zip = await openZip(reader);
+      const { at, size, packed, method } = await zip.locate('dir/b.bin');
+      expect([size, packed, method]).toEqual([big.length, big.length, 0]);
+      expect(data.slice(at, at + size)).toEqual(big);
+      const read = vi.spyOn(reader, 'read');
+      expect(await zip.read('dir/b.bin')).toEqual(big);
+      expect(read).toHaveBeenCalledTimes(reads);
+    }
+    const packed = await openZip(memReader(await makeZip(files, { deflate: true })));
+    expect((await packed.locate('dir/b.bin')).method).toBe(8);
+    await expect(packed.locate('nothing')).rejects.toBeInstanceOf(BadZipError);
+  });
+
+  it('gives no place outside the file', async () => {
+    const data = await makeZip({ 'a.txt': 'hello' });
+    const at = lastSignature(data, CENTRAL);
+    for (const wrong of [patched(patched(data, at + 20, 5000, 4), at + 24, 5000, 4), patched(data, at + 42, data.length - 10, 4)]) {
+      await expect((await openZip(memReader(wrong))).locate('a.txt')).rejects.toBeInstanceOf(BadZipError);
+    }
+  });
+
   it('gets the package file out of a 200 MB book with under 1 MB read', async () => {
     const small = await makeEpub({ title: 'Big', deflate: true });
     const end = lastSignature(small, END);

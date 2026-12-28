@@ -10,7 +10,8 @@ import { PAGE_UNITS, toFilePlace, type Chapter, type TextPlace } from '../../src
 import type { FilePlace } from '../../src/core/sync/place';
 import Reader from '../../src/ui/reader/Reader.svelte';
 import type { BookView, createBookView, Shown, Why } from '../../src/ui/reader/bookView';
-import { authState, library, type Bookmark } from '../../src/ui/stores/app';
+import type { VoiceState } from '../../src/app/voice';
+import { authState, indexEntries, library, type Bookmark } from '../../src/ui/stores/app';
 import { Kv } from '../fakes/kv';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -31,6 +32,7 @@ class FakeView {
   broken: unknown = null;
   setLook = vi.fn();
   mark = vi.fn();
+  speak = vi.fn();
   settle = vi.fn();
   destroy = vi.fn();
   next = vi.fn(async () => {});
@@ -414,5 +416,216 @@ describe('bookmarks', () => {
     await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2, 1)));
     await press('Back to your page');
     await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(0)));
+  });
+});
+
+/** Plan 4.3 Task 6. A sentence is a third of a page, and as many as are in the book are spoken. */
+describe('a narrated book', () => {
+  const sentence = (chapter: number, unit: number, units = 500) => ({ index: chapter * 1000 + unit / 500, place: { chapter, unit }, units, file: 0, beginMs: 0, endMs: 0 });
+  let said: Writable<VoiceState>;
+  let voice: Record<'attach' | 'play' | 'pause' | 'skip' | 'setSpeed' | 'spokenNow', ReturnType<typeof vi.fn>>;
+  const leave = vi.fn();
+  const say = async (change: Partial<VoiceState>): Promise<void> => {
+    said.update((s) => ({ ...s, ...change }));
+    await new Promise((r) => setTimeout(r));
+  };
+  const lastShown = () => view.shown.at(-1);
+
+  beforeEach(() => {
+    leave.mockReset();
+    said = writable({ bookId: 'b', playing: false, sentence: null, status: 'ready', speed: 1 });
+    voice = {
+      attach: vi.fn(() => leave),
+      play: vi.fn(async () => say({ playing: true, sentence: sentence(0, 0) })),
+      pause: vi.fn(() => void say({ playing: false })),
+      skip: vi.fn(async () => null),
+      setSpeed: vi.fn(),
+      spokenNow: vi.fn(() => null),
+    };
+    (h.ctx as Record<string, unknown>).voice = { ...voice, state: said };
+    indexEntries.set({ b: { bookId: 'b', partsKey: '', meta: { title: 'The Book' }, ebook: { narrated: true }, parts: [], chapters: [] } } as never);
+  });
+  afterEach(() => indexEntries.set({}));
+
+  it('has the switch, the voice’s buttons, and Search at the top; one of text only has not', async () => {
+    await read();
+    for (const name of ['Read', 'Listen', 'Previous sentence', 'Play narration', 'Next sentence', 'Search', 'Contents']) expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    cleanup();
+    indexEntries.set({});
+    await read();
+    for (const name of ['Listen', 'Play narration']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Search' })).toBeInTheDocument();
+  });
+
+  it('marks what is spoken, and turns when a sentence begins on another page', async () => {
+    await read();
+    await press('Play narration');
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500));
+    expect(screen.getByRole('button', { name: 'Pause narration' })).toBeInTheDocument();
+    const shows = view.shown.length;
+    await say({ sentence: sentence(0, 1000, 900) }); // to the next page
+    expect(view.shown.length).toBe(shows);
+    await say({ sentence: sentence(0, 1900) });
+    expect(lastShown()).toEqual({ chapter: 0, unit: 1900 });
+    expect(place.turned).not.toHaveBeenCalled();
+  });
+
+  it('stays where the reader turned to, with a way back', async () => {
+    await read();
+    await press('Play narration');
+    await turn(at(1, 2));
+    await say({ sentence: sentence(0, 1500) });
+    expect(lastShown()).toEqual(at(0));
+    await press('Back to narrator');
+    expect(lastShown()).toEqual({ chapter: 0, unit: 1500 });
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Back to narrator' })).toBeNull());
+    await say({ sentence: sentence(0, 3000) });
+    expect(lastShown()).toEqual({ chapter: 0, unit: 3000 });
+  });
+
+  it('follows again when the voice reaches the page that was turned to', async () => {
+    await read();
+    await press('Play narration');
+    await turn(at(0, 1));
+    expect(screen.getByRole('button', { name: 'Back to narrator' })).toBeInTheDocument();
+    await say({ sentence: sentence(0, 1500) });
+    await say({ sentence: sentence(0, 3000) });
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Back to narrator' })).toBeNull());
+    expect(lastShown()).toEqual({ chapter: 0, unit: 3000 });
+  });
+
+  it('paused away from the voice, its page is the one to go back to', async () => {
+    await read();
+    await press('Play narration');
+    await say({ sentence: sentence(0, 1500) });
+    await turn(at(1, 2));
+    await say({ playing: false });
+    await press('Back to page 2');
+    expect(lastShown()).toEqual({ chapter: 0, unit: 1500 });
+  });
+
+  it('paused while nobody looked, it shows where the voice stopped, and Play goes on there', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      await read();
+      await press('Play narration');
+      const page = voice.attach.mock.calls[0]![1] as () => { place: TextPlace; end: TextPlace };
+      seen.mockReturnValue('hidden');
+      await say({ sentence: sentence(1, 500) });
+      expect(lastShown()).toEqual(at(0));
+      await say({ playing: false });
+      await say({ sentence: sentence(1, 1000) }); // the exact one, a moment later
+      expect(page()).toEqual({ place: { chapter: 1, unit: 1000 }, end: { chapter: 1, unit: 1500 } });
+      seen.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.waitFor(() => expect(lastShown()).toEqual({ chapter: 1, unit: 1000 }));
+      await vi.waitFor(() => expect(page().end.unit).toBeGreaterThan(1500)); // the page itself again
+      expect(place.turned).not.toHaveBeenCalled();
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
+  it('read on after a pause, or moved by Bard: out of sight and back changes nothing', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get');
+    const turnTo = (state: 'hidden' | 'visible') => {
+      seen.mockReturnValue(state);
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      await read();
+      const page = voice.attach.mock.calls[0]![1] as () => { place: TextPlace };
+      await press('Play narration');
+      await say({ playing: false });
+      await turn(at(1, 2));
+      const shows = view.shown.length;
+      turnTo('hidden');
+      await say({ status: 'getting' });
+      await say({ status: 'ready' });
+      expect(page().place).toEqual(at(1, 2));
+      turnTo('visible');
+      await say({});
+      expect(view.shown.length).toBe(shows);
+
+      await say({ playing: true, sentence: sentence(0, 0) });
+      turnTo('hidden');
+      await say({ sentence: sentence(0, 3000) });
+      await say({ playing: false });
+      await goTo(filed(at(2, 1)));
+      expect(page().place).toEqual(at(2, 1));
+      turnTo('visible');
+      await say({});
+      expect(lastShown()).toEqual(at(2, 1));
+    } finally {
+      seen.mockRestore();
+    }
+  });
+
+  it('opens at the sentence that is spoken', async () => {
+    voice.spokenNow.mockReturnValue(sentence(1, 2000));
+    start = filed(at(0, 1));
+    await read();
+    expect(view.shown).toEqual([{ chapter: 1, unit: 2000 }]);
+  });
+
+  it('shows the sentence that was skipped to', async () => {
+    await read();
+    voice.skip.mockImplementation(async () => {
+      const to = sentence(0, 2000);
+      await say({ sentence: to });
+      return to;
+    });
+    await press('Next sentence');
+    await vi.waitFor(() => expect(lastShown()).toEqual({ chapter: 0, unit: 2000 }));
+    expect(view.speak).toHaveBeenLastCalledWith({ chapter: 0, unit: 2000 }, 500);
+  });
+
+  it('goes to the player once the voice speaks, and stays when it can’t', async () => {
+    const onListen = vi.fn();
+    render(Reader, { bookId: 'b', onClose, createView, onListen });
+    await vi.waitFor(() => expect(screen.getByText(/chapter$/)).toBeInTheDocument());
+    voice.play.mockImplementationOnce(async () => say({ status: 'over' }));
+    await press('Listen');
+    await vi.waitFor(() => expect(screen.getByText('Nothing more is read aloud from here on.')).toBeInTheDocument());
+    await say({});
+    expect(onListen).not.toHaveBeenCalled();
+    await press('Dismiss');
+    expect(screen.queryByText(/Nothing more/)).toBeNull();
+    await press('Listen');
+    await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
+  });
+
+  it('goes to the player when Play was tapped just before, with no sheet’s step left behind', async () => {
+    const onListen = vi.fn(() => expect(history.state?.readerLayer).toBeUndefined());
+    render(Reader, { bookId: 'b', onClose, createView, onListen });
+    await vi.waitFor(() => expect(screen.getByText(/chapter$/)).toBeInTheDocument());
+    voice.play.mockImplementation(async () => {});
+    await say({ status: 'getting' });
+    await press('Listen');
+    await press('Contents');
+    expect(history.state?.readerLayer).toBe(true);
+    await say({ playing: true, status: 'ready', sentence: sentence(0, 0) });
+    await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
+  });
+
+  it('without the mark none is made; the speed goes round', async () => {
+    await local.set('reading-look', { voiceMark: false });
+    await read();
+    await press('Play narration');
+    expect(view.speak).toHaveBeenLastCalledWith(null, 500);
+    await press('Speed 1×');
+    expect(voice.setSpeed).toHaveBeenLastCalledWith(1.25);
+    await say({ speed: 1.3 });
+    await press('Speed 1.3×');
+    expect(voice.setSpeed).toHaveBeenLastCalledWith(1.5);
+    await say({ speed: 2 });
+    await press('Speed 2×');
+    expect(voice.setSpeed).toHaveBeenLastCalledWith(1);
+  });
+
+  it('lets go of the voice when it closes', async () => {
+    await read();
+    cleanup();
+    expect(leave).toHaveBeenCalledOnce();
   });
 });

@@ -9,6 +9,8 @@ export interface Section {
   /** The chapter's path in the EPUB. */
   id: string;
   linear?: string | null;
+  /** The timing file of its narration. */
+  mediaOverlay?: ManifestItem | null;
   /** The address of the chapter's page, until `unload`. */
   load(): Promise<string | null>;
   unload(): void;

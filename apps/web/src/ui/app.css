@@ -535,6 +535,12 @@ select {
   padding: 10px 20px;
 }
 
+.hero-both {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
 /* ---------------------------------------------------------------- chips + search */
 
 .chips {
@@ -1448,6 +1454,12 @@ html:has(.player-open .player.flat),
   white-space: nowrap;
 }
 
+.player-switch {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+}
+
 .player-main {
   flex: 1;
   display: flex;
@@ -1599,6 +1611,7 @@ input[type='range'] {
     margin-right: calc(-1 * var(--rail));
   }
 
+  .player-switch,
   .player-series {
     position: absolute;
     left: 110px;
@@ -2835,6 +2848,17 @@ html.sheet-open {
 }
 
 /* ---- another cover (Plan 4.1 Task 8) ---- */
+
+.edit-cover-actions:has(.edit-cover-name) {
+  grid-template-rows: auto 40px 40px;
+  gap: 8px;
+}
+
+.edit-cover-name {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-dim);
+}
 
 .edit-cover-actions .edit-note {
   align-self: center;

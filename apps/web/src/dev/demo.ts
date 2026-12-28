@@ -9,6 +9,8 @@
  * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
  * so production builds drop this module, FakeDrive and the demo audio.
  */
+import type { AudioFile } from '../core/reading/narration';
+import { chapterFileId } from '../core/reading/units';
 import { DEMO_AUTH_CHANNEL, DEMO_AUTH_DB_NAME } from '../platform/web/storageKeys';
 import type { Book, DriveNode } from '../core/types';
 import type { ProgressRecord } from '../core/sync/records';
@@ -97,6 +99,24 @@ export function demoSourcesFor(book: Book, base: string = import.meta.env.BASE_U
     fileId: part.fileId,
     url: `${base}demo/audio/${demoAudioByFile.get(part.fileId) ?? 'chapters.m4b'}`,
   }));
+}
+
+/** The demo's ebooks as they are in its Drive. */
+const demoEbooks = new Map<string, Uint8Array>();
+const demoSounds = new Map<string, string>();
+
+/** The sound inside an ebook, taken out of it: the demo has no service worker that could. */
+function demoNarration(epubId: string, audio: AudioFile[]): PlaySource[] {
+  return audio.map(({ path, at, size }) => {
+    const fileId = chapterFileId(epubId, path);
+    let url = demoSounds.get(fileId);
+    if (!url) {
+      const bytes = demoEbooks.get(epubId)?.slice(at, at + size) ?? new Uint8Array();
+      url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+      demoSounds.set(fileId, url);
+    }
+    return { fileId, url };
+  });
 }
 
 async function defaultLoadAudio(name: DemoAudio): Promise<Uint8Array> {
@@ -188,6 +208,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
     const ebooks = await buildDemoEbooks(bytes, makeCover);
+    for (const { id } of ebooks.children ?? []) demoEbooks.set(id, bytes.get(id)!);
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
       const book = chapterBook(audio.get('vbr-xing.mp3')!, cover.length);
@@ -276,6 +297,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     createScreenLock,
     prepareCover,
     sourcesFor: (book) => demoSourcesFor(book),
+    narrationSources: demoNarration,
   };
   const ctx = await startAppWith({
     platform,

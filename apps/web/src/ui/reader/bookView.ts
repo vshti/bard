@@ -39,6 +39,8 @@ export interface BookView {
   setLook(l: Look): void;
   /** Marks a found text, until the next turn. */
   mark(p: TextPlace, length: number): void;
+  /** Marks what is spoken, on whatever page it is, until told otherwise. */
+  speak(p: TextPlace | null, length?: number): void;
   /** Tells now of a turn that still moves, and of a scroll that has only just ended. */
   settle(): void;
   onShown(cb: (s: Shown, why: Why) => void): void;
@@ -307,6 +309,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     });
     if (opts.quiet) listenToZoom(doc);
     else listenToPulls(doc);
+    if (spoken?.place.chapter === index) paint('bard-spoken', spoken.place, spoken.length);
   };
 
   // ---- marks --------------------------------------------------------------------
@@ -316,6 +319,21 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   function clearMark(): void {
     marked?.highlights?.delete('bard-found');
     marked = null;
+  }
+  let spoken: { place: TextPlace; length: number } | null = null;
+  let spokenOn: Highlights | null = null;
+
+  /** Null where the chapter isn't shown, or the browser knows no marks. */
+  function paint(name: 'bard-found' | 'bard-spoken', p: TextPlace, length: number): Highlights | null {
+    const doc = pager.getContents().find((c) => c.index === p.chapter)?.doc;
+    const view = doc?.defaultView as (Window & { CSS?: Highlights; Highlight?: new (r: Range) => unknown }) | null | undefined;
+    if (!doc?.body || !view?.CSS?.highlights || !view.Highlight) return null;
+    const range = rangeAt(doc.body, p.unit);
+    const end = rangeAt(doc.body, p.unit + length);
+    range.setEnd(end.startContainer, end.startOffset);
+    view.CSS.highlights.set(name, new view.Highlight(range));
+    if (name === 'bard-spoken') spokenOn = view.CSS;
+    return view.CSS;
   }
 
   const onMissing = (e: Event): void => {
@@ -392,14 +410,14 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     },
     mark(p, length) {
       clearMark();
-      const doc = pager.getContents().find((c) => c.index === p.chapter)?.doc;
-      const view = doc?.defaultView as (Window & { CSS?: Highlights; Highlight?: new (r: Range) => unknown }) | null | undefined;
-      if (!doc || !view?.CSS?.highlights || !view.Highlight) return;
-      const range = rangeAt(doc.body, p.unit);
-      const end = rangeAt(doc.body, p.unit + length);
-      range.setEnd(end.startContainer, end.startOffset);
-      marked = view.CSS;
-      marked.highlights!.set('bard-found', new view.Highlight(range));
+      marked = paint('bard-found', p, length);
+    },
+    speak(p, length = 0) {
+      if (spoken && p && spoken.place.chapter === p.chapter && spoken.place.unit === p.unit && spoken.length === length) return;
+      spokenOn?.highlights?.delete('bard-spoken');
+      spokenOn = null;
+      spoken = p && { place: p, length };
+      if (p) paint('bard-spoken', p, length);
     },
     settle,
     onShown: (cb) => void shownListeners.push(cb),

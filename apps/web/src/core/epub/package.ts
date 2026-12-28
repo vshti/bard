@@ -6,6 +6,7 @@
  * ("1984" is a title, not a number) and element prefixes vary between books.
  */
 import { XMLParser } from 'fast-xml-parser';
+import { clockMs, resolvePath as resolve } from './smil';
 import { BadZipError, type ZipFile } from './zip';
 
 export interface EpubPackage {
@@ -55,29 +56,6 @@ async function readXml(zip: ZipFile, path: string): Promise<Node> {
   } catch {
     throw new BadZipError('unreadable XML');
   }
-}
-
-/** An href of the package file as a name in the ZIP. */
-function resolve(packagePath: string, href: string): string {
-  const parts = packagePath.split('/').slice(0, -1);
-  for (const part of href.split('#')[0].split('/')) {
-    if (part === '..') parts.pop();
-    else if (part !== '.' && part !== '') parts.push(part);
-  }
-  return parts.join('/');
-}
-
-const UNIT_MS: Record<string, number> = { h: 3_600_000, min: 60_000, s: 1000, ms: 1 };
-
-/** A SMIL clock value: `h:mm:ss.f`, `mm:ss`, `5.5h`, `30min`, `12s`, `900ms`. */
-function clockMs(value: string): number | undefined {
-  const clock = /^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/.exec(value);
-  if (clock) {
-    const [, h = '0', m, s] = clock;
-    return Math.round((Number(h) * 3600 + Number(m) * 60 + Number(s)) * 1000);
-  }
-  const count = /^(\d+(?:\.\d+)?)(h|min|s|ms)?$/.exec(value);
-  return count ? Math.round(Number(count[1]) * UNIT_MS[count[2] ?? 's']) : undefined;
 }
 
 async function isProtected(zip: ZipFile): Promise<boolean> {

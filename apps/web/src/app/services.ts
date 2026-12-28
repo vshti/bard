@@ -14,6 +14,7 @@ import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
+import { audioCoverId } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EBOOK_KEY_PREFIX } from '../core/reading/ebookFiles';
 import { bookForEdit, type BookForEdit } from './bookForEdit';
@@ -116,6 +117,8 @@ export interface AppServices {
    * later. Rejects, with nothing changed, when it can't be stored.
    */
   saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
+  /** Plan 4.3 Task 8: the cover for listening to a narrated ebook, in the same way. Null: the book's own again. */
+  saveAudioCover(bookId: string, cover: CoverImage | null): Promise<void>;
 }
 
 /** The browser's own, also in the demo: the injected one is for Drive. */
@@ -309,7 +312,7 @@ export function createServices(ctx: AppContext): AppServices {
       const provisional = !!entry && needsReading(entry);
       const raw = books.unedited(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
-      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], provisional });
+      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], audioEdits: edits.all()[audioCoverId(bookId)], provisional });
     },
 
     originalCover: (bookId) => ctx.books.originalCover(bookId),
@@ -326,6 +329,11 @@ export function createServices(ctx: AppContext): AppServices {
 
     async saveBookEdit(bookId, change, cover) {
       await ctx.edits.change(bookId, change, cover);
+      void ctx.syncEdits();
+    },
+
+    async saveAudioCover(bookId, cover) {
+      await ctx.edits.change(audioCoverId(bookId), cover ? {} : { cover: null }, cover ?? undefined);
       void ctx.syncEdits();
     },
   };

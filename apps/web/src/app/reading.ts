@@ -7,6 +7,7 @@ import { get, writable, type Readable } from 'svelte/store';
 import { chapterBody, countChapters, guessChapters } from '../core/reading/bookText';
 import { bookSource } from '../core/reading/bookSource';
 import { NotOnDeviceError, openEbookFiles, type EbookFiles } from '../core/reading/ebookFiles';
+import { buildNarration, Narration, type NarrationTable } from '../core/reading/narration';
 import { ReadingPlace } from '../core/reading/readingPlace';
 import { partsOf, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { driveRangeReader } from '../core/media/rangeReader';
@@ -48,7 +49,7 @@ export interface OpenedBook {
 }
 
 /** Why a book can't be opened. */
-export type Unreadable = 'offline' | 'damaged' | 'fixed' | 'protected' | 'gone';
+export type Unreadable = 'offline' | 'damaged' | 'fixed' | 'protected' | 'gone' | 'silent';
 export class UnreadableError extends Error {
   constructor(readonly why: Unreadable) {
     super(`This book can't be read: ${why}`);
@@ -62,7 +63,14 @@ export interface Reading {
    * and rejects when that can't be done. Rejects with `UnreadableError`.
    */
   open(bookId: string, goTo: (p: FilePlace) => Promise<void>): Promise<OpenedBook>;
-  /** The chapters of the open book, for the sync engine. */
+  /**
+   * Plan 4.3: the narration of a book, open or not: made the first time it is asked for on this device, which reads all
+   * of the book's text and can take a while. Rejects with `UnreadableError`, `silent` when there is nothing to hear.
+   */
+  narrationOf(bookId: string): Promise<Narration>;
+  /** The same if it is at hand already. */
+  heard(bookId: string): Narration | undefined;
+  /** The files of the book by which its places are told apart, if they are known: for the sync engine. */
   partsOf(bookId: string): BookParts | undefined;
   /** The device woke, or Bard came back on the screen. */
   woke(): void;
@@ -84,6 +92,12 @@ export interface ReadingDeps {
   follow(): boolean;
   now(): number;
   flush(): Promise<void>;
+  /** Whether its narration plays: then the place is the voice's. */
+  isSpoken?(bookId: string): boolean;
+  /** Before its place is looked up: what the player still has to store. */
+  beforeStart?(bookId: string): Promise<void>;
+  /** A narration was read. */
+  onNarration?(bookId: string, narration: Narration): void;
 }
 
 /** After a lost connection the rest of the book is fetched again at the next sign of one, or this much later. */
@@ -106,9 +120,9 @@ export function createReading(deps: ReadingDeps): Reading {
     }, ANSWER_MS);
   }
 
-  let open: { bookId: string; place: ReadingPlace; parts(): BookParts; close(): void; fetchRest(): void } | null = null;
+  let open: { bookId: string; found: Found; place: ReadingPlace; parts(): BookParts; close(): void; fetchRest(): void } | null = null;
 
-  async function openBook(bookId: string, goTo: (p: FilePlace) => Promise<void>): Promise<OpenedBook> {
+  async function find(bookId: string): Promise<Found> {
     const book = deps.rawBook(bookId);
     if (!book?.epub) throw new UnreadableError('gone');
     if (deps.rawEntry(bookId)?.ebook?.locked === 'protected') throw new UnreadableError('protected');
@@ -137,32 +151,19 @@ export function createReading(deps: ReadingDeps): Reading {
     if (engine.rendition?.layout === 'pre-paginated') throw new UnreadableError('fixed');
     if (!engine.sections.some((s) => s.linear !== 'no')) throw new UnreadableError('damaged');
     oneLoadAtATime(engine);
-
     const sections = engine.sections.map((s) => ({ path: s.id, aside: s.linear === 'no' }));
-    const isSame = (list: Chapter[] | undefined): list is Chapter[] =>
-      !!list && list.length === sections.length && list.every((c, i) => c.path === sections[i]!.path);
-    const kept = files.chapters;
-    const chapters = writable(isSame(kept) ? { list: kept, counted: true } : { list: guessChapters(files, sections), counted: false });
+    return { book, files, engine, sections, placeOf: placesIn(files, engine, sections) };
+  }
+
+  async function openBook(bookId: string, goTo: (p: FilePlace) => Promise<void>): Promise<OpenedBook> {
+    const found = await find(bookId);
+    const { book, files, engine, sections, placeOf } = found;
+    const { fileId } = book.epub!;
+    const kept = keptChapters(found);
+    const chapters = writable(kept ? { list: kept, counted: true } : { list: guessChapters(files, sections), counted: false });
     const parts = (): BookParts => {
       const { list, counted } = get(chapters);
       return partsOf(fileId, list, counted);
-    };
-
-    const placeOf = async (href: string): Promise<TextPlace | null> => {
-      const found = resolved(engine, href);
-      if (!found || !sections[found.index]) return null;
-      const start = { chapter: found.index, unit: 0 };
-      const id = /#(.+)$/.exec(href)?.[1];
-      if (!id) return start;
-      try {
-        const body = await chapterBody(files, sections[found.index]!.path);
-        const doc = body.ownerDocument;
-        const at = found.anchor(doc) ?? doc.getElementsByName(id)[0];
-        if (!at || typeof at === 'number' || !('nodeType' in at) || !body.contains(at)) return start;
-        return at === body ? start : { chapter: found.index, unit: unitsBefore(body, at.parentNode!, [...at.parentNode!.childNodes].indexOf(at)) };
-      } catch {
-        return start;
-      }
     };
 
     const headingOf = async (from: TextPlace, end: TextPlace): Promise<string | null> => {
@@ -186,7 +187,8 @@ export function createReading(deps: ReadingDeps): Reading {
       reachable: (signal) => deps.drive.reachable(signal),
       now: deps.now,
     });
-    const start = await place.start(deps.known(bookId));
+    await deps.beforeStart?.(bookId);
+    const start = await place.start(deps.known(bookId), { resting: deps.isSpoken?.(bookId) ?? false });
 
     // ---- in the background: the lengths, then the rest of the book for reading without a connection
     const closing = new AbortController();
@@ -198,11 +200,6 @@ export function createReading(deps: ReadingDeps): Reading {
     );
     let fetching = false;
     let again: ReturnType<typeof setTimeout> | undefined;
-    const tellLength = (): void => {
-      const textMs = get(chapters).list.reduce((sum, c) => sum + c.units, 0) * UNIT_MS;
-      // The book may have changed in the library since it was opened: then this isn't its length.
-      if (deps.rawBook(bookId) && deps.index.setTextLength(book, textMs)) deps.addEntry(deps.index.all()[bookId]!);
-    };
     const fetchRest = async (): Promise<void> => {
       if (fetching || closing.signal.aborted) return;
       fetching = true;
@@ -213,7 +210,7 @@ export function createReading(deps: ReadingDeps): Reading {
           await files.rememberChapters(list);
           chapters.set({ list, counted: true });
         }
-        tellLength();
+        tellLength(book, get(chapters).list);
         // Entries that lead into the middle of a chapter, by chapter, so that each is read once.
         const items = get(toc);
         if (items.some((i) => i.href.includes('#'))) {
@@ -243,6 +240,7 @@ export function createReading(deps: ReadingDeps): Reading {
 
     const mine = {
       bookId,
+      found,
       place,
       parts,
       fetchRest: () => void fetchRest(),
@@ -262,9 +260,84 @@ export function createReading(deps: ReadingDeps): Reading {
     return { book, files, engine, chapters, toc, place, start, placeOf, headingOf, close: mine.close };
   }
 
+  // ---- the narration (plan 4.3): of the book asked for last, and of the one that plays
+  const narrated = new Map<string, { key: string; at: Narration | null; coming: Promise<Narration> }>();
+  const keyOf = (bookId: string): string => {
+    const book = deps.rawBook(bookId);
+    return book ? partsKeyOf(book) : '';
+  };
+  const heard = (bookId: string): Narration | undefined => {
+    const n = narrated.get(bookId);
+    return (n?.key === keyOf(bookId) && n.at) || undefined;
+  };
+
+  async function readNarration(bookId: string): Promise<Narration> {
+    const isOpen = open?.bookId === bookId ? open.found : null;
+    const found = isOpen && partsKeyOf(isOpen.book) === keyOf(bookId) ? isOpen : await find(bookId);
+    const { book, files, engine, sections, placeOf } = found;
+    try {
+      // Its sound would be looked for at the places of the older version.
+      if (files.isOld) throw new NotOnDeviceError();
+      let table: NarrationTable | null | undefined = await files.narration();
+      const isFit = table?.chapters.length === sections.length && table.chapters.every((c, i) => c.path === sections[i]!.path);
+      if (!isFit) {
+        const { signal } = new AbortController();
+        let chapters = keptChapters(found);
+        if (!chapters) {
+          chapters = await countChapters(files, sections, signal);
+          await files.rememberChapters(chapters);
+        }
+        const toc: Array<{ title: string; place: TextPlace }> = [];
+        for (const { title, href, place } of tocOf(engine, sections.length)) {
+          toc.push({ title, place: href.includes('#') ? ((await placeOf(href)) ?? place) : place });
+        }
+        const smils = engine.sections.flatMap((s) => (s.mediaOverlay ? [s.mediaOverlay.href] : []));
+        table = await buildNarration({ files, chapters, smils, toc, signal });
+        if (table) await files.rememberNarration(table);
+        tellLength(book, chapters);
+      }
+      if (!table) throw new UnreadableError('silent');
+      return new Narration(book.epub!.fileId, table);
+    } catch (err) {
+      if (err instanceof UnreadableError) throw err;
+      throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
+    } finally {
+      if (found !== isOpen) engine.destroy();
+    }
+  }
+
+  function narrationOf(bookId: string): Promise<Narration> {
+    const key = keyOf(bookId);
+    const kept = narrated.get(bookId);
+    if (kept?.key === key) return kept.coming;
+    const mine = { key, at: null as Narration | null, coming: readNarration(bookId) };
+    for (const id of [...narrated.keys()]) if (!deps.isSpoken?.(id)) narrated.delete(id);
+    narrated.set(bookId, mine);
+    mine.coming = mine.coming.then(
+      (narration) => {
+        mine.at = narration;
+        if (narrated.get(bookId) === mine) deps.onNarration?.(bookId, narration);
+        return narration;
+      },
+      (err: unknown) => {
+        if (narrated.get(bookId) === mine) narrated.delete(bookId); // to be tried again
+        throw err;
+      },
+    );
+    return mine.coming;
+  }
+
+  /** The book may have changed in the library since it was opened: then this isn't its length. */
+  function tellLength(book: Book, chapters: Chapter[]): void {
+    const textMs = chapters.reduce((sum, c) => sum + c.units, 0) * UNIT_MS;
+    if (deps.rawBook(book.id) && deps.index.setTextLength(book, textMs)) deps.addEntry(deps.index.all()[book.id]!);
+  }
+
   return {
     open: openBook,
-    partsOf: (bookId) => (open?.bookId === bookId ? open.parts() : undefined),
+    narrationOf,
+    heard,
+    partsOf: (bookId) => heard(bookId)?.parts ?? (open?.bookId === bookId ? open.parts() : undefined),
     woke() {
       open?.place.woke();
       open?.fetchRest();
@@ -276,6 +349,40 @@ export function createReading(deps: ReadingDeps): Reading {
       open?.fetchRest();
     },
     close: () => open?.close(),
+  };
+}
+
+/** A book's EPUB, opened. */
+interface Found {
+  book: Book;
+  files: EbookFiles;
+  engine: EPUB;
+  sections: Array<{ path: string; aside: boolean }>;
+  placeOf(href: string): Promise<TextPlace | null>;
+}
+
+/** The chapters' lengths from an earlier time, if they are of these chapters. */
+function keptChapters({ files, sections }: Found): Chapter[] | null {
+  const list = files.chapters;
+  return list && list.length === sections.length && list.every((c, i) => c.path === sections[i]!.path) ? list : null;
+}
+
+function placesIn(files: EbookFiles, engine: EPUB, sections: Found['sections']): Found['placeOf'] {
+  return async (href) => {
+    const found = resolved(engine, href);
+    if (!found || !sections[found.index]) return null;
+    const start = { chapter: found.index, unit: 0 };
+    const id = /#(.+)$/.exec(href)?.[1];
+    if (!id) return start;
+    try {
+      const body = await chapterBody(files, sections[found.index]!.path);
+      const doc = body.ownerDocument;
+      const at = found.anchor(doc) ?? doc.getElementsByName(id)[0];
+      if (!at || typeof at === 'number' || !('nodeType' in at) || !body.contains(at)) return start;
+      return at === body ? start : { chapter: found.index, unit: unitsBefore(body, at.parentNode!, [...at.parentNode!.childNodes].indexOf(at)) };
+    } catch {
+      return start;
+    }
   };
 }
 

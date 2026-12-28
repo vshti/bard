@@ -18,6 +18,7 @@ export type { Settings } from '../../core/sync/settingsStore';
 export type { AuthState, DownloadStatus, KeyValueStore, PlaySource } from '../../platform/types';
 export type { ControllerState, PositionMove } from '../../core/player/controller';
 
+import type { Place } from '../../core/sync/place';
 import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
@@ -53,7 +54,9 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
-import type { Reading } from '../../app/reading';
+import type { Reading, Unreadable } from '../../app/reading';
+import { isHeard } from '../../core/reading/units';
+import type { Voice } from '../../app/voice';
 import { readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
@@ -65,6 +68,7 @@ import { resetServiceWorker, StreamingUnavailableError } from '../../app/service
 export { DEFAULT_SETTINGS };
 export { applyTint, applyTintFromBlob, applyBookTint, applyBookTintFromBlob, DEFAULT_TINT, dominantColors, placeholderGradient } from '../theme/coverTint';
 
+import { audioCoverId } from '../../core/library/edits';
 import type { CoverLook } from '../coverLook';
 import type { SignInError } from '../signInErrors';
 import type { DeviceIdentity } from '../../app/device';
@@ -139,10 +143,16 @@ export const volumeRev: Writable<number> = writable(0);
 export const editingBookId: Writable<string | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);
+/** Plan 4.3: the narrated ebook that was tapped for the first time (`AskHow`), or null. */
+export const askedHow: Writable<string | null> = writable(null);
+/** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
+export const listenNotice: Writable<{ book: Book; what: 'getting' | Unreadable } | null> = writable(null);
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
 export const coverUrls: Writable<Record<string, string>> = writable({});
+/** Plan 4.3 Task 8: the id of the cover that shows while the book is heard. */
+export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
 /** Plan 4.1 Task 5: set together with `coverUrls` when it is known, else a little later. */
 export const coverLooks: Writable<Record<string, CoverLook>> = writable({});
 /** Plan 1.2 Task 13: the last failed sign-in, shown on Setup step 2 until Sign in is pressed again. */
@@ -266,6 +276,8 @@ export interface AppContext {
   controller: PlayerController;
   /** Plan 4.2: the ebook that is open for reading. */
   reading: Reading;
+  /** Plan 4.3: the narration of the ebook that is open for reading. */
+  voice: Voice;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */
@@ -301,8 +313,11 @@ export interface AppContext {
    * `onProgress` counts the folders listed by scans.
    */
   refreshLibrary(onProgress?: (foldersDone: number) => void): Promise<boolean>;
-  /** Rejects for an ebook. `toLook`: only to look at it, so a book that is open stays as it is, and Drive is not asked. */
-  openBook(book: Book, opts?: { toLook?: boolean }): Promise<ControllerOpenResult>;
+  /**
+   * Opens a book in the player; an ebook for its narration. `toLook`: only to look at it, so a book that is open stays as
+   * it is, and Drive is not asked. `at`: at this place, which the ebook's reader has, without asking Drive.
+   */
+  openBook(book: Book, opts?: { toLook?: boolean; at?: Place }): Promise<ControllerOpenResult>;
   /** Something else was tapped: a book that is still on its way to the player does not come to it. */
   dropOpening(): void;
   /** A8: ensure index entries + covers, continue-book first, concurrency 2. */
@@ -381,6 +396,23 @@ export function isReady(book: Book): boolean {
   return state?.bookId === book.id && !state.awaitingDecision;
 }
 
+type As = 'read' | 'listen';
+const usedKey = (bookId: string): string => `used-as/${bookId}`;
+
+/** Plan 4.3: for the next tap on it, on this device. */
+export function noteUse(ctx: Pick<AppContext, 'local'>, bookId: string, as: As): void {
+  void ctx.local.set(usedKey(bookId), as).catch(() => {});
+}
+
+/** As it was last used here, else as its place was made elsewhere. Null: nobody knows. */
+async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
+  const used = await ctx.local.get<unknown>(usedKey(bookId)).catch(() => undefined);
+  if (used === 'read' || used === 'listen') return used;
+  const record = get(progressByBook)[bookId];
+  if (!record?.partFileId) return null;
+  return isHeard({ partFileId: record.partFileId }) ? 'listen' : 'read';
+}
+
 /** Counts the calls of `openAndShow`: the last one is what the listener wants to see. */
 let lastTap = 0;
 
@@ -391,19 +423,28 @@ let lastTap = 0;
  * no service worker can serve audio the user stays put — the banner says why.
  * An ebook opens for reading; where that can't be, its sheet says why.
  */
-export async function openAndShow(book: Book, { plays = true } = {}): Promise<void> {
+export async function openAndShow(book: Book, { plays = true, as = undefined as As | undefined } = {}): Promise<void> {
   const tap = ++lastTap;
   const ctx = getAppContext();
+  listenNotice.set(null);
   const wasThere = !!get(library).books[book.id];
   /** Its library folder was removed while it was opening: there is nothing to play or show. */
   const isGone = () => wasThere && !get(library).books[book.id];
   if (isEbook(book)) {
-    ctx?.dropOpening();
-    if (get(platformHas).reader && !get(indexEntries)[book.id]?.ebook?.locked) {
-      location.hash = readerHash(book.id);
+    const entry = get(indexEntries)[book.id];
+    if (!ctx || !get(platformHas).reader || entry?.ebook?.locked) {
+      ctx?.dropOpening();
+      return shownEbook.set(book.id);
+    }
+    const how = as ?? (await lastUsed(ctx, book.id)) ?? (entry?.ebook?.narrated ? null : 'read');
+    if (tap !== lastTap) return;
+    if (how !== 'listen') {
+      ctx.dropOpening();
+      if (how === null) askedHow.set(book.id);
+      else location.hash = readerHash(book.id);
       return;
     }
-    return shownEbook.set(book.id);
+    listenNotice.set({ book, what: 'getting' });
   }
   if (ctx) {
     // Whoever goes to another screen while the book loads stays there.
@@ -420,13 +461,18 @@ export async function openAndShow(book: Book, { plays = true } = {}): Promise<vo
       // C1: a later tap overtook this open; that tap navigates.
       if (result.kind === 'superseded' || tap !== lastTap || isGone()) return;
       if (plays) void ctx.controller.playOpened(book.id);
+      if (isEbook(book)) noteUse(ctx, book.id, 'listen');
     } catch (err) {
       if (err instanceof StreamingUnavailableError) return;
+      if (err instanceof Error && 'why' in err && tap === lastTap && isEbook(book)) {
+        return listenNotice.set({ book, what: err.why as Unreadable });
+      }
       // Plan 3.1: said where the listener is, unless the book is there after all.
       if ((ctx.handover || err instanceof PlaceNotSavedError) && !isReady(book)) return;
       // Other failures: the player screen shows its empty/error state.
     } finally {
       window.removeEventListener('hashchange', onHashChange);
+      if (tap === lastTap) listenNotice.update((n) => (n?.what === 'getting' ? null : n));
     }
     if (tap !== lastTap || left || isGone() || location.hash !== from) return;
   }

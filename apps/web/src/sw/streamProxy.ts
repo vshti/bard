@@ -3,6 +3,8 @@
  *
  * Two URL shapes, both absolute under the app base path (`import.meta.env.BASE_URL`):
  *   <base>stream/<fileId>?ext=<ext>&size=<bytes>  → proxy to Drive, forwarding Range
+ *   …&at=<n>&size=<n>                             → a sound inside an EPUB (plan 4.3): that piece of the file, as if
+ *                                                   it were a file of its own; with &packed=<n> it is unpacked first
  *   <base>local/<bookId>/<fileId>?ext=<ext>       → serve an OPFS blob, ranged via blob.slice
  *
  * Pure Request/Response in, Request/Response out — no service-worker globals — so it
@@ -24,10 +26,13 @@ const CONTENT_TYPES: { [ext: string]: string | undefined } = {
   mp3: 'audio/mpeg',
   m4b: 'audio/mp4',
   m4a: 'audio/mp4',
+  mp4: 'audio/mp4',
   aac: 'audio/aac',
   ogg: 'audio/ogg',
+  oga: 'audio/ogg',
   opus: 'audio/ogg',
   flac: 'audio/flac',
+  wav: 'audio/wav',
 };
 
 export function contentTypeForExt(ext: string): string | undefined {
@@ -69,6 +74,97 @@ export async function handleStream(req: Request, deps: StreamDeps): Promise<Resp
   return new Response(null, { status: 404 });
 }
 
+/** One forced refresh and one retry when the page's token is stale (Review Focus 1). */
+async function askDrive(fileId: string, range: string | null, deps: StreamDeps): Promise<Response> {
+  const once = async (token: string): Promise<Response> => {
+    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+    if (range) headers.Range = range;
+    // Call fetch on its own, not as `deps.fetch(...)`: native fetch throws
+    // "Illegal invocation" when `this` is another object.
+    const fetchFn = deps.fetch;
+    return fetchFn(`${DRIVE_MEDIA_URL}${encodeURIComponent(fileId)}?alt=media`, { headers });
+  };
+  const res = await once(await deps.getToken());
+  return res.status === 401 ? once(await deps.getToken(true)) : res;
+}
+
+/** A packed sound is unpacked whole, in memory: no larger than this, packed and unpacked. */
+export const MOST_PACKED = 64 * 1024 * 1024;
+const MOST_UNPACKED = 2 * MOST_PACKED;
+/** The one that plays, and the one after or before it. */
+const MOST_KEPT = 2;
+const unpacked = new Map<string, Promise<Blob>>();
+
+const whole = (value: string | null): number | null => (value !== null && /^\d{1,15}$/.test(value) ? Number(value) : null);
+
+/** A sound inside an EPUB. Where it lies comes from the book, so nothing but its own bytes is ever asked for. */
+async function proxyInside(req: Request, url: URL, fileId: string, deps: StreamDeps): Promise<Response> {
+  const query = url.searchParams;
+  const at = whole(query.get('at'));
+  const size = whole(query.get('size'));
+  const packed = query.has('packed') ? whole(query.get('packed')) : undefined;
+  if (at === null || !size || packed === null || packed === 0) return new Response(null, { status: 400 });
+
+  const headers = new Headers({ 'Accept-Ranges': 'bytes' });
+  headers.set('Content-Type', contentTypeForExt(query.get('ext') ?? '') ?? 'application/octet-stream');
+  const range = req.headers.get('Range');
+  const piece = range ? parseRange(range, size) : { start: 0, end: size - 1 };
+  if (!piece) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+  const { start, end } = piece;
+  headers.set('Content-Length', String(end - start + 1));
+  if (range) headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  const status = range ? 206 : 200;
+
+  if (packed !== undefined) {
+    if (packed > MOST_PACKED || size > MOST_UNPACKED) return new Response(null, { status: 413 });
+    const blob = await unpack(fileId, { at, size, packed }, deps);
+    return blob instanceof Response ? blob : new Response(blob.slice(start, end + 1), { status, headers });
+  }
+  const res = await askDrive(fileId, `bytes=${at + start}-${at + end}`, deps);
+  if (!res.ok) return res;
+  // A 200 is the whole EPUB.
+  return res.status === 206 ? new Response(res.body, { status, headers }) : new Response(null, { status: 502 });
+}
+
+/** Two requests for one sound wait for the same answer. */
+async function unpack(fileId: string, { at, size, packed }: { at: number; size: number; packed: number }, deps: StreamDeps): Promise<Blob | Response> {
+  const key = `${fileId}/${at}/${packed}/${size}`;
+  let failed: Response | null = null;
+  let blob = unpacked.get(key);
+  unpacked.delete(key);
+  blob ??= (async () => {
+    const res = await askDrive(fileId, `bytes=${at}-${at + packed - 1}`, deps);
+    if (res.status !== 206 || !res.body) {
+      failed = res.ok ? new Response(null, { status: 502 }) : res;
+      throw new Error('not given');
+    }
+    const parts: Array<Uint8Array<ArrayBuffer>> = [];
+    let length = 0;
+    const reader = res.body.pipeThrough(new DecompressionStream('deflate-raw') as ReadableWritablePair<Uint8Array<ArrayBuffer>, Uint8Array>).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > size) {
+        void reader.cancel().catch(() => {});
+        throw new Error('longer than it says');
+      }
+      parts.push(value);
+    }
+    if (length !== size) throw new Error('shorter than it says');
+    return new Blob(parts);
+  })();
+  // Last in the list: used last.
+  unpacked.set(key, blob);
+  while (unpacked.size > MOST_KEPT) unpacked.delete(unpacked.keys().next().value!);
+  try {
+    return await blob;
+  } catch {
+    if (unpacked.get(key) === blob) unpacked.delete(key);
+    return failed ?? new Response(null, { status: 502 });
+  }
+}
+
 async function proxyDrive(
   req: Request,
   url: URL,
@@ -77,24 +173,10 @@ async function proxyDrive(
 ): Promise<Response> {
   const ext = url.searchParams.get('ext') ?? '';
   const size = url.searchParams.get('size');
+  if (url.searchParams.has('at')) return proxyInside(req, url, fileId, deps);
   const range = req.headers.get('Range');
 
-  const driveFetch = async (token: string): Promise<Response> => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-    if (range) headers.Range = range;
-    // Call fetch on its own, not as `deps.fetch(...)`: native fetch throws
-    // "Illegal invocation" when `this` is another object.
-    const fetchFn = deps.fetch;
-    return fetchFn(`${DRIVE_MEDIA_URL}${encodeURIComponent(fileId)}?alt=media`, { headers });
-  };
-
-  let token = await deps.getToken();
-  let res = await driveFetch(token);
-  if (res.status === 401) {
-    // Review Focus 1: the page's token may be stale; force one refresh and retry once.
-    token = await deps.getToken(true);
-    res = await driveFetch(token);
-  }
+  const res = await askDrive(fileId, range, deps);
   if (!res.ok) return res;
 
   const headers = new Headers();

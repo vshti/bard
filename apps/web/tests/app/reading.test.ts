@@ -3,7 +3,7 @@
 import { get } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createReading, type OpenedBook, type Reading } from '../../src/app/reading';
-import { makeEpub, type EpubOptions } from '../../src/dev/makeEpub';
+import { makeEpub, smilOf, type EpubOptions } from '../../src/dev/makeEpub';
 import type { IndexEntry } from '../../src/core/library/index';
 import { SyncEngine } from '../../src/core/sync/syncEngine';
 import type { Book } from '../../src/core/types';
@@ -19,13 +19,13 @@ const THREE: EpubOptions = {
   ],
 };
 
-interface Bench { reading: Reading; local: Kv; reads: number; online: boolean; hangs?: boolean; entries: Record<string, IndexEntry>; flush: ReturnType<typeof vi.fn> }
+interface Bench { book: Book; reading: Reading; local: Kv; reads: number; online: boolean; hangs?: boolean; speaks?: string | null; entries: Record<string, IndexEntry>; flush: ReturnType<typeof vi.fn> }
 let bench: Bench;
 async function set(options: EpubOptions = THREE, entry: Partial<NonNullable<IndexEntry['ebook']>> = {}): Promise<Bench> {
   const bytes = await makeEpub(options);
   const local = new Kv();
   const book = { id: 'b', title: 'Three', parts: [], epub: { fileId: 'f', modifiedTime: 't1', size: bytes.length } } as unknown as Book;
-  const b = (bench = { local, reads: 0, online: true, entries: {}, flush: vi.fn(async () => {}) } as unknown as Bench);
+  const b = (bench = { book, local, reads: 0, online: true, entries: {}, flush: vi.fn(async () => {}) } as unknown as Bench);
   b.entries.b = { bookId: 'b', ebook: { narrated: false, ...entry } } as unknown as IndexEntry;
   const store = { get: async () => { throw new TypeError('offline'); }, put: async () => { throw new TypeError('offline'); }, list: async () => { throw new TypeError('offline'); } };
   const asked = <T,>(answer: T): T => {
@@ -49,9 +49,19 @@ async function set(options: EpubOptions = THREE, entry: Partial<NonNullable<Inde
     follow: () => true,
     now: () => Date.now(),
     flush: b.flush as never,
+    isSpoken: (id) => b.speaks === id,
   });
   return b;
 }
+const TOLD: EpubOptions = {
+  title: 'Told',
+  narrationMs: 5000,
+  files: { 'a.mp3': new Uint8Array(500), 'b.mp3': new Uint8Array(500) },
+  chapters: [
+    { path: 'one.xhtml', title: 'One', body: '<h1>One</h1><p id="s1">First words.</p>', smil: smilOf('one.xhtml', 'a.mp3', [['s1', 0, 2]]) },
+    { path: 'two.xhtml', title: 'Two', body: '<p id="s1">More words.</p><p id="s2">Last words.</p>', smil: smilOf('two.xhtml', 'b.mp3', [['s1', 0, 1], ['s2', 1, 3]]) },
+  ],
+};
 const open = (id = 'b'): Promise<OpenedBook> => bench.reading.open(id, async () => {});
 afterEach(() => bench?.reading.close());
 
@@ -152,5 +162,60 @@ describe('what can not be opened says why', () => {
   it('not in the library', async () => {
     await set();
     await expect(open('x')).rejects.toMatchObject({ why: 'gone' });
+  });
+});
+
+describe('the narration', () => {
+  const why = (p: Promise<unknown>): Promise<unknown> => p.then(() => 'read', (e: { why?: string }) => e.why);
+
+  it('is made once, for a book that is closed, and kept for later', async () => {
+    await set(TOLD);
+    const first = bench.reading.narrationOf('b');
+    expect(bench.reading.heard('b')).toBeUndefined();
+    expect(bench.reading.narrationOf('b')).toBe(first);
+    const n = await first;
+    expect(n.count).toBe(3);
+    expect(n.chapters.map((c) => c.title)).toEqual(['One', 'Two']);
+    expect(n.parts.parts.map((p) => p.durationMs)).toEqual([2000, 3000]);
+    expect(bench.reading.heard('b')).toBe(n);
+    expect(bench.reading.partsOf('b')).toBe(n.parts);
+  });
+
+  it('without a connection it says so, and the next try can do it; from what is kept it needs none', async () => {
+    await set(TOLD);
+    bench.online = false;
+    expect(await why(bench.reading.narrationOf('b'))).toBe('offline');
+    bench.online = true;
+    const opened = await open();
+    expect(await why(bench.reading.narrationOf('b'))).toBe('read');
+    opened.close();
+    expect((await bench.local.keys('ebook/b/')).some((k) => k.endsWith('/narration'))).toBe(true);
+    expect(opened.book.id).toBe('b');
+  });
+
+  it('of a book without one: silent', async () => {
+    await set();
+    expect(await why(bench.reading.narrationOf('b'))).toBe('silent');
+    expect(await why(bench.reading.narrationOf('other'))).toBe('gone');
+  });
+
+  it('of the book that plays stays, whatever else is asked for', async () => {
+    await set(TOLD);
+    await bench.reading.narrationOf('b');
+    bench.speaks = 'b';
+    await why(bench.reading.narrationOf('other'));
+    expect(bench.reading.heard('b')).toBeDefined();
+    bench.speaks = null;
+    await why(bench.reading.narrationOf('other'));
+    expect(bench.reading.heard('b')).toBeUndefined();
+  });
+
+  it('is not used for another version of the book', async () => {
+    await set(TOLD);
+    await bench.reading.narrationOf('b');
+    bench.book.epub!.modifiedTime = 't2';
+    expect(bench.reading.heard('b')).toBeUndefined();
+    bench.online = false;
+    expect(await why(bench.reading.narrationOf('b'))).toBe('offline');
   });
 });

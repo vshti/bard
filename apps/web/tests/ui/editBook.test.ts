@@ -486,6 +486,53 @@ describe('closing', () => {
   });
 });
 
+describe('the cover for listening (plan 4.3 Task 8)', () => {
+  const audio = () => screen.getByRole('img', { name: 'Current audiobook cover' });
+  const saveAudioCover = vi.fn(async () => {});
+  beforeEach(() => {
+    saveAudioCover.mockClear();
+    Object.assign((h.ctx as { services: object }).services, { saveAudioCover });
+  });
+
+  it('only a narrated ebook has one', async () => {
+    await open();
+    expect(screen.queryByText('Audiobook cover')).toBeNull();
+  });
+
+  it('is the book’s until one is chosen; each is sent by itself', async () => {
+    bookForEdit.mockResolvedValue(loaded({ ebook: true, audioCover: { edited: false } }));
+    await open();
+    expect(audio()).toHaveAttribute('src', 'blob:shown');
+    expect(reset('audiobook cover')).toBeDisabled();
+    await press('Change audiobook cover');
+    expect(screen.getByRole('dialog', { name: 'Change audiobook cover' })).toBeVisible();
+    await fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'x.jpg')] } });
+    await waitFor(() => expect(audio()).toHaveAttribute('src', 'blob:preview-1'));
+    await press('Back');
+    expect(cover()).toHaveAttribute('src', 'blob:shown');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change audiobook cover' })).toHaveFocus());
+    await press('Save');
+    await waitFor(() => expect(saveAudioCover).toHaveBeenCalledWith('rbw', jpeg(1)));
+    expect(sent()).toEqual([[{}]]);
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(urls.size).toBe(0);
+  });
+
+  it('Reset shows the book’s cover, also one that was just chosen', async () => {
+    coverUrls.set({ rbw: 'blob:shown', 'rbw!audio': 'blob:heard' });
+    bookForEdit.mockResolvedValue(loaded({ ebook: true, audioCover: { edited: true } }));
+    await open();
+    expect(audio()).toHaveAttribute('src', 'blob:heard');
+    await press('Reset audiobook cover');
+    expect(audio()).toHaveAttribute('src', 'blob:shown');
+    await choose();
+    await waitFor(() => expect(audio()).toHaveAttribute('src', 'blob:preview-1'));
+    await press('Save');
+    await waitFor(() => expect(saveAudioCover).toHaveBeenCalledWith('rbw', null));
+    expect(sent()).toEqual([[{}, jpeg(1)]]);
+  });
+});
+
 describe('cover', () => {
   it('a chosen image is only shown until Save, then sent', async () => {
     await open();

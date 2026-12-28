@@ -5,7 +5,8 @@
  */
 import type { KeyValueStore } from '../../platform/types';
 import { DriveApiError } from '../drive/driveClient';
-import { BadZipError, openZip, type ZipFile } from '../epub/zip';
+import { BadZipError, openZip, type Located, type ZipFile } from '../epub/zip';
+import type { NarrationTable } from './narration';
 import type { RangeReader } from '../media/rangeReader';
 import type { Chapter } from './units';
 
@@ -31,6 +32,8 @@ interface List {
 }
 
 export interface EbookFiles {
+  /** What is kept is of an older version, and the new one can't be had now. */
+  readonly isOld: boolean;
   has(path: string): boolean;
   size(path: string): number;
   text(path: string): Promise<string>;
@@ -43,6 +46,11 @@ export interface EbookFiles {
   /** The chapters' lengths, from an earlier time. */
   readonly chapters: Chapter[] | undefined;
   rememberChapters(chapters: Chapter[]): Promise<void>;
+  /** Where a file's bytes are in the EPUB, for its sound. Needs a connection. */
+  locate(path: string): Promise<Located>;
+  /** The table of the narration, from an earlier time. */
+  narration(): Promise<NarrationTable | undefined>;
+  rememberNarration(table: NarrationTable): Promise<void>;
 }
 
 const extensionOf = (path: string): string => /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? '';
@@ -92,6 +100,7 @@ export async function openEbookFiles(
   const { local } = deps;
   const base = `${EBOOK_KEY_PREFIX}${book.id}/`;
   const listKey = `${base}list`;
+  const narrationKey = `${base}narration`;
   const fileKey = (path: string): string => `${base}f/${path}`;
   let opening: Promise<ZipFile> | null = null;
   const zip = (): Promise<ZipFile> =>
@@ -109,6 +118,7 @@ export async function openEbookFiles(
     try {
       const now = await zip();
       for (const path of kept) await local.del(fileKey(path));
+      await local.del(narrationKey);
       kept.clear();
       list = { schemaVersion: 1, key: book.key, files: now.names().map((n) => [n, now.size(n)]), usedAt: 0 };
     } catch (err) {
@@ -150,6 +160,7 @@ export async function openEbookFiles(
   }
 
   return {
+    isOld: old,
     has: (path) => nameOf(path) !== undefined,
     size: (path) => files.get(nameOf(path) ?? '') ?? 0,
     text: async (path) => textFrom(await read(path, true)),
@@ -161,6 +172,21 @@ export async function openEbookFiles(
       list!.chapters = chapters;
       await store();
     },
+    async locate(path) {
+      const name = nameOf(path);
+      if (name === undefined) throw new BadZipError('entry missing');
+      if (old) throw new NotOnDeviceError();
+      try {
+        return await (await zip()).locate(name);
+      } catch (err) {
+        throw isAnswer(err) ? err : new NotOnDeviceError();
+      }
+    },
+    async narration() {
+      const table = await local.get<NarrationTable>(narrationKey).catch(() => undefined);
+      return table?.v === 1 ? table : undefined;
+    },
+    rememberNarration: (table) => local.set(narrationKey, table).catch(() => {}),
     async keep(signal) {
       if (old) return;
       let sum = 0;
@@ -201,5 +227,6 @@ async function dropOldest(local: KeyValueStore, current: string): Promise<void> 
 export async function dropEbook(local: KeyValueStore, bookId: string): Promise<void> {
   const base = `${EBOOK_KEY_PREFIX}${bookId}/`;
   for (const key of await local.keys(`${base}f/`)) await local.del(key);
+  await local.del(`${base}narration`);
   await local.del(`${base}list`);
 }

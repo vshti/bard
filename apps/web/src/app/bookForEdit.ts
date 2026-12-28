@@ -14,6 +14,8 @@ export interface BookForEdit {
   series: { original: SeriesRef | null; current: SeriesRef | null };
   seriesIndex: { original: number | null; current: number | null };
   coverEdited: boolean;
+  /** Plan 4.3: of a narrated ebook, for the player: whether it has one of its own. */
+  audioCover?: { edited: boolean };
   /** Every series that shows now, and the book's original one. Nested ones as `Fantasy › Woodland`. */
   seriesOptions: Array<{ id: string; label: string; title: string; topLevel: boolean }>;
   /**
@@ -75,6 +77,8 @@ export function bookForEdit(
     shown: Library;
     entry: IndexEntry | undefined;
     edits: BookEdits | undefined;
+    /** Of `audioCoverId`. */
+    audioEdits?: BookEdits;
     /** The entry is a guess that a reading will replace, so its chapters are not to be named. */
     provisional: boolean;
   },
@@ -96,6 +100,7 @@ export function bookForEdit(
     // As above: this is the number the series page shows and sorts by.
     seriesIndex: { original: book.seriesIndex, current: shown.books[bookId]?.seriesIndex ?? null },
     coverEdited: editedCover(edits) !== '',
+    ...(from.entry?.ebook?.narrated ? { audioCover: { edited: editedCover(from.audioEdits) !== '' } } : {}),
     seriesOptions: seriesOptions(raw, shown, series.original),
     chapters:
       known

@@ -11,6 +11,7 @@ import type { IndexEntry } from '../library';
 export const SAME_PLACE_MS = 30_000;
 
 export interface Place {
+  /** Of an ebook always the time in its text, also when the place is one in its sound (plan 4.3). */
   bookPositionMs: number;
   /**
    * Absent when only the time in the book is known (bookmarks of older
@@ -29,6 +30,16 @@ type Parts = Array<{ fileId: string; durationMs: number }>;
 export interface BookParts {
   parts: Parts;
   read: boolean;
+  /** Plan 4.3, of an ebook: a place in its other form, as one in these files. Unchanged when it is one, or can't be told. */
+  translate?(p: Place): Place;
+  /** With `translate`: as a record holds a place in these files. */
+  stored?(p: FilePlace): FilePlace;
+  /** False when much of the book comes after the end of these files, so that hearing it all doesn't finish it. */
+  whole?: boolean;
+  /** Whether nothing in these files comes after this place of the other form. */
+  over?(p: Place): boolean;
+  /** The files that places of two forms are compared in. Absent: these. */
+  finer?: BookParts;
 }
 
 export function partsOfEntry(e: Pick<IndexEntry, 'parts' | 'unread' | 'durationEstimated'>): BookParts {
@@ -81,6 +92,19 @@ export function findPlace(p: Place, parts: Parts): FoundPlace {
   return { partIndex: 0, offsetMs: 0, gone: true };
 }
 
+/** `findPlace` for a place of either form. */
+export function findIn(p: Place, book: BookParts): FoundPlace {
+  const found = findPlace(p, book.parts);
+  if (!found.gone || !book.translate) return found;
+  const there = book.translate(p);
+  if (there !== p) return findPlace(there, book.parts);
+  // In neither form: the time is one in the text.
+  const near = book.finer && findPlace(p, book.finer.parts);
+  const fileId = near && book.finer!.parts[near.partIndex]?.fileId;
+  if (!near || !fileId) return found;
+  return { ...findPlace(book.translate({ ...p, partFileId: fileId, partOffsetMs: near.offsetMs }), book.parts), gone: true };
+}
+
 /**
  * The time in the book of a part and an offset. Past the stored length it
  * stays just inside the file, so nothing on screen runs ahead of the sound.
@@ -100,9 +124,22 @@ export function bookMsOf(p: Place, parts: Parts | undefined): number {
   return bookMsAt(partIndex, offsetMs, parts);
 }
 
+/** The same for a place of either form. */
+export function bookMsIn(p: Place, book: BookParts): number {
+  if (book.parts.length === 0) return p.bookPositionMs;
+  const { partIndex, offsetMs } = findIn(p, book);
+  return bookMsAt(partIndex, offsetMs, book.parts);
+}
+
 /** How far apart two places are; null when that can't be told, so they count as different. */
 export function placeDistance(a: Place, b: Place, book?: BookParts): number | null {
   if (!isWhole(a) || !isWhole(b)) return null;
+  if (book?.translate && a.partFileId !== b.partFileId && (indexOf(a, book.parts) < 0 || indexOf(b, book.parts) < 0)) {
+    // Not both in these files: by the text, where a page and the first spoken words are two places.
+    const { finer, ...own } = book.finer ?? book;
+    const to = own.translate ?? ((p: Place) => p);
+    return placeDistance(to(a), to(b), { parts: own.parts, read: own.read });
+  }
   const parts = book?.parts ?? [];
   const fileOf = (p: Place): string => (isStart(p) ? (parts[0]?.fileId ?? '') : p.partFileId!);
   const offset = (p: Place): number => p.partOffsetMs ?? 0;

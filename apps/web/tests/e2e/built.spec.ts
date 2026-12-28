@@ -2,6 +2,8 @@
  * Plan 4.2 Task 1: the finished build, with its content policy. Demo mode on
  * `vite preview`, on a port of its own.
  */
+import { readFileSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { ATTACKS, rawChapter } from '../../src/dev/hostileEpub';
 import { gotoDemo, openBook } from './helpers';
@@ -87,4 +89,69 @@ test('an ebook is read, searched and dressed under the policy, without one repor
   await font;
   await page.waitForTimeout(300);
   expect(reports).toEqual([]);
+});
+
+/** Plan 4.3 Task 9: what no demo shows, as it has no service worker: a sound that lies inside a file in Drive. */
+test('the service worker gives a sound out of the middle of an EPUB, stored and packed, and jumps in it', async ({ page, context }) => {
+  const mp3 = readFileSync('demo/audio/cbr-no-xing.mp3').subarray(0, 1_500_000);
+  const packed = deflateRawSync(mp3);
+  const before = Buffer.alloc(12_345, 7);
+  const epub = Buffer.concat([before, mp3, before, packed, before]);
+  const asked: Array<{ range: string | undefined; token: string | undefined }> = [];
+  await context.route('https://www.googleapis.com/**', async (route) => {
+    const headers = await route.request().allHeaders();
+    asked.push({ range: headers.range, token: headers.authorization });
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '')!;
+    await route.fulfill({
+      status: 206,
+      headers: { 'access-control-allow-origin': '*', 'content-type': 'application/epub+zip', 'content-range': `bytes ${from}-${to}/${epub.length}` },
+      body: epub.subarray(Number(from), Number(to) + 1),
+    });
+  });
+  await gotoDemo(page);
+  await page.evaluate(async () => {
+    // The service worker's own names, with a key and a token that are nobody's.
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open('earmark-auth', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('auth');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tokens = { accessToken: 'made-up', refreshToken: 'made-up', expiresAt: Date.now() + 3_600_000 };
+    db.transaction('auth', 'readwrite').objectStore('auth').put({ credentials: { clientId: 'x', clientSecret: 'x' }, tokens }, 'state');
+    await navigator.serviceWorker.register('/sw.js');
+    if (!navigator.serviceWorker.controller) await new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', done, { once: true }));
+  });
+  const play = (query: string) =>
+    page.evaluate(async (src) => {
+      const audio = new Audio(src);
+      audio.muted = true;
+      await audio.play();
+      const { duration } = audio;
+      audio.currentTime = 60;
+      await new Promise((done) => audio.addEventListener('seeked', done, { once: true }));
+      const from = audio.currentTime;
+      await new Promise((done) => setTimeout(done, 600));
+      const to = audio.currentTime;
+      audio.src = '';
+      return { duration, from, went: to - from };
+    }, `/stream/epub-1?ext=mp3&${query}`);
+
+  const stored = await play(`at=${before.length}&size=${mp3.length}`);
+  expect(stored.duration).toBeGreaterThan(80);
+  expect(stored.from).toBeCloseTo(60, 0);
+  expect(stored.went).toBeGreaterThan(0.2);
+  const inside = (r: string | undefined, at: number, size: number): boolean => {
+    const [, from, to] = /^bytes=(\d+)-(\d+)$/.exec(r ?? '')!;
+    return Number(from) >= at && Number(to) < at + size;
+  };
+  expect(asked.length).toBeGreaterThan(0);
+  expect(asked.every((a) => a.token === 'Bearer made-up' && inside(a.range, before.length, mp3.length))).toBe(true);
+
+  asked.length = 0;
+  const at = 2 * before.length + mp3.length;
+  const unpacked = await play(`at=${at}&size=${mp3.length}&packed=${packed.length}`);
+  expect(unpacked.from).toBeCloseTo(60, 0);
+  expect(unpacked.went).toBeGreaterThan(0.2);
+  expect(asked.map((a) => a.range)).toEqual([`bytes=${at}-${at + packed.length - 1}`]); // once, however often it jumps
 });

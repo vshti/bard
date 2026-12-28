@@ -11,7 +11,7 @@ export function installOutsideTaps(ctx: AppContext): () => void {
     ctx.outsideTaps?.handle({
       book: (bookId) => {
         const book = get(library).books[bookId];
-        if (book) void openAndShow(book, { plays: false });
+        if (book) void openAndShow(book, { plays: false, as: 'listen' });
       },
       downloads: () => (location.hash = '#/downloads'),
     }) ?? (() => {})

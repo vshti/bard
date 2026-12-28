@@ -73,7 +73,7 @@
 {#if st?.bookId && book}
   <section class="pbar" aria-label="Player bar" style:opacity={1 - sceneOpacity($progress)} {@attach draggable(() => drag)}>
     <button class="pbar-now" aria-label={`Open player for ${book.title}`} onclick={goPlayer}>
-      <CoverArt bookId={book.id} title={book.title} class="pbar-cover" />
+      <CoverArt bookId={book.id} title={book.title} voice class="pbar-cover" />
       <span class="pbar-text">
         <span class="pbar-chapter">{$silenceText || chapterTitle}</span>
         <span class="pbar-book">{book.title}</span>

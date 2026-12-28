@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { openAndShow, placeMs } from '../stores/app';
+import { openAndShow, placeMs, platformHas } from '../stores/app';
 import { isEbook } from '../../core/types';
 import { readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
@@ -24,6 +24,7 @@ const chapterTitle = $derived(chapterTitleOf(entry, positionMs));
 
 /** Plan 4.2 Task 8: an ebook is gone on with by reading. */
 const ebook = $derived(isEbook(book));
+const isNarrated = $derived(ebook && $platformHas.reader && entry?.ebook?.narrated === true && !entry.ebook.locked);
 const sub = $derived(
   ebook
     ? readText({ index: entry ? { [book.id]: entry } : {} }, record)
@@ -53,7 +54,7 @@ function resume(): Promise<void> {
 </script>
 
 <section class="hero" aria-label={ebook ? 'Continue reading' : 'Continue listening'}>
-  <button class="hero-cover" onclick={resume} aria-label={`${ebook ? 'Read' : 'Resume'} ${book.title}`}>
+  <button class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
     <CoverArt bookId={book.id} title={book.title} class="hero-art" />
   </button>
   <div class="hero-text">
@@ -63,6 +64,13 @@ function resume(): Promise<void> {
     <span class="hero-sub">
       {sub || '\u00a0'}
     </span>
-    <button class="hero-play" onclick={resume}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : 'Resume'}</button>
+    {#if isNarrated}
+      <div class="hero-both">
+        <button class="hero-play" onclick={() => openAndShow(book, { as: 'read' })}><Icon name="book" size={16} /> Read</button>
+        <button class="hero-play" onclick={() => openAndShow(book, { as: 'listen' })}><Icon name="headphones" size={16} /> Listen</button>
+      </div>
+    {:else}
+      <button class="hero-play" onclick={resume}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : 'Resume'}</button>
+    {/if}
   </div>
 </section>

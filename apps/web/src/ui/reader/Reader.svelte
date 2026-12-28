@@ -5,16 +5,18 @@
    */
   import { onMount, untrack } from 'svelte';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
+  import { isOn, type VoiceState } from '../../app/voice';
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
   import type { PlaceState } from '../../core/reading/readingPlace';
   import type { Hit } from '../../core/reading/bookText';
   import { pageOf, toFilePlace, toTextPlace, type Chapter, type TextPlace } from '../../core/reading/units';
   import type { FilePlace } from '../../core/sync/place';
+  import ReadListen from '../components/ReadListen.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
   import Icon from '../icons/Icon.svelte';
   import { bookPosition } from './position';
-  import { authState, getAppContext, indexEntries, library, libraryStatus, type Bookmark } from '../stores/app';
+  import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import ContentsSheet from './ContentsSheet.svelte';
@@ -25,16 +27,20 @@
   import PinnedPane from './PinnedPane.svelte';
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
+  import VoiceControls from './VoiceControls.svelte';
   import './reader.css';
 
   let {
     bookId,
     onClose,
+    onListen = undefined,
     opener = null,
     createView = undefined,
   }: {
     bookId: string;
     onClose: () => void;
+    /** The player opens: the voice speaks. */
+    onListen?: () => void;
     /** Gets the focus when the book closes. */
     opener?: Element | null;
     /** Tests bring their own; the real one comes late, as only the reader needs the engine. */
@@ -51,6 +57,7 @@
   const BACK_STAYS_TURNS = 3;
 
   const book = $derived($library.books[bookId]);
+  const isNarrated = $derived($indexEntries[bookId]?.ebook?.narrated === true);
   const title = $derived(book?.title ?? $indexEntries[bookId]?.meta.title ?? '');
 
   let host: HTMLElement;
@@ -102,7 +109,13 @@
       const goTo = async (p: FilePlace): Promise<void> => {
         await ready;
         view?.settle();
-        if (!(await show(text(p)))) throw new Error('This chapter is not here');
+        isAway = false;
+        const wasBehind = behind;
+        behind = false;
+        if (!(await show(text(p)))) {
+          behind = wasBehind;
+          throw new Error('This chapter is not here');
+        }
         backTo = null;
       };
       const [seen, now, make] = await Promise.all([
@@ -133,8 +146,10 @@
       view.onPicture(showPicture);
       view.onMissing((_, error) => (missing = { place: wanted, offline: error instanceof NotOnDeviceError }));
       // Known also when its page can't be shown: a jump from there leads back to it.
-      counted = now.start ? text(now.start) : null;
-      await show(now.start ? text(now.start) : { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
+      // While the voice speaks, the page opens where it is.
+      const spoken = ctx.voice?.spokenNow(bookId)?.place;
+      counted = spoken ?? (now.start ? text(now.start) : null);
+      await show(counted ?? { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
     } catch (err) {
       if (!gone) problem = err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'damaged';
     } finally {
@@ -215,11 +230,17 @@
 
   function onShown(s: Shown, why: Why): void {
     shown = s;
+    if (why === 'turn') said.status === 'ready' || (quiet = true);
+    if (isAway && isSpokenHere()) isAway = false;
+    else if (why === 'turn' && said.playing && !isSpokenHere()) isAway = true;
+    else if (why === 'layout') follow();
     if (why !== 'layout') missing = null; // a turn that failed puts the old page back
     if (why === 'jump' && !isJump) counted = s.place;
+    if (why === 'turn' || isJump) behind = false;
     if (why !== 'turn') return;
     controls = false;
     counted = s.place;
+    if (said.playing) backTo = null; // the way back is the one to the narrator
     if (backTo && ++turnsSince > BACK_STAYS_TURNS) backTo = null;
     void opened?.place.turned({ place: filed(s.place), atEnd: s.atEnd }).catch(() => {});
   }
@@ -236,7 +257,13 @@
     } finally {
       isJump = false;
     }
-    leadBack(from, isMark);
+    lookedAway(from, isMark);
+  }
+
+  /** Somewhere else in the book: the voice stays where it is, and so does the place. */
+  function lookedAway(from: TextPlace | null | undefined, isMark: boolean): void {
+    if (said.playing) isAway = !isSpokenHere();
+    else leadBack(from, isMark);
   }
 
   /** To the page before the first of several jumps; pages turned in between make a new one. */
@@ -257,6 +284,142 @@
     if (wasRead) await opened.place.turned({ place: filed(to.place), atEnd: false }).catch(() => {});
   }
 
+  // ---- the voice -------------------------------------------------------------------
+
+  let said = $state.raw<VoiceState>({ bookId: null, playing: false, sentence: null, status: 'ready', speed: 1 });
+  /** The reader looks at another page than the one that is spoken. */
+  let isAway = $state(false);
+  /** What the voice had to say was seen. */
+  let quiet = $state(false);
+  const isSpokenHere = (): boolean => !!said.sentence && !!shown && isOn(said.sentence, shown);
+
+  // Whether it is narrated may be known a moment after it opened.
+  $effect(() => {
+    const now = opened;
+    if (!now || !isNarrated) return;
+    return untrack(() => {
+      noteUse(ctx, bookId, 'read');
+      const leave = ctx.voice.attach(now, pageNow);
+      const stop = ctx.voice.state.subscribe(hear);
+      return () => {
+        stop();
+        leave();
+      };
+    });
+  });
+
+  /** The voice went on while nobody looked, and the page didn't turn along. */
+  let behind = false;
+  const isHidden = (): boolean => document.visibilityState === 'hidden';
+  /** Listen was tapped: the player comes as soon as it speaks. */
+  let toPlayer = false;
+  const pageNow = (): { place: TextPlace; end: TextPlace } | null => {
+    const s = behind ? said.sentence : null;
+    return s ? { place: s.place, end: { chapter: s.place.chapter, unit: s.place.unit + s.units } } : shown;
+  };
+
+  function hear(next: VoiceState): void {
+    const before = said;
+    said = next;
+    if (next.status !== before.status) quiet = false;
+    if (next.sentence !== before.sentence || next.playing !== before.playing) mark();
+    if (before.playing && !next.playing && next.sentence) {
+      // From here on the page counts again: where the voice stopped is a way back.
+      counted = next.sentence.place;
+      if (isAway) leadBack(counted, false);
+      isAway = false;
+    } else {
+      // A moment after a pause the exact sentence can be a later one.
+      const wentOn = isHidden() && !!next.sentence && next.sentence.index !== before.sentence?.index;
+      if (next.playing && isAway && isSpokenHere()) isAway = false;
+      if (next.playing || behind || wentOn) follow(wentOn);
+    }
+    if (toPlayer && next.status !== 'getting') {
+      toPlayer = false;
+      if (next.playing) void openPlayer();
+    }
+  }
+
+  const mark = (): void => view?.speak(look.voiceMark ? (said.sentence?.place ?? null) : null, said.sentence?.units);
+
+  /** To the page that is spoken, unless the reader looks at another one, or nobody looks. */
+  function follow(wentOn = false): void {
+    const { sentence, playing } = said;
+    if (!(playing || behind || wentOn) || !sentence || isAway || !shown) return;
+    const { place } = sentence;
+    // It turns when a sentence begins on another page, not for the end of a long one.
+    const isHere = isUpTo(shown.place, place) && !isUpTo(shown.end, place);
+    if (isHere || (isSpokenHere() && isJustOver(place))) return void (behind = false);
+    if (isHidden()) return void (behind = true);
+    void show(place).then((isThere) => isThere && (behind = false));
+  }
+  /** Begun on the page before, which was left at its last word. */
+  const isJustOver = (p: TextPlace): boolean => !isUpTo(shown!.place, p);
+
+  async function toNarrator(): Promise<void> {
+    swallowTap();
+    isAway = false;
+    if (said.sentence) await show(said.sentence.place);
+  }
+
+  async function play(): Promise<void> {
+    view?.settle();
+    quiet = false;
+    isAway = false;
+    await ctx.voice.play();
+  }
+
+  async function skip(by: 1 | -1): Promise<void> {
+    view?.settle();
+    quiet = false;
+    const to = await ctx.voice.skip(by);
+    if (!to || gone) return;
+    isAway = false;
+    mark();
+    if (shown && !(isUpTo(shown.place, to.place) && !isUpTo(shown.end, to.place))) await show(to.place);
+  }
+
+  /** The player comes when the voice speaks; until then the page stays, also when it can't. */
+  async function listen(): Promise<void> {
+    if (!said.playing) {
+      await play();
+      if (gone) return;
+      if (said.status === 'getting') return void (toPlayer = true); // Play was tapped just before
+      if (!said.playing) return;
+    }
+    await openPlayer();
+  }
+
+  /** A sheet opened while the voice got ready goes first, with its step in the browser's history. */
+  async function openPlayer(): Promise<void> {
+    if (layer) {
+      const left = history.state?.[STEP] ? new Promise((r) => window.addEventListener('popstate', () => setTimeout(r), { once: true })) : null;
+      layer = null;
+      await left;
+      if (gone) return;
+    }
+    noteUse(ctx, bookId, 'listen');
+    onListen?.();
+  }
+
+  const voiceText = $derived.by((): string | null => {
+    if (quiet) return null;
+    switch (said.status) {
+      case 'ready': case 'getting': return null;
+      case 'changed': return 'This book has a newer version in Drive. Close it and open it again to listen.';
+      case 'over': return 'Nothing more is read aloud from here on.';
+      case 'offline': return 'Listening to this book needs a connection the first time.';
+      case 'sound': return navigator.onLine === false ? 'The narration needs a connection.' : "Bard couldn't play the narration.";
+      default: return "This book has no narration that Bard can play.";
+    }
+  });
+  let gettingShows = $state(false);
+  $effect(() => {
+    if (said.status !== 'getting') return void (gettingShows = false);
+    const timer = setTimeout(() => (gettingShows = true), OPENING_SHOWS_MS);
+    return () => clearTimeout(timer);
+  });
+
   function retry(): void {
     swallowTap();
     const place = missing?.place;
@@ -268,6 +431,7 @@
   const pageAt = (p: TextPlace): number => pageOf(filed(p).bookPositionMs);
 
   const leftText = $derived.by(() => {
+    if (gettingShows) return 'Getting the narration…';
     if (askingShows) return 'Checking your place…';
     if (placeState.drive === 'offline') return 'Offline, your place is kept here';
     if (!shown) return '';
@@ -320,6 +484,7 @@
       case ' ': return () => (e.shiftKey ? view?.prev() : view?.next());
       case 'Home': return () => edge('start');
       case 'End': return () => edge('end');
+      case 'p': return isNarrated ? () => (said.playing ? ctx.voice.pause() : play()) : null;
       case 'Escape': return () => (pane ? (pane = false) : close());
       default: return null;
     }
@@ -330,7 +495,7 @@
     if (!opened || !view) return;
     opened.place.jumped();
     isJump = true;
-    if (await view.edge(which).finally(() => (isJump = false))) leadBack(from, false);
+    if (await view.edge(which).finally(() => (isJump = false))) lookedAway(from, false);
   }
 
   function showPicture(src: string, alt: string): void {
@@ -351,6 +516,7 @@
     look = next;
     own = only;
     view?.setLook(next);
+    mark();
     await saveLook(ctx.local, bookId, next, only).catch(() => {});
   }
 
@@ -451,6 +617,7 @@
   const c = $derived(COLOURS[look.colour]);
 </script>
 
+<svelte:document onvisibilitychange={() => follow()} />
 <svelte:window onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
@@ -485,10 +652,17 @@
   {/if}
 
   {#if controls}
-    <header class="reader-head">
+    <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
-      <span class="reader-title">{title}</span>
-      {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
+      {#if isNarrated}
+        <ReadListen mode="read" busy={said.status === 'getting'} onListen={() => void listen()} />
+      {:else}
+        <span class="reader-title">{title}</span>
+      {/if}
+      <div class="reader-head-end">
+        {#if opened && isNarrated}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
+        {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
+      </div>
     </header>
   {/if}
 
@@ -499,6 +673,14 @@
         {#if missing.place || !shown}<button class="reader-strong" onclick={retry}>Try again</button>{/if}
       </div>
     {/if}
+    <div role="status">
+      {#if voiceText}
+        <div class="reader-bar">
+          <span>{voiceText}</span>
+          <button aria-label="Dismiss" onclick={() => answer(() => (quiet = true))}><Icon name="close" size={18} /></button>
+        </div>
+      {/if}
+    </div>
     {#if opened}
       <PlaceBar
         bar={placeState.bar}
@@ -509,7 +691,9 @@
         onDone={() => host.focus({ preventScroll: true })}
       />
       {#snippet back()}
-        {#if backTo}
+        {#if isAway}
+          <button class="reader-back" onclick={() => void toNarrator()}><Icon name="undo" size={20} />Back to narrator</button>
+        {:else if backTo}
           <button class="reader-back" onclick={() => void goBack()}>
             <Icon name="undo" size={20} />{backTo.isMark ? 'Back to your page' : `Back to page ${backTo.page}`}
           </button>
@@ -517,21 +701,25 @@
       {/snippet}
       {#if controls}
         <footer class="reader-foot">
-          {@render back()}
-          <div class="reader-line"><span>{leftText}</span><span>{position.percent}% of book</span></div>
+          {#if isNarrated}<span class="reader-title wide">{title}</span>{:else}{@render back()}{/if}
+          <div class="reader-line">{#if isNarrated && (isAway || backTo)}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}% of book</span></div>
           <div class="reader-progress" role="progressbar" aria-label="Read" aria-valuenow={position.percent} aria-valuemin="0" aria-valuemax="100">
             <div style:width={`${position.exact}%`}></div>
           </div>
           <div class="reader-tools">
             <button class="reader-icon" aria-label="Contents" aria-haspopup="dialog" onclick={() => (layer = 'contents')}><Icon name="list" size={22} /></button>
-            <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
+            {#if isNarrated}
+              <VoiceControls {said} onPlay={() => void play()} onPause={() => ctx.voice.pause()} onSkip={(by) => void skip(by)} onSpeed={(rate) => ctx.voice.setSpeed(rate)} />
+            {:else}
+              <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
+            {/if}
             <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup="dialog" onclick={() => (layer = 'marks')}><Icon name="bookmark" size={22} /></button>
             <button class={['reader-icon', pane ? 'on' : '']} aria-label="Pinned pages" aria-pressed={pane} onclick={togglePane}><Icon name="pin" size={22} /></button>
           </div>
         </footer>
       {:else}
         <div class="reader-line resting">
-          {#if backTo}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}%</span>
+          {#if backTo || isAway}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}%</span>
         </div>
       {/if}
     {/if}
@@ -557,6 +745,7 @@
       open={layer === 'look'}
       {look}
       {own}
+      {isNarrated}
       canTwoColumns={width >= TWO_COLUMNS_FROM && width > height}
       onChange={(l, only) => void changeLook(l, only)}
       onClose={() => (layer = null)}

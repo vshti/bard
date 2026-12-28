@@ -20,6 +20,7 @@ import { LibraryScanner, NothingReadError, type ScanResult } from '../core/libra
 import { AuthExpiredError, DriveClient } from '../core/drive/driveClient';
 import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
 import { EditStore, type CoverImage } from '../core/sync/editStore';
+import type { AudioFile } from '../core/reading/narration';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
@@ -34,7 +35,7 @@ import type {
   ScreenLock,
   OutsideTaps,
 } from '../platform/types';
-import { continueBook, sourcesFor } from '../ui/libraryView';
+import { continueBook, narrationSources, sourcesFor } from '../ui/libraryView';
 import {
   authState,
   signInError,
@@ -63,7 +64,8 @@ import {
   sleepExtended,
   type AppContext,
 } from '../ui/stores/app';
-import { coverLook } from '../ui/coverLook';
+import { audioCoverId, coverOwner } from '../core/library/edits';
+import { coverLook, squareCover } from '../ui/coverLook';
 import { describeSignInError } from '../ui/signInErrors';
 import { loadDeviceIdentity } from './device';
 import { installLifecycle, startAutoRefresh } from './lifecycle';
@@ -71,6 +73,7 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { createShownBooks, type ShownBooks } from './shownBooks';
+import { createVoice, heldPage, takeHeldPage } from './voice';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
 
@@ -96,6 +99,8 @@ export interface PlatformImpl {
   prepareCover(file: Blob): Promise<CoverImage>;
   /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
+  /** Plan 4.3: the same for the sound inside an ebook. */
+  narrationSources?(epubId: string, audio: AudioFile[]): PlaySource[];
   /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
   createHandover?(ctx: AppContext): Handover;
   /** Plan 3.1: only on Android. */
@@ -204,6 +209,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sourcesFor: (bookId, entry) => {
       const book = get(library).books[bookId];
       if (!book) return [];
+      if (book.epub) {
+        const audio = ctx.reading.heard(bookId)?.table.audio ?? [];
+        return (platform.narrationSources ?? narrationSources)(book.epub.fileId, audio);
+      }
       const sources = platform.sourcesFor ?? sourcesFor;
       const streamed = sources(book, false);
       const local = get(downloadedIds).has(bookId) ? sources(book, true) : null;
@@ -215,8 +224,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         return local && downloads.hasPart(bookId, fileId) ? local[i]! : streamed[i]!;
       });
     },
+    partsFor: (bookId, entry) => ctx.reading.heard(bookId)?.parts ?? partsOfEntry(entry),
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
+    heldPage: (bookId) => heldPage(bookId, { local, sync, deviceName: device.name }),
     ...(platform.createHandover
       ? {
           ownsPlace: async () => (await ctx.handover?.owns()) ?? false,
@@ -240,12 +251,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
-  const books = createShownBooks({ edits, covers, local, look: coverLook, ready: openings.over, onEditedCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, square: squareCover, ready: openings.over, onEditedCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {
       books.editsChanged(bookIds);
-      bookIds.forEach(tellPlayer);
+      new Set(bookIds.map(coverOwner)).forEach(tellPlayer);
     }),
   );
   controller.state.subscribe((s) => controllerState.set(s));
@@ -409,7 +420,14 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       follow: () => get(settings).followLastPosition,
       now: () => (deps.now?.() ?? new Date()).getTime(),
       flush: requestFlush,
+      isSpoken: (bookId) => controller.isPlaying(bookId),
+      beforeStart: async (bookId) => {
+        if (controller.currentBookId === bookId) await controller.savesDone().catch(() => {});
+      },
+      onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
+    // Below: it opens books.
+    voice: undefined as unknown as AppContext['voice'],
     edits,
     books,
     loadEdits,
@@ -480,8 +498,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       }
       return changed;
     },
-    openBook: async (book, { toLook = false } = {}) => {
-      if (isEbook(books.rawBook(book.id) ?? book)) throw new Error('An ebook has nothing to play');
+    openBook: async (book, { toLook = false, at } = {}) => {
       // Plan 1.1 Task 6: without a service worker no audio URL can load —
       // refuse with the reason instead of failing silently.
       // C1 (found by the plan 1.2 smoke test): the tap order is fixed here,
@@ -497,6 +514,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (ctx.handover) {
         // What the controller knows of the sound is old until the place is back.
         await ctx.handover.ready();
+        if (ticket !== openTicket) return { kind: 'superseded' as const };
+      }
+      // Plan 4.3: it reads the whole book the first time, so what plays goes on until then.
+      if (isEbook(books.rawBook(book.id) ?? book)) {
+        await ctx.reading.narrationOf(book.id);
+        if (!at) await takeHeldPage(book.id, { local, sync });
         if (ticket !== openTicket) return { kind: 'superseded' as const };
       }
       if (controller.isPlaying(book.id)) return standing(book.id); // opening it again would stop it
@@ -523,7 +546,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         books.opened(entry);
         void books.showCover(book.id); // the others wait for this opening
         // As they show now: an edit may have come meanwhile.
-        const opened = controller.open(get(library).books[book.id] ?? book, get(indexEntries)[book.id]!);
+        const shown = [get(library).books[book.id] ?? book, get(indexEntries)[book.id]!] as const;
+        const opened = at
+          ? controller.openHere(...shown, at).then(async (isThere) => (isThere ? standing(book.id) : { kind: 'superseded' as const }))
+          : controller.open(...shown);
         // Plan 1.6.1: a guess is read again behind it, for the next opening.
         if (tries === 1 && needsReading(entry)) void readAgain(book.id);
         // Plan 3.1: without another tap, the place was taken away meanwhile. See above, once it is back.
@@ -561,6 +587,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           // No index for this book — it may still have an edited cover.
         }
         await books.showCover(bookId, true); // without one, tiles fall back to placeholders
+        if (edits.all()[audioCoverId(bookId)]) await books.showCover(audioCoverId(bookId));
       }).then(() =>
         // Plan 1.6.1: then the guesses, so that no cover waits for them.
         runPool(ids, 2, async (bookId) => {
@@ -577,6 +604,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const { openBook } = ctx;
   ctx.openBook = (book, opts) => openings.during(() => openBook(book, opts));
   tellFailedOpens(ctx);
+  const voice = (ctx.voice = createVoice({
+    controller,
+    reading: ctx.reading,
+    sync,
+    local,
+    openBook: (book, opts) => ctx.openBook(book, opts),
+    book: (bookId) => get(library).books[bookId],
+  }));
+  replaceDisposer('voice', voice.stop);
   playerTrouble.set(null);
   silence.set(null);
   // A new one is newer than a book that did not open. Native says an old one again with every change of state.
