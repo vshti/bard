@@ -2,15 +2,16 @@
  * Plan 4b: the player's state as it is drawn. On an e-ink screen every change is a flicker, so while a book plays its
  * place moves on once a minute. Only for the eye: what saves, seeks or marks a place takes `controllerState`.
  */
-import { derived, type Readable } from 'svelte/store';
+import { flushSync } from 'svelte';
+import { derived, writable, type Readable } from 'svelte/store';
 import type { ControllerState } from '../../core/player/controller';
 import { formatClock } from '../libraryView';
 import { controllerState } from './app';
-import { eInk } from './eInk';
+import { eInk, isEInk } from './eInk';
 
 const STEP_MS = 60_000;
-/** Between two words of the player, one a second. More, or back, is a jump. */
-const JUMP_MS = 5_000;
+/** So much further than the time that went by, or back, is a jump. The shortest skip is 5 s. */
+const JUMP_MS = 2_500;
 
 const same = (a: ControllerState, b: ControllerState): boolean =>
   a.bookId === b.bookId && a.playing === b.playing && a.chapterIndex === b.chapterIndex && a.totalMs === b.totalMs && a.speed === b.speed &&
@@ -20,11 +21,11 @@ const same = (a: ControllerState, b: ControllerState): boolean =>
   // A shake gave it more.
   (b.sleepRemainingMs ?? 0) <= (a.sleepRemainingMs ?? 0);
 
-/** What to draw at `next`, when `drawn` is on the screen and `last` was the state before. */
-export function drawnNext(drawn: ControllerState | null, last: ControllerState | null, next: ControllerState | null): ControllerState | null {
+/** What to draw at `next`, when `drawn` is on the screen and `last` was the state `elapsedMs` before. */
+export function drawnNext(drawn: ControllerState | null, last: ControllerState | null, next: ControllerState | null, elapsedMs: number): ControllerState | null {
   if (!drawn || !last || !next || !next.playing || !same(last, next)) return next;
   const step = next.bookMs - last.bookMs;
-  if (step < 0 || step > JUMP_MS * Math.max(1, next.speed)) return next;
+  if (step < 0 || step > elapsedMs * next.speed + JUMP_MS) return next;
   if (next.bookMs - drawn.bookMs >= STEP_MS) return next;
   if ((drawn.sleepRemainingMs ?? 0) - (next.sleepRemainingMs ?? 0) >= STEP_MS) return next;
   return drawn;
@@ -32,11 +33,21 @@ export function drawnNext(drawn: ControllerState | null, last: ControllerState |
 
 let drawn: ControllerState | null = null;
 let last: ControllerState | null = null;
+let lastAt = 0;
+let lastAsk = 0;
+const asks = writable(0);
+/** Before a key moves a slider: it is to start from where the book is, not from where it was drawn last. */
+export function drawNow(): void {
+  if (isEInk()) flushSync(() => asks.update((n) => n + 1));
+}
 export const drawnState: Readable<ControllerState | null> = derived(
-  [controllerState, eInk],
-  ([$now, $ink], set) => {
-    drawn = $ink ? drawnNext(drawn, last, $now) : $now;
+  [controllerState, eInk, asks],
+  ([$now, $ink, $ask], set) => {
+    const at = performance.now();
+    drawn = $ink && $ask === lastAsk ? drawnNext(drawn, last, $now, at - lastAt) : $now;
     last = $now;
+    lastAt = at;
+    lastAsk = $ask;
     set(drawn);
   },
   null as ControllerState | null,

@@ -5,7 +5,7 @@
   import { onDestroy } from 'svelte';
   import { sliderHold } from '../../gestures/drag';
   import { indexEntries, getAppContext } from '../../stores/app';
-  import { clockText, timeLeft, drawnState } from '../../stores/drawnState';
+  import { clockText, timeLeft, drawNow, drawnState } from '../../stores/drawnState';
   import { bookFraction, chapterTicks, bookMsAt } from '../../progress';
 
   interface Props {
@@ -84,6 +84,7 @@
     <input
       class="pl-slider bp-slider"
       type="range"
+      onkeydown={drawNow}
       aria-label="Book position"
       min="0"
       max="1"

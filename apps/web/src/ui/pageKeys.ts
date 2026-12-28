@@ -13,16 +13,22 @@ export const readerTakesKeys = writable(false);
 /** So much of the window that a line or a row of covers is seen again. */
 const STEP = 0.85;
 
-/** What scrolls: the sheet or menu that is open, else the page of the app. */
+/** A question, or a picture of a book: it is over everything, and no page moves under it. */
+const isAsked = (): boolean => document.querySelector('[aria-modal="true"]:not(.sheet)') !== null;
+/** These have a use of their own for the keys. */
+const OWN_KEYS = 'input, select, textarea';
+
+/** What scrolls: the sheet or menu that is open, else the page of the app, unless the player lies over it. */
 function scroller(): Element | null {
   const over = [...document.querySelectorAll('.sheet, .popover, .drawer')].at(-1);
-  if (!over) return document.scrollingElement;
+  if (!over) return get(playerLayer.phase) === 'closed' ? document.scrollingElement : null;
   return [over, ...over.querySelectorAll('*')].find((el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY)) ?? null;
 }
 
 function onKey(e: KeyboardEvent): void {
   if (e.key !== 'PageDown' && e.key !== 'PageUp') return;
   if (e.defaultPrevented || !isEInk() || get(readerTakesKeys) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isAsked() || (e.target instanceof Element && e.target.matches(OWN_KEYS))) return;
   const el = scroller();
   if (!el) return;
   e.preventDefault();
@@ -37,7 +43,7 @@ export function installPageKeys(ctx: Pick<AppContext, 'pageKeys'>): () => void {
   const { pageKeys } = ctx;
   const stops = pageKeys
     ? [
-        pageKeys.handle((by) => window.dispatchEvent(new KeyboardEvent('keydown', { key: by > 0 ? 'PageDown' : 'PageUp', cancelable: true }))),
+        pageKeys.handle((by) => !isAsked() && window.dispatchEvent(new KeyboardEvent('keydown', { key: by > 0 ? 'PageDown' : 'PageUp', cancelable: true }))),
         taken.subscribe((on) => pageKeys.take(on)),
       ]
     : [];

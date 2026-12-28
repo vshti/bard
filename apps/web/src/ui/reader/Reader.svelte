@@ -302,14 +302,15 @@
   let turnsKept = 0;
   let clearings = $state(0);
   function clearAfter(s: Shown): void {
-    if (!isEInk() || look.flow === 'scrolling') return;
-    if (!clearDue(get(clearEvery), ++turnsKept, shown?.place.chapter !== s.place.chapter)) return;
+    const from = shown?.place;
+    if (!isEInk() || look.flow === 'scrolling' || !from || (from.chapter === s.place.chapter && from.unit === s.place.unit)) return;
+    if (!clearDue(get(clearEvery), ++turnsKept, from.chapter !== s.place.chapter)) return;
     turnsKept = 0;
     clearings++;
   }
 
   function onShown(s: Shown, why: Why): void {
-    if (why === 'turn') clearAfter(s);
+    if (why !== 'layout') clearAfter(s);
     shown = s;
     if (why === 'turn') said.status === 'ready' || (quiet = true);
     if (isAway && isSpokenHere()) isAway = false;
@@ -580,8 +581,7 @@
       return closePicture();
     } // the sheets do it themselves
     // A question over the reader, such as the one about two places.
-    if ((e.target as Element | null)?.closest?.('[aria-modal="true"]')) return;
-    if (layer || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (layer || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
     if (at && at.ownerDocument === document && (e.key === ' ' || at.matches('input'))) return;

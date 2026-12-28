@@ -12,7 +12,7 @@
     settings,
     silenceText,
   } from '../stores/app';
-  import { clockText, timeLeft, drawnState } from '../stores/drawnState';
+  import { clockText, timeLeft, drawNow, drawnState } from '../stores/drawnState';
   import { playerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
@@ -105,6 +105,7 @@
         <span class="pbar-time">{$clockText(shownMs)}</span>
         <input
           type="range"
+          onkeydown={drawNow}
           aria-label="Seek"
           min="0"
           max={Math.max(1, chEnd - chStart)}

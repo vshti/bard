@@ -121,3 +121,44 @@ test('off again, Bard is as it was', async ({ page }) => {
   await openBook(page, 'The Lantern Road');
   await playerSettled(page, 'open');
 });
+
+test('a key moves a slider from where the book is, not from where it was drawn', async ({ page }) => {
+  await start(page);
+  await openBook(page, 'The Lantern Road');
+  const slider = page.getByLabel('Chapter position');
+  const drawn = Number(await slider.inputValue());
+  await page.locator('.player .ctl-play').click();
+  await page.waitForTimeout(5000);
+  expect(Number(await slider.inputValue()) - drawn).toBeLessThan(1000);
+  await slider.press('ArrowRight');
+  await expect.poll(async () => Number(await slider.inputValue()) - drawn).toBeGreaterThan(3000);
+});
+
+test('white on black, what is chosen and what is typed can be read', async ({ page }) => {
+  await start(page);
+  await openEbook(page, 'The Paper Compass');
+  await showBars(page);
+  await page.getByRole('button', { name: /look|Aa|text/i }).first().click();
+  const contrasts = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.sheet button, .sheet input[type="text"]')]
+        .filter((el) => el.checkVisibility())
+        .filter((el) => {
+          const { color } = getComputedStyle(el);
+          let ground: Element | null = el;
+          while (ground && getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+          return ground && getComputedStyle(ground).backgroundColor === color;
+        })
+        .map((el) => el.outerHTML.slice(0, 120)),
+    );
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
+  await tab('Colours');
+  await page.getByText('White on black').click();
+  for (const name of ['Colours', 'Font', 'Layout', 'Page']) {
+    await tab(name);
+    expect(await contrasts(), name).toEqual([]);
+  }
+  await tab('Colours');
+  const ground = (text: string) => page.locator('.look-group button', { hasText: text }).evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await ground('White on black')).not.toBe(await ground('Black on white'));
+});

@@ -2,6 +2,7 @@
 /** Plan 4b: page buttons and volume keys outside of a book, and when Android is to hand the volume keys over. */
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { installPageKeys, readerTakesKeys } from '../../src/ui/pageKeys';
+import { playerLayer } from '../../src/ui/playerLayer';
 import { setEInk, setVolumeTurns } from '../../src/ui/stores/eInk';
 
 let taken: boolean[] = [];
@@ -53,5 +54,29 @@ it('a book gets the press for itself, and what handled it is left alone', () => 
   const e = new KeyboardEvent('keydown', { key: 'PageDown', cancelable: true });
   e.preventDefault();
   window.dispatchEvent(e);
+  expect(page.scrollTop).toBe(0);
+});
+
+it('nothing moves under a question, nor under the player', () => {
+  setEInk(true);
+  document.body.innerHTML = '<div class="conflict" aria-modal="true"></div>';
+  let heard = 0;
+  const count = (): void => void heard++;
+  window.addEventListener('keydown', count);
+  press(1);
+  window.removeEventListener('keydown', count);
+  document.body.innerHTML = '';
+  expect([page.scrollTop, heard]).toEqual([0, 0]);
+  playerLayer.routeChanged(true, true);
+  press(1);
+  expect(page.scrollTop).toBe(0);
+  playerLayer.routeChanged(false, true);
+});
+
+it('a slider keeps its own page keys', () => {
+  setEInk(true);
+  document.body.innerHTML = '<input type="range">';
+  document.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', cancelable: true, bubbles: true }));
+  document.body.innerHTML = '';
   expect(page.scrollTop).toBe(0);
 });

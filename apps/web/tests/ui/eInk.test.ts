@@ -74,7 +74,7 @@ describe('the time that is drawn', () => {
     let drawn: ControllerState | null = null;
     let last: ControllerState | null = null;
     return states.map((s) => {
-      drawn = drawnNext(drawn, last, s);
+      drawn = drawnNext(drawn, last, s, 1000);
       last = s;
       return drawn?.bookMs ?? null;
     });
@@ -92,6 +92,10 @@ describe('the time that is drawn', () => {
   });
   it('a step at three times the speed is no jump', () => {
     expect(run(at(0, { speed: 3.5 }), at(3500, { speed: 3.5 }), at(7000, { speed: 3.5 }))).toEqual([0, 0, 0]);
+  });
+  it('the shortest skip shows at once, at any speed', () => {
+    expect(run(at(0), at(1000), at(6000))).toEqual([0, 0, 6000]);
+    expect(run(at(0, { speed: 3 }), at(3000, { speed: 3 }), at(18_000, { speed: 3 }))).toEqual([0, 0, 18_000]);
   });
   it('a sleep timer that got more time shows it', () => {
     expect(run(at(0, { sleepRemainingMs: 9000 }), at(1000, { sleepRemainingMs: 8000 }), at(2000, { sleepRemainingMs: 60_000 }))).toEqual([0, 0, 2000]);

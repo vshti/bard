@@ -5,7 +5,7 @@
   import { onDestroy } from 'svelte';
   import { sliderHold } from '../../gestures/drag';
   import { indexEntries, getAppContext } from '../../stores/app';
-  import { clockText, timeLeft, drawnState } from '../../stores/drawnState';
+  import { clockText, timeLeft, drawNow, drawnState } from '../../stores/drawnState';
   import { chapterBounds } from '../../progress';
 
   interface Props {
@@ -88,6 +88,7 @@
     <input
       class="pl-slider cp-slider"
       type="range"
+      onkeydown={drawNow}
       aria-label="Chapter position"
       min="0"
       max={chDuration}
