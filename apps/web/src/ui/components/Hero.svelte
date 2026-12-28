@@ -1,6 +1,8 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
 import { openAndShow, placeMs } from '../stores/app';
+import { isEbook } from '../../core/types';
+import { readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
 
@@ -19,6 +21,14 @@ const totalMs = $derived(entry?.parts.reduce((sum, p) => sum + (p.durationMs ?? 
 const positionMs = $derived(record && placeMs(record, entry?.parts));
 const remainingMs = $derived(positionMs === undefined ? 0 : Math.max(0, totalMs - positionMs));
 const chapterTitle = $derived(chapterTitleOf(entry, positionMs));
+
+/** Plan 4.2 Task 8: an ebook is gone on with by reading. */
+const ebook = $derived(isEbook(book));
+const sub = $derived(
+  ebook
+    ? readText({ index: entry ? { [book.id]: entry } : {} }, record)
+    : [chapterTitle, remainingMs > 0 ? remainingLabel(remainingMs) : ''].filter(Boolean).join(' · '),
+);
 
 function chapterTitleOf(entry: IndexEntry | undefined, positionMs: number | undefined): string {
   if (!entry || positionMs === undefined || entry.chapters.length === 0) return '';
@@ -42,8 +52,8 @@ function resume(): Promise<void> {
 }
 </script>
 
-<section class="hero" aria-label="Continue listening">
-  <button class="hero-cover" onclick={resume} aria-label={`Resume ${book.title}`}>
+<section class="hero" aria-label={ebook ? 'Continue reading' : 'Continue listening'}>
+  <button class="hero-cover" onclick={resume} aria-label={`${ebook ? 'Read' : 'Resume'} ${book.title}`}>
     <CoverArt bookId={book.id} title={book.title} class="hero-art" />
   </button>
   <div class="hero-text">
@@ -51,8 +61,8 @@ function resume(): Promise<void> {
     <h2 class="hero-title">{book.title}</h2>
     <!-- Plan 1.2 Task 8: the line is always there, so durations arriving after the first paint don't shift the page. -->
     <span class="hero-sub">
-      {[chapterTitle, remainingMs > 0 ? remainingLabel(remainingMs) : ''].filter(Boolean).join(' · ') || '\u00a0'}
+      {sub || '\u00a0'}
     </span>
-    <button class="hero-play" onclick={resume}><Icon name="play" size={16} /> Resume</button>
+    <button class="hero-play" onclick={resume}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : 'Resume'}</button>
   </div>
 </section>

@@ -665,6 +665,12 @@ select {
   transform: rotate(-90deg);
 }
 
+/* An ebook has what it is in that corner. */
+.ebook-kind ~ .ring {
+  top: 8px;
+  bottom: auto;
+}
+
 .ring-bg {
   fill: none;
   stroke: rgba(0, 0, 0, 0.45);

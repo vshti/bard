@@ -3,7 +3,7 @@
   // Reached by long-press or right-click on a tile (CoverGrid) or the ⋮
   // button on the Player screen. Split/Merge rewrite `overrides.json` and
   // rebuild the library from the cached Drive tree — no network needed.
-  // Plan 4.1 Task 6: an ebook's has Edit book alone.
+  // Plan 4.1 Task 6: an ebook's has Edit book alone, and since plan 4.2 where it can be read, Mark finished.
   import { onMount, tick } from 'svelte';
   import {
     controllerState,
@@ -12,6 +12,7 @@
     editingBookId,
     formatBytes,
     getAppContext,
+    indexEntries,
     library,
     platformHas,
     progressByBook,
@@ -159,6 +160,14 @@
   );
 </script>
 
+{#snippet finishItem()}
+  {#if finished}
+    <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
+  {:else}
+    <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
+  {/if}
+{/snippet}
+
 {#snippet editItem(id: string)}
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
@@ -166,6 +175,7 @@
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
   {#if book && isEbook(book)}
+    {#if $platformHas.reader && !$indexEntries[book.id]?.ebook?.locked}{@render finishItem()}{/if}
     {@render editItem(book.id)}
   {:else}
     {#if book}
@@ -182,11 +192,7 @@
           <button class="bm-item" onclick={doDownload}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
         {/if}
       {/if}
-      {#if finished}
-        <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
-      {:else}
-        <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
-      {/if}
+      {@render finishItem()}
       {@render editItem(book.id)}
     {/if}
     {#if series}

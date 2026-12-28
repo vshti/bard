@@ -547,6 +547,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         index: get(indexEntries),
         progress: get(progressByBook),
         downloaded: get(downloadedIds),
+        reader: get(platformHas).reader,
       });
       // A8: continue-book first, then everything else, two at a time.
       const ids = [...(cont ? [cont.id] : []), ...Object.keys(lib.books).filter((id) => id !== cont?.id)];

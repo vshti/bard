@@ -10,6 +10,7 @@ import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
 import type { FilePlace } from '../core/sync/place';
 import type { Bookmark } from '../core/sync/records';
+import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
@@ -22,6 +23,7 @@ import {
   folderProblems,
   folderScans,
   library,
+  platformHas,
   progressByBook,
   signOutState,
   type AppContext,
@@ -165,7 +167,12 @@ export function createServices(ctx: AppContext): AppServices {
   return {
     async markFinished(bookId, finished) {
       const book = get(library).books[bookId];
-      if (book && isEbook(book)) return;
+      if (book && isEbook(book)) {
+        if (!get(platformHas).reader) return;
+        // Pages that were turned without a connection still wait to be stored: they are of a finished book now, or not.
+        const held = await ctx.local.get<{ finished: boolean }>(heldKey(bookId));
+        if (held) await ctx.local.set(heldKey(bookId), { ...held, finished });
+      }
       if (ctx.handover) await ctx.handover.ready();
       if (get(controllerState)?.bookId === bookId) {
         await ctx.controller.markFinished(finished);
@@ -214,6 +221,7 @@ export function createServices(ctx: AppContext): AppServices {
       const back = (await ctx.handover?.allBack()) ?? true; // or what it has would come back later
       try {
         await ctx.sync.forget(bookId);
+        await ctx.local.del(heldKey(bookId)); // else pages turned without a connection would bring it back
       } catch (err) {
         if (!back || (ctx.handover && !(await ctx.handover.owns()))) throw new PlaceAwayError();
         throw err;

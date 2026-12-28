@@ -4,6 +4,7 @@ import {
   indexEntries,
   library,
   openAndShow,
+  platformHas,
   progressByBook,
   type Book,
 } from '../stores/app';
@@ -18,7 +19,7 @@ import Icon from '../icons/Icon.svelte';
 // as rows "{title} · {status} · #{index}" in reading order.
 let { seriesId = undefined }: { seriesId?: string } = $props();
 
-const libState = $derived({ library: $library, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds });
+const libState = $derived({ library: $library, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds, reader: $platformHas.reader });
 const allSeries = $derived(filterSeries(libState, ''));
 const series = $derived(seriesId ? $library.series[seriesId] : undefined);
 const books = $derived(seriesId ? orderedSeriesBooks($library, seriesId) : []);
