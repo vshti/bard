@@ -3,6 +3,8 @@ package io.github.vshti.bard.bridge
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import androidx.core.view.WindowCompat
 import com.getcapacitor.BridgeActivity
@@ -23,6 +25,13 @@ class MainActivity : BridgeActivity() {
         WindowCompat.enableEdgeToEdge(window)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
         super.onCreate(savedInstanceState)
+        // A Boox keeps the colour of the clock and battery that a window starts with, or sets them dark. So they are
+        // dark there from the start, after what Capacitor posts for its own setting; the rest is in `barsOver.ts`.
+        if (Build.MANUFACTURER.equals("onyx", ignoreCase = true)) {
+            Handler(Looper.getMainLooper()).post {
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = true
+            }
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =

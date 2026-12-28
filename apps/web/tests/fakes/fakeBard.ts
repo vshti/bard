@@ -340,10 +340,6 @@ export class FakeBard implements BardPlugin {
   /** Plan 4b. Not in `calls`: they have no part in what the player does. */
   maker = 'Google';
   takesPageKeys = false;
-  async barSigns(): Promise<{ dark: boolean }> {
-    return { dark: false };
-  }
-
   async device(): Promise<{ maker: string }> {
     return { maker: this.maker };
   }

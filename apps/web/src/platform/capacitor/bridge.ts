@@ -422,8 +422,6 @@ export interface BardPlugin {
   /** False after a sign-out and before the first sign-in. It asks nobody. */
   /** Who made this device, as Android says it. */
   device(): Promise<{ maker: string }>;
-  /** Whether the clock and battery in Android's bar are drawn dark now, whatever was asked for. */
-  barSigns(): Promise<{ dark: boolean }>;
   /** Volume keys come as `pageKey` and leave the volume alone, for as long as Bard is in front. */
   setPageKeys(options: { on: boolean }): Promise<void>;
 

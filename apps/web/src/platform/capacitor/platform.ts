@@ -44,6 +44,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     else missed = act;
   };
   const leaveScreen = (): void => void plugin.leaveScreen().catch(() => {});
+  const maker = async (): Promise<string> => (await plugin.device()).maker;
   let auth: NativeAuth | null = null;
   return {
     createStore: () => new IdbStore(),
@@ -70,12 +71,12 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       },
       leaveScreen,
     },
-    systemBarsOver: createBarsOver(setBarStyle, async () => (await plugin.barSigns()).dark),
+    systemBarsOver: createBarsOver(setBarStyle, maker),
     pageKeys: {
       take: (on) => void plugin.setPageKeys({ on }).catch(() => {}),
       handle: (cb) => theLink().on('pageKey', ({ by }) => cb(by)),
     },
-    maker: async () => (await plugin.device()).maker,
+    maker,
     hideSystemBars: hideBars,
     outsideTaps: {
       handle(on) {

@@ -10,7 +10,6 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
-import androidx.core.view.WindowCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -185,11 +184,6 @@ class BardPlugin : Plugin() {
     // ---- the device
 
     @PluginMethod fun device(call: PluginCall) = answer(call) { JSONObject().put("maker", Build.MANUFACTURER) }
-    /** As the window has it, which need not be what was asked: Boox changes it for apps that it optimizes. */
-    @PluginMethod fun barSigns(call: PluginCall) = answer(call) {
-        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-        JSONObject().put("dark", bars.isAppearanceLightStatusBars)
-    }
     @PluginMethod fun setPageKeys(call: PluginCall) = carryOut(call) { pageKeys.on = it.getBoolean("on") }
 
     // ---- the player

@@ -1,61 +1,48 @@
 // @vitest-environment jsdom
-/** Android's signs that can't be told from the page get a strip behind them. */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createBarsOver, LOOK_AFTER_MS } from '../../../src/platform/capacitor/barsOver';
+/** The colour of Android's clock and battery, and the strip that a Boox needs behind them. */
+import { afterEach, expect, it, vi } from 'vitest';
+import { createBarsOver } from '../../../src/platform/capacitor/barsOver';
 
-beforeEach(() => void vi.useFakeTimers());
-afterEach(() => {
-  vi.useRealTimers();
-  document.documentElement.className = '';
-});
-const strips = (): string => document.documentElement.className;
-const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(LOOK_AFTER_MS.at(-1)!);
+afterEach(() => void (document.documentElement.className = ''));
+const hasStrip = (): boolean => document.documentElement.classList.contains('bars-on-white');
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r));
 
-it('needs none where the device does as asked', async () => {
-  let signs = false;
-  const over = createBarsOver(async (dark) => void (signs = !dark), async () => signs);
-  for (const dark of [true, false, true]) {
+it('has them light over a dark page and dark over a light one, with no strip', async () => {
+  const setStyle = vi.fn(async (_dark: boolean) => {});
+  const over = createBarsOver(setStyle, async () => 'samsung');
+  for (const dark of [true, false]) {
     over(dark);
     await settle();
-    expect(strips()).toBe('');
+    expect(setStyle).toHaveBeenLastCalledWith(dark);
+    expect(hasStrip()).toBe(false);
   }
 });
 
-it('puts white behind signs that stay dark, for as long as the page is dark', async () => {
-  const over = createBarsOver(async () => {}, async () => true);
+it('has them always dark on a Boox, on white where the page is dark', async () => {
+  const setStyle = vi.fn(async (_dark: boolean) => {});
+  const over = createBarsOver(setStyle, async () => 'ONYX');
+  for (const dark of [true, false, true]) {
+    over(dark);
+    await settle();
+    expect(setStyle).toHaveBeenLastCalledWith(false);
+    expect(hasStrip()).toBe(dark);
+  }
+});
+
+it('goes by the last page, however late the maker is known', async () => {
+  const setStyle = vi.fn(async (_dark: boolean) => {});
+  const over = createBarsOver(setStyle, async () => 'ONYX');
   over(true);
-  await settle();
-  expect(strips()).toBe('bars-on-white');
   over(false);
   await settle();
-  expect(strips()).toBe('');
+  expect(setStyle.mock.calls).toEqual([[false]]);
+  expect(hasStrip()).toBe(false);
 });
 
-it('puts black behind signs that stay light over a white page', async () => {
-  const over = createBarsOver(async () => {}, async () => false);
-  over(false);
+it('takes a device that cannot say for any other', async () => {
+  const setStyle = vi.fn(async (_dark: boolean) => Promise.reject(new Error()));
+  createBarsOver(setStyle, async () => Promise.reject(new Error()))(true);
   await settle();
-  expect(strips()).toBe('bars-on-black');
-});
-
-it('sees what the device changes a moment later, and while Bard was away', async () => {
-  let signs = false;
-  const over = createBarsOver(async () => {}, async () => signs);
-  over(true);
-  await vi.advanceTimersByTimeAsync(LOOK_AFTER_MS[0]);
-  expect(strips()).toBe('');
-  signs = true;
-  await settle();
-  expect(strips()).toBe('bars-on-white');
-  signs = false;
-  document.dispatchEvent(new Event('visibilitychange'));
-  await settle();
-  expect(strips()).toBe('');
-});
-
-it('leaves all as it is in an app that cannot tell', async () => {
-  const over = createBarsOver(async () => Promise.reject(new Error()), async () => Promise.reject(new Error()));
-  over(true);
-  await settle();
-  expect(strips()).toBe('');
+  expect(setStyle).toHaveBeenLastCalledWith(true);
+  expect(hasStrip()).toBe(false);
 });
