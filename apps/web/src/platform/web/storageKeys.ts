@@ -43,6 +43,8 @@ export const ANIMATED_PLAYER_KEY = 'bard-animated-player';
 export const TAP_HINT_KEY = 'bard-tap-hint-count-2';
 /** Plan 1.4 Task 5: which player background this device shows. */
 export const PLAYER_BACKGROUND_KEY = 'bard-player-background';
+/** Plan 2.4: how much text of a narrated ebook the small player at the tray shows. */
+export const TRAY_TEXT_KEY = 'bard-tray-text';
 /** Plan 1.5 Task 4: whether the player keeps this device's screen on. */
 export const KEEP_SCREEN_ON_KEY = 'bard-keep-screen-on';
 /** Plan 3.1 Task 11: what the sound on this phone does when headphones go, and after a call. */

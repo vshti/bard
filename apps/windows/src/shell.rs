@@ -4,6 +4,7 @@ use crate::{
     google::Google,
     habits::{Habits, Shown},
     media::{Controls, Names, Place, Playback, Press},
+    pin::Pin,
     signin::{PATIENCE, SignIn},
     tokens::{Key, State, Tokens},
     vault::Vault,
@@ -199,13 +200,21 @@ pub fn act_on_window(window: WebviewWindow, act: Act) -> tauri::Result<()> {
 
 #[tauri::command]
 pub fn show_bard(app: AppHandle, window: WebviewWindow) {
-    crate::tray::close_player(&window);
+    // A pinned one stays.
+    if !app.state::<Pin>().is_on() {
+        crate::tray::close_player(&window);
+    }
     show(&app);
 }
 
 #[tauri::command]
-pub fn tray_lines(lines: Kept<'_, crate::tray::Lines>, on: bool) {
-    lines.0.store(on, std::sync::atomic::Ordering::Relaxed);
+pub fn pinned(pin: Kept<'_, Pin>) -> bool {
+    pin.is_on()
+}
+
+#[tauri::command]
+pub fn set_pinned(pin: Kept<'_, Pin>, on: bool) -> Result<(), String> {
+    pin.set(on).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -15,7 +15,9 @@ import {
   RESUME_AFTER_CALL_KEY,
   SHAKE_TO_EXTEND_KEY,
   TAP_HINT_KEY,
+  TRAY_TEXT_KEY,
 } from '../../platform/web/storageKeys';
+import type { TrayText } from '../../platform/types';
 
 export type ControlsMode = 'auto' | 'pin' | 'hide';
 
@@ -23,6 +25,8 @@ export type ControlsMode = 'auto' | 'pin' | 'hide';
 export type PlayerBackground = 'cover' | 'cover-dark' | 'minimal';
 
 const VALID_BACKGROUNDS: ReadonlySet<string> = new Set(['cover', 'cover-dark', 'minimal']);
+
+const VALID_TEXTS: ReadonlySet<string> = new Set(['three', 'one', 'none']);
 
 const VALID_MODES: ReadonlySet<string> = new Set(['auto', 'pin', 'hide']);
 
@@ -63,6 +67,8 @@ export const playerBackground: Writable<PlayerBackground> = persistedStore<Playe
   'cover',
   (raw) => (VALID_BACKGROUNDS.has(raw) ? (raw as PlayerBackground) : null),
 );
+
+export const trayText: Writable<TrayText> = persistedStore<TrayText>(TRAY_TEXT_KEY, 'three', (raw) => (VALID_TEXTS.has(raw) ? (raw as TrayText) : null));
 
 export const animatedPlayer: Writable<boolean> = persistedStore<boolean>(ANIMATED_PLAYER_KEY, true, parseBoolean);
 

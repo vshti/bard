@@ -2,13 +2,11 @@
 //! opens the menu.
 use crate::{
     media::{Names, Playback, Press},
+    pin::Pin,
     shell::{self, Event, Shell, SleepTimer},
 };
 use std::{
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use tauri::{
@@ -21,9 +19,7 @@ const ID: &str = "bard";
 /// The window of the small player.
 pub const PLAYER: &str = "tray";
 /// Its size, before Windows' scaling.
-const SIZE: (f64, f64) = (340.0, 214.0);
-/// What the lines of a narrated ebook add to its height.
-const LINES: f64 = 110.0;
+const SIZE: (f64, f64) = (340.0, 324.0);
 /// Between it and the icon, and the edges of the screen.
 const GAP: i32 = 8;
 /// A click on the icon takes the focus away from the player first, which closes it: the same click doesn't open it again.
@@ -36,10 +32,6 @@ const TIMERS: [(&str, &str); 6] = [("sleep:15", "15 min"), ("sleep:30", "30 min"
 /// When the small player was closed.
 #[derive(Default)]
 struct Closed(Mutex<Option<Instant>>);
-
-/// Whether the open book has lines to show.
-#[derive(Default)]
-pub struct Lines(pub AtomicBool);
 
 /// What is only there with a book.
 struct ForBook {
@@ -64,7 +56,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     app.manage(book);
     app.manage(Closed::default());
-    app.manage(Lines::default());
     TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().expect("Bard's icon").clone())
         .tooltip("Bard")
@@ -135,7 +126,7 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
     let window = match app.get_webview_window(PLAYER) {
         Some(window) => window,
         None => {
-            let window = crate::window(app, PLAYER, "index.html?tray").title("Bard, small player").inner_size(SIZE.0, SIZE.1).resizable(false).skip_taskbar(true).always_on_top(true).visible(false).build()?;
+            let window = crate::window(app, PLAYER, "index.html?tray").title("Bard, small player").inner_size(SIZE.0, SIZE.1).resizable(false).maximizable(false).skip_taskbar(true).always_on_top(true).visible(false).build()?;
             let this = window.clone();
             window.on_window_event(move |e| {
                 if let WindowEvent::CloseRequested { api, .. } = e {
@@ -146,16 +137,38 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
             window
         }
     };
+    if let Some(own) = pinned_place(app, &window)? {
+        window.set_position(own.0)?;
+        window.set_size(own.1)?;
+        return present(window);
+    }
     let (at, size): (PhysicalPosition<i32>, PhysicalSize<i32>) = (icon.position.to_physical(1.0), icon.size.to_physical(1.0));
     let monitor = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?);
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
-        let height = SIZE.1 + if app.state::<Lines>().0.load(Ordering::Relaxed) { LINES } else { 0.0 };
-        let own = ((SIZE.0 * monitor.scale_factor()) as i32, (height * monitor.scale_factor()) as i32);
+        let own = ((SIZE.0 * monitor.scale_factor()) as i32, (SIZE.1 * monitor.scale_factor()) as i32);
         let (x, y) = beside((at.x, at.y, size.width, size.height), (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32), own);
         window.set_position(PhysicalPosition::new(x, y))?;
         window.set_size(PhysicalSize::new(own.0, own.1))?;
     }
+    present(window)
+}
+
+/// Where a pinned player was left, if that is still on a screen.
+fn pinned_place(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result<Option<(PhysicalPosition<i32>, PhysicalSize<i32>)>> {
+    let Some(at) = app.state::<Pin>().place() else { return Ok(None) };
+    let whole = window.outer_size()?;
+    let middle = (f64::from(at.0) + f64::from(whole.width) / 2.0, f64::from(at.1) + f64::from(whole.height) / 2.0);
+    let Some(monitor) = app.monitor_from_point(middle.0, middle.1)? else { return Ok(None) };
+    let (area, scale) = (monitor.work_area(), monitor.scale_factor());
+    let own = PhysicalSize::new((SIZE.0 * scale) as i32, (SIZE.1 * scale) as i32);
+    // Around what is seen of it, Windows keeps an edge for the shadow: that may be beyond the screen.
+    let edge = window.inner_position()?.x - window.outer_position()?.x;
+    let (x, y) = (within(at.0 + edge, area.position.x, area.size.width as i32, own.width, 0) - edge, within(at.1, area.position.y, area.size.height as i32, own.height, 0));
+    Ok(Some((PhysicalPosition::new(x, y), own)))
+}
+
+fn present(window: tauri::WebviewWindow) -> tauri::Result<()> {
     window.show()?;
     shell::set_seen(&window, true);
     window.set_focus()?;
@@ -164,17 +177,26 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
 }
 
 /// It goes when anything else is clicked. Asked of Windows: what the window hears of its focus also comes when only the
-/// page in it takes that over, and then the player would vanish as it opens.
+/// page in it takes that over, and then the player would vanish as it opens. A pinned one stays, and its place is kept.
 fn close_when_left(player: &tauri::WebviewWindow) {
     let own = own_handle(player);
     let opened = Instant::now();
+    let pin = player.state::<Pin>();
     let mut was_in_front = false;
+    let mut was_at = None;
     // Should Windows not let it to the front, it stays until something else than this comes there.
     let mut first = 0;
     while player.is_visible().unwrap_or(false) {
         let now = in_front();
         was_in_front |= now == own;
-        if opened.elapsed() < OPENING {
+        if pin.is_on() {
+            // Once it rests there.
+            let at = player.outer_position().ok();
+            if at == was_at {
+                keep_place(player);
+            }
+            was_at = at;
+        } else if opened.elapsed() < OPENING {
             first = now;
         } else if now != 0 && now != own && (was_in_front || now != first) {
             // For a moment there may be none.
@@ -205,8 +227,21 @@ fn own_handle(_: &tauri::WebviewWindow) -> isize {
     0
 }
 
+/// Of a pinned one.
+fn keep_place(player: &tauri::WebviewWindow) {
+    if player.is_minimized().unwrap_or(true) {
+        return;
+    }
+    if let Ok(at) = player.outer_position()
+        && let Err(e) = player.state::<Pin>().moved_to((at.x, at.y))
+    {
+        eprintln!("the small player's place isn't kept: {e}");
+    }
+}
+
 pub fn close_player(window: &tauri::WebviewWindow) {
     if window.is_visible().unwrap_or(false) {
+        keep_place(window);
         *window.state::<Closed>().0.lock().unwrap() = Some(Instant::now());
         let _ = window.hide();
         shell::set_seen(window, false);
@@ -216,10 +251,13 @@ pub fn close_player(window: &tauri::WebviewWindow) {
 /// Over the icon in the middle, or under it when the taskbar is at the top; never beyond the edges of the screen.
 /// `icon` and `area` are x, y, width and height.
 fn beside(icon: (i32, i32, i32, i32), area: (i32, i32, i32, i32), (width, height): (i32, i32)) -> (i32, i32) {
-    let within = |at: i32, from: i32, room: i32, own: i32| at.min(from + room - own - GAP).max(from + GAP);
     let above = icon.1 - height - GAP;
     let y = if above >= area.1 { above } else { icon.1 + icon.3 + GAP };
-    (within(icon.0 + (icon.2 - width) / 2, area.0, area.2, width), within(y, area.1, area.3, height))
+    (within(icon.0 + (icon.2 - width) / 2, area.0, area.2, width, GAP), within(y, area.1, area.3, height, GAP))
+}
+
+fn within(at: i32, from: i32, room: i32, own: i32, gap: i32) -> i32 {
+    at.min(from + room - own - gap).max(from + gap)
 }
 
 pub fn show_names(app: &AppHandle, names: &Names) {

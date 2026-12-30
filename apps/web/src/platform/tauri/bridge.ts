@@ -44,10 +44,11 @@ export interface Shell {
   actOnWindow(act: WindowAct): Promise<void>;
   /** From the small player at the tray. */
   showBard(): Promise<void>;
+  /** The small player stays when something else is clicked, and opens where it was left. */
+  pinned(): Promise<boolean>;
+  setPinned(on: boolean): Promise<void>;
   habits(): Promise<Habits>;
   setKeepInTray(on: boolean): Promise<void>;
-  /** Whether the small player opens with room for lines. */
-  trayLines(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;
   /** Plan 8: from the Credential Manager. */
   geminiKey(): Promise<string | null>;
@@ -78,8 +79,9 @@ export const shell: Shell = {
   quitReady: () => invoke('quit_ready'),
   actOnWindow: (act) => invoke('act_on_window', { act }),
   showBard: () => invoke('show_bard'),
+  pinned: () => invoke('pinned'),
+  setPinned: (on) => invoke('set_pinned', { on }),
   habits: () => invoke('habits'),
-  trayLines: (on) => invoke('tray_lines', { on }),
   setKeepInTray: (on) => invoke('set_keep_in_tray', { on }),
   setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),
   geminiKey: () => invoke('gemini_key'),
