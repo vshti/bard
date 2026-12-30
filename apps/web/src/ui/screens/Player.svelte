@@ -46,7 +46,7 @@
   import { skipStep } from '../skip';
   import ReadListen from '../components/ReadListen.svelte';
   import { readerHash } from '../router';
-  import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, swapLayer, travelDistance, type LayerPhase } from '../playerLayer';
+  import { glide, growFrom, leavePlayer, openerRect, playerLayer, reducedMotion, sceneOpacity, swapLayer, travelDistance, type LayerPhase } from '../playerLayer';
   import {
     coverLooks,
     coverUrls,
@@ -266,7 +266,8 @@
     sceneEl.style.transform = '';
     if (coverEl) coverEl.style.transform = '';
     distance = travelDistance();
-    const small = document.querySelector('.mini-cover, .pbar-cover')?.getBoundingClientRect();
+    // Out of the cover that was tapped, or of the small player's; always back into that one.
+    const small = openerRect() ?? document.querySelector('.mini-cover, .pbar-cover')?.getBoundingClientRect();
     // Inside the scene, which brings the cover down by itself.
     cover =
       small && coverEl && !reducedMotion()
@@ -287,7 +288,10 @@
     if (!opened) {
       measure();
       place(get(progress)); // measuring took the transforms off
-    } else for (const a of coverEl?.getAnimations?.() ?? []) a.play();
+    } else {
+      growFrom(null);
+      for (const a of coverEl?.getAnimations?.() ?? []) a.play();
+    }
   });
   $effect(() => place($progress));
 
@@ -311,11 +315,12 @@
     return /\d/.test(t) ? t : `Chapter ${chIndex + 1}${t ? ` · ${t}` : ''}`;
   })());
 
-  /** The pill (spec, "Progress"): "Chapter n of N", plus the title on desktop. */
+  /** The pill: the chapter's name (plan 10). With room for it, or without a name, also which one it is of how many. */
   const pillText = $derived((() => {
     const place = `Chapter ${chIndex + 1} of ${Math.max(1, chapters.length)}`;
     const t = chapters[chIndex]?.title ?? '';
-    return $isWide && t ? `${place} · ${t}` : place;
+    if (!t) return place;
+    return $isWide ? `${place} · ${t}` : chapterLine;
   })());
 
   // Focus-view numbers: chapter progress fills the hairline, the label shows
@@ -458,7 +463,7 @@
   onfocusout={releaseFocus}
 />
 
-<!-- Left of ⋮ on phones, at the window's edge on desktop. Distinct from the
+<!-- Left of ⋮, which is always last (plan 10). Distinct from the
      pill's "Chapters": two identical accessible names on one screen are
      indistinguishable to a screen reader. -->
 {#snippet chapterListButton()}
@@ -516,11 +521,10 @@
               <span class="player-series">{series ? `${series.title} · Book ${bookNumber}` : (book?.title ?? '')}</span>
               {/if}
               {#if book}
-                {#if !$isWide}{@render chapterListButton()}{/if}
+                {@render chapterListButton()}
                 <button class="player-more" aria-label="Book menu" bind:this={moreBtnEl} onclick={openBookMenu}>
                   <Icon name="more" size={22} />
                 </button>
-                {#if $isWide}{@render chapterListButton()}{/if}
               {/if}
             </header>
 

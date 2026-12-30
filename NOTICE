@@ -15,5 +15,5 @@ Bard holds these works of others, each under its own licence:
 
 - foliate-js, Copyright (c) 2022 John Factotum, MIT licence: parts of it, changed,
   in apps/web/src/vendor/foliate-js (its README lists the changes)
-- The fonts Literata, Atkinson Hyperlegible and OpenDyslexic, in
+- The fonts Newsreader, Figtree, Literata, Atkinson Hyperlegible and OpenDyslexic, in
   apps/web/public/fonts, with the licence of each beside it

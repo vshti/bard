@@ -118,11 +118,11 @@
         <li class="notice">No books match.</li>
       {/each}
     </ul>
-    <div class="hide-bar">
-      <button class="primary" disabled={picked.length === 0 || busy} onclick={() => void hide()}>
-        {picked.length === 0 ? 'Hide' : `Hide ${picked.length} ${picked.length === 1 ? 'book' : 'books'}`}
-      </button>
-    </div>
+    {#if picked.length > 0}
+      <div class="hide-bar">
+        <button class="primary" disabled={busy} onclick={() => void hide()}>Hide {picked.length} {picked.length === 1 ? 'book' : 'books'}</button>
+      </div>
+    {/if}
   {:else}
     <p class="dim">Hidden books don't show in Home, Library, Series, search or suggestions, on any of your devices. Their files stay in Google Drive, and Bard keeps your place, bookmarks and edits.</p>
     {#if rows.length === 0}<p class="notice">No books are hidden.</p>{/if}
@@ -150,10 +150,6 @@
 <style>
   .hidden-screen {
     max-width: 640px;
-  }
-  .back {
-    margin-left: -12px;
-    background: none;
   }
   h1 {
     margin: 0 0 8px;
@@ -217,7 +213,7 @@
   /* In reach however long the list is, above the bars of the app. */
   .hide-bar {
     position: sticky;
-    bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 160px);
     display: flex;
     justify-content: center;
     margin-top: 16px;
@@ -228,10 +224,5 @@
     min-height: 48px;
     border-radius: 24px;
     pointer-events: auto;
-  }
-  .hide-bar button:disabled {
-    opacity: 1;
-    background: var(--surface-solid);
-    color: var(--text-dim);
   }
 </style>

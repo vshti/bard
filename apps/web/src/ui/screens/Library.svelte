@@ -151,7 +151,7 @@ const emptyLibrary = $derived(
   $hasLibraryFolder && !hasBooks && !isOffline && $libraryStatus !== 'error' && $libraryStatus !== 'refreshing',
 );
 const nothingMatches = $derived(
-  (hasBooks || isOffline) && (seriesIds ? seriesIds.length === 0 : visible.length === 0) && unavailable.length === 0,
+  (hasBooks || isOffline) && (seriesIds ? seriesIds.length === 0 : visible.length === 0) && (mode !== 'library' || unavailable.length === 0),
 );
 
 // Plan 1.2 Task 11: the tint is TintHost's (the open book, else the hero).
@@ -267,6 +267,7 @@ async function forget(id: string): Promise<void> {
       {#each shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
       <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
+      {#if !isHome}<h1>{mode === 'finished' ? 'Finished' : 'Library'}</h1>{/if}
       <div class="search-row">
         <label class="visually-hidden" for="library-search">Search books</label>
         <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
@@ -326,8 +327,8 @@ async function forget(id: string): Promise<void> {
       {/if}
     {/if}
 
-    {#if unavailable.length > 0}
-      <h2 class="unavailable-head">Unavailable</h2>
+    {#if mode === 'library' && unavailable.length > 0}
+      <h2 class="section-head unavailable-head">Unavailable</h2>
       {#if forgetError}<p class="forget-error" role="alert">{forgetError}</p>{/if}
       <p class="notice">These books have a saved place but aren't in your library folders now. Their places are kept.</p>
       <ul class="unavailable">

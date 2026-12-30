@@ -16,17 +16,22 @@
     silenceText,
   } from '../stores/app';
   import { clockText, timeLeft, drawNow, drawnState } from '../stores/drawnState';
-  import { playerSheet } from '../stores/layout';
+  import { playerSheet, sheetAnchor, type PlayerSheet } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
   import { isEbook } from '../../core/types';
   import { onDestroy } from 'svelte';
   import { draggable, sliderHold } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
-  import { playerLayer, sceneOpacity } from '../playerLayer';
+  import { growFrom, playerLayer, sceneOpacity } from '../playerLayer';
 
   const ctx = getAppContext();
   const { phase, progress } = playerLayer;
+  /** Plan 10: at its button, as in the player. */
+  function show(sheet: PlayerSheet, at: HTMLElement): void {
+    sheetAnchor.set(at);
+    playerSheet.set(sheet);
+  }
   const st = $derived($drawnState);
   /**
    * Not one that was reset, as it counts as never begun, nor a hidden one. While either plays, as from Android's widget,
@@ -75,6 +80,7 @@
   const drag = playerDrag('up');
 
   function goPlayer(): void {
+    growFrom(null);
     location.hash = '#/player';
   }
 </script>
@@ -140,13 +146,13 @@
     </div>
 
     <div class="pbar-right">
-      <button aria-label={`Speed ${st.speed}×`} onclick={() => playerSheet.set('speed')}>{st.speed}×</button>
+      <button aria-label={`Speed ${st.speed}×`} onclick={(e) => show('speed', e.currentTarget)}>{st.speed}×</button>
       <button
         aria-label={sleeping ? `Sleep timer, ${$clockText(st.sleepRemainingMs ?? 0)} left` : 'Sleep timer'}
         class={sleeping ? 'active' : ''}
-        onclick={() => playerSheet.set('sleep')}
-      ><Icon name="moon" size={18} /></button>
-      <button aria-label="Chapters" onclick={() => playerSheet.set('chapters')}><Icon name="list" size={18} /></button>
+        onclick={(e) => show('sleep', e.currentTarget)}
+      ><Icon name="clock" size={18} /></button>
+      <button aria-label="Chapters" onclick={(e) => show('chapters', e.currentTarget)}><Icon name="list" size={18} /></button>
       {#if canVolume}
         <label class="pbar-volume">
           <Icon name="volume" size={18} />

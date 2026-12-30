@@ -64,7 +64,7 @@
   </button>
 {/snippet}
 
-<Sheet {open} clear title="Sort and filter" aside={result} {onClose}>
+<Sheet {open} clear side title="Sort and filter" aside={result} {onClose}>
   <div class="library-sheet">
     <p class="visually-hidden" role="status">{result}</p>
     {#if !choice.series}

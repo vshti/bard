@@ -47,7 +47,7 @@ const author = $derived.by(() => {
 const header = $derived.by(() => {
   if (!series || !seriesId) return '';
   const count = seriesSummary($shownLibrary, seriesId).bookCount;
-  return [series.title, author, `${count} ${count === 1 ? 'book' : 'books'}`].filter(Boolean).join(' · ');
+  return [author, `${count} ${count === 1 ? 'book' : 'books'}`].filter(Boolean).join(' · ');
 });
 
 function rowText(book: Book): string {
@@ -65,7 +65,7 @@ function back(): void {
   {#if seriesId}
     <button class="back" onclick={back}><Icon name="chevron-left" size={16} /> Back</button>
     {#if series}
-      <h1>{header}</h1>
+      <h1>{series.title}<span class="h1-note">{` · ${header}`}</span></h1>
       <ul class="series-rows">
         {#each children as child (child.id)}
           <li>

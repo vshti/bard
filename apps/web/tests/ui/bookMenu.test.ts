@@ -265,7 +265,7 @@ describe('BookMenu merge (plan 1.6 Task 3)', () => {
   });
   const MADE: Series = { ...SERIES, id: 'made-in-bard', title: 'Made' };
   const scanned = lib([SERIES, { ...SERIES, id: 'other', title: 'Other' }], inSeries('stormlight'));
-  const merge = () => screen.getByRole('button', { name: 'Merge into one book' });
+  const merge = () => screen.queryByRole('button', { name: 'Merge into one book' });
   function menu(props: { book?: Book; series?: Series }): void {
     h.ctx = { local: memStore(), books: { rawLibrary: () => scanned } } as unknown as AppContext;
     library.set(lib([SERIES, MADE], inSeries('made-in-bard')));
@@ -282,25 +282,25 @@ describe('BookMenu merge (plan 1.6 Task 3)', () => {
   ])('%s', (_, props, offered) => {
     menu(props);
     if (offered) expect(merge()).toBeEnabled();
-    else expect(merge()).toBeDisabled();
+    else expect(merge()).toBeNull();
   });
 });
 
 // ---------------------------------------------------------------- menu states
 
 describe('BookMenu applicability and details', () => {
-  it('disables Split and Merge for a single-file book', () => {
+  it('leaves out Split and Merge for a single-file book', () => {
     render(BookMenu, { props: { book: FILE_BOOK } });
     expect(screen.getByRole('button', { name: 'Download (800 MB)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark finished' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Split into separate books' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Merge into one book' })).toBeNull();
   });
 
   it('enables Split for a multi-part folder book', () => {
     render(BookMenu, { props: { book: FOLDER_BOOK } });
     expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Merge into one book' })).toBeNull();
   });
 
   it('enables Merge for a series', () => {
@@ -308,7 +308,7 @@ describe('BookMenu applicability and details', () => {
     library.set({ rootId: 'root-1', books: { [META_BOOK.id]: { ...META_BOOK, seriesId: SERIES.id } }, series: { [SERIES.id]: SERIES }, top: [] });
     render(BookMenu, { props: { book: META_BOOK, series: SERIES } });
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Split into separate books' })).toBeNull();
   });
 
   it('labels the download and finished actions from state', () => {
@@ -322,7 +322,7 @@ describe('BookMenu applicability and details', () => {
     library.set({ rootId: 'root-1', books: { [META_BOOK.id]: { ...META_BOOK, seriesId: SERIES.id } }, series: { [SERIES.id]: SERIES }, top: [] });
     render(BookMenu, { props: { series: SERIES } });
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Split into separate books' })).toBeNull();
     // Plan 1.2 Task 13 (L5): the sheet's header shows the title; the menu describes it.
     expect(screen.queryByText('Stormlight Archive')).toBeNull();
     expect(screen.getByText('1 book')).toBeInTheDocument();

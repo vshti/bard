@@ -166,7 +166,7 @@
   const title = $derived(changing || (book && $account && !now.match) ? 'Find on Hardcover' : 'Reading status');
 </script>
 
-<Sheet open {title} onClose={close}>
+<Sheet open side {title} onClose={close}>
   {#if book}
     <div class="hc" bind:this={body}>
       {#if !$account}

@@ -62,7 +62,8 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await expect(left(page)).toHaveCount(0);
   await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(0);
   await button(page, 'Contents').click();
-  await expect(page.getByRole('dialog', { name: 'Contents' })).toBeVisible();
+  await expect(left(page).getByRole('tab', { name: 'Contents' })).toHaveAttribute('aria-selected', 'true'); // there again, and no sheet
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('nothing moves from tab to tab, and the edge is dragged to another width that stays', async ({ page }) => {

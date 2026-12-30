@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
    * Settings screen (plan Task 17): skip intervals, skip-silence / volume
-   * boost toggles, and the Advanced section (credentials, sign out, folder,
-   * cache). Every change goes through `ctx.persistSettings`, which stores
+   * boost toggles, and folders, credentials, sign out and cache. Every change goes through `ctx.persistSettings`, which stores
    * the document in `settings.json` (last-write-wins across devices).
    */
   import { onMount } from 'svelte';
@@ -77,8 +76,15 @@
 <main class="settings-screen">
   <h1>Settings</h1>
 
+  <!-- Plan 10: by subject. -->
   <section class="card">
-    <h2>Playback</h2>
+    <h2>Library</h2>
+    <button class="set-link-row" aria-label={`Library folders: ${$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')}`} onclick={() => (location.hash = '#/settings/folders')}><span>Library folders</span><span class="set-value">{$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')}</span><Icon name="chevron-right" size={16} /></button>
+    <button class="set-link-row" aria-label={`Hidden books: ${$hiddenBooks.size || 'none'}`} onclick={() => (location.hash = '#/settings/hidden')}><span>Hidden books</span><span class="set-value">{$hiddenBooks.size || 'none'}</span><Icon name="chevron-right" size={16} /></button>
+  </section>
+
+  <section class="card">
+    <h2>Listening</h2>
 
     <label class="set-row">
       <span class="set-label">Skip back</span>
@@ -148,13 +154,19 @@
         <input type="checkbox" checked={$shakeToExtend} onchange={(e) => shakeToExtend.set(e.currentTarget.checked)} />
         <span>Shake to extend sleep timer</span>
       </label>
-
-      <label class="set-check">
-        <input type="checkbox" checked={$downloadOnWifiOnly} onchange={(e) => downloadOnWifiOnly.set(e.currentTarget.checked)} />
-        <span>Download on Wi-Fi only</span>
-      </label>
     {/if}
+  </section>
 
+  {#if ctx?.dictionary || ctx?.explain}
+    <section class="card">
+      <h2>Reading</h2>
+      {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}
+      {#if ctx?.explain}<ExplainSettings explain={ctx.explain} />{/if}
+    </section>
+  {/if}
+
+  <section class="card">
+    <h2>Look</h2>
     <!-- Plan 1.4 Task 5: kept on this device, like the toggle below. An e-ink screen shows neither. -->
     {#if !$eInk}
     <label class="set-row">
@@ -179,13 +191,41 @@
       />
       <span>Animated player</span>
     </label>
-    <p class="set-note">{$platformHas.wave ? 'Moving background and audio wave in the player' : 'Moving background in the player'}</p>
+    <p class="set-note">{$platformHas.wave ? 'Moving background and audio wave in the player' : 'Moving background in the player'}{!$platformHas.phoneSettings && !$platformHas.desktop ? '. Paused while the screen is locked on iPhone and iPad' : ''}</p>
 
     {/if}
 
-    {#if !$platformHas.phoneSettings && !$platformHas.desktop}
-      <p class="set-note">Paused while the screen is locked on iPhone/iPad</p>
+    <!-- Plan 4b -->
+    <label class="set-check">
+      <input type="checkbox" aria-describedby="e-ink-note" checked={$eInk} onchange={(e) => setEInk(e.currentTarget.checked)} />
+      <span>E-ink screen</span>
+    </label>
+    <p class="set-note" id="e-ink-note">For e-readers: black on white, and nothing moves. Only on this device.</p>
+    {#if $eInk}
+      <label class="set-check">
+        <input type="checkbox" aria-describedby="ink-night-note" checked={$appInkNight} onchange={(e) => setAppInkNight(e.currentTarget.checked)} />
+        <span>White on black</span>
+      </label>
+      <p class="set-note" id="ink-night-note">Home, library and player, as with the sun and moon in the menu. The page of a book has its own button.</p>
     {/if}
+  </section>
+
+  <section class="card">
+    <h2>Accounts</h2>
+    <h3>Google</h3>
+    {#if $platformHas.ownKey}
+      <button class="set-link-row" aria-label={`Google key: ${keySuffix ? `…${keySuffix}` : 'set'}`} onclick={() => void signOutToSetup('#/setup/key')}><span>Google key</span><span class="set-value">{keySuffix ? `…${keySuffix}` : 'set'}</span><Icon name="chevron-right" size={16} /></button>
+    {/if}
+    <div class="set-dict">
+      <span class="set-label">Bard reads your books from Google Drive</span>
+      <button disabled={$signOutState === 'busy'} onclick={() => void signOutToSetup()}>{$signOutState === 'busy' ? 'Signing out…' : 'Sign out'}</button>
+    </div>
+    <div role="status">
+      {#if $signOutState === 'busy'}
+        <p class="notice">Bard stores your place first. This can take up to half a minute.</p>
+      {/if}
+    </div>
+    {#if ctx?.hardcover}<HardcoverSettings hardcover={ctx.hardcover} />{/if}
   </section>
 
   <section class="card">
@@ -217,40 +257,15 @@
       {#if habitsError}<p class="notice error" role="alert">Windows didn't take that change. Try again.</p>{/if}
     {/if}
 
-    <!-- Plan 4b -->
-    <label class="set-check">
-      <input type="checkbox" aria-describedby="e-ink-note" checked={$eInk} onchange={(e) => setEInk(e.currentTarget.checked)} />
-      <span>E-ink screen</span>
-    </label>
-    <p class="set-note" id="e-ink-note">For e-readers: black on white, and nothing moves. Only on this device.</p>
-    {#if $eInk}
+    {#if $platformHas.phoneSettings}
       <label class="set-check">
-        <input type="checkbox" aria-describedby="ink-night-note" checked={$appInkNight} onchange={(e) => setAppInkNight(e.currentTarget.checked)} />
-        <span>White on black</span>
+        <input type="checkbox" checked={$downloadOnWifiOnly} onchange={(e) => downloadOnWifiOnly.set(e.currentTarget.checked)} />
+        <span>Download on Wi-Fi only</span>
       </label>
-      <p class="set-note" id="ink-night-note">Home, library and player, as with the sun and moon in the menu. The page of a book has its own button.</p>
     {/if}
-  </section>
-
-  {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}
-  {#if ctx?.explain}<ExplainSettings explain={ctx.explain} />{/if}
-  {#if ctx?.hardcover}<HardcoverSettings hardcover={ctx.hardcover} />{/if}
-
-  <section class="card set-advanced">
-    <h2>Advanced</h2>
-    <div class="set-advanced-actions">
-      <button class="set-link-row" onclick={() => (location.hash = '#/settings/folders')}>Library folders: {$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')} <Icon name="chevron-right" size={14} /></button>
-      <button class="set-link-row" onclick={() => (location.hash = '#/settings/hidden')}>Hidden books: {$hiddenBooks.size || 'none'} <Icon name="chevron-right" size={14} /></button>
-      {#if $platformHas.ownKey}
-        <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
-      {/if}
-      <button disabled={$signOutState === 'busy'} onclick={() => void signOutToSetup()}>{$signOutState === 'busy' ? 'Signing out…' : 'Sign out'}</button>
+    <div class="set-dict">
+      <span class="set-label">Stored library and covers<small class="set-small">Bard gets them from Drive again. Your places are kept.</small></span>
       <button onclick={() => void clearCache()}>Clear cache</button>
-    </div>
-    <div role="status">
-      {#if $signOutState === 'busy'}
-        <p class="notice">Bard stores your place first. This can take up to half a minute.</p>
-      {/if}
     </div>
   </section>
 </main>

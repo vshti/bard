@@ -132,3 +132,15 @@ export const marked = (page: Page, as = 'bard-found'): Promise<string> =>
     const view = pager.getContents()[0]!.doc.defaultView as unknown as { CSS: { highlights: Map<string, Set<Range>> } };
     return [...(view.CSS.highlights.get(name) ?? [])].map(String).join();
   }, as);
+
+/** To a part of the book by its name. On a wide window the list stands beside the page; it is put away again, for the page to have its width. */
+export async function toPart(page: Page, name: RegExp): Promise<void> {
+  await page.getByRole('button', { name: 'Contents', exact: true }).click();
+  await page.getByRole('button', { name }).click();
+  await closeSide(page);
+}
+
+export async function closeSide(page: Page): Promise<void> {
+  const close = page.getByRole('button', { name: 'Close side panel' });
+  if (await close.isVisible()) await close.click();
+}

@@ -190,10 +190,6 @@
   .folders-screen {
     max-width: 560px;
   }
-  .back {
-    margin-left: -12px;
-    background: none;
-  }
   h1 {
     margin: 0 0 8px;
   }

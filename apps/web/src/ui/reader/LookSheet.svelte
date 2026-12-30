@@ -127,7 +127,7 @@
   <Switch {name} on={look[key]} {disabled} onChange={(on) => set({ [key]: on } as Partial<Look>)} />
 {/snippet}
 
-<Sheet {open} title="How the page looks" clear {onClose}>
+<Sheet {open} title="How the page looks" clear side {onClose}>
   {#if editing}
     <ThemeEditor theme={editing.theme} isNew={editing.isNew} {onTry} onSave={save} onDelete={remove} onCancel={endEdit} />
   {:else}

@@ -1,6 +1,6 @@
 /** Plan 1.7 Task 3: the drags that move the full player, down from itself and up from the small one. */
 import { get } from 'svelte/store';
-import { playerLayer, travelDistance } from '../playerLayer';
+import { growFrom, playerLayer, travelDistance } from '../playerLayer';
 import { isEInk } from '../stores/eInk';
 import { openResult } from '../stores/app';
 import { COMMIT_FRACTION, type DragOptions } from './drag';
@@ -49,7 +49,10 @@ export function playerDrag(direction: 'up' | 'down'): DragOptions {
     // Asked again: things may have changed since the press. The layer ignores a drag it was not given.
     onStart: () => {
       px = 0;
-      if (allowed()) playerLayer.grab();
+      if (allowed()) {
+        growFrom(null);
+        playerLayer.grab();
+      }
       window.addEventListener('resize', resized);
     },
     onMove: (distance) => {

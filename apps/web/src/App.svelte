@@ -72,6 +72,9 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
 /** The entry of the menu that a screen belongs to. */
 const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name);
 
+/** Plan 10: the phone has no entry for these two; they are the Library's. */
+const tabName = (r: Route): Route['name'] => (r.name === 'finished' || r.name === 'series' ? 'library' : menuName(r));
+
 const { phase } = playerLayer;
 
 /** Plan 1.2 Task 13 (M10): Setup and the guide stand alone, without menu or player. */
@@ -348,7 +351,7 @@ $effect(() => {
         {#if !booting}<PlayerBar />{/if}
       {:else}
         <MiniPlayer />
-        <TabBar current={menuName(under)} />
+        <TabBar current={tabName(under)} />
       {/if}
     </div>
   {/if}

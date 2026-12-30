@@ -123,10 +123,10 @@ describe('tiles', () => {
     expect(icons(el)).toEqual(pictures);
   });
 
-  it('an audiobook keeps its badge and words', () => {
+  it('an audiobook only streamed says so in its label alone', () => {
     render(LibraryScreen, { mode: 'library' });
     expect(tile('The Lantern Road')).toHaveAccessibleName('The Lantern Road, Not started, streaming');
-    expect(icons(tile('The Lantern Road'))).toEqual(['cloud']);
+    expect(icons(tile('The Lantern Road'))).toEqual([]);
   });
 
   it('one that was not read yet is an ebook, and is not called damaged on a guess', () => {
@@ -282,7 +282,7 @@ describe('where ebooks can be read', () => {
     if (record) progressByBook.set({ plain: record });
     render(LibraryScreen, { mode: 'library' });
     expect(tile(NAMES.plain)).toHaveAccessibleName(`${NAMES.plain}, ${words}`);
-    expect(tile(NAMES.plain).querySelector('.ring') !== null).toBe(record !== undefined && !record.finished);
+    expect(tile(NAMES.plain).querySelector('.tile-line') !== null).toBe(record !== undefined && !record.finished);
     expect(tile(NAMES.plain).querySelector('.status-finished') !== null).toBe(words === 'Finished');
   });
 

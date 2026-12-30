@@ -36,6 +36,14 @@
     finished = false,
     /** Plan 1.3 Task 7: open from the player — add the controls-mode rows. */
     playerControls = false,
+    /** Plan 10: these stand in the book's Details, below its Read or Play, and it stays open for most of them. */
+    inDetails = false,
+    /** What the reader says on Hardcover. */
+    status = '',
+    canReset = true,
+    canHide = true,
+    /** Closes what this is in and then does it, where that takes more than closing. */
+    onLeave = undefined,
     onClose = undefined,
   }: {
     book?: Book;
@@ -43,8 +51,16 @@
     downloaded?: boolean;
     finished?: boolean;
     playerControls?: boolean;
+    inDetails?: boolean;
+    status?: string;
+    canReset?: boolean;
+    canHide?: boolean;
+    onLeave?: (then: () => void) => void;
     onClose?: () => void;
   } = $props();
+
+  /** What it did shows in the Details themselves. */
+  const done = (): void => void (inDetails || onClose?.());
 
   /** Of an ebook, until Drive has said it: null. */
   let textBytes = $state<number | null>(null);
@@ -70,7 +86,7 @@
     const ctx = getAppContext();
     if (!ctx || book === undefined) return;
     void (narration === undefined ? ctx.downloads.download(book) : ctx.downloads.download(book, { narration })).catch(() => {});
-    onClose?.();
+    done();
   }
 
   const bookBytes = $derived(book ? book.parts.reduce((n, p) => n + p.size, 0) : 0);
@@ -81,7 +97,7 @@
     const ctx = getAppContext();
     if (!ctx || book === undefined) return;
     await ctx.downloads.remove(book.id);
-    onClose?.();
+    done();
   }
 
   async function toggleFinished(): Promise<void> {
@@ -89,7 +105,7 @@
     if (!ctx || book === undefined) return;
     // Plan 1.2 Task 4 (I2): one path; it never takes a position from the view.
     await ctx.services.markFinished(book.id, !finished);
-    onClose?.();
+    done();
   }
 
   let resetting = $state(false);
@@ -120,25 +136,16 @@
   }
 
   /** Plan 1.6 Task 4. The menu goes first: it gives focus back to its opener, where the sheet returns it later. */
-  async function edit(id: string): Promise<void> {
+  async function leave(then: () => void): Promise<void> {
+    if (onLeave) return onLeave(then);
     onClose?.();
     await tick();
-    editingBookId.set(id);
+    then();
   }
+  const edit = (id: string): Promise<void> => leave(() => editingBookId.set(id));
 
-  /** Plan 7. The menu goes first, as in `edit`. */
-  async function showDetails(id: string): Promise<void> {
-    onClose?.();
-    await tick();
-    detailsOf.set(id);
-  }
-
-  /** Plan 5. The menu goes first, as in `edit`. */
-  async function showStatus(id: string): Promise<void> {
-    onClose?.();
-    await tick();
-    statusOf.set({ bookId: id });
-  }
+  const showDetails = (id: string): Promise<void> => leave(() => detailsOf.set(id));
+  const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
   let hideFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
@@ -190,12 +197,12 @@
 
 {#snippet finishItem()}
   {#if finished}
-    <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
+    <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check-off" size={18} /></span>Mark unfinished</button>
   {:else}
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
   {/if}
-  {#if book && isBegun($progressByBook[book.id])}
-    <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="refresh" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
+  {#if book && canReset && isBegun($progressByBook[book.id])}
+    <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="undo" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
     {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
   {/if}
 {/snippet}
@@ -225,16 +232,16 @@
 {/snippet}
 
 {#snippet editItem(id: string)}
-  <button class="bm-item" onclick={() => void showDetails(id)}><span class="bm-icon"><Icon name="info" size={18} /></span>Details</button>
+  {#if !inDetails}<button class="bm-item" onclick={() => void showDetails(id)}><span class="bm-icon"><Icon name="info" size={18} /></span>Details</button>{/if}
   {#if getAppContext()?.hardcover}
-    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="bookmark" size={18} /></span>Reading status <HardcoverMark bookId={id} words class="bm-mark" /></button>
+    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="status" size={18} /></span>Reading status{#if inDetails}{status ? `: ${status}` : ''}{:else} <HardcoverMark bookId={id} words class="bm-mark" />{/if}</button>
   {/if}
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
 
 {#snippet hideItem(ids: string[], what: string)}
   <!-- Not over the player of the book. -->
-  {#if !playerControls}
+  {#if !playerControls && canHide}
     <button class="bm-item" onclick={() => void hide(ids)}><span class="bm-icon"><Icon name="eye-off" size={18} /></span>{what}</button>
     {#if hideFailed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
   {/if}
@@ -261,11 +268,23 @@
   {/if}
 {/snippet}
 
+{#snippet applyItems()}
+  {#if splitApplies}
+    <button class="bm-item" onclick={() => void doSplit()}><span class="bm-icon"><Icon name="split" size={18} /></span>Split into separate books</button>
+  {/if}
+  {#if mergeApplies}
+    <button class="bm-item" onclick={() => void doMerge()}><span class="bm-icon"><Icon name="merge" size={18} /></span>Merge into one book</button>
+  {/if}
+  {#if overrideError}
+    <p class="notice error" role="alert">{overrideError}</p>
+  {/if}
+{/snippet}
+
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
   {#if book && isEbook(book)}
     {#if !$indexEntries[book.id]?.ebook?.locked}
-      {#if $indexEntries[book.id]?.ebook?.narrated && !playerControls}
+      {#if $indexEntries[book.id]?.ebook?.narrated && !playerControls && !inDetails}
         <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
       {/if}
@@ -294,19 +313,11 @@
       {@render editItem(book.id)}
       {@render hideItem([book.id], 'Hide from Bard')}
     {/if}
-    {#if series}
+    {#if series && !book}
       <p class="bm-sub">{seriesCountText}</p>
-      {#if !book}{@render hideItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id), 'Hide series from Bard')}{/if}
+      {@render hideItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id), 'Hide series from Bard')}
     {/if}
+    {@render applyItems()}
     {@render controlsItems()}
-    <button class="bm-item" disabled={!splitApplies} onclick={() => void doSplit()}>
-      <span class="bm-icon"><Icon name="split" size={18} /></span>Split into separate books
-    </button>
-    <button class="bm-item" disabled={!mergeApplies} onclick={() => void doMerge()}>
-      <span class="bm-icon"><Icon name="merge" size={18} /></span>Merge into one book
-    </button>
-    {#if overrideError}
-      <p class="notice error" role="alert">{overrideError}</p>
-    {/if}
   {/if}
 </nav>

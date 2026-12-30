@@ -451,27 +451,33 @@ describe('Library screen', () => {
 
   it('unavailable row shows the last known title', () => {
     knownTitles.set({ 'ghost-book': { title: 'The Lost Volume', author: 'A. Writer' } });
-    render(LibraryScreen);
+    render(LibraryScreen, { mode: 'library' });
     expect(screen.getByText('The Lost Volume')).toBeInTheDocument();
     expect(screen.queryByText('ghost-book')).toBeNull();
   });
 
+  it('Home and Finished have no such section', () => {
+    render(LibraryScreen);
+    render(LibraryScreen, { mode: 'finished' });
+    expect(screen.queryByText('Unavailable')).toBeNull();
+  });
+
   it('an unavailable row with no known title says Unknown book', () => {
     knownTitles.set({});
-    render(LibraryScreen);
+    render(LibraryScreen, { mode: 'library' });
     expect(screen.getByText('Unknown book')).toBeInTheDocument();
   });
 
   it('a progress record for a missing book renders in an Unavailable section', () => {
     knownTitles.set({});
-    render(LibraryScreen);
+    render(LibraryScreen, { mode: 'library' });
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
     // Plan 1.2 Task 5 (M6): never the raw id.
     expect(screen.queryByText('ghost-book')).toBeNull();
   });
 
   it('the section says that the places are kept, and nothing of deleted files', () => {
-    render(LibraryScreen);
+    render(LibraryScreen, { mode: 'library' });
     expect(screen.getByText("These books have a saved place but aren't in your library folders now. Their places are kept.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/deleted|moved/);
   });
@@ -481,7 +487,7 @@ describe('Library screen', () => {
     setAppContext({ services: { forget } } as never);
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     knownTitles.set({ 'ghost-book': { title: 'The Lost Volume', author: 'A. Writer' } });
-    render(LibraryScreen);
+    render(LibraryScreen, { mode: 'library' });
     await fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
     expect(confirm).toHaveBeenCalledWith('Forget your place in “The Lost Volume”? It is deleted on all your devices.');
     expect(forget).not.toHaveBeenCalled();

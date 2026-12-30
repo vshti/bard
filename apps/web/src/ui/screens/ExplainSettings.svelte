@@ -39,8 +39,8 @@
   }
 </script>
 
-<section class="card">
-  <h2>Explain</h2>
+<section class="set-part">
+  <h3>Explain</h3>
   <p class="set-note">Hold a word in an ebook and choose “Explain”: Google’s Gemini tells you what the sentence means and how the story got there, from what you have read so far.</p>
   {#if $hasKey}
     <div class="set-dict">

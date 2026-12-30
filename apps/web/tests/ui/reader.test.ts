@@ -79,6 +79,8 @@ const onClose = vi.fn();
 const bars = vi.fn();
 
 beforeEach(() => {
+  // Too small for panels beside the page: its lists are sheets.
+  Object.assign(window, { innerWidth: 700, innerHeight: 768 });
   local = new Kv();
   start = null;
   marks = [];
@@ -754,13 +756,13 @@ describe('a narrated book', () => {
   });
 });
 
-/** Plan 6.1: jsdom's window is 1024 x 768, so there is room for them. */
+/** Plan 6.1: with room for them. */
 describe('panels beside the page', () => {
   const resize = async (width: number, height: number): Promise<void> => {
     Object.assign(window, { innerWidth: width, innerHeight: height });
     await fireEvent(window, new Event('resize'));
   };
-  afterEach(() => resize(1024, 768));
+  beforeEach(() => resize(1024, 768));
   const side = () => screen.queryByRole('complementary', { name: 'Side panel' });
 
   it('take the focus when they open, and the page when a place was picked', async () => {
@@ -770,6 +772,16 @@ describe('panels beside the page', () => {
     await fireEvent.click(within(side()!).getByRole('button', { name: /^Two/ }));
     expect(document.querySelector('.reader-page')!.contains(document.activeElement)).toBe(true);
     await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(1)));
+  });
+
+  it('open from the buttons at the page’s head and foot too, and Escape closes them before the book (plan 10)', async () => {
+    await read();
+    await press('Search');
+    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'Search' })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await fireEvent.keyDown(side()!.querySelector('input')!, { key: 'Escape' });
+    expect(side()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('leave the keys that scroll a list to it, and the others to the page', async () => {

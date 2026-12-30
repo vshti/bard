@@ -9,7 +9,8 @@ const borderless = (l: Locator) =>
     return parseFloat(s.borderTopWidth) === 0 || s.borderTopColor === 'rgba(0, 0, 0, 0)';
   });
 
-for (const hash of ['#/', '#/library', '#/downloads', '#/settings']) {
+// Home alone has the colours of a cover behind it (plan 10).
+for (const hash of ['#/library', '#/downloads', '#/settings']) {
   test(`${hash} sits on near-black`, async ({ page }) => {
     await gotoDemo(page, { hash });
     await expect(page.locator('main')).toBeVisible();
@@ -22,7 +23,7 @@ for (const hash of ['#/', '#/library', '#/downloads', '#/settings']) {
   });
 }
 
-test('the hero has no box and Settings sections are plain raised surfaces', async ({ page }) => {
+test('the hero has no box and neither have the sections of Settings', async ({ page }) => {
   await gotoDemo(page);
   const hero = page.locator('.hero');
   await expect(hero).toBeVisible();
@@ -31,24 +32,22 @@ test('the hero has no box and Settings sections are plain raised surfaces', asyn
   await page.evaluate(() => (location.hash = '#/settings'));
   const card = page.locator('.settings-screen .card').first();
   await expect(card).toBeVisible();
-  expect(await bg(card)).toBe('rgb(20, 20, 23)');
+  expect(await bg(card)).toBe('rgba(0, 0, 0, 0)');
   expect(await borderless(card)).toBe(true);
 });
 
-test('filters are plain text, the active one with a gold underline, 44 px tall', async ({ page }) => {
+test('filters are pills, the active one gold, 44 px tall', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
   const on = page.locator('.chip.active');
   const off = page.locator('.chips .chip:not(.active)').first();
   await expect(on).toBeVisible();
   for (const chip of [on, off]) {
-    expect(await bg(chip)).toBe('rgba(0, 0, 0, 0)');
     expect(await borderless(chip)).toBe(true);
     expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(contrast(await rgbOf(chip, 'color'), await rgbOf(chip, 'backgroundColor'))).toBeGreaterThanOrEqual(4.5);
   }
-  await expect(on).toHaveCSS('text-decoration-line', 'underline');
-  await expect(on).toHaveCSS('text-decoration-color', 'rgb(240, 214, 142)');
-  await expect(on).toHaveCSS('text-decoration-thickness', '2px');
-  await expect(off).toHaveCSS('text-decoration-line', 'none');
+  expect(await bg(on)).toBe('rgb(240, 214, 142)');
+  expect(await bg(off)).toBe('rgb(23, 23, 27)');
 });
 
 test("the current chapter's name is readable outside the player", async ({ page }, info) => {

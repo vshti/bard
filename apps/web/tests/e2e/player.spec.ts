@@ -80,7 +80,7 @@ test('a two-line title, an author and a banner shrink the cover instead of scrol
   expect(Math.abs(cover.width - cover.height)).toBeLessThanOrEqual(0.5);
 });
 
-test('collapse sits by the rail, ⋮ and the chapter list at the window edge', async ({ page }, info) => {
+test('collapse sits by the rail, the chapter list and ⋮ at the window edge', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', DESKTOP);
   await gotoDemo(page);
   await openBook(page, BOOK);
@@ -89,10 +89,10 @@ test('collapse sits by the rail, ⋮ and the chapter list at the window edge', a
     const list = (await page.getByRole('button', { name: 'Chapter list' }).boundingBox())!;
     const more = (await page.getByRole('button', { name: 'Book menu' }).boundingBox())!;
     const collapse = (await page.getByRole('button', { name: 'Collapse player' }).boundingBox())!;
-    expect(width - (list.x + list.width), `${width}`).toBeLessThanOrEqual(24);
-    expect(width - (list.x + list.width), `${width}`).toBeGreaterThanOrEqual(0);
-    expect(list.x - (more.x + more.width), `${width}`).toBeGreaterThanOrEqual(0);
-    expect(list.x - (more.x + more.width), `${width}`).toBeLessThanOrEqual(16);
+    expect(width - (more.x + more.width), `${width}`).toBeLessThanOrEqual(24);
+    expect(width - (more.x + more.width), `${width}`).toBeGreaterThanOrEqual(0);
+    expect(more.x - (list.x + list.width), `${width}`).toBeGreaterThanOrEqual(0);
+    expect(more.x - (list.x + list.width), `${width}`).toBeLessThanOrEqual(16);
     expect(collapse.x - 64, `${width}`).toBeGreaterThanOrEqual(0);
     expect(collapse.x - 64, `${width}`).toBeLessThanOrEqual(24);
   }

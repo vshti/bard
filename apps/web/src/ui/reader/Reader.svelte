@@ -730,7 +730,7 @@
     if (layer || hasOver || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
-    if (at && at.ownerDocument === document && (e.key === ' ' || at.matches('input'))) return;
+    if (at && at.ownerDocument === document && (e.key === ' ' || (at.matches('input') && !(e.key === 'Escape' && at.closest('.reader-side'))))) return;
     // These scroll a list that has the focus.
     if (SCROLLS.includes(e.key) && (e.target as Element | null)?.closest?.('.reader-side-body')) return;
     const act = keyAction(e);
@@ -749,7 +749,7 @@
       case 'Home': return () => edge('start');
       case 'End': return () => edge('end');
       case 'p': return isNarrated ? () => (waits ? endWait(false) : said.playing ? ctx.voice.pause() : play()) : null;
-      case 'Escape': return () => (paneShows ? (pane = false) : close());
+      case 'Escape': return () => (paneShows ? (pane = false) : (e.target as Element | null)?.closest?.('.reader-side') ? closePanel() : close());
       default: return null;
     }
   }
@@ -791,10 +791,10 @@
     setPanels({ left: true });
     void focusOn(TAB);
   }
-  /** In the panel while that is open, else over the page. */
+  /** In the panel beside the page where there is room for one, else over the page. */
   function openPart(tab: Exclude<PanelTab, 'pinned'>): void {
-    if (!side) return void (layer = tab);
-    setPanels({ tab });
+    if (!docks) return void (layer = tab);
+    setPanels({ left: true, tab });
     void focusOn(tab === 'search' ? '.reader-side .reader-search' : TAB);
   }
   // The window has grown, and what lay over the page stands beside it now.
@@ -1055,7 +1055,7 @@
         {@render about()}
       {/if}
       <div class="reader-head-end">
-        {#if opened && isNarrated && !side}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
+        {#if opened && !side}<button class="reader-icon" aria-label="Search" aria-haspopup={docks ? undefined : 'dialog'} onclick={() => openPart('search')}><Icon name="search" size={22} /></button>{/if}
         {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
       </div>
     </header>
@@ -1107,13 +1107,11 @@
             <div style:width={`${position.exact}%`}></div>
           </div>
           <div class="reader-tools">
-            <button class="reader-icon" aria-label="Contents" aria-haspopup={side ? undefined : 'dialog'} onclick={() => openPart('contents')}><Icon name="list" size={22} /></button>
+            <button class="reader-icon" aria-label="Contents" aria-haspopup={docks ? undefined : 'dialog'} onclick={() => openPart('contents')}><Icon name="list" size={22} /></button>
             {#if isNarrated}
               <VoiceControls {...voiceButtons} />
-            {:else}
-              <button class="reader-icon" aria-label="Search" aria-haspopup={side ? undefined : 'dialog'} onclick={() => openPart('search')}><Icon name="search" size={22} /></button>
             {/if}
-            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup={side ? undefined : 'dialog'} onclick={() => openPart('marks')}><Icon name="bookmark" size={22} /></button>
+            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup={docks ? undefined : 'dialog'} onclick={() => openPart('marks')}><Icon name="bookmark" size={22} /></button>
             {#if !docks}{@render pinned('reader-foot-pin')}{/if}
             <!-- Where the menu has its own, on an e-ink screen. -->
             <button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>

@@ -313,12 +313,12 @@ test.describe('a long list of chapters', () => {
   });
 });
 
-test('a sheet comes up, but with reduced motion it is there at once', async ({ page }) => {
+test('a sheet comes up, or in from the side of a wide window, but with reduced motion it is there at once', async ({ page }, info) => {
   await gotoDemo(page, { hash: '#/library' });
   // The book menu is a sheet on phones only; this one is everywhere.
   await page.getByRole('button', { name: /^The Quiet Engine,/ }).click({ button: 'right' });
   await page.getByRole('button', { name: 'Edit book' }).click();
-  await expect(sheet(page)).toHaveCSS('animation-name', 'sheet-up');
+  await expect(sheet(page)).toHaveCSS('animation-name', info.project.name === 'phone' ? 'sheet-up' : 'drawer-in');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(sheet(page)).toHaveCSS('animation-name', 'none');
 });
@@ -340,7 +340,7 @@ test('the mouse selects text in a field and leaves the sheet', async ({ page }) 
   }
 });
 
-test("the player bar's sheet on a wide screen follows the mouse; its popover does not", async ({ page }, info) => {
+test("the player's menu on a wide screen does not follow the mouse", async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'wide only');
   await gotoDemo(page);
   await openBook(page, BOOK);
@@ -353,16 +353,6 @@ test("the player bar's sheet on a wide screen follows the mouse; its popover doe
   await held.release();
   await page.keyboard.press('Escape');
   await expect(popover).toHaveCount(0);
-
-  await page.evaluate(() => (location.hash = '#/library'));
-  const opener = page.getByRole('region', { name: 'Player bar' }).getByRole('button', { name: 'Chapters' });
-  await opener.click();
-  await whole(sheet(page));
-  await atRest(page, sheet(page));
-  const { height } = await boxOf(sheet(page));
-  await dragBy(page, await header(page), down(height / 2), { with: 'mouse', ms: 300 });
-  await expect(sheet(page)).toHaveCount(0);
-  await expect(opener).toBeFocused();
 });
 
 test('a book menu dragged down in the library does not refresh it', async ({ page }, info) => {

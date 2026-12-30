@@ -237,13 +237,13 @@ for (const width of [674, 412])
   test(`light and dark lies at the same spot in a book and in the menu, ${width} wide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 896 });
     await start(page);
-    // Across, as a part of the width: here the menu makes room for a scrollbar, which a phone lays over the page.
-    const middle = async (name: string, within: string) => {
+    // Across, from the right side: here the menu makes room for a scrollbar, which a phone lays over the page.
+    const middle = async (name: string, within: string, inset = 0) => {
       const box = (await page.getByRole('button', { name }).filter({ visible: true }).locator('svg').boundingBox())!;
       const all = (await page.locator(within).boundingBox())!;
-      return { x: ((box.x + box.width / 2) / all.width) * width, y: box.y + box.height / 2 };
+      return { x: all.x + all.width + inset - (box.x + box.width / 2), y: box.y + box.height / 2 };
     };
-    const inMenu = await middle('Switch to dark', '.tabbar');
+    const inMenu = await middle('Switch to dark', '.tabbar', 12);
     for (const title of ['The Paper Compass', 'Tidewater']) {
       await openEbook(page, title);
       await showBars(page);

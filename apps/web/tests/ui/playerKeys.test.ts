@@ -149,3 +149,13 @@ it('a hidden book that is still open has no keys, unless it plays', () => {
   expect(controller.togglePlay).toHaveBeenCalledOnce();
   hiddenBooks.set(new Set());
 });
+
+it('Escape closes the player, but first what lies over it (plan 10)', () => {
+  location.hash = '#/player';
+  document.body.innerHTML = '<div role="dialog"></div>';
+  // The sheet closes with the same key, before the player hears of it.
+  const closes = (): void => void (document.body.innerHTML = '');
+  window.addEventListener('keydown', closes, { capture: true, once: true });
+  expect(press('Escape').defaultPrevented).toBe(false);
+  expect(press('Escape').defaultPrevented).toBe(true);
+});

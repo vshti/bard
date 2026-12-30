@@ -619,10 +619,10 @@ describe('Done, Cancel and Save', () => {
   });
 });
 
-/** As a finger does: dragged by its header until the sheet goes out. */
+/** As a finger does: dragged by its header until the sheet goes out, at the side of this wide window. */
 function dragOut(): void {
-  const send = (name: string, y: number): void => {
-    const e = new PointerEvent(name, { bubbles: true, clientY: y, pointerId: 1, pointerType: 'touch', buttons: 1 });
+  const send = (name: string, x: number): void => {
+    const e = new PointerEvent(name, { bubbles: true, clientX: x, pointerId: 1, pointerType: 'touch', buttons: 1 });
     document.querySelector('.sheet-head')!.dispatchEvent(e);
   };
   send('pointerdown', 0);

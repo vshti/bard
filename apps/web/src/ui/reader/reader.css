@@ -290,7 +290,7 @@ html.reader-open {
 @media (min-width: 390px) and (max-width: 899px) {
   html.e-ink .reader:not(.docked) .reader-tools {
     min-height: 54px;
-    margin: 0 calc(100vw / 12 - 22px - max(20px, 50vw - 280px)) 1px;
+    margin: 0 calc(100vw / 12 + 15px - 22px - max(20px, 50vw - 280px)) 12px; /* the menu floats: 18px in from the sides, 10 from below */
   }
 }
 

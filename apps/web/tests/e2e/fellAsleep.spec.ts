@@ -7,8 +7,7 @@ test('after the timer has run out: back to where it was set, and forward again w
   await openBook(page, 'The Lantern Road');
   await wakePhone(page);
   await page.getByRole('button', { name: /^Sleep timer/ }).first().click();
-  await page.getByRole('button', { name: 'End of chapter' }).click();
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'End of chapter' }).click(); // the sheet closes by itself
   // From here on by the player itself: the book is short, and nobody waits for a minute of it.
   await page.evaluate(async () => {
     const path = '/src/ui/stores/app.ts';

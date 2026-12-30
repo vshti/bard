@@ -77,7 +77,7 @@
     aria-label="Sleep timer"
     onclick={(e) => open('sleep', e.currentTarget)}
   >
-    <Icon name="moon" />
+    <Icon name="clock" />
     <span class="tb-label">{sleepLabel}</span>
   </button>
   <button
