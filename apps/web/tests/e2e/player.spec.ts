@@ -181,7 +181,7 @@ test('dragging the book bar past the timeout keeps controls visible and seeks', 
   // The drag seeks to the midpoint of the book (three 60 s chapters). A click
   // at the track's midpoint lands a hair past 50 % — the thumb's inset shifts
   // the value mapping — so 50 or 51 % both prove the seek happened.
-  await expect(page.locator('.bp-mid')).toHaveText(/^Book · 5[01]%$/);
+  await expect(page.locator('.bp-mid')).toHaveText(/^Book · 5[01]%( · ends .*)?$/);
 });
 
 test('clicking the middle of the book bar changes the chapter', async ({ page }, info) => {
