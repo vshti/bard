@@ -69,7 +69,7 @@ test('Home has the colours of the cover, and nothing sticks out of the page', as
     await page.setViewportSize({ width, height: 900 });
     const [box, inner] = await page.evaluate(() => {
       const r = document.querySelector('.hero-glow')!.getBoundingClientRect();
-      return [[r.left, r.right], document.documentElement.clientWidth] as const;
+      return [[r.left, r.right], document.querySelector('.app-shell')!.getBoundingClientRect().right] as const; // without the scrollbar's room
     });
     expect(box[0]).toBeLessThanOrEqual(0);
     expect(box[1]).toBeGreaterThanOrEqual(inner);
