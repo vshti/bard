@@ -1,5 +1,5 @@
 /** Plan 2.3: between Bard's page and the small player at the tray, which is a page of its own. */
-import type { Readable } from 'svelte/store';
+import { get, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayNow } from '../../types';
 
 const NAME = 'bard-tray';
@@ -7,7 +7,8 @@ const NAME = 'bard-tray';
 const HERE_MS = 1_000;
 const GONE_MS = 2_500;
 
-type ToBard = { here: true } | TrayAsk;
+/** `new`: it was not there, or not seen, until now. */
+type ToBard = { here: true; new?: boolean } | TrayAsk;
 
 /** Bard's side. `now` is only listened to, and sent, while somebody looks. */
 export function serveTray(now: Readable<TrayNow | null>, act: (ask: TrayAsk) => void): () => void {
@@ -23,7 +24,8 @@ export function serveTray(now: Readable<TrayNow | null>, act: (ask: TrayAsk) => 
     clearTimeout(gone);
     gone = setTimeout(stop, GONE_MS);
     // It is told at once, and then of each change.
-    listening ??= now.subscribe((n) => line.postMessage(n));
+    if (!listening) listening = now.subscribe((n) => line.postMessage(n));
+    else if ('here' in data && data.new) line.postMessage(get(now));
     if (!('here' in data)) act(data);
   };
   return () => {
@@ -35,16 +37,20 @@ export function serveTray(now: Readable<TrayNow | null>, act: (ask: TrayAsk) => 
 /** The small player's side. */
 export function callBard(hear: (now: TrayNow | null) => void): { ask: (ask: TrayAsk) => void; stop: () => void } {
   const line = new BroadcastChannel(NAME);
-  line.onmessage = ({ data }: MessageEvent<TrayNow | null>) => hear(data);
-  const here = (): void => void (document.visibilityState === 'visible' && line.postMessage({ here: true } satisfies ToBard));
-  here();
-  const timer = setInterval(here, HERE_MS);
-  document.addEventListener('visibilitychange', here);
+  // There may be two (bard mode has its own), and each hears what the other tells Bard.
+  line.onmessage = ({ data }: MessageEvent<TrayNow | null | ToBard>) => {
+    if (!data || !('here' in data || 'do' in data)) hear(data);
+  };
+  const say = (what: ToBard): void => void (document.visibilityState === 'visible' && line.postMessage(what));
+  const comes = (): void => say({ here: true, new: true });
+  comes();
+  const timer = setInterval(() => say({ here: true }), HERE_MS);
+  document.addEventListener('visibilitychange', comes);
   return {
     ask: (ask) => line.postMessage(ask),
     stop() {
       clearInterval(timer);
-      document.removeEventListener('visibilitychange', here);
+      document.removeEventListener('visibilitychange', comes);
       line.close();
     },
   };

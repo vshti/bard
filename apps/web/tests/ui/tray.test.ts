@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { doForTray, trayNow as nowOf } from '../../src/ui/tray';
-import { serveTray } from '../../src/platform/tauri/tray/line';
+import { callBard, serveTray } from '../../src/platform/tauri/tray/line';
 import TrayPlayer from '../../src/platform/tauri/tray/TrayPlayer.svelte';
 import { controllerState, DEFAULT_SETTINGS, indexEntries, library, settings } from '../../src/ui/stores/app';
 
@@ -116,6 +116,19 @@ it('Bard says nothing while nobody looks', () => {
   expect(heard).toHaveBeenCalledExactlyOnceWith({ data: get(trayNow) });
   play({ bookMs: 132_000 });
   expect(heard).toHaveBeenCalledTimes(2);
+});
+
+it('a second small player is told at once too, and neither takes the word of the other for a book', () => {
+  play();
+  const [first, second] = [vi.fn(), vi.fn()];
+  const a = callBard(first);
+  const b = callBard(second);
+  expect(second).toHaveBeenCalledExactlyOnceWith(get(trayNow));
+  a.ask({ do: 'back' });
+  for (const [now] of [...first.mock.calls, ...second.mock.calls]) expect(now).toEqual(get(trayNow));
+  expect(controller.skip).toHaveBeenCalledOnce();
+  a.stop();
+  b.stop();
 });
 
 it('a drag goes where it was meant, also when the next chapter begins meanwhile; never into another book', async () => {
