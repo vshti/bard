@@ -74,6 +74,27 @@ export function coloursOf(p: Palette): Colours {
   };
 }
 
+export interface CardColours extends Pick<Colours, 'ink' | 'dim' | 'acc' | 'on'> {
+  /** From here at the top to `foot`. */
+  head: string;
+  foot: string;
+}
+/** A panel beside the page, in a little of `tone`, the cover's: whatever that is, all on it can be read. */
+export function cardOf(c: Colours, tone: string): CardColours {
+  const [head, foot] = [mix(c.bar, tone, 0.16), mix(c.bar, tone, 0.04)];
+  const end = lightness(c.bg) < 0.18 ? '#ffffff' : '#000000';
+  const on = [c.bg, head, foot];
+  const acc = readable(c.acc, end, on, 4.6);
+  return {
+    head,
+    foot,
+    ink: readable(c.ink, end, on, 4.6),
+    dim: readable(c.dim, end, on, 4.6),
+    acc,
+    on: contrast(acc, '#ffffff') > contrast(acc, '#101012') ? '#ffffff' : '#101012',
+  };
+}
+
 const theme = (id: string, name: string, light: [string, string, string], dark: [string, string, string]): Theme => {
   const palette = ([bg, fg, acc]: [string, string, string]): Palette => ({ bg, fg, acc });
   return { id, name, light: palette(light), dark: palette(dark) };

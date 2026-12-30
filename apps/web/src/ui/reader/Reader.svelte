@@ -24,7 +24,7 @@
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
-  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
+  import { authState, coverLooks, coverUrls, detailsOf, editingBookId, getAppContext, heardCover, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
@@ -34,7 +34,7 @@
   import type { OwnFamily } from './fonts';
   import { defaultLook, draw, dropOwnLook, loadLook, saveLook, type Look } from './look';
   import PageLines from './PageLines.svelte';
-  import { isNight, loadThemes, saveThemes, type Theme } from './themes';
+  import { cardOf, isNight, loadThemes, saveThemes, type Theme } from './themes';
   import LookSheet from './LookSheet.svelte';
   import MarksSheet from './MarksSheet.svelte';
   import NavPanel from './NavPanel.svelte';
@@ -959,6 +959,12 @@
   });
   const leftText = $derived(note || pagesLeft);
   const c = $derived(drawn.colours);
+  const card = $derived.by(() => {
+    if ($eInk) return ''; // the page's own
+    const tone = $coverLooks[heardCover($coverUrls, bookId)]?.sides[0];
+    const k = cardOf(c, tone?.startsWith('#') ? tone : c.acc);
+    return `--head: ${k.head}; --foot: ${k.foot}; --ink: ${k.ink}; --ink-dim: ${k.dim}; --acc: ${k.acc}; --on-acc: ${k.on}`;
+  });
 </script>
 
 <svelte:document onvisibilitychange={() => follow()} />
@@ -1175,7 +1181,7 @@
       />
     {/snippet}
     {#if sides.left}
-      <NavPanel tab={panels.tab} onTab={(tab) => setPanels({ tab })} onClose={() => closePanel({ left: false })}>
+      <NavPanel style={card} tab={panels.tab} onTab={(tab) => setPanels({ tab })} onClose={() => closePanel({ left: false })}>
         {#if panels.tab === 'contents'}{@render contents(true)}
         {:else if panels.tab === 'marks'}{@render bookmarks(true)}
         {:else if panels.tab === 'search'}{@render searching(true)}
@@ -1185,7 +1191,7 @@
       </NavPanel>
     {/if}
     {#if sides.right}
-      <VoicePanel {bookId} {title} {shown} {...voiceButtons} getNarration={() => ctx.reading.narrationOf(bookId)} onSeek={(file, ms) => void seek(file, ms)} onClose={() => closePanel({ right: false })} />
+      <VoicePanel style={card} {bookId} {title} {shown} {...voiceButtons} getNarration={() => ctx.reading.narrationOf(bookId)} onSeek={(file, ms) => void seek(file, ms)} onClose={() => closePanel({ right: false })} />
     {/if}
     {#if !sides.left}{@render contents(false)}{@render searching(false)}{@render bookmarks(false)}{/if}
     <Sheet open={layer === 'link'} title="Outside link" onClose={() => (layer = null)}>

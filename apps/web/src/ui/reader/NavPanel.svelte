@@ -4,7 +4,7 @@
   import Icon from '../icons/Icon.svelte';
   import { PANEL_TABS, type PanelTab } from './panels';
 
-  let { tab, onTab, onClose, children }: { tab: PanelTab; onTab: (tab: PanelTab) => void; onClose: () => void; children: Snippet } = $props();
+  let { style, tab, onTab, onClose, children }: { style: string; tab: PanelTab; onTab: (tab: PanelTab) => void; onClose: () => void; children: Snippet } = $props();
 
   const NAMES: Record<PanelTab, string> = { contents: 'Contents', marks: 'Bookmarks', pinned: 'Pinned', search: 'Search' };
 
@@ -19,7 +19,7 @@
   }
 </script>
 
-<aside class="reader-side left" aria-label="Side panel">
+<aside class="reader-side left" {style} aria-label="Side panel">
   <div class="reader-side-head">
     <div class="reader-side-tabs" role="tablist" tabindex="-1" aria-label="Side panel" onkeydown={onKey}>
       {#each PANEL_TABS as id (id)}

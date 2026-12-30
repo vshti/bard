@@ -13,6 +13,7 @@
   import VoiceControls from './VoiceControls.svelte';
 
   let {
+    style,
     bookId,
     title,
     said,
@@ -25,6 +26,8 @@
     onSeek,
     onClose,
   }: {
+    /** The card's own colours. */
+    style: string;
     bookId: string;
     title: string;
     said: VoiceState;
@@ -80,10 +83,8 @@
   }
 </script>
 
-<aside class="reader-side right" aria-label="Audio panel">
-  <div class="reader-side-head end">
-    <button class="reader-icon" aria-label="Close audio panel" onclick={onClose}><Icon name="close" size={18} /></button>
-  </div>
+<aside class="reader-side right" {style} aria-label="Audio panel">
+  <button class="reader-icon reader-side-close" aria-label="Close audio panel" onclick={onClose}><Icon name="close" size={18} /></button>
   <div class="reader-voice">
     <CoverArt {bookId} {title} voice ebook class="reader-voice-cover" />
     <p class="reader-voice-title">{title}</p>
