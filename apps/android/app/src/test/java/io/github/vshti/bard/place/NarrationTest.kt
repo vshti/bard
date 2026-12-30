@@ -39,6 +39,13 @@ class NarrationTest {
         }
     }
 
+    @Test fun skipsLandWhereTheyDoInTheWebApp() {
+        for (case in shared.getJSONArray("skips").all()) {
+            val after = if (case.isNull("after")) null else case.getLong("after")
+            assertEquals(case.getString("name"), case.getLong("at"), narration.skipTo(case.getString("file"), case.getLong("to"), after))
+        }
+    }
+
     @Test fun andTheSamePlacesAreTheSame() {
         for (case in shared.getJSONArray("pairs").all()) {
             val (a, b) = case.place("a") to case.place("b")

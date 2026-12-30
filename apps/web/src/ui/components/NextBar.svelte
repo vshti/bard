@@ -1,6 +1,6 @@
 <script lang="ts">
   /** The next book of the series, once the open one is finished: at the end of the player, and on the last page. */
-  import { getAppContext, justHidden, controllerState, indexEntries, library, napOffer, openAndShow, positionMove, progressByBook, resetDone, shownLibrary } from '../stores/app';
+  import { getAppContext, justHidden, controllerState, indexEntries, jumpOffer, library, napOffer, openAndShow, positionMove, progressByBook, resetDone, shownLibrary } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { nextInSeries } from '../homeShelves';
   import { swallowSecondTap } from '../secondTap';
@@ -28,7 +28,7 @@
   const next = $derived(ended === null ? null : nextInSeries({ library: $shownLibrary, progress: $progressByBook, index: $indexEntries }, ended, $library));
   const series = $derived(next?.seriesId ? $shownLibrary.series[next.seriesId]?.title : undefined);
   /** The other bars of this place go first; the page has none of them. */
-  const isFree = $derived(reading !== null || (!$positionMove && !$napOffer && !$resetDone && !$justHidden));
+  const isFree = $derived(reading !== null || (!$positionMove && !$napOffer && !$resetDone && !$justHidden && !$jumpOffer));
 
   function press(e: MouseEvent, act?: () => unknown): void {
     swallowSecondTap(e);

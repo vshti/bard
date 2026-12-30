@@ -324,6 +324,9 @@ button:is(.nav-item, .tab) {
  * out of the page, which keeps their room. */
 .notices {
   display: flow-root;
+  /* Before the picture behind Home's book, which reaches up under them. */
+  position: relative;
+  z-index: 1;
 }
 
 .player-open .notices {
@@ -3355,6 +3358,47 @@ html.sheet-open {
 
 .bm-del:hover {
   color: #ff8a8a;
+}
+
+/* The history of the open book, beside its chapters and bookmarks. */
+.past {
+  padding: 12px 2px;
+}
+
+.past + .past {
+  border-top: 1px solid var(--glass-border);
+}
+
+.past p {
+  margin: 0;
+}
+
+.past-what {
+  font-size: 13px;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+
+.past-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.past-ways button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--glass);
+  color: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.past-ways button:hover {
+  background: var(--glass-strong);
 }
 
 .chapter-row {

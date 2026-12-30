@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import NextBar from '../../src/ui/components/NextBar.svelte';
-import { controllerState, hiddenBooks, justHidden, library, progressByBook } from '../../src/ui/stores/app';
+import { controllerState, hiddenBooks, jumpOffer, justHidden, library, progressByBook } from '../../src/ui/stores/app';
 import { nestedLibrary, rec } from './nestedFixture';
 
 const h = vi.hoisted(() => ({ openAndShow: vi.fn(async () => {}) }));
@@ -26,6 +26,7 @@ afterEach(() => {
   progressByBook.set({});
   hiddenBooks.set(new Set());
   justHidden.set(null);
+  jumpOffer.set(null);
   vi.clearAllMocks();
 });
 
@@ -107,4 +108,16 @@ it('offers it after a book so short that nothing of it was stored before its end
   await tick();
   await know(rec('kindling', 9, true));
   expect(screen.getByRole('status')).toHaveTextContent('Flame');
+});
+
+it('comes after the way back from a jump, which hangs in the same place', async () => {
+  inPlayer('kindling');
+  await know(rec('kindling', 5));
+  render(NextBar);
+  jumpOffer.set({ toMs: 9_000_000, backMs: 5_000 });
+  await know(rec('kindling', 9, true));
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  jumpOffer.set(null);
+  await tick();
+  expect(screen.getByRole('status')).toHaveTextContent('Next in The Ember Trilogy');
 });

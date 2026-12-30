@@ -48,7 +48,7 @@ test('every player sheet does its job', async ({ page }) => {
   await page.getByRole('button', { name: 'Chapters' }).click();
   // Plan 1.4 Task 4: the chapter drawer on desktop, the sheet on phones.
   const wide = page.viewportSize()!.width >= 900;
-  const chapters = await settled(page, wide ? 'Chapters and bookmarks' : 'Chapters');
+  const chapters = await settled(page, wide ? 'Chapters, bookmarks and history' : 'Chapters');
   await chapters.getByRole('button', { name: /^3\. / }).click();
   await page.keyboard.press('Escape');
   await expect(chapters).toBeHidden();

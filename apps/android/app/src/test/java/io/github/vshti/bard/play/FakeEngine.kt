@@ -17,6 +17,8 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
     /** The length that was guessed, too short, of files in which no place past it can be found. They do play on past it. */
     val unreachableFrom = mutableMapOf<String, Long>()
     var opensInMs = 100L
+    /** From a seek, or Play, to the sound. */
+    var buffersMs = 0L
     /** No byte comes in; what is loaded plays on for [bufferMs]. */
     var offline = false
     var bufferMs = 0L
@@ -131,6 +133,7 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
                 if (!canSeek) at = at.copy(offsetMs = 0)
                 listener?.opened(at.partIndex, real(at.partIndex), canSeek)
             }
+            if (buffersMs > 0) delay(buffersMs)
             if (!play || suspended) return@launch
             if (refused) {
                 play = false
@@ -197,7 +200,11 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
         if (on && sinceMs != null) stopSound()
         suspended = on
         listener?.suspended(on)
-        if (!on) go()
+        if (on) return
+        // As ExoPlayer: it plays again in the same moment, and says so whatever the listener has asked for since.
+        sinceMs = clock.elapsedMs()
+        listener?.sound(true)
+        go()
     }
 
     /** Headphones pulled out, or another app that plays now. */

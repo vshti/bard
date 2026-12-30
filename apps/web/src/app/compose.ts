@@ -14,6 +14,7 @@ import { createExplain } from './explain';
 import { createHardcover } from './hardcover';
 import { createExtras } from './extras';
 import { createNaps, type NapElsewhere } from './naps';
+import { createJumps } from './jumps';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
 import { createOwnFonts } from './ownFonts';
@@ -74,6 +75,7 @@ import {
   library,
   shownLibrary,
   libraryStatus,
+  jumpOffer,
   napOffer,
   openFailed,
   openResult,
@@ -357,6 +359,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('stats', stats.stop);
   const stopOffer = naps.offer.subscribe((o) => napOffer.set(o));
   replaceDisposer('naps', () => [stopOffer, naps.stop].forEach((stop) => stop()));
+  const jumps = createJumps({ controller, state: controller.state, isFinished: (bookId) => get(progressByBook)[bookId]?.finished === true });
+  const stopJumpOffer = jumps.offer.subscribe((o) => jumpOffer.set(o));
+  replaceDisposer('jumps', () => [stopJumpOffer, jumps.stop].forEach((stop) => stop()));
   const sayAgain = createSayAgain({ controller, state: controller.state, clips: platform.createClips() });
   replaceDisposer('sayAgain', sayAgain.dispose);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
@@ -561,6 +566,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       markFinished: (bookId, finished) => ctx.services.markFinished(bookId, finished),
     }),
     naps,
+    jumps,
     stats,
     sayAgain,
     extras: createExtras({ local, drive }),

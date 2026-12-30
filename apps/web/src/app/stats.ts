@@ -42,6 +42,8 @@ export interface Stats {
   changes: Readable<number>;
   /** The reader shows this book. */
   open(bookId: string): PageCount;
+  /** Lists what is going on up to now, also what the native part heard. */
+  settle(): Promise<void>;
   /** Puts away what is going on, and sends it. */
   leave(): Promise<void>;
   sync(): Promise<void>;
@@ -229,6 +231,12 @@ export function createStats(deps: StatsDeps): Stats {
     await store.sync();
   }
 
+  async function settle(): Promise<void> {
+    listening.cut(nowMs());
+    if (deps.elsewhere) await takeHeard();
+    await storing;
+  }
+
   async function leave(): Promise<void> {
     if (deps.isAway) listening.report(null, nowMs()); // the native part goes on from here
     else listening.cut(nowMs());
@@ -248,6 +256,7 @@ export function createStats(deps: StatsDeps): Stats {
     store,
     changes: { subscribe: changes.subscribe },
     open,
+    settle,
     leave,
     sync,
     sleptThrough(bookId, from, to, isUndone) {

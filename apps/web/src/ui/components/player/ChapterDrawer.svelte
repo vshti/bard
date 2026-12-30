@@ -20,13 +20,14 @@
   import { openLayer } from '../../openLayers';
   import BookmarkList from './BookmarkList.svelte';
   import ChapterList from './ChapterList.svelte';
+  import HistoryList from './HistoryList.svelte';
   import Icon from '../../icons/Icon.svelte';
   import CoverArt from '../CoverArt.svelte';
   import { isEbook } from '../../../core/types';
 
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();
 
-  let tab = $state<'chapters' | 'bookmarks'>('chapters');
+  let tab = $state<'chapters' | 'bookmarks' | 'history'>('chapters');
   let scroller = $state<HTMLElement | null>(null);
 
   const drag = panelDrag('right', () => onClose);
@@ -110,17 +111,20 @@
 
 {#if open}
   <div class="drawer-backdrop" onclick={close} aria-hidden="true"></div>
-  <div class="drawer" role="dialog" aria-label="Chapters and bookmarks" {@attach drag.panel}>
+  <div class="drawer" role="dialog" aria-label="Chapters, bookmarks and history" {@attach drag.panel}>
     <header class="drawer-head">
-      <div class="sheet-tabs" role="tablist" aria-label="Chapter list and bookmarks">
+      <div class="sheet-tabs" role="tablist" aria-label="Chapters, bookmarks and history">
         <button role="tab" aria-selected={tab === 'chapters'} onclick={() => (tab = 'chapters')}>Chapters</button>
         <button role="tab" aria-selected={tab === 'bookmarks'} onclick={() => (tab = 'bookmarks')}>Bookmarks</button>
+        <button role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>History</button>
       </div>
       <button class="sheet-close" aria-label="Close" onclick={close}><Icon name="close" size={18} /></button>
     </header>
-    <div class="drawer-scroll" role="tabpanel" aria-label={tab === 'chapters' ? 'Chapters' : 'Bookmarks'} tabindex="-1" bind:this={scroller}>
+    <div class="drawer-scroll" role="tabpanel" aria-label={{ chapters: 'Chapters', bookmarks: 'Bookmarks', history: 'History' }[tab]} tabindex="-1" bind:this={scroller}>
       {#if tab === 'chapters'}
         <ChapterList />
+      {:else if tab === 'history'}
+        <HistoryList />
       {:else}
         <BookmarkList />
       {/if}

@@ -21,7 +21,7 @@
         <button
           class={['chapter-row', st.chapterIndex === i ? 'current' : '', i < st.chapterIndex ? 'done' : ''].join(' ')}
           aria-current={st.chapterIndex === i ? 'true' : undefined}
-          onclick={() => void ctx?.controller.seekBook(chp.startMs)}
+          onclick={() => void ctx?.jumps.by(() => ctx.controller.seekBook(chp.startMs))}
         >
           <span>{i + 1}. {chp.title}</span>
           <span class="ch-dur">

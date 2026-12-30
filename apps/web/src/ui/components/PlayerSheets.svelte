@@ -9,6 +9,7 @@
   import VolumePanel from './player/VolumePanel.svelte';
   import BookmarkList from './player/BookmarkList.svelte';
   import ChapterList from './player/ChapterList.svelte';
+  import HistoryList from './player/HistoryList.svelte';
   import JustSaid from './player/JustSaid.svelte';
   import { getAppContext } from '../stores/app';
   import { clockText, drawnState } from '../stores/drawnState';
@@ -27,10 +28,10 @@
   const anchor = $derived($sheetAnchor);
   let chapterList = $state<HTMLElement | null>(null);
 
-  // Plan 1.3 Task 8: on phones the chapters sheet also hosts bookmarks — the
-  // phone top bar has no other bookmark opener. The desktop bar's sheet
-  // lists chapters only (the player's drawer has the bookmarks).
-  let sheetTab = $state<'chapters' | 'bookmarks'>('chapters');
+  // Plan 1.3 Task 8: on phones the chapters sheet also hosts bookmarks and
+  // the history — the phone top bar has no other opener for them. The desktop bar's sheet
+  // lists chapters only (the player's drawer has the rest).
+  let sheetTab = $state<'chapters' | 'bookmarks' | 'history'>('chapters');
   $effect(() => {
     if ($playerSheet !== 'chapters') sheetTab = 'chapters';
   });
@@ -110,17 +111,22 @@
 
   <PlayerMenu open={chaptersOpen} anchor={anchor} title="Chapters" onClose={closeSheet}>
     {#if !$isWide}
-      <div class="sheet-tabs" role="tablist" aria-label="Chapter list and bookmarks">
+      <div class="sheet-tabs" role="tablist" aria-label="Chapters, bookmarks and history">
         <button role="tab" aria-selected={sheetTab === 'chapters'} onclick={() => (sheetTab = 'chapters')}>
           Chapters
         </button>
         <button role="tab" aria-selected={sheetTab === 'bookmarks'} onclick={() => (sheetTab = 'bookmarks')}>
           Bookmarks
         </button>
+        <button role="tab" aria-selected={sheetTab === 'history'} onclick={() => (sheetTab = 'history')}>
+          History
+        </button>
       </div>
     {/if}
     {#if sheetTab === 'chapters'}
       <div bind:this={chapterList}><ChapterList /></div>
+    {:else if sheetTab === 'history'}
+      <HistoryList />
     {:else}
       <BookmarkList />
     {/if}

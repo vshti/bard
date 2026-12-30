@@ -503,7 +503,7 @@ describe('Plan 1.3 Task 8: phone player', () => {
     playerSheet.set('chapters');
     render(PlayerScreen);
     const tabs = await screen.findAllByRole('tab');
-    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Chapters', 'Bookmarks']);
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Chapters', 'Bookmarks', 'History']);
     expect(screen.getByText('1. The Storm')).toBeInTheDocument();
     await fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
     expect(screen.queryByText('1. The Storm')).not.toBeInTheDocument();

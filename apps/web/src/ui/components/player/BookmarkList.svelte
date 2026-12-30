@@ -81,7 +81,7 @@
 
   function jumpTo(bm: Bookmark): void {
     // m12: a seek keeps playing and respects the decision gate (never a reload).
-    void ctx?.controller.seekPlace(bm);
+    void ctx?.jumps.by(() => ctx.controller.seekPlace(bm));
   }
 
   function chapterAt(ms: number): string {

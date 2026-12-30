@@ -37,6 +37,11 @@ export interface BookParts {
   stored?(p: FilePlace): FilePlace;
   /** Where the sentence starts that is spoken then in one of these files, or that was spoken last. 0 before the first one. */
   sentenceStart?(fileId: string, offsetMs: number): number;
+  /**
+   * Where a skip to this moment of a file should land, so that no sentence is heard from its middle. Unchanged when
+   * none starts near. `after`: it goes forward, and must come later than this in the file; null when it goes back.
+   */
+  skipTo?(fileId: string, toMs: number, after: number | null): number;
   /** False when much of the book comes after the end of these files, so that hearing it all doesn't finish it. */
   whole?: boolean;
   /** Whether nothing in these files comes after this place of the other form. */
