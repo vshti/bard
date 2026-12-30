@@ -59,9 +59,12 @@ import {
   folderProblems,
   folderScans,
   getAppContext,
+  hiddenBooks,
   indexEntries,
+  justHidden,
   isReady,
   library,
+  shownLibrary,
   libraryStatus,
   napOffer,
   openFailed,
@@ -86,6 +89,7 @@ import { installLifecycle, startAutoRefresh } from './lifecycle';
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
 import { createOpenings } from './openings';
+import { HiddenStore } from '../core/sync/hiddenStore';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
 import { createVoice, heldPage, takeHeldPage } from './voice';
@@ -239,6 +243,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const downloads = new EbookDownloads(platform.createDownloads(drive, deps.fileSinks), { local, reading: () => ctx.reading });
   replaceDisposer('ebookDownloads', () => downloads.stopAll());
   const edits = new EditStore({ remote, local, now: deps.now });
+  const hidden = new HiddenStore({ remote, local, now: deps.now });
+  hiddenBooks.set(new Set());
+  justHidden.set(null);
+  replaceDisposer('hidden', hidden.onChange((ids) => hiddenBooks.set(ids)));
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -488,7 +496,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       deviceId: device.id,
       hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
       records: progressByBook,
-      library,
+      library: shownLibrary, // it asks about books: not about these
       reached: (record) => {
         const entry = get(indexEntries)[record.bookId];
         const { ms, totalMs } = progressOf(entry, record);
@@ -502,12 +510,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,
+    hidden,
     books,
     loadEdits,
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await edits.sync();
+      await Promise.all([edits.sync(), hidden.sync()]);
       books.retryCovers();
     },
     createScreenLock: platform.createScreenLock,
@@ -649,7 +658,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     primeCovers: () => {
       const lib = get(library);
       const cont = continueBook({
-        library: lib,
+        library: get(shownLibrary),
         index: get(indexEntries),
         progress: get(progressByBook),
         downloaded: get(downloadedIds),
@@ -925,6 +934,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   // offline and expired sessions still list (and play) downloaded books.
   // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
+  await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));
   if (ctx.getRootId()) {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);
