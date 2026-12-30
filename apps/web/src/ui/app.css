@@ -3328,6 +3328,52 @@ html.sheet-open {
   border: 0;
 }
 
+/* Whether a book's reading goes to Hardcover: two arrows, struck through when it doesn't. */
+.hc-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--accent);
+}
+
+.hc-mark-off {
+  color: var(--text-dim);
+}
+
+.hc-mark .icon {
+  flex: none;
+}
+
+.tile-mark {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(8, 8, 10, 0.82);
+}
+
+.tile-mark.hc-mark-off {
+  color: #fff;
+}
+
+.bm-mark {
+  display: flex;
+  margin: 3px 0 0 28px;
+  font-size: 12px;
+}
+
+.player-mark {
+  margin-left: 7px;
+  vertical-align: -2px;
+}
+
+.player-mark.hc-mark-off {
+  color: inherit;
+}
+
 .hc-lead {
   margin: 0 0 14px;
   font-size: 14px;
