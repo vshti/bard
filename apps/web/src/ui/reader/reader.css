@@ -1183,13 +1183,15 @@ html.e-ink .reader-side {
   flex-direction: column;
   align-items: center;
   min-width: 0;
-  padding: 52px clamp(14px, 5%, 22px) 20px;
+  margin-top: 48px;
+  padding: 4px clamp(14px, 5%, 22px) 20px;
+  scrollbar-width: none;
   overflow-y: auto;
   text-align: center;
 }
 
 .reader-voice-cover {
-  --high: min(340px, 38vh);
+  --high: min(340px, 60vh - 160px);
   flex: none;
   width: min(84%, var(--high) * var(--shape));
   aspect-ratio: var(--shape);
@@ -1203,6 +1205,10 @@ html.e-ink .reader-voice-cover {
 
 .reader-voice p {
   margin: 0;
+}
+
+.reader-side .reader-pane-foot button:focus-visible {
+  outline-offset: -4px;
 }
 
 .reader-voice-title {

@@ -24,6 +24,17 @@ describe('themes', () => {
       expect(contrast(c.on, c.acc)).toBeGreaterThanOrEqual(4.5);
     }
   });
+  it('a page between light and dark takes less of the cover, and never reads worse for it', () => {
+    for (let v = 0x50; v <= 0x90; v++) {
+      const grey = `#${v.toString(16).repeat(3)}`;
+      const c = coloursOf({ bg: grey, fg: '#ffffff', acc: '#ffcc00' });
+      const least = Math.min(4.5, contrast(c.dim, c.bg), contrast(c.dim, c.bar)) - 0.01;
+      for (const cover of ['#ffffff', '#000000']) {
+        const k = cardOf(c, cover);
+        for (const on of [k.head, k.foot]) for (const word of [k.ink, k.dim, k.acc]) expect(contrast(word, on)).toBeGreaterThanOrEqual(least);
+      }
+    }
+  });
   it('names and ids are single, and an unknown one is the first', () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
     expect(new Set(THEMES.map((t) => t.name)).size).toBe(THEMES.length);

@@ -81,8 +81,12 @@ export interface CardColours extends Pick<Colours, 'ink' | 'dim' | 'acc' | 'on'>
 }
 /** A panel beside the page, in a little of `tone`, the cover's: whatever that is, all on it can be read. */
 export function cardOf(c: Colours, tone: string): CardColours {
-  const [head, foot] = [mix(c.bar, tone, 0.16), mix(c.bar, tone, 0.04)];
   const end = lightness(c.bg) < 0.18 ? '#ffffff' : '#000000';
+  // A page between light and dark has little room for it.
+  let share = 0.16;
+  while (share > 0 && contrast(end, mix(c.bar, tone, share)) < 4.6) share -= 0.02;
+  share = Math.max(0, share);
+  const [head, foot] = [mix(c.bar, tone, share), mix(c.bar, tone, share / 4)];
   const on = [c.bg, head, foot];
   const acc = readable(c.acc, end, on, 4.6);
   return {
