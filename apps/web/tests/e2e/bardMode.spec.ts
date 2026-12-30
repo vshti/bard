@@ -1,5 +1,6 @@
 /** Bard mode: nothing of it while it is off; while it is on, the app still works under all that goes on. */
 import { expect, test, type Page } from '@playwright/test';
+import { playerSettled } from './helpers';
 
 const HOME = '/?demo=library&latency=0#/';
 const on = (page: Page) => page.addInitScript(() => localStorage.setItem('bard-mode', 'true'));
@@ -34,7 +35,7 @@ test('on, a book plays, the bard is in the player, and the pages turn', async ({
   await expect(page.locator('.app-shell.player-open')).toHaveCount(1);
   await expect(page.locator('.stage .who')).toHaveCount(1);
   await page.goBack();
-  await expect(page.locator('.app-shell.player-open')).toHaveCount(0);
+  await playerSettled(page, 'closed');
   await expect(page.locator('.mover.listener').first()).toBeAttached({ timeout: 8000 });
   // It is over too soon to be asked for: the page keeps watch.
   await page.evaluate(() => {

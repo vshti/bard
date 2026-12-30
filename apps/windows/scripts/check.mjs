@@ -453,6 +453,10 @@ try {
       failed = true;
       console.log(`FAIL  ${name}\n      ${e.message}`);
       if (page) await page.screenshot({ path: join(LOGS, `${name.replace(/[^a-z]+/gi, '-').slice(0, 60)}.png`), timeout: 5_000 }).catch(() => {});
+      for (const small of browser?.contexts()[0]?.pages().filter((p) => isSmall(p.url())) ?? []) {
+        const seen = await Promise.race([small.evaluate(() => `${document.visibilityState}: ${document.body.innerText}`).catch(String), sleep(5_000, 'no answer', { ref: false })]);
+        console.log(`      ${new URL(small.url()).search}: ${JSON.stringify(seen)}`);
+      }
       if (!page) break; // it never started
     }
   }

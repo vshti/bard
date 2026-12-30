@@ -8,7 +8,7 @@ const target = document.getElementById('app')!;
 if ((import.meta.env.MODE === 'windows' || import.meta.env.MODE === 'windows-demo') && location.search === '?tray') {
   void import('./platform/tauri/tray/page').then(({ openTray }) => openTray(target));
 } else if ((import.meta.env.MODE === 'windows' || import.meta.env.MODE === 'windows-demo') && location.search === '?tray-bard') {
-  void import('./platform/tauri/tray/page').then(({ openDeskBard }) => openDeskBard(target));
+  void import('./platform/tauri/tray/deskPage').then(({ openDeskBard }) => openDeskBard(target));
 } else {
   mount(App, { target });
 }
