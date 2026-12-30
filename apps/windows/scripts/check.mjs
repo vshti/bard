@@ -286,8 +286,9 @@ const checks = {
     await page.getByRole('button', { name: 'Use “Ebooks”' }).click();
     await page.evaluate(() => (location.hash = '#/library'));
     await page.getByRole('button', { name: /^Tidewater,/ }).first().click();
-    await page.locator('.app-shell.player-open, .reader').first().waitFor();
-    await page.screenshot({ path: join(LOGS, 'narrated.png') });
+    // A first look at an ebook opens its text.
+    await page.getByRole('button', { name: 'Listen' }).click();
+    await page.locator('.app-shell.player-open').waitFor();
     await plays();
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
