@@ -87,3 +87,35 @@ test('Settings connects and disconnects', async ({ page }, { project }) => {
   await page.getByRole('button', { name: 'Disconnect' }).click();
   await expect(page.getByRole('button', { name: 'Connect to Hardcover' })).toBeVisible();
 });
+
+test('the details of a matched book, and its covers in Edit book', async ({ page }, { project }) => {
+  // Hardcover shows its pictures to every page, and lets none have them as data.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGNgYPgPRTAGAB/uAv7c2hK5AAAAAElFTkSuQmCC', 'base64');
+  await page.route('https://assets.hardcover.app/**', (r) => r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': 'https://hardcover.app' }, body: png }));
+  await gotoDemo(page, { hash: '#/library' });
+  await menuOf(page, 'The Lantern Road');
+  await page.getByRole('button', { name: 'Reading status' }).click();
+  await connectInSheet(page);
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /The Lantern Road/ }).click();
+  await sheet.getByRole('button', { name: /Audiobook, 10h 0m/ }).click();
+  const details = sheet.getByRole('region', { name: 'From Hardcover' });
+  for (const text of ['The Lantern Cycle, book 1', '4.2 of 5 from 1,234 readers', 'Read by Nia Voice', 'Fantasy', 'hopeful']) await expect(details.getByText(text)).toBeVisible();
+  await details.getByRole('button', { name: 'Show more' }).click();
+  await expect(details.getByText('Then it gets dark.')).toBeInViewport({ ratio: 0.01 });
+  await details.getByRole('button', { name: 'Show less' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/hardcover-details-${project.name}.png` });
+  expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+
+  await menuOf(page, 'The Lantern Road');
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  await sheet.getByRole('button', { name: 'Change cover' }).click();
+  await expect(sheet.getByRole('heading', { name: 'From Hardcover' })).toBeVisible();
+  const first = sheet.locator('.cover-results button').first();
+  await expect(first.locator('img')).toBeVisible();
+  await page.screenshot({ path: `test-results/hardcover-covers-${project.name}.png` });
+  await first.click();
+  await expect(sheet.getByRole('alert')).toContainText("This picture can't be saved from here.");
+  await expect(sheet.getByRole('link', { name: 'Open the picture' })).toHaveAttribute('href', 'https://assets.hardcover.app/demo/1012.png');
+});

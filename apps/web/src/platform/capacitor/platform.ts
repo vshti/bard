@@ -11,6 +11,7 @@ import { Bard, hideBars, setBarStyle, type BardPlugin } from './bridge';
 import { NativeDownloads } from './downloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
+import { nativePicture } from './pictures';
 import { NativePlayer } from './player';
 
 /** Back to the plain address, so that the start decides which screen comes. */
@@ -79,6 +80,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     maker,
     searchOver: (url, dark) => plugin.openPanel({ url, dark }),
     hideSystemBars: hideBars,
+    nativePicture,
     outsideTaps: {
       handle(on) {
         onTap = on;

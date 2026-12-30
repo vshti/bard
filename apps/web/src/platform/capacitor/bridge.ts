@@ -1,5 +1,5 @@
 /** The native part of the Android app, as the screens see it. The only import of Capacitor. */
-import { registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import { CapacitorHttp, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
 import type { Inside, PlayerState, PlayerTrouble, Silence } from '../types';
@@ -448,3 +448,7 @@ export const Bard = registerPlugin<BardPlugin>('Bard');
 /** Android's own signs over a dark page are light, and the other way round. */
 export const setBarStyle = (dark: boolean): Promise<void> => SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light });
 export const hideBars = (hidden: boolean): void => void (hidden ? SystemBars.hide() : SystemBars.show()).catch(() => {});
+
+/** Asks for a picture with the phone's own network code. `data` is base64. */
+export const getPicture = (url: string, limitMs: number): Promise<{ status: number; headers: Record<string, string>; data: unknown }> =>
+  CapacitorHttp.get({ url, responseType: 'blob', connectTimeout: limitMs, readTimeout: limitMs });

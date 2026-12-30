@@ -289,6 +289,8 @@ export interface AppContext {
   dictionary?: Dictionary;
   /** Plan 5: the books at hardcover.app. */
   hardcover?: Hardcover;
+  /** Plan 5: only in an app: a picture that its site gives to no other page. */
+  nativePicture?: typeof fetch;
   /** Plan 4.3: the narration of the ebook that is open for reading. */
   voice: Voice;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */

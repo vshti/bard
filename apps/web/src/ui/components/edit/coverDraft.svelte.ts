@@ -14,7 +14,7 @@ export interface CoverTrouble {
 }
 
 export const CANT_OPEN: CoverTrouble = { text: "That image can't be opened. Try a JPG or PNG." };
-export const NO_PICTURE: CoverTrouble = { text: 'Open Library has no picture here. Choose another one.' };
+export const NO_PICTURE: CoverTrouble = { text: 'There is no picture here. Choose another one.' };
 
 export class CoverDraft {
   /** `kept`: as it is; `original`: Reset; else the image chosen here. */
