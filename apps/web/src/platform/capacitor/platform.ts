@@ -57,6 +57,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
   let auth: NativeAuth | null = null;
   return {
     createStore: () => new IdbStore(),
+    geminiKey: () => ({ read: async () => (await plugin.geminiKey()).key ?? null, write: (key) => plugin.setGeminiKey({ key }) }),
     createAuth: () => (auth = new NativeAuth(plugin, restart)),
     createDownloads: () => new NativeDownloads(plugin, theLink()),
     createPlayer: () => {

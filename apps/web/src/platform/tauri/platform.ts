@@ -78,6 +78,7 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     .catch(() => {});
   return {
     createStore: () => new IdbStore(),
+    geminiKey: () => ({ read: () => shell.geminiKey(), write: (key) => shell.setGeminiKey(key) }),
     createAuth: () => new DesktopAuth(shell, restart),
     createDownloads: () => new DesktopDownloads(shell, (cb) => (loads = cb)),
     createPlayer: () => (player = new DesktopPlayer(shell)),

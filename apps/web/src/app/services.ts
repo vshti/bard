@@ -137,6 +137,7 @@ export function createServices(ctx: AppContext): AppServices {
     if (ctx.handover) signOutState.set('busy');
     await ctx.handover?.beforeSignOut().catch(() => {});
     if (ctx.hardcover) await atMost(3000, ctx.hardcover.disconnect()).catch(() => {}); // before the page may start anew
+    await ctx.explain?.forgetKey().catch(() => {});
     try {
       await ctx.auth.signOut();
     } catch (err) {

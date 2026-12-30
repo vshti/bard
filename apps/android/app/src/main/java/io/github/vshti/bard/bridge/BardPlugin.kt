@@ -82,6 +82,7 @@ class BardPlugin : Plugin() {
     }
     private lateinit var notifications: AskOnce
     private lateinit var pdf: PdfCalls
+    private lateinit var gemini: LockedText
 
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
@@ -103,6 +104,7 @@ class BardPlugin : Plugin() {
         notifications = notificationsOnce(activity)
         pdf = sharedPdf ?: PdfCalls(File(app.cacheDir, "pdf/open.pdf"), ::AndroidPages).also { sharedPdf = it }
         scope.launch(Dispatchers.IO) { pdf.clear() }
+        gemini = LockedText(File(app.noBackupFilesDir, "gemini-key"), KeystoreLock("bard-gemini"))
         pageKeys.turn = { screen.pageKey(it) }
         activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
@@ -197,6 +199,8 @@ class BardPlugin : Plugin() {
 
     // ---- the device
 
+    @PluginMethod fun geminiKey(call: PluginCall) = answerOnDisk(call) { JSONObject().put("key", gemini.read() ?: JSONObject.NULL) }
+    @PluginMethod fun setGeminiKey(call: PluginCall) = carryOutOnDisk(call) { gemini.write(if (it.isNull("key")) null else it.getString("key")) }
     @PluginMethod fun device(call: PluginCall) = answer(call) { JSONObject().put("maker", Build.MANUFACTURER) }
     @PluginMethod fun openPanel(call: PluginCall) = carryOut(call) {
         webPanel.launch(panelFor(activity, it.getString("url"), it.getBoolean("dark")))
