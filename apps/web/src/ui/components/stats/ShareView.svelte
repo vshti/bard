@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: how much of a narrated ebook was listened to and read, in numbers and along the book. */
+  /** Plan 9: how much of a narrated ebook was listened to and read, in numbers and along the book. */
   import { dayText, markAt, timesText, type BookStats, type Mark, shareIsOf } from '../../bookStats';
   import type { Share } from '../../../core/stats/sums';
 

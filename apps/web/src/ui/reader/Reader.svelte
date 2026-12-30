@@ -7,7 +7,7 @@
   import { unitsAt } from '../../core/stats/heardText';
   import { bookKeys } from '../bookKeys';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
-  import { get } from 'svelte/store';
+  import { get, readable } from 'svelte/store';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
   import { isOn, type VoiceState } from '../../app/voice';
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
@@ -50,6 +50,8 @@
   import { isTyping } from '../keyboard';
   import { googleFor } from '../../core/dictionary/words';
   import WordSheet from './WordSheet.svelte';
+  import ExplainSheet from './ExplainSheet.svelte';
+  import type { Explaining } from '../../app/explain';
   import './reader.css';
 
   let {
@@ -121,9 +123,13 @@
   let controls = $state(true);
   /** As tall as Android's own bars are while they show. None: they aren't over the page, and stay. */
   let bars = $state.raw<{ top: string; bottom: string } | null>(null);
-  let layer = $state<'look' | 'contents' | 'search' | 'marks' | 'picture' | 'link' | 'word' | 'note' | null>(null);
+  let layer = $state<'look' | 'contents' | 'search' | 'marks' | 'picture' | 'link' | 'word' | 'explain' | 'note' | null>(null);
   /** `place`: where it was held; none for one that was typed. */
   let word = $state.raw<{ word: string; language: string; place: TextPlace | null }>({ word: '', language: '', place: null });
+  /** Plan 8: of the word's sentence. */
+  let explaining = $state.raw<Explaining | null>(null);
+  let isTextMissing = $state(false);
+  const canExplain = ctx.explain?.hasKey ?? readable(false);
   let footnote = $state.raw<Note | null>(null);
   let picture = $state.raw<{ src: string; alt: string } | null>(null);
   let leaving = $state('');
@@ -333,7 +339,7 @@
   /** The word stays marked for as long as its meaning is asked for. */
   /** The picture that is open is the one of the word, not one of the book. */
   let ofWord = $state(false);
-  const isAsking = $derived(!!word.place && (layer === 'word' || (layer === 'picture' && ofWord)));
+  const isAsking = $derived(!!word.place && (layer === 'word' || layer === 'explain' || (layer === 'picture' && ofWord)));
   $effect(() => (isAsking ? () => view?.mark(null) : undefined));
 
   function onOnline(): void {
@@ -374,6 +380,7 @@
     if (why !== 'layout') clearAfter(s);
     shown = s;
     countPage(why !== 'layout');
+    if (opened && (why === 'turn' || (said.playing && isSpokenHere()))) ctx.explain?.readTo(opened, s.place);
     if (why === 'turn') said.status === 'ready' || (quiet = true);
     if (isAway && isSpokenHere()) isAway = false;
     else if (why === 'turn' && said.playing && !isSpokenHere()) isAway = true;
@@ -559,6 +566,23 @@
   /** Google lies over the lower part of the page. */
   function searchOver(text: string): void {
     ctx.searchOver?.(googleFor(text), drawn.dark).catch(() => window.open(googleFor(text), '_blank', 'noopener'));
+  }
+
+  /** The sentence of the word that was held. */
+  async function explain(place: TextPlace): Promise<void> {
+    explaining = null;
+    isTextMissing = false;
+    layer = 'explain';
+    const held = word;
+    const isStill = (): boolean => !gone && word === held && layer === 'explain';
+    try {
+      const it = await ctx.explain!.open(opened!, place, word.language);
+      if (!isStill()) return;
+      explaining = it;
+      view?.mark(it.place, it.length);
+    } catch {
+      if (isStill()) isTextMissing = true;
+    }
   }
 
   /** From a word that was held. */
@@ -1208,8 +1232,12 @@
         onListen={isNarrated && word.place ? () => pick(() => word.place && listenFrom(word.place)) : undefined}
         onSearch={ctx.searchOver ? () => searchOver(word.word) : undefined}
           onPicture={(src, alt) => showPicture(src, alt, true)}
+        onExplain={$canExplain && word.place && chapters.list[word.place.chapter]?.units ? () => word.place && void explain(word.place) : undefined}
         onClose={() => (layer = null)}
       />
+    {/if}
+    {#if $canExplain}
+      <ExplainSheet open={layer === 'explain'} {explaining} isMissing={isTextMissing} onClose={() => (layer = null)} />
     {/if}
     {#if footnote}
       <NoteSheet open={layer === 'note'} note={footnote} onGoTo={() => pick(() => footnote && jump(footnote.place))} onClose={() => (layer = null)} />

@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: how Bard counts, in words. */
+  /** Plan 9: how Bard counts, in words. */
   import Sheet from '../Sheet.svelte';
 
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();

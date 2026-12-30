@@ -19,9 +19,9 @@ export interface Settings {
   volumeBoost: boolean;
   /** Plan 1.5: continue from the newest listening on any device; off = ask. */
   followLastPosition: boolean;
-  /** Plan 8: list what is listened to and read, for the statistics. */
+  /** Plan 9: list what is listened to and read, for the statistics. */
   countReading: boolean;
-  /** Plan 8: how many days in a row, among the statistics. */
+  /** Plan 9: how many days in a row, among the statistics. */
   showDaysInRow: boolean;
   /** A14: the first library folder, and the only one older versions know; unset = first run. */
   libraryRootId?: string;

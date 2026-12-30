@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: what was listened to and read, over a week, a month, a year or all of it. */
+  /** Plan 9: what was listened to and read, over a week, a month, a year or all of it. */
   import { dayOf, secsOf, sittingsOf, wholeParts, type Listed } from '../../core/stats/sums';
   import { isEbook } from '../../core/types';
   import { byBook, byDay, dayName, daysInRow, finishedIn, glanceOf, spanOf, within, type SpanKind } from '../allStats';

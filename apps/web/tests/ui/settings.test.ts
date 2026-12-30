@@ -13,7 +13,7 @@
 import { withServices } from '../fakes/services';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { get } from 'svelte/store';
+import { get, readable } from 'svelte/store';
 
 import type { Book, Library, Settings } from '../../src/ui/stores/app';
 import {
@@ -277,6 +277,21 @@ describe('Settings screen (plan 1.2 Task 13, M9)', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await vi.waitFor(() => expect(steps).toEqual(['place', 'signed out']));
+  });
+
+  it('sign out forgets the Gemini key too, and goes on when that fails (plan 8)', async () => {
+    const steps: string[] = [];
+    const ctx = makeSettingsCtx(fakeRemote({}));
+    ctx.auth.signOut.mockImplementation(async () => void steps.push('signed out'));
+    const forgetKey = async (): Promise<void> => {
+      steps.push('key');
+      throw new Error('disk');
+    };
+    h.ctx = { ...ctx, explain: { hasKey: readable(true), forgetKey } };
+    render(SettingsScreen);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await vi.waitFor(() => expect(steps).toEqual(['key', 'signed out']));
   });
 
   it('advanced rows show the folder, or how many there are, and the end of the client id', async () => {

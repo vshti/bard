@@ -10,6 +10,7 @@
 import { EbookDownloads } from './ebookDownloads';
 import { createReading } from './reading';
 import { createDictionary } from './dictionary';
+import { createExplain } from './explain';
 import { createHardcover } from './hardcover';
 import { createExtras } from './extras';
 import { createNaps, type NapElsewhere } from './naps';
@@ -49,6 +50,7 @@ import type {
   ScreenLock,
   OutsideTaps,
   PdfPages,
+  SecretStore,
   ClipPlayer,
 } from '../platform/types';
 import { continueBook, narrationSources, progressOf, sourcesFor } from '../ui/libraryView';
@@ -115,6 +117,8 @@ export type AppPlayer = PlatformPlayer & {
 export interface PlatformImpl {
   createStore(): KeyValueStore;
   createAuth(opts: { redirectUri: string; fetchFn?: typeof fetch; navigate?: (url: string) => void }): Auth;
+  /** Plan 8: where this device keeps the reader's Gemini key. */
+  geminiKey(): SecretStore;
   createDownloads(drive: DriveClient, fileSinks?: FileSinkFactory): Downloads;
   createPlayer(): AppPlayer;
   /** Plan 6.3: for one sentence at a time, beside the player. */
@@ -133,7 +137,7 @@ export interface PlatformImpl {
   createHandover?(ctx: AppContext): Handover;
   /** Plan 6.2: where another part of Bard has a sleep timer too. */
   naps?: NapElsewhere;
-  /** Plan 8: where another part of Bard plays, and counts, while Bard is off the screen. */
+  /** Plan 9: where another part of Bard plays, and counts, while Bard is off the screen. */
   heard?: HeardElsewhere;
   /** Where the cover goes as it is, and the lock screen's square is made there: the widget has the cover's own shape. */
   makesSquareCover?: boolean;
@@ -178,6 +182,8 @@ export interface AppDeps {
   navigate?: (url: string) => void;
   /** Plan 5: the network for hardcover.app (default: the browser's `fetch`). */
   hardcoverFetch?: typeof fetch;
+  /** Plan 8: the network for Google's Gemini (default: the browser's `fetch`). */
+  geminiFetch?: typeof fetch;
   /** Clock for sync record timestamps (default: system clock). */
   now?: () => Date;
 }
@@ -519,6 +525,14 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     }),
     fonts: createOwnFonts({ local, remote, mayAsk: () => auth.state() === 'signed-in' && navigator.onLine !== false }),
     dictionary: createDictionary({ local, drive, webFetch: (input, init) => fetch(input, init) }),
+    explain: createExplain({
+      fetchFn: (input, init) => (deps.geminiFetch ?? fetch)(input, init),
+      secret: platform.geminiKey(),
+      local,
+      remote,
+      hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+      now: deps.now ?? (() => new Date()),
+    }),
     hardcover: createHardcover({
       clientId: HARDCOVER_CLIENT_ID,
       fetchFn: (input, init) => (deps.hardcoverFetch ?? fetch)(input, init),
@@ -970,6 +984,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
+  void ctx.explain?.load();
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));
   if (ctx.getRootId()) {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);

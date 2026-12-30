@@ -1,4 +1,4 @@
-/** Plan 8: what was counted on all devices, for the screens. It is read once somebody looks, and anew after each change. */
+/** Plan 9: what was counted on all devices, for the screens. It is read once somebody looks, and anew after each change. */
 import { readable, writable, type Readable, type Writable } from 'svelte/store';
 import type { Marks } from '../../core/stats/marks';
 import { listsOf, type Lists } from '../../core/stats/sums';

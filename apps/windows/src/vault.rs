@@ -1,10 +1,12 @@
-//! The Google key and the sign-in, in the Windows Credential Manager.
+//! What is secret, in the Windows Credential Manager: the Google key with the sign-in, and the key for Gemini.
 use std::io;
 
 /// Keeps one text for this app.
 pub trait Vault: Send + Sync + 'static {
     fn read(&self) -> io::Result<Option<String>>;
     fn write(&self, text: &str) -> io::Result<()>;
+    /// Nothing there is fine.
+    fn clear(&self) -> io::Result<()>;
 }
 
 #[cfg(windows)]
@@ -18,7 +20,7 @@ mod credentials {
         Win32::{
             Foundation::ERROR_NOT_FOUND,
             Security::Credentials::{
-                CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredFree, CredReadW, CredWriteW,
+                CRED_MAX_CREDENTIAL_BLOB_SIZE, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree, CredReadW, CredWriteW,
             },
         },
         core::{HRESULT, HSTRING, PWSTR},
@@ -72,23 +74,19 @@ mod credentials {
             // SAFETY: both buffers outlive the call.
             unsafe { CredWriteW(&it, 0) }.map_err(Into::into)
         }
+
+        fn clear(&self) -> io::Result<()> {
+            // SAFETY: only the name is read.
+            match unsafe { CredDeleteW(&self.name, CRED_TYPE_GENERIC, None) } {
+                Err(e) if !missing(&e) => Err(e.into()),
+                _ => Ok(()),
+            }
+        }
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
-        use windows::Win32::Security::Credentials::CredDeleteW;
-
-        impl Credentials {
-            /// Nothing there is fine.
-            fn clear(&self) -> io::Result<()> {
-                // SAFETY: only the name is read.
-                match unsafe { CredDeleteW(&self.name, CRED_TYPE_GENERIC, None) } {
-                    Err(e) if !missing(&e) => Err(e.into()),
-                    _ => Ok(()),
-                }
-            }
-        }
 
         #[test]
         fn keeps_replaces_and_forgets() {
@@ -119,6 +117,10 @@ impl Vault for Memory {
     }
     fn write(&self, text: &str) -> io::Result<()> {
         *self.0.lock().unwrap() = Some(text.into());
+        Ok(())
+    }
+    fn clear(&self) -> io::Result<()> {
+        *self.0.lock().unwrap() = None;
         Ok(())
     }
 }

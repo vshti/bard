@@ -351,6 +351,22 @@ const checks = {
     const { path: folder } = await invoke('downloads_folder');
     await until('the folder is empty', () => readdirSync(folder).length === 0);
   },
+  async 'the key for Gemini is kept by Windows, also after a new start'() {
+    const settings = () => page.evaluate(() => (location.hash = '#/settings'));
+    const kept = () => page.getByText('Your Gemini key is on this device').waitFor();
+    await settings();
+    await page.getByLabel('Your Gemini key').fill('a-made-up-key-123');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await kept();
+    expect((await run('cmdkey', ['/list'])).stdout.includes(`${ID}.gemini`), 'Windows has no such key');
+    await quit();
+    await start();
+    await settings();
+    await kept();
+    await page.locator('.set-dict', { hasText: 'Your Gemini key' }).getByRole('button', { name: 'Remove' }).click();
+    await page.getByLabel('Your Gemini key').waitFor();
+    expect((await invoke('gemini_key')) === null, 'it is still there');
+  },
   async 'started by Windows it waits beside the clock'() {
     const list = () => powershell('-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value -join '|'");
     const mine = `"${EXE}" --hidden`.toLowerCase();
@@ -402,7 +418,7 @@ const checks = {
 /** A demo of an earlier run would be signed in already. Only the demo's own folder and key. */
 async function clean() {
   rmSync(join(process.env.LOCALAPPDATA, ID), { recursive: true, force: true });
-  await run('cmdkey', [`/delete:${ID}`]).catch(() => {});
+  for (const name of [ID, `${ID}.gemini`]) await run('cmdkey', [`/delete:${name}`]).catch(() => {});
 }
 
 let failed = false;

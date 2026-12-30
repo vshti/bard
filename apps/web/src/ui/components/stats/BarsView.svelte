@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: the days of a week, or the months of a year, as bars. */
+  /** Plan 9: the days of a week, or the months of a year, as bars. */
   import { secsOf, type Listed } from '../../../core/stats/sums';
   import { linesFor, lineText, within, type Part } from '../../allStats';
   import { durationText } from '../../bookStats';

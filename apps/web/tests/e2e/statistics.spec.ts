@@ -1,4 +1,4 @@
-/** Plan 8: reading and listening are counted in a real browser. */
+/** Plan 9: reading and listening are counted in a real browser. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
 import { kept, openEbook, showBars, still } from './readerHelpers';

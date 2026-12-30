@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: a book's statistics in its details, in short. */
+  /** Plan 9: a book's statistics in its details, in short. */
   import { byHour } from '../../../core/stats/sums';
   import { durationText, peakText, times, type BookStats, type Mark } from '../../bookStats';
   import Icon from '../../icons/Icon.svelte';

@@ -30,6 +30,7 @@ import { TREES_KEY, type KeptTrees } from '../core/library/scan';
 import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose';
 import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
+import { FakeGemini } from './fakeGemini';
 import { FakeHardcover } from './fakeHardcover';
 import { MemFs } from './memFs';
 import {
@@ -293,15 +294,20 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     });
   }
 
+  await tokens.geminiKey().write(null); // all else that was kept is gone too
+
   drive.latencyMs = opts.latencyMs ?? 300;
   const hardcover = new FakeHardcover();
   hardcover.interval = 1;
   hardcover.pending = 1;
+  const gemini = new FakeGemini();
+  gemini.latencyMs = opts.latencyMs ?? 600;
   // e2e hook: the tests read Drive's response counter. The badge shows at once, before boot.
-  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, scenario: opts.scenario };
+  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, gemini, scenario: opts.scenario };
   showBadge(opts.scenario);
   const platform: PlatformImpl = {
     createStore: () => kv,
+    geminiKey: () => tokens.geminiKey(),
     createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
     createDownloads: (d) => new WebDownloads(d, fileSinks),
     createPlayer: () => opts.player ?? new WebPlayer(),
@@ -314,7 +320,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   };
   const ctx = await startAppWith({
     platform,
-    deps: { fetchFn: drive.fetch, hardcoverFetch: hardcover.fetch, kv, fileSinks },
+    deps: { fetchFn: drive.fetch, hardcoverFetch: hardcover.fetch, geminiFetch: gemini.fetch, kv, fileSinks },
     awaitReady: opts.awaitReady ?? (async () => {}),
   });
   if (opts.scenario === 'offline') drive.offline = true;

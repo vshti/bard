@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: all that Bard counted of one book, in place of its details. */
+  /** Plan 9: all that Bard counted of one book, in place of its details. */
   import { sittingsOf, secsOf, type Sitting } from '../../../core/stats/sums';
   import { isEbook, type Book } from '../../../core/types';
   import { dayText, durationText, pagesAnHour, paceOf, speedOf, switchesOf, times, timesText, usualChapter, whereText, type BookStats, type Mark } from '../../bookStats';

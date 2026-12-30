@@ -1,4 +1,4 @@
-/** Plan 8: the Statistics page. */
+/** Plan 9: the Statistics page. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
 

@@ -149,6 +149,7 @@ export function createServices(ctx: AppContext): AppServices {
     await ctx.handover?.beforeSignOut().catch(() => {});
     if (ctx.hardcover) await atMost(3000, ctx.hardcover.disconnect()).catch(() => {}); // before the page may start anew
     if (ctx.stats) await atMost(3000, ctx.stats.signOut()).catch(() => {});
+    await ctx.explain?.forgetKey().catch(() => {});
     try {
       await ctx.auth.signOut();
     } catch (err) {
@@ -217,7 +218,7 @@ export function createServices(ctx: AppContext): AppServices {
     return turn;
   };
 
-  /** Plan 8: the statistics begin a round of their own with a reset. Resolves to the round before; never rejects. */
+  /** Plan 9: the statistics begin a round of their own with a reset. Resolves to the round before; never rejects. */
   const beginRound = async (bookId: string, round: number | null): Promise<number | null> => {
     try {
       const before = roundOf(await ctx.stats.store.marks(), bookId) || null;

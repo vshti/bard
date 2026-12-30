@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: whether Bard counts, and what of it shows. */
+  /** Plan 9: whether Bard counts, and what of it shows. */
   import type { Settings } from '../../stores/app';
   import { getAppContext, settings } from '../../stores/app';
   import Sheet from '../Sheet.svelte';

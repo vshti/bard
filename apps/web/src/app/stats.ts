@@ -1,5 +1,5 @@
 /**
- * Plan 8: counts what is listened to and read, on this device, and keeps the list in step with Drive. What it doesn't
+ * Plan 9: counts what is listened to and read, on this device, and keeps the list in step with Drive. What it doesn't
  * see is no harm: it must never hold up the player, the reader or a place.
  */
 import { writable, type Readable } from 'svelte/store';

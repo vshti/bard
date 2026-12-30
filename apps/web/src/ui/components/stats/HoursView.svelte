@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: at what time of day somebody listens and reads. */
+  /** Plan 9: at what time of day somebody listens and reads. */
   import { byHour, DAY_STARTS, type Listed } from '../../../core/stats/sums';
   import { durationText, habitText, hourText } from '../../bookStats';
 

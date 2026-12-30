@@ -1,4 +1,4 @@
-/** Plan 8: what one book's statistics say. Pure. */
+/** Plan 9: what one book's statistics say. Pure. */
 import type { IndexEntry } from '../core/library/index';
 import { unitsAt } from '../core/stats/heardText';
 import type { Narration } from '../core/reading/narration';

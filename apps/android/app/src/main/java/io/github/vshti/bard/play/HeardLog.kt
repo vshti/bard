@@ -85,7 +85,7 @@ class ListenRecorder(private val give: (Heard) -> Unit) {
 private const val MOST_BYTES = 4_000_000L
 
 /**
- * Plan 8: what was heard while the screens didn't have the place, until the page takes it into the statistics. One line
+ * Plan 9: what was heard while the screens didn't have the place, until the page takes it into the statistics. One line
  * for each stretch in [file], so that little is lost when Android ends the process. On the player's thread: a line a
  * minute, and one at each pause. What can't be written is left out, as the sound comes first.
  */

@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: the part of a book that Bard didn't see. The reader may say roughly how it went. */
+  /** Plan 9: the part of a book that Bard didn't see. The reader may say roughly how it went. */
   import type { Share } from '../../../core/stats/sums';
   import { getAppContext } from '../../stores/app';
 

@@ -50,6 +50,8 @@ export function fakePlugin() {
     getToken: vi.fn(async (_options: { force: boolean }) => ({ token: 'a-token' })),
     signIn: vi.fn(async () => ({ granted: true })),
     signOut: done(),
+    geminiKey: vi.fn(async () => ({})),
+    setGeminiKey: done(),
   } satisfies BardPlugin;
   return { plugin, say: (e: NativeEvent) => cb(e) };
 }

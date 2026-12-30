@@ -1,4 +1,4 @@
-/** Plan 8: three months of invented listening and reading, for the demo with `?demo=statistics`. The same at every start. */
+/** Plan 9: three months of invented listening and reading, for the demo with `?demo=statistics`. The same at every start. */
 import { logText, monthOf, type BookFacts, type MonthLog, type Stretch } from '../core/stats/stretch';
 import { countUnits, toFilePlace, type Chapter } from '../core/reading/units';
 import type { FilePlace } from '../core/sync/place';

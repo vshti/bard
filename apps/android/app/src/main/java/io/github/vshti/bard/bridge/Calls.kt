@@ -76,7 +76,7 @@ class Calls(
         return JSONObject().put("nap", playback.takeNap()?.toJson().orNull())
     }
 
-    /** Plan 8: what was heard without the page. It stays until the page says that it has it. */
+    /** Plan 9: what was heard without the page. It stays until the page says that it has it. */
     fun heard(): JSONObject {
         if (!screen.isFront) throw NotOnScreen()
         val (rows, upTo) = heardLog.all()

@@ -12,6 +12,7 @@
   import type { Habits } from '../../platform/types';
   import Icon from '../icons/Icon.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
+  import ExplainSettings from './ExplainSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
 
   const ctx = getAppContext();
@@ -232,6 +233,7 @@
   </section>
 
   {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}
+  {#if ctx?.explain}<ExplainSettings explain={ctx.explain} />{/if}
   {#if ctx?.hardcover}<HardcoverSettings hardcover={ctx.hardcover} />{/if}
 
   <section class="card set-advanced">

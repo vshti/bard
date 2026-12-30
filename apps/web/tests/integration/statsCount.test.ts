@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Plan 8: what is counted for the statistics, in the whole app and on the phone, where native plays on by itself. */
+/** Plan 9: what is counted for the statistics, in the whole app and on the phone, where native plays on by itself. */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Stretch } from '../../src/core/stats/stretch';
 import { settings } from '../../src/ui/stores/app';

@@ -8,13 +8,14 @@
  * auth state when one of them sees an `invalid_grant` (A9).
  */
 import { openDB, type IDBPDatabase } from 'idb';
-import type { Credentials } from '../../platform/types';
+import type { Credentials, SecretStore } from '../../platform/types';
 
 import { AUTH_CHANNEL, AUTH_DB_NAME } from './storageKeys';
 const DB_NAME = AUTH_DB_NAME;
 const DB_VERSION = 1;
 const STORE = 'auth';
 const RECORD = 'state';
+const GEMINI = 'gemini-key';
 
 /** Cross-context auth-change channel (A9). */
 export { AUTH_CHANNEL };
@@ -87,6 +88,21 @@ export class TokenStore {
       ch.postMessage({ type: b ? 'expired' : 'recovered' });
       ch.close();
     }
+  }
+
+  /** Plan 8: lies beside the sign-in, in a record of its own. */
+  geminiKey(): SecretStore {
+    return {
+      read: async () => {
+        const key: unknown = await (await this.db()).get(STORE, GEMINI);
+        return typeof key === 'string' && key ? key : null;
+      },
+      write: async (key) => {
+        const db = await this.db();
+        if (key === null) await db.delete(STORE, GEMINI);
+        else await db.put(STORE, key, GEMINI);
+      },
+    };
   }
 
   /** Wipes credentials, tokens and the expired flag. */

@@ -247,7 +247,7 @@ html.e-ink :is(.reader .reader-icon.on, .pbar-right .active, .edit-book button[a
   color: var(--e-paper);
 }
 
-/* ---- statistics (Plan 8): black for listening, stripes for reading, dots for what was skipped */
+/* ---- statistics (Plan 9): black for listening, stripes for reading, dots for what was skipped */
 
 html.e-ink {
   --stat-heard: var(--e-ink);

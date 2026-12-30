@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: a month as a calendar. Each day shows the book that had most of it. */
+  /** Plan 9: a month as a calendar. Each day shows the book that had most of it. */
   import { dateOf, secsOf, type Listed } from '../../../core/stats/sums';
   import { byBook, dayName, type Part, type Span } from '../../allStats';
   import { durationText } from '../../bookStats';

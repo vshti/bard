@@ -7,6 +7,7 @@
  */
 import { startAppWith } from '../app/compose';
 import type { AppContext } from '../ui/stores/app';
+import { FakeGemini } from './fakeGemini';
 
 /** The emulator's name for the PC it runs on. */
 export const FAKE_DRIVE_URL = 'http://10.0.2.2:5190';
@@ -23,5 +24,5 @@ export function toFakeDrive(base: string, fetchImpl: typeof fetch = (input, init
 
 export async function startAndroidDemo(): Promise<AppContext> {
   const { androidPlatform } = await import('../platform/capacitor/platform');
-  return startAppWith({ platform: androidPlatform, deps: { fetchFn: toFakeDrive(FAKE_DRIVE_URL) } });
+  return startAppWith({ platform: androidPlatform, deps: { fetchFn: toFakeDrive(FAKE_DRIVE_URL), geminiFetch: new FakeGemini().fetch } });
 }

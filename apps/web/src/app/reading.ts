@@ -29,6 +29,8 @@ export interface TocItem {
   href: string;
   /** The chapter's start until the text has been counted. */
   place: TextPlace;
+  /** It leads into a chapter, and `place` doesn't say where yet. */
+  isLoose?: boolean;
 }
 
 export interface OpenedBook {
@@ -225,7 +227,7 @@ export function createReading(deps: ReadingDeps): Reading {
     const contents = tocOf(engine, sections.length);
     /** Whether the contents have their names; without any, the chapters go by their first headings. */
     let named = contents.length > 0;
-    const toc = writable(
+    const toc = writable<TocItem[]>(
       named ? contents : sections.flatMap(({ path, aside }, chapter) => (aside ? [] : [{ title: '', level: 0, href: path, place: { chapter, unit: 0 } }])).map((item, i) => ({ ...item, title: `Chapter ${i + 1}` })),
     );
     let fetching = false;
@@ -244,12 +246,14 @@ export function createReading(deps: ReadingDeps): Reading {
         // Entries that lead into the middle of a chapter, by chapter, so that each is read once.
         const items = get(toc);
         if (items.some((i) => i.href.includes('#'))) {
-          const places: TextPlace[] = [];
+          const found: TocItem[] = [];
           for (const item of items) {
             closing.signal.throwIfAborted();
-            places.push(item.href.includes('#') ? ((await placeOf(item.href)) ?? item.place) : item.place);
+            const place = item.href.includes('#') ? await placeOf(item.href) : null;
+            const { isLoose: _, ...known } = item;
+            found.push(place ? { ...known, place } : item);
           }
-          toc.set(items.map((item, i) => ({ ...item, place: places[i]! })));
+          toc.set(found);
         }
         if (!named) {
           named = true;
@@ -546,7 +550,7 @@ function tocOf(engine: EPUB, count: number): TocItem[] {
       const chapter = href ? (resolved(engine, href)?.index ?? -1) : -1;
       const title = (label ?? '').replace(/\s+/g, ' ').trim();
       const isIn = chapter >= 0 && chapter < count;
-      if (href && isIn && title) items.push({ title, level, href, place: { chapter, unit: 0 } });
+      if (href && isIn && title) items.push({ title, level, href, place: { chapter, unit: 0 }, ...(href.includes('#') ? { isLoose: true } : {}) });
       // A heading that leads nowhere has its entries one step further out.
       add(subitems, isIn && title ? level + 1 : level);
     }

@@ -1,4 +1,4 @@
-/** Plan 8: one book's statistics, in its details. */
+/** Plan 9: one book's statistics, in its details. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
 

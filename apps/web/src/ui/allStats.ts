@@ -1,4 +1,4 @@
-/** Plan 8: what the Statistics page says. Pure. */
+/** Plan 9: what the Statistics page says. Pure. */
 import type { Statistics } from './stores/statistics';
 import { dateOf, dayNumber, dayOf, daysOf, secsOf, unitsOf, type Listed } from '../core/stats/sums';
 import { PAGE_UNITS } from '../core/reading/units';
