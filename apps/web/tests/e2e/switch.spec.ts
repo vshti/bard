@@ -143,9 +143,15 @@ test('with nothing spoken, Listen shows the player paused, and so does the way b
   await page.locator('.ask-how').getByRole('button', { name: 'Read' }).click();
   await expect(page.locator('.reader-line').first()).toContainText('chapter');
   await still(page);
+  const place = page.locator('.player').getByRole('slider', { name: 'Book position' });
+  let last = 0;
   for (let i = 0; i < 2; i++) {
-    await page.keyboard.press('PageDown');
-    await still(page);
+    for (let turn = 0; turn < 5; turn++) {
+      await page.keyboard.press('PageDown');
+      await still(page);
+    }
+    const left = (await page.locator('.reader-line').first().innerText()).split(/\d+%/)[0]!.trim();
+    expect(left).not.toBe('');
     await showBars(page);
     await toListen(page).click();
     await expect(page).toHaveURL(/#\/player$/);
@@ -153,12 +159,14 @@ test('with nothing spoken, Listen shows the player paused, and so does the way b
     await wakePhone(page);
     await expect(page.locator('.player')).toContainText('Tidewater');
     await expect(page.locator('.player').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    await expect.poll(async () => Number(await place.inputValue())).toBeGreaterThan(last);
+    last = Number(await place.inputValue());
     await page.waitForTimeout(1000);
     await shot(page, `listen-paused-${i}`);
     expect(await page.evaluate(() => (window as unknown as { heard: number }).heard)).toBe(0);
     await awake(page);
     await toRead(page).click();
-    await expect(page.locator('.reader-line').first()).toContainText('chapter');
+    await expect(page.locator('.reader-line').first()).toContainText(left);
     await still(page);
     await showBars(page);
     await expect(button(page, 'Play narration')).toBeVisible();

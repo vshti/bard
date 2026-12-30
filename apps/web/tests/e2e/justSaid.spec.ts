@@ -28,6 +28,11 @@ test('shows what was spoken up to now, goes along, and says a sentence again', a
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 
   // It plays on, and the list with it.
+  await page.evaluate(async () => {
+    const path = '/src/ui/stores/app.ts';
+    const { getAppContext } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/ui/stores/app');
+    await getAppContext()!.controller.togglePlay();
+  });
   await expect.poll(() => said.count(), { timeout: 15_000 }).toBeGreaterThan(count);
   const first = await said.first().innerText();
   await said.first().click();
