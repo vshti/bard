@@ -217,7 +217,6 @@ pub fn media_names(app: AppHandle, names: Names) {
 #[tauri::command]
 pub fn media_cover(app: AppHandle, request: Request<'_>) -> Result<(), &'static str> {
     let InvokeBody::Raw(picture) = request.body() else {
-        eprintln!("the cover came as text");
         return Err("no picture");
     };
     let picture = picture.clone();

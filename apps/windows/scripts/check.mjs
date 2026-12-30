@@ -60,6 +60,9 @@ function launch() {
 }
 async function start() {
   bard = launch();
+  await attach();
+}
+async function attach() {
   browser = await until('Bard starts', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), 60_000);
   page = await until('its page', () => browser.contexts()[0]?.pages()[0]);
   page.setDefaultTimeout(15_000);
@@ -84,7 +87,25 @@ const windows = async (...args) => {
   return all;
 };
 const isShown = async () => (await windows()).some((w) => w.title === 'Bard' && w.visible);
-const seen = () => page.evaluate(() => document.visibilityState);
+/**
+ * What the page says of `document.visibilityState`. Playwright makes a page it holds believe that it is always seen,
+ * so its connection is closed; `attach` afterwards.
+ */
+async function seen() {
+  await browser.close(); // only the connection
+  const [target] = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter((t) => t.type === 'page');
+  const line = new WebSocket(target.webSocketDebuggerUrl);
+  try {
+    return await new Promise((done, fail) => {
+      setTimeout(() => fail(new Error('the page says nothing')), 5_000);
+      line.onerror = () => fail(new Error('no connection to the page'));
+      line.onopen = () => line.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'document.visibilityState' } }));
+      line.onmessage = (m) => done(JSON.parse(m.data).result.result.value);
+    });
+  } finally {
+    line.close();
+  }
+}
 /** Seconds into the chapter. */
 const place = async () => {
   const [, m, s] = /(\d+):(\d\d)$/.exec(await page.locator('.cp-elapsed').first().textContent());
@@ -150,7 +171,11 @@ const checks = {
   async 'closing the window leaves the book playing, unseen'() {
     await windows('-Close');
     await until('the window goes', async () => !(await isShown()));
-    await until('the page knows that nobody looks', async () => (await seen()) === 'hidden');
+    try {
+      await until('the page knows that nobody looks', async () => (await seen()) === 'hidden');
+    } finally {
+      await attach();
+    }
     const from = (await media()).position;
     await sleep(6_000);
     const heard = (await media()).position - from;
@@ -162,7 +187,11 @@ const checks = {
     if (code === 'still there') second.kill();
     expect(code !== 'still there', 'a second Bard runs');
     await until('the window', isShown);
-    await until('the page is seen', async () => (await seen()) === 'visible');
+    try {
+      await until('the page is seen', async () => (await seen()) === 'visible');
+    } finally {
+      await attach();
+    }
     await plays();
   },
   async 'the icon beside the clock pauses and plays'() {
