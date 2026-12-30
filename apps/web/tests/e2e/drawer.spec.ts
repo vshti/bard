@@ -166,6 +166,6 @@ test('the phone keeps its sheet with tabs', async ({ page }, info) => {
   await wakePhone(page);
   await listButton(page).click();
   await expect(page.locator('.sheet')).toBeVisible();
-  await expect(page.locator('.sheet').getByRole('tab')).toHaveText(['Chapters', 'Bookmarks']);
+  await expect(page.locator('.sheet').getByRole('tab')).toHaveText(['Chapters', 'Bookmarks', 'History']);
   await expect(drawer(page)).toHaveCount(0);
 });
