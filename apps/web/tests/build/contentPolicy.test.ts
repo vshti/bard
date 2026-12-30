@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
 import { articleOf, define } from '../../src/core/dictionary/wikimedia';
-import { POLICY } from '../../build/contentPolicy';
+import { POLICY, windowsPolicy } from '../../build/contentPolicy';
 
 /** The built pages themselves are looked at in tests/dev/buildGuard.test.ts. */
 test('the policy lets nothing run that is not a file of Bard', () => {
@@ -32,4 +32,10 @@ test('the policy lets Bard look words up', async () => {
   for (const url of asked) expect(allows('connect-src', url), url).toBe(true);
   for (const host of ['thumb', 'upload']) expect(allows('img-src', `https://${host}.wikimedia.org/a.jpg`)).toBe(true);
   expect(allows('img-src', 'https://example.com/a.jpg')).toBe(false);
+});
+
+test('the Windows app may ask its Rust part and play what that brings, and no more', () => {
+  const extra = (policy: string) => policy.split(/;? /).filter((w) => !POLICY.split(/;? /).includes(w));
+  expect(extra(windowsPolicy(false))).toEqual(['https://bard.localhost', 'ipc:', 'http://ipc.localhost', 'https://ipc.localhost']);
+  expect(extra(windowsPolicy(true))).toContain('http://127.0.0.1:5190');
 });

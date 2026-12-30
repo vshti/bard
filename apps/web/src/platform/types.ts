@@ -209,6 +209,16 @@ export interface OutsideTaps {
   handle(on: { book: (bookId: string) => void; downloads: () => void }): () => void;
 }
 
+/** Plan 2.1: what only an app in a window of its own has (Windows). */
+export interface Desktop {
+  /** While `signIn` waits for the browser. */
+  openSignInAgain(): void;
+  /** `signIn` then rejects. */
+  giveUpSignIn(): void;
+  /** The app waits a few seconds for `save` before it ends. */
+  beforeQuit(save: () => Promise<void>): () => void;
+}
+
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
 export interface ScreenLock {
   /** False where the platform cannot do it: the button is hidden there. */

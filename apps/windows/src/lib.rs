@@ -1,0 +1,140 @@
+//! Bard as a Windows app: the web app in a window of its own (`apps/web`, mode `windows`), with what a page can't do.
+mod google;
+mod media;
+mod shell;
+mod signin;
+mod stream;
+#[cfg(test)]
+mod testing;
+mod tokens;
+mod tray;
+mod vault;
+
+use shell::Shell;
+use std::sync::Arc;
+use stream::Streams;
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, webview::Color, webview::NewWindowResponse};
+use tauri_plugin_window_state::StateFlags;
+use tokens::Tokens;
+
+/// The page's own address. Its stores hang on it: never change it.
+const PAGE: &str = "https://tauri.localhost";
+
+#[cfg(not(feature = "demo"))]
+const ID: &str = "io.github.vshti.bard";
+#[cfg(feature = "demo")]
+const ID: &str = "io.github.vshti.bard.demo";
+
+/// What WebView2 is started with. The first three are its usual ones here; the media keys are Bard's own (`media.rs`).
+fn browser_args() -> String {
+    let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling");
+    // The demo's page asks the fake Drive on this PC, for which a browser now wants leave.
+    if cfg!(feature = "demo") {
+        args += ",LocalNetworkAccessChecks";
+    }
+    args += " --autoplay-policy=no-user-gesture-required";
+    #[cfg(feature = "demo")]
+    if let Ok(port) = std::env::var("BARD_DEBUG_PORT") {
+        args += &format!(" --remote-debugging-port={port}");
+    }
+    args
+}
+
+fn vault() -> Box<dyn vault::Vault> {
+    #[cfg(windows)]
+    return Box::new(vault::Credentials::new(ID));
+    #[cfg(not(windows))]
+    return Box::new(vault::Memory::default());
+}
+
+/// Windows then takes the window, the shortcut and the media controls for one app.
+#[cfg(windows)]
+fn name_this_app() {
+    use windows::{Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID, core::HSTRING};
+    // SAFETY: only a text is read.
+    let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(ID)) };
+}
+
+pub fn run() {
+    #[cfg(windows)]
+    name_this_app();
+    let google = google::Google::new();
+    let tokens = Arc::new(Tokens::new(google.clone(), vault()));
+    let streams = Arc::new(Streams::new(google.clone(), tokens.clone(), PAGE));
+
+    tauri::Builder::default()
+        // First, so that a second start ends before it does anything.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show(app)))
+        // Not whether it was visible: Bard would start hidden after it was quit from the tray.
+        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .register_asynchronous_uri_scheme_protocol("bard", move |_, request, responder| {
+            let streams = streams.clone();
+            tauri::async_runtime::spawn(async move { responder.respond(streams.answer(request).await) });
+        })
+        .invoke_handler(tauri::generate_handler![
+            shell::listen,
+            shell::account,
+            shell::set_key,
+            shell::sign_in,
+            shell::open_sign_in_again,
+            shell::give_up_sign_in,
+            shell::sign_out,
+            shell::token,
+            shell::media_names,
+            shell::media_cover,
+            shell::media_playing,
+            shell::media_place,
+            shell::quit_ready,
+            #[cfg(feature = "demo")]
+            shell::press_tray,
+        ])
+        .setup(move |app| {
+            // Before the window: its page asks for them at once.
+            app.manage(Shell::new(google, tokens));
+            tray::install(app.handle())?;
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Bard")
+                .inner_size(1240.0, 820.0)
+                .min_inner_size(400.0, 520.0)
+                .background_color(Color(0x0b, 0x0b, 0x0d, 0xff))
+                .theme(Some(tauri::Theme::Dark))
+                .use_https_scheme(true)
+                // No reloading, printing or searching as in a browser.
+                .browser_accelerator_keys(false)
+                .additional_browser_args(&browser_args())
+                // Bard has no other pages: links lead to the browser.
+                .on_navigation(|url| {
+                    let ours = url.as_str().starts_with(PAGE) || matches!(url.scheme(), "tauri" | "about");
+                    if !ours {
+                        shell::open_outside(url.as_str());
+                    }
+                    ours
+                })
+                .on_new_window(|url, _| {
+                    shell::open_outside(url.as_str());
+                    NewWindowResponse::Deny
+                })
+                .build()?;
+            #[cfg(windows)]
+            {
+                let by = app.handle().clone();
+                match media::Session::new(window.hwnd()?, move |press| by.state::<Shell>().press(press)) {
+                    Ok(session) => drop(app.state::<Shell>().controls.set(Box::new(session))),
+                    Err(e) => eprintln!("no media controls: {e}"),
+                }
+            }
+            let this = window.clone();
+            window.on_window_event(move |e| match e {
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = this.hide();
+                    shell::set_seen(&this, false);
+                }
+                WindowEvent::Resized(_) => shell::set_seen(&this, !this.is_minimized().unwrap_or(false)),
+                _ => {}
+            });
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("Bard didn't start");
+}

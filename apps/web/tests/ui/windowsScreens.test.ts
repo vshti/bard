@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+/** Plan 2.1: the first run in the Windows app. */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { get } from 'svelte/store';
+import SetupScreen from '../../src/ui/screens/Setup.svelte';
+import SettingsScreen from '../../src/ui/screens/Settings.svelte';
+import { WEB_FEATURES, platformHas, signInError } from '../../src/ui/stores/app';
+
+const h = vi.hoisted(() => ({ ctx: null as unknown }));
+vi.mock('../../src/ui/stores/app', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/ui/stores/app')>();
+  return { ...actual, getAppContext: () => h.ctx };
+});
+
+let end: { yes: () => void; no: (why: string) => void };
+const makeCtx = (state: string) => ({
+  auth: {
+    state: () => state,
+    needsCredentials: true,
+    clientIdSuffix: async () => 'abc',
+    setCredentials: vi.fn(),
+    signIn: vi.fn(() => new Promise<void>((yes, no) => (end = { yes, no: (why) => no(new Error(why)) }))),
+  },
+  controller: { canSetVolume: false },
+  services: { canMerge: () => false },
+  local: { get: async () => undefined },
+  drive: { listChildren: vi.fn(async () => []) },
+  getRootId: () => null,
+  desktop: { openSignInAgain: vi.fn(), giveUpSignIn: vi.fn(() => end.no('given_up')), beforeQuit: vi.fn() },
+});
+
+beforeEach(() => {
+  location.hash = '';
+  signInError.set(null);
+  platformHas.set({ ...WEB_FEATURES, downloads: false, desktop: true });
+});
+afterEach(() => {
+  cleanup();
+  platformHas.set(WEB_FEATURES);
+});
+
+it('asks for a key of the type Desktop app, which needs no addresses', async () => {
+  h.ctx = makeCtx('no-credentials');
+  const { container } = render(SetupScreen);
+  expect(await screen.findByText('Desktop app')).toBeTruthy();
+  expect(container.textContent).not.toMatch(/origin|redirect/i);
+});
+
+it('while the browser has the sign-in, it says so and can open it again', async () => {
+  const ctx = makeCtx('signed-out');
+  h.ctx = ctx;
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+  expect(await screen.findByText('Finish signing in in your browser')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Back/ })).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Open the browser again' }));
+  expect(ctx.desktop.openSignInAgain).toHaveBeenCalledOnce();
+});
+
+it('stopping it goes back without an error; one that fails says why', async () => {
+  h.ctx = makeCtx('signed-out');
+  render(SetupScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+  const again = await screen.findByRole('button', { name: 'Sign in with Google' });
+  expect(get(signInError)).toBeNull();
+  await fireEvent.click(again);
+  end.no('missing_permission');
+  await vi.waitFor(() => expect(get(signInError)?.message).toContain('both permissions'));
+});
+
+it('the settings say nothing of iPhones', () => {
+  h.ctx = makeCtx('signed-in');
+  const { container } = render(SettingsScreen);
+  expect(container.textContent).toContain('Skip silence');
+  expect(container.textContent).not.toMatch(/iPhone/);
+});

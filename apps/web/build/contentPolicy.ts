@@ -25,14 +25,20 @@ export const POLICY = [
   "form-action 'none'",
 ].join('; ');
 
+/** Plan 2.1: the Windows app's page also asks its Rust part, and plays what that brings. `demo`: with the fake Drive. */
+export function windowsPolicy(demo: boolean): string {
+  return POLICY.replace("connect-src 'self'", `connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost${demo ? ' http://127.0.0.1:5190' : ''}`)
+    .replace("media-src 'self'", "media-src 'self' https://bard.localhost");
+}
+
 /** Puts the policy first in the head of the built page. The dev server puts scripts into the page, so it has none. */
-export function contentPolicy(on: boolean): Plugin {
+export function contentPolicy(policy: string | null): Plugin {
   return {
     name: 'bard-content-policy',
     apply: 'build',
     transformIndexHtml: {
       order: 'post',
-      handler: () => (on ? [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY }, injectTo: 'head-prepend' }] : []),
+      handler: () => (policy ? [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }] : []),
     },
   };
 }

@@ -1,0 +1,52 @@
+[package]
+name = "bard"
+version = "0.1.0"
+description = "Audiobooks and ebooks from your own Google Drive"
+license = "AGPL-3.0-only"
+edition = "2024"
+publish = false
+
+[lib]
+name = "bard_windows"
+
+[features]
+# The app for the checks: it talks to the fake Drive and a fake Google on this PC, and keeps to itself.
+demo = []
+
+[build-dependencies]
+tauri-build = "2.8.1"
+
+[dependencies]
+tauri = { version = "=2.13.1", features = ["tray-icon"] }
+tauri-plugin-opener = "2.7"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt", "fs"] }
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "form", "json"] }
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+flate2 = "1"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+  "Foundation",
+  "Media",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+  "Win32_System_WinRT",
+  "Win32_UI_Shell",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }

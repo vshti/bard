@@ -418,15 +418,15 @@ export class WebPlayer implements PlatformPlayer {
   }
 
   private updatePositionState(): void {
-    const session = this.mediaSession();
     const duration = this.audio.duration;
-    if (!session || !Number.isFinite(duration) || duration <= 0) return;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    this.showPlace({ duration, position: this.audio.currentTime, playbackRate: this.rate });
+  }
+
+  /** Where the system shows it. The Windows app has its own way. */
+  protected showPlace(place: { duration: number; position: number; playbackRate: number }): void {
     try {
-      session.setPositionState({
-        duration,
-        position: this.audio.currentTime,
-        playbackRate: this.rate,
-      });
+      this.mediaSession()?.setPositionState(place);
     } catch {
       // Invalid position state (e.g. duration 0 race); skip this tick.
     }

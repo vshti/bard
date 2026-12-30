@@ -169,7 +169,7 @@
 
     {/if}
 
-    {#if !$platformHas.phoneSettings}
+    {#if !$platformHas.phoneSettings && !$platformHas.desktop}
       <p class="set-note">Paused while the screen is locked on iPhone/iPad</p>
     {/if}
   </section>

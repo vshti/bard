@@ -41,5 +41,14 @@ export async function startApp(): Promise<AppContext> {
     const demo = await import('../dev/androidDemo');
     return demo.startAndroidDemo();
   }
+  // Plan 2.1: the Windows app, and its demo.
+  if (import.meta.env.MODE === 'windows') {
+    const { desktopPlatform } = await import('../platform/tauri/platform');
+    return startAppWith({ platform: desktopPlatform() });
+  }
+  if (import.meta.env.MODE === 'windows-demo') {
+    const demo = await import('../dev/desktopDemo');
+    return demo.startDesktopDemo();
+  }
   return startAppWith({ platform: webPlatform });
 }

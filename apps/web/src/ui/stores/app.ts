@@ -28,6 +28,7 @@ import type {
   Auth,
   AuthState,
   BackButton,
+  Desktop,
   PageKeys,
   SystemBarsOver,
   HideSystemBars,
@@ -233,12 +234,15 @@ export interface PlatformFeatures {
   wave: boolean;
   /** Another part of Bard plays, which has settings for calls and headphones. */
   phoneSettings: boolean;
+  /** Plan 2.1: Bard is an app on a computer. Its Google key is of another type, and the sign-in is in the browser. */
+  desktop?: boolean;
 }
 export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, ownKey: true, wave: true, phoneSettings: false };
 const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
+const WINDOWS_FEATURES: PlatformFeatures = { ...WEB_FEATURES, downloads: false, desktop: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(
-  import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : WEB_FEATURES,
+  import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : import.meta.env.MODE.startsWith('windows') ? WINDOWS_FEATURES : WEB_FEATURES,
 );
 
 // Plan 3.1 Task 11: what can go wrong where another part of Bard plays. `PhoneNotices` says it.
@@ -302,6 +306,8 @@ export interface AppContext {
   hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
+  /** Plan 2.1: only on Windows. */
+  desktop?: Desktop;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */

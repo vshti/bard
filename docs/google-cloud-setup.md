@@ -26,7 +26,7 @@ Bard has no shared Google key. Each person creates their own free Google Cloud p
 
 Go to **APIs & Services → Credentials** (newer: **Google Auth Platform → Clients**) → **Create credentials → OAuth client ID**. Create only the ones you need:
 
-### a) Desktop client: for Windows and Android
+### a) Desktop client: for the Windows app
 - **Application type:** **Desktop app**. **Name:** `Bard desktop`.
 - Copy the **Client ID** and **Client secret**. Google treats desktop secrets as not confidential, which is normal.
 
@@ -37,7 +37,7 @@ Go to **APIs & Services → Credentials** (newer: **Google Auth Platform → Cli
 - Copy the **Client ID** and **Client secret**.
 
 ## 5. Connect Bard
-1. Open Bard. On first run it asks for a Client ID and Client secret. Paste the pair that matches the platform: desktop for Windows/Android, web for iPad and browsers.
+1. Open Bard. On first run it asks for a Client ID and Client secret. Paste the pair that matches the platform: desktop for the Windows app, web for iPad and browsers.
 2. Click **Sign in with Google**. You'll see **"Google hasn't verified this app."** This is expected for your own project. Click **Advanced → Go to Bard (unsafe)**, then allow both permissions.
 3. Pick your Audiobooks folder. Bard scans it, and you're done. Other devices pick up your progress automatically once they're signed in to the same Google account.
 

@@ -29,6 +29,7 @@ import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
 import type {
   Auth,
   BackButton,
+  Desktop,
   PageKeys,
   SystemBarsOver,
   HideSystemBars,
@@ -128,6 +129,8 @@ export interface PlatformImpl {
   hideSystemBars?: HideSystemBars;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
+  /** Plan 2.1: only on Windows. */
+  desktop?: Desktop;
 }
 
 /**
@@ -474,6 +477,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     searchOver: platform.searchOver,
     hideSystemBars: platform.hideSystemBars,
     outsideTaps: platform.outsideTaps,
+    desktop: platform.desktop,
     prepareCover: platform.prepareCover,
     getRootIds: () => {
       const ids = rootIdsOf(get(settings));
@@ -662,6 +666,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ownKey: auth.needsCredentials,
     wave: player.canVisualize ?? true,
     phoneSettings: !!ctx.handover,
+    desktop: !!platform.desktop,
   });
   replaceDisposer('reading', () => ctx.reading.close());
 
