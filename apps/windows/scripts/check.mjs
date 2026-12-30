@@ -269,6 +269,13 @@ const checks = {
     await page.screenshot({ path: join(LOGS, 'bard.png') });
     await small.getByRole('button', { name: 'Open Bard' }).click();
     await until('it goes', async () => !(await isOpen()));
+    await sleep(500); // the same click would not open it again
+    await tray('icon');
+    await until('its window', isOpen);
+    await sleep(1_000);
+    expect(await isOpen(), 'it went by itself');
+    await tray('show');
+    await until('it goes when something else is used', async () => !(await isOpen()));
   },
   async 'a narrated ebook shows its lines in the small player'() {
     await tray('toggle');
