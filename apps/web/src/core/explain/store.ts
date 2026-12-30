@@ -9,6 +9,12 @@ import { mergeExplained, nothingExplained, parseExplained, type Explained } from
 
 const LOCAL = 'bard-explain/';
 const READ_LIMIT_MS = 15_000;
+const WRITE_LIMIT_MS = 60_000;
+/** Two devices that write at once: whoever comes last sees what is missing. */
+const ROUNDS = 3;
+/** For one book, in all tabs. */
+const alone = <T>(bookId: string, fn: () => Promise<T>): Promise<T> =>
+  globalThis.navigator?.locks ? (navigator.locks.request(LOCAL + bookId, fn) as Promise<T>) : fn();
 const same = (a: Explained, b: Explained): boolean => JSON.stringify(mergeExplained(a, a)) === JSON.stringify(mergeExplained(b, b));
 
 export class ExplainStore {
@@ -26,7 +32,7 @@ export class ExplainStore {
 
   /** One at a time per book. Resolves once it is stored here, as far as this device can. */
   change(bookId: string, change: (all: Explained) => Explained): Promise<Explained> {
-    const run = (this.writing.get(bookId) ?? Promise.resolve()).then(async () => {
+    const run = (this.writing.get(bookId) ?? Promise.resolve()).then(() => alone(bookId, async () => {
       const stored = parseExplained(JSON.stringify((await this.deps.local.get<unknown>(LOCAL + bookId)) ?? null), bookId);
       if (stored === 'newer') throw new Error('A newer Bard stored what was explained.');
       const unkept = this.unkept.get(bookId);
@@ -41,7 +47,7 @@ export class ExplainStore {
         this.unkept.set(bookId, next);
       }
       return next;
-    });
+    }));
     this.writing.set(bookId, run.catch(() => {}));
     return run;
   }
@@ -55,14 +61,18 @@ export class ExplainStore {
 
   private async exchange(bookId: string): Promise<void> {
     const name = `explain/${bookId}.json`;
-    const file = await inTime(() => this.deps.remote.get(name), READ_LIMIT_MS);
-    const theirs = file && parseExplained(file.text, bookId);
-    if (theirs === 'newer') return;
-    const all = await this.change(bookId, (mine) => {
-      if (!theirs) return mine;
-      const both = mergeExplained(mine, theirs);
-      return same(both, mine) ? mine : both;
-    });
-    if (theirs ? !same(all, theirs) : Object.keys(all.notes).length + Object.keys(all.talks).length > 0) await this.deps.remote.put(name, JSON.stringify(all));
+    for (let round = 0; round < ROUNDS; round++) {
+      const file = await inTime(() => this.deps.remote.get(name), READ_LIMIT_MS);
+      const theirs = file && parseExplained(file.text, bookId);
+      if (theirs === 'newer') return;
+      const all = await this.change(bookId, (mine) => {
+        if (!theirs) return mine;
+        const both = mergeExplained(mine, theirs);
+        return same(both, mine) ? mine : both;
+      });
+      if (theirs ? same(all, theirs) : Object.keys(all.notes).length + Object.keys(all.talks).length === 0) return;
+      // One that arrives late does no harm: it is looked at again when the book is opened the next time.
+      await inTime(() => this.deps.remote.put(name, JSON.stringify(all)), WRITE_LIMIT_MS);
+    }
   }
 }

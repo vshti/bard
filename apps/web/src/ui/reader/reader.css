@@ -1130,9 +1130,18 @@ html.reader-open {
 }
 
 /* It takes the focus only so that a screen reader goes on from here. */
+html .reader .explain:focus,
 html .explain h3.explain-asked:focus {
   outline: none !important;
   box-shadow: none;
+}
+
+.explain-again {
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 .explain-more {

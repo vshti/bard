@@ -27,7 +27,7 @@ describe('the sheet', () => {
   it('shows the sentence, the answer in its parts, and a field for a question of one’s own', async () => {
     const it = sheet({ is: 'rest' });
     for (const text of ['He never forgave her.', 'He is angry.', 'How it came to this', 'Two', 'She left.', 'Why it matters', 'Not told yet', 'Where she went.']) screen.getByText(text);
-    expect(status()).toBe('');
+    expect(status()).toBe('Answered.');
     // Nothing to tap but that: questions are theirs to write.
     expect(screen.getAllByRole('button').map((b) => b.textContent!.trim()).filter(Boolean)).toEqual(['Ask']);
     expect(screen.getByRole('button', { name: 'Ask' })).toHaveProperty('disabled', true);
@@ -63,8 +63,21 @@ describe('the sheet', () => {
 
   it('a question that was left open earlier can be asked again', () => {
     sheet({ is: 'rest' }, [first, { question: 'Why?', answer: null, at: '2' }]);
-    expect(status()).toBe('This question has no answer yet.');
+    expect(status()).toBe('“Why?” has no answer yet.');
     screen.getByRole('button', { name: 'Ask again' });
+  });
+
+  it('after a question that Gemini refuses, another can be asked', async () => {
+    const it = sheet({ is: 'failed', why: 'blocked' }, [first, { question: 'Old?', answer: null, at: '2' }, { question: 'Why?', answer: null, at: '3' }]);
+    expect(status()).toContain('gives no answer');
+    const [old, latest] = screen.getAllByRole('button', { name: 'Ask again' });
+    await fireEvent.click(old!);
+    expect(it.again).toHaveBeenLastCalledWith('2');
+    await fireEvent.click(latest!);
+    expect(it.again).toHaveBeenLastCalledWith('3');
+    await fireEvent.input(screen.getByLabelText('Your question'), { target: { value: 'Who?' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(it.ask).toHaveBeenCalledWith('Who?');
   });
 
   it('says when an answer is from the smaller model, or lacks notes', () => {

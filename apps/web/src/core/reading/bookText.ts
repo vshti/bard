@@ -4,7 +4,7 @@ import { NotOnDeviceError, type EbookFiles } from './ebookFiles';
 import { BLOCKS, countUnits, PICTURE_UNITS, type Chapter, type TextPlace } from './units';
 
 /** A moment when the page has nothing else to do. */
-const idle = (): Promise<void> =>
+export const idle = (): Promise<void> =>
   new Promise((done) => {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(() => done(), { timeout: 500 });
     else setTimeout(done, 0);
@@ -15,9 +15,10 @@ export const chapterType = (path: string): string => (/\.svg$/i.test(path) ? 'im
 
 /** A chapter's `body` as the page shows it, but on no page. */
 export async function chapterBody(files: EbookFiles, path: string): Promise<Element> {
-  const source = cleanChapter(await files.text(path), chapterType(path));
-  return new DOMParser().parseFromString(source, 'application/xhtml+xml').body;
+  return bodyOf(await files.text(path), path);
 }
+export const bodyOf = (text: string, path: string): Element =>
+  new DOMParser().parseFromString(cleanChapter(text, chapterType(path)), 'application/xhtml+xml').body;
 
 /**
  * Counts the chapters, one in each idle moment. `aside` ones are outside the

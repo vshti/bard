@@ -15,8 +15,17 @@ describe('the sentence', () => {
     ['bell', 'The bell rang twice!'],
     ['came', 'Nobody came.'],
     ['title', 'A title'],
-    ['Where', '“Where is he?”'],
+    ['Where', '“Where is he?” she asked.'],
   ])('of “%s”', (word, sentence) => expect(said(text, word)).toBe(sentence));
+
+  it.each([
+    ['She said that Mr. Lund had never paid Dr. Holm for it. He left.', 'said', 'She said that Mr. Lund had never paid Dr. Holm for it.'],
+    ['She said that Mr. Lund had never paid Dr. Holm for it. He left.', 'Holm', 'She said that Mr. Lund had never paid Dr. Holm for it.'],
+    ['It rained. J. R. Lund came in.', 'came', 'J. R. Lund came in.'],
+    ['“Why now?” Marit asked. Nobody knew.', 'asked', '“Why now?” Marit asked.'],
+    ['“Why now?” Marit asked. Nobody knew.', 'now', '“Why now?” Marit asked.'],
+    ['“Why now?” “Because.”', 'Because', '“Because.”'],
+  ])('%s: “%s”', (all, word, sentence) => expect(said(all, word)).toBe(sentence));
 
   it('at the very start and the very end', () => {
     expect(sentenceIn('One.', 0, 'en')).toEqual({ from: 0, to: 4 });
@@ -90,4 +99,9 @@ describe('earlier scenes', () => {
     expect(find('zebra')).toBe('');
     expect(scenesFor({ text: '', until: 0, words: new Words(''), asked: 'Oskar', near: '', budget: 100 })).toEqual([]);
   });
+});
+
+it('a German noun is no name, and a person is', () => {
+  const words = new Words('Dann kam der Verrat, und mit ihm Torvald, durch die Tür.', 'de-DE');
+  expect([words.isName('verrat'), words.isName('torvald')]).toEqual([false, true]);
 });

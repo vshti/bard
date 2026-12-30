@@ -8,6 +8,8 @@ import type { TextPlace } from '../reading/units';
 export interface Note {
   full: string;
   brief: string;
+  /** Google wouldn't have this part. */
+  isBlocked?: true;
 }
 export interface Answer {
   text: string;

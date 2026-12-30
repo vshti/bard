@@ -40,7 +40,8 @@ test('a held word: its sentence explained, a question of one’s own, and it is 
   await expect(sheet).toContainText('This is the demo');
   const sentence = (await sheet.locator('blockquote').textContent())!;
   expect(sentence).toContain('ferry');
-  expect((await marked(page)).replace(/\s+/g, ' ').trim()).toBe(sentence);
+  // Its footnote's number is on the page, and no part of the sentence.
+  expect((await marked(page)).replace(/\s+/g, ' ').replace('bell1', 'bell').trim()).toBe(sentence);
   expect((await sent(page))[0]).toContain(`⟦${sentence}⟧`);
   expect((await sent(page))[0]!.split('⟧')[1]).toMatch(/^\s*## What to answer/);
 

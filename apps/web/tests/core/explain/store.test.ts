@@ -1,5 +1,5 @@
 /** Plan 8: what was explained, on this device and in Drive. */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mergeExplained, nothingExplained, parseExplained, type Explained, type Talk } from '../../../src/core/explain/records';
 import { ExplainStore } from '../../../src/core/explain/store';
 import type { AppDataStore } from '../../../src/core/sync/syncEngine';
@@ -64,6 +64,13 @@ describe('Drive', () => {
     expect(puts).toBe(2);
     expect(JSON.parse(files.get(NAME)!)).toEqual(await two.read('b'));
   });
+  it('two devices that write at the same time both stay in Drive', async () => {
+    const [one, two] = [new ExplainStore({ remote, local: new Kv() }), new ExplainStore({ remote, local: new Kv() })];
+    await add(one, 'x');
+    await add(two, 'y');
+    await Promise.all([one.sync('b'), two.sync('b')]);
+    expect(Object.keys((JSON.parse(files.get(NAME)!) as Explained).talks)).toEqual(['x', 'y']);
+  });
   it('leaves what a newer Bard wrote', async () => {
     files.set(NAME, '{"schemaVersion":2}');
     const store = new ExplainStore({ remote, local: new Kv() });
@@ -73,8 +80,10 @@ describe('Drive', () => {
   });
   it('two tabs lose nothing', async () => {
     const local = new Kv();
-    await add(new ExplainStore({ remote, local }), 'x');
-    await add(new ExplainStore({ remote, local }), 'y');
+    let line: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', { locks: { request: (_: string, fn: () => Promise<unknown>) => (line = line.then(fn)) } });
+    await Promise.all([add(new ExplainStore({ remote, local }), 'x'), add(new ExplainStore({ remote, local }), 'y')]);
+    vi.unstubAllGlobals();
     expect(Object.keys((await new ExplainStore({ remote, local }).read('b')).talks)).toEqual(['x', 'y']);
   });
 });

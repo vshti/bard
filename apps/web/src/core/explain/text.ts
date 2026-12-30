@@ -11,15 +11,24 @@ export interface Piece {
 
 const BORDER = '\n';
 
+/** What `Intl.Segmenter` takes for the end of a sentence, and isn't: "Mr." and an initial. */
+const NO_END = /(?:^|[^\p{L}])(?:Mr|Mrs|Ms|Mx|Dr|Prof|St|Capt|Col|Gen|Lt|Sgt|Maj|Rev|Hon|Messrs|Mme|Mlle|Fr|Hr|\p{Lu})\.\s*$/u;
+/** Spoken words that ask or shout, before who said them. */
+const SPOKEN = /[?!…]["”’'»]\s*$/;
+const SAID_BY = 60;
+
 /** The sentence that the character at `at` belongs to, within its paragraph. */
 export function sentenceIn(text: string, at: number, language: string): Piece {
   const from = text.lastIndexOf(BORDER, at - 1) + 1;
   const end = text.indexOf(BORDER, at);
   const paragraph = text.slice(from, end < 0 ? text.length : end);
   let found: Piece = { from, to: from + paragraph.length };
+  let before = '';
   for (const { index, segment } of segmenter(language)?.segment(paragraph) ?? []) {
-    if (from + index > at) break;
-    found = { from: from + index, to: from + index + segment.length };
+    const goesOn = NO_END.test(before) || (SPOKEN.test(before) && segment.trim().length <= SAID_BY && !/["“«]/.test(segment));
+    if (from + index > at && !goesOn) break;
+    found = { from: before && goesOn ? found.from : from + index, to: from + index + segment.length };
+    before = segment;
   }
   while (found.to > found.from + 1 && /\s/.test(text[found.to - 1]!)) found.to--;
   return found;
@@ -35,7 +44,7 @@ function segmenter(language: string): Intl.Segmenter | null {
 }
 
 /** Less than this is a title page or the like: it goes along with what follows. */
-const SHORTEST = 1500;
+export const SHORTEST = 1500;
 const LONGEST = 60_000;
 
 /**
@@ -91,16 +100,27 @@ export function* wordsOf(text: string): Generator<Word> {
   }
 }
 
+/** In German every noun has a capital; behind one of these it is no name. */
+const GERMAN_LEADS = new Set('der die das den dem des ein eine einen einem einer eines kein keine keinen im am zum zur vom beim ins ans mein meine dein deine sein seine seinen seinem seiner ihr ihre ihren ihrem ihrer unser unsere dieser diese dieses diesen diesem jeder jede jedes'.split(' '));
+
 /** Every word there is, and which of them are names: with a capital within a sentence, and never without one. */
 export class Words {
   private readonly all = new Map<string, { small: number; inside: number }>();
+  private readonly isGerman: boolean;
 
-  constructor(text: string) {
+  constructor(text = '', language = '') {
+    this.isGerman = /^de\b/i.test(language);
+    this.add(text);
+  }
+  /** `text` begins and ends with whole sentences. */
+  add(text: string): void {
+    let before = '';
     for (const { plain, isCapital, isInside } of wordsOf(text)) {
       let word = this.all.get(plain);
       if (!word) this.all.set(plain, (word = { small: 0, inside: 0 }));
-      if (!isCapital) word.small++;
+      if (!isCapital || (this.isGerman && isInside && GERMAN_LEADS.has(before))) word.small++;
       else if (isInside) word.inside++;
+      before = plain;
     }
   }
   has(plain: string): boolean {

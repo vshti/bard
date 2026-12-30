@@ -55,6 +55,9 @@ const BUSY_MS = 2_000;
 const UNSAID_MS = 20_000;
 const PLAINLY = 'Write in your own words only. Quote nothing.';
 
+/** Google's words for "not this text". Anything else that ends an answer early may pass. */
+const REFUSED = ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'];
+
 type Fate<T> = { is: 'answer'; answer: T } | { is: 'day' | 'blocked' | 'odd' } | { is: 'wait'; ms: number };
 type Json = Record<string, unknown>;
 const list = (x: unknown): Json[] => (Array.isArray(x) ? x.filter((i): i is Json => typeof i === 'object' && i !== null) : []);
@@ -120,7 +123,7 @@ export function createGemini({ fetchFn, key, usedUp, now, sleep = (ms) => new Pr
     if (status >= 500) return { is: 'wait', ms: BUSY_MS };
     if (status !== 200) return { is: 'odd' };
     const [candidate] = list(json.candidates);
-    if (dict(json.promptFeedback).blockReason || (candidate && !['STOP', 'MAX_TOKENS', undefined].includes(candidate.finishReason as string | undefined))) return { is: 'blocked' };
+    if ([dict(json.promptFeedback).blockReason, candidate?.finishReason].some((r) => REFUSED.includes(String(r)))) return { is: 'blocked' };
     const text = list(dict(candidate?.content).parts).map((p) => (p.thought ? '' : String(p.text ?? ''))).join('');
     try {
       const answer = read(JSON.parse(text.replace(/^\s*```(?:json)?|```\s*$/g, '')));

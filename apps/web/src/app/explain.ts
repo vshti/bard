@@ -8,8 +8,9 @@ import { fitNotes, MOST_BEFORE, MOST_SCENES, notesFor, questionFor, wholeText, t
 import type { Explained, Talk, Turn } from '../core/explain/records';
 import { scenesFor } from '../core/explain/scenes';
 import { ExplainStore } from '../core/explain/store';
-import { sentenceIn, stretchesOf, unmet, Words, type Piece } from '../core/explain/text';
-import { chapterBody, plainText } from '../core/reading/bookText';
+import { sentenceIn, SHORTEST, stretchesOf, unmet, Words, type Piece } from '../core/explain/text';
+import { BadZipError } from '../core/epub/zip';
+import { bodyOf, idle, plainText } from '../core/reading/bookText';
 import { NotOnDeviceError } from '../core/reading/ebookFiles';
 import type { TextPlace } from '../core/reading/units';
 import type { AppDataStore } from '../core/sync/syncEngine';
@@ -42,8 +43,8 @@ export interface Explaining {
   step: Readable<ExplainStep>;
   /** Never rejects: `step` tells. It goes on when nobody looks any more. */
   ask(question: string): Promise<void>;
-  /** The question that has no answer yet, once more. */
-  again(): Promise<void>;
+  /** A question that has no answer, once more: the one that was asked at this time, else the latest. */
+  again(at?: string): Promise<void>;
 }
 
 export interface Explain {
@@ -74,7 +75,13 @@ const USED_UP = 'explain-used-up';
 /** For what another device has asked already. */
 const DRIVE_MS = 5_000;
 const BATCH = 200_000;
+/** Notes for more parts than this take Google too long. */
+const BATCH_PARTS = 25;
 const BATCHES_AT_ONCE = 3;
+/** Requests to find the parts that Google won't have. */
+const MOST_SPLITS = 12;
+/** Characters that are gone through at once, on a device that may be slow. */
+const AT_ONCE = 100_000;
 /** More missing than this waits for the first question: somebody may only be looking around in the book. */
 const MOST_UNASKED = 2;
 const NEAR = 1_500;
@@ -86,50 +93,95 @@ const OWN_SENTENCE = 40;
 /** Without the places where a word may break, and without the number of a footnote behind a word ("bell1"). */
 const clean = (text: string): string => text.replaceAll('\u00ad', '').replace(/(\p{Ll}{3}[.,;:!?”’"]*)\d{1,3}(?![\p{L}\d])/gu, '$1');
 
+/** Tells sentences at one place apart, when the file has changed or another device ends them elsewhere. */
+const shortHash = (text: string): string => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(36);
+};
+
+interface ChapterText {
+  text: string;
+  /** Of each character. Packed: a book has a million of them. */
+  units: Uint32Array;
+}
+
 /** The chapters of a book as text, each read once. */
 class BookText {
-  private readonly chapters = new Map<number, Promise<{ text: string; units: number[] }>>();
+  private readonly chapters = new Map<number, Promise<ChapterText>>();
   constructor(private readonly book: OpenedBook) {}
 
-  chapter(i: number): Promise<{ text: string; units: number[] }> {
+  /** Rejects with NotOnDeviceError. A damaged one is empty, as it is for the page. */
+  chapter(i: number): Promise<ChapterText> {
     let known = this.chapters.get(i);
     if (!known) {
       const path = get(this.book.chapters).list[i]!.path;
-      known = chapterBody(this.book.files, path).then(plainText, (err: unknown) => {
-        if (err instanceof NotOnDeviceError) throw err;
-        return { text: '', units: [] }; // damaged, as it is for the page
-      });
+      known = this.book.files.text(path).then(
+        (source) => {
+          try {
+            const { text, units } = plainText(bodyOf(source, path));
+            return { text, units: Uint32Array.from(units) };
+          } catch {
+            return NOTHING;
+          }
+        },
+        (err: unknown) => {
+          if (err instanceof BadZipError) return NOTHING;
+          // Whatever it is, it may pass: taken for an empty chapter, it would move all that follows.
+          throw err instanceof NotOnDeviceError ? err : new NotOnDeviceError();
+        },
+      );
       this.chapters.set(i, known);
       known.catch(() => this.chapters.delete(i));
     }
     return known;
   }
 
-  /** The chapters before this one, one after another. `starts`: where each begins, and where the text ends. */
-  async before(chapter: number): Promise<{ text: string; starts: number[]; numbers: number[] }> {
+  /** As above, in a moment when the page has nothing else to do, if it takes work. */
+  private async inPeace(i: number): Promise<ChapterText> {
+    if (!this.chapters.has(i)) await idle();
+    return this.chapter(i);
+  }
+
+  /** The chapters before this one, one after another. */
+  async before(chapter: number): Promise<SoFar> {
     const { list } = get(this.book.chapters);
     const starts: number[] = [];
     const numbers: number[] = [];
+    const units: Uint32Array[] = [];
     const texts: string[] = [];
     let length = 0;
     for (let i = 0; i < chapter; i++) {
       if (!list[i]!.units) continue; // notes and the like, outside the reading order
-      const { text } = await this.chapter(i);
+      const { text, units: its } = await this.inPeace(i);
       starts.push(length);
       numbers.push(i);
+      units.push(its);
       texts.push(text, '\n');
       length += text.length + 1;
     }
-    return { text: texts.join(''), starts: [...starts, length], numbers };
+    return { text: texts.join(''), starts: [...starts, length], numbers, units };
   }
 
   /** What comes after this chapter, as far as it can be had. */
   async after(chapter: number): Promise<string> {
     const { list } = get(this.book.chapters);
     const texts: string[] = [];
-    for (let i = chapter + 1; i < list.length; i++) texts.push((await this.chapter(i).catch(() => ({ text: '' }))).text);
+    for (let i = chapter + 1; i < list.length; i++) texts.push((await this.inPeace(i).catch(() => NOTHING)).text);
     return texts.join('\n');
   }
+}
+
+const NOTHING: ChapterText = { text: '', units: new Uint32Array() };
+
+/** The text up to a place. */
+interface SoFar {
+  text: string;
+  /** Where each of its chapters begins, and where the whole ends unless the last one is still being read. */
+  starts: number[];
+  /** Which chapters of the book they are. */
+  numbers: number[];
+  units: Uint32Array[];
 }
 
 export function createExplain(deps: ExplainDeps): Explain {
@@ -152,25 +204,35 @@ export function createExplain(deps: ExplainDeps): Explain {
     if (!text) texts.set(book, (text = new BookText(book)));
     return text;
   };
-  const whereIs = (book: OpenedBook, chapter: number): string => {
-    const item = get(book.toc).filter((t) => t.place.chapter <= chapter).at(-1);
+  /** One file can hold several chapters: the title of one that comes later in it says too much. */
+  const whereIs = (book: OpenedBook, { chapter, unit }: TextPlace): string => {
+    const item = get(book.toc).filter((t) => !t.isLoose && (t.place.chapter < chapter || (t.place.chapter === chapter && t.place.unit <= unit))).at(-1);
     return item?.title ?? BEGINNING;
   };
-  const send = (bookId: string): void => {
-    if (deps.hasDrive()) void store.sync(bookId).catch((err: unknown) => console.warn('bard explain: could not exchange with Drive:', err));
+  /** Books whose exchange with Drive failed. */
+  const unsent = new Set<string>();
+  const send = async (bookId: string): Promise<void> => {
+    unsent.add(bookId);
+    if (!deps.hasDrive()) return;
+    try {
+      await store.sync(bookId);
+      unsent.delete(bookId);
+    } catch (err) {
+      console.warn('bard explain: could not exchange with Drive:', err);
+    }
   };
+  globalThis.addEventListener?.('online', () => unsent.forEach((bookId) => void send(bookId)));
 
   // ---- notes on the story so far
 
   /** One at a time per book: a question waits for the note that is being made, and doesn't make it again. */
   const making = new Map<string, Promise<unknown>>();
-  interface SoFar {
-    text: string;
-    starts: number[];
-    numbers: number[];
-  }
-  const labelOf = (book: OpenedBook, { starts, numbers }: SoFar, { from, to }: Piece): string => {
-    const at = (offset: number): number => numbers[numbers.filter((_, i) => starts[i]! <= offset).length - 1] ?? 0;
+  const labelOf = (book: OpenedBook, { starts, numbers, units }: SoFar, { from, to }: Piece): string => {
+    const at = (offset: number): TextPlace => {
+      const i = Math.max(0, numbers.filter((_, n) => starts[n]! <= offset).length - 1);
+      const its = units[i]!;
+      return { chapter: numbers[i]!, unit: its[Math.min(offset - starts[i]!, its.length - 1)] ?? 0 };
+    };
     const [first, last] = [whereIs(book, at(from)), whereIs(book, at(to - 1))];
     return first === last || first === BEGINNING ? last : `${first} to ${last}`; // a title page is no place of its own
   };
@@ -188,7 +250,7 @@ export function createExplain(deps: ExplainDeps): Explain {
       let room = 0;
       for (const piece of missing) {
         const length = piece.to - piece.from;
-        if (length > room || !batches.length) {
+        if (length > room || !batches.length || batches.at(-1)!.length >= BATCH_PARTS) {
           batches.push([]);
           room = BATCH;
         }
@@ -198,11 +260,12 @@ export function createExplain(deps: ExplainDeps): Explain {
       let done = 0;
       let failed = 0;
       let useless: GeminiError | null = null;
+      const splits = { left: MOST_SPLITS };
       onProgress?.(done, batches.length);
       await runPool(batches, BATCHES_AT_ONCE, async (batch) => {
         if (useless) return;
         try {
-          failed += await noteBatch(book, soFar, batch);
+          failed += await noteBatch(book, soFar, batch, splits);
         } catch (err) {
           if (!(err instanceof GeminiError)) throw err;
           failed += batch.length;
@@ -210,9 +273,9 @@ export function createExplain(deps: ExplainDeps): Explain {
         }
         onProgress?.(++done, batches.length);
       });
-      send(bookId);
-      // The question can still be asked: of the larger model, and from the scenes alone.
-      if (useless && (useless as GeminiError).why !== 'used-up') throw useless;
+      void send(bookId);
+      // Else the question can still be asked: of the larger model, and from the scenes alone.
+      if (useless && ['key', 'place'].includes((useless as GeminiError).why)) throw useless;
       return failed === 0;
     });
     making.set(bookId, run.catch(() => {}));
@@ -220,7 +283,7 @@ export function createExplain(deps: ExplainDeps): Explain {
   }
 
   /** Resolves with how many are missing still. */
-  async function noteBatch(book: OpenedBook, soFar: SoFar, batch: Piece[]): Promise<number> {
+  async function noteBatch(book: OpenedBook, soFar: SoFar, batch: Piece[], splits: { left: number }): Promise<number> {
     const told = batch.map((p) => ({ where: labelOf(book, soFar, p), text: clean(soFar.text.slice(p.from, p.to)) }));
     try {
       const { answer } = await gemini.ask({ models: [FLASH_LITE], ...notesFor(told), patienceMs: 65_000 });
@@ -229,11 +292,13 @@ export function createExplain(deps: ExplainDeps): Explain {
     } catch (err) {
       if (!(err instanceof GeminiError) || err.why !== 'blocked') throw err;
       if (batch.length > 1) {
+        if (splits.left <= 0) return batch.length;
+        splits.left -= 2;
         const half = Math.ceil(batch.length / 2);
-        return (await noteBatch(book, soFar, batch.slice(0, half))) + (await noteBatch(book, soFar, batch.slice(half)));
+        return (await noteBatch(book, soFar, batch.slice(0, half), splits)) + (await noteBatch(book, soFar, batch.slice(half), splits));
       }
       // Google won't have this part: it isn't asked for again and again.
-      await store.change(book.book.id, (all) => ({ ...all, notes: { ...all.notes, [keyOf(batch[0]!)]: { full: '', brief: '' } } }));
+      await store.change(book.book.id, (all) => ({ ...all, notes: { ...all.notes, [keyOf(batch[0]!)]: { full: '', brief: '', isBlocked: true } } }));
       return 0;
     }
   }
@@ -241,6 +306,10 @@ export function createExplain(deps: ExplainDeps): Explain {
   const readAt = new WeakMap<OpenedBook, number>();
   async function noteFinished(book: OpenedBook, chapter: number): Promise<void> {
     if (!get(hasKey) || navigator.onLine === false || !get(book.chapters).list[chapter]?.units) return;
+    // About as many notes as there are chapters. When too many are missing, no text need be read for nothing.
+    const expected = get(book.chapters).list.slice(0, chapter).filter((c) => c.units > 2 * SHORTEST).length;
+    const { notes } = await store.read(book.book.id);
+    if (expected - Object.keys(notes).length > MOST_UNASKED + 1) return;
     const soFar = await textOf(book).before(chapter);
     await makeNotes(book, soFar, stretchesOf(soFar.text, soFar.starts), { most: MOST_UNASKED });
   }
@@ -248,14 +317,22 @@ export function createExplain(deps: ExplainDeps): Explain {
   // ---- a sentence
 
   const talking = new WeakMap<OpenedBook, Map<string, Explaining>>();
-  const synced = new WeakSet<OpenedBook>();
+  const synced = new WeakMap<OpenedBook, Promise<void>>();
+  /** Once for each time that a book is opened: what was asked elsewhere, and what couldn't be sent the last time. */
+  const fromDrive = (book: OpenedBook): Promise<void> => {
+    let exchange = synced.get(book);
+    if (!exchange && deps.hasDrive()) synced.set(book, (exchange = send(book.book.id)));
+    return exchange ?? Promise.resolve();
+  };
 
   async function open(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining> {
     const { text, units } = await textOf(book).chapter(place.chapter);
-    const at = Math.max(0, units.findIndex((u) => u >= place.unit));
+    if (!text.trim()) throw new NotOnDeviceError();
+    const found = units.findIndex((u) => u >= place.unit);
+    const at = found < 0 ? text.length - 1 : found;
     const piece = sentenceIn(text, at, language);
     const start = units[piece.from] ?? place.unit;
-    const id = `${place.chapter}:${start}`;
+    const id = `${place.chapter}:${start}:${shortHash(text.slice(piece.from, piece.to))}`;
     let mine = talking.get(book);
     if (!mine) talking.set(book, (mine = new Map()));
     const known = mine.get(id);
@@ -263,13 +340,13 @@ export function createExplain(deps: ExplainDeps): Explain {
       if (get(known.step).is === 'failed' && get(known.turns).every((t) => !t.answer)) void known.again();
       return known;
     }
-    const it = talkOf(book, id, { chapter: place.chapter, unit: start }, piece, text);
+    const it = talkOf(book, id, { chapter: place.chapter, unit: start }, piece, { text, units }, language);
     mine.set(id, { ...it.explaining, length: (units[piece.to - 1] ?? start) - start + 1 });
     void it.begin();
     return mine.get(id)!;
   }
 
-  function talkOf(book: OpenedBook, id: string, place: TextPlace, piece: Piece, chapterText: string): { explaining: Omit<Explaining, 'length'>; begin(): Promise<void> } {
+  function talkOf(book: OpenedBook, id: string, place: TextPlace, piece: Piece, { text: chapterText, units }: ChapterText, language: string): { explaining: Omit<Explaining, 'length'>; begin(): Promise<void> } {
     const bookId = book.book.id;
     const sentence = clean(chapterText.slice(piece.from, piece.to)).trim();
     const turns = writable<Turn[]>([]);
@@ -306,12 +383,14 @@ export function createExplain(deps: ExplainDeps): Explain {
       try {
         const here = await store.read(bookId).then(find, () => null);
         show(here?.[1]);
-        if (!here?.[1].turns[0]?.answer && deps.hasDrive() && !synced.has(book)) {
+        const drive = fromDrive(book);
+        const look = (): Promise<void> => store.read(bookId).then((all) => show(find(all)?.[1]), () => {});
+        if (here?.[1].turns[0]?.answer) void drive.then(look); // more may have been asked elsewhere
+        else {
           let timer: ReturnType<typeof setTimeout> | undefined;
-          const isIn = await Promise.race([store.sync(bookId).then(() => true, () => false), new Promise<boolean>((done) => (timer = setTimeout(() => done(false), DRIVE_MS)))]);
+          await Promise.race([drive, new Promise<void>((done) => (timer = setTimeout(done, DRIVE_MS)))]);
           clearTimeout(timer);
-          if (isIn) synced.add(book);
-          show((await store.read(bookId).then(find, () => null))?.[1]);
+          await look();
         }
       } finally {
         isBusy = false;
@@ -333,27 +412,30 @@ export function createExplain(deps: ExplainDeps): Explain {
         step.set({ is: 'failed', why: err instanceof GeminiError ? err.why : err instanceof NotOnDeviceError ? 'text' : err instanceof SpoilerError ? 'spoiler' : 'odd' });
       } finally {
         isBusy = false;
-        send(bookId);
+        void send(bookId);
       }
     }
 
+    /** All that they have read. It stays the same for this sentence. */
+    let met: Words | null = null;
     async function think(turn: Turn): Promise<Turn> {
       step.set({ is: 'reading' });
       if (navigator.onLine === false) throw new GeminiError('offline');
       if (!(await secret.read())) throw new GeminiError('key');
       const earlier = await textOf(book).before(place.chapter);
       const base = earlier.text.length;
-      const soFar: SoFar = { text: earlier.text + chapterText.slice(0, piece.to), starts: earlier.starts, numbers: [...earlier.numbers, place.chapter] };
+      const soFar: SoFar = { text: earlier.text + chapterText.slice(0, piece.to), starts: earlier.starts, numbers: [...earlier.numbers, place.chapter], units: [...earlier.units, units] };
       const pieces = stretchesOf(soFar.text, soFar.starts);
-      const isWhole = await makeNotes(book, soFar, pieces, { onProgress: (done, of) => step.set({ is: 'notes', done, of }) });
+      const hasAll = await makeNotes(book, soFar, pieces, { onProgress: (done, of) => step.set({ is: 'notes', done, of }) });
       const { notes } = await store.read(bookId);
+      const isWhole = hasAll && !pieces.some((p) => notes[keyOf(p)]?.isBlocked);
       step.set({ is: 'asking' });
 
       const from = base + piece.from;
       const before = soFar.text.slice(0, from);
       const border = before.length > MOST_BEFORE ? before.indexOf('\n', before.length - MOST_BEFORE) + 1 : 0;
       const recentFrom = border || Math.max(0, before.length - MOST_BEFORE);
-      const met = new Words(soFar.text);
+      met ??= await wordsIn(soFar.text, language);
       const past = get(turns).filter((t) => t.answer && t.at !== turn.at);
       const asked = [sentence, ...past.map((t) => t.question ?? ''), turn.question ?? ''].join('\n');
       const scenes = scenesFor({ text: soFar.text, until: recentFrom, words: met, asked, near: before.slice(Math.max(recentFrom, before.length - NEAR)), budget: MOST_SCENES });
@@ -367,7 +449,7 @@ export function createExplain(deps: ExplainDeps): Explain {
       let without: string[] = [];
       for (let tries = 0; ; tries++) {
         const { answer, model } = await gemini.ask({ models: [FLASH, FLASH_LITE], ...questionFor(material, past, turn.question, without) }, (waits) => step.set({ is: waits ? 'waiting' : 'asking' }));
-        const names = await laterNames(wholeText(answer), turn.question, met);
+        const names = await laterNames(wholeText(answer), [turn.question ?? '', ...past.flatMap((t) => [t.question ?? '', wholeText(t.answer!)])], met);
         if (!names.length) return { ...turn, answer, model, ...(isWhole ? {} : { isThin: true }) };
         if (tries > 0) throw new SpoilerError();
         without = names;
@@ -376,11 +458,12 @@ export function createExplain(deps: ExplainDeps): Explain {
 
     /** Names of the rest of the book. The model can know it from elsewhere, whatever it is told. */
     let rest: Promise<Words> | null = null;
-    async function laterNames(answer: string, question: string | null, met: Words): Promise<string[]> {
-      const asked = new Words(question ?? '');
+    /** `said`: what they have asked, and been answered, already. */
+    async function laterNames(answer: string, said: string[], met: Words): Promise<string[]> {
+      const asked = new Words(said.join('\n'));
       const strange = unmet(answer, met).filter((w) => !asked.has(w));
       if (!strange.length) return [];
-      const later = await (rest ??= textOf(book).after(place.chapter).then((text) => new Words(`${chapterText.slice(piece.to)}\n${text}`)));
+      const later = await (rest ??= textOf(book).after(place.chapter).then((text) => wordsIn(`${chapterText.slice(piece.to)}\n${text}`, language)));
       return strange.filter((w) => later.isName(w));
     }
 
@@ -394,8 +477,8 @@ export function createExplain(deps: ExplainDeps): Explain {
           const words = question.replace(/\s+/g, ' ').trim().slice(0, 500);
           if (words) await answer({ question: words, answer: null, at: now().toISOString() });
         },
-        async again() {
-          const open = get(turns).find((t) => !t.answer);
+        async again(at) {
+          const open = get(turns).filter((t) => !t.answer && (at === undefined || t.at === at)).at(-1);
           await answer(open ?? { question: null, answer: null, at: now().toISOString() });
         },
       },
@@ -422,9 +505,22 @@ export function createExplain(deps: ExplainDeps): Explain {
     readTo(book, place) {
       if (!get(hasKey) || readAt.get(book) === place.chapter) return;
       readAt.set(book, place.chapter);
+      void fromDrive(book);
       void noteFinished(book, place.chapter).catch(() => {}); // the next question makes it
     },
   };
+}
+
+async function wordsIn(text: string, language: string): Promise<Words> {
+  const words = new Words('', language);
+  for (let from = 0; from < text.length; ) {
+    const border = text.indexOf('\n', from + AT_ONCE);
+    const to = border < 0 ? text.length : border + 1;
+    if (from) await idle();
+    words.add(text.slice(from, to));
+    from = to;
+  }
+  return words;
 }
 
 class SpoilerError extends Error {}

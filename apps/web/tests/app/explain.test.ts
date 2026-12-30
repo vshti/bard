@@ -166,6 +166,14 @@ describe('what the reader has not met', () => {
     await done(it);
     expect(questions()[1]!.sent).toContain('must not mention "brynja"');
   });
+  it('a name that they typed earlier stays fine', async () => {
+    const it = await make().open(book(), FORGAVE, 'en');
+    await done(it);
+    await it.ask('Is it Torvald?');
+    gemini.answers.push(() => ({ text: 'Yes, Torvald.' }));
+    await it.ask('Are you sure?');
+    expect(get(it.step)).toEqual({ is: 'rest' });
+  });
   it('a name that they typed themselves is fine', async () => {
     const it = await make().open(book(), FORGAVE, 'en');
     await done(it);
@@ -175,7 +183,85 @@ describe('what the reader has not met', () => {
   });
 });
 
+describe('one file with several chapters', () => {
+  /** The third file holds two: the second begins at the storm. */
+  const both = (isLoose: boolean): OpenedBook => {
+    const b = book();
+    const unit = isLoose ? 0 : placeOf(3, 'And then').unit;
+    (b.toc as unknown as { update(f: (all: object[]) => object[]): void }).update((all) => [...all.slice(0, 3), { title: 'The Death of Oskar', level: 0, href: 'three.xhtml#b', place: { chapter: 3, unit }, ...(isLoose ? { isLoose } : {}) }, ...all.slice(3)]);
+    return b;
+  };
+  it.each([false, true])('the title of a later one is neither sent nor shown (its place still unknown: %s)', async (isLoose) => {
+    gemini.answers.push(() => ({ text: 'So it is.', how: [{ where: 'The Death of Oskar', text: 'a' }, { where: 'One', text: 'b' }] }));
+    const it = await make().open(both(isLoose), FORGAVE, 'en');
+    await done(it);
+    expect(JSON.stringify(gemini.asked)).not.toContain('Death of Oskar');
+    expect(get(it.turns)[0]!.answer!.how!.map((h) => h.where)).toEqual(['', 'One']);
+  });
+});
+
+describe('parts that Google won’t have', () => {
+  it('are looked for only so long, and the answer says that something is missing', async () => {
+    const real = gemini.fetch;
+    let refused = 0;
+    const fetchFn: typeof fetch = async (url, init) => {
+      if (!String(init?.body).includes('You keep notes')) return real(url, init);
+      refused++;
+      return Response.json({ candidates: [{ finishReason: 'SAFETY' }] });
+    };
+    Object.assign(gemini, { fetch: fetchFn });
+    const it = await make().open(book(), FORGAVE, 'en');
+    expect(await done(it)).toEqual({ is: 'rest' });
+    expect(refused).toBe(3); // both, then each
+    expect(get(it.turns)[0]!.isThin).toBe(true);
+    await it.ask('Why?');
+    expect(refused).toBe(3);
+    expect(get(it.turns)[1]!.isThin).toBe(true);
+  });
+});
+
+it('what was asked on another device meanwhile shows, also when the sentence is known here', async () => {
+  const [here, there] = [new Kv(), new Kv()];
+  await done(await make(here).open(book(), FORGAVE, 'en'));
+  await vi.waitFor(() => expect(files.has('explain/b.json')).toBe(true));
+  const other = await make(there).open(book(), FORGAVE, 'en');
+  await done(other);
+  await other.ask('Who is Oskar?');
+  await vi.waitFor(() => expect(files.get('explain/b.json')).toContain('Who is Oskar?'));
+  const again = await make(here).open(book(), FORGAVE, 'en');
+  await vi.waitFor(() => expect(get(again.turns)).toHaveLength(2));
+});
+
+describe('turning pages', () => {
+  it('reads nothing when too many notes are missing, and makes the one that is new', async () => {
+    const explain = make();
+    await explain.load();
+    const long = book();
+    const read = vi.spyOn(long.files, 'text');
+    (long.chapters as unknown as { set(v: object): void }).set({ list: Array.from({ length: 30 }, (_, i) => ({ path: i < 6 ? paths[i] : 'four.xhtml', units: 9000 })), counted: true });
+    explain.readTo(long, { chapter: 20, unit: 0 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(read).not.toHaveBeenCalled();
+    explain.readTo(book(), { chapter: 2, unit: 0 });
+    await vi.waitFor(() => expect(gemini.asked.map((a) => a.isNotes)).toEqual([true]));
+  });
+});
+
 describe('when it fails', () => {
+  it('a book that can’t be read for a moment isn’t taken for an empty one', async () => {
+    const b = book();
+    const text = b.files.text.bind(b.files);
+    let isBroken = true;
+    b.files.text = async (path) => {
+      if (isBroken) throw new Error('storage');
+      return text(path);
+    };
+    const explain = make();
+    await expect(explain.open(b, FORGAVE, 'en')).rejects.toThrow(NotOnDeviceError);
+    isBroken = false;
+    expect(await done(await explain.open(b, FORGAVE, 'en'))).toEqual({ is: 'rest' });
+    expect(gemini.asked).toHaveLength(2);
+  });
   it('the larger model is used up: the smaller one answers; both: the question waits', async () => {
     gemini.usedUp.add(FLASH);
     const it = await make().open(book(), FORGAVE, 'en');

@@ -48,10 +48,11 @@ Explain the sentence.
 
 const MORE = `Answer this further question about the sentence, by the same rules: "text" in one to five sentences, in the language of the question.`;
 
-const answerOf = (json: unknown): Answer | null => {
+/** `labels`: what a `where` can say. The model may know another name for the place, from outside of what it was given. */
+const answerOf = (json: unknown, labels: ReadonlySet<string>): Answer | null => {
   const j = dict(json);
   if (!say(j.text)) return null;
-  const how = list(j.how).map(dict).map((h) => ({ where: say(h.where).replace(/^\[|\]$/g, ''), text: say(h.text) })).filter((h) => h.text);
+  const how = list(j.how).map(dict).map((h) => ({ where: say(h.where).replace(/^\[|\]$/g, ''), text: say(h.text) })).filter((h) => h.text).map((h) => (labels.has(h.where) ? h : { ...h, where: '' }));
   return {
     text: say(j.text),
     ...(how.length ? { how } : {}),
@@ -86,7 +87,7 @@ export function questionFor(material: Material, turns: Turn[], question: string 
     system: RULES,
     said,
     schema: isFirst ? object({ text, how: { type: 'ARRAY', items: object({ where: text, text }) }, matters: text, open: text }) : object({ text }),
-    read: answerOf,
+    read: (json) => answerOf(json, new Set([...material.notes, ...material.scenes].map((m) => m.where))),
   };
 }
 

@@ -24,10 +24,10 @@ it('of earlier answers the first stays, then as many of the latest as fit', () =
 });
 
 it('an answer without a text is none, and empty parts are left out', () => {
-  const { read } = questionFor(material, [], null);
+  const { read } = questionFor({ ...material, notes: [{ where: 'One', text: 'n' }] }, [], null);
   expect(read({ how: [] })).toBeNull();
   expect(read('x')).toBeNull();
-  expect(read({ text: ' He  went. ', how: [{ where: '[One]', text: 'a' }, { where: 'Two' }], matters: '', open: 3 })).toEqual({ text: 'He went.', how: [{ where: 'One', text: 'a' }] });
+  expect(read({ text: ' He  went. ', how: [{ where: '[One]', text: 'a' }, { where: 'Two' }, { where: 'Never sent', text: 'b' }], matters: '', open: 3 })).toEqual({ text: 'He went.', how: [{ where: 'One', text: 'a' }, { where: '', text: 'b' }] });
 });
 
 it('notes come back by their number, and strange numbers are dropped', () => {
