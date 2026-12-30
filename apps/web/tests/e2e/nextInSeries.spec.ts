@@ -31,8 +31,9 @@ test('a book plays to its end, and the next one of the series plays with one tap
 test('the last page of an ebook offers the next one, which opens for reading', async ({ page }) => {
   await gotoDemo(page);
   await openEbook(page, 'The Paper Compass');
-  // The demo's ebooks are in no series: these two are, for this test.
-  await page.evaluate(async () => {
+  // The demo's ebooks are in no series: these two are, for this test. Bard shows its own
+  // library again when more of it is known, so this is said before each look.
+  const makeSeries = () => page.evaluate(async () => {
     const path = '/src/ui/stores/app.ts';
     const { library } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/ui/stores/app');
     library.update((l) => {
@@ -49,6 +50,7 @@ test('the last page of an ebook offers the next one, which opens for reading', a
   await page.locator('.reader-row').last().click();
   await closeSide(page);
   await expect(async () => {
+    await makeSeries();
     await page.keyboard.press('ArrowRight');
     await expect(bar).toContainText('Next in The Tides: Tidewater', { timeout: 100 });
   }).toPass({ timeout: 20_000, intervals: [50] });
