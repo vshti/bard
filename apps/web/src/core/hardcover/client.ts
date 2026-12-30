@@ -13,6 +13,8 @@ export class HardcoverError extends Error {
   constructor(
     readonly why: HardcoverProblem,
     message: string = why,
+    /** Hardcover did answer, so the next request may well work. */
+    readonly answered = false,
   ) {
     super(message);
     this.name = 'HardcoverError';
@@ -40,7 +42,7 @@ function problemOf(status: number, body: Json | null): HardcoverError {
   if (status === 401) return new HardcoverError('signin', text);
   if (status === 403 && body?.error === 'insufficient_scope') return new HardcoverError('scope', text);
   if (status === 429) return new HardcoverError('busy', text);
-  if (status === 408 || status >= 500) return new HardcoverError('offline', text);
+  if (status === 408 || status >= 500) return new HardcoverError('offline', text, true);
   return new HardcoverError('refused', text);
 }
 
@@ -81,9 +83,9 @@ export function createAsk(deps: { fetchFn: typeof fetch; access: HardcoverAccess
     if (Array.isArray(json?.errors) && json.errors.length > 0) {
       const first: Json = isObject(json.errors[0]) ? json.errors[0] : {};
       const code = isObject(first.extensions) ? String(first.extensions.code) : '';
-      throw new HardcoverError(FINAL.test(code) ? 'refused' : 'offline', typeof first.message === 'string' ? first.message : 'Hardcover answered with an error');
+      throw new HardcoverError(FINAL.test(code) ? 'refused' : 'offline', typeof first.message === 'string' ? first.message : 'Hardcover answered with an error', true);
     }
-    if (!isObject(json?.data)) throw new HardcoverError('offline', 'Hardcover answered without data');
+    if (!isObject(json?.data)) throw new HardcoverError('offline', 'Hardcover answered without data', true);
     const refusal = refusalIn(json.data);
     if (refusal) throw new HardcoverError('refused', refusal);
     return json.data;

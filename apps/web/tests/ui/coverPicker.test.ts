@@ -253,7 +253,7 @@ describe('choosing a result', () => {
     await search(3);
     await press(/Book 3,/);
     asked[1]!.answer(answer());
-    expect(await alert()).toHaveTextContent('Open Library has no picture here. Choose another one.');
+    expect(await alert()).toHaveTextContent('There is no picture here. Choose another one.');
     expect(screen.queryByRole('link', { name: 'Open the picture' })).toBeNull();
   });
 

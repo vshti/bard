@@ -4,6 +4,9 @@ import { known, listOf, numberOf, objectOf } from './catalog';
 import { HardcoverError, type Ask } from './client';
 
 export interface Details {
+  /** Which book and version it was asked for: the match may be another one since. */
+  bookId: number;
+  editionId: number | null;
   description?: string;
   /** The most named first. */
   genres?: string[];
@@ -85,6 +88,8 @@ export async function detailsOf(ask: Ask, bookId: number, editionId: number | nu
   const b = objectOf(raw);
   const tags = objectOf(b.cached_tags);
   return known<Details>({
+    bookId,
+    editionId,
     description: plainText(b.description),
     genres: tagsOf(tags.Genre),
     moods: tagsOf(tags.Mood),
@@ -100,8 +105,11 @@ export async function detailsOf(ask: Ask, bookId: number, editionId: number | nu
 /** What was stored, which another version of Bard may have written. */
 export function readDetails(v: unknown): Details | null {
   const d = objectOf(v);
-  if (typeof d.askedOn !== 'string') return null;
+  const bookId = numberOf(d.bookId);
+  if (typeof d.askedOn !== 'string' || bookId === undefined) return null;
   return known<Details>({
+    bookId,
+    editionId: numberOf(d.editionId) ?? null,
     description: plainText(d.description),
     genres: words(d.genres),
     moods: words(d.moods),

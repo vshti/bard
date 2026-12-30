@@ -23,12 +23,12 @@ test('takes the most named genres and moods, and gives nothing of the story away
     1012,
     '2026-12-30',
   );
-  expect(d).toEqual({ description: "A lamp & a road.\n\nIt's dark.", genres: ['Adventure', 'Fantasy'], moods: ['dark'], series: 'The Lantern Cycle, book 2', rating: 4.25, ratings: 12, year: 2021, narrators: ['Nia'], askedOn: '2026-12-30' });
+  expect(d).toEqual({ bookId: 101, editionId: 1012, description: "A lamp & a road.\n\nIt's dark.", genres: ['Adventure', 'Fantasy'], moods: ['dark'], series: 'The Lantern Cycle, book 2', rating: 4.25, ratings: 12, year: 2021, narrators: ['Nia'], askedOn: '2026-12-30' });
   expect(readDetails(JSON.parse(JSON.stringify(d)))).toEqual(d);
 });
 
 test('says nothing where nothing is known, or it makes no sense', async () => {
-  expect(await detailsOf(answering({ books_by_pk: { description: null, rating: 99, cached_tags: [], cached_featured_series: {} }, editions: [] }), 1, null, '2026-12-30')).toEqual({ askedOn: '2026-12-30' });
+  expect(await detailsOf(answering({ books_by_pk: { description: null, rating: 99, cached_tags: [], cached_featured_series: {} }, editions: [] }), 1, null, '2026-12-30')).toEqual({ bookId: 1, editionId: null, askedOn: '2026-12-30' });
   await expect(detailsOf(answering({ books_by_pk: null }), 1, null, '2026-12-30')).rejects.toMatchObject({ why: 'refused' });
   expect(readDetails({ genres: 'x' })).toBeNull();
 });

@@ -34,9 +34,11 @@
   /** What Hardcover has. Null: nothing, or it isn't known. */
   let there: Shelf | null = null;
   let guessed: NonNullable<Shelf['guessed']> = [];
+  /** The status the question was about, until something is saved. */
+  let suggested = untrack(() => proposed);
 
   function fill(): void {
-    if (!typed.status) status = proposed ?? now.shelf?.status ?? there?.status ?? null;
+    if (!typed.status) status = suggested ?? now.shelf?.status ?? there?.status ?? null;
     setDays();
   }
   /** The days that are known of this reading. For the others the day it happened is mostly today. */
@@ -44,12 +46,13 @@
     const known = there ?? now.shelf;
     // A book that is read again was not begun when it was read before.
     const fits = known && (status === READ || known.status !== READ) ? known : null;
-    guessed = [];
+    // Bard may have guessed them before, and a stored guess is still a guess.
+    guessed = (fits?.guessed ?? []).filter((day) => !typed[day]);
     if (!typed.startedOn) startedOn = fits?.startedOn ?? (status === READING ? guess('startedOn') : '');
     if (!typed.finishedOn) finishedOn = fits?.finishedOn ?? (status === READ ? guess('finishedOn') : '');
   }
   function guess(day: 'startedOn' | 'finishedOn'): string {
-    guessed.push(day);
+    if (!guessed.includes(day)) guessed.push(day);
     return dayText();
   }
 
@@ -139,6 +142,7 @@
     };
     void act(async () => {
       const result = await hardcover.setStatus(bookId, shelf, alsoThere && !!$account);
+      suggested = undefined;
       if (result !== 'later') void look();
       if (result === 'here') return 'Saved in Bard.';
       return result === 'sent' ? 'Saved in Bard and on Hardcover.' : 'Saved in Bard. Hardcover gets it as soon as it answers.';
