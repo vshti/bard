@@ -38,7 +38,7 @@ export class EPUB {
   dir?: string | null;
   metadata?: { language?: string | string[] };
   rendition?: { layout?: string };
-  resources: { manifest: ManifestItem[]; spine: Array<{ idref: string }> };
+  resources: { cover?: ManifestItem | null; manifest: ManifestItem[]; spine: Array<{ idref: string }> };
   transformTarget: EventTarget;
   resolveHref(href: string): { index: number; anchor(doc: Document): Element | Range | number | null } | null;
   destroy(): void;

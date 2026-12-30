@@ -896,3 +896,44 @@ describe('a finger that slides on the left', () => {
     expect(slide().start()).toBe(false);
   });
 });
+
+describe('the pictures', () => {
+  const lookFor = async (texts: Record<string, string>): Promise<void> => {
+    vi.stubGlobal('IntersectionObserver', class { observe(): void {} disconnect(): void {} });
+    await read();
+    Object.assign(opened.files, {
+      has: () => true,
+      size: () => 9000,
+      text: async (path: string) => {
+        if (!(path in texts)) throw new NotOnDeviceError(path);
+        return `<html xmlns="http://www.w3.org/1999/xhtml"><body>${texts[path]}</body></html>`;
+      },
+    });
+    await press('Contents');
+    await fireEvent.click(await screen.findByRole('tab', { name: 'Pictures' }));
+  };
+  afterEach(() => vi.unstubAllGlobals());
+  const none = { 'one.xhtml': 'a', 'two.xhtml': 'b', 'three.xhtml': 'c', 'notes.xhtml': 'd' };
+
+  it('a book without any says so, and so does one that is not all here', async () => {
+    await lookFor(none);
+    expect(await screen.findByText('No pictures in this book')).toBeInTheDocument();
+    cleanup();
+    await lookFor({ 'one.xhtml': 'a', 'two.xhtml': 'b', 'three.xhtml': 'c' });
+    expect(await screen.findByText(/1 chapter isn't on this device yet and couldn't be looked through/)).toBeInTheDocument();
+  });
+
+  it('those after the page that was read are covered, also when a later page is only looked at', async () => {
+    start = filed(at(1));
+    const img = (name: string): string => `<img src="${name}.jpg" alt="${name}"/>`;
+    await lookFor({ ...none, 'one.xhtml': img('Before'), 'two.xhtml': `${'x'.repeat(3 * PAGE_UNITS)}${img('After')}` });
+    expect(await screen.findByRole('button', { name: /^Before/ })).toBeInTheDocument();
+    const covered = (): HTMLElement | null => screen.queryByRole('button', { name: /^Show the picture on page/ });
+    expect(covered()).toBeInTheDocument();
+    expect(screen.queryByText('After')).toBeNull();
+    await turn(at(1, 3));
+    await vi.waitFor(() => expect(covered()).toBeNull());
+    await turn(at(0));
+    await vi.waitFor(() => expect(covered()).toBeInTheDocument());
+  });
+});
