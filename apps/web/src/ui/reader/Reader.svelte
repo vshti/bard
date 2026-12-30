@@ -14,7 +14,7 @@
   import type { PlaceState } from '../../core/reading/readingPlace';
   import type { Hit } from '../../core/reading/bookText';
   import type { Note } from '../../core/reading/notes';
-  import { pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
+  import { PAGE_UNITS, pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
   import type { FilePlace } from '../../core/sync/place';
   import ReadListen from '../components/ReadListen.svelte';
   import HardcoverMark from '../components/hardcover/HardcoverMark.svelte';
@@ -25,7 +25,7 @@
   import { readerTakesKeys } from '../pageKeys';
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
-  import { bookPosition } from './position';
+  import { bookPosition, bookUnits, placeAt } from './position';
   import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, progressByBook, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
@@ -48,6 +48,7 @@
   import PinnedPane from './PinnedPane.svelte';
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
+  import SkimSlider from './SkimSlider.svelte';
   import VoiceControls from './VoiceControls.svelte';
   import NoteSheet from './NoteSheet.svelte';
   import { isTyping } from '../keyboard';
@@ -262,7 +263,7 @@
   let pageCount: PageCount | null = null;
   /** Where a page is in the book is only known once all chapters are counted, which takes a while the first time. */
   function countPage(isStep: boolean): void {
-    if (!shown || !chapters.counted) return;
+    if (!shown || !chapters.counted || skim) return;
     pageCount?.shown(unitsAt(shown.place, chapters.list), unitsAt(shown.end, chapters.list), isStep);
   }
   $effect(() => {
@@ -271,6 +272,8 @@
 
   const stops: Array<() => void> = [];
   function closeBook(): void {
+    clearTimeout(skimSoon);
+    if (backTo?.canStay) pageCount?.forget();
     view?.destroy();
     view = null;
     stops.splice(0).forEach((stop) => stop());
@@ -361,7 +364,7 @@
   /** The page that counts: turned to, or where Bard went. Not one that was looked up. */
   let counted = $state.raw<TextPlace | null>(null);
   /** Where the way back leads, from the first jump on. */
-  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean } | null>(null);
+  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean; /** Skimmed to: this page can become the place without turning one. */ canStay?: boolean } | null>(null);
   let turnsSince = 0;
   let isJump = false;
   let wanted: TextPlace | null = null;
@@ -386,22 +389,23 @@
   }
 
   function onShown(s: Shown, why: Why): void {
-    if (why !== 'layout') clearAfter(s);
+    if (why !== 'layout' && !skim) clearAfter(s);
     shown = s;
     countPage(why !== 'layout');
     if (opened && (why === 'turn' || (said.playing && isSpokenHere()))) ctx.explain?.readTo(opened, s.place);
     if (why === 'turn') said.status === 'ready' || (quiet = true);
-    if (isAway && isSpokenHere()) isAway = false;
+    if (skim) isAway = said.playing; // the page is under the finger, and doesn't go along with the voice
+    else if (isAway && isSpokenHere()) isAway = false;
     else if (why === 'turn' && said.playing && !isSpokenHere()) isAway = true;
     else if (why === 'layout') follow();
     if (why !== 'layout') missing = null; // a turn that failed puts the old page back
-    if (why === 'jump' && !isJump) counted = s.place;
+    if (why === 'jump' && !isJump && !skim) counted = s.place;
     if (why === 'turn' || isJump) behind = false;
     if (why !== 'turn') return;
     controls = false;
     counted = s.place;
     if (said.playing) backTo = null; // the way back is the one to the narrator
-    if (backTo && ++turnsSince > BACK_STAYS_TURNS) backTo = null;
+    if (backTo) backTo = ++turnsSince > BACK_STAYS_TURNS ? null : { ...backTo, canStay: false };
     void opened?.place.turned({ place: filed(s.place), atEnd: s.atEnd }).catch(() => {});
   }
 
@@ -431,7 +435,7 @@
    * To the page before the first of several jumps; pages turned in between make a new one.
    */
   function leadBack(from: TextPlace | null | undefined, isMark: boolean): void {
-    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark };
+    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark, canStay: false };
     else if (from) backTo = { place: from, page: pageAt(from), isMark };
     turnsSince = 0;
   }
@@ -442,9 +446,90 @@
     if (!to || !opened) return;
     // Pages were turned there: the old place has to be stored again.
     const wasRead = turnsSince > 0;
+    if (to.canStay) pageCount?.forget();
     if (!(await show(to.place))) return;
     backTo = null;
     if (wasRead) await opened.place.turned({ place: filed(to.place), atEnd: false }).catch(() => {});
+  }
+
+  // ---- skimming (plan 11) ------------------------------------------------------------
+
+  /** The page moves this long after the finger did, and no more often. */
+  const SKIM_EVERY_MS = 120;
+  /** An e-ink screen takes a while for each page: only where the finger rests. */
+  const SKIM_RESTS_MS = 350;
+
+  /** While the slider is held. `from`: the page that counts. `at`: in units of the whole book. */
+  let skim = $state.raw<{ from: TextPlace | null; /** The page it was picked up at, which can be one that was only looked at. */ began: TextPlace; at: number } | null>(null);
+  let skimSoon: ReturnType<typeof setTimeout> | undefined;
+  let skimShows = false;
+  let skimMoves = 0;
+
+  function skimTo(at: number): void {
+    if (!opened || !view || !shown) return;
+    if (!skim) {
+      view.settle();
+      endWait(false);
+      if (backTo?.canStay) pageCount?.forget(); // another look, from a page that was one too
+      opened.place.jumped();
+      if (said.playing) isAway = true;
+    }
+    skimMoves++;
+    skim = skim ? { ...skim, at } : { from: counted ?? shown.place, began: shown.place, at };
+    if (isEInk()) clearTimeout(skimSoon);
+    else if (skimSoon !== undefined) return;
+    skimSoon = setTimeout(() => void showSkimmed(), isEInk() ? SKIM_RESTS_MS : SKIM_EVERY_MS);
+  }
+
+  /** One after another: a chapter can take longer to come than the finger to go on. */
+  async function showSkimmed(): Promise<void> {
+    skimSoon = undefined;
+    if (!skim || skimShows) return;
+    const { at } = skim;
+    skimShows = true;
+    try {
+      const to = placeAt(chapters.list, at);
+      if (!isHere(to)) await show(to);
+    } finally {
+      skimShows = false;
+    }
+    if (skim && skim.at !== at && skimSoon === undefined) skimSoon = setTimeout(() => void showSkimmed(), 0);
+  }
+
+  /** The page stays where it was let go, as after any look at another part of the book. `isOver`: it goes back to where it was picked up. */
+  async function endSkim(isOver = false): Promise<void> {
+    if (!skim) return;
+    clearTimeout(skimSoon);
+    skimSoon = undefined;
+    const { from, began, at } = skim;
+    const to = isOver ? began : placeAt(chapters.list, at);
+    const moves = ++skimMoves;
+    if (skimShows || !isHere(to)) await show(to);
+    if (gone || moves !== skimMoves) return; // picked up again
+    skim = null;
+    if (from && isHere(from)) {
+      if (said.playing) isAway = !isSpokenHere();
+      // Back at the page of before the first look: nothing leads anywhere.
+      if (backTo?.canStay || (backTo && turnsSince === 0)) backTo = null;
+      return;
+    }
+    lookedAway(from, false);
+    if (backTo && !said.playing) backTo = { ...backTo, canStay: true };
+    countPage(true);
+    if (isEInk() && get(clearEvery) !== 'never') {
+      turnsKept = 0;
+      clearings++;
+    }
+  }
+
+  /** The page that was skimmed to is where the book is now. Nobody read up to it, so it never ends the book. */
+  async function stay(): Promise<void> {
+    swallowTap();
+    if (!opened || !shown) return;
+    backTo = null;
+    counted = shown.place;
+    ctx.explain?.readTo(opened, shown.place);
+    await opened.place.turned({ place: filed(shown.place), atEnd: false }).catch(() => {});
   }
 
   // ---- the voice -------------------------------------------------------------------
@@ -497,7 +582,7 @@
     } else {
       // A moment after a pause the exact sentence can be a later one.
       const wentOn = isHidden() && !!next.sentence && next.sentence.index !== before.sentence?.index;
-      if (next.playing && isAway && isSpokenHere()) isAway = false;
+      if (next.playing && isAway && !skim && isSpokenHere()) isAway = false;
       if (next.playing || behind || wentOn) follow(wentOn);
     }
     if (toPlayer && next.status !== 'getting') {
@@ -519,7 +604,7 @@
   /** To the page that is spoken, unless the reader looks at another one, or nobody looks. */
   function follow(wentOn = false): void {
     const { sentence, playing } = said;
-    if (!(playing || behind || wentOn) || !sentence || isAway || !shown) return;
+    if (!(playing || behind || wentOn) || !sentence || isAway || skim || !shown) return;
     const { place } = sentence;
     // It turns when a sentence begins on another page, not for the end of a long one.
     const isHere = isUpTo(shown.place, place) && !isUpTo(shown.end, place);
@@ -916,6 +1001,18 @@
   const entryAt = (p: TextPlace): number => toc.map((item) => isUpTo(item.place, p)).lastIndexOf(true);
   const current = $derived(shown ? entryAt(shown.place) : -1);
 
+  const skimMost = $derived(Math.max(1, bookUnits(chapters.list) - 1));
+  const pagesInBook = $derived(pageOf(skimMost * UNIT_MS));
+  const skimPlace = $derived(skim ? placeAt(chapters.list, skim.at) : (shown?.place ?? null));
+  const skimPage = $derived(skimPlace ? `Page ${pageAt(skimPlace)} of ${pagesInBook}` : '');
+  const skimPart = $derived(skimPlace ? (toc[entryAt(skimPlace)]?.title ?? '') : '');
+  /** Of the outermost entries: more would be a grey line. */
+  const skimStarts = $derived(toc.filter((t) => t.level === 0).map((t) => unitsAt(t.place, chapters.list)));
+  const skimOrigin = $derived.by(() => {
+    const p = skim?.from ?? backTo?.place;
+    return p ? unitsAt(p, chapters.list) : null;
+  });
+
   async function goToEntry(item: TocItem): Promise<void> {
     const place = (await opened?.placeOf(item.href)) ?? item.place;
     await jump(place);
@@ -1036,7 +1133,7 @@
 <svelte:window onresize={onResize} onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
-  class={['reader', paneShows ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light', bars ? 'full' : '', side ? 'docked' : '']}
+  class={['reader', paneShows ? (isBeside ? 'pane-beside' : 'pane-below') : '', skim ? 'skims' : '', drawn.dark ? '' : 'light', bars ? 'full' : '', side ? 'docked' : '']}
   role="region"
   aria-label={title ? `Reading ${title}` : 'Reading'}
   style:--left={side ? `${side}px` : null}
@@ -1133,15 +1230,31 @@
           <button class="reader-back" onclick={() => void goBack()}>
             <Icon name="undo" size={20} />{backTo.isMark ? 'Back to your page' : `Back to page ${backTo.page}`}
           </button>
+          {#if backTo.canStay}<button class="reader-strong reader-stay" onclick={() => void stay()}>Stay here</button>{/if}
         {/if}
       {/snippet}
       {#if controls}
         <footer class="reader-foot">
-          {#if isNarrated}{@render about()}{:else}{@render back()}{/if}
-          <div class="reader-line">{#if isNarrated && (isAway || backTo)}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}% of book</span></div>
-          <div class="reader-progress" role="progressbar" aria-label="Read" aria-valuenow={position.percent} aria-valuemin="0" aria-valuemax="100">
-            <div style:width={`${position.exact}%`}></div>
+          {#if isNarrated}{@render about()}{/if}
+          <div class="reader-line">
+            {#if skim}<span class="reader-skimmed">{skimPart}</span><span class="reader-skimmed page">{skimPage}</span>
+            {:else}
+              {#if isAway || backTo}{@render back()}{:else}<span>{leftText}</span>{/if}
+              <span>{position.percent}%{backTo?.canStay ? '' : ' of book'}</span>
+            {/if}
           </div>
+          <SkimSlider
+            at={!shown ? 0 : shown.atEnd ? skimMost : unitsAt(shown.place, chapters.list)}
+            most={skimMost}
+            origin={skimOrigin}
+            starts={skimStarts}
+            page={shown && shown.end.chapter === shown.place.chapter ? Math.max(PAGE_UNITS, shown.end.unit - shown.place.unit) : PAGE_UNITS}
+            text={[skimPage, skimPart].filter(Boolean).join(', ')}
+            onSkim={skimTo}
+            onLetGo={() => void endSkim()}
+            onCancel={() => void endSkim(true)}
+            onDone={() => host.focus({ preventScroll: true })}
+          />
           <div class="reader-tools">
             <button class="reader-icon" aria-label="Contents" aria-haspopup={docks ? undefined : 'dialog'} onclick={() => openPart('contents')}><Icon name="list" size={22} /></button>
             {#if isNarrated}
@@ -1160,7 +1273,7 @@
           {pagesLeft}
           unitsLeft={shown ? Math.max(0, (chapters.list[shown.place.chapter]?.units ?? 0) - shown.place.unit) : 0}
           page={shown ? pageAt(shown.place) : 0}
-          pages={pageOf(chapters.list.reduce((sum, ch) => sum + ch.units, 0) * UNIT_MS)}
+          pages={pagesInBook}
           percent={position.percent}
           exact={position.exact}
           {battery}

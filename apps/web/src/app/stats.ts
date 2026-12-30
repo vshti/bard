@@ -31,6 +31,8 @@ export interface PageCount {
   shown(from: number, to: number, isStep: boolean): void;
   /** The narrator speaks this book: then it is listening. */
   spoken(isOn: boolean): void;
+  /** The page that shows was only looked at. */
+  forget(): void;
   close(): void;
 }
 
@@ -168,6 +170,7 @@ export function createStats(deps: StatsDeps): Stats {
     return {
       shown: (from, to, isStep) => pageOf.show(from, to, nowMs(), isStep),
       spoken: (isOn) => pageOf.rest('voice', isOn, nowMs()),
+      forget: () => pageOf.forget(nowMs()),
       close: () => {
         if (!pages.delete(pageOf)) return;
         pageOf.close(nowMs());

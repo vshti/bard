@@ -242,18 +242,68 @@ html.reader-open {
   padding-bottom: 0;
 }
 
-.reader-progress {
-  height: 3px;
-  margin: 8px 0 6px;
-  border-radius: 2px;
-  background: var(--line);
-  overflow: hidden;
+/* Plan 11: how far the book is, and a drag through it. Its track and its thumb are the player's (`.pl-slider`). */
+.reader-skim {
+  --track: 4px;
+  --rest: var(--line);
+  --fill: var(--acc);
+  --knob: var(--acc);
+  --knob-size: 14px;
+  position: relative;
+  height: 36px;
+  margin: -4px 0 -2px;
 }
 
-.reader-progress > div {
-  height: 100%;
+.reader-skim input {
+  position: relative;
+  touch-action: none;
+}
+
+/* The start of a chapter, and where the reader came from. */
+.reader-skim i {
+  position: absolute;
+  top: calc(50% + 5px);
+  left: calc(var(--knob-size) / 2 + var(--s) * (100% - var(--knob-size)));
+  width: 1px;
+  height: 4px;
+  background: var(--ink-dim);
+}
+
+.reader-skim i.origin {
+  top: calc(50% - 8px);
+  width: 3px;
+  height: 16px;
+  margin-left: -1px;
   border-radius: 2px;
-  background: var(--acc);
+  background: var(--ink);
+}
+
+/* Held, only the page and the slider are there. What goes keeps its room, or the slider would leave the finger. */
+.reader.skims :is(.reader-head, .reader-foot > .reader-title, .reader-tools) {
+  visibility: hidden;
+}
+
+.reader-foot .reader-line {
+  min-height: 40px;
+}
+
+.reader-skimmed {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.reader-skimmed.page {
+  flex: none;
+  font-weight: 600;
+}
+
+.reader .reader-stay {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 18px;
 }
 
 .reader-tools {
