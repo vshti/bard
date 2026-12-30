@@ -70,11 +70,20 @@ function spoken(path: string, audio: string, paragraphs: string[][], startAt: nu
 
 const CHAPTERS = ['The Harbour Clock', 'A Map with No North', 'Seven Lamps', 'What the Ledger Said', 'The Smallest Key', 'Low Water', 'The House on Tanner Street', 'Señora Álvarez', 'Letters in the Flour', 'The Third Window', 'Paper and Salt', 'Homeward'];
 
-export const PAPER_COMPASS: Pick<EpubOptions, 'chapters'> = {
+/** At the end of two chapters: a map with its name below, and a letter. */
+const PLATES: Record<number, string> = {
+  1: '<figure><img src="images/no-north.svg" alt="image"/><figcaption>The map with no north</figcaption></figure>',
+  8: '<p><img src="images/letter.svg" alt="The letter from the flour"/></p>',
+};
+const NO_NORTH = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600"><rect width="800" height="600" fill="#efe6cf"/><path d="M60 420 C180 300 260 480 400 360 S640 200 760 300" fill="none" stroke="#6b5c48" stroke-width="8"/><circle cx="400" cy="300" r="120" fill="none" stroke="#8a3b2a" stroke-width="4"/><path d="M400 300 L470 230" stroke="#8a3b2a" stroke-width="6"/></svg>`;
+const LETTER = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 700" width="500" height="700"><rect width="500" height="700" fill="#f7f1e1"/><path d="M60 120 H400 M60 180 H440 M60 240 H420 M60 300 H430 M60 360 H300" stroke="#3a2f22" stroke-width="5"/></svg>`;
+
+export const PAPER_COMPASS: Pick<EpubOptions, 'chapters' | 'files'> = {
   chapters: CHAPTERS.map((title, i) => ({
     title,
-    body: `<h1>${title}</h1>${Array.from({ length: 24 }, (_, p) => paragraph(i + 1, p + 1)).join('')}`,
+    body: `<h1>${title}</h1>${Array.from({ length: 24 }, (_, p) => paragraph(i + 1, p + 1)).join('')}${PLATES[i] ?? ''}`,
   })),
+  files: { 'images/no-north.svg': NO_NORTH, 'images/letter.svg': LETTER },
 };
 
 const MAP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">
