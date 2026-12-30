@@ -149,7 +149,7 @@ export function createServices(ctx: AppContext): AppServices {
     await ctx.handover?.beforeSignOut().catch(() => {});
     if (ctx.hardcover) await atMost(3000, ctx.hardcover.disconnect()).catch(() => {}); // before the page may start anew
     if (ctx.stats) await atMost(3000, ctx.stats.signOut()).catch(() => {});
-    await ctx.explain?.forgetKey().catch(() => {});
+    await ctx.explain?.forgetKeys().catch(() => {});
     try {
       await ctx.auth.signOut();
     } catch (err) {

@@ -2,12 +2,13 @@
 /** Plan 8: explaining a sentence, from the text of a book to the answer. */
 import { get, writable } from 'svelte/store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createExplain, FLASH_LITE, type Explaining, type ExplainStep } from '../../src/app/explain';
+import { createExplain, type Explaining, type ExplainStep } from '../../src/app/explain';
 import type { OpenedBook } from '../../src/app/reading';
-import { FLASH } from '../../src/core/explain/gemini';
+import { HAIKU, OPUS } from '../../src/core/explain/claude';
+import { FLASH, FLASH_LITE } from '../../src/core/explain/gemini';
 import { NotOnDeviceError } from '../../src/core/reading/ebookFiles';
 import type { AppDataStore } from '../../src/core/sync/syncEngine';
-import { FakeGemini } from '../../src/dev/fakeGemini';
+import { FakeAi } from '../../src/dev/fakeAi';
 import { Kv } from '../fakes/kv';
 
 const filler = (n: number, about: string): string => Array.from({ length: n }, (_, i) => `<p>They walked on and spoke of ${about}, for the ${i}th time that long day.</p>`).join('');
@@ -21,7 +22,7 @@ const PAGES: Record<string, string> = {
 };
 const paths = Object.keys(PAGES);
 let gone: Set<string>;
-let gemini: FakeGemini;
+let ai: FakeAi;
 let local: Kv;
 let files: Map<string, string>;
 let secret: string | null;
@@ -36,7 +37,7 @@ const remote: AppDataStore = {
 };
 const make = (kv = local) =>
   createExplain({
-    fetchFn: gemini.fetch,
+    fetchFn: ai.fetch,
     secret: { read: async () => secret, write: async (s) => void (secret = s) },
     local: kv,
     remote,
@@ -63,11 +64,11 @@ const done = async (it: Explaining): Promise<ExplainStep> => {
   await vi.waitFor(() => expect(['rest', 'failed']).toContain(get(it.step).is));
   return get(it.step);
 };
-const questions = () => gemini.asked.filter((a) => !a.isNotes);
+const questions = () => ai.asked.filter((a) => !a.isNotes);
 
 beforeEach(() => {
   gone = new Set();
-  gemini = new FakeGemini();
+  ai = new FakeAi();
   local = new Kv();
   files = new Map();
   secret = 'my-key';
@@ -86,18 +87,18 @@ describe('the first question', () => {
     expect(turn!.answer!.text).toContain('demo');
     expect(turn!.isThin).toBeUndefined();
 
-    expect(gemini.asked.map((a) => [a.isNotes, a.model])).toEqual([[true, FLASH_LITE], [false, FLASH]]);
+    expect(ai.asked.map((a) => [a.isNotes, a.model])).toEqual([[true, FLASH_LITE], [false, FLASH]]);
     const { sent } = questions()[0]!;
     expect(sent).toContain('All that happens in One,');
     expect(sent).toContain('All that happens in Two,');
     expect(sent).toContain(`⟦${it.sentence}⟧`);
-    for (const { sent } of gemini.asked) for (const later of ['storm', 'Brynja', 'Torvald', 'Four', 'Secret Title', 'graves']) expect(sent, later).not.toContain(later);
+    for (const { sent } of ai.asked) for (const later of ['storm', 'Brynja', 'Torvald', 'Four', 'Secret Title', 'graves']) expect(sent, later).not.toContain(later);
   });
 
   it('is answered from what is kept the next time, also without a connection and on another device', async () => {
     await done(await make().open(book(), FORGAVE, 'en'));
     await vi.waitFor(() => expect(files.has('explain/b.json')).toBe(true));
-    const count = gemini.asked.length;
+    const count = ai.asked.length;
     hasDrive = false;
     const again = await make().open(book(), placeOf(3, 'Marit.'), 'en');
     expect(await done(again)).toEqual({ is: 'rest' });
@@ -105,7 +106,7 @@ describe('the first question', () => {
     hasDrive = true;
     const elsewhere = await make(new Kv()).open(book(), FORGAVE, 'en');
     expect(await done(elsewhere)).toEqual({ is: 'rest' });
-    expect(gemini.asked).toHaveLength(count);
+    expect(ai.asked).toHaveLength(count);
     expect(files.get('explain/b.json')).not.toContain('my-key');
   });
 
@@ -148,20 +149,20 @@ describe('further questions', () => {
 describe('what the reader has not met', () => {
   const naming = () => ({ text: 'Because Torvald told him to.' });
   it('is asked for once more without it', async () => {
-    gemini.answers.push(naming);
+    ai.answers.push(naming);
     const it = await make().open(book(), FORGAVE, 'en');
     expect(await done(it)).toEqual({ is: 'rest' });
     expect(questions()[1]!.sent).toContain('must not mention "torvald"');
     expect(get(it.turns)[0]!.answer!.text).not.toContain('Torvald');
   });
   it('is held back when it comes again', async () => {
-    gemini.answers.push(naming, naming);
+    ai.answers.push(naming, naming);
     const it = await make().open(book(), FORGAVE, 'en');
-    expect(await done(it)).toEqual({ is: 'failed', why: 'spoiler' });
+    expect(await done(it)).toMatchObject({ is: 'failed', why: 'spoiler' });
     expect(JSON.stringify([get(it.turns), [...local.map.values()]])).not.toContain('Torvald');
   });
   it('counts when it comes later in the same chapter too', async () => {
-    gemini.answers.push(() => ({ text: 'Brynja knows.' }));
+    ai.answers.push(() => ({ text: 'Brynja knows.' }));
     const it = await make().open(book(), FORGAVE, 'en');
     await done(it);
     expect(questions()[1]!.sent).toContain('must not mention "brynja"');
@@ -170,14 +171,14 @@ describe('what the reader has not met', () => {
     const it = await make().open(book(), FORGAVE, 'en');
     await done(it);
     await it.ask('Is it Torvald?');
-    gemini.answers.push(() => ({ text: 'Yes, Torvald.' }));
+    ai.answers.push(() => ({ text: 'Yes, Torvald.' }));
     await it.ask('Are you sure?');
     expect(get(it.step)).toEqual({ is: 'rest' });
   });
   it('a name that they typed themselves is fine', async () => {
     const it = await make().open(book(), FORGAVE, 'en');
     await done(it);
-    gemini.answers.push(() => ({ text: 'Torvald hasn’t come up yet.' }));
+    ai.answers.push(() => ({ text: 'Torvald hasn’t come up yet.' }));
     await it.ask('Who is Torvald?');
     expect(get(it.turns)[1]!.answer!.text).toContain('Torvald');
   });
@@ -192,24 +193,24 @@ describe('one file with several chapters', () => {
     return b;
   };
   it.each([false, true])('the title of a later one is neither sent nor shown (its place still unknown: %s)', async (isLoose) => {
-    gemini.answers.push(() => ({ text: 'So it is.', how: [{ where: 'The Death of Oskar', text: 'a' }, { where: 'One', text: 'b' }] }));
+    ai.answers.push(() => ({ text: 'So it is.', how: [{ where: 'The Death of Oskar', text: 'a' }, { where: 'One', text: 'b' }] }));
     const it = await make().open(both(isLoose), FORGAVE, 'en');
     await done(it);
-    expect(JSON.stringify(gemini.asked)).not.toContain('Death of Oskar');
+    expect(JSON.stringify(ai.asked)).not.toContain('Death of Oskar');
     expect(get(it.turns)[0]!.answer!.how!.map((h) => h.where)).toEqual(['', 'One']);
   });
 });
 
 describe('parts that Google won’t have', () => {
   it('are looked for only so long, and the answer says that something is missing', async () => {
-    const real = gemini.fetch;
+    const real = ai.fetch;
     let refused = 0;
     const fetchFn: typeof fetch = async (url, init) => {
       if (!String(init?.body).includes('You keep notes')) return real(url, init);
       refused++;
       return Response.json({ candidates: [{ finishReason: 'SAFETY' }] });
     };
-    Object.assign(gemini, { fetch: fetchFn });
+    Object.assign(ai, { fetch: fetchFn });
     const it = await make().open(book(), FORGAVE, 'en');
     expect(await done(it)).toEqual({ is: 'rest' });
     expect(refused).toBe(3); // both, then each
@@ -243,7 +244,7 @@ describe('turning pages', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(read).not.toHaveBeenCalled();
     explain.readTo(book(), { chapter: 2, unit: 0 });
-    await vi.waitFor(() => expect(gemini.asked.map((a) => a.isNotes)).toEqual([true]));
+    await vi.waitFor(() => expect(ai.asked.map((a) => a.isNotes)).toEqual([true]));
   });
 });
 
@@ -260,19 +261,19 @@ describe('when it fails', () => {
     await expect(explain.open(b, FORGAVE, 'en')).rejects.toThrow(NotOnDeviceError);
     isBroken = false;
     expect(await done(await explain.open(b, FORGAVE, 'en'))).toEqual({ is: 'rest' });
-    expect(gemini.asked).toHaveLength(2);
+    expect(ai.asked).toHaveLength(2);
   });
   it('the larger model is used up: the smaller one answers; both: the question waits', async () => {
-    gemini.usedUp.add(FLASH);
+    ai.usedUp.add(FLASH);
     const it = await make().open(book(), FORGAVE, 'en');
     await done(it);
     expect(get(it.turns)[0]!.model).toBe(FLASH_LITE);
-    gemini.usedUp.add(FLASH_LITE);
+    ai.usedUp.add(FLASH_LITE);
     await it.ask('Why?');
-    expect(get(it.step)).toEqual({ is: 'failed', why: 'used-up' });
+    expect(get(it.step)).toMatchObject({ is: 'failed', why: 'used-up' });
     expect(get(it.turns)[1]).toMatchObject({ question: 'Why?', answer: null });
     // Tomorrow, after Bard was closed.
-    gemini.usedUp.clear();
+    ai.usedUp.clear();
     clock += 24 * 3600_000;
     const later = await make().open(book(), FORGAVE, 'en');
     expect(await done(later)).toEqual({ is: 'rest' });
@@ -282,7 +283,7 @@ describe('when it fails', () => {
     expect(get(later.turns)[1]!.answer!.text).toContain('Why?');
   });
   it('without notes it still answers, and says so', async () => {
-    gemini.usedUp.add(FLASH_LITE);
+    ai.usedUp.add(FLASH_LITE);
     const it = await make().open(book(), FORGAVE, 'en');
     expect(await done(it)).toEqual({ is: 'rest' });
     expect(get(it.turns)[0]!.isThin).toBe(true);
@@ -291,16 +292,16 @@ describe('when it fails', () => {
   it.each<[string, () => void, string]>([
     ['the key is wrong', () => (secret = 'wrong'), 'key'],
     ['the key was removed elsewhere', () => (secret = null), 'key'],
-    ['no connection', () => (gemini.offline = true), 'offline'],
+    ['no connection', () => (ai.offline = true), 'offline'],
     ['an earlier chapter is not here', () => gone.add('one.xhtml'), 'text'],
   ])('%s', async (_, make_, why) => {
     make_();
     const it = await make().open(book(), FORGAVE, 'en');
-    expect(await done(it)).toEqual({ is: 'failed', why });
+    expect(await done(it)).toMatchObject({ is: 'failed', why });
   });
   it('a later chapter that is not here holds nothing up', async () => {
     gone.add('four.xhtml');
-    gemini.answers.push(() => ({ text: 'Ask Zorro.' }));
+    ai.answers.push(() => ({ text: 'Ask Zorro.' }));
     expect(await done(await make().open(book(), FORGAVE, 'en'))).toEqual({ is: 'rest' });
   });
   it('the text of the page itself is not here', async () => {
@@ -327,11 +328,11 @@ describe('notes while reading', () => {
     explain.readTo(b, { chapter: 1, unit: 50 });
     explain.readTo(b, { chapter: 2, unit: 0 });
     explain.readTo(b, { chapter: 2, unit: 90 });
-    await vi.waitFor(() => expect(gemini.asked).toHaveLength(1));
-    expect(gemini.asked[0]).toMatchObject({ isNotes: true, model: FLASH_LITE });
-    expect(gemini.asked[0]!.sent).not.toContain('weather');
+    await vi.waitFor(() => expect(ai.asked).toHaveLength(1));
+    expect(ai.asked[0]).toMatchObject({ isNotes: true, model: FLASH_LITE });
+    expect(ai.asked[0]!.sent).not.toContain('weather');
     await done(await explain.open(b, FORGAVE, 'en'));
-    const notes = gemini.asked.filter((a) => a.isNotes);
+    const notes = ai.asked.filter((a) => a.isNotes);
     expect(notes).toHaveLength(2);
     expect(notes[1]!.sent).not.toContain('Oskar');
   });
@@ -346,7 +347,7 @@ describe('notes while reading', () => {
     await without.load();
     without.readTo(book(), { chapter: 2, unit: 0 });
     await new Promise((r) => setTimeout(r, 50));
-    expect(gemini.asked).toEqual([]);
+    expect(ai.asked).toEqual([]);
   });
 });
 
@@ -356,11 +357,128 @@ describe('the key', () => {
     const explain = make();
     await explain.load();
     expect(get(explain.hasKey)).toBe(false);
-    await expect(explain.setKey('wrong-1')).rejects.toMatchObject({ why: 'key' });
+    await expect(explain.setKey('gemini', 'wrong-1')).rejects.toMatchObject({ why: 'key' });
     expect(secret).toBeNull();
-    await explain.setKey('right');
+    await explain.setKey('gemini', 'right');
     expect([secret, get(explain.hasKey)]).toEqual(['right', true]);
-    await explain.forgetKey();
+    await explain.forgetKey('gemini');
     expect([secret, get(explain.hasKey)]).toEqual([null, false]);
+  });
+  it('two of them: the last one that was given is asked, or the one that was chosen', async () => {
+    secret = 'my-gemini-key'; // as it was kept before there was Claude
+    const explain = make();
+    await explain.load();
+    expect([get(explain.provider), get(explain.keys)]).toEqual(['gemini', { gemini: true, claude: false }]);
+    await explain.use('claude'); // has no key
+    expect(get(explain.provider)).toBe('gemini');
+    await expect(explain.setKey('claude', 'wrong-1')).rejects.toMatchObject({ why: 'key' });
+    await explain.setKey('claude', 'my-claude-key');
+    expect([get(explain.provider), get(explain.keys)]).toEqual(['claude', { gemini: true, claude: true }]);
+    const again = make();
+    await again.load();
+    expect(get(again.provider)).toBe('claude');
+    await again.use('gemini');
+    expect(get(again.provider)).toBe('gemini');
+    await again.use('claude');
+    await again.forgetKey('claude');
+    expect([secret, get(again.provider), get(again.hasKey)]).toEqual(['my-gemini-key', 'gemini', true]);
+  });
+  it('a key is never sent to the other one', async () => {
+    const explain = make();
+    const fetchFn = vi.spyOn(ai, 'fetch');
+    await expect(explain.setKey('gemini', 'sk-ant-made-up')).rejects.toMatchObject({ why: 'key' });
+    await expect(explain.setKey('claude', 'AIzaMadeUp')).rejects.toMatchObject({ why: 'key' });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+  it('the sign-out forgets both', async () => {
+    const explain = make();
+    await explain.setKey('claude', 'my-claude-key');
+    await explain.forgetKeys();
+    expect([secret, get(explain.hasKey), get(explain.keys)]).toEqual([null, false, { gemini: false, claude: false }]);
+  });
+});
+
+describe('keys and the sign-out', () => {
+  it('a key that is still being checked isn’t kept after it', async () => {
+    secret = null;
+    ai.latencyMs = 20;
+    const explain = make();
+    const adding = explain.setKey('claude', 'my-claude-key');
+    await explain.forgetKeys();
+    await adding;
+    expect([secret, get(explain.hasKey)]).toEqual([null, false]);
+  });
+});
+
+describe('with Claude', () => {
+  beforeEach(() => {
+    secret = JSON.stringify({ use: 'claude', gemini: 'my-gemini-key', claude: 'my-claude-key' });
+  });
+  it('is asked with its own key, and gets nothing that comes after the sentence', async () => {
+    const it = await make().open(book(), FORGAVE, 'en');
+    expect(await done(it)).toEqual({ is: 'rest' });
+    expect(get(it.turns)[0]).toMatchObject({ model: OPUS });
+    expect(ai.asked.map((a) => [a.isNotes, a.model, a.key])).toEqual([[true, HAIKU, 'my-claude-key'], [false, OPUS, 'my-claude-key']]);
+    for (const { sent } of ai.asked) for (const later of ['storm', 'Brynja', 'Torvald', 'Four', 'Secret Title', 'graves']) expect(sent, later).not.toContain(later);
+  });
+  it('holds back what it knows of the rest of the book, too', async () => {
+    const naming = () => ({ text: 'She will meet Torvald.' });
+    ai.answers.push(naming, naming);
+    expect(await done(await make().open(book(), FORGAVE, 'en'))).toEqual({ is: 'failed', why: 'spoiler', who: 'claude' });
+  });
+  it('without credit it says so, and keeps the question', async () => {
+    ai.hasCredit = false;
+    const it = await make().open(book(), FORGAVE, 'en');
+    expect(await done(it)).toEqual({ is: 'failed', why: 'credit', who: 'claude' });
+    ai.hasCredit = true;
+    await it.again();
+    expect(await done(it)).toEqual({ is: 'rest' });
+  });
+  it('uses the notes that Gemini made, but for those that it wouldn’t make', async () => {
+    secret = 'my-gemini-key';
+    await done(await make().open(book(), FORGAVE, 'en'));
+    const [id] = await vi.waitFor(async () => {
+      const kept = JSON.parse(files.get('explain/b.json')!);
+      const ids = Object.keys(kept.notes);
+      expect(ids.length).toBeGreaterThan(1);
+      kept.notes[ids[0]!] = { full: '', brief: '', isBlocked: true };
+      kept.talks = {};
+      files.set('explain/b.json', JSON.stringify(kept));
+      return ids;
+    });
+    expect(id).toBeTruthy();
+    secret = JSON.stringify({ use: 'claude', claude: 'my-claude-key' });
+    ai.asked.length = 0;
+    const it = await make(new Kv()).open(book(), FORGAVE, 'en');
+    expect(await done(it)).toEqual({ is: 'rest' });
+    const notes = ai.asked.filter((a) => a.isNotes);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.sent.match(/^## Part/gm)).toHaveLength(1);
+    expect(get(it.turns)[0]!.isThin).toBeUndefined();
+  });
+  it('a part that neither will have isn’t asked for again, also after an exchange with Drive', async () => {
+    secret = 'my-gemini-key';
+    await done(await make().open(book(), FORGAVE, 'en'));
+    const file = await vi.waitFor(() => JSON.parse(files.get('explain/b.json')!));
+    const [id] = Object.keys(file.notes);
+    file.notes[id!] = { full: '', brief: '', isBlocked: true };
+    file.talks = {};
+    files.set('explain/b.json', JSON.stringify(file));
+    secret = JSON.stringify({ use: 'claude', claude: 'my-claude-key' });
+    const refuse = ai.fetch;
+    const notes: string[] = [];
+    Object.assign(ai, {
+      fetch: (async (url, init) => {
+        if (!String(init?.body).includes('"notes"')) return refuse(url, init);
+        notes.push(String(init?.body));
+        return Response.json({ content: [], stop_reason: 'refusal' });
+      }) as typeof fetch,
+    });
+    const kv = new Kv();
+    await done(await make(kv).open(book(), FORGAVE, 'en'));
+    expect(notes).toHaveLength(1);
+    await vi.waitFor(() => expect(JSON.parse(files.get('explain/b.json')!).notes[id!].by).toBe('both'));
+    await done(await make(kv).open(book(), placeOf(3, 'walked'), 'en'));
+    expect(notes).toHaveLength(1);
   });
 });

@@ -1,6 +1,7 @@
 /** Plan 8: what Bard makes of Google's answers. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createGemini, endOfDay, FLASH, FLASH_LITE, type GeminiError, type Model } from '../../../src/core/explain/gemini';
+import type { AskError } from '../../../src/core/explain/asking';
+import { createGemini, endOfDay, FLASH, FLASH_LITE, inGoogleForm, type GeminiModel } from '../../../src/core/explain/gemini';
 
 const KEY = 'secret-key-1';
 type Reply = () => Response;
@@ -13,7 +14,7 @@ const badKey = json({ error: { code: 400, status: 'INVALID_ARGUMENT', details: [
 
 let replies: Reply[];
 let calls: Array<{ url: string; init: RequestInit }>;
-let used: Partial<Record<Model, number>>;
+let used: Partial<Record<GeminiModel, number>>;
 let slept: number[];
 let now: number;
 let key: string | null;
@@ -27,9 +28,9 @@ const gemini = createGemini({
   now: () => now,
   sleep: async (ms) => void slept.push(ms),
 });
-const ask = (models: Model[] = [FLASH, FLASH_LITE], onWait = vi.fn()) =>
-  gemini.ask({ models, system: 'Rules', said: [{ role: 'user', text: 'Why?' }], schema: { type: 'OBJECT' }, read: (j) => ((j as { a?: string }).a ? (j as { a: string }).a : null) }, onWait);
-const why = (p: Promise<unknown>): Promise<string> => p.then(() => 'answered', (e: GeminiError) => e.why);
+const ask = (isNotes = false, onWait = vi.fn()) =>
+  gemini.ask({ isNotes, system: 'Rules', said: [{ role: 'user', text: 'Why?' }], schema: { type: 'object' }, read: (j) => ((j as { a?: string }).a ? (j as { a: string }).a : null) }, onWait);
+const why = (p: Promise<unknown>): Promise<string> => p.then(() => 'answered', (e: AskError) => e.why);
 const asked = (): string[] => calls.map((c) => /models\/([^:]+)/.exec(c.url)![1]!);
 
 beforeEach(() => {
@@ -125,6 +126,23 @@ it('without a key nothing is sent', async () => {
   key = null;
   expect(await why(ask())).toBe('key');
   expect(calls).toEqual([]);
+});
+
+it('notes are made by the smaller one alone', async () => {
+  replies = [json({}, 500), json({}, 500)];
+  expect(await why(ask(true))).toBe('busy');
+  expect(asked()).toEqual([FLASH_LITE, FLASH_LITE]);
+});
+
+it('writes a schema as Google does', () => {
+  const text = { type: 'string' };
+  const closed = (properties: object) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+  expect(inGoogleForm(closed({ b: { type: 'array', items: closed({ a: text }) }, a: text }))).toEqual({
+    type: 'OBJECT',
+    properties: { b: { type: 'ARRAY', items: { type: 'OBJECT', properties: { a: { type: 'STRING' } }, required: ['a'], propertyOrdering: ['a'] } }, a: { type: 'STRING' } },
+    required: ['b', 'a'],
+    propertyOrdering: ['b', 'a'],
+  });
 });
 
 it('checks a key without using up a request', async () => {

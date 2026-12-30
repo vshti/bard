@@ -1,11 +1,14 @@
 /**
- * Plan 8: explains a sentence of an ebook from what stands before it, with the reader's own Gemini key. Nothing is
- * asked without a key. Nothing after the sentence is sent, and no note of a part that isn't read to its end.
+ * Plan 8: explains a sentence of an ebook from what stands before it, with the reader's own key for Gemini or
+ * Claude. Nothing is asked without a key. Nothing after the sentence is sent, and no note of a part that isn't read to its end.
  */
-import { get, readonly, writable, type Readable } from 'svelte/store';
-import { createGemini, FLASH, FLASH_LITE, GeminiError, type GeminiWhy, type Model } from '../core/explain/gemini';
+import { derived, get, readonly, writable, type Readable } from 'svelte/store';
+import { AskError, type Asker, type AskWhy, type Provider } from '../core/explain/asking';
+import { createClaude, HAIKU } from '../core/explain/claude';
+import { createGemini, FLASH_LITE, type UsedUp } from '../core/explain/gemini';
+import { looksLike, NO_KEYS, parseKeys, secretOf, settled, type Keys } from '../core/explain/keys';
 import { fitNotes, MOST_BEFORE, MOST_SCENES, notesFor, questionFor, wholeText, type Material } from '../core/explain/prompts';
-import type { Explained, Talk, Turn } from '../core/explain/records';
+import { refusal, refusedBy, type Explained, type Model, type Note, type Talk, type Turn } from '../core/explain/records';
 import { scenesFor } from '../core/explain/scenes';
 import { ExplainStore } from '../core/explain/store';
 import { sentenceIn, SHORTEST, stretchesOf, unmet, Words, type Piece } from '../core/explain/text';
@@ -19,19 +22,23 @@ import { runPool } from './pool';
 import type { OpenedBook } from './reading';
 
 export type { Talk, Turn } from '../core/explain/records';
-export { FLASH_LITE, GeminiError };
+export type { Provider } from '../core/explain/asking';
+export { AskError };
+/** The small ones, which answer when the large one can't. */
+export const isSmall = (model: Model | undefined): boolean => model === FLASH_LITE || model === HAIKU;
+export const providerOf = (model: Model): Provider => (model.startsWith('claude') ? 'claude' : 'gemini');
 
 /** `text`: the book's own isn't here. `spoiler`: the answer had something that the reader hasn't met. */
-export type ExplainWhy = GeminiWhy | 'text' | 'spoiler';
+export type ExplainWhy = AskWhy | 'text' | 'spoiler';
 export type ExplainStep =
   | { is: 'rest' }
   | { is: 'reading' }
   /** Going through what isn't in the notes yet. */
   | { is: 'notes'; done: number; of: number }
-  | { is: 'asking' }
-  /** Google wants a moment between two questions. */
-  | { is: 'waiting' }
-  | { is: 'failed'; why: ExplainWhy };
+  | { is: 'asking'; who: Provider }
+  /** They want a moment between two questions. */
+  | { is: 'waiting'; who: Provider }
+  | { is: 'failed'; why: ExplainWhy; who: Provider };
 
 /** One sentence, and what was asked about it. */
 export interface Explaining {
@@ -49,12 +56,20 @@ export interface Explaining {
 
 export interface Explain {
   hasKey: Readable<boolean>;
+  /** Whose keys are here. */
+  keys: Readable<Record<Provider, boolean>>;
+  /** Who is asked. */
+  provider: Readable<Provider>;
   /** Reads whether there is a key. Never rejects. */
   load(): Promise<void>;
-  /** Asks Google whether it is one, then keeps it on this device. Rejects with `GeminiError`, or when it can't be kept. */
-  setKey(key: string): Promise<void>;
-  forgetKey(): Promise<void>;
-  /** The sentence at this place. What is known of it shows at once; else Gemini is asked. Rejects when the text isn't here. */
+  /** Asks them whether it is one, then keeps it on this device and asks them from now on. Rejects with `AskError`, or when it can't be kept. */
+  setKey(provider: Provider, key: string): Promise<void>;
+  /** From now on these are asked, if there is a key for them. */
+  use(provider: Provider): Promise<void>;
+  forgetKey(provider: Provider): Promise<void>;
+  /** At the sign-out. */
+  forgetKeys(): Promise<void>;
+  /** The sentence at this place. What is known of it shows at once; else they are asked. Rejects when the text isn't here. */
   open(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining>;
   /** The reader has turned to this place: a chapter that is finished gets its note. */
   readTo(book: OpenedBook, place: TextPlace): void;
@@ -74,11 +89,14 @@ export interface ExplainDeps {
 const USED_UP = 'explain-used-up';
 /** For what another device has asked already. */
 const DRIVE_MS = 5_000;
+/** In characters of Latin script. Over 100,000 tokens Claude's small model costs five times as much. */
 const BATCH = 200_000;
-/** Notes for more parts than this take Google too long. */
+/** One of these takes as many tokens as a word of four letters. */
+const weightOf = (text: string): number => text.length + 3 * (text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]/gu)?.length ?? 0);
+/** Notes for more parts than this take too long. */
 const BATCH_PARTS = 25;
 const BATCHES_AT_ONCE = 3;
-/** Requests to find the parts that Google won't have. */
+/** Requests to find the parts that they won't have. */
 const MOST_SPLITS = 12;
 /** Characters that are gone through at once, on a device that may be slow. */
 const AT_ONCE = 100_000;
@@ -186,18 +204,31 @@ interface SoFar {
 
 export function createExplain(deps: ExplainDeps): Explain {
   const { secret, local, now } = deps;
-  const hasKey = writable(false);
+  const keys = writable<Keys>(NO_KEYS);
+  const hasKey = derived(keys, (k) => !!k[k.use]);
+  const provider = derived(keys, (k) => k.use);
   const store = new ExplainStore(deps);
-  const gemini = createGemini({
-    fetchFn: deps.fetchFn,
-    key: () => secret.read(),
-    usedUp: {
-      get: async () => (await local.get<Partial<Record<Model, number>>>(USED_UP).catch(() => undefined)) ?? {},
-      set: (until) => local.set(USED_UP, until),
-    },
-    now: () => now().getTime(),
-    sleep: deps.sleep,
-  });
+  const usedUp: UsedUp = {
+    get: async () => (await local.get<Awaited<ReturnType<UsedUp['get']>>>(USED_UP).catch(() => undefined)) ?? {},
+    set: (until) => local.set(USED_UP, until),
+  };
+  const keyOfTheirs = (who: Provider) => async (): Promise<string | null> => parseKeys(await secret.read())[who] ?? null;
+  const askers: Record<Provider, Asker<Model>> = {
+    gemini: createGemini({ fetchFn: deps.fetchFn, key: keyOfTheirs('gemini'), usedUp, now: () => now().getTime(), sleep: deps.sleep }),
+    claude: createClaude({ fetchFn: deps.fetchFn, key: keyOfTheirs('claude'), sleep: deps.sleep }),
+  };
+  /** One change after another: each begins with what is kept. */
+  let changing: Promise<unknown> = Promise.resolve();
+  let signOuts = 0;
+  const changeKeys = (change: (keys: Keys) => Keys): Promise<void> => {
+    const run = changing.then(async () => {
+      const next = settled(change(parseKeys(await secret.read())));
+      await secret.write(secretOf(next));
+      keys.set(next);
+    });
+    changing = run.catch(() => {});
+    return run;
+  };
   const texts = new WeakMap<OpenedBook, BookText>();
   const textOf = (book: OpenedBook): BookText => {
     let text = texts.get(book);
@@ -225,6 +256,11 @@ export function createExplain(deps: ExplainDeps): Explain {
 
   // ---- notes on the story so far
 
+  /** What one won't have, the other may. */
+  const isWanted = (who: Provider, note: Note | undefined): boolean => {
+    const by = note && refusedBy(note);
+    return !note || (!!by && by !== 'both' && by !== who);
+  };
   /** One at a time per book: a question waits for the note that is being made, and doesn't make it again. */
   const making = new Map<string, Promise<unknown>>();
   const labelOf = (book: OpenedBook, { starts, numbers, units }: SoFar, { from, to }: Piece): string => {
@@ -239,17 +275,17 @@ export function createExplain(deps: ExplainDeps): Explain {
   const keyOf = ({ from, to }: Piece): string => `${from}-${to}`;
 
   /** Resolves with whether all are there now. Rejects when asking is of no use: no key, no connection. */
-  function makeNotes(book: OpenedBook, soFar: SoFar, pieces: Piece[], { most = Infinity, onProgress }: { most?: number; onProgress?(done: number, of: number): void } = {}): Promise<boolean> {
+  function makeNotes(who: Provider, book: OpenedBook, soFar: SoFar, pieces: Piece[], { most = Infinity, onProgress }: { most?: number; onProgress?(done: number, of: number): void } = {}): Promise<boolean> {
     const bookId = book.book.id;
     const run = (making.get(bookId) ?? Promise.resolve()).then(async () => {
       const { notes } = await store.read(bookId);
-      const missing = pieces.filter((p) => !notes[keyOf(p)]);
+      const missing = pieces.filter((p) => isWanted(who, notes[keyOf(p)]));
       if (!missing.length) return true;
       if (missing.length > most) return false;
       const batches: Piece[][] = [];
       let room = 0;
       for (const piece of missing) {
-        const length = piece.to - piece.from;
+        const length = weightOf(soFar.text.slice(piece.from, piece.to));
         if (length > room || !batches.length || batches.at(-1)!.length >= BATCH_PARTS) {
           batches.push([]);
           room = BATCH;
@@ -259,23 +295,23 @@ export function createExplain(deps: ExplainDeps): Explain {
       }
       let done = 0;
       let failed = 0;
-      let useless: GeminiError | null = null;
+      let useless: AskError | null = null;
       const splits = { left: MOST_SPLITS };
       onProgress?.(done, batches.length);
       await runPool(batches, BATCHES_AT_ONCE, async (batch) => {
         if (useless) return;
         try {
-          failed += await noteBatch(book, soFar, batch, splits);
+          failed += await noteBatch(who, book, soFar, batch, splits);
         } catch (err) {
-          if (!(err instanceof GeminiError)) throw err;
+          if (!(err instanceof AskError)) throw err;
           failed += batch.length;
-          if (['key', 'offline', 'place', 'used-up'].includes(err.why)) useless = err;
+          if (['key', 'offline', 'place', 'used-up', 'credit'].includes(err.why)) useless = err;
         }
         onProgress?.(++done, batches.length);
       });
       void send(bookId);
       // Else the question can still be asked: of the larger model, and from the scenes alone.
-      if (useless && ['key', 'place'].includes((useless as GeminiError).why)) throw useless;
+      if (useless && ['key', 'place'].includes((useless as AskError).why)) throw useless;
       return failed === 0;
     });
     making.set(bookId, run.catch(() => {}));
@@ -283,22 +319,22 @@ export function createExplain(deps: ExplainDeps): Explain {
   }
 
   /** Resolves with how many are missing still. */
-  async function noteBatch(book: OpenedBook, soFar: SoFar, batch: Piece[], splits: { left: number }): Promise<number> {
+  async function noteBatch(who: Provider, book: OpenedBook, soFar: SoFar, batch: Piece[], splits: { left: number }): Promise<number> {
     const told = batch.map((p) => ({ where: labelOf(book, soFar, p), text: clean(soFar.text.slice(p.from, p.to)) }));
     try {
-      const { answer } = await gemini.ask({ models: [FLASH_LITE], ...notesFor(told), patienceMs: 65_000 });
+      const { answer } = await askers[who].ask({ ...notesFor(told), patienceMs: 65_000 });
       await store.change(book.book.id, (all) => ({ ...all, notes: { ...all.notes, ...Object.fromEntries([...answer].map(([i, note]) => [keyOf(batch[i]!), note])) } }));
       return batch.length - answer.size;
     } catch (err) {
-      if (!(err instanceof GeminiError) || err.why !== 'blocked') throw err;
+      if (!(err instanceof AskError) || err.why !== 'blocked') throw err;
       if (batch.length > 1) {
         if (splits.left <= 0) return batch.length;
         splits.left -= 2;
         const half = Math.ceil(batch.length / 2);
-        return (await noteBatch(book, soFar, batch.slice(0, half), splits)) + (await noteBatch(book, soFar, batch.slice(half), splits));
+        return (await noteBatch(who, book, soFar, batch.slice(0, half), splits)) + (await noteBatch(who, book, soFar, batch.slice(half), splits));
       }
-      // Google won't have this part: it isn't asked for again and again.
-      await store.change(book.book.id, (all) => ({ ...all, notes: { ...all.notes, [keyOf(batch[0]!)]: { full: '', brief: '', isBlocked: true } } }));
+      // They won't have this part: it isn't asked for again and again.
+      await store.change(book.book.id, (all) => ({ ...all, notes: { ...all.notes, [keyOf(batch[0]!)]: refusal(isWanted(who, all.notes[keyOf(batch[0]!)]) && all.notes[keyOf(batch[0]!)] ? 'both' : who) } }));
       return 0;
     }
   }
@@ -311,7 +347,7 @@ export function createExplain(deps: ExplainDeps): Explain {
     const { notes } = await store.read(book.book.id);
     if (expected - Object.keys(notes).length > MOST_UNASKED + 1) return;
     const soFar = await textOf(book).before(chapter);
-    await makeNotes(book, soFar, stretchesOf(soFar.text, soFar.starts), { most: MOST_UNASKED });
+    await makeNotes(get(provider), book, soFar, stretchesOf(soFar.text, soFar.starts), { most: MOST_UNASKED });
   }
 
   // ---- a sentence
@@ -352,6 +388,7 @@ export function createExplain(deps: ExplainDeps): Explain {
     const turns = writable<Turn[]>([]);
     const step = writable<ExplainStep>({ is: 'reading' });
     let isBusy = false;
+    let asked = get(provider);
 
     /** By its place; when the file has changed since, by its words. */
     const find = ({ talks }: Explained): [string, Talk] | null => {
@@ -403,13 +440,14 @@ export function createExplain(deps: ExplainDeps): Explain {
     async function answer(turn: Turn): Promise<void> {
       if (isBusy) return;
       isBusy = true;
+      asked = get(provider);
       try {
         await keep(turn);
         await keep(await think(turn));
         step.set({ is: 'rest' });
       } catch (err) {
-        if (!(err instanceof GeminiError || err instanceof NotOnDeviceError || err instanceof SpoilerError)) console.warn('bard explain:', err);
-        step.set({ is: 'failed', why: err instanceof GeminiError ? err.why : err instanceof NotOnDeviceError ? 'text' : err instanceof SpoilerError ? 'spoiler' : 'odd' });
+        if (!(err instanceof AskError || err instanceof NotOnDeviceError || err instanceof SpoilerError)) console.warn('bard explain:', err);
+        step.set({ is: 'failed', who: asked, why: err instanceof AskError ? err.why : err instanceof NotOnDeviceError ? 'text' : err instanceof SpoilerError ? 'spoiler' : 'odd' });
       } finally {
         isBusy = false;
         void send(bookId);
@@ -420,16 +458,18 @@ export function createExplain(deps: ExplainDeps): Explain {
     let met: Words | null = null;
     async function think(turn: Turn): Promise<Turn> {
       step.set({ is: 'reading' });
-      if (navigator.onLine === false) throw new GeminiError('offline');
-      if (!(await secret.read())) throw new GeminiError('key');
+      if (navigator.onLine === false) throw new AskError('offline');
+      const kept = parseKeys(await secret.read());
+      const who = (asked = kept.use);
+      if (!kept[who]) throw new AskError('key');
       const earlier = await textOf(book).before(place.chapter);
       const base = earlier.text.length;
       const soFar: SoFar = { text: earlier.text + chapterText.slice(0, piece.to), starts: earlier.starts, numbers: [...earlier.numbers, place.chapter], units: [...earlier.units, units] };
       const pieces = stretchesOf(soFar.text, soFar.starts);
-      const hasAll = await makeNotes(book, soFar, pieces, { onProgress: (done, of) => step.set({ is: 'notes', done, of }) });
+      const hasAll = await makeNotes(who, book, soFar, pieces, { onProgress: (done, of) => step.set({ is: 'notes', done, of }) });
       const { notes } = await store.read(bookId);
       const isWhole = hasAll && !pieces.some((p) => notes[keyOf(p)]?.isBlocked);
-      step.set({ is: 'asking' });
+      step.set({ is: 'asking', who });
 
       const from = base + piece.from;
       const before = soFar.text.slice(0, from);
@@ -437,8 +477,8 @@ export function createExplain(deps: ExplainDeps): Explain {
       const recentFrom = border || Math.max(0, before.length - MOST_BEFORE);
       met ??= await wordsIn(soFar.text, language);
       const past = get(turns).filter((t) => t.answer && t.at !== turn.at);
-      const asked = [sentence, ...past.map((t) => t.question ?? ''), turn.question ?? ''].join('\n');
-      const scenes = scenesFor({ text: soFar.text, until: recentFrom, words: met, asked, near: before.slice(Math.max(recentFrom, before.length - NEAR)), budget: MOST_SCENES });
+      const words = [sentence, ...past.map((t) => t.question ?? ''), turn.question ?? ''].join('\n');
+      const scenes = scenesFor({ text: soFar.text, until: recentFrom, words: met, asked: words, near: before.slice(Math.max(recentFrom, before.length - NEAR)), budget: MOST_SCENES });
       const material: Material = {
         notes: fitNotes(pieces.flatMap((p) => (notes[keyOf(p)] ? [{ where: labelOf(book, soFar, p), note: notes[keyOf(p)]! }] : []))),
         scenes: scenes.map((s) => ({ where: labelOf(book, soFar, s), text: clean(soFar.text.slice(s.from, s.to)).trim() })),
@@ -448,7 +488,7 @@ export function createExplain(deps: ExplainDeps): Explain {
 
       let without: string[] = [];
       for (let tries = 0; ; tries++) {
-        const { answer, model } = await gemini.ask({ models: [FLASH, FLASH_LITE], ...questionFor(material, past, turn.question, without) }, (waits) => step.set({ is: waits ? 'waiting' : 'asking' }));
+        const { answer, model } = await askers[who].ask(questionFor(material, past, turn.question, without), (waits) => step.set({ is: waits ? 'waiting' : 'asking', who }));
         const names = await laterNames(wholeText(answer), [turn.question ?? '', ...past.flatMap((t) => [t.question ?? '', wholeText(t.answer!)])], met);
         if (!names.length) return { ...turn, answer, model, ...(isWhole ? {} : { isThin: true }) };
         if (tries > 0) throw new SpoilerError();
@@ -487,19 +527,30 @@ export function createExplain(deps: ExplainDeps): Explain {
   }
 
   return {
-    hasKey: readonly(hasKey),
+    hasKey,
+    keys: derived(keys, (k) => ({ gemini: !!k.gemini, claude: !!k.claude })),
+    provider,
     async load() {
-      hasKey.set(!!(await secret.read().catch(() => null)));
+      keys.set(parseKeys(await secret.read().catch(() => null)));
     },
-    async setKey(key) {
-      await gemini.check(key);
-      await secret.write(key);
-      await local.del(USED_UP).catch(() => {}); // that was the other key
-      hasKey.set(true);
+    async setKey(who, key) {
+      const whose = looksLike(key);
+      if (whose && whose !== who) throw new AskError('key');
+      const mine = signOuts;
+      await askers[who].check(key);
+      await changeKeys((k) => (mine === signOuts ? { ...k, [who]: key, use: who } : k)); // signed out meanwhile: they are gone
+      if (who === 'gemini') await local.del(USED_UP).catch(() => {}); // that was the other key
     },
-    async forgetKey() {
-      await secret.write(null);
-      hasKey.set(false);
+    use: (who) => changeKeys((k) => (k[who] ? { ...k, use: who } : k)),
+    forgetKey: (who) => changeKeys(({ [who]: _, ...k }) => k),
+    forgetKeys() {
+      signOuts++;
+      const run = changing.then(async () => {
+        await secret.write(null); // whatever is there, also when it can't be read
+        keys.set(NO_KEYS);
+      });
+      changing = run.catch(() => {});
+      return run;
     },
     open,
     readTo(book, place) {
