@@ -29,6 +29,7 @@ import { TREES_KEY, type KeptTrees } from '../core/library/scan';
 import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose';
 import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
+import { FakeHardcover } from './fakeHardcover';
 import { MemFs } from './memFs';
 import {
   addDemoFolders,
@@ -285,8 +286,11 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   }
 
   drive.latencyMs = opts.latencyMs ?? 300;
+  const hardcover = new FakeHardcover();
+  hardcover.interval = 1;
+  hardcover.pending = 1;
   // e2e hook: the tests read Drive's response counter. The badge shows at once, before boot.
-  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, scenario: opts.scenario };
+  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, scenario: opts.scenario };
   showBadge(opts.scenario);
   const platform: PlatformImpl = {
     createStore: () => kv,
@@ -301,7 +305,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   };
   const ctx = await startAppWith({
     platform,
-    deps: { fetchFn: drive.fetch, kv, fileSinks },
+    deps: { fetchFn: drive.fetch, hardcoverFetch: hardcover.fetch, kv, fileSinks },
     awaitReady: opts.awaitReady ?? (async () => {}),
   });
   if (opts.scenario === 'offline') drive.offline = true;

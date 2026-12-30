@@ -171,7 +171,13 @@ export function installLifecycle(ctx: AppContext): () => void {
       })
       .catch(() => {});
     void ctx.syncEdits();
+    void ctx.hardcover?.sync();
   };
+  // Plan 5: on a phone as well; there the place comes to the page when Bard is back.
+  const onLeave = (): void => {
+    if (document.visibilityState === 'hidden') ctx.hardcover?.leave();
+  };
+  document.addEventListener('visibilitychange', onLeave);
   const byPage = !ctx.handover;
   if (byPage) {
     document.addEventListener('visibilitychange', onVisibility);
@@ -187,6 +193,7 @@ export function installLifecycle(ctx: AppContext): () => void {
     clearInterval(timer);
     window.removeEventListener('focus', lookAgain);
     document.removeEventListener('visibilitychange', onVisibility);
+    document.removeEventListener('visibilitychange', onLeave);
     window.removeEventListener('pagehide', saveAndFlush);
     window.removeEventListener('online', onOnline);
   };

@@ -33,3 +33,10 @@ test('the policy lets Bard look words up', async () => {
   for (const host of ['thumb', 'upload']) expect(allows('img-src', `https://${host}.wikimedia.org/a.jpg`)).toBe(true);
   expect(allows('img-src', 'https://example.com/a.jpg')).toBe(false);
 });
+
+/** Plan 5. */
+test('the policy lets Bard ask Hardcover, and show its pictures', () => {
+  const rule = (name: string): string => POLICY.split('; ').find((r) => r.startsWith(name))!;
+  expect(rule('connect-src')).toContain(' https://api.hardcover.app');
+  expect(rule('img-src')).toContain(' https://*.hardcover.app');
+});

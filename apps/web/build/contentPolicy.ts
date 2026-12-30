@@ -15,10 +15,10 @@ export const POLICY = [
   // Svelte sets styles on elements; book pages bring theirs as blobs.
   "style-src 'self' 'unsafe-inline' blob:",
   "font-src 'self' blob: data:",
-  // Covers found on the web: Open Library sends them on to the Internet Archive. Words: Wiktionary and Wikipedia.
-  "img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org https://thumb.wikimedia.org",
+  // Covers found on the web: Open Library sends them on to the Internet Archive. Words: Wiktionary and Wikipedia. Hardcover: `api.` answers, `assets.` has the pictures.
+  "img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org https://thumb.wikimedia.org https://*.hardcover.app",
   "media-src 'self' blob:",
-  "connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://en.wiktionary.org https://*.wikipedia.org",
+  "connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://en.wiktionary.org https://*.wikipedia.org https://api.hardcover.app",
   'frame-src blob:',
   "object-src 'none'",
   "base-uri 'none'",
