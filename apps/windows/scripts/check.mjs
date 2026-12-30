@@ -273,7 +273,7 @@ const checks = {
   async 'a narrated ebook shows its lines in the small player'() {
     await tray('toggle');
     await stops();
-    await page.evaluate(() => (location.hash = '#/folders'));
+    await page.evaluate(() => (location.hash = '#/settings/folders'));
     await page.getByRole('button', { name: 'Add a folder' }).click();
     await page.getByRole('button', { name: 'Ebooks', exact: true }).click();
     await page.getByRole('button', { name: 'Use “Ebooks”' }).click();
