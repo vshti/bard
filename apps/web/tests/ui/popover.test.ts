@@ -56,9 +56,10 @@ describe('placePopover', () => {
     const a = anchor({ top: 140, bottom: 170 });
     const result = placePopover(a, sz, vp);
     // Neither below (170+6+250=426 > 300) nor above (140-6-250=-116 < 8) fits.
-    // Take the side with more room and clamp to margin.
+    // Over the anchor then, all of it in the window: 300 - 8 - 250 at the lowest.
     expect(result.left).toBeGreaterThanOrEqual(8);
-    expect(result.top).toBeGreaterThanOrEqual(8);
+    expect(result.top).toBe(8);
+    expect(placePopover(anchor({ top: 100, bottom: 130 }), sz, vp).top).toBe(42);
   });
 
   it('respects custom gap and margin', () => {

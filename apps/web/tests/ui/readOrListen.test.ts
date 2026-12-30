@@ -137,7 +137,7 @@ describe('getting ready to listen', () => {
 describe('buttons', () => {
   it('Home has both for a narrated book, and only Read for another', async () => {
     const { unmount } = render(Hero, { book: T, entry: get(indexEntries).t, record: undefined } as never);
-    expect(within(screen.getByRole('region')).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(['Read', 'Listen']);
+    expect(within(screen.getByRole('region')).getAllByRole('button').map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(['Read', 'Listen', 'Details']);
     await fireEvent.click(screen.getByRole('button', { name: 'Listen' }));
     await waitFor(() => expect(location.hash).toBe('#/player'));
     unmount();

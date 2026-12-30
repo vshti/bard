@@ -589,6 +589,27 @@ select {
   padding: 10px 20px;
 }
 
+/* Beside Resume, and as high. */
+.hero-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-dim);
+}
+
+/* Under it, where the two have no room side by side. */
+@media (max-width: 480px) {
+  .hero-more {
+    flex-basis: 100%;
+    margin-top: 4px;
+    padding-left: 2px;
+  }
+}
+
 .hero-both {
   display: flex;
   flex-wrap: wrap;
@@ -2654,6 +2675,19 @@ html.sheet-open {
   }
 }
 
+/* Plan 7: at the side of a wide window. */
+.sheet.side {
+  top: 0;
+  left: auto;
+  width: 440px;
+  max-height: none;
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-right: calc(18px + env(safe-area-inset-right, 0px));
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  animation-name: drawer-in;
+}
+
 .sheet-head {
   touch-action: none; /* a finger drags the sheet by it */
   display: flex;
@@ -2921,19 +2955,129 @@ html.sheet-open {
   opacity: 0.55;
 }
 
-.bm-details {
-  margin: 10px 0 0;
-  font-size: 13px;
+/* ---------------------------------------------------------------- details (Plan 7) */
+
+.sheet:has(.details):not(.side) {
+  max-height: 92vh;
+  max-height: 92dvh;
+}
+
+.details-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 44px;
+  margin: -6px 0 6px -8px;
+  padding: 0 8px;
+  background: none;
   color: var(--text-dim);
 }
 
-.bm-details dt {
-  font-weight: 600;
-  color: var(--text);
-  margin-top: 6px;
+.details-top {
+  display: flex;
+  gap: 16px;
+  align-items: center;
 }
 
-.bm-details dd {
+.details-cover {
+  flex: none;
+  width: calc(148px * var(--shape));
+  height: 148px;
+  border-radius: 10px;
+}
+
+.details-names {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.details-names h2 {
+  margin: 0 0 6px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.details-names p {
+  margin: 0 0 4px;
+  color: var(--text-dim);
+}
+
+.details-names .link {
+  padding: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-align: left;
+}
+
+.details-facts {
+  margin: 14px 0 0;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.details-line {
+  width: 100%;
+}
+
+.details-sync {
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.details-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.details-acts button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+.details-part {
+  margin-top: 18px;
+}
+
+.details-part h3 {
+  margin: 0 0 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.details .shelf-row {
+  --high: 112px;
+  --left: 18px;
+  --right: 18px;
+  gap: 12px;
+  padding-bottom: 8px;
+}
+
+.details .tile-title {
+  font-size: 13px;
+}
+
+.details-files {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.details-files dt {
+  color: var(--text-dim);
+}
+
+.details-files dd {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -3386,6 +3530,9 @@ html.sheet-open {
   padding: 10px;
   min-width: 200px;
   max-width: 320px;
+  max-height: calc(100dvh - 16px);
+  box-sizing: border-box;
+  overflow-y: auto;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 

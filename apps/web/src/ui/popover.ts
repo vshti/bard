@@ -11,8 +11,8 @@ export function placePopover(
   gap = 6,
   margin = 8,
 ): { top: number; left: number; side: 'below' | 'above' } {
-  // Vertical: below when it fits, otherwise above. If neither fits, take the
-  // side with more room and clamp to margin.
+  // Vertical: below when it fits, otherwise above. If neither fits, it lies
+  // over the anchor, inside the window.
   const belowTop = anchor.bottom + gap;
   const aboveTop = anchor.top - gap - size.height;
   const belowFits = belowTop + size.height <= viewport.height - margin;
@@ -27,16 +27,10 @@ export function placePopover(
     top = aboveTop;
     side = 'above';
   } else {
-    // Neither fits: take the side with more room.
-    const belowRoom = viewport.height - margin - belowTop;
-    const aboveRoom = aboveTop - margin;
-    if (belowRoom >= aboveRoom) {
-      top = Math.max(margin, belowTop);
-      side = 'below';
-    } else {
-      top = Math.min(viewport.height - margin - size.height, aboveTop);
-      side = 'above';
-    }
+    // Neither fits: it stays in the window, over the anchor, on the side with more room.
+    const below = viewport.height - anchor.bottom >= anchor.top;
+    top = below ? Math.max(margin, viewport.height - margin - size.height) : margin;
+    side = below ? 'below' : 'above';
   }
 
   // Horizontal: align to anchor's right edge when in the right half, else left.

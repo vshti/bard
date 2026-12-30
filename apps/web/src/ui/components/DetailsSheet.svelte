@@ -1,0 +1,210 @@
+<script lang="ts">
+  /**
+   * Plan 7: all that Bard knows of a book, once at the app root like the edit sheet. On a phone from below, on a wide
+   * window at the side. Like a page it takes a step of the browser's history, so that Back closes it.
+   */
+  import { onMount, tick } from 'svelte';
+  import { readable } from 'svelte/store';
+  import type { Link } from '../../app/hardcover';
+  import { plainText } from '../../core/hardcover/details';
+  import { isEbook, type Book } from '../../core/types';
+  import { ownShape } from '../coverLook';
+  import { fileFacts, lengthText, pathIn, relatedBooks } from '../bookFacts';
+  import { statusName } from '../hardcoverText';
+  import { dropLeftStep, historyStep } from '../historyStep';
+  import { bookStatusText, progressOf } from '../libraryView';
+  import { returnFocus } from '../returnFocus';
+  import { parseRoute } from '../router';
+  import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, indexEntries, library, openAndShow, progressByBook, statusOf } from '../stores/app';
+  import Icon from '../icons/Icon.svelte';
+  import CoverArt from './CoverArt.svelte';
+  import BookDetails from './hardcover/BookDetails.svelte';
+  import HardcoverMark from './hardcover/HardcoverMark.svelte';
+  import Sheet from './Sheet.svelte';
+
+  /** The books that were left for another one here, the last at the end. */
+  let trail = $state<string[]>([]);
+  let body = $state<HTMLElement | null>(null);
+
+  const id = $derived($detailsOf);
+  const book = $derived(id === null ? undefined : $library.books[id]);
+  const open = $derived(book !== undefined);
+  const entry = $derived(book && $indexEntries[book.id]);
+  const ebook = $derived(!!book && isEbook(book));
+  const locked = $derived(!!entry?.ebook?.locked);
+  const record = $derived(book && $progressByBook[book.id]);
+  const part = $derived.by(() => {
+    if (!record || record.finished || record.bookPositionMs <= 0) return null;
+    const { ms, totalMs } = progressOf(entry, record);
+    return totalMs > 0 ? Math.min(1, Math.max(0, ms / totalMs)) : null;
+  });
+  const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
+  const related = $derived(book ? relatedBooks({ library: $library, index: $indexEntries }, book) : { series: [], author: [] });
+  const facts = $derived.by(() => {
+    const status = book ? bookStatusText({ index: $indexEntries, progress: $progressByBook }, book) : '';
+    const length = lengthText(entry);
+    if (!length) return status;
+    return status.endsWith(' left') ? `${status} of ${length}` : `${status} · ${length}`;
+  });
+
+  // ---- what Hardcover says
+  const hardcover = getAppContext()?.hardcover;
+  const links = hardcover?.links ?? readable<Record<string, Link>>({});
+  const there = $derived(hardcover && book ? hardcover.stateOf($links[book.id], record) : undefined);
+  /** The book's own words come first. */
+  const own = $derived(plainText(entry?.meta.description));
+  const details = $derived.by(() => {
+    if (!there?.details) return own ? { description: own } : null;
+    return own ? { ...there.details, description: own } : there.details;
+  });
+  const isMatched = $derived(!!there?.match);
+  $effect(() => {
+    if (id !== null && isMatched) void hardcover?.learn(id).catch(() => {}); // what is known of it shows
+  });
+
+  // ---- where it is in Drive
+  let path = $state('');
+  $effect(() => {
+    const asked = id;
+    path = '';
+    if (asked !== null) void findPath(asked).then((found) => void (id === asked && (path = found)));
+  });
+  async function findPath(bookId: string): Promise<string> {
+    const ctx = getAppContext();
+    if (!ctx) return '';
+    try {
+      const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
+      const isOld = (treeId: string): boolean => old.includes(treeId);
+      // Of a folder that is gone, only where nothing else has the book.
+      for (const tree of [...trees.filter((t) => !isOld(t.id)), ...trees.filter((t) => isOld(t.id))]) {
+        const names = pathIn(tree, bookId);
+        if (names) return names.join(' / ');
+      }
+    } catch {
+      // It is left out then.
+    }
+    return '';
+  }
+
+  // ---- open and closed
+  function close(): void {
+    detailsOf.set(null);
+    void returnFocus();
+  }
+  $effect(() => {
+    if ($detailsOf !== null && !open) close();
+    if ($detailsOf === null) trail = [];
+  });
+  onMount(() => {
+    if ($detailsOf === null) dropLeftStep('detailsSheet');
+  });
+  $effect(() => (open ? historyStep('detailsSheet', close) : undefined));
+
+  /** The sheet's step in the browser's history goes first, or it would take away what opens next. */
+  function leave(then: () => void): void {
+    if (history.state?.detailsSheet) window.addEventListener('popstate', () => setTimeout(then), { once: true });
+    else then();
+    close();
+  }
+
+  async function show(bookId: string, back = false): Promise<void> {
+    if (!back && id !== null) trail.push(id);
+    detailsOf.set(bookId);
+    await tick();
+    const sheet = body?.closest('.sheet');
+    if (sheet) sheet.scrollTop = 0;
+    body?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  }
+  const goBack = (): void => void show(trail.pop()!, true);
+  // They get what they need now: once the sheet is closed, it has no book.
+  const toSeries = (seriesId: string): void => leave(() => (location.hash = `#/series/${seriesId}`));
+  const toStatus = (bookId: string): void => leave(() => statusOf.set({ bookId }));
+  const toEdit = (bookId: string): void => leave(() => editingBookId.set(bookId));
+  function start(shown: Book, as?: 'read' | 'listen'): void {
+    leave(() => {
+      // What is said while a book gets ready, or can't be played, stands on the page under the reader.
+      const isRead = isEbook(shown) && as !== 'listen';
+      if (!isRead && parseRoute(location.hash).name === 'read') location.hash = '#/';
+      void openAndShow(shown, as ? { as } : {});
+    });
+  }
+  /** It lies open under this sheet, which has its own Read and Listen. */
+  const isUnder = $derived.by(() => {
+    if (id === null) return false;
+    const route = parseRoute(location.hash);
+    return route.name === 'read' ? route.bookId === id : route.name === 'player' && $controllerState?.bookId === id;
+  });
+</script>
+
+{#snippet row(name: string, books: Book[])}
+  {#if books.length > 0}
+    <section class="details-part" aria-label={name}>
+      <h3>{name}</h3>
+      <div class="shelf-row">
+        {#each books as b (b.id)}
+          <button class="tile" style:--shape={ownShape($coverLooks[b.id], isEbook(b)).toFixed(4)} onclick={() => void show(b.id)} aria-label={`Details of ${b.title}`}>
+            <CoverArt bookId={b.id} title={b.title} ebook={isEbook(b)} class="cover" />
+            <span class="tile-title">{b.title}</span>
+          </button>
+        {/each}
+      </div>
+    </section>
+  {/if}
+{/snippet}
+
+<Sheet {open} side title="Details" onClose={close}>
+  {#if book}
+    <div class="details" bind:this={body}>
+      {#if trail.length > 0}
+        <button class="details-back" onclick={goBack} aria-label={`Back to ${$library.books[trail.at(-1)!]?.title ?? 'the last book'}`}><Icon name="chevron-left" size={16} /> {$library.books[trail.at(-1)!]?.title ?? 'Back'}</button>
+      {/if}
+      <div class="details-top">
+        <CoverArt bookId={book.id} title={book.title} {ebook} class="details-cover" />
+        <div class="details-names">
+          <h2 tabindex="-1">{book.title}</h2>
+          {#if entry?.meta.author}<p>{entry.meta.author}</p>{/if}
+          {#if entry?.meta.narrator}<p>Read by {entry.meta.narrator}</p>{/if}
+          {#if series}
+            <button class="link" onclick={() => toSeries(series.id)}>{series.title}{book.seriesIndex !== null ? `, book ${book.seriesIndex}` : ''}</button>
+          {/if}
+        </div>
+      </div>
+
+      <p class="details-facts">{facts}</p>
+      {#if part !== null}
+        <div class="hero-line details-line" role="img" aria-label={`${Math.floor(part * 100)}% done`}><span style:width={`${(part * 100).toFixed(1)}%`}></span></div>
+      {/if}
+
+      <HardcoverMark bookId={book.id} words class="details-sync" />
+
+      <div class="details-acts">
+        {#if locked || isUnder}
+          <!-- Its status says why it can't be opened; or it is open. -->
+        {:else if ebook && entry?.ebook?.narrated}
+          <button class="primary" onclick={() => start(book, 'read')}><Icon name="book" size={16} /> Read</button>
+          <button class="primary" onclick={() => start(book, 'listen')}><Icon name="headphones" size={16} /> Listen</button>
+        {:else}
+          <button class="primary" onclick={() => start(book)}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : part !== null ? 'Resume' : 'Play'}</button>
+        {/if}
+        {#if hardcover}
+          <button onclick={() => toStatus(book.id)}><Icon name="bookmark" size={16} /> {there?.shelf ? `Status: ${statusName(there.shelf.status)}` : 'Reading status'}</button>
+        {/if}
+        <button onclick={() => toEdit(book.id)}><Icon name="edit" size={16} /> Edit</button>
+      </div>
+
+      {#if details}
+        {#key book.id}<div data-no-drag><BookDetails {details} /></div>{/key}
+      {/if}
+
+      {@render row(`More in ${series?.title ?? 'its series'}`, related.series)}
+      {@render row(`More by ${entry?.meta.author ?? ''}`, related.author)}
+
+      <section class="details-part" aria-label="About the files">
+        <h3>About the files</h3>
+        <dl class="details-files" data-no-drag>
+          {#each fileFacts(book, entry, path) as [name, value] (name)}<dt>{name}</dt><dd>{value}</dd>{/each}
+        </dl>
+      </section>
+    </div>
+  {/if}
+</Sheet>

@@ -16,6 +16,7 @@ import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
 import StatusHost from './ui/components/hardcover/StatusHost.svelte';
 import HardcoverQuestion from './ui/components/hardcover/Question.svelte';
+import DetailsSheet from './ui/components/DetailsSheet.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
 import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
@@ -351,7 +352,8 @@ $effect(() => {
       </div>
     {/await}
   {/if}
-  {#if !booting}<EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
+  {#if !booting}<DetailsSheet />
+  <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>

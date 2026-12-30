@@ -17,6 +17,7 @@ import type { AppContext, Book, Series } from '../../src/ui/stores/app';
 import {
   DEFAULT_SETTINGS,
   coverUrls,
+  detailsOf,
   downloadStates,
   downloadedIds,
   platformHas,
@@ -201,13 +202,9 @@ describe('BookMenu split', () => {
     const tile = screen.getByRole('button', { name: /^Dune,/ });
     await fireEvent.contextMenu(tile);
 
-    // The menu is open: the folder book offers Split, and details are shown.
+    // The menu is open: the folder book offers Split.
     const splitBtn = await screen.findByRole('button', { name: 'Split into separate books' });
     expect(splitBtn).toBeEnabled();
-    expect(screen.getByText('3 files')).toBeInTheDocument();
-    expect(screen.getByText('3 KB')).toBeInTheDocument();
-    expect(screen.getByText('filename')).toBeInTheDocument();
-    expect(await screen.findByText('Audiobooks / Dune')).toBeInTheDocument();
 
     await fireEvent.click(splitBtn);
 
@@ -292,15 +289,12 @@ describe('BookMenu merge (plan 1.6 Task 3)', () => {
 // ---------------------------------------------------------------- menu states
 
 describe('BookMenu applicability and details', () => {
-  it('disables Split and Merge for a single-file book and shows its details', () => {
+  it('disables Split and Merge for a single-file book', () => {
     render(BookMenu, { props: { book: FILE_BOOK } });
     expect(screen.getByRole('button', { name: 'Download (800 MB)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark finished' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeDisabled();
-    expect(screen.getByText('1 file')).toBeInTheDocument();
-    expect(screen.getByText('800 MB')).toBeInTheDocument();
-    expect(screen.getByText('filename')).toBeInTheDocument();
   });
 
   it('enables Split for a multi-part folder book', () => {
@@ -309,13 +303,12 @@ describe('BookMenu applicability and details', () => {
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeDisabled();
   });
 
-  it('enables Merge for a series and shows the metadata source from sidecars', () => {
+  it('enables Merge for a series', () => {
     h.ctx = { local: memStore() } as unknown as AppContext;
     library.set({ rootId: 'root-1', books: { [META_BOOK.id]: { ...META_BOOK, seriesId: SERIES.id } }, series: { [SERIES.id]: SERIES }, top: [] });
     render(BookMenu, { props: { book: META_BOOK, series: SERIES } });
     expect(screen.getByRole('button', { name: 'Merge into one book' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Split into separate books' })).toBeDisabled();
-    expect(screen.getByText('metadata.json')).toBeInTheDocument();
   });
 
   it('labels the download and finished actions from state', () => {
@@ -363,14 +356,16 @@ describe('BookMenu downloads (plan 1.2 Task 12, H3)', () => {
 });
 
 describe('BookMenu layout (plan 1.2 Task 13, L5)', () => {
-  it('shows the title once and keeps details behind Details', () => {
-    render(BookMenu, { props: { book: FILE_BOOK } });
+  it('shows the title once, and Details opens after the menu has gone', async () => {
+    const onClose = vi.fn(() => expect(get(detailsOf)).toBeNull());
+    render(BookMenu, { props: { book: FILE_BOOK, onClose } });
     const nav = screen.getByRole('navigation');
     expect(nav.textContent).not.toContain(FILE_BOOK.title); // the sheet's header has it
-    const summary = screen.getByText('Details');
-    expect(summary.tagName).toBe('SUMMARY');
-    expect(summary.closest('details')).not.toHaveAttribute('open');
     expect(screen.getByRole('button', { name: 'Mark finished' }).querySelector('[aria-hidden="true"]')).not.toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(onClose).toHaveBeenCalled();
+    expect(get(detailsOf)).toBe(FILE_BOOK.id);
+    detailsOf.set(null);
   });
 });
 
