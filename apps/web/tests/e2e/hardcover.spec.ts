@@ -91,7 +91,7 @@ test('Settings connects and disconnects', async ({ page }, { project }) => {
 test('the details of a matched book, and its covers in Edit book', async ({ page }, { project }) => {
   // Hardcover shows its pictures to every page, and lets none have them as data.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGNgYPgPRTAGAB/uAv7c2hK5AAAAAElFTkSuQmCC', 'base64');
-  await page.route('https://assets.hardcover.app/**', (r) => r.fulfill({ contentType: 'image/png', body: png }));
+  await page.route('https://assets.hardcover.app/**', (r) => r.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': 'https://hardcover.app' }, body: png }));
   await gotoDemo(page, { hash: '#/library' });
   await menuOf(page, 'The Lantern Road');
   await page.getByRole('button', { name: 'Reading status' }).click();
