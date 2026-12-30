@@ -2548,6 +2548,8 @@ async function call(note, resumes) {
   await adb('emu', 'gsm', 'cancel', number);
   if (resumes) {
     const again = await untilPlaying();
+    const back = rang.offsetMs - again.from;
+    expect(back > 0 && back <= 5 * SECOND, `it goes on ${back} ms before where it was cut off, not about 3 s`);
     note(`goes on by itself at ${clock(again.from)}`);
     await playsFor(6 * SECOND);
     await key('MEDIA_PAUSE');
