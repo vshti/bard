@@ -83,13 +83,85 @@ describe('the sign-in', () => {
     await hc.disconnect();
     expect(get(hc.account)).toBeNull();
     expect(asked('revoke')).toBe(1);
-    const done = hc.connect(() => {}, new AbortController().signal);
+    const done = hc.connect();
     await wait(6000);
     await done;
     expect(get(hc.account)?.name).toBe('demo_reader');
     const again = make();
     await again.load();
     expect(get(again.account)?.name).toBe('demo_reader');
+  });
+
+  test('goes on in the next page, when Hardcover opened in place of this one', async () => {
+    await hc.disconnect();
+    site.pending = 99;
+    void hc.connect();
+    await wait(6000);
+    const shown = get(hc.connecting);
+    expect(shown).toMatchObject({ isOn: true, code: { code: 'DEMO-CODE' } });
+    // That page is gone, and the reader says yes meanwhile.
+    hc.stop();
+    await wait(60_000);
+    site.pending = 0;
+    const again = make();
+    await again.load();
+    await wait(100);
+    expect(get(again.connecting)).toEqual(shown);
+    await wait(1500);
+    expect(get(again.account)?.name).toBe('demo_reader');
+    expect(get(again.connecting)).toEqual({ isOn: false });
+    expect(asked('device')).toBe(1);
+    again.stop();
+  });
+
+  test('in two tabs brings one yes to both', async () => {
+    await hc.disconnect();
+    site.pending = 2;
+    void hc.connect();
+    await wait(100);
+    const other = make();
+    await other.load();
+    await wait(20_000);
+    expect([get(hc.account)?.name, get(other.account)?.name]).toEqual(['demo_reader', 'demo_reader']);
+    other.stop();
+  });
+
+  test('that was let in, but not who it is, is asked for that at the next start', async () => {
+    await hc.disconnect();
+    site.answers.set('BardMe', () => new Response('{}', { status: 500 }));
+    const done = hc.connect();
+    await wait(6000);
+    await done;
+    expect(get(hc.account)).toBeNull();
+    expect(get(hc.connecting)).toMatchObject({ isOn: false, problem: { why: 'offline' } });
+    site.answers.clear();
+    const again = make();
+    await again.load();
+    await wait(100);
+    expect(get(again.account)?.name).toBe('demo_reader');
+    again.stop();
+  });
+
+  test('that was called off, or came too late, is over', async () => {
+    await hc.disconnect();
+    site.pending = 999;
+    void hc.connect();
+    await wait(6000);
+    await hc.cancelConnect();
+    expect(get(hc.connecting)).toEqual({ isOn: false });
+    const next = make();
+    await next.load();
+    await wait(6000);
+    expect(get(next.connecting)).toEqual({ isOn: false });
+    void next.connect();
+    await wait(100);
+    next.stop();
+    await wait(3_600_000);
+    const later = make();
+    await later.load();
+    await wait(2000);
+    expect(get(later.connecting)).toMatchObject({ isOn: false, problem: { why: 'late' } });
+    later.stop();
   });
 
   test('that Hardcover ended is said, and nothing more is sent', async () => {
@@ -361,7 +433,7 @@ describe('a status that waits', () => {
 
   test("goes to nobody else's shelf, and not after disconnecting", async () => {
     await hc.disconnect();
-    const done = hc.connect(() => {}, new AbortController().signal);
+    const done = hc.connect();
     await wait(6000);
     await done;
     await wait(0);

@@ -58,6 +58,9 @@ export interface BookState {
   details: Details | null;
 }
 
+/** `code`: what the reader says yes to at Hardcover; null until Hardcover has given one. `problem`: why the last try came to nothing. */
+export type Connecting = { isOn: true; code: SignInCode | null } | { isOn: false; problem?: unknown };
+
 export interface Hardcover {
   /** Null: not connected. */
   account: Readable<Account | null>;
@@ -69,7 +72,13 @@ export interface Hardcover {
   /** Why the last thing about a book could not be sent by itself. */
   problems: Readable<Record<string, HardcoverProblem>>;
   stateOf(link: Link | undefined, record: ProgressRecord | undefined): BookState;
-  connect(onCode: (c: SignInCode) => void, signal: AbortSignal): Promise<void>;
+  connecting: Readable<Connecting>;
+  /**
+   * Resolves when it is over, well or not: see `connecting`. It goes on without the screen that began it, and in the
+   * next page when this one goes.
+   */
+  connect(): Promise<void>;
+  cancelConnect(): Promise<void>;
   disconnect(): Promise<void>;
   search(words: string, signal?: AbortSignal): Promise<FoundBook[]>;
   editions(hardcoverId: number, signal?: AbortSignal): Promise<Edition[]>;
@@ -125,6 +134,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
 
   const account = writable<Account | null>(null);
   const signedOut = writable(false);
+  const connecting = writable<Connecting>({ isOn: false });
   const links = writable<Record<string, Link>>({});
   const problems = writable<Record<string, HardcoverProblem>>({});
   /** Books that were begun or finished here since Bard started. */
@@ -326,6 +336,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     (loaded ??= (async () => {
       if (await signIn.isSignedIn()) account.set((await local.get<Account>(ACCOUNT_KEY)) ?? null);
       await store.load();
+      if (!get(account)) void enter((onCode, signal) => signIn.resume(onCode, signal));
     })().catch((e: unknown) => {
       loaded = null;
       throw e;
@@ -370,34 +381,83 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     await sendAll(deps.hasDrive() && (await store.sync()));
   };
 
+  /** Who it is, once Hardcover has let Bard in. */
+  const arrive = async (signal: AbortSignal): Promise<void> => {
+    const user = await whoAmI(ask).catch(async (e: unknown) => {
+      // Without an answer the next start asks again.
+      if (!(e instanceof HardcoverError) || e.why !== 'offline') await signIn.signOut();
+      throw e;
+    });
+    signal.throwIfAborted();
+    const before = await local.get<number>(LAST_USER_KEY);
+    if (before !== undefined && before !== user.id) {
+      for (const id of Object.keys(store.all())) await store.change(id, { there: { status: null }, todo: null, sent: null, asked: null });
+    }
+    await local.set(LAST_USER_KEY, user.id);
+    await local.set(ACCOUNT_KEY, user);
+    await signIn.settled();
+    account.set(user);
+    signedOut.set(false);
+    problems.set({});
+    vain.clear();
+    void sync();
+  };
+
+  let entering: { stop: AbortController; run: Promise<void> } | null = null;
+  const isRunning = (stop: AbortController): boolean => entering?.stop === stop;
+  const enter = (begin: (onCode: (c: SignInCode) => void, signal: AbortSignal) => Promise<boolean>): Promise<void> => {
+    if (entering) return entering.run;
+    const stop = new AbortController();
+    const show = (c: Connecting): void => {
+      if (!stop.signal.aborted) connecting.set(c);
+    };
+    const run = (async () => {
+      try {
+        if (await begin((code) => show({ isOn: true, code }), stop.signal)) {
+          stop.signal.throwIfAborted();
+          await arrive(stop.signal);
+        }
+        show({ isOn: false });
+      } catch (problem) {
+        show({ isOn: false, problem });
+      } finally {
+        if (isRunning(stop)) entering = null;
+      }
+    })();
+    entering = { stop, run };
+    return run;
+  };
+  const leaveOff = (): void => {
+    entering?.stop.abort();
+    entering = null;
+    connecting.set({ isOn: false });
+  };
+
   return {
     account,
     signedOut,
+    connecting,
     links,
     question,
     problems,
     stateOf,
 
-    async connect(onCode, signal) {
-      await signIn.signIn(onCode, signal);
-      const user = await whoAmI(ask).catch(async (e: unknown) => {
-        await signIn.signOut();
-        throw e;
+    connect() {
+      if (!entering) connecting.set({ isOn: true, code: null });
+      return enter(async (onCode, signal) => {
+        // Let in before, but it was never learned who it is.
+        if (!(await signIn.resume(onCode, signal))) await signIn.signIn(onCode, signal);
+        return true;
       });
-      const before = await local.get<number>(LAST_USER_KEY);
-      if (before !== undefined && before !== user.id) {
-        for (const id of Object.keys(store.all())) await store.change(id, { there: { status: null }, todo: null, sent: null, asked: null });
-      }
-      await local.set(LAST_USER_KEY, user.id);
-      await local.set(ACCOUNT_KEY, user);
-      account.set(user);
-      signedOut.set(false);
-      problems.set({});
-      vain.clear();
-      void sync();
+    },
+
+    async cancelConnect() {
+      leaveOff();
+      if (!get(account)) await signIn.signOut(); // the yes may have come just now
     },
 
     async disconnect() {
+      leaveOff();
       account.set(null);
       signedOut.set(false);
       await local.del(ACCOUNT_KEY);
@@ -529,6 +589,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     stop() {
       for (const { timer } of resting.values()) clearTimeout(timer);
       resting.clear();
+      leaveOff();
     },
   };
 }

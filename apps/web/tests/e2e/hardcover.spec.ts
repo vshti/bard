@@ -88,6 +88,19 @@ test('Settings connects and disconnects', async ({ page }, { project }) => {
   await expect(page.getByRole('button', { name: 'Connect to Hardcover' })).toBeVisible();
 });
 
+test('connecting goes on while Settings is left', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/settings' });
+  await page.evaluate(() => ((window as unknown as { __demo: { hardcover: { pending: number } } }).__demo.hardcover.pending = 999));
+  await page.getByRole('button', { name: 'Connect to Hardcover' }).click();
+  await expect(page.getByText('DEMO-CODE')).toBeVisible();
+  await page.evaluate(() => (location.hash = '#/library'));
+  await expect(page.getByText('DEMO-CODE')).toHaveCount(0);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await expect(page.getByText('DEMO-CODE')).toBeVisible();
+  await page.evaluate(() => ((window as unknown as { __demo: { hardcover: { pending: number } } }).__demo.hardcover.pending = 0));
+  await expect(page.getByText('Connected as demo_reader')).toBeVisible();
+});
+
 test('the details of a matched book, and its covers in Edit book', async ({ page }, { project }) => {
   // Hardcover shows its pictures to every page, and lets none have them as data.
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEElEQVR4nGNgYPgPRTAGAB/uAv7c2hK5AAAAAElFTkSuQmCC', 'base64');
