@@ -73,12 +73,11 @@ test('an ebook is read, searched and dressed under the policy, without one repor
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
   await expect.poll(() => pageText(page)).toContain('Map of the Sound');
-  await page.getByRole('button', { name: 'Pinned pages' }).click();
+  await page.getByRole('button', { name: 'Show side panel' }).click();
+  await page.getByRole('tab', { name: 'Pinned' }).click();
   await page.getByRole('button', { name: 'Pin this page' }).click();
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Pinned pages' }).click();
   await expect(page.getByRole('region', { name: 'Pinned pages' })).toBeVisible();
-  await page.mouse.click(400, 300);
+  await page.getByRole('button', { name: 'Close side panel' }).click();
   await page.getByRole('button', { name: 'Search' }).click();
   await page.getByRole('searchbox').fill('Marit untied');
   await page.locator('.reader-hit').first().click();

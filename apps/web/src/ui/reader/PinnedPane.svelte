@@ -13,6 +13,7 @@
 
   let {
     opened,
+    docked = false,
     pins,
     look,
     createView,
@@ -24,6 +25,8 @@
     onUsed,
   }: {
     opened: OpenedBook;
+    /** In the side panel, which has a name and a cross of its own. */
+    docked?: boolean;
     /** The last used first. */
     pins: Bookmark[];
     look: Drawn;
@@ -79,14 +82,14 @@
 
 <svelte:document onvisibilitychange={() => (isHidden = document.visibilityState === 'hidden')} />
 
-<section class="reader-pane" aria-label="Pinned pages">
+<section class={docked ? 'reader-docked' : 'reader-pane'} aria-label="Pinned pages">
   <div class="reader-pane-head">
     <div class="reader-tabs" role="tablist" aria-label="Pinned pages">
       {#each pins as p (p.id)}
         <button role="tab" aria-selected={p.id === pinId} onclick={() => (chosen = p.id)}>{p.name || p.note || 'Pinned page'}</button>
       {/each}
     </div>
-    <button class="reader-icon" aria-label="Close pinned page" onclick={onClose}><Icon name="close" size={20} /></button>
+    {#if !docked}<button class="reader-icon" aria-label="Close pinned page" onclick={onClose}><Icon name="close" size={20} /></button>{/if}
   </div>
   <div class="reader-pane-page" role="tabpanel">
     <div class="reader-pane-view" bind:this={host} style:height={`${100 / scale}%`} style:transform={scale > 1 ? `scale(${scale})` : null}></div>

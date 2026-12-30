@@ -724,3 +724,59 @@ describe('a narrated book', () => {
     expect(leave).toHaveBeenCalledOnce();
   });
 });
+
+/** Plan 6.1: jsdom's window is 1024 x 768, so there is room for them. */
+describe('panels beside the page', () => {
+  const resize = async (width: number, height: number): Promise<void> => {
+    Object.assign(window, { innerWidth: width, innerHeight: height });
+    await fireEvent(window, new Event('resize'));
+  };
+  afterEach(() => resize(1024, 768));
+  const side = () => screen.queryByRole('complementary', { name: 'Side panel' });
+
+  it('take the focus when they open, and the page when a place was picked', async () => {
+    await read();
+    await press('Show side panel');
+    await vi.waitFor(() => expect(screen.getByRole('tab', { name: 'Contents' })).toHaveFocus());
+    await fireEvent.click(within(side()!).getByRole('button', { name: /^Two/ }));
+    expect(document.querySelector('.reader-page')!.contains(document.activeElement)).toBe(true);
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(1)));
+  });
+
+  it('leave the keys that scroll a list to it, and the others to the page', async () => {
+    await read();
+    await press('Show side panel');
+    const row = within(side()!).getByRole('button', { name: /^Two/ });
+    await fireEvent.keyDown(row, { key: 'PageDown' });
+    expect(view.next).not.toHaveBeenCalled();
+    await fireEvent.keyDown(row, { key: 'ArrowRight' });
+    expect(view.right).toHaveBeenCalledOnce();
+    await fireEvent.keyDown(screen.getByRole('tab', { name: 'Contents' }), { key: 'ArrowLeft', altKey: true });
+    expect(screen.getByRole('tab', { name: 'Contents' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('stay while a keyboard on the screen makes the window lower, and not when it is turned', async () => {
+    await read();
+    await press('Show side panel');
+    await fireEvent.click(screen.getByRole('tab', { name: 'Search' }));
+    const field = within(side()!).getByRole('searchbox');
+    field.focus();
+    await resize(1024, 400);
+    expect(field).toHaveFocus();
+    await resize(400, 768);
+    expect(side()).toBeNull();
+  });
+
+  it('take over what lay over the page when the window grows', async () => {
+    await local.set('reading-panels', { left: true, tab: 'search', right: false, last: 'left' });
+    await resize(600, 768);
+    await read();
+    await press('Bookmarks');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await resize(1024, 768);
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('tab', { name: 'Bookmarks' })).toHaveAttribute('aria-selected', 'true');
+    await fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(view.right).toHaveBeenCalledOnce();
+  });
+});
