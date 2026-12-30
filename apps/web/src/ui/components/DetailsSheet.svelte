@@ -15,7 +15,7 @@
   import { bookStatusText, progressOf } from '../libraryView';
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
-  import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, indexEntries, library, openAndShow, progressByBook, statusOf } from '../stores/app';
+  import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, hiddenBooks, indexEntries, library, shownLibrary, openAndShow, progressByBook, statusOf } from '../stores/app';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
   import BookDetails from './hardcover/BookDetails.svelte';
@@ -38,8 +38,8 @@
     const { ms, totalMs } = progressOf(entry, record);
     return totalMs > 0 ? Math.min(1, Math.max(0, ms / totalMs)) : null;
   });
-  const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
-  const related = $derived(book ? relatedBooks({ library: $library, index: $indexEntries }, book) : { series: [], author: [] });
+  const series = $derived(book?.seriesId ? $shownLibrary.series[book.seriesId] : undefined);
+  const related = $derived(book ? relatedBooks({ library: $shownLibrary, index: $indexEntries }, book) : { series: [], author: [] });
   const facts = $derived.by(() => {
     const status = book ? bookStatusText({ index: $indexEntries, progress: $progressByBook }, book) : '';
     const length = lengthText(entry);
@@ -128,6 +128,22 @@
       void openAndShow(shown, as ? { as } : {});
     });
   }
+  const isHidden = $derived(id !== null && $hiddenBooks.has(id));
+  let failed = $state(false);
+  $effect(() => {
+    void id;
+    failed = false;
+  });
+  /** A hidden book's sheet closes, for the page to show Undo. One brought back stays open: it can be played now. */
+  async function setHidden(bookId: string, hidden: boolean): Promise<void> {
+    failed = false;
+    try {
+      await getAppContext()?.services.setHidden([bookId], hidden);
+      if (hidden) close();
+    } catch {
+      failed = true;
+    }
+  }
   /** It lies open under this sheet, which has its own Read and Listen. */
   const isUnder = $derived.by(() => {
     if (id === null) return false;
@@ -178,7 +194,9 @@
       <HardcoverMark bookId={book.id} words class="details-sync" />
 
       <div class="details-acts">
-        {#if locked || isUnder}
+        {#if isHidden}
+          <button class="primary" onclick={() => void setHidden(book.id, false)}><Icon name="eye" size={16} /> Bring back to Bard</button>
+        {:else if locked || isUnder}
           <!-- Its status says why it can't be opened; or it is open. -->
         {:else if ebook && entry?.ebook?.narrated}
           <button class="primary" onclick={() => start(book, 'read')}><Icon name="book" size={16} /> Read</button>
@@ -190,7 +208,12 @@
           <button onclick={() => toStatus(book.id)}><Icon name="bookmark" size={16} /> {there?.shelf ? `Status: ${statusName(there.shelf.status)}` : 'Reading status'}</button>
         {/if}
         <button onclick={() => toEdit(book.id)}><Icon name="edit" size={16} /> Edit</button>
+        {#if !isHidden && !isUnder}
+          <button onclick={() => void setHidden(book.id, true)}><Icon name="eye-off" size={16} /> Hide</button>
+        {/if}
       </div>
+
+      {#if failed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 
       {#if details}
         {#key book.id}<div data-no-drag><BookDetails {details} /></div>{/key}

@@ -15,6 +15,7 @@
     getAppContext,
     indexEntries,
     library,
+    shownLibrary,
     openAndShow,
     platformHas,
     progressByBook,
@@ -23,6 +24,7 @@
     type Series,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
+  import { allSeriesBooks } from '../libraryView';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
@@ -120,6 +122,18 @@
     statusOf.set({ bookId: id });
   }
 
+  let hideFailed = $state(false);
+  /** One that can't be stored leaves the menu open, to say so. */
+  async function hide(ids: string[]): Promise<void> {
+    hideFailed = false;
+    try {
+      await getAppContext()?.services.setHidden(ids, true);
+      onClose?.();
+    } catch {
+      hideFailed = true;
+    }
+  }
+
   // Plan 1.1 Task 9: saveOverrides rethrows when Drive can't be read; say so
   // and change nothing rather than rebuilding from a guess.
   let overrideError = $state('');
@@ -196,6 +210,14 @@
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
 
+{#snippet hideItem(ids: string[], what: string)}
+  <!-- Not over the player of the book. -->
+  {#if !playerControls}
+    <button class="bm-item" onclick={() => void hide(ids)}><span class="bm-icon"><Icon name="eye-off" size={18} /></span>{what}</button>
+    {#if hideFailed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
+  {/if}
+{/snippet}
+
 {#snippet controlsItems()}
   {#if playerControls}
     <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
@@ -229,6 +251,7 @@
       {@render finishItem()}
     {/if}
     {@render editItem(book.id)}
+    {@render hideItem([book.id], 'Hide from Bard')}
     {@render controlsItems()}
   {:else}
     {#if book}
@@ -247,9 +270,11 @@
       {/if}
       {@render finishItem()}
       {@render editItem(book.id)}
+      {@render hideItem([book.id], 'Hide from Bard')}
     {/if}
     {#if series}
       <p class="bm-sub">{seriesCountText}</p>
+      {#if !book}{@render hideItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id), 'Hide series from Bard')}{/if}
     {/if}
     {@render controlsItems()}
     <button class="bm-item" disabled={!splitApplies} onclick={() => void doSplit()}>

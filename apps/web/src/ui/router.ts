@@ -17,6 +17,7 @@ export type Route =
   | { name: 'downloads' }
   | { name: 'settings' }
   | { name: 'folders' }
+  | { name: 'hidden' }
   | { name: 'player' }
   | { name: 'read'; bookId: string };
 
@@ -38,7 +39,7 @@ export function parseRoute(hash: string): Route {
     case 'downloads':
       return { name: 'downloads' };
     case 'settings':
-      return { name: parts[1] === 'folders' ? 'folders' : 'settings' };
+      return { name: parts[1] === 'folders' || parts[1] === 'hidden' ? parts[1] : 'settings' };
     case 'player':
       return { name: 'player' };
     case 'read': {
