@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Plan 8: what a sentence means and how the story got there, and more questions about it. */
+  /** Plan 8: what a sentence means and how the story got there, or where the story was; and more questions about it. */
   import { tick } from 'svelte';
   import { readable } from 'svelte/store';
   import { isSmall, providerOf, type Explaining, type ExplainStep, type ExplainWhy, type Provider, type Turn } from '../../app/explain';
@@ -10,6 +10,7 @@
     open,
     explaining,
     isMissing = false,
+    isRecap = false,
     onClose,
   }: {
     open: boolean;
@@ -17,6 +18,8 @@
     explaining: Explaining | null;
     /** The text of the page can't be read. */
     isMissing?: boolean;
+    /** Known before `explaining` is there. */
+    isRecap?: boolean;
     onClose: () => void;
   } = $props();
 
@@ -34,7 +37,7 @@
     key: () => `${who.from} doesn’t accept your ${who.it} key. You can add another one in Settings.`,
     'used-up': () => `Today’s free questions are used up. This one is kept: ask again after ${hour()}.`,
     credit: () => 'Claude didn’t take the question. Most often that means your API credit is used up, or a spending limit is reached: the Claude Console shows it. This question is kept.',
-    blocked: () => `${who.it} gives no answer about this passage. That can happen with violent scenes, or when an answer comes too close to the book’s own words.`,
+    blocked: () => `${who.it} gives no answer about this ${isRecap ? 'story' : 'passage'}. That can happen with violent scenes, or when an answer comes too close to the book’s own words.`,
     busy: () => `${who.it} is busy. Try again in a minute.`,
     offline: () => `${who.from} didn’t answer. Try again with a connection.`,
     place: () => 'Google doesn’t offer Gemini’s free plan where you are.',
@@ -53,7 +56,7 @@
       case 'asking': return `Asking ${who.it}…`;
       case 'waiting': return `${who.from} wants a short break between questions…`;
       case 'failed': return WHY[$step.why]();
-      default: return unanswered ? (unanswered.question ? `“${unanswered.question}” has no answer yet.` : 'This sentence has no answer yet.') : '';
+      default: return unanswered ? (unanswered.question ? `“${unanswered.question}” has no answer yet.` : isRecap ? 'There is no recap yet.' : 'This sentence has no answer yet.') : '';
     }
   });
 
@@ -78,9 +81,9 @@
   const latest = $derived($turns.filter((t) => t.question !== null).at(-1) ?? null);
 </script>
 
-<Sheet {open} title="Explain" {onClose}>
+<Sheet {open} title={isRecap ? 'Where was I?' : 'Explain'} {onClose}>
   <div class="explain" tabindex="-1" bind:this={sheet}>
-    {#if explaining}<blockquote class="explain-sentence">{explaining.sentence}</blockquote>{/if}
+    {#if explaining && !isRecap}<blockquote class="explain-sentence">{explaining.sentence}</blockquote>{/if}
     {#each $turns as turn (turn.at)}
       {#if turn.question !== null}
         {#if turn === latest}<h3 class="explain-asked" tabindex="-1" bind:this={last}>{turn.question}</h3>{:else}<h3 class="explain-asked">{turn.question}</h3>{/if}
@@ -88,12 +91,18 @@
       {#if turn.answer}
         <p class={turn.question === null ? 'explain-first' : ''}>{turn.answer.text}</p>
         {#if turn.answer.how}
-          <h3 class="reader-group">How it came to this</h3>
+          <h3 class="reader-group">{isRecap ? 'The story so far' : 'How it came to this'}</h3>
           <ol class="explain-how">
             {#each turn.answer.how as { where, text }, i (i)}<li>{#if where}<b>{where}</b>{/if}{text}</li>{/each}
           </ol>
         {/if}
         {#if turn.answer.matters}<h3 class="reader-group">Why it matters</h3><p>{turn.answer.matters}</p>{/if}
+        {#if turn.answer.people}
+          <h3 class="reader-group">Who is who</h3>
+          <ul class="explain-how">
+            {#each turn.answer.people as { name, text }, i (i)}<li><b>{name}</b>{text}</li>{/each}
+          </ul>
+        {/if}
         {#if turn.answer.open}<h3 class="reader-group">Not told yet</h3><p>{turn.answer.open}</p>{/if}
         {#if turn.isThin}<p class="word-source">Bard has no notes on part of the story, so this may miss something.</p>{/if}
         {#if turn.model && isSmall(turn.model)}<p class="word-source">From {NAMES[providerOf(turn.model)].it}’s smaller model: the larger one {providerOf(turn.model) === 'gemini' ? 'was busy, or used up for today' : 'was busy, or gave no answer'}.</p>{/if}

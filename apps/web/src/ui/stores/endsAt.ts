@@ -20,11 +20,17 @@ const now: Readable<number> = readable(Date.now(), (set) => {
 /** One for each line that shows it. Empty when there is nothing to say; on e-ink also in a pause, as each change is a flicker. */
 export function createEndsAt(): Readable<(leftMs: number) => string> {
   let shown = 0;
-  return derived([drawnState, eInk, now], ([$state, $ink]) => (leftMs: number): string => {
-    const ahead = leftMs / ($state?.speed || 1);
-    if (!$state || ahead < 1_000 || ahead > MOST_AHEAD_MS || ($ink && !$state.playing)) return '';
-    const end = Date.now() + ahead;
-    if (Math.abs(end - shown) > SAME_END_MS) shown = end;
-    return clockTime(shown);
+  /** An e-ink screen draws the place once a minute: the time left is as old as that, and goes with the time it had then. */
+  let drawn: unknown;
+  let drawnMs = 0;
+  return derived([drawnState, eInk, now], ([$state, $ink]) => {
+    if ($state !== drawn || !$ink) [drawn, drawnMs] = [$state, Date.now()];
+    return (leftMs: number): string => {
+      const ahead = leftMs / ($state?.speed || 1);
+      if (!$state || ahead < 1_000 || ahead > MOST_AHEAD_MS || ($ink && !$state.playing)) return '';
+      const end = ($ink ? drawnMs : Date.now()) + ahead;
+      if (Math.abs(end - shown) > SAME_END_MS) shown = end;
+      return clockTime(shown);
+    };
   });
 }

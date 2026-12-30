@@ -26,7 +26,7 @@
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition, bookUnits, placeAt } from './position';
-  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
+  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, progressByBook, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
@@ -54,6 +54,7 @@
   import WordSheet from './WordSheet.svelte';
   import ExplainSheet from './ExplainSheet.svelte';
   import type { Explaining } from '../../app/explain';
+  import { awayText, isLongAgo, LEAST_READ, RECAP_STAYS_TURNS } from './recap';
   import './reader.css';
 
   let {
@@ -131,6 +132,8 @@
   /** Plan 8: of the word's sentence. */
   let explaining = $state.raw<Explaining | null>(null);
   let isTextMissing = $state(false);
+  /** It is the story so far that is asked for, not a sentence. */
+  let isRecap = $state(false);
   const canExplain = ctx.explain?.hasKey ?? readable(false);
   let footnote = $state.raw<Note | null>(null);
   let picture = $state.raw<{ src: string; alt: string } | null>(null);
@@ -183,6 +186,7 @@
           throw new Error('This chapter is not here');
         }
         backTo = null;
+        if (offer) offer = { ...offer, place: text(p) };
       };
       void ctx.fonts?.load();
       const [seen, mine, beside, now, make] = await Promise.all([
@@ -343,7 +347,7 @@
   /** The word stays marked for as long as its meaning is asked for. */
   /** The picture that is open is the one of the word, not one of the book. */
   let ofWord = $state(false);
-  const isAsking = $derived(!!word.place && (layer === 'word' || layer === 'explain' || (layer === 'picture' && ofWord)));
+  const isAsking = $derived(!!word.place && (layer === 'word' || (layer === 'explain' && !isRecap) || (layer === 'picture' && ofWord)));
   $effect(() => (isAsking ? () => view?.mark(null) : undefined));
 
   function onOnline(): void {
@@ -396,6 +400,7 @@
     if (why !== 'turn') return;
     controls = false;
     counted = s.place;
+    if (offer && ++offer.turns > RECAP_STAYS_TURNS) offer = null;
     if (said.playing) backTo = null; // the way back is the one to the narrator
     if (backTo) backTo = ++turnsSince > BACK_STAYS_TURNS ? null : { ...backTo, canStay: false };
     void opened?.place.turned({ place: filed(s.place), atEnd: s.atEnd }).catch(() => {});
@@ -658,6 +663,7 @@
   async function explain(place: TextPlace): Promise<void> {
     explaining = null;
     isTextMissing = false;
+    isRecap = false;
     layer = 'explain';
     const held = word;
     const isStill = (): boolean => !gone && word === held && layer === 'explain';
@@ -666,6 +672,40 @@
       if (!isStill()) return;
       explaining = it;
       view?.mark(it.place, it.length);
+    } catch {
+      if (isStill()) isTextMissing = true;
+    }
+  }
+
+  // ---- "Where was I?"
+
+  /** `place`: where they had stopped. Not where they look now: that can be the end of the book, for its list of people. */
+  let offer = $state.raw<{ says: string; place: TextPlace; turns: number } | null>(null);
+  let offeredFor = 0;
+  $effect(() => {
+    const { drive, bar } = placeState;
+    // Until Drive has answered, they may have read yesterday on another device.
+    if (!shown || drive !== 'asked' || bar?.kind === 'elsewhere') return;
+    untrack(() => {
+      const since = opened?.place.readBefore;
+      const now = Date.now();
+      if (!since || since === offeredFor || !isLongAgo(since, now) || !counted || $progressByBook[bookId]?.finished) return;
+      if (unitsAt(counted, chapters.list) < LEAST_READ) return;
+      offeredFor = since;
+      offer = { says: awayText(since, now), place: counted, turns: 0 };
+    });
+  });
+
+  async function tellWhereIWas(): Promise<void> {
+    const { place } = offer!;
+    explaining = null;
+    isTextMissing = false;
+    isRecap = true;
+    layer = 'explain';
+    const isStill = (): boolean => !gone && isRecap && layer === 'explain';
+    try {
+      const it = await ctx.explain!.recap(opened!, place, bookLanguage());
+      if (isStill()) explaining = it;
     } catch {
       if (isStill()) isTextMissing = true;
     }
@@ -1189,6 +1229,13 @@
         onDone={() => host.focus({ preventScroll: true })}
       />
       <NextBar reading={bookId} onDone={() => host.focus({ preventScroll: true })} />
+      {#if offer && controls && $canExplain && !said.playing && !skim && !placeState.bar}
+        <div class="reader-bar reader-recap" role="group" aria-label="After a while away">
+          <span>{offer.says}</span>
+          <button class="reader-strong" aria-haspopup="dialog" onclick={() => void tellWhereIWas()}>Where was I?</button>
+          <button aria-label="Dismiss" onclick={() => answer(() => { offer = null; host.focus({ preventScroll: true }); })}><Icon name="close" size={18} /></button>
+        </div>
+      {/if}
       {#snippet back()}
         {#if isAway}
           <button class="reader-back" onclick={() => void toNarrator()}><Icon name="undo" size={20} />Back to narrator</button>
@@ -1351,7 +1398,7 @@
       />
     {/if}
     {#if $canExplain}
-      <ExplainSheet open={layer === 'explain'} {explaining} isMissing={isTextMissing} onClose={() => (layer = null)} />
+      <ExplainSheet open={layer === 'explain'} {explaining} {isRecap} isMissing={isTextMissing} onClose={() => (layer = null)} />
     {/if}
     {#if footnote}
       <NoteSheet open={layer === 'note'} note={footnote} onGoTo={() => pick(() => footnote && jump(footnote.place))} onClose={() => (layer = null)} />

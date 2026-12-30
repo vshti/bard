@@ -61,7 +61,7 @@
 
 <section class="set-part">
   <h3>Explain</h3>
-  <p class="set-note">Hold a word in an ebook and choose “Explain”: Gemini or Claude tells you what the sentence means and how the story got there, from what you have read so far.</p>
+  <p class="set-note">Hold a word in an ebook and choose “Explain”: Gemini or Claude tells you what the sentence means and how the story got there, from what you have read so far. When you open an ebook after three weeks or more, “Where was I?” offers the story up to your place.</p>
   <div class="stats-kinds explain-who" role="group" aria-label="Who explains">
     {#each BOTH as p (p)}<button aria-pressed={shown === p} disabled={checking} onclick={() => void pick(p)}>{NAMES[p].it}</button>{/each}
   </div>
@@ -92,10 +92,10 @@
     {/if}
   {/if}
   {#if shown === 'claude'}
-    <p class="set-note">Claude costs money, from your API credit: about 5 to 20 US cents for a question, more the further you are in a book, and a few cents for the notes on a whole book.</p>
+    <p class="set-note">Claude costs money, from your API credit: about 5 to 20 US cents for a question or a recap, more the further you are in a book, and a few cents for the notes on a whole book.</p>
   {/if}
   <p class="set-note">
-    The key stays on this device and is sent only to {who.from}. Each chapter that you finish goes to {who.it} once, for notes; a question goes with the pages before it and some earlier scenes.
+    The key stays on this device and is sent only to {who.from}. Each chapter that you finish goes to {who.it} once, for notes; a question goes with the pages before it and some earlier scenes, a recap with the pages before your place.
     {#if shown === 'gemini'}
       On the free plan Google may use these texts to improve its products, and people there may read them.
     {:else}

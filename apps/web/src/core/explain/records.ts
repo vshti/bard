@@ -21,6 +21,8 @@ export interface Answer {
   text: string;
   how?: Array<{ where: string; text: string }>;
   matters?: string;
+  /** Of a recap: who they have to know again. */
+  people?: Array<{ name: string; text: string }>;
   open?: string;
 }
 export interface Turn {
@@ -35,6 +37,7 @@ export interface Turn {
   at: string;
 }
 export interface Talk {
+  /** '': a recap up to `place`, not a sentence. */
   sentence: string;
   place: TextPlace;
   turns: Turn[];
@@ -54,6 +57,7 @@ const isAnswer = (x: unknown): x is Answer =>
   isDict(x) &&
   typeof x.text === 'string' &&
   (x.how === undefined || (Array.isArray(x.how) && x.how.every((h) => isDict(h) && typeof h.where === 'string' && typeof h.text === 'string'))) &&
+  (x.people === undefined || (Array.isArray(x.people) && x.people.every((p) => isDict(p) && typeof p.name === 'string' && typeof p.text === 'string'))) &&
   [x.matters, x.open].every((t) => t === undefined || typeof t === 'string');
 const isTurn = (x: unknown): x is Turn => isDict(x) && (x.question === null || typeof x.question === 'string') && (x.answer === null || isAnswer(x.answer)) && typeof x.at === 'string';
 const isTalk = (x: unknown): x is Talk =>
