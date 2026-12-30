@@ -47,6 +47,12 @@ export class DesktopPlayer extends WebPlayer {
       .catch(() => {});
   }
 
+  /** Until the length of the new file is known, that of the one before would be wrong. */
+  override async load(...what: Parameters<WebPlayer['load']>): Promise<void> {
+    await super.load(...what);
+    this.showPlace({ duration: 0, position: 0, playbackRate: 1 });
+  }
+
   override setActionHandlers(h: PlayerActionHandlers): void {
     this.handlers = h;
   }

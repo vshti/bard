@@ -57,7 +57,9 @@ jobs:
       - name: The demo app
         run: pnpm -C apps/windows demo
       - name: The tests
-        run: cargo test --locked --features demo
+        run: |
+          mkdir -p dist # the page isn't tried here, but it has to be somewhere
+          cargo test --locked --features demo
         working-directory: apps/windows
       - name: Drive the demo app
         run: node apps/windows/scripts/check.mjs apps/windows/target/debug/bard.exe

@@ -107,6 +107,7 @@ export class WebPlayer implements PlatformPlayer {
       const at = this.withinAudio(offsetMs);
       // Forward past the end from its last seconds: that must not go back.
       this.audio.currentTime = (at < offsetMs ? Math.max(at, Math.min(this.where()?.offsetMs ?? at, offsetMs)) : at) / 1000;
+      this.updatePositionState();
       return;
     }
     const wasPlaying = this.state === 'playing';
@@ -123,6 +124,7 @@ export class WebPlayer implements PlatformPlayer {
     this.rate = rate;
     this.audio.playbackRate = rate;
     this.rig?.setUserRate(rate);
+    if (this.metadataReady) this.updatePositionState();
   }
 
   /**
@@ -332,6 +334,7 @@ export class WebPlayer implements PlatformPlayer {
         // Seek before metadata is a no-op in some UAs; drop it.
       }
     }
+    this.updatePositionState(); // it may stay paused, and then no tick comes
     if (this.autoResume) {
       this.autoResume = false;
       void this.play().catch(() => this.setState('error'));

@@ -24,7 +24,10 @@ const MOST_UNPACKED: u64 = 2 * MOST_PACKED;
 /// The one that plays, and the one after or before it.
 const MOST_KEPT: usize = 2;
 /// Before the second and the third try, when Drive is out of reach for a moment.
-const AGAIN: [Duration; 2] = [Duration::from_millis(500), Duration::from_millis(2000)];
+const AGAIN: [u64; 2] = [500, 2000];
+/// The same without a connection. The player takes an answer that says no for the end, so it must outlast a change of
+/// Wi-Fi or a PC that wakes up.
+const RECONNECT: [u64; 6] = [500, 1000, 2000, 4000, 8000, 8000];
 
 type Answer = Response<Vec<u8>>;
 type Unpacked = Arc<Mutex<Option<Arc<Vec<u8>>>>>;
@@ -81,6 +84,9 @@ fn content_type(ext: &str) -> &'static str {
 pub fn is_id(id: &str) -> bool {
     (1..=200).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
+
+/// Google can't be reached.
+const NO_LINE: u16 = 504;
 
 /// Why there is no sound.
 struct No(u16);
@@ -144,25 +150,27 @@ impl Streams {
 
     /// Bytes `from` to `to` of a file in Drive, and how long Drive says the file is.
     async fn bytes(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
-        let mut tries = AGAIN.iter();
+        let mut tries = 0;
         loop {
             match self.ask(id, from, to).await {
                 // Drive says 403 also when it is asked too often, but then it can't be told from a real no.
-                Err(No(status)) if status == 429 || status >= 500 => match tries.next() {
-                    Some(wait) => sleep(*wait).await,
-                    None => return Err(No(status)),
-                },
+                Err(No(status)) if status == 429 || status >= 500 => {
+                    let waits: &[u64] = if status == NO_LINE { &RECONNECT } else { &AGAIN };
+                    let Some(ms) = waits.get(tries) else { return Err(No(status)) };
+                    tries += 1;
+                    sleep(Duration::from_millis(*ms)).await;
+                }
                 done => return done,
             }
         }
     }
 
     async fn ask(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
-        let token = |refused| async move { self.tokens.get(refused).await.map_err(|r| No(if r == crate::tokens::Refused::SignIn { 401 } else { 504 })) };
+        let token = |refused| async move { self.tokens.get(refused).await.map_err(|r| No(if r == crate::tokens::Refused::SignIn { 401 } else { NO_LINE })) };
         let once = |token: String| async move {
             let url = format!("{}{id}?alt=media", self.google.files);
             let range = format!("bytes={from}-{to}");
-            self.google.http.get(url).header(AUTHORIZATION, format!("Bearer {token}")).header(RANGE, range).send().await.map_err(|_| No(504))
+            self.google.http.get(url).header(AUTHORIZATION, format!("Bearer {token}")).header(RANGE, range).send().await.map_err(|_| No(NO_LINE))
         };
         let first = token(None).await?;
         let mut res = once(first.clone()).await?;
@@ -179,7 +187,7 @@ impl Streams {
         // Never more than was asked for, whatever comes.
         let most = (to - from + 1) as usize;
         let mut bytes = Vec::new();
-        while let Some(more) = res.chunk().await.map_err(|_| No(504))? {
+        while let Some(more) = res.chunk().await.map_err(|_| No(NO_LINE))? {
             bytes.extend_from_slice(&more);
             if bytes.len() > most {
                 return Err(No(502));
@@ -187,7 +195,7 @@ impl Streams {
         }
         // Drive ends a piece early only at the end of the file.
         if bytes.is_empty() || (bytes.len() < most && said.is_some_and(|size: u64| from + (bytes.len() as u64) < size)) {
-            return Err(No(504));
+            return Err(No(NO_LINE));
         }
         Ok((bytes, said))
     }

@@ -43,18 +43,21 @@ test('Windows hears when it plays and pauses, and nothing of the loading between
   expect(told()).toEqual(['none', 'paused', 'playing', 'paused']);
 });
 
-test('the place goes to Windows in seconds, with the speed', async () => {
+test('the place goes to Windows in seconds, with the speed, also while it is paused', async () => {
   const player = make();
+  const last = () => fake.shell.mediaPlace.mock.calls.at(-1)?.[0];
   player.setRate(1.5);
-  void player.load([BOOK], 0, 5000);
   Object.defineProperty(audios[0]!, 'duration', { value: 60, configurable: true });
+  await player.load([BOOK, BOOK], 0, 5000);
   audios[0]!.dispatchEvent(new Event('loadedmetadata'));
-  await player.play();
-  audios[0]!.dispatchEvent(new Event('playing'));
-  audios[0]!.currentTime = 12;
-  await vi.waitFor(() => expect(fake.shell.mediaPlace).toHaveBeenCalled(), 3000);
-  const last = fake.shell.mediaPlace.mock.calls.at(-1)![0];
-  expect(last).toEqual({ position: 12, duration: 60, rate: 1.5 });
+  expect(last()).toEqual({ position: 5, duration: 60, rate: 1.5 });
+  await player.seek(0, 12_000);
+  expect(last()).toEqual({ position: 12, duration: 60, rate: 1.5 });
+  player.setRate(2);
+  expect(last()!.rate).toBe(2);
+  // Of the next book nothing is known yet.
+  await player.load([{ ...BOOK, fileId: 'f9' }], 0, 0);
+  expect(last()!.duration).toBe(0);
 });
 
 test('the cover goes over once, and one that comes too late not at all', async () => {

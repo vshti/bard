@@ -116,6 +116,10 @@ impl Tokens {
 
     pub async fn signed_in(&self, key: Key, answer: Answer) -> io::Result<()> {
         let mut access = self.access.lock().await;
+        // The browser had it for minutes, and meanwhile another key may have come.
+        if self.key().is_some_and(|k| k.id != key.id || k.secret != key.secret) {
+            return Err(io::Error::other("the key is another one now"));
+        }
         let (Some(token), Some(refresh)) = (answer.access_token, answer.refresh_token) else {
             return Err(io::Error::other("Google's answer has no token"));
         };

@@ -25,6 +25,11 @@ const ID: &str = "io.github.vshti.bard";
 #[cfg(feature = "demo")]
 const ID: &str = "io.github.vshti.bard.demo";
 
+/// Exactly there: Tauri itself looks at neither the port nor what comes before the name.
+fn is_page(url: &url::Url) -> bool {
+    url.origin().ascii_serialization() == PAGE && url.username().is_empty() && url.password().is_none()
+}
+
 /// What WebView2 is started with. The first three are its usual ones here; the media keys are Bard's own (`media.rs`).
 fn browser_args() -> String {
     let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling");
@@ -53,6 +58,40 @@ fn name_this_app() {
     use windows::{Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID, core::HSTRING};
     // SAFETY: only a text is read.
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(ID)) };
+}
+
+/// Windows shuts down, or the listener logs off: the page still gets to save. There is no time to wait for it.
+#[cfg(windows)]
+mod goodbye {
+    use crate::shell::{Event, Shell};
+    use std::sync::OnceLock;
+    use tauri::{AppHandle, Manager, WebviewWindow};
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::WM_QUERYENDSESSION,
+        },
+    };
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    pub fn listen(window: &WebviewWindow) -> tauri::Result<()> {
+        let _ = APP.set(window.app_handle().clone());
+        // SAFETY: on the window's own thread, and the function is there as long as the window.
+        let _ = unsafe { SetWindowSubclass(window.hwnd()?, Some(heard), 1, 0) };
+        Ok(())
+    }
+
+    unsafe extern "system" fn heard(window: HWND, message: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+        if message == WM_QUERYENDSESSION
+            && let Some(app) = APP.get()
+        {
+            app.state::<Shell>().page.tell(Event::Quit);
+        }
+        // SAFETY: handed on as it came.
+        unsafe { DefSubclassProc(window, message, w, l) }
+    }
 }
 
 pub fn run() {
@@ -104,7 +143,7 @@ pub fn run() {
                 .additional_browser_args(&browser_args())
                 // Bard has no other pages: links lead to the browser.
                 .on_navigation(|url| {
-                    let ours = url.as_str().starts_with(PAGE) || matches!(url.scheme(), "tauri" | "about");
+                    let ours = is_page(url);
                     if !ours {
                         shell::open_outside(url.as_str());
                     }
@@ -117,6 +156,7 @@ pub fn run() {
                 .build()?;
             #[cfg(windows)]
             {
+                goodbye::listen(&window)?;
                 let by = app.handle().clone();
                 match media::Session::new(window.hwnd()?, move |press| by.state::<Shell>().press(press)) {
                     Ok(session) => drop(app.state::<Shell>().controls.set(Box::new(session))),
@@ -137,4 +177,16 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("Bard didn't start");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_the_page_itself_is_ours() {
+        let ours = |url: &str| super::is_page(&url.parse().unwrap());
+        assert!(ours("https://tauri.localhost/") && ours("https://tauri.localhost/index.html?a=1#/library"));
+        for other in ["https://tauri.localhost.evil.com/", "https://tauri.localhost@evil.com/", "https://tauri.localhost:8443/", "https://a@tauri.localhost/", "http://tauri.localhost/", "tauri://localhost/", "about:blank", "file:///c:/"] {
+            assert!(!ours(other), "{other}");
+        }
+    }
 }

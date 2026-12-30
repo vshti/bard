@@ -100,6 +100,13 @@ pub fn quit(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let shell = app.state::<Shell>();
+        // As if it was closed first: the page then puts everything away, not only the place.
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.hide();
+            set_seen(&window, false);
+        }
+        // Of a shutdown that was called off.
+        let _ = timeout(Duration::ZERO, shell.saved.notified()).await;
         if shell.page.tell(Event::Quit) {
             let _ = timeout(LAST_SAVE, shell.saved.notified()).await;
         }
@@ -147,6 +154,7 @@ pub fn account(shell: Kept<'_, Shell>) -> Account {
 
 #[tauri::command]
 pub async fn set_key(shell: Kept<'_, Shell>, id: String, secret: String) -> Result<(), String> {
+    give_up_sign_in(shell.clone());
     shell.tokens.set_key(Key { id, secret }).await.map_err(|e| e.to_string())
 }
 
@@ -181,6 +189,7 @@ pub fn give_up_sign_in(shell: Kept<'_, Shell>) {
 
 #[tauri::command]
 pub async fn sign_out(shell: Kept<'_, Shell>) -> Result<(), String> {
+    give_up_sign_in(shell.clone());
     shell.tokens.sign_out().await.map_err(|e| e.to_string())
 }
 
