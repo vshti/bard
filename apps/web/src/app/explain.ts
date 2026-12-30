@@ -1,6 +1,6 @@
 /**
  * Plan 8: explains a sentence of an ebook from what stands before it, with the reader's own key for Gemini or
- * Claude. Nothing is asked without a key. Nothing after the sentence is sent, and no note of a part that isn't read to its end.
+ * Claude, and tells where the story was when they come back after weeks. Nothing is asked without a key. Nothing after the sentence is sent, and no note of a part that isn't read to its end.
  */
 import { derived, get, readonly, writable, type Readable } from 'svelte/store';
 import { AskError, type Asker, type AskWhy, type Provider } from '../core/explain/asking';
@@ -42,6 +42,7 @@ export type ExplainStep =
 
 /** One sentence, and what was asked about it. */
 export interface Explaining {
+  /** '' for a recap. */
   sentence: string;
   place: TextPlace;
   /** How far the sentence goes, in units. */
@@ -71,6 +72,8 @@ export interface Explain {
   forgetKeys(): Promise<void>;
   /** The sentence at this place. What is known of it shows at once; else they are asked. Rejects when the text isn't here. */
   open(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining>;
+  /** The story up to this place, which is not in it. Otherwise as `open`. */
+  recap(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining>;
   /** The reader has turned to this place: a chapter that is finished gets its note. */
   readTo(book: OpenedBook, place: TextPlace): void;
 }
@@ -368,7 +371,18 @@ export function createExplain(deps: ExplainDeps): Explain {
     const at = found < 0 ? text.length - 1 : found;
     const piece = sentenceIn(text, at, language);
     const start = units[piece.from] ?? place.unit;
-    const id = `${place.chapter}:${start}:${shortHash(text.slice(piece.from, piece.to))}`;
+    return talk(book, `${place.chapter}:${start}:${shortHash(text.slice(piece.from, piece.to))}`, { chapter: place.chapter, unit: start }, piece, { text, units }, language, false);
+  }
+
+  async function recap(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining> {
+    const chapter = await textOf(book).chapter(place.chapter); // a picture has no text, and that is fine here
+    const found = chapter.units.findIndex((u) => u >= place.unit);
+    const at = found < 0 ? chapter.text.length : found;
+    return talk(book, `recap:${place.chapter}:${place.unit}`, place, { from: at, to: at }, chapter, language, true);
+  }
+
+  /** The one that there is, or a new one. */
+  function talk(book: OpenedBook, id: string, place: TextPlace, piece: Piece, chapter: ChapterText, language: string, isRecap: boolean): Explaining {
     let mine = talking.get(book);
     if (!mine) talking.set(book, (mine = new Map()));
     const known = mine.get(id);
@@ -376,13 +390,13 @@ export function createExplain(deps: ExplainDeps): Explain {
       if (get(known.step).is === 'failed' && get(known.turns).every((t) => !t.answer)) void known.again();
       return known;
     }
-    const it = talkOf(book, id, { chapter: place.chapter, unit: start }, piece, { text, units }, language);
-    mine.set(id, { ...it.explaining, length: (units[piece.to - 1] ?? start) - start + 1 });
+    const it = talkOf(book, id, place, piece, chapter, language, isRecap);
+    mine.set(id, { ...it.explaining, length: isRecap ? 0 : (chapter.units[piece.to - 1] ?? place.unit) - place.unit + 1 });
     void it.begin();
     return mine.get(id)!;
   }
 
-  function talkOf(book: OpenedBook, id: string, place: TextPlace, piece: Piece, { text: chapterText, units }: ChapterText, language: string): { explaining: Omit<Explaining, 'length'>; begin(): Promise<void> } {
+  function talkOf(book: OpenedBook, id: string, place: TextPlace, piece: Piece, { text: chapterText, units }: ChapterText, language: string, isRecap: boolean): { explaining: Omit<Explaining, 'length'>; begin(): Promise<void> } {
     const bookId = book.book.id;
     const sentence = clean(chapterText.slice(piece.from, piece.to)).trim();
     const turns = writable<Turn[]>([]);
@@ -474,16 +488,18 @@ export function createExplain(deps: ExplainDeps): Explain {
       const from = base + piece.from;
       const before = soFar.text.slice(0, from);
       const border = before.length > MOST_BEFORE ? before.indexOf('\n', before.length - MOST_BEFORE) + 1 : 0;
-      const recentFrom = border || Math.max(0, before.length - MOST_BEFORE);
+      const near = border || Math.max(0, before.length - MOST_BEFORE);
+      // A recap leaves out nothing: all that no note tells of yet goes along as it stands.
+      const recentFrom = isRecap ? Math.min(near, pieces.at(-1)?.to ?? 0) : near;
       met ??= await wordsIn(soFar.text, language);
       const past = get(turns).filter((t) => t.answer && t.at !== turn.at);
       const words = [sentence, ...past.map((t) => t.question ?? ''), turn.question ?? ''].join('\n');
-      const scenes = scenesFor({ text: soFar.text, until: recentFrom, words: met, asked: words, near: before.slice(Math.max(recentFrom, before.length - NEAR)), budget: MOST_SCENES });
+      const scenes = isRecap && turn.question === null ? [] : scenesFor({ text: soFar.text, until: recentFrom, words: met, asked: words, near: before.slice(Math.max(recentFrom, before.length - NEAR)), budget: MOST_SCENES });
       const material: Material = {
         notes: fitNotes(pieces.flatMap((p) => (notes[keyOf(p)] ? [{ where: labelOf(book, soFar, p), note: notes[keyOf(p)]! }] : []))),
         scenes: scenes.map((s) => ({ where: labelOf(book, soFar, s), text: clean(soFar.text.slice(s.from, s.to)).trim() })),
         before: clean(before.slice(recentFrom)),
-        sentence,
+        sentence: isRecap ? null : sentence,
       };
 
       let without: string[] = [];
@@ -553,6 +569,7 @@ export function createExplain(deps: ExplainDeps): Explain {
       return run;
     },
     open,
+    recap,
     readTo(book, place) {
       if (!get(hasKey) || readAt.get(book) === place.chapter) return;
       readAt.set(book, place.chapter);

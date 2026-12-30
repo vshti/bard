@@ -1,7 +1,7 @@
 /** Plan 8: a sentence explained by Gemini or Claude. The demo's have read nothing, but show what they were asked. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
-import { firstCrossing, hold, marked, pageText } from './readerHelpers';
+import { firstCrossing, hold, marked, openEbook, pageText } from './readerHelpers';
 
 let errors: string[] = [];
 test.beforeEach(async ({ page }) => {
@@ -110,4 +110,37 @@ test('it fits a small phone', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Explain' }).click();
   await expect(page.getByLabel('Your question')).toBeVisible();
   expect(await page.evaluate(() => [...document.querySelectorAll('.explain, .explain *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5))).toBe(true);
+});
+
+test('after weeks away: where was I?', async ({ page }) => {
+  await gotoDemo(page, { scenario: 'away' });
+  await addKey(page);
+  await openEbook(page, 'Tidewater');
+  const button = page.getByRole('button', { name: 'Where was I?' });
+  await expect(button).toBeVisible();
+  await expect(page.getByText('Last read 5 weeks ago.')).toBeVisible();
+  // The button to put it away stands beside it, also on a phone.
+  const [tell, away] = await Promise.all([button.boundingBox(), page.getByRole('button', { name: 'Dismiss' }).boundingBox()]);
+  expect(away!.x).toBeGreaterThan(tell!.x + tell!.width - 1);
+  expect(await sent(page)).toHaveLength(0);
+  await button.click();
+  const sheet = page.getByRole('dialog', { name: 'Where was I?' });
+  await expect(sheet.getByRole('heading', { name: 'Who is who' })).toBeVisible();
+  expect(await sent(page)).toHaveLength(1);
+  // They stopped between the sixth and the eighth paragraph of the last chapter.
+  expect((await sent(page))[0]).toContain('[4.6]');
+  expect((await sent(page))[0]).not.toMatch(/\[4\.(8|9|1\d)\]/);
+  expect(await sheet.evaluate((el) => [...el.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(button).toHaveCount(0);
+});
+
+test('not after a day', async ({ page }) => {
+  await gotoDemo(page, { scenario: 'statistics' });
+  await addKey(page);
+  await openEbook(page, 'Tidewater');
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole('button', { name: 'Where was I?' })).toHaveCount(0);
 });
