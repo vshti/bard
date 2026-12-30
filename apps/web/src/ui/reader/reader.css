@@ -1075,31 +1075,40 @@ html.reader-open {
   overflow-wrap: anywhere;
 }
 
-/* ---- panels beside the page (plan 6.1) */
+/* ---- panels beside the page (plan 6.1): cards that float over the page's own colour, in a little of the cover's */
 .reader-side {
+  --edge: 12px;
   position: absolute;
-  inset: 0 auto 0 0;
+  top: calc(var(--edge) + env(safe-area-inset-top));
+  bottom: calc(var(--edge) + env(safe-area-inset-bottom));
+  left: calc(var(--edge) + env(safe-area-inset-left));
   z-index: 1;
   box-sizing: border-box;
-  width: var(--left);
+  width: calc(var(--left) - 2 * var(--edge) - env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
-  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
-  background: var(--bar);
-  border-right: 1px solid var(--line);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: linear-gradient(var(--head, var(--page)), var(--foot, var(--page)));
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.1), 0 10px 28px rgb(0 0 0 / 0.18);
 }
 
 .reader-side.right {
-  inset: 0 0 0 auto;
-  width: var(--right);
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
-  border-right: 0;
-  border-left: 1px solid var(--line);
+  right: calc(var(--edge) + env(safe-area-inset-right));
+  left: auto;
+  width: calc(var(--right) - 2 * var(--edge) - env(safe-area-inset-right));
 }
 
 .reader.full .reader-side {
-  padding-top: max(var(--bars-top), env(safe-area-inset-top));
-  padding-bottom: var(--bars-bottom);
+  top: calc(var(--edge) + max(var(--bars-top), env(safe-area-inset-top)));
+  bottom: calc(var(--edge) + var(--bars-bottom));
+}
+
+html.e-ink .reader-side {
+  border-color: var(--ink);
+  box-shadow: none;
 }
 
 .reader-side-head {
@@ -1110,10 +1119,6 @@ html.reader-open {
   padding: 0 6px 0 10px;
 }
 
-.reader-side-head.end {
-  justify-content: flex-end;
-}
-
 .reader-side-tabs {
   display: flex;
   flex: 1;
@@ -1122,7 +1127,7 @@ html.reader-open {
 
 .reader .reader-side-tabs button {
   flex: 1 1 auto;
-  padding: 0 4px;
+  padding: 0 2px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
@@ -1164,46 +1169,57 @@ html.reader-open {
   color: var(--ink);
 }
 
+.reader .reader-side-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  color: var(--ink-dim);
+}
+
 .reader-voice {
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: center;
-  min-height: 0;
-  padding: 0 20px 20px;
+  min-width: 0;
+  margin-top: 48px;
+  padding: 4px clamp(14px, 5%, 22px) 20px;
+  scrollbar-width: none;
   overflow-y: auto;
   text-align: center;
 }
 
-.reader-voice > :first-child {
-  margin-top: auto;
-}
-
-.reader-voice > :last-child {
-  margin-bottom: auto;
-}
-
 .reader-voice-cover {
-  --high: min(240px, 34vh);
+  --high: min(340px, 60vh - 160px);
   flex: none;
-  width: min(100%, var(--high) * var(--shape));
+  width: min(84%, var(--high) * var(--shape));
   aspect-ratio: var(--shape);
-  border-radius: 8px;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25), 0 10px 26px rgb(0 0 0 / 0.3);
+}
+
+html.e-ink .reader-voice-cover {
+  box-shadow: none;
 }
 
 .reader-voice p {
   margin: 0;
 }
 
+.reader-side .reader-pane-foot button:focus-visible {
+  outline-offset: -4px;
+}
+
 .reader-voice-title {
-  padding: 16px 0 4px;
-  font-size: 18px;
-  font-weight: 600;
+  padding: 22px 0 6px;
+  font: 600 25px/1.2 Georgia, 'Times New Roman', serif;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .reader-voice-chapter {
-  padding-bottom: 20px;
+  padding-bottom: 24px;
   font-size: 14px;
   color: var(--ink-dim);
 }
@@ -1223,9 +1239,15 @@ html.reader-open {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 4px;
+  gap: 8px 2px;
   width: 100%;
   margin-top: 16px;
+}
+
+.reader .reader-voice-tools .reader-play {
+  width: clamp(54px, 22%, 64px);
+  height: auto;
+  aspect-ratio: 1;
 }
 
 /* Below the others. */
@@ -1242,7 +1264,8 @@ html.reader-open {
   display: flex;
   justify-content: space-between;
   width: 100%;
-  padding-top: 12px;
+  margin-top: auto;
+  padding-top: 20px;
   font-size: 13px;
   color: var(--ink-dim);
   font-variant-numeric: tabular-nums;

@@ -17,19 +17,20 @@ describe('where there is room', () => {
 
   it('both where the page keeps its width, else the one opened last', () => {
     const both = with_({ left: true, right: true });
-    expect(panelWidths(both, 1024, 768, true)).toEqual({ left: 320, right: 300 });
-    expect(panelWidths(both, 820, 1180, true)).toEqual({ left: 320, right: 0 });
-    expect(panelWidths({ ...both, last: 'right' }, 820, 1180, true)).toEqual({ left: 0, right: 300 });
+    expect(panelWidths(both, 1024, 768, true)).toEqual({ left: 328, right: 296 });
+    expect(panelWidths(both, 1440, 900, true)).toEqual({ left: 364, right: 332 });
+    expect(panelWidths(both, 820, 1180, true)).toEqual({ left: 364, right: 0 });
+    expect(panelWidths({ ...both, last: 'right' }, 820, 1180, true)).toEqual({ left: 0, right: 332 });
   });
 
   it('no audio for a book without a voice, and the left one shows then', () => {
-    expect(panelWidths(with_({ left: true, right: true, last: 'right' }), 820, 1180, false)).toEqual({ left: 320, right: 0 });
+    expect(panelWidths(with_({ left: true, right: true, last: 'right' }), 820, 1180, false)).toEqual({ left: 364, right: 0 });
   });
 
   it('pinned pages get more room, but never the page’s', () => {
     const pinned = with_({ left: true, tab: 'pinned', right: true });
-    expect(panelWidths(pinned, 1280, 800, true)).toEqual({ left: 420, right: 300 });
-    expect(panelWidths(pinned, 1024, 768, true)).toEqual({ left: 320, right: 300 });
+    expect(panelWidths(pinned, 1280, 800, true)).toEqual({ left: 440, right: 332 });
+    expect(panelWidths(pinned, 1024, 768, true)).toEqual({ left: 328, right: 296 });
     for (let width = 760; width < 2000; width += 10) {
       const { left, right } = panelWidths(pinned, width, 900, true);
       expect(width - left - right).toBeGreaterThanOrEqual(LEAST_PAGE_PX);

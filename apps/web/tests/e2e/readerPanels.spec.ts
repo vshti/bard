@@ -24,8 +24,8 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await button(page, 'Show side panel').click();
   await expect(left(page).getByRole('tab', { name: 'Contents' })).toHaveAttribute('aria-selected', 'true');
   const box = (await page.locator('.reader-page').boundingBox())!;
-  expect(box.x).toBe(320);
-  expect(box.width).toBe(wide - 320);
+  expect(box.x).toBe(364);
+  expect(box.width).toBe(wide - 364);
   await left(page).getByRole('button', { name: /^The First Crossing/ }).click();
   await expect.poll(() => pageText(page)).toContain('Marit untied');
   await expect(left(page).locator('.current')).toContainText('The First Crossing');
@@ -40,7 +40,7 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await left(page).getByRole('tab', { name: 'Pinned' }).click();
   await left(page).getByRole('button', { name: 'Pin this page' }).click();
   await expect(left(page).getByRole('button', { name: 'Go to this page' })).toBeVisible();
-  await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(420);
+  await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(440);
   await still(page);
   await shot(page, 'left-pinned');
 
@@ -82,6 +82,12 @@ test('the voice on the right: before it ever spoke, while it speaks, and paused'
   await expect(right(page).getByRole('button', { name: 'Pause narration' })).toBeVisible();
   await expect.poll(async () => Number(await bar.inputValue())).toBeGreaterThan(start);
   await shot(page, 'right-playing');
+  // They float: a gap on every side of the card.
+  const card = (await right(page).boundingBox())!;
+  const window_ = page.viewportSize()!;
+  expect([card.y, window_.width - card.x - card.width, window_.height - card.y - card.height]).toEqual([12, 12, 12]);
+  const text = (await page.locator('.reader-page').boundingBox())!;
+  expect(card.x - text.x - text.width).toBe(12);
 
   await right(page).getByRole('button', { name: 'Next chapter' }).click();
   await expect(right(page).locator('.reader-voice-chapter')).toHaveText('Fog');
