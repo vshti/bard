@@ -184,7 +184,7 @@ export function installLifecycle(ctx: AppContext): () => void {
     window.addEventListener('pagehide', saveAndFlush);
   }
   window.addEventListener('online', onOnline);
-  const stopQuit = ctx.desktop?.beforeQuit(save);
+  const stopQuit = ctx.desktop?.beforeQuit(async () => void (await Promise.all([save(), ctx.stats?.leave()])));
   const stopReading = watchReading(ctx);
   window.addEventListener('focus', lookAgain);
   const timer = setInterval(lookAgain, LOOK_INTERVAL_MS);

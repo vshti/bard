@@ -1,5 +1,6 @@
 /** The native part of the Android app, as the screens see it. The only import of Capacitor. */
 import { CapacitorHttp, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
 import type { Inside, PlayerState, PlayerTrouble, Silence } from '../types';
@@ -380,6 +381,9 @@ export interface NativeSpot {
   offsetMs: number;
 }
 
+/** Plan 8: what was heard while the native part had the place, for the statistics. `Heard` in `core/stats/listening.ts`. */
+export type NativeHeard = Heard;
+
 /** Why the native part rejects a call, as the `code` of the error. It never says more. */
 export type NativeCode = 'refused' | 'not-on-screen' | 'disk' | 'bad-call' | 'failed' | 'needs-ui' | 'network';
 
@@ -402,6 +406,9 @@ export interface BardPlugin {
   setRate(options: { rate: number }): Promise<void>;
   /** Gives it once. */
   takeNap(): Promise<{ nap: NativeNap | null }>;
+  /** All that is kept, the oldest first. It stays until `dropHeard` is called with `upTo`. */
+  heard(): Promise<{ heard: NativeHeard[]; upTo: number }>;
+  dropHeard(options: { upTo: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
   setEffects(options: { skipSilence: boolean; volumeBoost: boolean }): Promise<void>;
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;

@@ -108,6 +108,11 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       take: async () => napOf((await plugin.takeNap()).nap),
       onBack: (cb) => theLink().on('taken', cb),
     },
+    heard: {
+      take: () => plugin.heard(),
+      drop: (upTo) => plugin.dropHeard({ upTo }),
+      onBack: (cb) => theLink().on('taken', cb),
+    },
     createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
   };
 }

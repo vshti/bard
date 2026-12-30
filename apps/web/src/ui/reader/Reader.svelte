@@ -3,6 +3,8 @@
    * Plan 4.2: an ebook, over the screen it was opened from. The text itself is a `BookView`; this holds what lies
    * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
    */
+  import type { PageCount } from '../../app/stats';
+  import { unitsAt } from '../../core/stats/heardText';
   import { bookKeys } from '../bookKeys';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
@@ -195,6 +197,8 @@
         now.toc.subscribe((t) => (toc = t)),
         now.place.state.subscribe((s) => (placeState = s)),
       );
+      const count = (pageCount = ctx.stats?.open(bookId) ?? null);
+      if (count) stops.push(count.close);
       void loadMarks();
       view = make(host, now, { look: drawn });
       view.onShown(onShown);
@@ -239,6 +243,17 @@
       isReady();
     }
   }
+
+  // ---- for the statistics
+  let pageCount: PageCount | null = null;
+  /** Where a page is in the book is only known once all chapters are counted, which takes a while the first time. */
+  function countPage(isStep: boolean): void {
+    if (!shown || !chapters.counted) return;
+    pageCount?.shown(unitsAt(shown.place, chapters.list), unitsAt(shown.end, chapters.list), isStep);
+  }
+  $effect(() => {
+    if (chapters.counted) untrack(() => countPage(false));
+  });
 
   const stops: Array<() => void> = [];
   function closeBook(): void {
@@ -359,6 +374,7 @@
   function onShown(s: Shown, why: Why): void {
     if (why !== 'layout') clearAfter(s);
     shown = s;
+    countPage(why !== 'layout');
     if (why === 'turn') said.status === 'ready' || (quiet = true);
     if (isAway && isSpokenHere()) isAway = false;
     else if (why === 'turn' && said.playing && !isSpokenHere()) isAway = true;
@@ -454,6 +470,7 @@
   function hear(next: VoiceState): void {
     const before = said;
     said = next;
+    pageCount?.spoken(next.playing);
     if (next.status !== before.status) quiet = false;
     if (next.sentence !== before.sentence || next.playing !== before.playing) mark();
     if (before.playing && !next.playing && next.sentence) {

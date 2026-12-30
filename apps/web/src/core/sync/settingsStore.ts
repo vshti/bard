@@ -19,6 +19,10 @@ export interface Settings {
   volumeBoost: boolean;
   /** Plan 1.5: continue from the newest listening on any device; off = ask. */
   followLastPosition: boolean;
+  /** Plan 8: list what is listened to and read, for the statistics. */
+  countReading: boolean;
+  /** Plan 8: how many days in a row, among the statistics. */
+  showDaysInRow: boolean;
   /** A14: the first library folder, and the only one older versions know; unset = first run. */
   libraryRootId?: string;
   /** Plan 4.1: all library folders. Read with `rootIdsOf` and set with `withRoots`, which keep the two in step. */
@@ -33,6 +37,8 @@ export const DEFAULT_SETTINGS: Settings = {
   skipSilence: false,
   volumeBoost: false,
   followLastPosition: true,
+  countReading: true,
+  showDaysInRow: true,
 };
 
 const DEFAULT_OVERRIDES: Overrides = { schemaVersion: 1, split: [], merge: [] };

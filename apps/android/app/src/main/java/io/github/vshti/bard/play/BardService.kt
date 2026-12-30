@@ -103,7 +103,16 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
         shared = it
         painter = WidgetPainter(app, it).also(it::add)
         it.add(ShakeSensor(app, it))
+        heardLog = HeardLog(File(app.noBackupFilesDir, "heard.jsonl"), it, PhoneClock).also(it::add)
     }
+}
+
+private var heardLog: HeardLog? = null
+
+/** What was heard without the screens, from the first [sharedPlayback] on. */
+fun sharedHeardLog(context: Context): HeardLog {
+    sharedPlayback(context)
+    return heardLog!!
 }
 
 @SuppressLint("StaticFieldLeak") // It has the context of the app, which lives as long.

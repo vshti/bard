@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeHeard, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -349,6 +349,14 @@ export class FakeBard implements BardPlugin {
     const nap = this.nap;
     this.nap = null;
     return { nap };
+  }
+  /** Plan 8: what native heard while it had the place. */
+  heardThere: NativeHeard[] = [];
+  async heard(): Promise<{ heard: NativeHeard[]; upTo: number }> {
+    return { heard: [...this.heardThere], upTo: this.heardThere.length };
+  }
+  async dropHeard({ upTo }: { upTo: number }): Promise<void> {
+    this.heardThere.splice(0, upTo);
   }
   /** Plan 6.4: two pages of any PDF, each this small picture. */
   readonly pdf = { bytes: 0, open: false };

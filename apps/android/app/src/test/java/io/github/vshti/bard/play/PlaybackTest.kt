@@ -29,6 +29,7 @@ import io.github.vshti.bard.keep.handoff
 import io.github.vshti.bard.keep.isWrite
 import io.github.vshti.bard.keep.record
 import io.github.vshti.bard.place.isoOf
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -98,6 +99,8 @@ internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = 
         engine, keep, clock, scope, { mode }, { services++ }, { awake = it }, naps = NapOnDisk({ testDisk.nap }, { testDisk.nap = it }),
     )
     val page = Page().also(playback::add)
+    val heardFile: File = File.createTempFile("heard", null).apply { delete(); deleteOnExit() }
+    val heardLog = HeardLog(heardFile, playback, clock).also(playback::add)
     val session get() = playback.session
 
     /** What native saved, whether it is in Drive by now or not. */

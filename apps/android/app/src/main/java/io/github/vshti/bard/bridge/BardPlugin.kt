@@ -41,6 +41,7 @@ import io.github.vshti.bard.drive.toGrant
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.putCover
+import io.github.vshti.bard.play.sharedHeardLog
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -95,7 +96,7 @@ class BardPlugin : Plugin() {
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
             screen, playback, { isSignedOut(app) }, { id, image, tint -> putCover(app, id, image, tint) }, tokens::signOut,
-            { signOutIsOnDisk(app) }, { downloads.forgetQueue() },
+            { signOutIsOnDisk(app) }, { downloads.forgetQueue() }, sharedHeardLog(app),
         )
         downloads = sharedDownloads(app)
         downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
@@ -230,6 +231,8 @@ class BardPlugin : Plugin() {
     @PluginMethod fun setEffects(call: PluginCall) = carryOut(call, calls::setEffects)
     @PluginMethod fun setSleep(call: PluginCall) = carryOut(call, calls::setSleep)
     @PluginMethod fun takeNap(call: PluginCall) = answer(call) { calls.takeNap() }
+    @PluginMethod fun heard(call: PluginCall) = answer(call) { calls.heard() }
+    @PluginMethod fun dropHeard(call: PluginCall) = carryOut(call, calls::dropHeard)
 
     // ---- the place
 
