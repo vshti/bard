@@ -151,7 +151,7 @@
           <button class="tile" style:--shape={ownShape($coverLooks[b.id], isEbook(b)).toFixed(4)} onclick={() => void show(b.id)} aria-label={`Details of ${b.title}${shared ? `, ${shared.join(', ')}` : ''}`}>
             <CoverArt bookId={b.id} title={b.title} ebook={isEbook(b)} class="cover" />
             <span class="tile-title">{b.title}</span>
-            {#if shared}<span class="tile-sub">{shared.join(', ')}</span>{/if}
+            {#if shared}<span class="tile-shared">{#each shared as word (word)}<span>{word}</span>{/each}</span>{/if}
           </button>
         {/each}
       </div>

@@ -22,7 +22,7 @@ const MOST_SHARED = 2;
 /** How a book feels counts more than what it is about. */
 const MOODS_PART = 0.7;
 /** Of 1. Under it, two books have little in common. */
-const LEAST = 0.2;
+const LEAST = 0.4;
 
 const keyOf = (tag: string): string => tag.trim().toLowerCase();
 const nameOf = (author: string | undefined): string => author?.trim().toLowerCase() ?? '';
@@ -50,43 +50,69 @@ function compare(a: Weights | undefined, b: Weights | undefined): { score: numbe
   return { score: both.reduce((sum, { by }) => sum + by, 0) / (lengthOf(a) * lengthOf(b)), shared: both.map(({ k }) => k) };
 }
 
+type Found = SimilarBook & { score: number };
+
 /**
  * By moods, with the genres' help; by genres alone where no moods are known. Its own series and author have rows of
  * their own. Of another series only one book comes, the first that isn't finished; and what is finished comes last.
  */
 export function similarBooks(state: Pick<LibraryState, 'library' | 'index'>, book: Book, tagsOf: (bookId: string) => Tags | null, isFinished: (bookId: string) => boolean): Similar | null {
   const { library, index } = state;
-  const tags = new Map(Object.keys(library.books).map((id) => [id, tagsOf(id)]));
+  const all = Object.values(library.books);
+  const tags = new Map(all.map((b) => [b.id, tagsOf(b.id)]));
   const moods = weigh(new Map([...tags].map(([id, t]) => [id, t?.moods])));
   const genres = weigh(new Map([...tags].map(([id, t]) => [id, t?.genres])));
-  const author = nameOf(index[book.id]?.meta.author);
-  const others = Object.values(library.books).filter(
-    (b) => b.id !== book.id && !(book.seriesId && b.seriesId === book.seriesId) && !(author && nameOf(index[b.id]?.meta.author) === author),
-  );
+  const own = tags.get(book.id);
+  const spelled = new Map([...(own?.genres ?? []), ...(own?.moods ?? [])].map((t) => [keyOf(t), t.trim()]));
+
+  const authorOf = (b: Book): string => nameOf(index[b.id]?.meta.author);
+  /** The same for a book that is there twice, to read and to hear. */
+  const workOf = (b: Book): string => `${keyOf(b.title)}\n${authorOf(b)}`;
+  const author = authorOf(book);
+  const isOther = (b: Book): boolean => {
+    if (b.id === book.id || (book.seriesId && b.seriesId === book.seriesId)) return false;
+    const by = authorOf(b);
+    return by !== '' && author !== '' ? by !== author : keyOf(b.title) !== keyOf(book.title);
+  };
+  const done = new Set(all.filter((b) => isFinished(b.id)).map(workOf));
+  const isDone = (b: Book): boolean => done.has(workOf(b));
+
+  // The folders of a series to read and of the same one to hear are one series here.
+  const groups = new Map<string, Book[]>();
+  const add = (group: string, b: Book): void => {
+    if (isOther(b)) groups.set(group, [...(groups.get(group) ?? []), b]);
+  };
+  for (const s of Object.values(library.series)) {
+    const inOrder = orderedSeriesBooks(library, s.id);
+    for (const b of inOrder) add(`series\n${keyOf(s.title)}\n${authorOf(inOrder[0]!)}`, b);
+  }
+  for (const b of all) if (!b.seriesId || !library.series[b.seriesId]) add(`book\n${workOf(b)}`, b);
+
+  const compared = (b: Book, by: Similar['by']): Found | null => {
+    const [m, g] = [compare(moods.get(book.id), moods.get(b.id)), compare(genres.get(book.id), genres.get(b.id))];
+    const moodsPart = by === 'genres' ? 0 : genres.has(book.id) ? MOODS_PART : 1;
+    const score = moodsPart * m.score + (1 - moodsPart) * g.score;
+    // One word in common is chance.
+    const isAlike = by === 'moods' ? m.shared.length > 0 && m.shared.length * 2 + g.shared.length > 2 : g.shared.length > 1;
+    const shared = (by === 'moods' ? m : g).shared.slice(0, MOST_SHARED).map((k) => spelled.get(k)!);
+    return isAlike && score >= LEAST ? { book: b, score, shared } : null;
+  };
 
   const rank = (by: Similar['by']): SimilarBook[] => {
-    const found = new Map<string, SimilarBook & { score: number }>();
-    for (const b of others) {
-      const [m, g] = [compare(moods.get(book.id), moods.get(b.id)), compare(genres.get(book.id), genres.get(b.id))];
-      const score = by === 'moods' ? MOODS_PART * m.score + (1 - MOODS_PART) * g.score : g.score;
-      // One word in common is chance.
-      const isAlike = by === 'moods' ? m.shared.length > 0 && m.shared.length * 2 + g.shared.length > 2 : g.shared.length > 1;
-      if (isAlike && score >= LEAST) found.set(b.id, { book: b, score, shared: (by === 'moods' ? m : g).shared.slice(0, MOST_SHARED) });
-    }
-    const groups = new Map<string, Array<SimilarBook & { score: number }>>();
-    const add = (group: string, one: SimilarBook & { score: number }): void => void groups.set(group, [...(groups.get(group) ?? []), one]);
-    for (const seriesId of new Set([...found.values()].map(({ book: b }) => b.seriesId))) {
-      if (!seriesId) continue;
-      for (const b of orderedSeriesBooks(library, seriesId)) if (found.has(b.id)) add(`series ${seriesId}`, found.get(b.id)!);
-    }
-    for (const one of found.values()) {
-      // A book can be there twice, to read and to hear.
-      if (!one.book.seriesId || !library.series[one.book.seriesId]) add(`book ${keyOf(one.book.title)} ${nameOf(index[one.book.id]?.meta.author)}`, one);
-    }
-    return [...groups.values()]
-      .map((group) => ({ ...(group.find(({ book: b }) => !isFinished(b.id)) ?? group[0]!), score: Math.max(...group.map(({ score }) => score)) }))
-      .sort((a, b) => Number(isFinished(a.book.id)) - Number(isFinished(b.book.id)) || b.score - a.score)
+    const found = [...groups.values()].flatMap((group): Found[] => {
+      const fits = group.flatMap((b) => compared(b, by) ?? []);
+      if (fits.length === 0) return [];
+      const best = fits.reduce((a, b) => (b.score > a.score ? b : a));
+      // The one to begin with, also when nothing is known of it.
+      const first = group.find((b) => !isDone(b)) ?? group[0]!;
+      return [{ book: first, score: best.score, shared: (fits.find((f) => f.book.id === first.id) ?? best).shared }];
+    });
+    const seen = new Set<string>();
+    return found
+      .sort((a, b) => b.score - a.score)
+      .filter(({ book: b }) => !seen.has(workOf(b)) && seen.add(workOf(b))) // one copy in a series, the other alone
       .slice(0, MOST)
+      .sort((a, b) => Number(isDone(a.book)) - Number(isDone(b.book)))
       .map(({ book: b, shared }) => ({ book: b, shared }));
   };
 

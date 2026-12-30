@@ -171,6 +171,7 @@ test('books that feel similar, by the moods Hardcover knows', async ({ page }, {
   const row = sheet(page).getByRole('region', { name: 'Similar in mood' });
   await expect(row.getByRole('button')).toHaveCount(1);
   await row.scrollIntoViewIfNeeded();
+  for (const word of await row.locator('.tile-shared span').all()) expect((await word.boundingBox())!.height).toBeLessThan(20); // on one line
   await page.screenshot({ path: `test-results/similar-${project.name}.png` });
   await row.getByRole('button', { name: 'Details of Tidewater, hopeful, dark' }).click();
   await expect(sheet(page).getByRole('heading', { name: 'Tidewater' })).toBeVisible();
