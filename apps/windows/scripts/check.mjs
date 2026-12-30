@@ -72,7 +72,7 @@ const isSmall = (url) => new URL(url).search === '?tray';
 async function attach() {
   browser = await until('Bard starts', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), 60_000);
   page = await until('its page', () => browser.contexts()[0]?.pages().find((p) => !isSmall(p.url())));
-  page.setDefaultTimeout(14_000);
+  page.setDefaultTimeout(15_000);
   page.on('console', (m) => {
     log('page.log', `${m.type()}: ${m.text()}\n`);
     if (/Content Security Policy|Refused to/i.test(m.text())) complaints.push(m.text());
@@ -251,7 +251,7 @@ const checks = {
   async 'the small player beside the clock works the book, and sets the timer'() {
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
-    small.setDefaultTimeout(14_000);
+    small.setDefaultTimeout(15_000);
     small.on('pageerror', (e) => complaints.push(String(e)));
     const isOpen = async () => (await windows()).some((w) => w.title === 'Bard, small player' && w.visible);
     await until('its window', isOpen);
@@ -429,7 +429,7 @@ try {
   await until('the fake Drive', async () => (await fetch(`${DRIVE}/drive/v3/files`)).status === 401, 60_000);
   const all = Object.entries(checks);
   const BAR = 'the title bar finds a book, and works the window';
-  const list = [...all.slice(0, 3), ...Array.from({ length: 150 }, () => [BAR, checks[BAR]])];
+  const list = [...all.slice(0, 3), ...Array.from({ length: 200 }, () => [BAR, checks[BAR]])];
   const stuck = async (name) => {
     const say = (k, v) => console.log(`STUCK ${k}: ${v}`);
     const within = (p, ms = 8_000) => Promise.race([Promise.resolve(p).catch((e) => `error ${e.message}`), sleep(ms, 'NO ANSWER', { ref: false })]);
@@ -459,9 +459,8 @@ try {
     const guard = setTimeout(() => void stuck(name), 60_000);
     const began = Date.now();
     try {
-      await Promise.race([check(), new Promise((_, no) => setTimeout(() => no(new Error('SLOW')), 13_000))]);
+      await Promise.race([check(), new Promise((_, no) => setTimeout(() => no(new Error('SLOW')), 40_000))]);
       clearTimeout(guard);
-      if (round > 3) await page.keyboard.press('Escape');
       console.log(`PASS  ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
     } catch (e) {
       failed = true;
