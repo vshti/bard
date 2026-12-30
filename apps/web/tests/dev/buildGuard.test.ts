@@ -56,7 +56,7 @@ it('the GITHUB_PAGES build contains no FakeDrive, demo/audio, Capacitor, BardNat
     for (const [f, text] of await textOf(files)) {
       expect(text, f).not.toMatch(/FakeDrive/);
       expect(text, f).not.toMatch(/demo\/audio/);
-      expect(text, f).not.toMatch(/capacitor|BardNative|bard handover/i);
+      expect(text, f).not.toMatch(/capacitor|BardNative|bard handover|tauri/i);
       // Plan 3.1 Task 7: nothing of the demo app or the fake Drive server.
       expect(text, f).not.toMatch(/10\.0\.2\.2|:5190|__test\//);
       // Plan 4.1 Task 1: nor the test EPUBs' generator name.
@@ -82,3 +82,14 @@ it('control: a demo-mode build does carry FakeDrive and makeEpub (so the check a
     expect(texts.some(([, t]) => /bard-make-epub/.test(t))).toBe(true);
   });
 }, 120_000);
+
+it('the windows builds have no service worker, and only the demo has the fake Drive', async () => {
+  for (const mode of ['windows', 'windows-demo']) {
+    await withBuild(mode, async (files) => {
+      expect(files.some((f) => /[\\/]sw\.js$/.test(f))).toBe(false);
+      const texts = await textOf(files);
+      expect(texts.some(([, t]) => t.includes('127.0.0.1:5190')), mode).toBe(mode === 'windows-demo');
+      expect(texts.some(([f, t]) => f.endsWith('.html') && t.includes('ipc:') && t.includes('src="/assets/'))).toBe(true);
+    });
+  }
+}, 240_000);

@@ -11,6 +11,9 @@
  *   /__test/replace-file    {"fileId", "from"}  gives a file the bytes of another one, with "times"
  *                           that many copies of them: an MP3 goes on that much longer
  *
+ * For the demo Windows app (plan 2.1) it is Google's sign-in too: `/o/oauth2/v2/auth` allows everything at once, and
+ * `/token` gives made-up tokens to anyone who has that code.
+ *
  * As Drive does, it answers 401 to a request without a Bearer token; any token
  * will do, and none is logged.
  *
@@ -29,7 +32,7 @@ import { buildDemoEbooks, buildDemoTree, DEMO_AUDIO, DEMO_EBOOKS_ROOT, DEMO_ROOT
 
 const HOST = '127.0.0.1';
 /** The origins of the app's own screens; no other page gets to read an answer. */
-const APP_ORIGINS = new Set(['https://localhost', 'http://localhost']);
+const APP_ORIGINS = new Set(['https://localhost', 'http://localhost', 'https://tauri.localhost']);
 const DRIVE_PATH = /^\/(upload\/)?drive\/v3\//;
 /** The paths the log names; an id stands as `:id`, and anything else as `(other)`, as it may hold one. */
 const KNOWN_PATHS = /^(\/(?:upload\/)?drive\/v3\/)(?:(files|changes|changes\/startPageToken)|files\/[^/]*)$/;
@@ -195,6 +198,24 @@ async function sendSlowly(drive: FakeDrive, res: ServerResponse, bytes: Buffer):
   }
 }
 
+const CODE = 'demo-code';
+
+/** Only back to this PC. */
+function allow(req: IncomingMessage, res: ServerResponse): void {
+  const query = new URL(req.url ?? '', `http://${HOST}`).searchParams;
+  const back = query.get('redirect_uri') ?? '';
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(back)) return send(res, 400);
+  res.setHeader('Location', `${back}/?${new URLSearchParams({ state: query.get('state') ?? '', code: CODE })}`);
+  send(res, 302);
+}
+
+async function giveToken(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const form = new URLSearchParams((await bodyOf(req, MOST_TEST_BYTES)) ?? '');
+  const first = form.get('grant_type') === 'authorization_code';
+  if (first ? form.get('code') !== CODE || !form.get('code_verifier') : form.get('refresh_token') !== 'demo-refresh') return send(res, 400, { error: 'invalid_grant' });
+  send(res, 200, { access_token: 'demo-token', expires_in: 3600, ...(first ? { refresh_token: 'demo-refresh' } : {}) });
+}
+
 async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerResponse): Promise<void> {
   const { origin } = req.headers;
   if (origin && APP_ORIGINS.has(origin)) {
@@ -210,6 +231,8 @@ async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerRespons
   }
   if (req.method === 'OPTIONS') return send(res, 204);
   const path = (req.url ?? '').split('?')[0]!;
+  if (path === '/o/oauth2/v2/auth' && req.method === 'GET') return allow(req, res);
+  if (path === '/token' && req.method === 'POST') return giveToken(req, res);
   if (path.startsWith('/__test/')) return testRoute(drive, path.slice('/__test/'.length), req, res);
   // Dots can lead out of Drive's paths, and there is nothing outside them.
   if (!DRIVE_PATH.test(path) || !DRIVE_PATH.test(new URL(`https://www.googleapis.com${path}`).pathname)) return send(res, 404);

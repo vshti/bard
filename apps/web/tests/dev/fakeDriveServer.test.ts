@@ -301,3 +301,22 @@ describe('vite --mode fake-drive', () => {
     }
   }, 60_000);
 });
+
+describe("Google's sign-in, for the demo Windows app", () => {
+  const ask = (back: string) => fetch(`${base}/o/oauth2/v2/auth?${new URLSearchParams({ redirect_uri: back, state: 'my state' })}`, { redirect: 'manual' });
+  const token = (form: Record<string, string>) => fetch(`${base}/token`, { method: 'POST', body: new URLSearchParams(form) });
+
+  it('goes back to this PC only, and gives a token for the code and for the refresh token', async () => {
+    const res = await ask('http://127.0.0.1:4321');
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get('location')!);
+    expect([to.host, to.searchParams.get('state')]).toEqual(['127.0.0.1:4321', 'my state']);
+    expect((await ask('https://example.com')).status).toBe(400);
+    const code = to.searchParams.get('code')!;
+    const first = await (await token({ grant_type: 'authorization_code', code, code_verifier: 'v' })).json();
+    expect(first.access_token).toBeTruthy();
+    expect((await token({ grant_type: 'authorization_code', code })).status).toBe(400);
+    expect((await token({ grant_type: 'refresh_token', refresh_token: first.refresh_token })).status).toBe(200);
+    expect((await token({ grant_type: 'refresh_token', refresh_token: 'x' })).status).toBe(400);
+  });
+});

@@ -1,0 +1,14 @@
+{
+  "name": "@bard/windows",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "installer": "tauri build",
+    "demo": "tauri build --debug --no-bundle --config tauri.demo.conf.json --features demo"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
