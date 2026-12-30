@@ -104,7 +104,7 @@
         </button>
       {/if}
     {/each}
-    {#if !hasTags}<p class="library-note">Genres and moods show here for books that are matched to Hardcover.</p>{/if}
+    {#if !hasTags}<p class="library-note">Genres and moods show here once a book has them, from Hardcover or from Edit book.</p>{/if}
 
     <div class="library-sheet-end">
       <button onclick={onReset}>Reset</button>

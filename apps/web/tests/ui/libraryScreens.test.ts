@@ -501,6 +501,15 @@ describe('the sheet to sort and filter', () => {
   const sheet = () => screen.queryByRole('dialog', { name: 'Sort and filter' });
   afterEach(() => librarySort.set(LIBRARY_ORDER));
 
+  it('offers the genres a book was given in Edit book, also without Hardcover', async () => {
+    indexEntries.update((all) => ({ ...all, frost: { ...all.frost!, meta: { ...all.frost!.meta, genres: ['Winter tales'] } } }));
+    render(LibraryScreen, { mode: 'library' });
+    await openSheet();
+    await fireEvent.click(within(sheet()!).getByRole('button', { name: /^Winter tales/ }));
+    expect(screen.getByRole('button', { name: /^Book 1 - Frost,/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^The Lantern Road,/ })).toBeNull();
+  });
+
   it('is closed when Home was shown in between', async () => {
     progressByBook.set({ lantern: rec('lantern', 60_000) });
     const { rerender } = render(LibraryScreen, { mode: 'library' });

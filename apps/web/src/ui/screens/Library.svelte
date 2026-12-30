@@ -36,6 +36,7 @@ import {
   type ReadingStatus,
 } from '../libraryChoice';
 import { libraryChoice, librarySort } from '../stores/libraryChoice';
+import { saidOf } from '../bookFacts';
 import { homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
@@ -91,10 +92,10 @@ const hardcover = getAppContext()?.hardcover;
 const links = hardcover?.links ?? readable<Record<string, Link>>({});
 const tags = $derived.by(() => {
   const out: Record<string, BookTags> = {};
-  for (const [id, link] of Object.entries($links)) {
-    if (!hardcover || !$shownLibrary.books[id]) continue;
-    const { details, shelf } = hardcover.stateOf(link, $progressByBook[id]);
-    out[id] = { genres: details?.genres, moods: details?.moods, year: details?.year, rating: details?.rating, shelf: shelf?.status };
+  for (const id of Object.keys($shownLibrary.books)) {
+    const there = hardcover?.stateOf($links[id], $progressByBook[id]);
+    const { genres, moods, year } = saidOf($indexEntries[id], there?.details);
+    out[id] = { genres, moods, year: year ?? undefined, rating: there?.details?.rating, shelf: there?.shelf?.status };
   }
   return out;
 });
