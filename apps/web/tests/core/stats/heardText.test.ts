@@ -8,7 +8,7 @@ const narration = (...list: Array<[number, number, number, number, number]>): Na
   return {
     table: { chapters: [{ units: 1000 }, { units: 10_000 }] },
     sentence: (i: number) => all[i] ?? null,
-    at: (_: number, ms: number) => all.findLast((s) => s.beginMs <= ms) ?? all[0],
+    at: (_: number, ms: number) => [...all].reverse().find((s) => s.beginMs <= ms) ?? all[0],
   } as unknown as Narration;
 };
 
