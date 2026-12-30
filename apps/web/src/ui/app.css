@@ -596,6 +596,44 @@ select {
   mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 3), #000 30%, transparent 96%);
 }
 
+/* The user's own picture in their place, darker where text stands on it: `--shade` goes by how bright it is. */
+.hero-glow.hero-picture {
+  background: center / cover no-repeat;
+  opacity: 1;
+  -webkit-mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 2), #000 58%, transparent 98%);
+  mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 2), #000 58%, transparent 98%);
+}
+
+.hero.pictured .hero-text::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: 40px;
+  background: rgb(10 10 12 / var(--shade));
+  box-shadow: 0 0 64px 72px rgb(10 10 12 / var(--shade));
+}
+
+.hero.pictured .hero-text {
+  position: relative;
+}
+
+/* What follows stands before that darkness, which ends below the picture. */
+.home-top:has(.hero.pictured) > .shelf,
+.home-top:has(.hero.pictured) ~ :is(.shelf, .notice) {
+  position: relative;
+}
+
+.hero.pictured :is(.hero-label, .hero-sub),
+.home-top:has(.hero.pictured) > .shelf .tile-sub {
+  color: var(--text);
+}
+
+.hero.pictured :is(.hero-label, .hero-title, .hero-sub),
+.home-top:has(.hero.pictured) > .shelf {
+  text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
+}
+
 @keyframes glow-in {
   from {
     opacity: 0;
@@ -1625,6 +1663,20 @@ input.search {
     mask-image: linear-gradient(#000 25%, transparent 96%);
   }
 
+  .hero-glow.hero-picture {
+    background: center / cover no-repeat;
+    -webkit-mask-image: linear-gradient(#000 60%, transparent 97%);
+    mask-image: linear-gradient(#000 60%, transparent 97%);
+  }
+
+  /* Behind the menu. */
+  .hero-picture::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, rgb(10 10 12 / var(--shade)) calc(var(--rail) * 0.7), transparent calc(var(--rail) * 1.5));
+  }
+
   .hero-cover {
     --side: clamp(200px, 36vh, clamp(300px, 16vw, 400px));
   }
@@ -1673,6 +1725,14 @@ input.search {
     position: relative; /* before the hero's light */
     align-self: center;
     margin: 0;
+  }
+
+  /* And behind that shelf. */
+  .home-top .hero-picture::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, transparent 26%, rgb(10 10 12 / calc(var(--shade) * 0.16)) 33%, rgb(10 10 12 / calc(var(--shade) * 0.5)) 40%, rgb(10 10 12 / calc(var(--shade) * 0.86)) 46%, rgb(10 10 12 / var(--shade)) 51%);
   }
 
   .home-top .shelf-row {
@@ -4494,6 +4554,51 @@ i.rest {
 
 .edit-cover-actions .edit-note {
   align-self: center;
+}
+
+/* ---- the user's own backgrounds ---- */
+
+.edit-backgrounds {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.edit-bg-slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.edit-bg {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+
+.edit-bg.wide {
+  flex: 1 1 180px;
+}
+
+.edit-bg-picture {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--glass);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.edit-bg.tall .edit-bg-picture {
+  width: 88px;
+}
+
+.edit-bg-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .cover-search {

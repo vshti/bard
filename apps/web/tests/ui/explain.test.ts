@@ -113,6 +113,18 @@ describe('the sheet', () => {
   });
 });
 
+it('a recap has a title and headings of its own, and no sentence', async () => {
+  const turn: Turn = { question: null, at: '1', answer: { text: 'You were at the ferry.', how: [{ where: 'Two', text: 'She left.' }], people: [{ name: 'Marit', text: 'Keeps the ferry.' }] } };
+  const it = { sentence: '', place: { chapter: 1, unit: 2 }, length: 0, turns: writable([turn]), step: writable<ExplainStep>({ is: 'rest' }), ask: vi.fn(), again: vi.fn() };
+  render(ExplainSheet, { open: true, isRecap: true, explaining: it as Explaining, onClose: vi.fn() });
+  screen.getByRole('dialog', { name: 'Where was I?' });
+  for (const text of ['The story so far', 'Who is who', 'Marit', 'Keeps the ferry.']) screen.getByText(text);
+  expect(document.querySelector('blockquote')).toBeNull();
+  it.turns.set([{ ...turn, answer: null }]);
+  await tick();
+  expect(status()).toBe('There is no recap yet.');
+});
+
 it('a held word offers it only where it can', async () => {
   const props = { open: true, word: 'her', language: 'en', asked: {}, onPicture: vi.fn(), onClose: vi.fn(), dictionary: { isOnline: readable(false), lookUp: () => ({ own: Promise.resolve([]), online: Promise.resolve(null), article: Promise.resolve(null) }) } as never };
   const { rerender } = render(WordSheet, props);

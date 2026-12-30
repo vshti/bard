@@ -76,6 +76,28 @@ export const audioCoverId = (bookId: string): string => bookId + AUDIO;
 export const coverOwner = (id: string): string => (id.endsWith(AUDIO) ? id.slice(0, -AUDIO.length) : id);
 
 /**
+ * The pictures behind the book on Home, chosen by the user: a wide one and a tall one, each with a record of its own as
+ * above, and only `cover` in it. Not a cover of its book (`coverOwner`): only Home asks for it.
+ */
+export type BackgroundSide = 'wide' | 'tall';
+const SIDES: BackgroundSide[] = ['wide', 'tall'];
+export const backgroundId = (bookId: string, side: BackgroundSide): string => `${bookId}!${side}`;
+
+/** The file names of a book's backgrounds, in the folder of the covers. */
+export type Backgrounds = Partial<Record<BackgroundSide, string>>;
+
+/** By book id; only the books that have one. */
+export function backgroundsOf(all: Record<string, BookEdits>): Record<string, Backgrounds> {
+  const found: Record<string, Backgrounds> = {};
+  for (const [id, edits] of Object.entries(all)) {
+    const side = SIDES.find((s) => id.endsWith(`!${s}`));
+    const name = side && editedCover(edits);
+    if (name) (found[id.slice(0, -side.length - 1)] ??= {})[side] = name;
+  }
+  return found;
+}
+
+/**
  * What a book is about has a record of its own too, for the same reason: under this id, with `DETAIL_FIELDS` in it and
  * nothing else.
  */
