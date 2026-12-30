@@ -102,8 +102,25 @@ async function attach() {
 const invoke = (what, args) => page.evaluate(([what, args]) => window.__TAURI_INTERNALS__.invoke(what, args), [what, args]);
 /** By the menu of the icon beside the clock. */
 const tray = (item) => invoke('press_tray', { item });
+/**
+ * Bard's window mustn't go while Playwright holds the page: it makes the page believe that it is still seen, and about
+ * once in fifteen times the page then stands still until the window is back. Without it that never happened in 1600.
+ * So what makes the window go is asked for first, and happens once the connection is closed; `attach` afterwards.
+ */
+async function letGo(act, arg) {
+  await page.evaluate(([act, arg]) => void setTimeout(() => (act === 'click' ? document.querySelector(arg).click() : window.__TAURI_INTERNALS__.invoke('press_tray', { item: arg })), 1_000), [act, arg]);
+  await browser.close(); // only the connection
+}
+/** Started once more, Bard shows the window of the one that runs. */
+async function startAgain() {
+  const second = launch();
+  const code = await Promise.race([second.ended, sleep(15_000, 'still there', { ref: false })]);
+  if (code === 'still there') second.kill();
+  expect(code !== 'still there', 'a second Bard runs');
+  await until('the window', isShown);
+}
 async function quit() {
-  await tray('quit').catch(() => {});
+  await letGo('tray', 'quit');
   const code = await Promise.race([bard.ended, sleep(10_000, 'still there', { ref: false })]);
   expect(code === 0, `Bard ended with ${code}`);
 }
@@ -195,24 +212,21 @@ const checks = {
     await until('it jumped into the third chapter', async () => (await place()) >= 5 && (await place()) < 20);
   },
   async 'closing the window leaves the book playing, unseen'() {
-    await windows('-Close');
-    await until('the window goes', async () => !(await isShown()));
+    await browser.close(); // see `letGo`
     try {
+      await windows('-Close');
+      await until('the window goes', async () => !(await isShown()));
       await until('the page knows that nobody looks', async () => (await seen()) === 'hidden');
+      const from = (await media()).position;
+      await sleep(6_000);
+      const heard = (await media()).position - from;
+      expect(heard > 3 && heard < 10, `${heard} s heard in 6 s behind the closed window`);
     } finally {
       await attach();
     }
-    const from = (await media()).position;
-    await sleep(6_000);
-    const heard = (await media()).position - from;
-    expect(heard > 3 && heard < 10, `${heard} s heard in 6 s behind the closed window`);
   },
   async 'starting Bard again brings the window back, and no second Bard'() {
-    const second = launch();
-    const code = await Promise.race([second.ended, sleep(15_000, 'still there', { ref: false })]);
-    if (code === 'still there') second.kill();
-    expect(code !== 'still there', 'a second Bard runs');
-    await until('the window', isShown);
+    await startAgain();
     try {
       await until('the page is seen', async () => (await seen()) === 'visible');
     } finally {
@@ -242,10 +256,13 @@ const checks = {
     await page.getByRole('button', { name: 'Maximize' }).click();
     await page.getByRole('button', { name: 'Restore' }).click();
     await page.getByRole('button', { name: 'Maximize' }).waitFor();
-    await page.locator('.title-bar').getByRole('button', { name: 'Close' }).click();
-    await until('the window goes', async () => !(await isShown()));
-    await tray('show');
-    await until('the window', isShown);
+    await letGo('click', '.title-bar button[aria-label="Close"]');
+    try {
+      await until('the window goes', async () => !(await isShown()));
+      await startAgain();
+    } finally {
+      await attach();
+    }
     await plays();
   },
   async 'the small player beside the clock works the book, and sets the timer'() {
@@ -396,6 +413,7 @@ const checks = {
   async 'closing the window ends Bard, once that is chosen'() {
     await page.getByLabel('Keep playing when the window is closed').uncheck();
     await until('it is kept', async () => !(await invoke('habits')).keepInTray);
+    await browser.close(); // see `letGo`
     await windows('-Close');
     const code = await Promise.race([bard.ended, sleep(10_000, 'still there', { ref: false })]);
     expect(code === 0, `Bard ended with ${code}`);
