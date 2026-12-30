@@ -12,6 +12,9 @@ import org.json.JSONObject
 /** One character of an ebook's text, on the time scale of places. */
 const val UNIT_MS = 60L
 
+/** A skip goes no further than this from where it was meant to, as some narrations only mark whole paragraphs. */
+private const val MOST_TO_SENTENCE_MS = 20_000L
+
 /** Without this, `E!…` is a place in the sound of an ebook. */
 private val TEXT_FILE = Regex("""\.(?:xhtml|html?|xml|svg)$""", RegexOption.IGNORE_CASE)
 
@@ -87,6 +90,16 @@ class Narration private constructor(
 
     /** The time in the text of a place in the sound, as a record holds it. */
     fun textMsOf(partFileId: String, offsetMs: Long): Long = toText(InBook(partFileId, offsetMs, 0)).bookPositionMs
+
+    /** As `skipTo` in `narration.ts`: where a skip lands, so that no sentence is heard from its middle. [after]: null when it goes back. */
+    fun skipTo(partFileId: String, toMs: Long, after: Long?): Long {
+        val list = fileAt[partFileId]?.let { inFile[it] } ?: return toMs
+        val next = countUntil(list) { begin[it] <= toMs }
+        val start = list.getOrNull(next - 1)?.let { begin[it].toLong() }
+        if (start != null && toMs - start <= MOST_TO_SENTENCE_MS && (after == null || start > after)) return start
+        val later = if (after == null) null else list.getOrNull(next)?.let { begin[it].toLong() }
+        return if (later != null && later - toMs <= MOST_TO_SENTENCE_MS) later else toMs
+    }
 
     /** Where the last words in a sound begin. */
     fun lastWordsIn(partFileId: String): Long = fileAt[partFileId]?.let { inFile[it].lastOrNull() }?.let { begin[it].toLong() } ?: 0

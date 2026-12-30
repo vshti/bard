@@ -34,6 +34,11 @@ export interface BookParts {
   translate?(p: Place): Place;
   /** With `translate`: as a record holds a place in these files. */
   stored?(p: FilePlace): FilePlace;
+  /**
+   * Where a skip to this moment of a file should land, so that no sentence is heard from its middle. Unchanged when
+   * none starts near. `after`: it goes forward, and must come later than this in the file; null when it goes back.
+   */
+  skipTo?(fileId: string, toMs: number, after: number | null): number;
   /** False when much of the book comes after the end of these files, so that hearing it all doesn't finish it. */
   whole?: boolean;
   /** Whether nothing in these files comes after this place of the other form. */

@@ -34,3 +34,7 @@ test.each(file.pairs as Array<{ name: string; a: FilePlace; b: FilePlace; same: 
   expect(samePlace(a, b, book)).toBe(same);
   expect(samePlace(b, a, book)).toBe(same);
 });
+
+test.each(file.skips)('skip: $name', ({ file: fileId, to, after, at }) => {
+  expect(book.skipTo!(fileId, to, after)).toBe(at);
+});

@@ -2014,8 +2014,31 @@ class PlaybackTest {
         assertEquals(sent, drive.requests.size)
         engine.suspend(false)
         pass(SECOND)
-        // No rewind, however long it took.
-        assertAt("f1", START + 21 * SECOND)
+        // The words that were cut off come again, and more of them after so long.
+        assertAt("f1", START + 11 * SECOND)
+    }
+
+    @Test fun afterSpokenDirectionsTheLastWordsComeAgain() = bard {
+        plays(20 * SECOND)
+        engine.suspend(true)
+        pass(4 * SECOND)
+        engine.suspend(false)
+        // Until there is sound the place is the one that was reached.
+        engine.suspend(true)
+        assertKept("f1", START + 20 * SECOND)
+        engine.suspend(false)
+        pass(SECOND)
+        assertAt("f1", START + 18 * SECOND)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun anInterruptionAtTheVeryStartGoesNoFurtherBack() = bard {
+        plays(SECOND) { put("goTo", goTo(1, "f1", 0)) }
+        engine.suspend(true)
+        pass(SECOND)
+        engine.suspend(false)
+        pass(SECOND)
+        assertAt("f1", SECOND)
     }
 
     @Test fun afterACallItGoesOnOnlyWhenWanted() = bard {

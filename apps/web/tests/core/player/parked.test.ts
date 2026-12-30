@@ -178,3 +178,22 @@ it.each([[true, 1], [false, 0.5]])('at the end of the sound the book is finished
   await settle();
   expect(a.local()).toMatchObject({ finished, partFileId: 'E!a1.mp3', partOffsetMs: 400_000 });
 });
+
+describe('a skip in a narrated ebook', () => {
+  it('lands on the start of a sentence, back and forward, also across files', async () => {
+    const a = device(new Drive(), 'a', { narration: n });
+    await a.open(entry);
+    await a.controller.seekPlace(n.placeAt(0, 41_500)); // a sentence starts every 4 s
+    await a.controller.skip(-15_000);
+    expect(spot(a)).toEqual([0, 24_000]);
+    await a.controller.skip(30_000);
+    expect(spot(a)).toEqual([0, 52_000]);
+    await a.controller.skip(1_000); // the one that is on would be no step forward
+    expect(spot(a)).toEqual([0, 56_000]);
+    await a.controller.seekPlace(n.placeAt(0, 390_000));
+    await a.controller.skip(15_000);
+    expect(spot(a)).toEqual([1, 4_000]);
+    await a.controller.skip(-15_000);
+    expect(spot(a)).toEqual([0, 388_000]);
+  });
+});
