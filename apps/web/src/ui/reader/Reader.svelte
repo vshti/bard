@@ -26,10 +26,12 @@
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition, bookUnits, placeAt } from './position';
-  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
+  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, progressByBook, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
+  import { createBookPictures, type BookPictures } from './bookPictures';
+  import type { BookPicture } from '../../core/reading/pictures';
   import ScreenClearer from './ScreenClearer.svelte';
   import ContentsSheet from './ContentsSheet.svelte';
   import type { EPUB } from '../../vendor/foliate-js/epub';
@@ -42,6 +44,7 @@
   import NavPanel from './NavPanel.svelte';
   import { canDock, loadPanels, mostPanel, NO_PANELS, panelWidth, savePanels, type Panels, type PanelTab } from './panels';
   import PictureView from './PictureView.svelte';
+  import PictureList from './PictureList.svelte';
   import PinnedPane from './PinnedPane.svelte';
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
@@ -53,6 +56,7 @@
   import WordSheet from './WordSheet.svelte';
   import ExplainSheet from './ExplainSheet.svelte';
   import type { Explaining } from '../../app/explain';
+  import { awayText, isLongAgo, LEAST_READ, RECAP_STAYS_TURNS } from './recap';
   import './reader.css';
 
   let {
@@ -92,6 +96,7 @@
   let chapters = $state.raw<{ list: Chapter[]; counted: boolean }>({ list: [], counted: false });
   let toc = $state.raw<TocItem[]>([]);
   let search = $state.raw<BookSearch | null>(null);
+  let pictures = $state.raw<BookPictures | null>(null);
   let look = $state.raw<Look>(defaultLook());
   let own = $state(false);
   let themes = $state.raw<Theme[]>([]);
@@ -130,9 +135,14 @@
   /** Plan 8: of the word's sentence. */
   let explaining = $state.raw<Explaining | null>(null);
   let isTextMissing = $state(false);
+  /** It is the story so far that is asked for, not a sentence. */
+  let isRecap = $state(false);
   const canExplain = ctx.explain?.hasKey ?? readable(false);
   let footnote = $state.raw<Note | null>(null);
   let picture = $state.raw<{ src: string; alt: string } | null>(null);
+  /** The picture that is open was chosen in the list of them all. */
+  let listed = $state.raw<BookPicture | null>(null);
+  let part = $state<'chapters' | 'pictures'>('chapters');
   let leaving = $state('');
 
   let unsorted = $state.raw<Bookmark[]>([]);
@@ -182,6 +192,7 @@
           throw new Error('This chapter is not here');
         }
         backTo = null;
+        if (offer) offer = { ...offer, place: text(p) };
       };
       void ctx.fonts?.load();
       const [seen, mine, beside, now, make] = await Promise.all([
@@ -198,6 +209,8 @@
       opened = now;
       makeView = make;
       search = createBookSearch(now.files, () => chapters.list);
+      const found = (pictures = createBookPictures(now.files, () => chapters.list, (now.engine as EPUB | undefined)?.resources?.cover?.href ?? null));
+      stops.push(found.close);
       stops.push(
         now.chapters.subscribe((c) => (chapters = c)),
         now.toc.subscribe((t) => (toc = t)),
@@ -342,7 +355,7 @@
   /** The word stays marked for as long as its meaning is asked for. */
   /** The picture that is open is the one of the word, not one of the book. */
   let ofWord = $state(false);
-  const isAsking = $derived(!!word.place && (layer === 'word' || layer === 'explain' || (layer === 'picture' && ofWord)));
+  const isAsking = $derived(!!word.place && (layer === 'word' || (layer === 'explain' && !isRecap) || (layer === 'picture' && ofWord)));
   $effect(() => (isAsking ? () => view?.mark(null) : undefined));
 
   function onOnline(): void {
@@ -353,7 +366,7 @@
   // ---- pages ----------------------------------------------------------------------
 
   /** The page that counts: turned to, or where Bard went. Not one that was looked up. */
-  let counted: TextPlace | null = null;
+  let counted = $state.raw<TextPlace | null>(null);
   /** Where the way back leads, from the first jump on. */
   let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean; /** Skimmed to: this page can become the place without turning one. */ canStay?: boolean } | null>(null);
   let turnsSince = 0;
@@ -395,6 +408,7 @@
     if (why !== 'turn') return;
     controls = false;
     counted = s.place;
+    if (offer && ++offer.turns > RECAP_STAYS_TURNS) offer = null;
     if (said.playing) backTo = null; // the way back is the one to the narrator
     if (backTo) backTo = ++turnsSince > BACK_STAYS_TURNS ? null : { ...backTo, canStay: false };
     void opened?.place.turned({ place: filed(s.place), atEnd: s.atEnd }).catch(() => {});
@@ -657,6 +671,7 @@
   async function explain(place: TextPlace): Promise<void> {
     explaining = null;
     isTextMissing = false;
+    isRecap = false;
     layer = 'explain';
     const held = word;
     const isStill = (): boolean => !gone && word === held && layer === 'explain';
@@ -665,6 +680,40 @@
       if (!isStill()) return;
       explaining = it;
       view?.mark(it.place, it.length);
+    } catch {
+      if (isStill()) isTextMissing = true;
+    }
+  }
+
+  // ---- "Where was I?"
+
+  /** `place`: where they had stopped. Not where they look now: that can be the end of the book, for its list of people. */
+  let offer = $state.raw<{ says: string; place: TextPlace; turns: number } | null>(null);
+  let offeredFor = 0;
+  $effect(() => {
+    const { drive, bar } = placeState;
+    // Until Drive has answered, they may have read yesterday on another device.
+    if (!shown || drive !== 'asked' || bar?.kind === 'elsewhere') return;
+    untrack(() => {
+      const since = opened?.place.readBefore;
+      const now = Date.now();
+      if (!since || since === offeredFor || !isLongAgo(since, now) || !counted || $progressByBook[bookId]?.finished) return;
+      if (unitsAt(counted, chapters.list) < LEAST_READ) return;
+      offeredFor = since;
+      offer = { says: awayText(since, now), place: counted, turns: 0 };
+    });
+  });
+
+  async function tellWhereIWas(): Promise<void> {
+    const { place } = offer!;
+    explaining = null;
+    isTextMissing = false;
+    isRecap = true;
+    layer = 'explain';
+    const isStill = (): boolean => !gone && isRecap && layer === 'explain';
+    try {
+      const it = await ctx.explain!.recap(opened!, place, bookLanguage());
+      if (isStill()) explaining = it;
     } catch {
       if (isStill()) isTextMissing = true;
     }
@@ -849,12 +898,38 @@
   }
 
   /** The picture lies over a word's meaning. */
-  const closePicture = (): void => void (layer = ofWord ? 'word' : null);
+  const closePicture = (): void => void (layer = ofWord ? 'word' : listed && !side ? 'contents' : null);
 
   function showPicture(src: string, alt: string, forWord = false): void {
     picture = { src, alt };
     ofWord = forWord;
+    listed = null;
     layer = 'picture';
+  }
+
+  /** The reader is as far, or looks at it. What comes before the story is for the eyes at once. */
+  function isKnownPicture({ place }: BookPicture): boolean {
+    if ($progressByBook[bookId]?.finished || place.chapter < ($pictures?.firstChapter ?? 0)) return true;
+    const isOnPage = !!shown && isUpTo(shown.place, place) && !isUpTo(shown.end, place);
+    return isOnPage || (!!counted && isUpTo(place, counted));
+  }
+  /** Its own name, or that of its part of the book. */
+  const nameOfPicture = (p: BookPicture): string => p.name || (toc[entryAt(p.place)]?.title ?? 'Picture');
+  function openListed(p: BookPicture, src: string): void {
+    showPicture(src, nameOfPicture(p));
+    listed = p;
+  }
+  const markOfPicture = $derived.by(() => {
+    if (!listed) return undefined;
+    const { chapter, unit } = listed.place;
+    return marks.find((m) => {
+      const at = placeOfMark(m);
+      return at.chapter === chapter && at.unit === unit;
+    });
+  });
+  async function pinPicture(p: BookPicture): Promise<void> {
+    const mark = markOfPicture;
+    await changeMarks(mark ? ctx.services.editPageMark(bookId, mark.id, { pinned: !mark.pinned }) : ctx.services.addPageMark(bookId, filed(p.place), nameOfPicture(p), true));
   }
 
   function setPanels(change: Partial<Panels>): void {
@@ -878,6 +953,7 @@
   }
   /** In the panel beside the page where there is room for one, else over the page. */
   function openPart(tab: Exclude<PanelTab, 'pinned'>): void {
+    if (tab === 'contents') part = 'chapters';
     if (!docks) return void (layer = tab);
     setPanels({ left: true, tab });
     void focusOn(tab === 'search' ? '.reader-side .reader-search' : TAB);
@@ -1187,6 +1263,13 @@
         onStayHere={() => answer(() => void opened?.place.stayHere())}
         onDone={() => host.focus({ preventScroll: true })}
       />
+      {#if offer && controls && $canExplain && !said.playing && !skim && !placeState.bar}
+        <div class="reader-bar reader-recap" role="group" aria-label="After a while away">
+          <span>{offer.says}</span>
+          <button class="reader-strong" aria-haspopup="dialog" onclick={() => void tellWhereIWas()}>Where was I?</button>
+          <button aria-label="Dismiss" onclick={() => answer(() => { offer = null; host.focus({ preventScroll: true }); })}><Icon name="close" size={18} /></button>
+        </div>
+      {/if}
       {#snippet back()}
         {#if isAway}
           <button class="reader-back" onclick={() => void toNarrator()}><Icon name="undo" size={20} />Back to narrator</button>
@@ -1287,13 +1370,19 @@
       onTry={(t) => (trial = t)}
       onClose={() => (layer = null)}
     />
+    {#snippet bookPictures()}
+      {#if pictures}<PictureList {pictures} isKnown={isKnownPicture} pageOfPicture={(p) => pageAt(p.place)} nameOf={nameOfPicture} onOpen={openListed} />{/if}
+    {/snippet}
     {#snippet contents(docked: boolean)}
       <ContentsSheet
         {docked}
-        open={docked || layer === 'contents'}
+        open={docked || layer === 'contents' || (layer === 'picture' && !!listed)}
         items={toc}
         {current}
         pageOfItem={(item) => pageAt(item.place)}
+        {part}
+        onPart={(p) => (part = p)}
+        pictures={bookPictures}
         onPick={(item) => pick(() => goToEntry(item))}
         onClose={() => (layer = null)}
       />
@@ -1348,12 +1437,24 @@
       />
     {/if}
     {#if $canExplain}
-      <ExplainSheet open={layer === 'explain'} {explaining} isMissing={isTextMissing} onClose={() => (layer = null)} />
+      <ExplainSheet open={layer === 'explain'} {explaining} {isRecap} isMissing={isTextMissing} onClose={() => (layer = null)} />
     {/if}
     {#if footnote}
       <NoteSheet open={layer === 'note'} note={footnote} onGoTo={() => pick(() => footnote && jump(footnote.place))} onClose={() => (layer = null)} />
     {/if}
-    {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} outside={ofWord} onClose={closePicture} />{/if}
+    {#if layer === 'picture' && picture}<PictureView
+      src={picture.src}
+      alt={picture.alt}
+      outside={ofWord}
+      page={listed ? pageAt(listed.place) : undefined}
+      isPinned={!!markOfPicture?.pinned}
+      onGoTo={() => {
+        const to = listed?.place;
+        if (to) pick(() => jump(to));
+      }}
+      onPin={() => listed && void pinPicture(listed)}
+      onClose={closePicture}
+    />{/if}
   {/if}
 </div>
 

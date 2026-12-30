@@ -74,6 +74,14 @@ function explain({ sent }: Asked): object {
   const question = /Their question: (.*)$/s.exec(sent)?.[1];
   if (question) return { text: `This would be the answer to “${question}”, from what you have read so far.` };
   const wheres = [...new Set([...sent.matchAll(/^\[(.+)\]$/gm)].map((m) => m[1]!))].slice(0, 2);
+  if (sent.includes('Tell them where they were.')) {
+    return {
+      text: 'This is the demo, so nobody was asked. Here you would read where you stopped, and what is going on there.',
+      how: wheres.map((where) => ({ where, text: 'Something happened here that you need to know to read on.' })),
+      people: [{ name: 'Marit', text: 'Here it says who she is.' }],
+      open: 'Here it says what the book hasn’t told you yet.',
+    };
+  }
   return {
     text: 'This is the demo, so nobody was asked. Here you would read what the sentence means, and what is going on.',
     how: wheres.map((where) => ({ where, text: 'Something happened here that you need to know to follow the sentence.' })),

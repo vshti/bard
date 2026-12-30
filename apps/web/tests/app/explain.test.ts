@@ -482,3 +482,73 @@ describe('with Claude', () => {
     expect(notes).toHaveLength(1);
   });
 });
+
+describe('a recap', () => {
+  const HERE = placeOf(3, 'And then came');
+  const LATER = ['storm', 'Brynja', 'Torvald', 'Four', 'Secret Title', 'graves'];
+
+  it('goes with the notes and the pages before the place, and with nothing from there on', async () => {
+    const it = await make().recap(book(), HERE, 'en');
+    expect(await done(it)).toEqual({ is: 'rest' });
+    expect(it).toMatchObject({ sentence: '', place: HERE });
+    expect(get(it.turns)[0]!.answer).toMatchObject({ people: [{ name: 'Marit' }] });
+    const [{ sent, model }] = questions() as [ReturnType<typeof questions>[number]];
+    expect(model).toBe(FLASH);
+    expect(sent).toContain('All that happens in One,');
+    expect(sent).toContain('He never forgave her');
+    expect(sent).not.toContain('⟦');
+    expect(sent).not.toContain('Earlier scenes');
+    for (const a of ai.asked) for (const later of LATER) expect(a.sent, later).not.toContain(later);
+  });
+
+  it('is made once for a place, also for another device', async () => {
+    await done(await make().recap(book(), HERE, 'en'));
+    await vi.waitFor(() => expect(files.has('explain/b.json')).toBe(true));
+    const count = ai.asked.length;
+    const it = await make(new Kv()).recap(book(), HERE, 'en');
+    expect(await done(it)).toEqual({ is: 'rest' });
+    expect(get(it.turns)[0]!.answer!.people).toHaveLength(1);
+    expect(ai.asked).toHaveLength(count);
+  });
+
+  it('a name from later on is held back, also in the list of people', async () => {
+    const naming = () => ({ text: 'You were with Marit.', people: [{ name: 'Torvald', text: 'A brother.' }] });
+    ai.answers.push(naming, naming);
+    const it = await make().recap(book(), HERE, 'en');
+    expect(await done(it)).toMatchObject({ is: 'failed', why: 'spoiler' });
+    expect(questions()[1]!.sent).toContain('must not mention "torvald"');
+  });
+
+  it('leaves out nothing of a long chapter that has no note yet', async () => {
+    const long = PAGES['three.xhtml']!;
+    PAGES['three.xhtml'] = `<p>First of all, Marit hid the key.</p>${filler(300, 'bread')}${long}`;
+    try {
+      const it = await make().recap(book(), placeOf(3, 'And then came'), 'en');
+      await done(it);
+      expect(questions()[0]!.sent).toContain('First of all, Marit hid the key.');
+      expect(questions()[0]!.sent).not.toContain('storm');
+    } finally {
+      PAGES['three.xhtml'] = long;
+    }
+  });
+
+  it('takes further questions, with scenes for them', async () => {
+    const it = await make().recap(book(), HERE, 'en');
+    await done(it);
+    await it.ask('Who is Oskar?');
+    expect(questions()[1]!.sent).toContain('further question about the story so far');
+    expect(questions()[1]!.sent).toContain('Oskar Lund');
+  });
+
+  it('at the start of a chapter, or on a picture', async () => {
+    const old = PAGES['three.xhtml']!;
+    PAGES['three.xhtml'] = '';
+    try {
+      const it = await make().recap(book(), { chapter: 3, unit: 0 }, 'en');
+      expect(await done(it)).toEqual({ is: 'rest' });
+      expect(questions()[0]!.sent).toContain('Marit took the lantern home');
+    } finally {
+      PAGES['three.xhtml'] = old;
+    }
+  });
+});

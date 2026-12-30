@@ -105,6 +105,9 @@ export class ReadingPlace {
   /** It is the last one of the book. */
   private shownEnd = false;
   private hadOwn = false;
+  /** Pages were turned, or a question answered, since the start or the last waking. */
+  private hasRead = false;
+  private lastMs = 0;
   /** Of its narration; stored with the next page. */
   speed = 1;
 
@@ -150,6 +153,17 @@ export class ReadingPlace {
   }
 
   /**
+   * When the book was read or heard last before it was opened, or before the device woke: here, or elsewhere as far as
+   * that is known. Null: never.
+   */
+  get readBefore(): number | null {
+    return this.lastMs > timeOf(NEVER_LISTENED) ? this.lastMs : null;
+  }
+  private readAt(at: string | undefined): void {
+    if (at) this.lastMs = Math.max(this.lastMs, timeOf(at));
+  }
+
+  /**
    * The page to show now, without asking Drive; `known` is what the library
    * shows for the book. Drive is asked from now on, unless the voice has the place (`resting`). Null: the first page.
    */
@@ -158,6 +172,7 @@ export class ReadingPlace {
     this.held = (await local.get<Held>(heldKey(bookId)).catch(() => undefined)) ?? null;
     if (this.held && !isPlace(this.held.place)) this.held = null;
     this.noted = this.held && JSON.stringify(this.held);
+    this.readAt(this.held?.at);
     this.resting = resting;
     const { record } = await sync.standing(bookId);
     this.know(record);
@@ -334,6 +349,7 @@ export class ReadingPlace {
     const since = now - this.activeAt; // below 0: the clock was set back
     if (since > ASLEEP_MS || since < 0) this.woke();
     this.activeAt = now;
+    this.hasRead = true;
     this.turns++;
     this.moves++;
     this.touched = true;
@@ -362,6 +378,9 @@ export class ReadingPlace {
     // Two events tell of one waking.
     if (!this.settled && !this.sleeping && this.wakes > 0 && now >= this.wokeAt && now - this.wokeAt < 1000) return;
     this.wakes++;
+    this.hasRead = false;
+    this.readAt(this.base?.listenedAt);
+    this.readAt(this.held?.at);
     this.sleeping = false;
     this.wokeAt = this.activeAt = now;
     this.settled = false;
@@ -520,6 +539,7 @@ export class ReadingPlace {
     if (record) this.speed = record.speed;
     if (record && this.shown && equalPlace(record, this.shown)) this.shownEnd = record.finished;
     this.base = record ? { ...filePlaceOf(record), deviceId: record.deviceId, listenedAt: listenedAtOf(record) } : null;
+    if (record && (!this.hasRead || record.deviceId !== this.deps.sync.deviceId)) this.readAt(listenedAtOf(record));
   }
 
   private async save({ place, atEnd }: ReadPage, listenedAt?: string): Promise<ProgressRecord> {
@@ -644,6 +664,7 @@ export class ReadingPlace {
     if (newer && !(held && samePlace(newer, held.place, book))) return newer;
     if (listenedAtOf(record) === NEVER_LISTENED) return null;
     const isOwn = record.deviceId === this.deps.sync.deviceId;
+    if (!isOwn) this.readAt(listenedAtOf(record));
     if (!held) {
       // The first look on a new device, while the reader leafs through the book.
       const far = !this.shown || !samePlace(record, this.shown, book);
@@ -663,6 +684,7 @@ export class ReadingPlace {
     const { latest } = pickLatest(pending, sync.deviceId, book);
     const there: ConflictEntry | undefined =
       pending.kind === 'other-device' ? entryOf(pending.remote) : sortEntries(pending.entries.filter((e) => e.deviceId !== sync.deviceId))[0];
+    this.readAt(there?.listenedAt);
     const isThere =
       pending.kind === 'other-device'
         ? !pending.local || timeOf(listenedAtOf(pending.remote)) > timeOf(listenedAtOf(pending.local))
@@ -740,6 +762,7 @@ export class ReadingPlace {
 
   /** What the reader tapped. If it can't be stored Drive is asked again, and then maybe the reader. */
   private takeAnswer(job: () => Promise<void>): Promise<void> {
+    this.hasRead = true;
     return this.run(async () => {
       try {
         await job();

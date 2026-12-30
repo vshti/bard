@@ -253,3 +253,22 @@ for (const width of [674, 412])
       await page.getByRole('button', { name: 'Close book' }).click();
     }
   });
+
+test('the pictures of a book, together and large', async ({ page }) => {
+  await start(page);
+  await openEbook(page, 'The Paper Compass');
+  await showBars(page);
+  await page.getByRole('button', { name: 'Contents', exact: true }).click();
+  await page.getByRole('tab', { name: 'Pictures' }).click();
+  await page.getByRole('button', { name: /^Show the picture on page/ }).first().click();
+  await expect(page.locator('.reader-tile img')).toBeVisible();
+  expect(await coloured(page)).toEqual([]);
+  expect(await unreadable(page)).toEqual([]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ink-list.png` });
+  await page.getByRole('button', { name: /^The map with no north/ }).click();
+  await page.getByRole('button', { name: 'Pin', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pinned', exact: true })).toBeVisible();
+  expect(await coloured(page)).toEqual([]);
+  expect(await unreadable(page)).toEqual([]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/ink-large.png` });
+});

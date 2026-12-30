@@ -381,6 +381,15 @@ html.reader-open {
   flex: 1 1 150px;
 }
 
+/* Short enough for one line on any phone. */
+.reader-recap {
+  flex-wrap: nowrap;
+}
+
+.reader-recap > span {
+  flex-basis: 0;
+}
+
 .reader .reader-strong {
   background: var(--acc);
   color: var(--on-acc);
@@ -867,6 +876,112 @@ html.reader-open {
   height: 100%;
   object-fit: contain;
   user-select: none;
+}
+
+.reader-picture-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+}
+
+.reader-picture-foot p {
+  flex: 1 1 240px;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+
+.reader .reader-picture-foot button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--line);
+}
+
+.reader .reader-picture-foot button[aria-pressed='true'] {
+  background: var(--acc);
+  color: var(--on-acc);
+}
+
+/* The picture ends where its name begins. */
+.reader-picture.placed {
+  display: flex;
+  flex-direction: column;
+}
+
+.reader-picture.placed .reader-picture-area {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.reader .reader-contents-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--acc);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.reader-tiles {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 14px 12px;
+}
+
+.reader .reader-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: start;
+}
+
+.reader-tile small {
+  color: var(--ink-dim);
+}
+
+.reader-tile-picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink-dim);
+}
+
+.reader-tile-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.reader-tile-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  font-size: 14px;
 }
 
 .reader .reader-picture > button {
