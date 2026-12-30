@@ -18,15 +18,30 @@ export { DEFAULT_SETTINGS } from '../sync/settingsStore';
 /** Sleep timer options: a minute countdown, the end of the current chapter, or off. */
 export type SleepTimer = { kind: 'minutes'; minutes: number } | { kind: 'endOfChapter' } | null;
 
+const DAY_MS = 24 * 3_600_000;
+
 /**
- * How far to rewind when resuming after a pause (Global Constraints):
- * 10 s after a pause of at least an hour, 2 s after at least a minute,
- * otherwise 0.
+ * How far to rewind when resuming after a pause: the longer it was, the more
+ * of the story is gone. Under a minute, nothing. `rewindMs` in `Playback.kt`
+ * has the same steps.
  */
 export function rewindAmountMs(pausedMs: number): number {
+  if (pausedMs >= 7 * DAY_MS) return 60_000;
+  if (pausedMs >= 3 * DAY_MS) return 30_000;
+  if (pausedMs >= DAY_MS) return 20_000;
   if (pausedMs >= 3_600_000) return 10_000;
   if (pausedMs >= 60_000) return 2_000;
   return 0;
+}
+
+/** After more than a short pause a rewind goes on to the start of the sentence, if that is no further than this. */
+const TO_SENTENCE_FROM_MS = 10_000;
+const MOST_TO_SENTENCE_MS = 60_000;
+
+/** Where a rewind of `rewindMs` to `offsetMs` ends in a book that says where its sentences start. */
+export function toSentence(rewindMs: number, offsetMs: number, startMs: number | undefined): number {
+  const isNear = startMs !== undefined && startMs <= offsetMs && offsetMs - startMs <= MOST_TO_SENTENCE_MS;
+  return isNear && rewindMs >= TO_SENTENCE_FROM_MS ? startMs : offsetMs;
 }
 
 /**

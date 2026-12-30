@@ -60,6 +60,7 @@ import { askFirst } from './askFirst';
 import {
   previousChapterTarget,
   rewindAmountMs,
+  toSentence,
   type Settings,
   type SleepTimer,
 } from './rules';
@@ -2053,7 +2054,7 @@ export class PlayerController {
       const pausedMs = this.now() - this.pausedAtMs;
       this.pausedAtMs = null;
       const rewind = rewindAmountMs(pausedMs);
-      if (rewind > 0) await this.moveTo(this.spotAfter(-rewind), this.rewoundFrom ?? this.at);
+      if (rewind > 0) await this.moveTo(this.rewound(rewind), this.rewoundFrom ?? this.at);
     }
     if (callsOff !== this.callsOff) return;
     if (this.hold) return this.want({ play: true });
@@ -2101,6 +2102,12 @@ export class PlayerController {
   async skip(deltaMs: number): Promise<void> {
     if (!this.timeline || !this.positionKnown) return;
     await this.moveTo(this.spotAfter(deltaMs), null);
+  }
+
+  private rewound(ms: number): Spot {
+    const { partIndex, offsetMs } = this.spotAfter(-ms);
+    const start = this.book.sentenceStart?.(this.book.parts[partIndex]?.fileId ?? '', offsetMs);
+    return { partIndex, offsetMs: toSentence(ms, offsetMs, start) };
   }
 
   /**

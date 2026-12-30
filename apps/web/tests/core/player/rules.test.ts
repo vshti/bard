@@ -1,8 +1,8 @@
 /**
  * Pure playback rules (plan Task 13, step 1).
  *
- * Global Constraints: auto-rewind is 2 s after a pause of at least a
- * minute, 10 s after a pause of at least an hour, and 0 otherwise.
+ * Auto-rewind is 2 s after a pause of at least a minute, 10 s after an hour,
+ * and up to a minute after days.
  * Previous-chapter navigation restarts the chapter when more than 3 s
  * have elapsed, otherwise it jumps to the previous chapter (or 0).
  */
@@ -11,9 +11,20 @@ import {
   DEFAULT_SETTINGS,
   previousChapterTarget,
   rewindAmountMs,
+  toSentence,
   type Settings,
   type SleepTimer,
 } from '../../../src/core/player/rules';
+
+describe('toSentence', () => {
+  it('goes on to the start of the sentence, never forward and never far', () => {
+    expect(toSentence(10_000, 100_000, 93_000)).toBe(93_000);
+    expect(toSentence(10_000, 100_000, undefined)).toBe(100_000);
+    expect(toSentence(10_000, 100_000, 101_000)).toBe(100_000);
+    expect(toSentence(10_000, 100_000, 39_999)).toBe(100_000);
+    expect(toSentence(2_000, 100_000, 93_000)).toBe(100_000);
+  });
+});
 
 describe('rewindAmountMs', () => {
   it('returns 0 below a minute', () => {
@@ -28,9 +39,11 @@ describe('rewindAmountMs', () => {
     expect(rewindAmountMs(3_599_999)).toBe(2_000);
   });
 
-  it('returns 10 000 ms from one hour up', () => {
-    expect(rewindAmountMs(3_600_000)).toBe(10_000);
-    expect(rewindAmountMs(24 * 3_600_000)).toBe(10_000);
+  it('goes further back the longer the pause was', () => {
+    const DAY = 24 * 3_600_000;
+    expect([3_600_000, DAY - 1, DAY, 3 * DAY - 1, 3 * DAY, 7 * DAY - 1, 7 * DAY, 400 * DAY].map(rewindAmountMs)).toEqual([
+      10_000, 10_000, 20_000, 20_000, 30_000, 30_000, 60_000, 60_000,
+    ]);
   });
 
   it('treats non-positive pauses as 0', () => {

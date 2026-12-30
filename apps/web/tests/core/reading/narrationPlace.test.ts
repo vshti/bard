@@ -30,6 +30,10 @@ test.each(file.places as Array<{ name: string; place: FilePlace; text: FilePlace
     if (stored !== null) expect(book.stored!(place).bookPositionMs).toBe(stored);
   });
 
+test.each(file.starts)('the sentence at $offsetMs in $file starts at $startMs', ({ file: name, offsetMs, startMs }) => {
+  expect(book.sentenceStart!(name, offsetMs)).toBe(startMs);
+});
+
 test.each(file.pairs as Array<{ name: string; a: FilePlace; b: FilePlace; same: boolean }>)('$name', ({ a, b, same }) => {
   expect(samePlace(a, b, book)).toBe(same);
   expect(samePlace(b, a, book)).toBe(same);

@@ -88,6 +88,13 @@ class Narration private constructor(
     /** The time in the text of a place in the sound, as a record holds it. */
     fun textMsOf(partFileId: String, offsetMs: Long): Long = toText(InBook(partFileId, offsetMs, 0)).bookPositionMs
 
+    /** Where the sentence starts that is spoken then in a sound, or that was spoken last. 0 before the first one. */
+    fun sentenceStart(partFileId: String, offsetMs: Long): Long {
+        val list = fileAt[partFileId]?.let { inFile[it] } ?: return 0
+        val next = countUntil(list) { begin[it] <= offsetMs }
+        return if (next == 0) 0 else begin[list[next - 1]].toLong()
+    }
+
     /** Where the last words in a sound begin. */
     fun lastWordsIn(partFileId: String): Long = fileAt[partFileId]?.let { inFile[it].lastOrNull() }?.let { begin[it].toLong() } ?: 0
 

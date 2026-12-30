@@ -123,8 +123,17 @@ interface PlaybackListener {
     fun rested() {}
 }
 
+private const val DAY_MS = 24 * 3_600_000L
+
+/** As `toSentence` in `rules.ts`: such a rewind goes on to the start of the sentence, if that is no further than this. */
+private const val TO_SENTENCE_FROM_MS = 10_000L
+private const val MOST_TO_SENTENCE_MS = 60_000L
+
 /** How far Play goes back after a pause this long, as in the web app. */
 fun rewindMs(pausedMs: Long): Long = when {
+    pausedMs >= 7 * DAY_MS -> 60_000
+    pausedMs >= 3 * DAY_MS -> 30_000
+    pausedMs >= DAY_MS -> 20_000
     pausedMs >= 3_600_000 -> 10_000
     pausedMs >= 60_000 -> 2_000
     else -> 0
@@ -694,6 +703,13 @@ class Playback(
         return spotAt(bookMs + deltaMs, files.parts)
     }
 
+    private fun rewound(ms: Long): Spot {
+        val spot = spotAfter(-ms)
+        val start = files.narration?.sentenceStart(files.parts[spot.partIndex].fileId, spot.offsetMs)
+        val isNear = start != null && ms >= TO_SENTENCE_FROM_MS && spot.offsetMs - start in 0..MOST_TO_SENTENCE_MS
+        return if (isNear) spot.copy(offsetMs = start) else spot
+    }
+
     /** The listener goes to [to]. */
     private fun moveTo(to: Spot) {
         endLook()
@@ -1018,7 +1034,7 @@ class Playback(
         dropOldTimer()
         val to = when {
             atEnd -> onceMore(at.partIndex)
-            rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let { spotAfter(-it) }
+            rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let(::rewound)
             else -> null
         }
         // The audio can stand where nothing finds it again: then it goes on right there.

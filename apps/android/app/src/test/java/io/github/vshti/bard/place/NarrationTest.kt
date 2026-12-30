@@ -47,6 +47,13 @@ class NarrationTest {
         }
     }
 
+    @Test fun aSentenceStartsWhereTheWebAppHasIt() {
+        for (case in shared.getJSONArray("starts").all()) {
+            val at = case.getLong("offsetMs")
+            assertEquals("$at", case.getLong("startMs"), narration.sentenceStart(case.getString("file"), at))
+        }
+    }
+
     @Test fun onlyAPageAfterTheLastWordsIsAfterThem() {
         fun page(file: String, ms: Long) = P("E1!OPS/$file", ms, 0)
         assertTrue(narration.isAfter(page("thanks.xhtml", 0)))

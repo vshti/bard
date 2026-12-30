@@ -34,6 +34,8 @@ export interface BookParts {
   translate?(p: Place): Place;
   /** With `translate`: as a record holds a place in these files. */
   stored?(p: FilePlace): FilePlace;
+  /** Where the sentence starts that is spoken then in one of these files, or that was spoken last. 0 before the first one. */
+  sentenceStart?(fileId: string, offsetMs: number): number;
   /** False when much of the book comes after the end of these files, so that hearing it all doesn't finish it. */
   whole?: boolean;
   /** Whether nothing in these files comes after this place of the other form. */

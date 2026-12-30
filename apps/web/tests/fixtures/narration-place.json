@@ -3,7 +3,8 @@
   "Shared by apps/web/tests/core/reading/narrationPlace.test.ts and the Kotlin tests (plan 4.5): where in the text of an ebook a place in its sound is, and the other way round.",
   "sentences: chapter, from, to (units of text), file, begin, end (ms in the sound). packed: what the native part gets of it.",
   "places: `text` and `sound` are the place in either form, the same when it can't be told; `found`: where the player goes; `stored`: the time in the book that a record has with a place in the sound, else null.",
-  "pairs: whether both are the same place, whichever comes first."
+  "pairs: whether both are the same place, whichever comes first.",
+  "starts: where the sentence starts that is spoken at that time, or that was spoken last."
  ],
  "epubId": "E1",
  "chapters": [
@@ -43,6 +44,14 @@
   "count": 7,
   "rows": "AQAAAAEAAAABAAAAAgAAAAIAAAACAAAAAgAAABQAAAAsAQAAoA8AAAAAAACEAwAAiBMAACgjAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAABAAAA0AcAAGDqAAB4XQIAhNIDAOCTBADoAwAAwNQBAA=="
  },
+ "starts": [
+  { "file": "E1!OPS/a b.mp3", "offsetMs": 100000, "startMs": 60000 },
+  { "file": "E1!OPS/a b.mp3", "offsetMs": 60000, "startMs": 60000 },
+  { "file": "E1!OPS/a b.mp3", "offsetMs": 59999, "startMs": 2000 },
+  { "file": "E1!OPS/a b.mp3", "offsetMs": 500, "startMs": 0 },
+  { "file": "E1!OPS/c.mp3", "offsetMs": 290000, "startMs": 120000 },
+  { "file": "f1", "offsetMs": 5000, "startMs": 0 }
+ ],
  "places": [
   {
    "name": "heard: in the middle of a sentence",

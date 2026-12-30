@@ -218,6 +218,10 @@ export class Narration {
       over: (p) => this.isAfter(p),
       translate: (p) => this.toAudio(p),
       stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
+      sentenceStart: (fileId, ms) => {
+        const start = this.at(this.parts.parts.findIndex((p) => p.fileId === fileId), ms)?.beginMs ?? 0;
+        return start <= ms ? start : 0;
+      },
       finer: { ...finer, translate: (p) => this.toText(p) },
     };
     this.chapters = table.contents.map(({ title, sentence }, i) => ({
