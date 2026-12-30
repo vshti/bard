@@ -142,7 +142,7 @@ describe('tab bar (plan 1.3 Task 1)', () => {
     expect(tabs.textContent).not.toMatch(/[⌂▦⬇⚙]/);
     // Every tab now carries an icon svg.
     const links = within(tabs).getAllByRole('link');
-    expect(links.length).toBe(4);
+    expect(links.length).toBe(5);
     for (const link of links) {
       expect(link.querySelector('svg')).not.toBeNull();
     }
