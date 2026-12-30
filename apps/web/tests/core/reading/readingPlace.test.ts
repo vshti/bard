@@ -936,3 +936,69 @@ describe('at the wrong moment', () => {
     expect(pageOf(boox.stored!)).toBe(21);
   });
 });
+
+describe('when it was read last', () => {
+  const DAY = 24 * HOUR;
+  /** Read on the Boox to page 20, and then not for five weeks. */
+  async function away(): Promise<number> {
+    await readTo(boox, 20);
+    const last = Date.parse(drive.record!.updatedAt);
+    boox.close();
+    await pass(35 * DAY);
+    return last;
+  }
+
+  test('never, for a new book', async () => {
+    await boox.open();
+    await pass(SECOND);
+    expect(boox.place.readBefore).toBeNull();
+  });
+
+  test('is the time before this opening, also once pages are turned', async () => {
+    const last = await away();
+    await boox.restart();
+    await boox.turn();
+    await pass(5 * SECOND);
+    await boox.turn();
+    expect(boox.state.drive).toBe('asked');
+    expect(boox.place.readBefore).toBe(last);
+  });
+
+  test('counts what was read on another device meanwhile, whatever is turned here first', async () => {
+    await away();
+    await phone.open();
+    await pass(SECOND);
+    await readTo(phone, 40);
+    const there = Date.parse(drive.record!.updatedAt);
+    phone.close();
+    await pass(HOUR);
+    await boox.restart();
+    await pass(SECOND);
+    expect(boox.page).toBe(40);
+    expect(boox.place.readBefore).toBe(there);
+
+    await pass(HOUR);
+    await phone.restart();
+    await pass(SECOND);
+    await readTo(phone, 60);
+    phone.close();
+    boox.online = false;
+    await boox.restart();
+    await boox.turn();
+    boox.online = true;
+    await pass(5 * SECOND);
+    expect(boox.state.bar?.kind).toBe('elsewhere');
+    expect(boox.place.readBefore).toBe(Date.parse(drive.record!.updatedAt));
+  });
+
+  test('is news again when the device wakes after weeks with the book open', async () => {
+    await readTo(boox, 20);
+    const last = Date.parse(drive.record!.updatedAt);
+    boox.place.asleep();
+    await pass(35 * DAY);
+    boox.place.woke();
+    await pass(SECOND);
+    expect(boox.state.drive).toBe('asked');
+    expect(boox.place.readBefore).toBe(last);
+  });
+});

@@ -331,6 +331,15 @@ html.reader-open {
   flex: 1 1 150px;
 }
 
+/* Short enough for one line on any phone. */
+.reader-recap {
+  flex-wrap: nowrap;
+}
+
+.reader-recap > span {
+  flex-basis: 0;
+}
+
 .reader .reader-strong {
   background: var(--acc);
   color: var(--on-acc);

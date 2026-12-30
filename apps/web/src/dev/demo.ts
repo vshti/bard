@@ -3,7 +3,7 @@
  * Drive, in known states, with no Google account.
  *
  * Run with `pnpm -C apps/web dev:demo` and pick a scenario with
- * `?demo=library|empty|first-run|conflict|follow|offline|chapters` (default `library`).
+ * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away` (default `library`).
  * Drive calls take 300 ms unless `?latency=0` (or another number of ms).
  *
  * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
@@ -47,8 +47,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -270,6 +270,15 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
         const { files, tidewater } = demoStats(new Date());
         for (const [name, text] of Object.entries(files)) putAppData(drive, name, JSON.parse(text));
         putAppData(drive, `progress/${DEMO_IDS.narrated}.json`, progress(DEMO_IDS.narrated, '', 0, tidewater));
+      }
+
+      // Five weeks since the narrated ebook was read, in its third chapter.
+      if (opts.scenario === 'away') {
+        const { tidewater } = demoStats(new Date());
+        const at = new Date(Date.now() - 36 * DAY_MS).toISOString();
+        const record = progress(DEMO_IDS.narrated, '', 0, { ...tidewater, updatedAt: at });
+        putAppData(drive, `progress/${DEMO_IDS.narrated}.json`, record);
+        await seedView(kv, record);
       }
 
       // The Quiet Engine is already downloaded: manifest + bytes, as WebDownloads writes them.

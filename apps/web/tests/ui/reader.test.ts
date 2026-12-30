@@ -13,7 +13,7 @@ import { brightness, setSlidesBrightness } from '../../src/ui/reader/brightness'
 import type { BookView, createBookView, Shown, Slide, Why } from '../../src/ui/reader/bookView';
 import { closeTopLayer } from '../../src/ui/openLayers';
 import type { VoiceState } from '../../src/app/voice';
-import { authState, indexEntries, library, type Bookmark } from '../../src/ui/stores/app';
+import { authState, indexEntries, library, progressByBook, type Bookmark } from '../../src/ui/stores/app';
 import { Kv } from '../fakes/kv';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -894,5 +894,88 @@ describe('a finger that slides on the left', () => {
     slide().end();
     (view.listeners.onLink as unknown as (l: unknown) => void)({ outside: 'https://example.com/' });
     expect(slide().start()).toBe(false);
+  });
+});
+
+describe('“Where was I?”', () => {
+  const DAY = 24 * 3_600_000;
+  const recap = vi.fn(async () => ({ sentence: '', place: at(2), length: 0, turns: writable([]), step: writable({ is: 'rest' }), ask: vi.fn(), again: vi.fn() }));
+  const hasKey = writable(true);
+  const button = () => screen.queryByRole('button', { name: 'Where was I?' });
+  const shows = () => vi.waitFor(() => expect(button()).toBeInTheDocument());
+  /** Opened at the third chapter, read last so many days ago. */
+  async function back(days: number, p: TextPlace = at(2)): Promise<void> {
+    start = filed(p);
+    (h.ctx as Record<string, unknown>).explain = { hasKey, recap, readTo: vi.fn() };
+    Object.assign(place, { readBefore: Date.now() - days * DAY });
+    await read();
+  }
+  beforeEach(() => {
+    recap.mockClear();
+    hasKey.set(true);
+    progressByBook.set({});
+  });
+
+  it('is offered after weeks, and asks nobody before it is tapped', async () => {
+    await back(36);
+    await shows();
+    screen.getByText('Last read 5 weeks ago.');
+    expect(recap).not.toHaveBeenCalled();
+    await press('Where was I?');
+    expect(recap).toHaveBeenCalledWith(opened, at(2), '');
+    expect(screen.getByRole('dialog', { name: 'Where was I?' })).toBeInTheDocument();
+  });
+
+  it('tells no more than up to where they had stopped, wherever they look since', async () => {
+    await back(36);
+    await shows();
+    await turn(at(2, 3));
+    (view.listeners.onTap as unknown as (z: string) => void)('middle');
+    await shows();
+    await press('Where was I?');
+    expect(recap).toHaveBeenCalledWith(opened, at(2), '');
+  });
+
+  it('follows when Bard goes to another place', async () => {
+    await back(36);
+    await shows();
+    await goTo(filed(at(1, 2)));
+    await press('Where was I?');
+    expect(recap).toHaveBeenCalledWith(opened, at(1, 2), '');
+  });
+
+  it('waits for Drive, which may know of yesterday', async () => {
+    state.set({ drive: 'asking', bar: null });
+    await back(36);
+    expect(button()).toBeNull();
+    Object.assign(opened.place, { readBefore: Date.now() - DAY });
+    state.set({ drive: 'asked', bar: null });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(button()).toBeNull();
+  });
+
+  it('goes when it is dismissed, and with the pages that are turned', async () => {
+    await back(36);
+    await shows();
+    await press('Dismiss');
+    expect(button()).toBeNull();
+    cleanup();
+    await back(36);
+    await shows();
+    for (let i = 0; i < 11; i++) await turn(at(2, i % 3));
+    (view.listeners.onTap as unknown as (z: string) => void)('middle');
+    await vi.waitFor(() => expect(document.querySelector('.reader-foot')).toBeInTheDocument());
+    expect(button()).toBeNull();
+  });
+
+  it.each<[string, () => Promise<void>]>([
+    ['read last week', () => back(7)],
+    ['hardly begun', () => back(36, at(0, 2))],
+    ['no key', () => (hasKey.set(false), back(36))],
+    ['finished', () => (progressByBook.set({ b: { finished: true } } as never), back(36))],
+  ])('is not offered: %s', async (_, go) => {
+    await go();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(button()).toBeNull();
   });
 });
