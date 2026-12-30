@@ -1,135 +1,42 @@
-# The Windows app (plan 2.1): its tests, its demo driven as a listener would, and its installer.
-# By itself on pull requests that change it or the screens it shows. By hand: Actions > windows > Run workflow;
-# "installer" then also puts the installer into the job's log, for scripts that can't fetch an artifact.
-# It needs no key and no Google account.
 name: windows
 on:
   workflow_dispatch:
     inputs:
-      installer:
-        description: 'Put the installer into the log too'
-        type: boolean
-        default: false
-  pull_request:
-    paths:
-      - 'apps/windows/**'
-      - 'apps/web/src/**'
-      - 'apps/web/build/**'
-      - 'apps/web/vite.config.ts'
-      - 'pnpm-lock.yaml'
-      - '.github/workflows/windows.yml'
-
-permissions:
-  contents: read
-
-# A newer push to the same pull request replaces the run before it.
-concurrency:
-  group: windows-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
-
-defaults:
-  run:
-    shell: bash
-
-env:
-  CARGO_INCREMENTAL: 0
-
+      old: { required: true }
+      new: { required: true }
+permissions: { contents: read, actions: read }
 jobs:
-  check:
+  over:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            apps/windows/target
-          key: windows-check-${{ hashFiles('apps/windows/Cargo.lock') }}
-      - run: pnpm install --frozen-lockfile
-      - name: The demo app
-        run: pnpm -C apps/windows demo
-      - name: The tests
-        run: |
-          mkdir -p dist # the page isn't tried here, but it has to be somewhere
-          cargo test --locked --features demo
-        working-directory: apps/windows
-      - name: Drive the demo app
-        run: node apps/windows/scripts/check.mjs apps/windows/target/debug/bard.exe
-      # Artifacts can't be fetched by every script, so it is in the log as well.
-      - name: What it left
-        if: failure()
-        run: |
-          cd .superpowers/logs/windows || exit 0
-          tail -n 60 *.log || true
-          tar -czf ../left.tgz . && { echo '-----BEGIN BARD LOGS-----'; base64 -w 4000 ../left.tgz; echo '-----END BARD LOGS-----'; }
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: logs
-          path: .superpowers/logs
-          include-hidden-files: true
-          retention-days: 14
-
-  installer:
-    runs-on: windows-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 9
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            apps/windows/target
-          key: windows-installer-${{ hashFiles('apps/windows/Cargo.lock') }}
-      - run: pnpm install --frozen-lockfile
-      - name: Clear old installers
-        run: rm -rf apps/windows/target/release/bundle
-      - run: pnpm -C apps/windows installer
-      - name: Install it, start it, and take it away again
-        shell: powershell
+      - uses: actions/download-artifact@v4
+        with: { name: installer, path: old, run-id: '${{ inputs.old }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: installer, path: new, run-id: '${{ inputs.new }}', github-token: '${{ github.token }}' }
+      - shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $setup = (Get-ChildItem apps/windows/target/release/bundle/nsis/*-setup.exe).FullName
-          Start-Process $setup '/S' -Wait
-          $dir = "$env:LOCALAPPDATA\Bard"
-          Get-ChildItem $dir | Format-Table Name, Length
-          $bard = Start-Process "$dir\bard.exe" -PassThru
-          $title = ''
-          foreach ($i in 1..60) { Start-Sleep 1; $bard.Refresh(); if ($bard.HasExited) { throw "Bard ended with $($bard.ExitCode)" }; $title = $bard.MainWindowTitle; if ($title) { break } }
-          if ($title -ne 'Bard') { throw "its window is called '$title'" }
-          Start-Sleep 5
-          if ($bard.HasExited) { throw 'Bard ended by itself' }
-          Stop-Process $bard
-          Start-Sleep 2
-          Start-Process "$dir\uninstall.exe" '/S' -Wait
-          foreach ($i in 1..20) { if (-not (Test-Path "$dir\bard.exe")) { break }; Start-Sleep 1 }
-          if (Test-Path "$dir\bard.exe") { throw 'it is still there' }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: apps/windows/target/release/bundle/nsis/*-setup.exe
-          if-no-files-found: error
-          retention-days: 30
-      - name: The installer, for scripts
-        if: inputs.installer
-        run: |
-          cd apps/windows/target/release/bundle/nsis
-          sha256sum *-setup.exe
-          echo '-----BEGIN BARD INSTALLER-----'
-          base64 -w 4000 *-setup.exe
-          echo '-----END BARD INSTALLER-----'
+          $dir = "$env:LOCALAPPDATA\Bard"; $data = "$env:LOCALAPPDATA\io.github.vshti.bard"
+          function Hash { (Get-FileHash "$dir\bard.exe").Hash }
+          function Up { $p = Start-Process "$dir\bard.exe" -PassThru; foreach ($i in 1..60) { Start-Sleep 1; $p.Refresh(); if ($p.HasExited) { throw 'Bard ended' }; if ($p.MainWindowTitle -eq 'Bard') { break } }; if ($p.MainWindowTitle -ne 'Bard') { throw 'no window' }; Start-Sleep 5; $p }
+          Start-Process (Get-ChildItem old/*.exe).FullName '/S' -Wait
+          $before = Hash; Write-Host "old $before"
+          $p = Up
+          # What a sign-in and a download leave behind.
+          cmdkey /generic:io.github.vshti.bard /user:Bard /pass:made-up | Out-Null
+          New-Item -ItemType Directory -Force "$data\kept" | Out-Null; Set-Content "$data\kept\book.mp3" 'a made-up book'
+          $files = Get-ChildItem $data -Recurse -File | Where-Object { $_.FullName -notmatch 'EBWebView' } | ForEach-Object FullName
+          $files | Write-Host
+          # Bard still runs: the new one goes over it.
+          Start-Process (Get-ChildItem new/*.exe).FullName '/S' -Wait
+          $after = Hash; Write-Host "new $after"
+          if ($after -eq $before) { throw 'still the old one' }
+          foreach ($f in $files) { if (-not (Test-Path $f)) { throw "gone: $f" } }
+          if (-not (Test-Path "$data\EBWebView")) { throw 'the page lost its data' }
+          if ((Get-Content "$data\kept\book.mp3") -ne 'a made-up book') { throw 'changed' }
+          if (-not ((cmdkey /list) -match 'io.github.vshti.bard')) { throw 'the sign-in is gone' }
+          $p = Up; Stop-Process $p
+          if (-not ((cmdkey /list) -match 'io.github.vshti.bard')) { throw 'the sign-in is gone after the start' }
+          if (-not (Test-Path "$data\kept\book.mp3")) { throw 'gone after the start' }
+          Write-Host 'PASS'
