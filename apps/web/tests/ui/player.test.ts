@@ -460,19 +460,19 @@ describe('Plan 1.3 Task 8: phone player', () => {
     // Exact token: the wide class is `resting`, which must not match here.
     expect(screen.getByRole('main').classList.contains('rest')).toBe(true);
     expect(document.querySelector('.ctl-group')?.classList.contains('ctl-hidden')).toBe(true);
-    expect(screen.getByText('Tap to show controls')).toBeInTheDocument();
+    expect(screen.getByText(/Tap to show controls/)).toBeInTheDocument();
   });
 
   it('the tap hint shows for the first three opens only and counts each open', () => {
     tapHintCount.set(2);
     const first = render(PlayerScreen);
-    expect(screen.getByText('Tap to show controls')).toBeInTheDocument();
+    expect(screen.getByText(/Tap to show controls/)).toBeInTheDocument();
     expect(get(tapHintCount)).toBe(3);
     first.unmount();
 
     tapHintCount.set(3);
     render(PlayerScreen);
-    expect(screen.queryByText('Tap to show controls')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Tap to show controls/)).not.toBeInTheDocument();
     expect(get(tapHintCount)).toBe(4);
   });
 

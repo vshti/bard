@@ -38,7 +38,7 @@ it('a change is written to localStorage', async () => {
   animatedPlayer.set(false);
   expect(localStorage.getItem('bard-animated-player')).toBe('false');
   tapHintCount.set(3);
-  expect(localStorage.getItem('bard-tap-hint-count')).toBe('3');
+  expect(localStorage.getItem('bard-tap-hint-count-2')).toBe('3');
 });
 
 it('the player background defaults to the cover, is saved, and ignores nonsense (plan 1.4 Task 5)', async () => {
