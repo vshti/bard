@@ -63,7 +63,18 @@ test('Finished and a series keep the Library tab lit, and have their name on top
 test('Home has the colours of the cover, and nothing sticks out of the page', async ({ page }) => {
   await gotoDemo(page);
   await expect(page.locator('.hero-glow')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(page.locator('.hero-glow')).toHaveAttribute('style', /--glow-1: ?#[0-9a-f]{6}/);
+  // Also on a window wider than the page ever gets, it goes from side to side.
+  for (const width of [page.viewportSize()!.width, ...(isPhone() ? [] : [2200])]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [box, inner] = await page.evaluate(() => {
+      const r = document.querySelector('.hero-glow')!.getBoundingClientRect();
+      return [[r.left, r.right], document.querySelector('.app-shell')!.getBoundingClientRect().right] as const; // without the scrollbar's room
+    });
+    expect(box[0]).toBeLessThanOrEqual(0);
+    expect(box[1]).toBeGreaterThanOrEqual(inner);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  }
 });
 
 test('Escape closes the player, after the sheet over it', async ({ page }) => {
