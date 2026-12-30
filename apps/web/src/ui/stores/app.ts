@@ -32,6 +32,7 @@ import type {
   PageKeys,
   SystemBarsOver,
   HideSystemBars,
+  ScreenLight,
   DownloadStatus,
   Downloads,
   Handover,
@@ -333,6 +334,8 @@ export interface AppContext {
   /** Only on Android: a web page in a panel over the lower part of the screen. Rejects without a browser. */
   searchOver?: (url: string, dark: boolean) => Promise<void>;
   hideSystemBars?: HideSystemBars;
+  /** Only on Android: how bright the screen is. */
+  screenLight?: ScreenLight;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
   /** Plan 2.1: only on Windows. */

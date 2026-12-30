@@ -59,3 +59,5 @@ export const VOLUME_TURNS_KEY = 'bard-volume-turns';
 export const CLEAR_EVERY_KEY = 'bard-clear-every';
 /** The order of the Library page on this device. */
 export const LIBRARY_SORT_KEY = 'bard-library-sort';
+/** Whether a finger on the left side of a book's page changes how bright it is. */
+export const SLIDE_BRIGHTNESS_KEY = 'bard-slide-brightness';
