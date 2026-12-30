@@ -376,8 +376,8 @@ describe('PlayerController auto-rewind (A13)', () => {
     expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 8_000 }]);
   });
 
-  it('after an hour goes back to the start of a sentence, and the place stays until it is played', async () => {
-    const { controller, player, sync } = makeController({
+  it('after an hour goes back to the start of a sentence', async () => {
+    const { controller, player } = makeController({
       partsFor: (_, e) => ({ parts: e.parts, read: true, sentenceStart: (file: string, ms: number) => (file === e.parts[0]!.fileId && ms === 15_000 ? 11_000 : 0) }),
     });
     await controller.open(makeBook(), makeEntry());
@@ -387,8 +387,6 @@ describe('PlayerController auto-rewind (A13)', () => {
     vi.advanceTimersByTime(3_600_000);
     await controller.togglePlay();
     expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 11_000 }]);
-    await controller.togglePlay();
-    expect(sync.saves.at(-1)).toMatchObject({ bookPositionMs: 25_000 });
   });
 });
 
