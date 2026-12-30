@@ -30,6 +30,7 @@ import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
 import { installPageKeys } from './ui/pageKeys';
+import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
@@ -154,11 +155,12 @@ onMount(() => {
     if (!ctx || gone) return;
     void ctx.maker?.().then(meetDevice, () => {});
     const stopKeys = installPageKeys(ctx);
+    const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
-    stopPhone = () => [stopKeys, stopBars].forEach((s) => s());
+    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars].forEach((s) => s());
     if (!ctx.backButton) return;
-    const stops = [stopKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
+    const stops = [stopKeys, stopPlayerKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
   });
   return () => {
