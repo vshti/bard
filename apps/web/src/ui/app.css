@@ -1460,6 +1460,19 @@ html:has(.player-open .player.flat),
   touch-action: none;
 }
 
+/* Plan 6.1: a held finger plays faster. It selects no text, and brings up no menu for the cover. */
+@media (pointer: coarse) {
+  .player-scene {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .player-scene img {
+    -webkit-user-drag: none;
+  }
+}
+
 .player-scene.scrolls {
   touch-action: pan-y;
 }

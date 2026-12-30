@@ -467,6 +467,33 @@ describe('PlayerController speed', () => {
     expect(sync.saves).toHaveLength(1);
     expect(sync.saves[0].speed).toBe(1.3);
   });
+
+  it('a held finger plays faster for as long as it is held, and nothing keeps that (plan 6.1)', async () => {
+    const { controller, player, sync, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.setSpeed(1.5);
+    expect(controller.hurry(2)).toBe(false); // paused
+    await controller.togglePlay();
+    expect(controller.hurry(2)).toBe(true);
+    expect(player.rates.at(-1)).toBe(2);
+    expect(state().speed).toBe(1.5);
+    expect(controller.session?.speed).toBe(1.5);
+    await controller.togglePlay();
+    expect(sync.saves.at(-1)!.speed).toBe(1.5);
+    expect(controller.hurry(null)).toBe(true);
+    expect(player.rates.at(-1)).toBe(1.5);
+    expect(controller.hurry(null)).toBe(false);
+  });
+
+  it('a new speed, or another book, ends it', async () => {
+    const { controller, player } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.hurry(2);
+    controller.setSpeed(1.2);
+    expect(controller.hurry(null)).toBe(false);
+    expect(player.rates.at(-1)).toBe(1.2);
+  });
 });
 
 describe('PlayerController chapter navigation', () => {
