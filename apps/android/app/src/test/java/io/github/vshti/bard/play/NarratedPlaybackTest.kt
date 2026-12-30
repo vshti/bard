@@ -51,6 +51,21 @@ class NarratedPlaybackTest {
         assertEquals(78_000L, keep.state!!.run { kept ?: known!!.record }.bookPositionMs)
     }
 
+    @Test fun aSkipLandsOnASentence() = bard {
+        read(page(ONE, 18_000))
+        session.play()
+        pass(25_100) // 85 s, in a sentence that began at 60 s
+        engine.log.clear()
+        session.back()
+        now()
+        assertEquals(listOf("seek $A 60000"), engine.log)
+        pass(85_000) // 145 s, and the next one begins at 155 s
+        engine.log.clear()
+        session.forward()
+        now()
+        assertEquals(listOf("seek $A 155000"), engine.log)
+    }
+
     /** The reader has closed, so the player was sent to the first words after the page. */
     @Test fun whereThePlayerWasSentToForAPageIsNoPlaceOfAListener() = bard {
         opens()

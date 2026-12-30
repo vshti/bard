@@ -158,7 +158,7 @@ test('controls stay while the chapter drawer is open', async ({ page }, info) =>
   await page.clock.install();
   await openBook(page, BOOK);
   await page.getByRole('button', { name: 'Chapters' }).click(); // the pill
-  const menu = page.getByRole('dialog', { name: 'Chapters and bookmarks' });
+  const menu = page.getByRole('dialog', { name: 'Chapters, bookmarks and history' });
   await expect(menu).toBeVisible();
   await page.clock.fastForward(5000); // the open drawer outranks the idle timer
   await expect(page.locator('.ctl-group')).not.toHaveClass(/ctl-hidden/);

@@ -15,7 +15,7 @@
   <button
     class="ctl"
     aria-label="Previous chapter"
-    onclick={() => void ctx?.controller.previousChapter()}
+    onclick={() => void ctx?.jumps.by(() => ctx.controller.previousChapter())}
   >
     <Icon name="prev" size={22} />
   </button>
@@ -44,7 +44,7 @@
   <button
     class="ctl"
     aria-label="Next chapter"
-    onclick={() => void ctx?.controller.nextChapter()}
+    onclick={() => void ctx?.jumps.by(() => ctx.controller.nextChapter())}
   >
     <Icon name="next" size={22} />
   </button>

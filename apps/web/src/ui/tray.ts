@@ -35,7 +35,7 @@ export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading'>): Readab
 export const trayHasLines = ({ reading }: Pick<AppContext, 'reading'>): Readable<boolean> =>
   derived(controllerState, (st) => !!st?.bookId && !!reading.heard(st.bookId));
 
-export function doForTray({ controller }: Pick<AppContext, 'controller'>, ask: TrayAsk): void {
+export function doForTray({ controller, jumps }: Pick<AppContext, 'controller' | 'jumps'>, ask: TrayAsk): void {
   const st = get(controllerState);
   if (!st?.bookId || st.awaitingDecision) return;
   const { skipBackMs, skipForwardMs } = get(settings);
@@ -43,7 +43,7 @@ export function doForTray({ controller }: Pick<AppContext, 'controller'>, ask: T
     case 'toggle': return void controller.togglePlay();
     case 'back': return void controller.skip(-skipBackMs);
     case 'forward': return void controller.skip(skipForwardMs);
-    case 'seek': return void (ask.bookId === st.bookId && controller.seekBook(ask.bookMs));
+    case 'seek': return void (ask.bookId === st.bookId && jumps.by(() => controller.seekBook(ask.bookMs)));
     case 'sleep': return controller.setSleepTimer(ask.timer);
   }
 }

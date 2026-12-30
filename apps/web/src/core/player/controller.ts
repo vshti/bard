@@ -2098,7 +2098,14 @@ export class PlayerController {
 
   async skip(deltaMs: number): Promise<void> {
     if (!this.timeline || !this.positionKnown) return;
-    await this.moveTo(this.spotAfter(deltaMs), null);
+    await this.moveTo(this.onSentence(this.spotAfter(deltaMs), deltaMs), null);
+  }
+
+  /** In a narrated ebook a skip lands on the start of a sentence, when one is near. */
+  private onSentence({ partIndex, offsetMs }: Spot, deltaMs: number): Spot {
+    const after = deltaMs < 0 ? null : partIndex === this.at.partIndex ? this.at.offsetMs : -1;
+    const fileId = this.book.parts[partIndex]?.fileId ?? '';
+    return { partIndex, offsetMs: this.book.skipTo?.(fileId, offsetMs, after) ?? offsetMs };
   }
 
   /**

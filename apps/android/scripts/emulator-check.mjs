@@ -616,7 +616,10 @@ const tapPage = () => shell('input tap 540 1200');
 async function acceptFullScreen() {
   await sleep(2 * SECOND);
   if (!/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window'))) return;
-  await shell('input tap 926 628');
+  // Where its button is differs between versions of Android's image.
+  let button;
+  await until('"Got it" on the note', 10 * SECOND, async () => (button = (await onScreen()).find(({ text }) => text === 'Got it')));
+  await shell(`input tap ${middle(button.box)}`);
   await until('the note about the full screen gone', 6 * SECOND, async () => !/mCurrentFocus=.*ImmersiveModeConfirmation/.test(await shell('dumpsys window')));
 }
 /** Turns as an e-reader's button does, and gives where the book is then. */
@@ -2548,6 +2551,8 @@ async function call(note, resumes) {
   await adb('emu', 'gsm', 'cancel', number);
   if (resumes) {
     const again = await untilPlaying();
+    const back = rang.offsetMs - again.from;
+    expect(back > 0 && back <= 5 * SECOND, `it goes on ${back} ms before where it was cut off, not about 3 s`);
     note(`goes on by itself at ${clock(again.from)}`);
     await playsFor(6 * SECOND);
     await key('MEDIA_PAUSE');

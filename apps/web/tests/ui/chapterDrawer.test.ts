@@ -204,12 +204,12 @@ describe('ChapterDrawer', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     cleanup();
     open();
-    expect(screen.getByRole('dialog', { name: 'Chapters and bookmarks' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Chapters, bookmarks and history' })).toBeInTheDocument();
   });
 
   it('has Chapters and Bookmarks tabs, and opens on Chapters', async () => {
     open();
-    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Chapters', 'Bookmarks']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual(['Chapters', 'Bookmarks', 'History']);
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('Chapters');
     await fireEvent.click(screen.getByRole('tab', { name: 'Bookmarks' }));
     expect(screen.queryByRole('button', { name: /The Storm/ })).not.toBeInTheDocument();

@@ -21,7 +21,7 @@ import {
 
 const MIN = 60_000;
 const h = vi.hoisted(() => ({
-  ctx: { controller: { seekPlace: vi.fn() }, services: { loadBookmarks: vi.fn() }, device: { id: 'here' } },
+  ctx: { controller: { seekPlace: vi.fn() }, jumps: { by: (move: () => unknown) => move() }, services: { loadBookmarks: vi.fn() }, device: { id: 'here' } },
 }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/ui/stores/app')>();

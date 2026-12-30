@@ -62,6 +62,9 @@ private const val AT_END_MS = 250L
 const val SAVE_EVERY_MS = 15_000L
 private const val POSITION_EVERY_MS = 250L
 
+/** So far it goes back when something else cut off the sound for a moment. */
+private const val AFTER_CUT_MS = 3_000L
+
 /**
  * Without sound, and without a byte from Drive, for this long: then there is no connection. In a browser
  * the audio element gives up as soon as a request fails, so there it is much sooner; here a tunnel that is
@@ -182,6 +185,8 @@ class Playback(
     private var fromRest = false
     private var trouble: Trouble? = null
     private val interruptions = Interruptions()
+    /** When something else last cut off the sound. */
+    private var cutAtMs = 0L
     private var pausedAtMs: Long? = null
 
     private var speed = 1.0
@@ -340,7 +345,7 @@ class Playback(
     fun seek(partIndex: Int, offsetMs: Long): Boolean = fromScreens {
         if (partIndex in fileIds.indices) moveTo(Spot(partIndex, maxOf(0, offsetMs)))
     }
-    fun skip(deltaMs: Long): Boolean = fromScreens { if (fileIds.isNotEmpty()) moveTo(spotAfter(deltaMs)) }
+    fun skip(deltaMs: Long): Boolean = fromScreens { if (fileIds.isNotEmpty()) moveTo(skipSpot(deltaMs)) }
 
     fun setRate(rate: Double): Boolean = fromScreens {
         speed = usableRate(rate)
@@ -694,6 +699,14 @@ class Playback(
         return spotAt(bookMs + deltaMs, files.parts)
     }
 
+    /** In a narrated ebook a skip lands on the start of a sentence, when one is near. */
+    private fun skipSpot(deltaMs: Long): Spot {
+        val to = spotAfter(deltaMs)
+        val narration = files.narration ?: return to
+        val after = if (deltaMs < 0) null else if (to.partIndex == at.partIndex) at.offsetMs else -1
+        return to.copy(offsetMs = narration.skipTo(files.parts[to.partIndex].fileId, to.offsetMs, after))
+    }
+
     /** The listener goes to [to]. */
     private fun moveTo(to: Spot) {
         endLook()
@@ -728,7 +741,7 @@ class Playback(
         changed()
     }
 
-    private fun skipFromSession(deltaMs: Long) = move(looks = true) { spotAfter(deltaMs) }
+    private fun skipFromSession(deltaMs: Long) = move(looks = true) { skipSpot(deltaMs) }
 
     /**
      * For the session: there may be nothing loaded yet. With [looks] it goes from the newer place that Drive may
@@ -1286,9 +1299,24 @@ class Playback(
 
     override fun suspended(on: Boolean) {
         if (!wants || !interruptions.suspended(on)) return
-        if (on) save() // on disk only: it goes on in a moment
+        if (on) {
+            save() // on disk only: it goes on in a moment
+            cutAtMs = clock.nowMs()
+        } else if (started) {
+            // Not from in here: ExoPlayer still has to say that it plays, and that would be taken for sound from the new place.
+            val goneMs = clock.nowMs() - cutAtMs
+            scope.launch { stepBack(goneMs) }
+        }
         newsAtMs = clock.elapsedMs()
         changed()
+    }
+
+    /** The words that a call or spoken directions cut off are said again. */
+    private fun stepBack(goneMs: Long) {
+        if (!wants || interruptions.suspended || !engine.loaded) return
+        if (before != null) return // it did already, and there was no sound since
+        val to = spotAfter(-maxOf(AFTER_CUT_MS, rewindMs(goneMs)))
+        if (engine.canSeek(to)) jumpForPlay(to)
     }
 
     override fun halted() = halt()

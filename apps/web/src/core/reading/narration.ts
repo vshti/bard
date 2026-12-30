@@ -196,6 +196,9 @@ function contentsOf(toc: NarrationInput['toc'], rows: Row[]): NarrationTable['co
   return out.sort((a, b) => a.sentence - b.sentence);
 }
 
+/** A skip goes no further than this from where it was meant to, as some narrations only mark whole paragraphs. */
+const MOST_TO_SENTENCE_MS = 20_000;
+
 export class Narration {
   /** The files of the sound, as those of an audiobook. */
   readonly parts: BookParts;
@@ -218,6 +221,7 @@ export class Narration {
       over: (p) => this.isAfter(p),
       translate: (p) => this.toAudio(p),
       stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
+      skipTo: (fileId, toMs, after) => this.skipTo(this.parts.parts.findIndex((p) => p.fileId === fileId), toMs, after),
       finer: { ...finer, translate: (p) => this.toText(p) },
     };
     this.chapters = table.contents.map(({ title, sentence }, i) => ({
@@ -261,6 +265,14 @@ export class Narration {
     const list = this.inFile[file] ?? [];
     const next = list[countUntil(list, (i) => this.table.begin[i]! <= ms)];
     return next === undefined ? null : this.table.begin[next]!;
+  }
+
+  /** See `BookParts.skipTo`. */
+  private skipTo(file: number, toMs: number, after: number | null): number {
+    const start = this.at(file, toMs)?.beginMs;
+    if (start !== undefined && start <= toMs && toMs - start <= MOST_TO_SENTENCE_MS && (after === null || start > after)) return start;
+    const next = after === null ? null : this.nextIn(file, toMs);
+    return next !== null && next - toMs <= MOST_TO_SENTENCE_MS ? next : toMs;
   }
 
   /** Where the voice starts for a page: with the first sentence that begins on it, else with the one that goes across it, else with the next one. Null after the last. */

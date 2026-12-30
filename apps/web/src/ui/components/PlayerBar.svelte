@@ -97,7 +97,7 @@
 
     <div class="pbar-centre">
       <div class="pbar-controls">
-        <button class="ctl" aria-label="Previous chapter" onclick={() => void ctx?.controller.previousChapter()}><Icon name="prev" size={20} /></button>
+        <button class="ctl" aria-label="Previous chapter" onclick={() => void ctx?.jumps.by(() => ctx.controller.previousChapter())}><Icon name="prev" size={20} /></button>
         <button
           class="ctl"
           aria-label={`Skip back ${$settings.skipBackMs / 1000} seconds`}
@@ -114,7 +114,7 @@
           aria-label={`Skip forward ${$settings.skipForwardMs / 1000} seconds`}
           onclick={() => void ctx?.controller.skip($settings.skipForwardMs)}
         ><Icon name="forward" size={24} seconds={Math.round($settings.skipForwardMs / 1000)} /></button>
-        <button class="ctl" aria-label="Next chapter" onclick={() => void ctx?.controller.nextChapter()}><Icon name="next" size={20} /></button>
+        <button class="ctl" aria-label="Next chapter" onclick={() => void ctx?.jumps.by(() => ctx.controller.nextChapter())}><Icon name="next" size={20} /></button>
       </div>
       <div class="pbar-scrub">
         <span class="pbar-time">{$clockText(shownMs)}</span>
@@ -138,7 +138,7 @@
             if ($phase !== 'closed' || hold.cancelled) return;
             const v = Number(e.currentTarget.value);
             dragMs = null;
-            void ctx?.controller.seekBook(chStart + v);
+            void ctx?.jumps.by(() => ctx.controller.seekBook(chStart + v));
           }}
         />
         <span class="pbar-time">{timeLeft($clockText(Math.max(0, chEnd - chStart - shownMs)))}</span>

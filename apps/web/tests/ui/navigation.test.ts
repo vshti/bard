@@ -6,6 +6,7 @@
  * per Addendum A1.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { straight } from '../fakes/services';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 
 import type { Book, Library } from '../../src/ui/stores/app';
@@ -67,6 +68,7 @@ function makeCtx(canSetVolume: boolean) {
         return 44100;
       }),
     },
+    jumps: straight,
   };
 }
 
