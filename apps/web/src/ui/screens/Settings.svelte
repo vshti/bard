@@ -11,6 +11,7 @@
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import Icon from '../icons/Icon.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
+  import HardcoverSettings from './HardcoverSettings.svelte';
 
   const ctx = getAppContext();
 
@@ -204,6 +205,7 @@
   </section>
 
   {#if ctx?.dictionary}<DictionarySettings dictionary={ctx.dictionary} />{/if}
+  {#if ctx?.hardcover}<HardcoverSettings hardcover={ctx.hardcover} />{/if}
 
   <section class="card set-advanced">
     <h2>Advanced</h2>

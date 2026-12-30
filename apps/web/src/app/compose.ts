@@ -10,6 +10,7 @@
 import { EbookDownloads } from './ebookDownloads';
 import { createReading } from './reading';
 import { createDictionary } from './dictionary';
+import { createHardcover } from './hardcover';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -17,6 +18,7 @@ import { isEbook, type Book, type DriveNode, type EpubFile, type Library, type O
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
 import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
+import { HARDCOVER_CLIENT_ID } from '../core/hardcover/app';
 import { hasOwnNames, LibraryIndex, needsReading } from '../core/library/index';
 import { rootIdsOf, withRoots } from '../core/library/roots';
 import { LibraryScanner, NothingReadError, type ScanResult } from '../core/library/scan';
@@ -42,7 +44,7 @@ import type {
   ScreenLock,
   OutsideTaps,
 } from '../platform/types';
-import { continueBook, narrationSources, sourcesFor } from '../ui/libraryView';
+import { continueBook, narrationSources, progressOf, sourcesFor } from '../ui/libraryView';
 import {
   authState,
   signInError,
@@ -149,6 +151,8 @@ export interface AppDeps {
   player?: AppPlayer;
   /** Where `auth.signIn()` sends the browser (default: `location.assign`). */
   navigate?: (url: string) => void;
+  /** Plan 5: the network for hardcover.app (default: the browser's `fetch`). */
+  hardcoverFetch?: typeof fetch;
   /** Clock for sync record timestamps (default: system clock). */
   now?: () => Date;
 }
@@ -332,6 +336,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sync.onChange((c) => {
       if (c.kind === 'progress') {
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
+        ctx.hardcover?.moved(c.record);
       } else if (c.kind === 'forget') {
         progressByBook.update((m) => {
           if (!(c.bookId in m)) return m;
@@ -458,6 +463,23 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     }),
     fonts: createOwnFonts({ local, remote, mayAsk: () => auth.state() === 'signed-in' && navigator.onLine !== false }),
     dictionary: createDictionary({ local, drive, webFetch: (input, init) => fetch(input, init) }),
+    hardcover: createHardcover({
+      clientId: HARDCOVER_CLIENT_ID,
+      fetchFn: (input, init) => (deps.hardcoverFetch ?? fetch)(input, init),
+      local,
+      remote,
+      now: deps.now ?? (() => new Date()),
+      deviceId: device.id,
+      hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+      records: progressByBook,
+      library,
+      reached: (record) => {
+        const entry = get(indexEntries)[record.bookId];
+        const { ms, totalMs } = progressOf(entry, record);
+        return totalMs > 0 && ms > 0 ? { fraction: Math.min(1, ms / totalMs), ...(entry?.ebook ? {} : { seconds: ms / 1000 }) } : null;
+      },
+      markFinished: (bookId, finished) => ctx.services.markFinished(bookId, finished),
+    }),
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,
@@ -651,6 +673,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ...(ctx.handover ? { away: { isAway: () => !ctx.handover!.isReady(), back: () => ctx.handover!.ready() } } : {}),
   }));
   replaceDisposer('voice', voice.stop);
+  replaceDisposer('hardcover', () => ctx.hardcover?.stop());
   playerTrouble.set(null);
   silence.set(null);
   // A new one is newer than a book that did not open. Native says an old one again with every change of state.
@@ -787,12 +810,15 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   if (!changed && !failed) await ctx.loadCachedLibrary().catch(() => false);
   if (!changed) ctx.primeCovers();
   await hydrateDownloads(ctx);
+  // Plan 5: after the places and the books' lengths, which it sends.
+  void ctx.hardcover?.sync();
   // Writes queued while offline or before a relaunch go up now (#1).
   void ctx.requestFlush();
   replaceDisposer(
     'autoRefresh',
     startAutoRefresh(async () => {
       void ctx.syncEdits();
+      void ctx.hardcover?.sync();
       await ctx.refreshLibrary();
     }),
   );
@@ -878,6 +904,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   // offline and expired sessions still list (and play) downloaded books.
   // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
+  void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));
   if (ctx.getRootId()) {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);
     await ctx.index.loadLocal().catch(() => {});

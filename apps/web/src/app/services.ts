@@ -129,6 +129,7 @@ export function createServices(ctx: AppContext): AppServices {
   const signOut = async (): Promise<boolean> => {
     if (ctx.handover) signOutState.set('busy');
     await ctx.handover?.beforeSignOut().catch(() => {});
+    if (ctx.hardcover) await atMost(3000, ctx.hardcover.disconnect()).catch(() => {}); // before the page may start anew
     try {
       await ctx.auth.signOut();
     } catch (err) {

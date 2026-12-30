@@ -39,3 +39,10 @@ test('the Windows app may ask its Rust part and play what that brings, and no mo
   expect(extra(windowsPolicy(false))).toEqual(['https://bard.localhost', 'ipc:', 'http://ipc.localhost', 'https://ipc.localhost']);
   expect(extra(windowsPolicy(true))).toContain('http://127.0.0.1:5190');
 });
+
+/** Plan 5. */
+test('the policy lets Bard ask Hardcover, and show its pictures', () => {
+  const rule = (name: string): string => POLICY.split('; ').find((r) => r.startsWith(name))!;
+  expect(rule('connect-src')).toContain(' https://api.hardcover.app');
+  expect(rule('img-src')).toContain(' https://*.hardcover.app');
+});
