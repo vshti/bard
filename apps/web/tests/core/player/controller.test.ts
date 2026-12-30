@@ -14,6 +14,7 @@ import type { ConflictEntry, OpenResult, ProgressRecord } from '../../../src/cor
 import type { SyncEngine } from '../../../src/core/sync/syncEngine';
 import { Timeline } from '../../../src/core/timeline';
 import type { Book } from '../../../src/core/types';
+import type { Nap } from '../../../src/core/player/nap';
 import type {
   MediaMeta,
   PlatformPlayer,
@@ -184,6 +185,7 @@ function makeController(
   opts: {
     onFinished?: (bookId: string) => void;
     onExtended?: (leftMs: number) => void;
+    onSlept?: (nap: Nap) => void;
     artworkFor?: (bookId: string) => Promise<string | null>;
     settings?: Partial<Settings>;
   } = {},
@@ -198,6 +200,7 @@ function makeController(
     sourcesFor,
     onFinished: opts.onFinished,
     onExtended: opts.onExtended,
+    onSlept: opts.onSlept,
     artworkFor: opts.artworkFor,
   });
   let latest: ControllerState | undefined;
@@ -448,6 +451,56 @@ describe('PlayerController sleep timer', () => {
     expect(player.pauseCalls).toBe(0);
     player.emitPosition(0, 31_000); // crossed the 30 000 chapter boundary
     expect(player.pauseCalls).toBe(1);
+  });
+});
+
+describe('PlayerController "Fell asleep?" (plan 6.2)', () => {
+  const ms = (p: { partOffsetMs: number | null; bookPositionMs: number }) => p.bookPositionMs;
+  async function asleep() {
+    const onSlept = vi.fn();
+    const made = makeController({ onSlept });
+    await made.controller.open(makeBook(), makeEntry());
+    await made.controller.togglePlay();
+    const places = () => onSlept.mock.calls.map(([n]) => [n.bookId, ms(n.set), ms(n.touched), ms(n.stopped)]);
+    return { ...made, places };
+  }
+
+  it('tells where the timer was set, where the device was last touched, and where it stopped', async () => {
+    const { controller, player, places } = await asleep();
+    player.emitPosition(0, 1_000);
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    player.emitPosition(0, 5_000);
+    controller.touched();
+    player.emitPosition(0, 20_000);
+    vi.advanceTimersByTime(60_000);
+    expect(places()).toEqual([['book-1', 1_000, 5_000, 20_000]]);
+  });
+
+  it('a seek and more time are touches, and keep where it was set', async () => {
+    const { controller, player, places } = await asleep();
+    controller.setSleepTimer({ kind: 'endOfChapter' });
+    await controller.seekBook(4_000);
+    player.emitPosition(0, 6_000);
+    controller.extendSleep(10);
+    player.emitPosition(0, 25_000);
+    vi.advanceTimersByTime(11 * 60_000);
+    expect(places()).toEqual([['book-1', 0, 6_000, 25_000]]);
+  });
+
+  it('the end of a chapter does it too, a pause or a timer that is off does not', async () => {
+    const { controller, player, places } = await asleep();
+    controller.setSleepTimer({ kind: 'endOfChapter' });
+    controller.setSleepTimer(null);
+    player.emitPosition(0, 31_000);
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    await controller.togglePlay();
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(places()).toEqual([]);
+    await controller.seekBook(4_000); // less the 2 s that Play goes back after a pause
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter' });
+    player.emitPosition(0, 31_000);
+    expect(places()).toEqual([['book-1', 2_000, 2_000, 31_000]]);
   });
 });
 

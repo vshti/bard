@@ -21,6 +21,7 @@ import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
+import NapBar from './ui/components/NapBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
 import TabBar from './ui/components/TabBar.svelte';
@@ -145,10 +146,15 @@ function onResize(): void {
   playerLayer.cancel(true);
 }
 
+/** Plan 6.2: the listener is awake. */
+const touched = (): void => getAppContext()?.controller.touched();
+
 onMount(() => {
   follow();
   window.addEventListener('hashchange', follow);
   window.addEventListener('resize', onResize);
+  const signs = ['pointerdown', 'keydown', 'visibilitychange'];
+  for (const sign of signs) window.addEventListener(sign, touched, true);
   const stop = phase.subscribe(onPhase);
   let stopPhone = (): void => {};
   let gone = false;
@@ -171,6 +177,7 @@ onMount(() => {
     stop();
     window.removeEventListener('hashchange', follow);
     window.removeEventListener('resize', onResize);
+    for (const sign of signs) window.removeEventListener(sign, touched, true);
     playerLayer.routeChanged(false, true);
   };
 });
@@ -291,7 +298,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /></div>
+        <div class="moved-slot"><MovedBar /><NapBar /></div>
       {/if}
     </div>
 
