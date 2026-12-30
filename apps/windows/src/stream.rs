@@ -5,16 +5,21 @@
 //!
 //! The page's service worker does this on the web (`apps/web/src/sw/streamProxy.ts`). WebView2 takes only whole
 //! answers here, so each is a piece of at most `PIECE`, and the player asks for the next.
-use crate::{google::Google, tokens::Tokens};
+use crate::{downloads::Downloads, google::Google, tokens::Tokens};
 use reqwest::header::{AUTHORIZATION, CONTENT_RANGE, RANGE};
 use std::{
     collections::{HashMap, VecDeque},
-    io::Read,
-    sync::Arc,
+    io::{Read, SeekFrom},
+    path::Path,
+    sync::{Arc, OnceLock},
     time::Duration,
 };
 use tauri::http::{Request, Response, StatusCode};
-use tokio::{sync::Mutex, time::sleep};
+use tokio::{
+    io::{AsyncReadExt, AsyncSeekExt},
+    sync::Mutex,
+    time::sleep,
+};
 use url::Url;
 
 pub const PIECE: u64 = 1024 * 1024;
@@ -35,6 +40,8 @@ type Unpacked = Arc<Mutex<Option<Arc<Vec<u8>>>>>;
 pub struct Streams {
     google: Google,
     tokens: Arc<Tokens>,
+    /// Empty until Tauri has said where they lie.
+    downloads: Arc<OnceLock<Arc<Downloads>>>,
     /// The page's own address: no other may read an answer.
     page: &'static str,
     unpacked: Mutex<VecDeque<(String, Unpacked)>>,
@@ -89,11 +96,11 @@ pub fn is_id(id: &str) -> bool {
 const NO_LINE: u16 = 504;
 
 /// Why there is no sound.
-struct No(u16);
+pub struct No(pub u16);
 
 impl Streams {
-    pub fn new(google: Google, tokens: Arc<Tokens>, page: &'static str) -> Self {
-        Self { google, tokens, page, unpacked: Mutex::default() }
+    pub fn new(google: Google, tokens: Arc<Tokens>, downloads: Arc<OnceLock<Arc<Downloads>>>, page: &'static str) -> Self {
+        Self { google, tokens, downloads, page, unpacked: Mutex::default() }
     }
 
     pub async fn answer(&self, req: Request<Vec<u8>>) -> Answer {
@@ -150,6 +157,11 @@ impl Streams {
 
     /// Bytes `from` to `to` of a file in Drive, and how long Drive says the file is.
     async fn bytes(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
+        if let Some(path) = self.downloads.get().and_then(|d| d.file(id))
+            && let Some(here) = from_disk(&path, from, to).await
+        {
+            return Ok(here);
+        }
         let mut tries = 0;
         loop {
             match self.ask(id, from, to).await {
@@ -165,11 +177,11 @@ impl Streams {
         }
     }
 
-    async fn ask(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
+    /// What Drive answers to `range`, with a new token if it doesn't take the old one.
+    pub async fn open(&self, id: &str, range: &str) -> Result<reqwest::Response, No> {
         let token = |refused| async move { self.tokens.get(refused).await.map_err(|r| No(if r == crate::tokens::Refused::SignIn { 401 } else { NO_LINE })) };
         let once = |token: String| async move {
             let url = format!("{}{id}?alt=media", self.google.files);
-            let range = format!("bytes={from}-{to}");
             self.google.http.get(url).header(AUTHORIZATION, format!("Bearer {token}")).header(RANGE, range).send().await.map_err(|_| No(NO_LINE))
         };
         let first = token(None).await?;
@@ -178,11 +190,15 @@ impl Streams {
             res = once(token(Some(&first)).await?).await?;
         }
         match res.status().as_u16() {
-            206 => {}
+            206 => Ok(res),
             // The whole file, however large: not what was asked for.
-            200 => return Err(No(502)),
-            status => return Err(No(status)),
+            200 => Err(No(502)),
+            status => Err(No(status)),
         }
+    }
+
+    async fn ask(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
+        let mut res = self.open(id, &format!("bytes={from}-{to}")).await?;
         let said = res.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit('/').next()?.parse().ok());
         // Never more than was asked for, whatever comes.
         let most = (to - from + 1) as usize;
@@ -237,6 +253,20 @@ impl Streams {
     }
 }
 
+/// As Drive would answer. None: the file is gone or ends before that, and Drive is asked.
+async fn from_disk(path: &Path, from: u64, to: u64) -> Option<(Vec<u8>, Option<u64>)> {
+    let mut file = tokio::fs::File::open(path).await.ok()?;
+    let size = file.metadata().await.ok()?.len();
+    let to = to.min(size.checked_sub(1)?);
+    if from > to {
+        return None;
+    }
+    file.seek(SeekFrom::Start(from)).await.ok()?;
+    let mut bytes = vec![0; (to - from + 1) as usize];
+    file.read_exact(&mut bytes).await.ok()?;
+    Some((bytes, Some(size)))
+}
+
 fn part(bytes: Vec<u8>, from: u64, size: u64, kind: &'static str) -> Answer {
     Response::builder()
         .status(206)
@@ -283,7 +313,7 @@ mod tests {
         let tokens = Tokens::new(google.clone(), Box::new(Memory::default()));
         let key = Key { id: "a".into(), secret: "b".into() };
         tokens.signed_in(key, serde_json::from_str(r#"{"access_token":"old","refresh_token":"r"}"#).unwrap()).await.unwrap();
-        (Streams::new(google, Arc::new(tokens), "https://tauri.localhost"), server)
+        (Streams::new(google, Arc::new(tokens), Arc::default(), "https://tauri.localhost"), server)
     }
 
     async fn get(streams: &Streams, path: &str, range: Option<&str>) -> Answer {

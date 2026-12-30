@@ -8,7 +8,7 @@ import { createScreenLock } from '../web/wakeLock';
 import { NativeAuth } from './auth';
 import { createBarsOver } from './barsOver';
 import { Bard, hideBars, setBarStyle, type BardPlugin } from './bridge';
-import { NativeDownloads } from './downloads';
+import { NativeDownloads } from '../nativeDownloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';

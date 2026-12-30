@@ -166,6 +166,7 @@ export class EbookDownloads implements Downloads {
   }
 
   online(): void {
+    this.base.online?.();
     for (const id of [...this.timers.keys()]) void this.keepText(id);
   }
 

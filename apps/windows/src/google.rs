@@ -17,7 +17,7 @@ impl Google {
     #[cfg(not(feature = "demo"))]
     pub fn new() -> Self {
         Self {
-            http: client(),
+            http: client().build().expect("the HTTP client"),
             sign_in: "https://accounts.google.com/o/oauth2/v2/auth".into(),
             token: "https://oauth2.googleapis.com/token".into(),
             files: "https://www.googleapis.com/drive/v3/files/".into(),
@@ -32,7 +32,7 @@ impl Google {
     #[cfg(any(test, feature = "demo"))]
     pub fn at(base: &str) -> Self {
         Self {
-            http: client(),
+            http: client().build().expect("the HTTP client"),
             sign_in: format!("{base}/o/oauth2/v2/auth"),
             token: format!("{base}/token"),
             files: format!("{base}/drive/v3/files/"),
@@ -46,12 +46,10 @@ impl Default for Google {
     }
 }
 
-fn client() -> reqwest::Client {
+pub fn client() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         // Between two pieces of an answer, so a slow line is not cut off.
         .read_timeout(Duration::from_secs(20))
         .user_agent("Bard")
-        .build()
-        .expect("the HTTP client")
 }
