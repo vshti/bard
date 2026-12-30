@@ -85,7 +85,7 @@ const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, lib
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
 const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id]));
-const shelves = $derived(played ? homeShelves(libState, cont?.id, today) : []);
+const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library) : []);
 const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
 const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
@@ -226,7 +226,9 @@ async function forget(id: string): Promise<void> {
 
       {#if nothingMatches}
         <p class="notice">
-          {isOffline ? 'No cached books yet — connect and pull down to refresh.' : 'No books match. Try a different filter or search.'}
+          {#if hasBooks && Object.keys($shownLibrary.books).length === 0}
+            All your books are hidden. <a href="#/settings/hidden">Hidden books</a> in Settings brings them back.
+          {:else}{isOffline ? 'No cached books yet — connect and pull down to refresh.' : 'No books match. Try a different filter or search.'}{/if}
         </p>
       {/if}
 

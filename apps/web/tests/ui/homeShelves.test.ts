@@ -1,6 +1,7 @@
 /** Plan 7: which books stand on Home's shelves. */
 import { describe, expect, it } from 'vitest';
 import type { Book, ProgressRecord } from '../../src/ui/stores/app';
+import { withoutHidden } from '../../src/core/library/hidden';
 import { addedAt, homeShelves } from '../../src/ui/homeShelves';
 import type { LibraryState } from '../../src/ui/libraryView';
 import { nestedIndex, nestedLibrary, rec } from './nestedFixture';
@@ -26,6 +27,15 @@ describe('home shelves', () => {
   it('in progress: the last used first, without the hero and without what was only opened', () => {
     const s = state([rec('lantern', 9, false, day(5)), rec('frost', 9, false, day(3)), rec('thaw', 9, false, day(4)), rec('ash', 0, false, day(6))]);
     expect(shelvesOf(s, 'lantern').reading).toEqual(['thaw', 'frost']);
+  });
+
+  it('a hidden book stands nowhere, but finished it still tells which comes next', () => {
+    const s = state([rec('kindling', 9, true)]);
+    const whole = s.library;
+    s.library = withoutHidden(whole, new Set(['kindling']));
+    const next = homeShelves(s, undefined, 'today', whole);
+    expect(next[0]).toMatchObject({ id: 'next', books: [{ book: { id: 'flame' } }] });
+    expect(JSON.stringify(next)).not.toContain('kindling');
   });
 
   it('next in a series: the one after the last finished, by its number', () => {

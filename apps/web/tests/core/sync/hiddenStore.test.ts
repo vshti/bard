@@ -96,3 +96,30 @@ test("a newer Bard's file is not written over", async () => {
   await a.store.sync();
   expect([drive.text, a.ids()]).toEqual(['{"schemaVersion":2}', ['x']]);
 });
+
+test("the list of who was signed in here before stays out of another's Drive, and off the screen", async () => {
+  const [first, second] = [new Drive(), new Drive()];
+  const a = device(first);
+  await a.store.change(['x'], true);
+  await a.store.sync();
+  await a.store.sync(); // seen in Drive
+  const b = device(second, a.local);
+  await b.store.load();
+  await b.store.sync();
+  expect([b.ids(), second.text]).toEqual([[], null]);
+  await b.store.change(['y'], true);
+  await b.store.sync();
+  expect(b.ids()).toEqual(['y']);
+  expect(second.text).not.toContain('"x"');
+});
+
+test('an unreadable file is made anew from what is here', async () => {
+  const drive = new Drive();
+  const a = device(drive);
+  await a.store.change(['x'], true);
+  await a.store.sync();
+  await a.store.sync();
+  drive.text = '{';
+  await a.store.sync();
+  expect([a.ids(), drive.text!.includes('"x"')]).toEqual([['x'], true]);
+});
