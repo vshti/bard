@@ -69,6 +69,7 @@ import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
 import type { Dictionary } from '../../app/dictionary';
+import type { Explain } from '../../app/explain';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
 import { readerHash } from '../router';
@@ -312,6 +313,8 @@ export interface AppContext {
   fonts?: OwnFonts;
   /** Plan 4.4: what words mean. */
   dictionary?: Dictionary;
+  /** Plan 8: what a sentence means, by the reader's own Gemini key. */
+  explain?: Explain;
   /** Plan 5: the books at hardcover.app. */
   hardcover?: Hardcover;
   /** Plan 5: only in an app: a picture that its site gives to no other page. */

@@ -12,6 +12,7 @@
     asked,
     dictionary,
     onListen = undefined,
+    onExplain = undefined,
     onSearch = undefined,
     onPicture,
     onClose,
@@ -24,6 +25,8 @@
     dictionary: Dictionary;
     /** In a narrated book, for a word of its text. */
     onListen?: () => void;
+    /** Plan 8: its sentence, for a word of the text. */
+    onExplain?: () => void;
     /** Where Google can lie over the page; else it opens as a page of its own. */
     onSearch?: () => void;
     onPicture: (src: string, alt: string) => void;
@@ -88,7 +91,8 @@
 <Sheet {open} title={word} {onClose}>
   <div class="word">
     <div class="word-does">
-      {#if onListen}<button class="reader-strong" onclick={onListen}>Listen from here</button>{/if}
+      {#if onExplain}<button class="reader-strong" onclick={onExplain}>Explain</button>{/if}
+      {#if onListen}<button class={onExplain ? 'word-google' : 'reader-strong'} onclick={onListen}>Listen from here</button>{/if}
       {#if onSearch}<button class="word-google" onclick={onSearch}>Search Google</button>
       {:else}<a class="word-google" href={googleFor(word)} target="_blank" rel="noopener noreferrer">Search Google</a>{/if}
     </div>
