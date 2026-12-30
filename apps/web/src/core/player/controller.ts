@@ -1798,7 +1798,7 @@ export class PlayerController {
     const wasOpen = this.positionKnown;
     if (wasOpen) this.closeGate();
     if (choice.partFileId) this.headFor(choice);
-    if (choice.finished !== undefined) this.finished = choice.finished;
+    if (choice.finished !== undefined && !this.finishedHere) this.finished = choice.finished;
     if (choice.speed !== undefined) this.useSpeed(choice.speed);
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
     this.pausedAtMs = Number.isNaN(t) ? null : t;
@@ -1830,7 +1830,8 @@ export class PlayerController {
       const own = [local, older].find((r) => r && equalPlace(r, choice)) ?? undefined;
       const there = !own && equalPlace(remote, choice) ? remote : undefined;
       // Only with a hand-over, or for this device's own place: elsewhere the next save does this.
-      const now = this.ownsPlace || remote.deviceId === this.sync.deviceId;
+      // So too when the book was finished here, which the other device can't know.
+      const now = this.ownsPlace || remote.deviceId === this.sync.deviceId || (!!local?.finished && !remote.finished);
       let stored: ProgressRecord | null = null;
       try {
         stored = await this.sync.answered(remote.bookId, own, question, { at, there: now ? there : undefined });
@@ -1845,7 +1846,8 @@ export class PlayerController {
         if (there && !now) await this.sync.answered(remote.bookId, undefined, question, { at, there }).catch(() => {});
         return false;
       }
-      record = own ? stored : (there ?? record);
+      record = own ? stored : (stored ?? there ?? record);
+      if (stored) this.finished = stored.finished;
     }
     try {
       if (await this.loadPosition(choice, gen)) {
@@ -2344,7 +2346,9 @@ export class PlayerController {
     }
     this.finished = finished;
     this.finishedHere = true;
-    await this.saveNow();
+    // While a question is up no place is saved, but the mark must not wait for its answer.
+    if (!this.positionKnown && this.pendingDecision) await this.sync.setFinished(bookId, finished, firstPart);
+    else await this.saveNow();
     if (finished && this.onFinished) this.onFinished(bookId);
   }
 

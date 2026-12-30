@@ -681,7 +681,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     // Plan 3.2: it ended without the screens, whose controller would have seen to its download.
     const ended =
       place &&
-      (place.kept ? place.kept.finished : !!place.known?.heard && place.known.record.finished) &&
+      (place.kept?.finished || place.moved?.from?.finished || (!place.kept && !!place.known?.heard && place.known.record.finished)) &&
       !(await local.get<ProgressRecord>(`progress/${place.bookId}`))?.finished;
     if (place) {
       await sync.takeBack(place, {

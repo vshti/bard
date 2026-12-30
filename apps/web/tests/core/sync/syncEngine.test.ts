@@ -670,7 +670,7 @@ test('adopt keeps a queued finished change, which lands on the adopted position'
     if (order === 'after open') await markOffline();
 
     await s.engine.adopt(theirs);
-    expect(s.localRecord()).toEqual(theirs);
+    expect(s.localRecord()).toEqual({ ...theirs, finished: true });
     expect(s.queued()).toMatchObject({ mode: 'finished', finished: true });
     await s.engine.flush();
     expect(s.remoteRecord(), order).toMatchObject({ bookPositionMs: THREE_H10, finished: true, listenedAt: MORNING });
@@ -876,11 +876,11 @@ test('a first record at position 0 is not listening', async () => {
 // ------------------------------- plan 1.5 Task 1 review: speed, finished, own entry
 
 /** Android listened offline to the end at 1.5x; Drive still holds Windows' older record. */
-async function finishedOffline() {
+async function finishedOffline(finished = true) {
   const s = setup();
   const nine = '2026-12-20T09:00:00.000Z';
   s.putRemote(at(windows.id, 5_000_000, nine, { listenedAt: nine }), 'v1');
-  await s.engine.save({ bookId: BOOK, ...chosenAt(THREE_H10), speed: 1.5, finished: true });
+  await s.engine.save({ bookId: BOOK, ...chosenAt(THREE_H10), speed: 1.5, finished });
   expect((await s.engine.open(BOOK)).kind).toBe('other-device');
   return s;
 }
@@ -894,16 +894,16 @@ test('an automatic answer with our own position keeps our speed and finished fla
   expect(s.queued()).toBeUndefined();
 });
 
-test("an automatic answer with another device's position takes Drive's speed and finished flag", async () => {
+test("an automatic answer with another device's position takes Drive's speed, and keeps a book finished here", async () => {
   const s = await finishedOffline();
   await s.engine.resolve(BOOK, { ...chosenAt(5_000_000), deviceId: windows.id }, { listenedAt: MORNING });
-  expect(s.remoteRecord()).toMatchObject({ bookPositionMs: 5_000_000, speed: 1, finished: false });
+  expect(s.remoteRecord()).toMatchObject({ bookPositionMs: 5_000_000, speed: 1, finished: true });
 });
 
-test("the user's own choice still takes Drive's speed and finished flag", async () => {
+test("the user's own choice still takes Drive's speed, and keeps a book finished here", async () => {
   const s = await finishedOffline();
   await s.engine.resolve(BOOK, own(THREE_H10));
-  expect(s.remoteRecord()).toMatchObject({ bookPositionMs: THREE_H10, speed: 1, finished: false });
+  expect(s.remoteRecord()).toMatchObject({ bookPositionMs: THREE_H10, speed: 1, finished: true });
 });
 
 test("our own answer keeps a finished flag set in Drive, but not another device's speed copy", async () => {
@@ -917,7 +917,7 @@ test("our own answer keeps a finished flag set in Drive, but not another device'
 });
 
 test("an automatic answer takes the player's live speed and finished flag", async () => {
-  const s = await finishedOffline();
+  const s = await finishedOffline(false);
   await s.engine.resolve(BOOK, own(THREE_H10), { listenedAt: NOON, speed: 2, finished: false });
   // Neither the player nor Drive says finished.
   expect(s.remoteRecord()).toMatchObject({ speed: 2, finished: false });
