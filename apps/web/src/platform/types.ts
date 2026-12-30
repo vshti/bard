@@ -228,6 +228,17 @@ export interface TrayNow {
   skipForwardMs: number;
   sleep: SleepTimer;
   sleepRemainingMs: number | null;
+  /** Of a narrated ebook, once they are here. */
+  lines: TrayLines | null;
+}
+/** Plan 2.4: the sentence that is read aloud, and those around it. */
+export interface TrayLines {
+  index: number;
+  before: string;
+  now: string;
+  after: string;
+  /** How much of `now` was read, 0 to 1. */
+  part: number;
 }
 export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer };
 
@@ -258,7 +269,8 @@ export interface Desktop {
   /** Plan 2.3: the window has no title bar but the page's own. */
   actOnWindow(act: WindowAct): void;
   onMaximized(cb: (maximized: boolean) => void): () => void;
-  tray(now: Readable<TrayNow | null>, act: (ask: TrayAsk) => void): () => void;
+  /** `hasLines`: the small player then opens with room for them. */
+  tray(now: Readable<TrayNow | null>, hasLines: Readable<boolean>, act: (ask: TrayAsk) => void): () => void;
   habits(): Promise<Habits>;
   setKeepInTray(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;

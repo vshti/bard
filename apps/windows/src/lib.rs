@@ -179,6 +179,7 @@ pub fn run() {
             shell::act_on_window,
             shell::show_bard,
             shell::habits,
+            shell::tray_lines,
             shell::set_keep_in_tray,
             shell::set_start_with_windows,
             shell::downloads_folder,
