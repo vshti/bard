@@ -1,0 +1,90 @@
+/** Plan 7: which books stand on Home's shelves. */
+import { describe, expect, it } from 'vitest';
+import type { Book, ProgressRecord } from '../../src/ui/stores/app';
+import { addedAt, homeShelves } from '../../src/ui/homeShelves';
+import type { LibraryState } from '../../src/ui/libraryView';
+import { nestedIndex, nestedLibrary, rec } from './nestedFixture';
+
+function state(progress: ProgressRecord[] = [], change: (s: LibraryState) => void = () => {}): LibraryState {
+  const s: LibraryState = {
+    library: structuredClone(nestedLibrary()),
+    index: nestedIndex(),
+    progress: Object.fromEntries(progress.map((r) => [r.bookId, r])),
+    downloaded: new Set(),
+  };
+  change(s);
+  return s;
+}
+const shelvesOf = (s: LibraryState, hero?: string, day = 'today'): Record<string, string[]> =>
+  Object.fromEntries(homeShelves(s, hero, day).map((x) => [x.id, x.books.map((b) => b.book.id)]));
+const day = (n: number): string => `2026-12-${String(n).padStart(2, '0')}T00:00:00Z`;
+const ebook = (id: string, seriesIndex: number): Book => ({
+  id, kind: 'file', title: id, parts: [], epub: { fileId: id, name: `${id}.epub`, size: 1 }, seriesId: 'ember', seriesIndex, sidecars: {},
+});
+
+describe('home shelves', () => {
+  it('in progress: the last used first, without the hero and without what was only opened', () => {
+    const s = state([rec('lantern', 9, false, day(5)), rec('frost', 9, false, day(3)), rec('thaw', 9, false, day(4)), rec('ash', 0, false, day(6))]);
+    expect(shelvesOf(s, 'lantern').reading).toEqual(['thaw', 'frost']);
+  });
+
+  it('next in a series: the one after the last finished, by its number', () => {
+    const [shelf] = homeShelves(state([rec('kindling', 9, true)]), undefined, 'today');
+    expect(shelf).toMatchObject({ id: 'next', books: [{ book: { id: 'flame' }, note: 'The Ember Trilogy, book 2' }] });
+  });
+
+  it('no next while another book of the series is under way, also as the hero, or when it was the last', () => {
+    expect(shelvesOf(state([rec('kindling', 9, true), rec('flame', 9)]), 'flame').next).toBeUndefined();
+    expect(shelvesOf(state([rec('frost', 9, true), rec('thaw', 9, true)])).next).toBeUndefined();
+  });
+
+  it('next is of the kind that was finished, and can be opened', () => {
+    const withEbooks = (s: LibraryState): void => {
+      for (const b of [ebook('e1', 1), ebook('e2', 2), ebook('e3', 3)]) {
+        s.library.books[b.id] = b;
+        s.library.series.ember!.bookIds.push(b.id);
+      }
+    };
+    expect(shelvesOf(state([rec('e1', 9, true)], withEbooks)).next).toEqual(['e2']);
+    const s = state([rec('e1', 9, true)], withEbooks);
+    s.index.e2 = { ...s.index.frost!, bookId: 'e2', ebook: { narrated: false, locked: 'protected' } };
+    expect(shelvesOf(s).next).toEqual(['e3']);
+    expect(Object.values(shelvesOf(s)).flat()).not.toContain('e2');
+  });
+
+  it('recently added: by the first of its files, when that came to Drive', () => {
+    const s = state([], ({ library: { books } }) => {
+      books.lantern!.parts = [
+        { ...books.lantern!.parts[0]!, createdTime: day(9), modifiedTime: day(1) },
+        { ...books.lantern!.parts[0]!, createdTime: day(20), modifiedTime: day(1) }, // added to it later
+      ];
+      books.thaw!.parts[0]!.modifiedTime = day(12); // listed before Bard asked when it came
+      books.ash!.parts[0]!.createdTime = 'nonsense';
+    });
+    expect(addedAt(s.library.books.lantern!)).toBe(Date.parse(day(9)));
+    expect(addedAt(s.library.books.ash!)).toBe(0);
+    expect(shelvesOf(s).added!.slice(0, 2)).toEqual(['thaw', 'lantern']);
+  });
+
+  it('something new: what is on no other shelf, the first book of a series only, and the same all day', () => {
+    const s = state([], ({ library: { books } }) => {
+      for (let i = 0; i < 40; i++) books[`x${i}`] = { ...books.lantern!, id: `x${i}`, parts: [{ ...books.lantern!.parts[0]!, createdTime: day(20) }] };
+    });
+    const { added, fresh } = shelvesOf(s);
+    expect(added).toHaveLength(12);
+    expect(fresh).toHaveLength(12);
+    expect(fresh!.filter((id) => added!.includes(id))).toEqual([]);
+    expect(fresh).toEqual(shelvesOf(s).fresh);
+    expect(fresh).not.toEqual(shelvesOf(s, undefined, 'tomorrow').fresh);
+    const days = Array.from({ length: 40 }, (_, i) => shelvesOf(s, undefined, `day ${i}`).fresh!).flat();
+    expect(days).toContain('frost');
+    for (const later of ['thaw', 'flame', 'ash']) expect(days).not.toContain(later);
+  });
+
+  it('finished: the last first; a shelf without books is not there', () => {
+    const all = Object.keys(nestedLibrary().books).map((id, i) => rec(id, 9, true, day(i + 1)));
+    const s = shelvesOf(state(all));
+    expect(Object.keys(s)).toEqual(['finished']);
+    expect(s.finished![0]).toBe(all.at(-1)!.bookId);
+  });
+});

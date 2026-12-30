@@ -59,6 +59,7 @@ export interface FakeFile {
   /** Drive returns `size` as a string; folders carry none. */
   size: string;
   modifiedTime: string;
+  createdTime?: string;
   parents: string[];
   trashed: boolean;
   /** Someone else's, shared with this account; its `parents` are empty. */
@@ -119,6 +120,7 @@ export class FakeDrive {
       mimeType: node.mimeType,
       size: node.isFolder ? '' : (node.size ?? ''),
       modifiedTime: node.modifiedTime,
+      ...(node.createdTime ? { createdTime: node.createdTime } : {}),
       parents: parentId ? [parentId] : [],
       trashed: false,
       ...(bytes ? { bytes } : {}),
@@ -553,6 +555,7 @@ export class FakeDrive {
       trashed: file.trashed,
       ownedByMe: !this.isOfOthers(file),
     };
+    if (file.createdTime) out.createdTime = file.createdTime;
     if (file.size) out.size = file.size;
     if (file.md5) out.md5Checksum = file.md5;
     if (file.shortcutDetails) out.shortcutDetails = file.shortcutDetails;

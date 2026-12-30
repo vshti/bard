@@ -2,7 +2,7 @@
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
 import { openAndShow, placeMs } from '../stores/app';
 import { isEbook } from '../../core/types';
-import { readText } from '../libraryView';
+import { progressOf, readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
 
@@ -20,6 +20,11 @@ let {
 const totalMs = $derived(entry?.parts.reduce((sum, p) => sum + (p.durationMs ?? 0), 0) ?? 0);
 const positionMs = $derived(record && placeMs(record, entry?.parts));
 const remainingMs = $derived(positionMs === undefined ? 0 : Math.max(0, totalMs - positionMs));
+/** 0 to 1; null while the length isn't known. */
+const part = $derived.by(() => {
+  const p = record && progressOf(entry, record);
+  return p && p.totalMs > 0 ? Math.min(1, Math.max(0, p.ms / p.totalMs)) : null;
+});
 const chapterTitle = $derived(chapterTitleOf(entry, positionMs));
 
 /** Plan 4.2 Task 8: an ebook is gone on with by reading. */
@@ -64,6 +69,7 @@ function resume(): Promise<void> {
     <span class="hero-sub">
       {sub || '\u00a0'}
     </span>
+    <span class="hero-line" aria-hidden="true"><span style:width={`${((part ?? 0) * 100).toFixed(1)}%`}></span></span>
     {#if isNarrated}
       <div class="hero-both">
         <button class="hero-play" onclick={() => openAndShow(book, { as: 'read' })}><Icon name="book" size={16} /> Read</button>

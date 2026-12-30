@@ -305,7 +305,7 @@ $effect(() => {
       {:else if under.name === 'guide'}
         <GuideScreen />
       {:else if under.name === 'home' || under.name === 'library'}
-        <LibraryScreen mode={under.name === 'home' ? 'home' : 'library'} />
+        <LibraryScreen mode={under.name === 'home' ? 'home' : 'library'} asked={under.name === 'library' ? under.filter : undefined} />
       {:else if under.name === 'finished'}
         <LibraryScreen mode="finished" />
       {:else if under.name === 'series'}

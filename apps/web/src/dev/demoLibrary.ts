@@ -65,8 +65,11 @@ function folder(id: string, name: string, parentId: string | null, children: Dri
   return { id, name, mimeType: FOLDER_MIME, isFolder: true, modifiedTime: TIME, parentId, children };
 }
 
+/** What came to Drive after the rest. */
+const CAME: Record<string, string> = { 'demo-frost-audio': '2026-12-20T00:00:00Z', [DEMO_IDS.narrated]: '2026-12-18T00:00:00Z' };
+
 function file(id: string, name: string, mimeType: string, parentId: string, size: number): DriveNode {
-  return { id, name, mimeType, isFolder: false, size: String(size), modifiedTime: TIME, parentId };
+  return { id, name, mimeType, isFolder: false, size: String(size), modifiedTime: TIME, createdTime: CAME[id] ?? TIME, parentId };
 }
 
 const MIME: Record<DemoAudio, string> = {

@@ -20,18 +20,20 @@ import {
   type LibraryFilter,
 } from '../stores/app';
 import { isEbook } from '../../core/types';
-import { filterSeries, recentBooks } from '../libraryView';
+import { filterSeries } from '../libraryView';
+import { homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
+import HomeShelf from '../components/HomeShelf.svelte';
 import PullToRefresh from '../components/PullToRefresh.svelte';
 import Icon from '../icons/Icon.svelte';
 
 // Home / Library / Finished screens (mockup §2). Plan 1.2 Task 10 (L9): Home
-// is the hero plus recent books (the library when nothing has been played);
+// is the hero plus shelves (plan 7; the library when nothing has been played);
 // Library is the full grid with filters and no hero. `finished` pins the
-// filter.
-let { mode = 'home' }: { mode?: 'home' | 'library' | 'finished' } = $props();
+// filter, and `asked` is the one in the address.
+let { mode = 'home', asked = undefined }: { mode?: 'home' | 'library' | 'finished'; asked?: LibraryFilter } = $props();
 
 const FILTERS: Array<{ id: LibraryFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -56,7 +58,7 @@ const bothKinds = $derived.by(() => {
 });
 const isOffered = (id: LibraryFilter): boolean =>
   id === 'audiobooks' || id === 'ebooks' ? bothKinds : id !== 'downloaded' || $platformHas.downloads;
-const chosen = $derived<LibraryFilter>(filterOverride ?? (mode === 'finished' ? 'finished' : 'all'));
+const chosen = $derived<LibraryFilter>(filterOverride ?? (mode === 'finished' ? 'finished' : (asked ?? 'all')));
 const filter = $derived<LibraryFilter>(isOffered(chosen) ? chosen : 'all');
 const libState = $derived({
   library: $library,
@@ -71,7 +73,10 @@ const contEntry = $derived(cont ? $indexEntries[cont.id] : undefined);
 const contRecord = $derived(cont ? $progressByBook[cont.id] : undefined);
 const visible = $derived(filterBooks(libState, filter, query));
 const unavailable = $derived($library.rootId ? unavailableIds(libState) : []);
-const recent = $derived(isHome ? recentBooks(libState, cont?.id) : []);
+/** Of the day Bard came to this screen: books don't change places while it shows. */
+const today = new Date().toDateString();
+const played = $derived(isHome && Object.keys($progressByBook).some((id) => $library.books[id]));
+const shelves = $derived(played ? homeShelves(libState, cont?.id, today) : []);
 const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
 const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
@@ -191,9 +196,8 @@ async function forget(id: string): Promise<void> {
           <button class="primary" onclick={refresh} disabled={refreshing}>Scan again</button>
         </div>
       </section>
-    {:else if isHome && recent.length > 0}
-      <h2 class="section-head">Recent</h2>
-      <CoverGrid books={recent} />
+    {:else if played}
+      {#each shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
       <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
       <div class="search-row">

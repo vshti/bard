@@ -245,15 +245,6 @@ function isInUse(state: LibraryState, rec: ProgressRecord): boolean {
   return state.library.books[rec.bookId] !== undefined;
 }
 
-/** Plan 1.2 Task 10 (L9): Home's "Recent" — played books still in the library, newest first. */
-export function recentBooks(state: LibraryState, exclude: string | undefined, limit = 12): Book[] {
-  return Object.values(state.progress)
-    .filter((r) => r.bookId !== exclude && isInUse(state, r))
-    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
-    .slice(0, limit)
-    .map((r) => state.library.books[r.bookId]!);
-}
-
 /** The book to resume: most recently updated unfinished record still in the library (mockup §2 hero). */
 export function continueBook(state: LibraryState): Book | undefined {
   let best: ProgressRecord | undefined;

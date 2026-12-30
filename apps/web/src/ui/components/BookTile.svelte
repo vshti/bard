@@ -21,6 +21,7 @@
   let {
     book,
     shape = 'own',
+    note = undefined,
     onOpen,
     onMenu,
     onPressStart,
@@ -28,6 +29,8 @@
   }: {
     book: Book;
     shape?: 'own' | 'tall';
+    /** Shown in place of its status. */
+    note?: string;
     onOpen: (book: Book) => void;
     onMenu: (book: Book, el?: HTMLElement) => void;
     onPressStart: (book: Book) => void;
@@ -101,5 +104,5 @@
     {/if}
   </CoverArt>
   <span class="tile-title">{book.title}</span>
-  <span class="tile-sub">{caption}</span>
+  <span class="tile-sub">{note || caption}</span>
 </button>

@@ -87,7 +87,6 @@ export {
   filterBooks,
   filterSeries,
   orderedSeriesBooks,
-  recentBooks,
   seriesCountText,
   seriesSummary,
   formatBytes,

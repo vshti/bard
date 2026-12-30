@@ -23,6 +23,8 @@ export interface DriveNode {
   size?: string;
   md5?: string;
   modifiedTime: string;
+  /** When it came to Drive; of a shortcut, when that did. Not known of what was listed before Bard asked for it. */
+  createdTime?: string;
   parentId: string | null;
   /** A4: a change with file.trashed === true counts as a removal. */
   trashed?: boolean;
@@ -51,6 +53,7 @@ export interface Part {
    */
   md5?: string;
   modifiedTime?: string;
+  createdTime?: string;
 }
 
 export interface EpubFile {
@@ -59,6 +62,7 @@ export interface EpubFile {
   size: number;
   md5?: string;
   modifiedTime?: string;
+  createdTime?: string;
 }
 
 export interface Book {
