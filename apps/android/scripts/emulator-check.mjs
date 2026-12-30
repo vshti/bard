@@ -1995,6 +1995,40 @@ const CHECKS = {
     },
   },
 
+  brightness: {
+    folder: 'Ebooks',
+    title: "A finger on the left of a book's page changes the screen's brightness, and Android's own comes back with the library",
+    async run(note) {
+      /** What Bard's window asks of the screen: -1, or nothing, is Android's own. */
+      const asked = async () => {
+        const mine = (await shell('dumpsys window windows')).split(/^\s*Window #/m).find((w) => /^\d+ Window\{[^}]*io\.github\.vshti\.bard[^}]*MainActivity/.test(w));
+        return Number(mine?.match(/\bsbrt=([\d.-]+)/)?.[1] ?? -1);
+      };
+      const setting = () => shell('settings get system screen_brightness');
+      await openTide('Read');
+      await goToChapter('Fog');
+      await showTools();
+      await tapPage();
+      await acceptFullScreen();
+      const before = await setting();
+      expect((await asked()) < 0, 'the screen is not its own at the start');
+      const place = await tidePage();
+      await shell('input swipe 90 1500 90 700 600');
+      await until('a brighter screen', 6 * SECOND, async () => (await asked()) > 0);
+      const bright = await asked();
+      await shell('input swipe 90 800 90 1700 600');
+      await until('a darker screen', 6 * SECOND, async () => (await asked()) < bright);
+      const dark = await asked();
+      expect(dark > 0, `the screen is at ${dark}`);
+      expect((await tidePage()) === place, 'the page turned');
+      await shot('brightness-dark');
+      await key('BACK');
+      await until("Android's own brightness", 10 * SECOND, async () => !(await hasReader()) && (await asked()) < 0);
+      expect((await setting()) === before, "Android's own setting changed");
+      note(`from ${bright} down to ${dark}, and back to Android's own in the library`);
+    },
+  },
+
   maps: {
     title: "The pictures and the PDF in an audiobook's folder, over the player while it plays",
     async run(note) {

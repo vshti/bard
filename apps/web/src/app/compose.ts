@@ -38,6 +38,7 @@ import type {
   PageKeys,
   SystemBarsOver,
   HideSystemBars,
+  ScreenLight,
   Downloads,
   FileSinkFactory,
   Handover,
@@ -146,6 +147,8 @@ export interface PlatformImpl {
   /** Only on Android: a web page in a panel over the lower part of the screen. */
   searchOver?: (url: string, dark: boolean) => Promise<void>;
   hideSystemBars?: HideSystemBars;
+  /** Only on Android: how bright the screen is. */
+  screenLight?: ScreenLight;
   /** Plan 5: only in an app: a picture that its site gives to no other page. */
   nativePicture?: typeof fetch;
   /** Plan 3.3: only on Android. */
@@ -533,6 +536,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     maker: platform.maker,
     searchOver: platform.searchOver,
     hideSystemBars: platform.hideSystemBars,
+    screenLight: platform.screenLight,
     nativePicture: platform.nativePicture,
     outsideTaps: platform.outsideTaps,
     desktop: platform.desktop,

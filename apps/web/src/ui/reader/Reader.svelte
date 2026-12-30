@@ -25,7 +25,8 @@
   import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
   import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
-  import type { BookView, createBookView, Shown, Why } from './bookView';
+  import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
+  import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import ScreenClearer from './ScreenClearer.svelte';
   import ContentsSheet from './ContentsSheet.svelte';
@@ -213,6 +214,7 @@
         layer = 'link';
       });
       view.onPicture(showPicture);
+      view.onSlide(slide);
       view.onWord((w) => {
         if (layer || !ctx.dictionary) return;
         view?.mark(w.place, w.length);
@@ -647,6 +649,32 @@
     else if (look.bothForward) void view?.next();
     else void ((zone === 'left') !== look.swapSides ? view?.left() : view?.right());
   }
+
+  const hand = createSlide(ctx.screenLight);
+  let slides = $state(false);
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  const slide: Slide = {
+    start() {
+      if (!$slidesBrightness || $eInk || layer || hasOver) return false;
+      clearTimeout(resting);
+      slides = true;
+      hand.start();
+      return true;
+    },
+    by: hand.by,
+    end() {
+      hand.end();
+      resting = setTimeout(() => (slides = false), 700);
+    },
+  };
+  const level = $derived($eInk ? null : $brightness);
+  const light = $derived(level === null ? null : lightOf(level));
+  $effect(() => ctx.screenLight?.set(light));
+  // The rest of Bard is as bright as the device.
+  $effect(() => () => {
+    clearTimeout(resting);
+    ctx.screenLight?.set(null);
+  });
 
   /** To a bar about another device. */
   function answer(act: () => void): void {
@@ -1107,6 +1135,8 @@
       width={width - sides.left - sides.right}
       {height}
       canKeepAwake={screenLock?.supported ?? false}
+      hasSlide={navigator.maxTouchPoints > 0}
+      screenLight={ctx.screenLight}
       hasBattery={battery !== null}
       onChange={(l, only) => void changeLook(l, only)}
       onThemes={changeThemes}
@@ -1181,3 +1211,12 @@
     {#if layer === 'picture' && picture}<PictureView src={picture.src} alt={picture.alt} outside={ofWord} onClose={closePicture} />{/if}
   {/if}
 </div>
+
+{#if !ctx.screenLight && level !== null}<div class="reader-veil" style:opacity={veilOf(level)} aria-hidden="true"></div>{/if}
+{#if slides}
+  <div class="reader-brightness" aria-hidden="true">
+    <span>{level === null && ctx.screenLight ? '' : Math.round((level ?? 1) * 100)}</span>
+    <div><i style:height={`${(level ?? (ctx.screenLight ? 0 : 1)) * 100}%`}></i></div>
+    <Icon name="sun" size={20} />
+  </div>
+{/if}

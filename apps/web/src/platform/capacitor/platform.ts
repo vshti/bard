@@ -88,6 +88,10 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     maker,
     searchOver: (url, dark) => plugin.openPanel({ url, dark }),
     hideSystemBars: hideBars,
+    screenLight: {
+      now: async () => (await plugin.screenLight()).light,
+      set: (light) => void plugin.setScreenLight({ light: light ?? -1 }).catch(() => {}),
+    },
     nativePicture,
     readPdf: pdfReader(plugin),
     createClips: () => ({

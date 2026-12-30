@@ -42,6 +42,8 @@ export function fakePlugin() {
     device: vi.fn(async () => ({ maker: 'Google' })),
     openPanel: vi.fn(async () => {}),
     setPageKeys: done(),
+    screenLight: vi.fn(async () => ({ light: 0.5 })),
+    setScreenLight: done(),
     isSignedIn: vi.fn(async () => ({ signedIn: true })),
     getToken: vi.fn(async (_options: { force: boolean }) => ({ token: 'a-token' })),
     signIn: vi.fn(async () => ({ granted: true })),
