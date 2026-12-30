@@ -3633,6 +3633,40 @@ a.button.hc-main {
   }
 }
 
+/* Plan 6.2: "Fell asleep?" has two ways to go, under the question. */
+.moved-bar.nap-bar {
+  flex-wrap: wrap;
+  padding: 6px 6px 6px 18px;
+}
+
+.nap-bar .moved-text {
+  flex: 1 1 calc(100% - 60px);
+}
+
+.nap-bar:not(:has(.nap-way)) .moved-text {
+  flex: 1 1 auto;
+}
+
+.nap-bar .moved-close {
+  order: 1;
+}
+
+.nap-bar .nap-way {
+  order: 2;
+  flex: 1 1 0;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  color: var(--tint-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nap-way span {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
 /* Two lines at most, so a long device name never pushes the buttons away. */
 .moved-text {
   display: -webkit-box;

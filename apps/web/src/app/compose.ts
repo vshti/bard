@@ -11,6 +11,7 @@ import { EbookDownloads } from './ebookDownloads';
 import { createReading } from './reading';
 import { createDictionary } from './dictionary';
 import { createHardcover } from './hardcover';
+import { createNaps, type NapElsewhere } from './naps';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -58,6 +59,7 @@ import {
   isReady,
   library,
   libraryStatus,
+  napOffer,
   openFailed,
   openResult,
   placeAway,
@@ -115,6 +117,8 @@ export interface PlatformImpl {
   narrationSources?(epub: EpubFile, audio: AudioFile[]): PlaySource[];
   /** Plan 3.1: where another part of Bard plays and keeps the place while Bard is off screen. */
   createHandover?(ctx: AppContext): Handover;
+  /** Plan 6.2: where another part of Bard has a sleep timer too. */
+  naps?: NapElsewhere;
   /** Where the cover goes as it is, and the lock screen's square is made there: the widget has the cover's own shape. */
   makesSquareCover?: boolean;
   /** Plan 3.1: only on Android. */
@@ -263,6 +267,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       : {}),
     now: deps.now && (() => deps.now!().getTime()),
     onExtended: (leftMs) => sleepExtended.set(leftMs),
+    onSlept: (nap) => naps.ranOut(nap),
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.
       autoDelete: () => get(settings).autoDeleteFinished,
@@ -289,6 +294,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   // Plan 1.2 Task 2: the controller owns the decision; the store mirrors it.
   controller.decision.subscribe((d) => openResult.set(d));
   controller.moved.subscribe((m) => positionMove.set(m));
+  const naps = createNaps({ controller, state: controller.state, local, elsewhere: platform.naps });
+  const stopOffer = naps.offer.subscribe((o) => napOffer.set(o));
+  replaceDisposer('naps', () => [stopOffer, naps.stop].forEach((stop) => stop()));
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -477,6 +485,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       },
       markFinished: (bookId, finished) => ctx.services.markFinished(bookId, finished),
     }),
+    naps,
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,

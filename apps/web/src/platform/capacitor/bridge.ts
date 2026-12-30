@@ -363,6 +363,18 @@ export interface CoverTint {
   accentOn: string;
 }
 
+/** Plan 6.2: the sleep timer ran out while the native part had the place. Its places are files and offsets. */
+export interface NativeNap {
+  bookId: string;
+  set: NativeSpot;
+  touched: NativeSpot;
+  stopped: NativeSpot;
+}
+export interface NativeSpot {
+  fileId: string;
+  offsetMs: number;
+}
+
 /** Why the native part rejects a call, as the `code` of the error. It never says more. */
 export type NativeCode = 'refused' | 'not-on-screen' | 'disk' | 'bad-call' | 'failed' | 'needs-ui' | 'network';
 
@@ -383,6 +395,8 @@ export interface BardPlugin {
   pause(): Promise<void>;
   seek(options: { partIndex: number; offsetMs: number }): Promise<void>;
   setRate(options: { rate: number }): Promise<void>;
+  /** Gives it once. */
+  takeNap(): Promise<{ nap: NativeNap | null }>;
   setVolume(options: { volume: number }): Promise<void>;
   setEffects(options: { skipSilence: boolean; volumeBoost: boolean }): Promise<void>;
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;

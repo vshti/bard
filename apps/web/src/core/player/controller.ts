@@ -63,6 +63,7 @@ import {
   type SleepTimer,
 } from './rules';
 import { MoveNotice, type PositionMove } from './moveNotice';
+import type { Nap } from './nap';
 
 /** Global Constraints line 50: save every 20 s while playing. */
 const SAVE_INTERVAL_MS = 20_000;
@@ -247,6 +248,8 @@ export interface ControllerDeps {
   onFinished?: (bookId: string) => void;
   /** Plan 3.2: a shake gave the sleep timer more; it has `leftMs` now. */
   onExtended?: (leftMs: number) => void;
+  /** Plan 6.2: the sleep timer ran out, and stopped what played. */
+  onSlept?: (nap: Nap) => void;
   /** Plan 1.1 Task 7: lock-screen artwork (`CoverCache.getCoverUrl`). */
   artworkFor?: (bookId: string) => Promise<string | null>;
   /**
@@ -338,6 +341,7 @@ export class PlayerController {
   private readonly now: () => number;
   private readonly onFinished?: (bookId: string) => void;
   private readonly onExtended?: (leftMs: number) => void;
+  private readonly onSlept?: (nap: Nap) => void;
   private readonly artworkFor?: (bookId: string) => Promise<string | null>;
   private readonly lookAgain?: (bookId: string) => Promise<FreshParts | null>;
   private readonly ownsPlace?: () => Promise<boolean>;
@@ -437,6 +441,8 @@ export class PlayerController {
   /** End-of-chapter timers: book-time at which the tracked chapter ends. */
   private sleepEndMs: number | null = null;
   private sleepTicker: ReturnType<typeof setInterval> | null = null;
+  /** Plan 6.2: with a timer, where it was set and where the listener last did something. */
+  private awake: Pick<Nap, 'set' | 'touched'> | null = null;
 
   /** A12: user-chosen volume; a sleep fade is a transient multiple of it. */
   private userVolume = 1;
@@ -452,6 +458,7 @@ export class PlayerController {
     this.now = deps.now ?? (() => Date.now());
     this.onFinished = deps.onFinished;
     this.onExtended = deps.onExtended;
+    this.onSlept = deps.onSlept;
     this.artworkFor = deps.artworkFor;
     this.lookAgain = deps.lookAgain?.bind(deps);
     this.ownsPlace = deps.ownsPlace;
@@ -719,6 +726,7 @@ export class PlayerController {
       this.positionKnown = true;
     }
     this.noteSpot(at);
+    this.touched(); // Bard is on the screen again
     this.atSinceMs = this.heardNow();
     const saved = this.atRecordedPlace() && live.speed === (record?.speed ?? 1) && this.finished === (record?.finished ?? false);
     this.lastSavedKey = saved ? this.saveKey() : null;
@@ -1080,6 +1088,7 @@ export class PlayerController {
     this.unpark();
     this.stopSaveTicker();
     this.restoreVolume(); // A12: never carry a sleep fade across books
+    this.awake = null;
     this.setDecision(null);
 
     if (this.bookId !== book.id) this.goTo = null; // else it ends when the player is loaded
@@ -2152,6 +2161,7 @@ export class PlayerController {
     this.rewoundFrom = rewoundFrom; // before `noteSpot`: a new chapter saves
     if (!rewoundFrom) this.lost = null;
     this.noteSpot(target, undefined, quietly);
+    this.touched();
     return true;
   }
 
@@ -2203,6 +2213,8 @@ export class PlayerController {
     this.sleep = t;
     this.sleepEndsAtMs = null;
     this.sleepEndMs = null;
+    this.awake = null;
+    this.touched();
     if (t?.kind === 'minutes') {
       this.sleepEndsAtMs = this.now() + t.minutes * 60_000;
       this.sleepTicker = setInterval(this.sleepTick, 1_000);
@@ -2221,13 +2233,29 @@ export class PlayerController {
     if (this.sleep?.kind === 'endOfChapter' && this.sleepEndMs !== null) {
       // With a guessed length nobody knows how much is left.
       const left = this.book.read ? Math.max(0, this.sleepEndMs - this.currentBookMs) / this.speed : 0;
+      const { awake } = this;
       this.setSleepTimer({ kind: 'minutes', minutes: minutes + left / 60_000 });
+      if (awake && this.awake) this.awake.set = awake.set;
       return;
     }
     if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
     this.restoreVolume();
     this.sleepEndsAtMs += minutes * 60_000;
+    this.touched();
     this.pushState();
+  }
+
+  /** Plan 6.2: somebody is there and awake. For the time after the sleep timer has run out. */
+  touched(): void {
+    if (!this.sleep || this.hold || this.bookId === null || !this.positionKnown || !this.timeline) return;
+    const here = this.place();
+    this.awake = { set: this.awake?.set ?? here, touched: here };
+  }
+
+  /** The timer has run out. Called before the pause. */
+  private slept(): void {
+    if (this.awake && this.playing && this.bookId !== null) this.onSlept?.({ bookId: this.bookId, ...this.awake, stopped: this.place() });
+    this.awake = null;
   }
 
   private readonly sleepTick = (): void => {
@@ -2246,6 +2274,7 @@ export class PlayerController {
       this.stopSleepTicker();
       this.sleep = null;
       this.sleepEndsAtMs = null;
+      this.slept();
       this.player.pause();
       this.restoreVolume(); // A12: back to the user level after the pause
     } else {
@@ -2456,6 +2485,7 @@ export class PlayerController {
       // Natural playback crossed the end of the tracked chapter.
       this.sleep = null;
       this.sleepEndMs = null;
+      this.slept();
       this.player.pause();
       this.restoreVolume(); // A12: back to the user level after the pause
     } else if (this.sleep?.kind === 'endOfChapter' && this.sleepEndMs !== null) {
@@ -2520,6 +2550,7 @@ export class PlayerController {
         // It plays: from here on a rewound place counts. `lost` waits for sound: the audio may still fail.
         this.rewoundFrom = null;
         this.pausedAtMs = null; // the pause (and its rewind budget) is spent
+        if (!wasPlaying) this.touched();
         this.startSaveTicker();
         break;
       case 'paused':

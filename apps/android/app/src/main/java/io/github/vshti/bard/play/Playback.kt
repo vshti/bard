@@ -153,6 +153,7 @@ class Playback(
     private val stayAwake: (Boolean) -> Unit,
     /** Where the player finds the sounds of an ebook. */
     private val slices: Slices = Slices(),
+    private val naps: NapStore = NapInMemory(),
 ) : EngineListener {
     private val listeners = LinkedHashSet<PlaybackListener>()
 
@@ -187,6 +188,9 @@ class Playback(
     private val sleepTimer = SleepTimer()
     /** The hand-off whose timer was taken. */
     private var sleepFrom: Handoff? = null
+    /** With a timer: where it was set, and where somebody last did something. For [Nap]. */
+    private var timerSetAt: FileSpot? = null
+    private var touchedAt: FileSpot? = null
     /** The hand-off came in this process, and not from the disk. */
     private var handedHere = false
 
@@ -363,6 +367,7 @@ class Playback(
 
         /** Never waits for the screens, which may be asleep: silence is safe, and they hear of it. */
         fun pause() {
+            touched()
             halt()
             if (keep.mayWebWrite()) listeners.any { it.action(Action.Pause) }
         }
@@ -384,12 +389,17 @@ class Playback(
         /** The phone was shaken. False when that means nothing now. */
         fun extendSleep(): Boolean {
             if (!feelsShakes) return false
-            byOwner(Action.ExtendSleep) { startSleep(extended(sleep, clock.nowMs(), leftInChapterMs())) }
+            byOwner(Action.ExtendSleep) {
+                val setAt = timerSetAt
+                startSleep(extended(sleep, clock.nowMs(), leftInChapterMs()))
+                timerSetAt = setAt ?: timerSetAt
+            }
             return true
         }
 
         private inline fun byOwner(action: Action, own: () -> Unit) {
             if (keep.mayWebWrite() && listeners.any { it.action(action) }) return
+            touched()
             own()
         }
     }
@@ -453,6 +463,7 @@ class Playback(
      */
     fun signOut(first: suspend () -> Unit = {}): Deferred<Unit> {
         halt()
+        naps.write(null)
         val last = heardPlace()?.takeUnless { it.isAt(keep.state?.place) }
         empty()
         return scope.async {
@@ -478,6 +489,7 @@ class Playback(
         speed = 1.0
         sleepTimer.set(null, 0)
         sleepFrom = null
+        forgetTouches()
         changed()
     }
 
@@ -693,6 +705,7 @@ class Playback(
         fromRest = false
         newsAtMs = clock.elapsedMs()
         if (engine.loaded) engine.seek(at)
+        touched()
         sleepTimer.aim(chapterEndMs)
         setLoudness()
         save(sought = true)
@@ -828,7 +841,10 @@ class Playback(
     }
 
     private fun open(fileIds: List<String>, at: Spot) {
-        if (fileIds != this.fileIds) lookedAtMs = null
+        if (fileIds != this.fileIds) {
+            lookedAtMs = null
+            forgetTouches()
+        }
         this.fileIds = fileIds
         loadedAtMs = null
         this.at = at
@@ -1135,6 +1151,8 @@ class Playback(
 
     private fun startSleep(sleep: Sleep?) {
         sleepTimer.set(sleep, chapterEndMs)
+        forgetTouches()
+        touched()
         setLoudness()
         changed()
     }
@@ -1151,7 +1169,9 @@ class Playback(
             is Sleep.Minutes -> s.takeIf { it.endsAtMs > clock.nowMs() - if (handedHere) STALE_SLEEP_MS else 0 }
             else -> s.takeIf { handedHere }
         }
+        if (sleep != sleepTimer.sleep) forgetTouches()
         sleepTimer.set(sleep, chapterEndMs)
+        touched()
         val fade = loudness()
         if (fade < 1f) userVolume = if (fade > 0.05f) minOf(1f, userVolume / fade) else 1f
     }
@@ -1172,10 +1192,41 @@ class Playback(
         if (!isNative || (starting != null && !sounding)) return false
         setLoudness()
         if (!sleepTimer.isOver(clock.nowMs(), bookMs)) return false
-        sleepTimer.set(null, 0)
+        slept()
         halt()
         return true
     }
+
+    /** Plan 6.2: somebody is there and awake. */
+    fun touched() {
+        if (sleepTimer.sleep == null) return
+        val here = fileSpot() ?: return
+        timerSetAt = timerSetAt ?: here
+        touchedAt = here
+    }
+
+    private fun forgetTouches() {
+        timerSetAt = null
+        touchedAt = null
+    }
+
+    private fun fileSpot(): FileSpot? = placeNow().let { spot -> fileIds.getOrNull(spot.partIndex)?.let { FileSpot(it, spot.offsetMs) } }
+
+    /** The timer has run out. Before the pause: only what stops a sound is worth telling. */
+    private fun slept() {
+        val book = keep.state?.handoff?.book?.takeIf(::isLoaded)
+        val setAt = timerSetAt
+        val lastTouch = touchedAt
+        val stopped = fileSpot()
+        if (wants && book != null && setAt != null && lastTouch != null && stopped != null) {
+            naps.write(Nap(book.id, setAt, lastTouch, stopped))
+        }
+        sleepTimer.set(null, 0)
+        forgetTouches()
+    }
+
+    /** What the last timer left, once. */
+    fun takeNap(): Nap? = naps.read()?.also { naps.write(null) }
 
     // ---- what the engine says
 
@@ -1240,13 +1291,13 @@ class Playback(
         }
         follow()
         listeners.toList().forEach { it.partEnded(at.partIndex) }
+        if (sleepTimer.sleep == Sleep.EndOfChapter && isNative) slept()
         wantNoSound()
         engine.pause()
         atEnd = true
         heard = true
         before = null
         pausedAtMs = clock.nowMs()
-        if (sleepTimer.sleep == Sleep.EndOfChapter && isNative) sleepTimer.set(null, 0)
         setLoudness()
         // Much of an ebook can come after its narration.
         save(finished = files.whole)

@@ -1,13 +1,15 @@
 /** Plan 3.1: the Android app's side of the platform. Loaded by `startApp()` in the Android builds only. */
 import type { PlatformImpl } from '../../app/compose';
 import type { AppContext } from '../../ui/stores/app';
+import type { Nap } from '../../core/player/nap';
+import type { FilePlace } from '../../core/sync/place';
 import type { OutsideTaps } from '../types';
 import { prepareCover } from '../web/coverImage';
 import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { NativeAuth } from './auth';
 import { createBarsOver } from './barsOver';
-import { Bard, hideBars, setBarStyle, type BardPlugin } from './bridge';
+import { Bard, hideBars, setBarStyle, type BardPlugin, type NativeNap, type NativeSpot } from './bridge';
 import { NativeDownloads } from './downloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
@@ -18,6 +20,11 @@ function startAnew(): void {
   history.replaceState(null, '', location.pathname);
   location.reload();
 }
+
+/** A place without its time in the book, which only the page can tell. */
+const placeOf = ({ fileId, offsetMs }: NativeSpot): FilePlace => ({ partFileId: fileId, partOffsetMs: offsetMs, bookPositionMs: 0 });
+const napOf = (nap: NativeNap | null): Nap | null =>
+  nap && { bookId: nap.bookId, set: placeOf(nap.set), touched: placeOf(nap.touched), stopped: placeOf(nap.stopped) };
 
 export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = startAnew): PlatformImpl {
   // One for the page, made when the app is put together: from then on native knows that the page is there.
@@ -88,6 +95,10 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
           if (onTap === on) onTap = null;
         };
       },
+    },
+    naps: {
+      take: async () => napOf((await plugin.takeNap()).nap),
+      onBack: (cb) => theLink().on('taken', cb),
     },
     createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
   };
