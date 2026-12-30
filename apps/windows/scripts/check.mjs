@@ -289,6 +289,10 @@ const checks = {
     // A first look at an ebook opens its text.
     await page.getByRole('button', { name: 'Listen' }).click();
     await page.locator('.app-shell.player-open').waitFor();
+    // From a page that nobody read aloud, Listen doesn't start by itself.
+    await sleep(1000);
+    await stops();
+    await page.locator('.player').getByRole('button', { name: 'Play', exact: true }).click();
     await plays();
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));

@@ -42,6 +42,11 @@ export interface Voice {
   play(): Promise<void>;
   /** Speaks from the sentence that holds this place, or from the next one after it, also when it speaks already. */
   playFrom(place: TextPlace): Promise<void>;
+  /**
+   * The player can be shown: it has this book, paused, and stands where Play would start once the reader has closed.
+   * Never rejects; when it is false, `status` says why, unless something else was asked for meanwhile.
+   */
+  ready(): Promise<boolean>;
   pause(): void;
   /** To the next sentence, or back: in a sentence that has gone on for a moment, to its start. Gives where it went, if anywhere. */
   skip(by: 1 | -1): Promise<Sentence | null>;
@@ -93,6 +98,8 @@ interface Attached {
   stoppedAt: number | null;
   /** The native part had the place since the page had it last. */
   wasAway: boolean;
+  /** The reader closes for the player, which is to have the place then, also of pages that Drive hasn't been asked about. */
+  toPlayer: boolean;
 }
 
 const isBefore = (a: TextPlace, b: TextPlace): boolean => a.chapter < b.chapter || (a.chapter === b.chapter && a.unit < b.unit);
@@ -288,7 +295,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   function attach(opened: OpenedBook, page: Attached['page']): () => void {
     const bookId = opened.book.id;
-    const at: Attached = (attached = { bookId, opened, page, stoppedAt: null, wasAway: false });
+    const at: Attached = (attached = { bookId, opened, page, stoppedAt: null, wasAway: false, toPlayer: false });
     calls++;
     cursor = null;
     set({ bookId, playing: plays(bookId), sentence: null, ms: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
@@ -334,11 +341,18 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     await opened.place.done();
     const n = reading.heard(bookId);
     const known = controller.opened;
-    // Whether the page counts is still to be told by Drive.
-    if (opened.place.holds || !n || !known || isOlder(at)) return;
+    if (!n || !known || isOlder(at)) return;
+    if (opened.place.holds) {
+      // Whether the page counts is still to be told by Drive. In the player the rules are those of an audiobook.
+      if (!at.toPlayer) return;
+      await takeHeldPage(bookId, { local, sync }).catch(() => {});
+      if (isOver() || (await local.get(heldKey(bookId)).catch(() => true))) return;
+    }
     const { record } = await sync.standing(bookId);
     if (isOver()) return;
-    if (record) await controller.openHere(known.book, known.entry, record).catch(() => {});
+    // Nothing is stored of a book that was only opened: the player stands at its page, and that is no place yet.
+    const to = record ?? (at.toPlayer ? stood : null);
+    if (to) await controller.openHere(known.book, known.entry, to).catch(() => {});
   }
 
   async function anew(bookId: string): Promise<void> {
@@ -369,7 +383,18 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     follow();
   }
 
-  async function play(fromOutside = false, wanted?: TextPlace): Promise<void> {
+  const play = (fromOutside = false, wanted?: TextPlace): Promise<void> => begin({ fromOutside, wanted });
+
+  async function ready(): Promise<boolean> {
+    const at = attached;
+    if (!at) return false;
+    at.toPlayer = false;
+    await begin({ silent: true });
+    return attached === at && at.toPlayer;
+  }
+
+  /** `silent`: all but the sound. */
+  async function begin({ fromOutside = false, wanted, silent = false }: { fromOutside?: boolean; wanted?: TextPlace; silent?: boolean }): Promise<void> {
     const at = attached;
     if (!at || plays(at.bookId) || now.status === 'getting') return;
     const { bookId, opened } = at;
@@ -380,9 +405,9 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       const n = await reading.narrationOf(bookId);
       if (isOff()) return;
       if (isOlder(at)) return set({ status: 'changed' });
-      // Whoever listens on from here has said that this is the place.
       if (!opened.place.asks) await opened.place.answered(LOOK_MS);
-      if (opened.place.asks) await opened.place.stayHere();
+      // Whoever listens on from here has said that this is the place.
+      if (opened.place.asks && !silent) await opened.place.stayHere();
       if (isOff()) return;
       await inTurn(async () => {
         const page = at.page();
@@ -391,6 +416,8 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         const onward = fromOutside && at.stoppedAt === opened.place.moves;
         const from = wanted ? startOf(holding(n, wanted)) : startFor(n, page, onward);
         if (!from) return set({ status: 'over' });
+        // It has the book: it goes to the page when the reader closes.
+        if (silent && controller.currentBookId === bookId && controller.opened && !controller.isSwitching) return void (at.toPlayer = true);
         const book = deps.book(bookId);
         if (!book) return;
         await opened.place.rest();
@@ -401,6 +428,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
           if (kind === 'superseded' || isOff()) return;
           if (speed !== pace) controller.setSpeed(pace);
           set({ sentence: from.sentence });
+          if (silent) return void (at.toPlayer = true);
           await controller.togglePlay(true, true); // the page has asked Drive
         } finally {
           if (!plays(bookId) && attached === at) {
@@ -515,6 +543,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     attach,
     play: () => play(),
     playFrom,
+    ready,
     pause,
     skip,
     seek,

@@ -457,6 +457,109 @@ describe('by the sentence', () => {
   });
 });
 
+describe('Listen while nothing is spoken', () => {
+  async function toPlayer(d: Awaited<ReturnType<typeof reader>>, ms = 0): Promise<boolean> {
+    const is = d.voice.ready();
+    await pass(ms);
+    const isReady = await is;
+    if (isReady) d.close();
+    await settle();
+    return isReady;
+  }
+
+  it('gives the player the book at the page, paused, and stores nothing new', async () => {
+    const d = await reader(1, 1000);
+    const { updatedAt } = d.local();
+    expect(d.controller.currentBookId).toBeNull();
+    expect(await toPlayer(d)).toBe(true);
+    await pass(10_000);
+    expect(d.playing()).toBe(false);
+    expect(d.player.state).not.toBe('playing');
+    expect(spot(d)).toEqual([0, 80_000]);
+    expect(d.stored()).toEqual({ chapter: 1, unit: 1000 });
+    expect(d.local().updatedAt).toBe(updatedAt);
+    await d.controller.togglePlay();
+    await settle();
+    expect(d.playing()).toBe(true);
+    expect(spot(d)).toEqual([0, 80_000]);
+  });
+
+  it('stays at the exact moment where it was paused, and goes to a page turned since', async () => {
+    const d = await reader(1, 1000);
+    await listen(d);
+    await pass(9_500);
+    d.voice.pause();
+    await settle();
+    expect(await toPlayer(d)).toBe(true);
+    expect(d.playing()).toBe(false);
+    expect(spot(d)).toEqual([0, 89_500]);
+    await d.read();
+    await settle();
+    await d.turn(1, 2000);
+    expect(await toPlayer(d)).toBe(true);
+    expect(d.playing()).toBe(false);
+    expect(spot(d)).toEqual([0, 160_000]);
+  });
+
+  it('a book that was only opened: a jump in the player counts, and until then nothing does', async () => {
+    const d = voiceDevice(drive, 'a');
+    await d.read();
+    await settle();
+    expect(await toPlayer(d, 3000)).toBe(true);
+    await pass(10_000);
+    expect(d.playing()).toBe(false);
+    expect(d.local()).toBeFalsy();
+    await d.controller.seekPlace(n.placeOf(n.sentence(30)!));
+    await d.controller.togglePlay();
+    await settle();
+    expect(d.playing()).toBe(true);
+    expect(spot(d)).toEqual([0, 120_000]);
+  });
+
+  it('without a connection the page is the player’s place, and a jump there counts', async () => {
+    const d = await reader(1, 1000);
+    d.net.offline = true;
+    d.place().woke();
+    await d.turn(1, 2000);
+    expect(d.held()).toBeDefined();
+    expect(await toPlayer(d, 3000)).toBe(true);
+    expect(d.held()).toBeUndefined();
+    expect(spot(d)).toEqual([0, 160_000]);
+    expect(d.stored()).toEqual({ chapter: 1, unit: 2000 });
+    await d.controller.seekPlace(n.placeOf(n.sentence(30)!));
+    await d.controller.togglePlay();
+    await settle();
+    expect(spot(d)).toEqual([0, 120_000]);
+  });
+
+  it('stays on the page when nothing more is spoken', async () => {
+    const d = await reader(2, 5000);
+    expect(await toPlayer(d)).toBe(false);
+    expect(d.state().status).toBe('over');
+  });
+
+  it('answers no question about the place', async () => {
+    const a = voiceDevice(drive, 'a', { follow: false });
+    await a.read();
+    await pass(1000);
+    await a.turn(1, 1000);
+    const b = voiceDevice(drive, 'b', { follow: false });
+    await b.read();
+    await pass(5000);
+    await b.turn(2, 3000);
+    await b.place().stayHere();
+    await pass(6000);
+    a.place().woke();
+    await pass(3000);
+    expect(a.placeState().bar?.kind).toBe('elsewhere');
+    expect(await toPlayer(a, 3000)).toBe(true);
+    await pass(3000);
+    expect(a.playing()).toBe(false);
+    expect(drive.record().deviceId).toBe('b');
+    b.close();
+  });
+});
+
 /** What the review of Task 5 found. */
 describe('no place is lost', () => {
   /** b has read on elsewhere; a, which doesn't follow, listens on from its own page without a word on that. */

@@ -62,7 +62,7 @@
   }: {
     bookId: string;
     onClose: () => void;
-    /** The player opens: the voice speaks. */
+    /** The player opens. The voice goes on if it speaks, and stays paused if not. */
     onListen?: () => void;
     /** Gets the focus when the book closes. */
     opener?: Element | null;
@@ -460,7 +460,7 @@
   /** The voice went on while nobody looked, and the page didn't turn along. */
   let behind = false;
   const isHidden = (): boolean => document.visibilityState === 'hidden';
-  /** Listen was tapped: the player comes as soon as it speaks. */
+  /** Listen was tapped after Play: the player comes as soon as it speaks. */
   let toPlayer = false;
   const pageNow = (): { place: TextPlace; end: TextPlace } | null => {
     const s = behind ? said.sentence : null;
@@ -539,12 +539,23 @@
     return new Promise((resolve) => (goOn = resolve));
   }
 
-  async function play(): Promise<void> {
-    if (!(opened && shown) && (problem || missing || !(await bookThere()) || gone)) return;
+  /** What waits for the book is Play, and not Listen. */
+  let playWaits = false;
+  async function canStart(plays: boolean): Promise<boolean> {
+    if (!(opened && shown)) {
+      if (problem || missing) return false;
+      const isThere = bookThere();
+      playWaits = plays;
+      if (!(await isThere) || gone) return false;
+    }
     view?.settle();
     quiet = false;
     isAway = false;
-    await ctx.voice.play();
+    return true;
+  }
+
+  async function play(): Promise<void> {
+    if (await canStart(true)) await ctx.voice.play();
   }
 
   /** Google lies over the lower part of the page. */
@@ -586,13 +597,14 @@
     if (hasMoved) leadBack(from, false, true);
   }
 
-  /** The player comes when the voice speaks; until then the page stays, also when it can't. */
+  /** The player comes as the voice is, speaking or paused. The page stays when there is nothing to listen to from here. */
   async function listen(): Promise<void> {
     if (!said.playing) {
-      await play();
-      if (gone) return;
       if (said.status === 'getting') return void (toPlayer = true); // Play was tapped just before
-      if (!said.playing) return;
+      const plays = waits && playWaits;
+      if (!(await canStart(plays))) return;
+      const isReady = plays ? await ctx.voice.play().then(() => said.playing) : await ctx.voice.ready();
+      if (gone || !isReady) return;
     }
     await openPlayer();
   }
