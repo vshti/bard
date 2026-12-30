@@ -1,0 +1,101 @@
+<script lang="ts">
+  // Plan 6.3, "What did they just say?": the last sentences of a narrated ebook. It goes along with the voice, and a tap
+  // on one says it again.
+  import { tick, untrack } from 'svelte';
+  import type { Narration, Sentence } from '../../../core/reading/narration';
+  import { UnreadableError } from '../../../app/reading';
+  import { controllerState, getAppContext } from '../../stores/app';
+
+  /** Before the one that is spoken: about half a minute. */
+  const BEFORE = 6;
+
+  const ctx = getAppContext();
+  const bookId = $derived($controllerState?.bookId ?? null);
+
+  let narration = $state.raw<Narration | null>(null);
+  /** From this sentence on, to the last one that was spoken while this is open. */
+  let from = $state(0);
+  let to = $state(-1);
+  let now = $state(-1);
+  let words = $state.raw<Record<number, string>>({});
+  let problem = $state('');
+  let list = $state<HTMLElement | null>(null);
+
+  $effect(() => {
+    const id = bookId;
+    narration = null;
+    words = {};
+    problem = '';
+    to = -1;
+    if (!ctx || !id) return;
+    ctx.reading.narrationOf(id).then((n) => {
+      if (id === bookId) narration = n;
+    }, failed);
+  });
+
+  function failed(err: unknown): void {
+    problem = err instanceof UnreadableError && err.why === 'offline' ? 'The text needs a connection.' : "Bard can't read the text of this book.";
+  }
+
+  /** Where the voice is. */
+  $effect(() => {
+    void $controllerState?.bookMs;
+    if (!ctx || !narration) return;
+    const { partIndex, offsetMs } = ctx.controller.exactly();
+    const s = narration.at(partIndex, offsetMs);
+    if (!s) return;
+    now = s.index;
+    untrack(() => {
+      if (to < 0 || s.index < from || s.index > to + 1) {
+        from = Math.max(0, s.index - BEFORE);
+        to = s.index;
+      } else to = Math.max(to, s.index);
+    });
+  });
+
+  const shown = $derived.by((): Sentence[] => {
+    if (!narration || to < 0) return [];
+    return Array.from({ length: to - from + 1 }, (_, i) => narration!.sentence(from + i)!);
+  });
+
+  $effect(() => {
+    const id = bookId;
+    const missing = shown.filter((s) => words[s.index] === undefined);
+    if (!ctx || !id || missing.length === 0) return;
+    ctx.reading.wordsOf(id, missing).then((found) => {
+      if (id !== bookId) return;
+      problem = '';
+      words = { ...words, ...Object.fromEntries(missing.map((s, i) => [s.index, found[i]!])) };
+    }, failed);
+  });
+
+  // The newest is at the end, where the eye starts.
+  $effect(() => {
+    void now;
+    void words;
+    void tick().then(() => list?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' }));
+  });
+
+  function sayAgain(s: Sentence): void {
+    if (ctx && narration) void ctx.controller.seekPlace(narration.placeOf(s));
+  }
+
+</script>
+
+<div class="just-said" bind:this={list}>
+  {#if problem}
+    <p class="sheet-note" role="status">{problem}</p>
+  {:else}
+    {#if from > 0 && shown.length > 0}
+      <button class="said-earlier" onclick={() => (from = Math.max(0, from - BEFORE))}>Earlier</button>
+    {/if}
+    {#each shown as s (s.index)}
+      {#if words[s.index]}
+        <button class="said" aria-current={s.index === now} onclick={() => sayAgain(s)}>{words[s.index]}</button>
+      {/if}
+    {:else}
+      <p class="sheet-note">Getting the text…</p>
+    {/each}
+  {/if}
+</div>
+{#if !problem && shown.length > 0}<p class="sheet-note">Tap a sentence to hear it again</p>{/if}
