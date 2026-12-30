@@ -17,7 +17,7 @@ import { isHeard } from '../../core/reading/units';
 import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type Place } from '../../core/sync/place';
 import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
-import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot } from './bridge';
@@ -106,6 +106,9 @@ function awakeOf(awake: Session['awake']): NativeAwake | null {
   const [set, touched] = [spotOf(awake?.set), spotOf(awake?.touched)];
   return set && touched && { set, touched };
 }
+
+/** So many tries in a row that the listener hears of it: a few seconds of them are no news. */
+const HELD_AFTER = 4;
 
 const isDisk = (e: unknown): boolean => codeOf(e) === 'disk' || e instanceof DOMException;
 
@@ -367,8 +370,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         whole: book.whole !== false,
         narration,
         parts: book.parts.map(({ fileId, durationMs }, i) => {
-          const inside = sources[i]?.fileId === fileId && sources[i]!.inside;
-          return { fileId, durationMs, ...(inside ? { inside } : {}) };
+          const { inside, uneven } = sources[i]?.fileId === fileId ? sources[i]! : {};
+          return { fileId, durationMs, ...(inside ? { inside } : {}), ...(uneven ? { uneven } : {}) };
         }),
         chapters: session.chapters.map(({ title, startMs }, i, all) => ({
           title,
@@ -624,6 +627,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         return;
       }
       failures = 0;
+      placeHeld.set(null);
       phase = 'here';
       tookAtMs = Date.now();
       dropDone();
@@ -644,7 +648,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
           waiters = [];
           for (const w of waiting) w.reject(new Error('The place is not back from the player yet.'));
         }
-      }
+      } else if (failures >= HELD_AFTER) placeHeld.set(isDisk(e) ? 'disk' : 'late');
       report('taking the place back');
       if (usable) void finishReturn(); // stored, only not confirmed: the book can be used
       notify();
@@ -681,7 +685,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     // Plan 3.2: it ended without the screens, whose controller would have seen to its download.
     const ended =
       place &&
-      (place.kept ? place.kept.finished : !!place.known?.heard && place.known.record.finished) &&
+      (place.kept?.finished || place.moved?.from?.finished || (!place.kept && !!place.known?.heard && place.known.record.finished)) &&
       !(await local.get<ProgressRecord>(`progress/${place.bookId}`))?.finished;
     if (place) {
       await sync.takeBack(place, {
@@ -887,6 +891,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     else {
       noteShown(true);
       placeAway.set(null); // it is where it belongs
+      placeHeld.set(null);
     }
     notify();
     if (started) kick();
@@ -976,6 +981,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     dispose() {
       disposed = true;
       placeAway.set(null);
+      placeHeld.set(null);
       for (const stop of stops) stop();
       notify();
     },

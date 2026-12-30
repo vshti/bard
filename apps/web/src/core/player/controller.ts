@@ -60,6 +60,7 @@ import { askFirst } from './askFirst';
 import {
   previousChapterTarget,
   rewindAmountMs,
+  toSentence,
   type Settings,
   type SleepTimer,
 } from './rules';
@@ -251,6 +252,8 @@ export interface ControllerDeps {
   now?: () => number;
   /** A13: called after `markFinished(true)`; Task 15 uses it to remove downloads. */
   onFinished?: (bookId: string) => void;
+  /** Whether the last place could be stored on this device. Called when that changes. */
+  onStored?: (isStored: boolean) => void;
   /** Plan 3.2: a shake gave the sleep timer more; it has `leftMs` now. */
   onExtended?: (leftMs: number) => void;
   /** Plan 6.2: the sleep timer ran out, and stopped what played. */
@@ -337,6 +340,8 @@ export class PlayerController {
   private lookedAtMs = NEVER;
   /** R13: the finished flag was changed here, and Drive was not yet seen to agree. */
   private finishedHere = false;
+  /** So too, while the question that is up was there. */
+  private markedAsAsked = false;
 
   private readonly player: PlatformPlayer;
   private readonly sync: SyncEngine;
@@ -345,6 +350,7 @@ export class PlayerController {
   private readonly partsFor: (bookId: string, entry: IndexEntry) => BookParts;
   private readonly now: () => number;
   private readonly onFinished?: (bookId: string) => void;
+  private readonly onStored?: (isStored: boolean) => void;
   private readonly onExtended?: (leftMs: number) => void;
   private readonly onSlept?: (nap: Nap) => void;
   private readonly artworkFor?: (bookId: string) => Promise<string | null>;
@@ -408,6 +414,7 @@ export class PlayerController {
    * been played yet. Until sound starts that is still the place here (`place`).
    */
   private rewoundFrom: Spot | null = null;
+  private isStored = true;
   /**
    * Plan 1.6.1: the recorded place, when its file isn't in the book and the
    * player stands at about the same time instead. Until that is heard or the
@@ -464,6 +471,7 @@ export class PlayerController {
     this.partsFor = deps.partsFor?.bind(deps) ?? ((_, entry) => partsOfEntry(entry));
     this.now = deps.now ?? (() => Date.now());
     this.onFinished = deps.onFinished;
+    this.onStored = deps.onStored;
     this.onExtended = deps.onExtended;
     this.onSlept = deps.onSlept;
     this.artworkFor = deps.artworkFor;
@@ -1798,7 +1806,8 @@ export class PlayerController {
     const wasOpen = this.positionKnown;
     if (wasOpen) this.closeGate();
     if (choice.partFileId) this.headFor(choice);
-    if (choice.finished !== undefined) this.finished = choice.finished;
+    // A mark from before the question that is still to be sent comes back with the stored answer.
+    if (choice.finished !== undefined && !this.markedAsAsked) this.finished = choice.finished;
     if (choice.speed !== undefined) this.useSpeed(choice.speed);
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
     this.pausedAtMs = Number.isNaN(t) ? null : t;
@@ -1830,7 +1839,8 @@ export class PlayerController {
       const own = [local, older].find((r) => r && equalPlace(r, choice)) ?? undefined;
       const there = !own && equalPlace(remote, choice) ? remote : undefined;
       // Only with a hand-over, or for this device's own place: elsewhere the next save does this.
-      const now = this.ownsPlace || remote.deviceId === this.sync.deviceId;
+      // So too when the book was finished here, which the other device can't know.
+      const now = this.ownsPlace || remote.deviceId === this.sync.deviceId || (!!local?.finished && !remote.finished);
       let stored: ProgressRecord | null = null;
       try {
         stored = await this.sync.answered(remote.bookId, own, question, { at, there: now ? there : undefined });
@@ -1845,7 +1855,8 @@ export class PlayerController {
         if (there && !now) await this.sync.answered(remote.bookId, undefined, question, { at, there }).catch(() => {});
         return false;
       }
-      record = own ? stored : (there ?? record);
+      record = own ? stored : (stored ?? there ?? record);
+      if (stored) this.finished = stored.finished;
     }
     try {
       if (await this.loadPosition(choice, gen)) {
@@ -1936,6 +1947,7 @@ export class PlayerController {
 
   private setDecision(d: PendingOpenResult | null): void {
     if (this.pendingDecision === d) return;
+    if (!this.pendingDecision) this.markedAsAsked = false;
     this.pendingDecision = d;
     for (const run of [...this.decisionSubs]) run(d);
   }
@@ -2051,7 +2063,7 @@ export class PlayerController {
       const pausedMs = this.now() - this.pausedAtMs;
       this.pausedAtMs = null;
       const rewind = rewindAmountMs(pausedMs);
-      if (rewind > 0) await this.moveTo(this.spotAfter(-rewind), this.rewoundFrom ?? this.at);
+      if (rewind > 0) await this.moveTo(this.rewound(rewind), this.rewoundFrom ?? this.at);
     }
     if (callsOff !== this.callsOff) return;
     if (this.hold) return this.want({ play: true });
@@ -2106,6 +2118,12 @@ export class PlayerController {
     const after = deltaMs < 0 ? null : partIndex === this.at.partIndex ? this.at.offsetMs : -1;
     const fileId = this.book.parts[partIndex]?.fileId ?? '';
     return { partIndex, offsetMs: this.book.skipTo?.(fileId, offsetMs, after) ?? offsetMs };
+  }
+
+  private rewound(ms: number): Spot {
+    const { partIndex, offsetMs } = this.spotAfter(-ms);
+    const start = this.book.sentenceStart?.(this.book.parts[partIndex]?.fileId ?? '', offsetMs);
+    return { partIndex, offsetMs: toSentence(ms, offsetMs, start) };
   }
 
   /**
@@ -2351,7 +2369,10 @@ export class PlayerController {
     }
     this.finished = finished;
     this.finishedHere = true;
-    await this.saveNow();
+    this.markedAsAsked = !!this.pendingDecision;
+    // While a question is up no place is saved, but the mark must not wait for its answer.
+    if (!this.positionKnown && this.pendingDecision) await this.sync.setFinished(bookId, finished, firstPart);
+    else await this.saveNow();
     if (finished && this.onFinished) this.onFinished(bookId);
   }
 
@@ -2372,6 +2393,7 @@ export class PlayerController {
     const run = this.ownsPlace ? this.saveIfMine(save) : this.sync.save(save);
     this.saving = run.then(
       (record) => {
+        this.noteStored(true);
         // Another place in it: newer listening stayed; the player is not there.
         const here = !!record && equalPlace(record, save);
         if (gen === this.openGen && here) this.lastRecord = record;
@@ -2379,9 +2401,16 @@ export class PlayerController {
       () => {
         // Not saved after all. By the key: a tap on another book changes `openGen` before this place is stored.
         if (this.lastSavedKey === key) this.lastSavedKey = null;
+        this.noteStored(false);
       },
     );
     await run;
+  }
+
+  private noteStored(isStored: boolean): void {
+    if (isStored === this.isStored) return;
+    this.isStored = isStored;
+    this.onStored?.(isStored);
   }
 
   /** The same where nothing of a new book may have been heard yet: its start is no place then. */
@@ -2487,7 +2516,7 @@ export class PlayerController {
   private startSaveTicker(): void {
     if (this.saveTimer !== null || !this.positionKnown) return;
     this.saveTimer = setInterval(() => {
-      void this.saveNow();
+      void this.saveNow().catch(() => {});
     }, SAVE_INTERVAL_MS);
   }
 
@@ -2538,7 +2567,7 @@ export class PlayerController {
       const { index } = this.timeline.chapterAt(bookMs);
       if (index !== this.chapterIndex) {
         this.chapterIndex = index;
-        if (!quietly) void this.saveNow(); // Global Constraints: save on chapter change
+        if (!quietly) void this.saveNow().catch(() => {}); // Global Constraints: save on chapter change
         this.publishMetadata();
       }
     }
@@ -2591,6 +2620,7 @@ export class PlayerController {
         this.pausedAtMs = null; // the pause (and its rewind budget) is spent
         if (!wasPlaying) this.touched();
         this.startSaveTicker();
+        if (!this.isStored) void this.saveNow().catch(() => {});
         break;
       case 'paused':
         this.playing = false;
@@ -2608,7 +2638,7 @@ export class PlayerController {
       case 'ended':
         this.playing = false;
         this.stopSaveTicker();
-        if (this.book.whole === false) void this.saveNow(); // the rest is there to be read
+        if (this.book.whole === false) void this.saveNow().catch(() => {}); // the rest is there to be read
         else void this.markFinished(true);
         break;
       case 'error':
@@ -2616,7 +2646,7 @@ export class PlayerController {
         this.stopSaveTicker();
         // Plan 1.2 Task 6 (m17): keep what was heard. The player emits no
         // position on error, so this is the last good tick.
-        void this.saveNow();
+        void this.saveNow().catch(() => {});
         break;
       case 'loading':
       case 'idle':

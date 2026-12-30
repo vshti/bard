@@ -1,9 +1,12 @@
 <script lang="ts">
   /** Plan 4.3.1: what stands below the text while no bars show. A tap here is one on the page. */
   import type { Snippet } from 'svelte';
+  import { readingPace, USUAL_PACE } from '../bookStats';
+  import { statistics } from '../stores/statistics';
   import type { Look } from './look';
 
   let {
+    bookId,
     look,
     note,
     pagesLeft,
@@ -15,6 +18,7 @@
     battery,
     back,
   }: {
+    bookId: string;
     look: Look;
     /** Something to know now, such as that there is no connection. Comes before what was chosen. */
     note: string;
@@ -31,8 +35,22 @@
     back?: Snippet;
   } = $props();
 
-  /** Of a calm reader. */
-  const UNITS_A_MINUTE = 1000;
+  /** The reader's own, once it is known. Looked up once: what is read meanwhile changes it little, and costs a reading of all of it. */
+  let pace = $state(USUAL_PACE);
+  $effect(() => {
+    if (!look.timeLeft) return;
+    const id = bookId;
+    let stop: (() => void) | undefined;
+    let isKnown = false;
+    stop = statistics.subscribe((s) => {
+      if (!s || isKnown) return;
+      isKnown = true;
+      pace = readingPace(s.lists.all, id);
+      stop?.();
+    });
+    if (isKnown) stop();
+    return stop;
+  });
 
   let now = $state(new Date());
   $effect(() => {
@@ -49,7 +67,7 @@
     return () => clearTimeout(timer);
   });
 
-  const minutes = $derived(Math.ceil(unitsLeft / UNITS_A_MINUTE));
+  const minutes = $derived(Math.ceil(unitsLeft / pace));
   const time = $derived(minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min left` : minutes > 0 ? `${minutes} min left` : '');
   const left = $derived(note || [look.pagesLeft && pagesLeft, look.timeLeft && time].filter(Boolean).join(' · '));
   const right = $derived(

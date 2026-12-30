@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Book, ProgressRecord } from '../../src/ui/stores/app';
 import { withoutHidden } from '../../src/core/library/hidden';
-import { addedAt, homeShelves } from '../../src/ui/homeShelves';
+import { addedAt, homeShelves, nextInSeries } from '../../src/ui/homeShelves';
 import type { LibraryState } from '../../src/ui/libraryView';
 import { nestedIndex, nestedLibrary, rec } from './nestedFixture';
 
@@ -110,5 +110,37 @@ describe('home shelves', () => {
     const s = shelvesOf(state(all));
     expect(Object.keys(s)).toEqual(['finished']);
     expect(s.finished![0]).toBe(all.at(-1)!.bookId);
+  });
+});
+
+describe('the next one, when a book ends', () => {
+  const nextOf = (s: LibraryState, id: string, whole?: typeof s.library) => nextInSeries(s, id, whole)?.id;
+
+  it('is the one after it that is not finished, also one that was begun', () => {
+    expect(nextOf(state([rec('kindling', 9, true)]), 'kindling')).toBe('flame');
+    expect(nextOf(state([rec('kindling', 9, true), rec('flame', 5)]), 'kindling')).toBe('flame');
+    expect(nextOf(state([rec('kindling', 9, true), rec('flame', 9, true)]), 'kindling')).not.toBe('flame');
+  });
+
+  it('is of the same kind, and can be opened', () => {
+    const s = state([], ({ library: l, index }) => {
+      for (const [id, n] of [['e1', 1], ['e2', 2], ['e3', 3]] as const) {
+        l.books[id] = ebook(id, n);
+        l.series.ember!.bookIds.push(id);
+      }
+      index.e2 = { bookId: 'e2', partsKey: '', meta: { title: 'e2' }, parts: [], chapters: [], ebook: { narrated: false, locked: 'protected' } };
+    });
+    expect([nextOf(s, 'e1'), nextOf(s, 'kindling'), nextOf(s, 'e3')]).toEqual(['e3', 'flame', undefined]);
+  });
+
+  it('is never a hidden one, but one that is hidden still tells', () => {
+    const s = state();
+    const whole = s.library;
+    expect(nextOf({ ...s, library: withoutHidden(whole, new Set(['kindling'])) }, 'kindling', whole)).toBe('flame');
+    expect(nextOf({ ...s, library: withoutHidden(whole, new Set(['flame'])) }, 'kindling', whole)).not.toBe('flame');
+  });
+
+  it('is none for a book without a number, or without a series', () => {
+    expect([nextOf(state(), 'ash'), nextOf(state(), 'lantern'), nextOf(state(), 'nowhere')]).toEqual([undefined, undefined, undefined]);
   });
 });

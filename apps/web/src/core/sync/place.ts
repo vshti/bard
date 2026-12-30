@@ -6,6 +6,7 @@
  * rules, see `tests/fixtures/latest-position.json`.
  */
 import type { IndexEntry } from '../library';
+import { placeAt } from '../media/uneven';
 
 /** Positions this close (inclusive) are the same place (spec §9). */
 export const SAME_PLACE_MS = 30_000;
@@ -24,7 +25,7 @@ export interface Place {
 /** A place as a progress record holds it. */
 export type FilePlace = Required<Place>;
 
-type Parts = Array<{ fileId: string; durationMs: number }>;
+type Parts = IndexEntry['parts'];
 
 /** The files of a book on this device. `read` is false when any length is a guess. */
 export interface BookParts {
@@ -34,6 +35,8 @@ export interface BookParts {
   translate?(p: Place): Place;
   /** With `translate`: as a record holds a place in these files. */
   stored?(p: FilePlace): FilePlace;
+  /** Where the sentence starts that is spoken then in one of these files, or that was spoken last. 0 before the first one. */
+  sentenceStart?(fileId: string, offsetMs: number): number;
   /**
    * Where a skip to this moment of a file should land, so that no sentence is heard from its middle. Unchanged when
    * none starts near. `after`: it goes forward, and must come later than this in the file; null when it goes back.
@@ -49,6 +52,22 @@ export interface BookParts {
 
 export function partsOfEntry(e: Pick<IndexEntry, 'parts' | 'unread' | 'durationEstimated'>): BookParts {
   return { parts: e.parts, read: !e.unread && !e.durationEstimated };
+}
+
+/** More than this much past the length that was measured, a place can't be meant so. */
+const PAST_MEASURED = 1.02;
+
+/**
+ * The time in the file. In an uneven MP3 what was saved before it was measured is one of the player's guessed times: a
+ * share of the file's bytes, which is where such a place always led to.
+ */
+function offsetIn(p: Place, part: Parts[number] | undefined): number {
+  const offsetMs = Math.max(0, p.partOffsetMs ?? 0);
+  if (!part?.uneven) return offsetMs;
+  const { listenedAt, updatedAt, createdAt } = p as { listenedAt?: string; updatedAt?: string; createdAt?: string };
+  const savedMs = Date.parse(listenedAt ?? updatedAt ?? createdAt ?? '');
+  const isGuessed = offsetMs > part.durationMs * PAST_MEASURED || savedMs < Date.parse(part.since ?? '');
+  return isGuessed ? Math.round(placeAt(part.uneven, offsetMs / part.uneven.guessMs)) : offsetMs;
 }
 
 function startOf(parts: Parts, index: number): number {
@@ -85,7 +104,7 @@ export interface FoundPlace {
 
 export function findPlace(p: Place, parts: Parts): FoundPlace {
   const i = indexOf(p, parts);
-  if (i >= 0) return { partIndex: i, offsetMs: Math.max(0, p.partOffsetMs ?? 0), gone: false };
+  if (i >= 0) return { partIndex: i, offsetMs: offsetIn(p, parts[i]), gone: false };
   // As `Timeline.locate`: a border belongs to the later file, the end to the last one.
   let left = Math.max(0, p.bookPositionMs);
   for (let at = 0; at < parts.length; at++) {
@@ -147,9 +166,9 @@ export function placeDistance(a: Place, b: Place, book?: BookParts): number | nu
   }
   const parts = book?.parts ?? [];
   const fileOf = (p: Place): string => (isStart(p) ? (parts[0]?.fileId ?? '') : p.partFileId!);
-  const offset = (p: Place): number => p.partOffsetMs ?? 0;
   const [fileA, fileB] = [fileOf(a), fileOf(b)];
   const [ia, ib] = [indexOf(a, parts), indexOf(b, parts)];
+  const offset = (p: Place): number => offsetIn(p, parts[p === a ? ia : ib]);
   // A file that is in the book twice makes two places.
   if (fileA === fileB && ia === ib) return Math.abs(offset(a) - offset(b));
 

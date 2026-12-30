@@ -14,8 +14,8 @@
  * `start / (timeScale ?? 1)` seconds (QuickTime chapters carry their chapter
  * track timescale, Nero chpl uses 10,000,000, ID3 CHAP uses seconds).
  *
- * MP3 without a Xing/Info header gets its duration estimated from the first
- * frame header: `(size - id3v2TagSize) * 8 / bitrate` (A5, Review Focus 5).
+ * MP3 without a Xing/Info header gets its duration from its size and its bit
+ * rates (`mp3.ts`).
  *
  * Unparseable or truncated files resolve to `{ durationMs: null, chapters:
  * [], tags: {} }` instead of throwing — the library still shows the book
@@ -29,7 +29,9 @@ import {
   type IRandomAccessFileInfo,
 } from 'strtok3';
 import type { AudioExt, BookMeta } from '../types';
+import { mp3Length } from './mp3';
 import type { RangeReader } from './rangeReader';
+import type { Uneven } from './uneven';
 
 export interface PartChapter {
   title: string;
@@ -41,6 +43,8 @@ export interface ProbeResult {
   chapters: PartChapter[];
   tags: Partial<BookMeta>;
   cover?: { mime: string; data: Uint8Array };
+  /** An MP3 that doesn't say its length, and whose bit rate changes. */
+  uneven?: Uneven;
 }
 
 const MIME_BY_EXT: Record<AudioExt, string> = {
@@ -103,13 +107,16 @@ export async function probe(reader: RangeReader, ext: AudioExt): Promise<ProbeRe
     }));
     let durationMs =
       metadata.format.duration != null ? Math.round(metadata.format.duration * 1000) : null;
-    if (durationMs == null && ext === 'mp3') {
-      durationMs = await estimateCbrDurationMs(reader);
+    let uneven: Uneven | undefined;
+    if (ext === 'mp3') {
+      // The parser goes by the first frames alone.
+      const length = await mp3Length(reader);
+      if (length && length !== 'told') ({ durationMs, uneven } = length);
     }
     const tags: Partial<BookMeta> = {};
     if (metadata.common.title) tags.title = metadata.common.title;
     if (metadata.common.artist) tags.author = metadata.common.artist;
-    const result: ProbeResult = { durationMs, chapters, tags };
+    const result: ProbeResult = { durationMs, chapters, tags, ...(uneven ? { uneven } : {}) };
     const picture = selectCover(metadata.common.picture);
     if (picture) {
       result.cover = { mime: picture.format, data: new Uint8Array(picture.data) };
@@ -120,54 +127,4 @@ export async function probe(reader: RangeReader, ext: AudioExt): Promise<ProbeRe
   } finally {
     await tokenizer.close().catch(() => undefined);
   }
-}
-
-/**
- * A5 CBR fallback for MP3 without a Xing/Info header:
- * `(size - id3v2TagSize) * 8 / bitrate`, with the bitrate read from the first
- * MPEG frame header after the tag. Returns null when no valid frame header is
- * found (the caller keeps `durationMs: null` and the index estimates it, A6).
- */
-async function estimateCbrDurationMs(reader: RangeReader): Promise<number | null> {
-  const head = await reader.read(0, 10);
-  let audioStart = 0;
-  if (head.length >= 3 && head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) {
-    // ID3v2 tag: 10-byte header + synchsafe body size (+ optional footer).
-    if (head.length < 10) return null;
-    const synchsafe =
-      ((head[6] & 0x7f) << 21) |
-      ((head[7] & 0x7f) << 14) |
-      ((head[8] & 0x7f) << 7) |
-      (head[9] & 0x7f);
-    audioStart = 10 + synchsafe + (head[5] & 0x10 ? 10 : 0);
-  }
-  const frame = await reader.read(audioStart, 4);
-  const bitrate = frame.length >= 4 ? bitrateFromFrameHeader(frame) : null;
-  if (bitrate == null) return null;
-  return Math.round(((reader.size - audioStart) * 8) / bitrate);
-}
-
-/**
- * Bitrate in bits/s from a 4-byte MPEG frame header, or null when the header
- * is not a valid Layer III audio frame (free/invalid bitrate index, reserved
- * layer, or unknown MPEG version).
- */
-function bitrateFromFrameHeader(header: Uint8Array): number | null {
-  if (header[0] !== 0xff || (header[1] & 0xe0) !== 0xe0) return null;
-  const versionBits = (header[1] >> 3) & 0x03; // 0 = MPEG 2.5, 2 = MPEG 2, 3 = MPEG 1
-  const layerBits = (header[1] >> 1) & 0x03; // 1 = Layer III
-  const bitrateIndex = (header[2] >> 4) & 0x0f;
-  if (bitrateIndex === 0x00 || bitrateIndex === 0x0f) return null; // free / invalid
-  if (layerBits !== 0x01) return null;
-  if (versionBits === 0x03) {
-    // MPEG-1 Layer III
-    const table = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
-    return table[bitrateIndex - 1] * 1000;
-  }
-  if (versionBits === 0x02 || versionBits === 0x00) {
-    // MPEG-2 / MPEG-2.5 Layer III
-    const table = [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
-    return table[bitrateIndex - 1] * 1000;
-  }
-  return null; // reserved version
 }

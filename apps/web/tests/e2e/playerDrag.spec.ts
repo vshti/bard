@@ -307,7 +307,7 @@ for (const way of WAYS) {
       const b = await boxOf(page, '.player .bp-slider');
       await dragBy(page, { x: b.x + b.width * 0.3, y: b.cy }, { x: b.width * 0.4, y: 0 }, { with: way, ms: 300 });
       await expect.poll(() => calls(page)).toContain('seekBook');
-      await expect(page.locator('.bp-mid')).toHaveText(/^Book · (69|7[01])%$/);
+      await expect(page.locator('.bp-mid')).toHaveText(/^Book · (69|7[01])%( · ends .*)?$/);
       expect(await sceneY(page)).toBe(0);
     });
 

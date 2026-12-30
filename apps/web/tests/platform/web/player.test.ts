@@ -114,6 +114,71 @@ describe('WebPlayer', () => {
     expect(states).toEqual(['loading', 'paused']);
   });
 
+  describe('an MP3 whose times are guesses', () => {
+    // The browser says 1200 s; it is 600 s long, and half of its time is over after a tenth of its bytes.
+    const uneven = { durationMs: 600_000, guessMs: 200_000, at: [0.1] };
+    const list: PlaySource[] = [{ ...sources[0]!, uneven }, sources[1]!];
+    const open = async (offsetMs: number, duration = 1200) => {
+      await player.load(list, 0, offsetMs);
+      stub.duration = duration;
+      stub.emit('loadedmetadata');
+    };
+
+    it('is sent to where the place is in the file, and says the place', async () => {
+      await open(300_000);
+      expect(stub.currentTime).toBeCloseTo(120);
+      expect(player.where()).toEqual({ partIndex: 0, offsetMs: expect.closeTo(300_000) });
+      stub.currentTime += 30; // it plays on
+      expect(player.where()!.offsetMs).toBeCloseTo(330_000);
+      await player.seek(0, 450_000);
+      expect(stub.currentTime).toBeCloseTo(660);
+      expect(player.where()!.offsetMs).toBeCloseTo(450_000);
+      await player.seek(0, 0);
+      expect(player.where()!.offsetMs).toBe(0);
+    });
+
+    it('reports the place each second, and the real length to the system', async () => {
+      vi.useFakeTimers();
+      const { setPositionState } = stubMediaSession();
+      const seen: number[] = [];
+      player.on('position', (_, ms) => seen.push(ms));
+      await open(300_000);
+      await player.play();
+      vi.advanceTimersByTime(1000);
+      expect(seen).toEqual([300_000]);
+      expect(setPositionState).toHaveBeenLastCalledWith({ duration: 600, position: expect.closeTo(300), playbackRate: 1 });
+    });
+
+    it('a place past the real end goes shortly before it', async () => {
+      await open(900_000);
+      expect(player.where()!.offsetMs).toBeCloseTo(590_000);
+    });
+
+    it('a browser that knows the real length is believed', async () => {
+      await open(300_000, 601);
+      expect(stub.currentTime).toBe(300);
+      expect(player.where()!.offsetMs).toBe(300_000);
+    });
+
+    it('a guess that is near by chance is still a guess', async () => {
+      const near = { durationMs: 600_000, guessMs: 603_000, at: [0.1] };
+      await player.load([{ ...sources[0]!, uneven: near }], 0, 300_000);
+      stub.duration = 603;
+      stub.emit('loadedmetadata');
+      expect(stub.currentTime).toBeCloseTo(60.3);
+    });
+
+    it('the next file has its own times', async () => {
+      await open(300_000);
+      stub.currentTime = 0;
+      stub.emit('ended');
+      stub.duration = 100;
+      stub.emit('loadedmetadata');
+      stub.currentTime = 5;
+      expect(player.where()).toEqual({ partIndex: 1, offsetMs: 5_000 });
+    });
+  });
+
   it('load rejects an out-of-range part index', async () => {
     await expect(player.load(sources, 9, 0)).rejects.toThrow(RangeError);
   });

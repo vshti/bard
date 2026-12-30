@@ -221,6 +221,10 @@ export class Narration {
       over: (p) => this.isAfter(p),
       translate: (p) => this.toAudio(p),
       stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
+      sentenceStart: (fileId, ms) => {
+        const start = this.at(this.parts.parts.findIndex((p) => p.fileId === fileId), ms)?.beginMs ?? 0;
+        return start <= ms ? start : 0;
+      },
       skipTo: (fileId, toMs, after) => this.skipTo(this.parts.parts.findIndex((p) => p.fileId === fileId), toMs, after),
       finer: { ...finer, translate: (p) => this.toText(p) },
     };

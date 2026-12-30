@@ -8,7 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IndexEntry } from '../../../src/core/library';
-import { PlayerController, type ControllerState } from '../../../src/core/player/controller';
+import { PlayerController, type ControllerDeps, type ControllerState } from '../../../src/core/player/controller';
 import { DEFAULT_SETTINGS, type Settings } from '../../../src/core/player/rules';
 import type { ConflictEntry, OpenResult, ProgressRecord } from '../../../src/core/sync/records';
 import type { SyncEngine } from '../../../src/core/sync/syncEngine';
@@ -187,6 +187,7 @@ function makeController(
     onExtended?: (leftMs: number) => void;
     onSlept?: (nap: Nap) => void;
     artworkFor?: (bookId: string) => Promise<string | null>;
+    partsFor?: ControllerDeps['partsFor'];
     settings?: Partial<Settings>;
   } = {},
 ) {
@@ -202,6 +203,7 @@ function makeController(
     onExtended: opts.onExtended,
     onSlept: opts.onSlept,
     artworkFor: opts.artworkFor,
+    partsFor: opts.partsFor,
   });
   let latest: ControllerState | undefined;
   controller.state.subscribe((s) => {
@@ -372,6 +374,19 @@ describe('PlayerController auto-rewind (A13)', () => {
     await controller.open(makeBook(), makeEntry());
     await controller.togglePlay();
     expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 8_000 }]);
+  });
+
+  it('after an hour goes back to the start of a sentence', async () => {
+    const { controller, player } = makeController({
+      partsFor: (_, e) => ({ parts: e.parts, read: true, sentenceStart: (file: string, ms: number) => (file === e.parts[0]!.fileId && ms === 15_000 ? 11_000 : 0) }),
+    });
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 25_000);
+    await controller.togglePlay();
+    await controller.togglePlay();
+    vi.advanceTimersByTime(3_600_000);
+    await controller.togglePlay();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 11_000 }]);
   });
 });
 

@@ -27,6 +27,7 @@ import MovedBar from './ui/components/MovedBar.svelte';
 import ResetBar from './ui/components/ResetBar.svelte';
 import HiddenBar from './ui/components/HiddenBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
+import NextBar from './ui/components/NextBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
@@ -312,7 +313,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><JumpBar /></div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><JumpBar />{#if !reading}<NextBar />{/if}</div>
       {/if}
     </div>
 

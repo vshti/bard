@@ -160,7 +160,8 @@ function progress(bookId: string, fileId: string, positionMs: number, extra: Par
     bookPositionMs: positionMs,
     speed: 1,
     finished: false,
-    updatedAt: new Date(Date.now() - DAY_MS).toISOString(),
+    // Hours, not days: then the sound begins 10 s before the place, which is still in its chapter.
+    updatedAt: new Date(Date.now() - DAY_MS / 2).toISOString(),
     ...DEVICE_OTHER,
     ...extra,
   };

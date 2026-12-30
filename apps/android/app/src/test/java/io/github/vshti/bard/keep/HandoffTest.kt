@@ -1,6 +1,7 @@
 package io.github.vshti.bard.keep
 
 import io.github.vshti.bard.place.isoOf
+import io.github.vshti.bard.play.Uneven
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -61,6 +62,18 @@ class HandoffTest {
         refused { put("sleep", JSONObject().put("kind", "never")) }
         refused { getJSONObject("book").put("parts", org.json.JSONArray()) }
         refused { getJSONObject("book").getJSONArray("parts").getJSONObject(0).put("durationMs", -1) }
+    }
+
+    @Test fun keepsWhereTheTimesOfAnUnevenMp3Are() {
+        fun json(change: JSONObject.() -> Unit = {}) = handoffJson {
+            val uneven = JSONObject().put("durationMs", 600_000).put("guessMs", 200_000).put("at", org.json.JSONArray(listOf(0.25, 0.5)))
+            getJSONObject("book").getJSONArray("parts").getJSONObject(1).put("uneven", uneven.apply(change))
+        }
+        val handoff = handoffOf(json())
+        assertEquals(mapOf(handoff.book.files.parts[1].fileId to Uneven(600_000, 200_000, listOf(0.25, 0.5))), handoff.book.uneven)
+        assertEquals(handoff, handoffOf(handoff.toJson()))
+        assertTrue(runCatching { handoffOf(json { put("at", org.json.JSONArray(listOf(0.5, 0.25))) }) }.exceptionOrNull() is Unusable)
+        assertTrue(runCatching { handoffOf(json { put("durationMs", 0) }) }.exceptionOrNull() is Unusable)
     }
 
     @Test fun refusesTheRecordOfAnotherBook() {

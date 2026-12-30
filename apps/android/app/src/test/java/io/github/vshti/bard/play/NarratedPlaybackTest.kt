@@ -51,6 +51,21 @@ class NarratedPlaybackTest {
         assertEquals(78_000L, keep.state!!.run { kept ?: known!!.record }.bookPositionMs)
     }
 
+    @Test fun afterHoursItGoesBackToTheStartOfASentence() = bard {
+        read(page(ONE, 18_000))
+        session.play()
+        pass(25_100)
+        session.pause()
+        now()
+        assertEquals(A to 85_000L, kept)
+        pass(3_600_000)
+        engine.log.clear()
+        session.play()
+        pass(100)
+        assertEquals(A to 60_000L, engine.spot!!.run { listOf(A, C)[partIndex] to offsetMs / 1_000 * 1_000 })
+        assertEquals(A to 85_000L, kept)
+    }
+
     @Test fun aSkipLandsOnASentence() = bard {
         read(page(ONE, 18_000))
         session.play()

@@ -46,6 +46,42 @@ function setState(partial: Partial<ControllerState> = {}): ControllerState {
   };
 }
 
+describe('when it ends', () => {
+  const at = (h: number, m: number) => vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: new Date(2026, 11, 30, h, m, 0) });
+  const middle = () => document.querySelector('.bp-mid, .cp-mid')!.textContent;
+  afterEach(() => vi.useRealTimers());
+
+  it('goes by the speed, for the book and for the chapter', () => {
+    at(23, 30);
+    controllerState.set(setState({ speed: 1.25 }));
+    render(BookProgress);
+    expect(middle()).toBe('Book · 17% · ends 11:40 PM');
+    cleanup();
+    render(ChapterProgress);
+    expect(middle()).toBe('Chapter · ends 11:32 PM');
+  });
+
+  it('moves on with the clock in a pause', async () => {
+    at(9, 0);
+    controllerState.set(setState({ playing: false }));
+    render(BookProgress);
+    expect(middle()).toBe('Book · 17% · ends 9:12 AM');
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(middle()).toBe('Book · 17% · ends 9:14 AM');
+  });
+
+  it('is left out when that is most of a day away, and at the end', () => {
+    at(9, 0);
+    controllerState.set(setState({ totalMs: 30 * 3_600_000 }));
+    render(BookProgress);
+    expect(middle()).toBe('Book · 0%');
+    cleanup();
+    controllerState.set(setState({ bookMs: 900_000 }));
+    render(BookProgress);
+    expect(middle()).toBe('Book · 100%');
+  });
+});
+
 // ---------------------------------------------------------------- setup
 
 beforeEach(() => {

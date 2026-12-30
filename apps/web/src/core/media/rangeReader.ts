@@ -19,6 +19,8 @@ export interface RangeReader {
    * returned; at or past EOF an empty array.
    */
   read(offset: number, length: number): Promise<Uint8Array>;
+  /** The same for a small piece far from any other: just that is fetched, and not kept. */
+  readOnly?(offset: number, length: number): Promise<Uint8Array>;
 }
 
 /** Default block size: 256 KiB (plan Task 6 interface). */
@@ -79,6 +81,13 @@ export function driveRangeReader(
         pos += take;
       }
       return out;
+    },
+    async readOnly(offset: number, length: number): Promise<Uint8Array> {
+      const wanted = Math.min(length, file.size - offset);
+      if (wanted <= 0) return new Uint8Array(0);
+      const data = await drive.readRange(file.id, offset, wanted);
+      if (data.length < wanted) throw new RangeNotHonouredError('Drive returned less than the byte range');
+      return data;
     },
   };
 }

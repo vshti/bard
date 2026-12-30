@@ -276,6 +276,13 @@ export const platformHas: Writable<PlatformFeatures> = writable(
 export const playerTrouble: Writable<PlayerTrouble | null> = writable(null);
 /** The place does not come back from the player, so no book can be opened. `disk`: this phone can't store or read it. */
 export const placeAway: Writable<'late' | 'disk' | null> = writable(null);
+/**
+ * The place is back, but the player doesn't confirm that it gave it. Books play, and places are stored here; to the
+ * other devices they go only once it does. `disk`: it can't store that.
+ */
+export const placeHeld: Writable<'late' | 'disk' | null> = writable(null);
+/** The last place in the open book could not be stored on this device. */
+export const placeUnsaved: Writable<boolean> = writable(false);
 /** The last book the listener opened, when that failed. `unsavedIn`: because the place in the open book, of that title, can't be stored. */
 export const openFailed: Writable<{ book: Book; unsavedIn?: string } | null> = writable(null);
 export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle');

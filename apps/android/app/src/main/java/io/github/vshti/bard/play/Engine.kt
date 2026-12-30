@@ -19,6 +19,9 @@ interface Engine {
     /** How many bytes came in so far, to tell a slow connection from none. */
     val received: Long
 
+    /** Of the files loaded from now on: those whose times ExoPlayer would only guess. */
+    var uneven: Map<String, Uneven>
+
     /** Opens the files anew, so nothing is left of what was known of them. */
     fun load(fileIds: List<String>, at: Spot, play: Boolean)
     fun play()

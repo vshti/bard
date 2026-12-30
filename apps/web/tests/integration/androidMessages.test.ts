@@ -129,6 +129,49 @@ describe('the place does not come back from the player', () => {
   });
 });
 
+describe('the place is saved here, but goes nowhere', () => {
+  test.each([['failed', /isn't answering, so your other devices don't get it yet/], ['disk', /this phone is too full for Bard to send it/]] as const)(
+    'the player does not confirm that it was taken (%s)', async (why, words) => {
+      await playing();
+      await phone.leave();
+      phone.native.fails.returned = 99;
+      if (why === 'disk') phone.page.fails.returned = 'disk';
+      await phone.comeBack();
+      await wait(1_000);
+      expect(alerts()).toEqual([]);
+      await wait(12_000);
+      expect(alerts()).toEqual([expect.stringMatching(words)]);
+      expect(phone.local()!.partOffsetMs).toBe(10 * MIN);
+      phone.native.fails.returned = 0;
+      delete phone.page.fails.returned;
+      await press('Try again');
+      await rest();
+      expect(alerts()).toEqual([]);
+    });
+
+  test('it stores nothing while a book plays: said at once, and gone with the next place that is stored', async () => {
+    let full = false;
+    const { set } = phone.kv;
+    phone.kv.set = async (key, v) => {
+      if (full && key.startsWith('progress/')) throw new DOMException('full', 'QuotaExceededError');
+      return set(key, v);
+    };
+    await playing();
+    full = true;
+    phone.player.reach(12 * MIN);
+    await phone.toggle();
+    await rest();
+    expect(alerts()).toEqual([expect.stringMatching(/^Bard can't save your place on this device/)]);
+    await press('Try again');
+    await rest();
+    expect(alerts()).toHaveLength(1);
+    full = false;
+    await press('Try again');
+    await rest();
+    expect([alerts(), phone.local()!.partOffsetMs]).toEqual([[], 12 * MIN]);
+  });
+});
+
 describe('the player stops by itself', () => {
   test.each<[Trouble, RegExp, string]>([
     ['NoConnection', /^No connection, so the sound stopped\. Your place is saved\./, 'Try again'],

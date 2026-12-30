@@ -28,6 +28,7 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
     var refused = false
     private var suspended = false
 
+    override var uneven = emptyMap<String, Uneven>()
     override var volume = 1f
     override var rate = 1.0
     var effects = false to false

@@ -1725,12 +1725,12 @@
         "followOn": {
           "phone": {"partFileId": "f3", "partOffsetMs": 3600000},
           "other": {"partFileId": "f3", "partOffsetMs": 3600000},
-          "finished": {"flushFirst": false, "openFirst": true}
+          "finished": {"flushFirst": true, "openFirst": true}
         },
         "followOff": {
           "phone": {"ask": [{"partFileId": "f3", "partOffsetMs": 3600000}, {"partFileId": "f2", "partOffsetMs": 2400000}]},
           "other": {"ask": [{"partFileId": "f3", "partOffsetMs": 3600000}, {"partFileId": "f2", "partOffsetMs": 2400000}]},
-          "finished": {"flushFirst": false, "openFirst": false}
+          "finished": {"flushFirst": true, "openFirst": true}
         }
       }
     },
@@ -1811,12 +1811,12 @@
         "followOn": {
           "phone": {"partFileId": "f2", "partOffsetMs": 2400000},
           "other": {"partFileId": "f2", "partOffsetMs": 2400000},
-          "finished": {"flushFirst": false, "openFirst": false}
+          "finished": {"flushFirst": true, "openFirst": true}
         },
         "followOff": {
           "phone": {"ask": [{"partFileId": "f2", "partOffsetMs": 2400000}, {"partFileId": "f3", "partOffsetMs": 3600000}]},
           "other": {"ask": [{"partFileId": "f2", "partOffsetMs": 2400000}, {"partFileId": "f3", "partOffsetMs": 3600000}]},
-          "finished": {"flushFirst": false, "openFirst": false}
+          "finished": {"flushFirst": true, "openFirst": true}
         }
       }
     },

@@ -80,10 +80,21 @@ interface QueueItem {
    * record instead of comparing positions.
    */
   finished?: boolean;
+  /**
+   * The book was finished here, and Drive may not know: the mark counts wherever the place ends up.
+   * Not for a flag that only rides along, which another device may have taken off since.
+   */
+  mark?: true;
   /** Plan 3.1: `handOver` gave this mark to the native part. */
   handed?: true;
   /** When the user reset the book: places from before that don't count beside this one. */
   over?: string;
+}
+
+/** What was marked here and is still to be sent; undefined when Drive's flag counts. */
+function markOf(queued: QueueItem | undefined): boolean | undefined {
+  if (queued?.mode === 'finished') return queued.finished;
+  return queued?.mark;
 }
 
 /** Plan 3.1: the last native return that was stored, as it can come again. */
@@ -505,15 +516,18 @@ export class SyncEngine {
         ? native.base
         : ((await this.local.get<string | null>(`syncbase/${fileName}`)) ?? null);
       // Begun anew after a reset that is not in Drive yet: that still counts for what is older than it.
-      const over = (await this.local.get<QueueItem>(`syncq/${fileName}`))?.over;
+      const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
+      const over = queued?.over;
+      const mark = p.finished && (!base?.finished || !!markOf(queued));
       await this.local.set<QueueItem>(`syncq/${fileName}`, {
         text: JSON.stringify(record),
         baseVersion,
+        ...(mark ? { mark } : {}),
         ...(over && timeOf(listenedAt) >= timeOf(over) ? { over } : {}),
       });
       // What Drive got after that version was not weighed against this place, so it is asked about.
       if (native) await this.local.set(`syncbase/${fileName}`, baseVersion);
-    }
+    } else if (p.finished && !base.finished) await this.markUnderQuestion(record);
     return record;
   }
 
@@ -567,6 +581,29 @@ export class SyncEngine {
       finished: true,
     });
     return record;
+  }
+
+  /**
+   * Under a question the place here waits for the answer, but the mark needn't: it goes on whatever Drive holds.
+   * With no base version, as the text is not what Drive has.
+   */
+  private async markUnderQuestion(record: ProgressRecord): Promise<void> {
+    const queueKey = `syncq/progress/${record.bookId}.json`;
+    const queued = await this.local.get<QueueItem>(queueKey);
+    if (markOf(queued)) return;
+    // A place that is still to be sent takes the mark along; an earlier mark gives way.
+    if (await this.flagQueued(record.bookId, true)) return;
+    await this.local.set<QueueItem>(queueKey, { text: JSON.stringify(record), baseVersion: null, mode: 'finished', finished: true });
+  }
+
+  /** `finishHere` for the copy here. */
+  private async finishCopy(bookId: string): Promise<void> {
+    const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
+    if (!local || local.finished) return;
+    if (!local.pendingConflict?.length) return void (await this.finishHere(local));
+    const record = { ...local, finished: true };
+    await this.local.set(`progress/${bookId}`, record);
+    await this.markUnderQuestion(record);
   }
 
   /** The pending entries once this device's own position replaces the head of `r`. */
@@ -635,10 +672,8 @@ export class SyncEngine {
     try {
       const returns = this.returnsOf(fileName);
       item = await this.local.get<QueueItem>(queueKey);
-      if (!item) {
-        await this.local.del(queueKey);
-        return true;
-      }
+      // Sent since the keys were listed. Nothing is deleted: an answer may be queued there by now.
+      if (!item) return true;
       // Plan 3.1: asked here too, so that nothing is read in vain.
       if (!(await this.gateOpen(fileName))) return true;
       // A queued resolve is written as-is only while the remote is still the
@@ -977,9 +1012,11 @@ export class SyncEngine {
     const queued = await this.local.get<QueueItem>(queueKey);
     const queuedRecord = queued && queued.mode !== 'finished' ? safeParse<ProgressRecord>(queued.text) : null;
     if (!queued || !queuedRecord) return null;
+    const { mark: _earlier, ...item } = queued;
     await this.local.set<QueueItem>(queueKey, {
-      ...queued,
+      ...item,
       text: JSON.stringify({ ...queuedRecord, finished, listenedAt: listenedAtOf(queuedRecord) }),
+      ...(finished ? { mark: true } : {}),
     });
     const local = (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? queuedRecord;
     const record = { ...local, finished, listenedAt: listenedAtOf(local) };
@@ -1053,7 +1090,10 @@ export class SyncEngine {
         const local = await this.local.get<ProgressRecord>(`progress/${merged.bookId}`);
         // A flag changed again during the upload is still queued.
         const again = queued?.mode === 'finished' && queued.text !== item.text;
-        const mine = this.keptHere(local, merged, again ? (queued.finished ?? merged.finished) : merged.finished);
+        const finished = again ? (queued.finished ?? merged.finished) : merged.finished;
+        // The player stands at a place of its own under the question: the mark doesn't move it.
+        const stands = !!local?.pendingConflict?.length && local.deviceId === this.device.id && holdsPlace(local);
+        const mine = this.keptHere(local, merged, finished) ?? (stands ? { ...local, finished, listenedAt: listenedAtOf(local) } : null);
         if (mine) {
           await this.local.set(`progress/${merged.bookId}`, mine);
           if (!again) await this.local.del(queueKey);
@@ -1163,6 +1203,7 @@ export class SyncEngine {
     }
     const merged: ProgressRecord = {
       ...remoteRecord,
+      finished: remoteRecord.finished || !!item.mark,
       pendingConflict: [...(remoteRecord.pendingConflict ?? []), entryOf(ourRecord)],
     };
     // Finding #8: the local copy carries the conflict too, so later saves
@@ -1358,6 +1399,11 @@ export class SyncEngine {
 
     if (remoteRecord && remoteRecord.pendingConflict && remoteRecord.pendingConflict.length > 0) {
       const entries: ConflictEntry[] = [entryOf(remoteRecord), ...remoteRecord.pendingConflict];
+      // Finished elsewhere: the copy here knows it before the answer, which may be given without a connection.
+      if (remoteRecord.finished && remoteVersion !== prevBase && localRecord && !localRecord.finished && queued?.mode !== 'finished') {
+        localRecord = { ...localRecord, finished: true, listenedAt: listenedAtOf(localRecord) };
+        await this.local.set(`progress/${bookId}`, localRecord);
+      }
       return {
         kind: 'conflict',
         record: remoteRecord,
@@ -1455,7 +1501,7 @@ export class SyncEngine {
    * the moment it was made: `at`. `there` is the other device's record, if the
    * user chose that: it becomes the copy here, or a book closed before the
    * player got there would open at the place they left.
-   * Returns the record stored for it. Throws `RemoteMovedError`, changing
+   * Returns the record stored for `stay`, or for `there` when a mark made here was added to it. Throws `RemoteMovedError`, changing
    * nothing, when a place was taken back since `question` (plan 3.1).
    */
   async answered(
@@ -1472,19 +1518,25 @@ export class SyncEngine {
     const stored = await this.locally(async () => {
       this.nothingCameBack(fileName, returns);
       let record: ProgressRecord | null = null;
+      const mark = markOf(await this.local.get<QueueItem>(`syncq/${fileName}`));
       if (stay) {
         const { markedBy: _mark, ...place } = withoutConflict(stay);
         await this.localRecord(bookId);
         this.know(bookId, stay);
         record = {
           ...place,
+          finished: mark ?? place.finished,
           updatedAt: this.now().toISOString(),
           listenedAt: this.later(bookId, tappedMs),
           deviceId: this.device.id,
           deviceName: this.device.name,
         };
         await this.local.set(chosenKey(fileName), true);
-        await this.local.set<QueueItem>(`syncq/${fileName}`, { text: JSON.stringify(record), baseVersion: compared });
+        await this.local.set<QueueItem>(`syncq/${fileName}`, {
+          text: JSON.stringify(record),
+          baseVersion: compared,
+          ...(mark ? { mark } : {}),
+        });
         await this.local.set(`progress/${bookId}`, record);
         this.know(bookId, record);
       } else {
@@ -1492,14 +1544,17 @@ export class SyncEngine {
         const local = await this.local.get<ProgressRecord>(`progress/${bookId}`);
         // Its own later place: what was queued here was shown, and not chosen (R21).
         if (there?.deviceId === this.device.id) await this.adoptLocally(there, compared, this.uploadOf(fileName) !== null);
-        else if (there) await this.local.set(`progress/${bookId}`, there);
+        // The book was marked here, and that goes along.
+        else if (there && mark !== undefined && mark !== there.finished) {
+          record = await this.adoptLocally(there, compared, this.uploadOf(fileName) !== null);
+        } else if (there) await this.local.set(`progress/${bookId}`, there);
         else if (local?.pendingConflict) await this.local.set(`progress/${bookId}`, withoutConflict(local));
       }
       await this.local.set(`syncbase/${fileName}`, compared);
       return record;
     });
     if (stored) this.emit({ kind: 'progress', record: stored });
-    else this.driveSeen();
+    if (!stored || !stay) this.driveSeen();
     return stored;
   }
 
@@ -1641,13 +1696,13 @@ export class SyncEngine {
       this.nothingCameBack(fileName, returns);
       const baseVersion = await this.seenVersion(bookId, opts);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
-      const mark = opts?.mark ?? (queued?.mode === 'finished' ? queued.finished : undefined);
+      const mark = opts?.mark ?? markOf(queued);
       await this.localRecord(bookId);
       this.knowTime(bookId, chosen.listenedAt);
       const at = this.later(bookId, tappedMs);
       this.knowTime(bookId, at);
       const record = await this.resolvedRecord(bookId, chosen, { ...opts, at }, null, mark);
-      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve', ...(opts?.over ? { over: record.listenedAt } : {}) };
+      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve', ...(mark ? { mark } : {}), ...(opts?.over ? { over: record.listenedAt } : {}) };
       await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
       await this.local.set(`syncq/${fileName}`, item);
       await this.local.set(`progress/${bookId}`, record);
@@ -1716,6 +1771,7 @@ export class SyncEngine {
         text: JSON.stringify(resolved),
         baseVersion: landed ?? baseVersion,
         mode: 'resolve',
+        ...(mark ? { mark } : {}),
         ...(opts?.over ? { over: resolved.listenedAt } : {}),
       };
       await this.markChosen(fileName, opts);
@@ -1776,7 +1832,7 @@ export class SyncEngine {
       // beats both, and is carried here because the queue is cleared below.
       finished = (live?.finished ?? mine?.finished ?? false) || finished;
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
-      if (queued?.mode === 'finished') finished = queued.finished ?? finished;
+      finished = markOf(queued) ?? finished;
     }
     finished = mark ?? finished;
 
@@ -1845,7 +1901,7 @@ export class SyncEngine {
       this.coverUpload(uploading, { seen: seenVersion, read: reachable, automatic: true });
       return this.adoptLocally(record, seenVersion, uploading !== null);
     });
-    this.emit({ kind: 'progress', record });
+    this.emit({ kind: 'progress', record: { ...record, finished: adopted.finished } });
     stored?.(adopted);
     if (uploading) {
       release();
@@ -1868,11 +1924,11 @@ export class SyncEngine {
     // A mark that rode on a place here still counts for this device's own later place (R21).
     const rode =
       record.deviceId === this.device.id && !record.finished && !!queued && !!safeParse<ProgressRecord>(queued.text)?.finished;
-    const mark = queued?.mode === 'finished' ? queued.finished : rode ? true : undefined;
-    if ((queued?.mode === 'finished' || rode) && !uploading) {
+    const mark = markOf(queued) ?? (rode ? true : undefined);
+    if (queued && mark !== undefined && !uploading) {
       // Its text still holds this device's old position, which flush writes
       // as-is while Drive is unchanged: put the flag on the adopted record.
-      const flagged = this.withFinished(record, mark ?? record.finished);
+      const flagged = this.withFinished(record, mark);
       await this.local.set<QueueItem>(queueKey, {
         ...queued,
         text: JSON.stringify(flagged),
@@ -1890,10 +1946,12 @@ export class SyncEngine {
         text: JSON.stringify(adopted),
         baseVersion: seenVersion,
         mode: 'resolve',
+        ...(mark ? { mark } : {}),
       });
     } else {
       await this.local.del(queueKey);
     }
+    if (adopted.finished !== record.finished) await this.local.set(`progress/${record.bookId}`, { ...record, finished: adopted.finished });
     // As in `resolveOnce`: last, and the version adopted, never a later one.
     await this.local.set(`syncbase/${fileName}`, seenVersion);
     return adopted;
@@ -2015,7 +2073,7 @@ export class SyncEngine {
    * during this same return (`again`): that stays.
    */
   async takeBack(
-    { bookId, known, kept }: Pick<NativeReturn, 'bookId' | 'known' | 'kept'>,
+    { bookId, known, kept, moved }: Pick<NativeReturn, 'bookId' | 'known' | 'kept'> & Partial<Pick<NativeReturn, 'moved'>>,
     { again = false, leaving }: TakeBackOptions = {},
   ): Promise<void> {
     const fileName = `progress/${bookId}.json`;
@@ -2051,6 +2109,8 @@ export class SyncEngine {
       // What is still to be sent counts, not the copy here: `open()` can have put Drive's old mark in that.
       const marked = queued && safeParse<ProgressRecord>(queued.text)?.finished;
       if (newKept) await this.takeKept(bookId, kept, known, { unmarked, marked, here, leave });
+      // Heard to its end, and then the native part followed another device: the place went, but the book was finished.
+      if (newKnown && moved?.from?.finished && !local?.finished && !unmarked && !here) await this.finishCopy(bookId);
       const record = (await this.local.get<ProgressRecord>(`progress/${bookId}`)) ?? null;
       const has = record && !sameListening(local, record) ? filePlaceOf(record) : taken.has;
       // Last: closed before this, the whole return is taken again.
@@ -2116,7 +2176,7 @@ export class SyncEngine {
     // The native part never takes a mark away. One that only rode along on a
     // place here doesn't go to another device's place (R8).
     const markedHere =
-      (queued?.mode === 'finished' && !!queued.finished) || (known.deviceId === this.device.id && !!local?.finished);
+      !!markOf(queued) || (known.deviceId === this.device.id && !!local?.finished);
     const mark = unmarked ? false : known.finished || markedHere;
     // An upload still on its way can land over this record: then it goes again,
     // as a write made meanwhile, which `finish` leaves in place.
@@ -2159,9 +2219,7 @@ export class SyncEngine {
       (known.record.deviceId === this.device.id || kept.base !== known.version) &&
       timeOf(kept.listenedAt) <= timeOf(listenedAtOf(known.record));
     if (local && (beforeKnown || here)) {
-      if (!kept.finished || local.finished || unmarked) return;
-      if (local.pendingConflict?.length) await this.local.set(`progress/${bookId}`, { ...local, finished: true });
-      else await this.finishHere(local);
+      if (kept.finished && !unmarked) await this.finishCopy(bookId);
       return;
     }
     await leave(kept);

@@ -24,7 +24,8 @@ export function dayText(at: number, now = Date.now()): string {
   return (d.getFullYear() === new Date(now).getFullYear() ? dayFormat : dayWithYear).format(d);
 }
 /** Without the odd space that some browsers put before AM. */
-const clockText = (at: number): string => timeFormat.format(at * 1000).replace(/\s/g, ' ');
+export const clockTime = (atMs: number): string => timeFormat.format(atMs).replace(/\s/g, ' ');
+const clockText = (at: number): string => clockTime(at * 1000);
 export function timesText(at: number, end: number): string {
   const [a, z] = [clockText(at), clockText(end)];
   if (a === z) return a;
@@ -99,6 +100,26 @@ export function shareIsOf({ share, isFinished }: BookStats): string {
 const LEAST_FOR_PACE = 300;
 /** Units a second; null when there is too little to tell. */
 export const paceOf = (list: Listed[], way: Mode): number | null => (secsOf(list, way) >= LEAST_FOR_PACE ? unitsOf(list, way) / secsOf(list, way) : null);
+/** Characters a minute of a calm reader, about 200 words. */
+export const USUAL_PACE = 1000;
+/** So much reading shows a pace of its own: 10 minutes, and in one book half an hour. */
+const OWN_PACE_FROM = 600;
+const BOOK_PACE_FROM = 1800;
+/** The pace is that of the last hours: it changes with the reader. */
+const PACE_OF_LAST = 5 * 3600;
+/** 60 to 800 words a minute. Beyond it is leafing, or a page left open. */
+const [SLOWEST, FASTEST] = [300, 4000];
+
+/** Characters a minute that this reader reads, in this book if there is enough of it, else in all of them. */
+export function readingPace(list: Listed[], bookId: string): number {
+  const read = list.filter((s) => s.way === 'R' && s.secs > 0);
+  const own = read.filter((s) => s.book === bookId);
+  const last: Listed[] = [];
+  const from = secsOf(own) >= BOOK_PACE_FROM ? own : read;
+  for (let i = from.length - 1; i >= 0 && secsOf(last) < PACE_OF_LAST; i--) last.push(from[i]!);
+  if (secsOf(last) < OWN_PACE_FROM) return USUAL_PACE;
+  return Math.min(FASTEST, Math.max(SLOWEST, (unitsOf(last, 'R') / secsOf(last)) * 60));
+}
 export const pagesAnHour = (list: Listed[]): number | null => {
   const pace = paceOf(list, 'R');
   return pace === null ? null : Math.round((pace * 3600) / PAGE_UNITS);

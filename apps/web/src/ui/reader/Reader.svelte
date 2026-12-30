@@ -50,6 +50,7 @@
   import SearchSheet from './SearchSheet.svelte';
   import SkimSlider from './SkimSlider.svelte';
   import VoiceControls from './VoiceControls.svelte';
+  import NextBar from '../components/NextBar.svelte';
   import NoteSheet from './NoteSheet.svelte';
   import { isTyping } from '../keyboard';
   import { googleFor } from '../../core/dictionary/words';
@@ -1263,6 +1264,7 @@
         onStayHere={() => answer(() => void opened?.place.stayHere())}
         onDone={() => host.focus({ preventScroll: true })}
       />
+      <NextBar reading={bookId} onDone={() => host.focus({ preventScroll: true })} />
       {#if offer && controls && $canExplain && !said.playing && !skim && !placeState.bar}
         <div class="reader-bar reader-recap" role="group" aria-label="After a while away">
           <span>{offer.says}</span>
@@ -1315,6 +1317,7 @@
         </footer>
       {:else}
         <PageLines
+          {bookId}
           look={drawn}
           {note}
           {pagesLeft}

@@ -42,6 +42,12 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     private var target = Spot(0, 0)
     private var sounded = false
     private var boost = false
+
+    override var uneven = emptyMap<String, Uneven>()
+
+    /** In the file [aheadIn] a place is so much ahead of ExoPlayer's time. Only in an uneven one it isn't 0. */
+    private var aheadMs = 0L
+    private var aheadIn = 0
     private var enhancer: LoudnessEnhancer? = null
 
     init {
@@ -73,19 +79,27 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     override val loaded get() = player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE
     override val spot: Spot?
-        get() = if (loaded) Spot(player.currentMediaItemIndex, player.currentPosition) else null
+        get() = if (loaded) Spot(player.currentMediaItemIndex, placeMs()) else null
+
+    private fun placeMs() = player.currentPosition + if (player.currentMediaItemIndex == aheadIn) aheadMs else 0
+
+    /** Not one that ExoPlayer reads from its start instead: there it finds every time. */
+    private fun unevenAt(partIndex: Int) = uneven[files[partIndex]]?.takeUnless { lengths.isWrong(files[partIndex]) }
+
+    private fun doubts(at: Spot) = unevenAt(at.partIndex) == null && lengths.doubts(files[at.partIndex], at.offsetMs)
     override val received get() = bytes.get()
 
     override fun lengthOf(partIndex: Int): Long? =
         lengthToldOf(partIndex)?.takeUnless { partIndex == player.currentMediaItemIndex && isPastGuess() }
 
     /** The audio is already where the file should have ended. */
-    private fun isPastGuess() = sounded && lengths.doubts(files[player.currentMediaItemIndex], player.currentPosition)
+    private fun isPastGuess() = sounded && doubts(Spot(player.currentMediaItemIndex, player.currentPosition))
 
     private fun lengthToldOf(partIndex: Int): Long? {
         val files = player.currentTimeline
         if (partIndex >= files.windowCount) return null
-        return lengths.lengthOf(this.files[partIndex], files.getWindow(partIndex, Timeline.Window()).durationMs)
+        val told = lengths.lengthOf(this.files[partIndex], files.getWindow(partIndex, Timeline.Window()).durationMs)
+        return told?.let { unevenAt(partIndex)?.durationMs ?: it }
     }
 
     override fun load(fileIds: List<String>, at: Spot, play: Boolean) {
@@ -95,7 +109,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
 
     private fun start(at: Spot, play: Boolean) {
         goesTo(at)
-        player.setMediaItems(files.map { MediaItem.fromUri(addressOf(it)) }, at.partIndex, at.offsetMs)
+        player.setMediaItems(files.map { MediaItem.fromUri(addressOf(it)) }, at.partIndex, at.offsetMs - aheadMs)
         player.playWhenReady = play
         player.prepare()
         boostOrNot()
@@ -108,18 +122,43 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
         to.partIndex == player.currentMediaItemIndex && lengthToldOf(to.partIndex) != null && isPastGuess()
 
     override fun canSeek(to: Spot) =
-        !leavesPastGuess(to) || lengths.canReadUpTo(files[to.partIndex]) || !lengths.doubts(files[to.partIndex], to.offsetMs)
+        !leavesPastGuess(to) || lengths.canReadUpTo(files[to.partIndex]) || !doubts(to)
 
     override fun seek(to: Spot) {
         if (!canSeek(to)) return cantFind(to)
         if (leavesPastGuess(to) && lengths.canReadUpTo(files[to.partIndex])) return readUpTo(to)
+        unevenAt(to.partIndex)?.let { return seekIn(it, to) }
         goesTo(to)
-        player.seekTo(to.partIndex, to.offsetMs)
+        player.seekTo(to.partIndex, to.offsetMs - aheadMs)
+    }
+
+    /**
+     * What ExoPlayer has read ahead goes by the times since the last seek. So a place in that is exactly there, and
+     * another one would only seem to be in it: then the file is opened anew.
+     */
+    private fun seekIn(uneven: Uneven, to: Spot) {
+        val isHere = to.partIndex == player.currentMediaItemIndex
+        val readAhead = player.currentPosition..player.bufferedPosition
+        val exact = to.offsetMs - (placeMs() - player.currentPosition)
+        when {
+            isHere && exact in readAhead -> {
+                target = to
+                sounded = false
+                player.seekTo(to.partIndex, exact)
+            }
+            isHere && uneven.timeOf(to.offsetMs) !in readAhead -> {
+                goesTo(to)
+                player.seekTo(to.partIndex, to.offsetMs - aheadMs)
+            }
+            else -> start(to, player.playWhenReady)
+        }
     }
 
     private fun goesTo(to: Spot) {
         target = to
         sounded = false
+        aheadIn = to.partIndex
+        aheadMs = unevenAt(to.partIndex)?.let { to.offsetMs - it.timeOf(to.offsetMs) } ?: 0
     }
 
     // ---- places past a guessed length
@@ -194,7 +233,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
         val at = player.currentMediaItemIndex
         val length = lengthOf(at)
         if (!loaded || (length == null && player.playbackState != Player.STATE_READY)) return
-        if (!sounded && at == target.partIndex && length != null && lengths.doubts(files[at], target.offsetMs)) {
+        if (!sounded && at == target.partIndex && length != null && doubts(target)) {
             return if (lengths.canReadUpTo(files[at])) readUpTo(target) else cantFind(target)
         }
         listener?.opened(at, length, player.isCurrentMediaItemSeekable)
@@ -203,6 +242,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     override fun onTimelineChanged(timeline: Timeline, reason: Int) = maybeOpened()
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) aheadMs = 0 // from its start
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !wasNotThere()) listener?.passedInto(player.currentMediaItemIndex)
     }
 

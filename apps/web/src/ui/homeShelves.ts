@@ -33,6 +33,18 @@ function lotOf(id: string, day: string): number {
 }
 
 /**
+ * The book to go on with after one of a series: the next of its kind that isn't finished and can be opened. `whole` is
+ * the library with the hidden books, as the one that ends may be hidden.
+ */
+export function nextInSeries({ library, progress, index }: Omit<LibraryState, 'downloaded'>, bookId: string, whole = library): Book | null {
+  const ended = whole.books[bookId];
+  if (!ended?.seriesId || ended.seriesIndex === null) return null;
+  const books = orderedSeriesBooks(whole, ended.seriesId).filter((b) => b.seriesIndex !== null && isEbook(b) === isEbook(ended));
+  const later = books.slice(books.findIndex((b) => b.id === bookId) + 1);
+  return later.find((b) => library.books[b.id] && !progress[b.id]?.finished && !index[b.id]?.ebook?.locked) ?? null;
+}
+
+/**
  * Each book stands on one shelf at most, and a shelf without books isn't there. `hero` stands above them. `whole` is the
  * library with the hidden books: they stand nowhere, but one that was finished still tells which comes next.
  */

@@ -6,6 +6,7 @@
   import { sliderHold } from '../../gestures/drag';
   import { indexEntries, getAppContext } from '../../stores/app';
   import { clockText, timeLeft, drawNow, drawnState } from '../../stores/drawnState';
+  import { createEndsAt } from '../../stores/endsAt';
   import { bookFraction, chapterTicks, bookMsAt } from '../../progress';
 
   interface Props {
@@ -34,6 +35,9 @@
   const left = $derived($clockText(Math.max(0, totalMs - shownBookMs)));
 
   const ticks = $derived(chapterTicks(chapters, totalMs));
+
+  const endsAt = createEndsAt();
+  const ends = $derived($endsAt(Math.max(0, totalMs - shownBookMs)));
 
   /** Android's Back lets go of the thumb. */
   const hold = sliderHold(() => (dragFraction = null));
@@ -105,7 +109,7 @@
   </div>
   <div class="pl-labels">
     <span class="pl-label bp-elapsed">{elapsed}</span>
-    <span class="pl-label bp-mid">Book · {percent}%</span>
+    <span class="pl-label bp-mid">Book · {percent}%{#if ends}<span class="pl-ends">{` · ends ${ends}`}</span>{/if}</span>
     <span class="pl-label">{timeLeft(left)}</span>
   </div>
 </div>

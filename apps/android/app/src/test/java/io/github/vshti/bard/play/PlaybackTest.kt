@@ -176,6 +176,10 @@ class PlaybackTest {
 
     @Test fun rewindsByTheLengthOfThePause() {
         assertEquals(listOf(0L, 2_000L, 2_000L, 10_000L), listOf(59_999L, 60_000L, HOUR - 1, HOUR).map(::rewindMs))
+        assertEquals(
+            listOf(10_000L, 20_000L, 20_000L, 30_000L, 30_000L, 60_000L),
+            listOf(24 * HOUR - 1, 24 * HOUR, 72 * HOUR - 1, 72 * HOUR, 168 * HOUR - 1, 168 * HOUR).map(::rewindMs),
+        )
     }
 
     @Test fun playStartsAtTheStoredPlaceALittleEarlier() = bard {

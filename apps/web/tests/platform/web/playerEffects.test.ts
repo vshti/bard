@@ -130,6 +130,22 @@ it('toggling skip silence mid-playback keeps position and playing state', async 
   expect(states).toEqual([]); // never reported paused or loading because of a swap
 });
 
+it('a swap in an MP3 whose times are guesses keeps the place', async () => {
+  const { plain, routed, player } = setup();
+  const uneven = { durationMs: 600_000, guessMs: 200_000, at: [0.1] };
+  Object.assign(plain, { duration: 1200 });
+  Object.assign(routed, { duration: 1200 });
+  await player.load([{ ...SOURCES[0]!, uneven }], 0, 300_000);
+  plain.loaded();
+  expect(plain.currentTime).toBeCloseTo(120);
+  await player.play();
+  plain.advance(75);
+  player.setEffects({ skipSilence: true, volumeBoost: false });
+  routed.loaded();
+  expect(player.where()!.offsetMs).toBeCloseTo(375_000);
+  expect(routed.currentTime).toBeCloseTo(390);
+});
+
 it('iOS handover swap after a part boundary keeps position and playing state', async () => {
   const { plain, routed, player, states } = setup(true);
   await player.load(SOURCES, 0, 0);

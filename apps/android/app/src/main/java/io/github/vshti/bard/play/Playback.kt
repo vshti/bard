@@ -126,8 +126,17 @@ interface PlaybackListener {
     fun rested() {}
 }
 
+private const val DAY_MS = 24 * 3_600_000L
+
+/** As `toSentence` in `rules.ts`: such a rewind goes on to the start of the sentence, if that is no further than this. */
+private const val TO_SENTENCE_FROM_MS = 10_000L
+private const val MOST_TO_SENTENCE_MS = 60_000L
+
 /** How far Play goes back after a pause this long, as in the web app. */
 fun rewindMs(pausedMs: Long): Long = when {
+    pausedMs >= 7 * DAY_MS -> 60_000
+    pausedMs >= 3 * DAY_MS -> 30_000
+    pausedMs >= DAY_MS -> 20_000
     pausedMs >= 3_600_000 -> 10_000
     pausedMs >= 60_000 -> 2_000
     else -> 0
@@ -314,7 +323,7 @@ class Playback(
     // ---- commands of the screens
 
     /** Loads, and stays paused. That is no listening, so nothing is saved for the new place. */
-    fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long, inside: Map<String, Slice> = emptyMap()): Boolean = fromScreens {
+    fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long, inside: Map<String, Slice> = emptyMap(), uneven: Map<String, Uneven> = emptyMap()): Boolean = fromScreens {
         require(partIndex in fileIds.indices)
         callOffMoves()
         endLook()
@@ -325,6 +334,7 @@ class Playback(
         wantNoSound()
         keep.settleGoTo()
         slices.put(inside)
+        engine.uneven = uneven
         open(fileIds, Spot(partIndex, maxOf(0, offsetMs)))
         pausedAtMs = null
         loadedAtMs = clock.nowMs()
@@ -699,6 +709,13 @@ class Playback(
         return spotAt(bookMs + deltaMs, files.parts)
     }
 
+    private fun rewound(ms: Long): Spot {
+        val spot = spotAfter(-ms)
+        val start = files.narration?.sentenceStart(files.parts[spot.partIndex].fileId, spot.offsetMs)
+        val isNear = start != null && ms >= TO_SENTENCE_FROM_MS && spot.offsetMs - start in 0..MOST_TO_SENTENCE_MS
+        return if (isNear) spot.copy(offsetMs = start) else spot
+    }
+
     /** In a narrated ebook a skip lands on the start of a sentence, when one is near. */
     private fun skipSpot(deltaMs: Long): Spot {
         val to = spotAfter(deltaMs)
@@ -849,6 +866,7 @@ class Playback(
         val stored = keep.state!!
         engine.unload()
         slices.put(next.handoff.book.slices)
+        engine.uneven = next.handoff.book.uneven
         open(next.handoff.book.files.parts.map { it.fileId }, spotOf(next))
         speed = usableRate(stored.speed!!)
         takeSleep(next.handoff)
@@ -1031,7 +1049,7 @@ class Playback(
         dropOldTimer()
         val to = when {
             atEnd -> onceMore(at.partIndex)
-            rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let { spotAfter(-it) }
+            rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let(::rewound)
             else -> null
         }
         // The audio can stand where nothing finds it again: then it goes on right there.

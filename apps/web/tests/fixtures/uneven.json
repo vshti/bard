@@ -1,0 +1,50 @@
+{
+ "about": "Shared by apps/web/tests/core/media/uneven.test.ts and the Kotlin tests: which share of an uneven MP3 comes before a place.",
+ "uneven": {
+  "durationMs": 600000,
+  "guessMs": 200000,
+  "at": [
+   0.1,
+   0.5,
+   0.9
+  ]
+ },
+ "cases": [
+  {
+   "placeMs": -5,
+   "share": 0
+  },
+  {
+   "placeMs": 0,
+   "share": 0
+  },
+  {
+   "placeMs": 75000,
+   "share": 0.05
+  },
+  {
+   "placeMs": 150000,
+   "share": 0.1
+  },
+  {
+   "placeMs": 225000,
+   "share": 0.3
+  },
+  {
+   "placeMs": 300000,
+   "share": 0.5
+  },
+  {
+   "placeMs": 525000,
+   "share": 0.95
+  },
+  {
+   "placeMs": 600000,
+   "share": 1
+  },
+  {
+   "placeMs": 700000,
+   "share": 1
+  }
+ ]
+}

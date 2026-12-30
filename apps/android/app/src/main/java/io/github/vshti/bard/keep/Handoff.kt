@@ -7,6 +7,7 @@ import io.github.vshti.bard.place.Place
 import io.github.vshti.bard.place.ProgressRecord
 import io.github.vshti.bard.place.parseRecord
 import io.github.vshti.bard.place.readLoosely
+import io.github.vshti.bard.play.Uneven
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import org.json.JSONArray
@@ -37,6 +38,8 @@ data class HandedBook(
     /** Of an ebook: which table of [Tables] is its narration, and where its sounds lie, by their names. */
     val narration: String? = null,
     val slices: Map<String, Slice> = emptyMap(),
+    /** Of an audiobook: its MP3s whose times ExoPlayer would only guess. */
+    val uneven: Map<String, Uneven> = emptyMap(),
 ) {
     /** Whether a place can be told from another in it: not in an ebook whose table is lost. */
     val isReady get() = narration == null || files.narration != null
@@ -134,6 +137,7 @@ data class Handoff(
                 .put("parts", JSONArray(book.files.parts.map { part ->
                     JSONObject().put("fileId", part.fileId).put("durationMs", part.durationMs)
                         .also { json -> book.slices[part.fileId]?.let { json.put("inside", it.toJson()) } }
+                        .also { json -> book.uneven[part.fileId]?.let { json.put("uneven", it.toJson()) } }
                 }))
                 .put("chapters", JSONArray(book.chapters.map {
                     JSONObject().put("title", it.title).put("startMs", it.startMs).put("endMs", it.endMs)
@@ -298,11 +302,23 @@ internal fun sliceOf(from: Reader): Slice = from.run {
     slice
 }
 
+private fun Uneven.toJson(): JSONObject =
+    JSONObject().put("durationMs", durationMs).put("guessMs", guessMs).put("at", JSONArray(at))
+
+/** Throws [Unusable]. */
+internal fun unevenOf(from: Reader): Uneven = from.run {
+    val shares = json.opt("at") as? JSONArray ?: bad("at")
+    val at = (0 until shares.length()).map { i -> (shares.opt(i) as? Number)?.toDouble()?.takeIf { it in 0.0..1.0 } ?: bad("at") }
+    if (at != at.sorted()) bad("at")
+    Uneven(ms("durationMs"), ms("guessMs"), at).also { if (it.durationMs <= 0 || it.guessMs <= 0) bad("durationMs") }
+}
+
 /** Throws [Unusable]. A field that isn't known is left out: it can't matter to this version. */
 fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
     if (number("v") != 1.0) bad("v")
     val book = inner("book").run {
         val slices = mutableMapOf<String, Slice>()
+        val uneven = mutableMapOf<String, Uneven>()
         HandedBook(
             id = id("id"),
             title = text("title"),
@@ -310,6 +326,7 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
             files = BookParts(
                 list("parts") {
                     orNull("inside") { slices[id("fileId")] = sliceOf(inner(it)) }
+                    orNull("uneven") { uneven[id("fileId")] = unevenOf(inner(it)) }
                     Part(id("fileId"), ms("durationMs"))
                 }.ifEmpty { bad("parts") },
                 flag("read"),
@@ -318,6 +335,7 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
             chapters = list("chapters") { Chapter(text("title"), ms("startMs"), ms("endMs")) },
             narration = orNull("narration") { id(it) },
             slices = slices,
+            uneven = uneven,
         )
     }
     Handoff(

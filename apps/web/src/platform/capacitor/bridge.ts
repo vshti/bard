@@ -1,5 +1,6 @@
 /** The native part of the Android app, as the screens see it. The only import of Capacitor. */
 import { CapacitorHttp, registerPlugin, SystemBars, SystemBarsStyle } from '@capacitor/core';
+import type { Uneven } from '../../core/media/uneven';
 import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
@@ -35,7 +36,7 @@ export interface Handoff {
     whole: boolean;
     /** Of an ebook: the `key` of its narration, which came by `putNarration`. Its `parts` are the sounds. */
     narration: string | null;
-    parts: { fileId: string; durationMs: number; inside?: Inside }[];
+    parts: { fileId: string; durationMs: number; inside?: Inside; uneven?: Uneven }[];
     chapters: { title: string; startMs: number; endMs: number }[];
   };
   /** The engine's local copy. */
@@ -398,8 +399,8 @@ export interface BardPlugin {
    */
   listen(options: Record<string, never>, cb: (e: NativeEvent | null) => void): Promise<string>;
 
-  /** `inside`: for the sounds of an ebook, by their names in `fileIds`. */
-  load(options: { fileIds: string[]; partIndex: number; offsetMs: number; inside?: Record<string, Inside> }): Promise<void>;
+  /** `inside`: for the sounds of an ebook, by their names in `fileIds`. `uneven`: likewise, for the MP3s that have it. */
+  load(options: { fileIds: string[]; partIndex: number; offsetMs: number; inside?: Record<string, Inside>; uneven?: Record<string, Uneven> }): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seek(options: { partIndex: number; offsetMs: number }): Promise<void>;

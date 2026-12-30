@@ -6,8 +6,10 @@
  * it instead of re-probing. An entry is (re)built only when it is missing
  * or the book's `partsKey` (per-part `fileId:md5||modifiedTime`) changed.
  */
+import { mp3Length } from '../media/mp3';
 import { probe } from '../media/probe';
 import { driveRangeReader } from '../media/rangeReader';
+import type { Uneven } from '../media/uneven';
 import { readPackage, type EpubPackage } from '../epub/package';
 import { BadZipError, openZip } from '../epub/zip';
 import { buildChapters } from '../timeline';
@@ -28,12 +30,17 @@ export interface IndexEntry {
   bookId: string;
   partsKey: string;
   meta: BookMeta;
-  parts: Array<{ fileId: string; durationMs: number }>;
+  /** `since`: when Bard first went by what it measured. A place saved earlier is one of the player's guessed times. */
+  parts: Array<{ fileId: string; durationMs: number; uneven?: Uneven; since?: string }>;
   chapters: BookChapter[];
   coverFileId?: string;
   embeddedCover?: boolean;
   /** A6: at least one duration was estimated from file size, not probed. */
   durationEstimated?: boolean;
+  /** Its MP3s were asked whether they say how long they are (`mp3.ts`). An older Bard believed their first bit rate. */
+  measured?: true;
+  /** What was measured, for the next opening: where the book plays now, places still go by the player's guess. */
+  next?: IndexEntry;
   /** A8: embedded cover art uploaded to appDataFolder, as `covers/<id>.<ext>`. */
   coverAppDataName?: string;
   /**
@@ -72,6 +79,11 @@ export function needsReading(e: IndexEntry): boolean {
   return e.unread ?? !!e.durationEstimated;
 }
 
+/** An MP3 in it may be of another length than it says. */
+export function needsMeasuring(e: IndexEntry, book: Book): boolean {
+  return !e.measured && !e.ebook && book.parts.some((p) => p.ext === 'mp3');
+}
+
 /** Its names are the ones in the book, not a guess from the file's name. */
 export function hasOwnNames(e: IndexEntry): boolean {
   return !needsReading(e) || !!e.namesRead;
@@ -80,6 +92,8 @@ export function hasOwnNames(e: IndexEntry): boolean {
 /** Global Constraints: the index syncs as `library-index.json`. */
 export const INDEX_FILE = 'library-index.json';
 const LOCAL_KEY = 'library-index';
+/** Two ways to work out the same length differ by less. */
+const SAME_LENGTH_MS = 1_000;
 /** While books are being read, they go to Drive at most this often. */
 const SEND_EVERY_MS = 45_000;
 
@@ -111,6 +125,13 @@ const MOST_COVER = 10 * 1024 * 1024;
 /** The index is shared and read whole, and an EPUB may say anything. */
 function capped(text: string | undefined, most: number): string | undefined {
   return text?.slice(0, most).replace(/[\uD800-\uDBFF]$/, ''); // no half of a character
+}
+
+/** Its uneven files go by what was measured from now on, or since they first did. */
+function sinceNow(entry: IndexEntry, before: IndexEntry | undefined): IndexEntry {
+  const now = new Date().toISOString();
+  const sinceOf = (fileId: string): string => before?.parts.find((p) => p.fileId === fileId)?.since ?? now;
+  return entry.parts.some((p) => p.uneven) ? { ...entry, parts: entry.parts.map((p) => (p.uneven ? { ...p, since: sinceOf(p.fileId) } : p)) } : entry;
 }
 
 export class LibraryIndex {
@@ -170,7 +191,9 @@ export class LibraryIndex {
       const their = theirs[id];
       // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
       const better = !needsReading(entry) && !entry.unlisted && !!their && needsReading(their);
-      if (better) this.unsent.add(id);
+      // An older Bard read it anew, and knows nothing of what was measured.
+      const measuredHere = !!their && their.partsKey === entry.partsKey && !their.measured && entry.parts.some((p) => p.since);
+      if (better || measuredHere) this.unsent.add(id);
       const readHere = entry.unlisted && hasOwnNames(entry);
       if (!their || better || readHere || this.unsent.has(id)) this.entries[id] = entry;
     }
@@ -249,10 +272,10 @@ export class LibraryIndex {
   async ensureRead(book: Book): Promise<IndexEntry> {
     const before = this.entries[book.id];
     const entry = await this.ensure(book);
-    if (entry !== before || !needsReading(entry)) return entry;
+    if (entry !== before || entry.next || !(needsReading(entry) || needsMeasuring(entry, book))) return entry;
     const running = this.rereading.get(book.id);
     if (running) return running;
-    const run = this.reread(book, entry).finally(() => this.rereading.delete(book.id));
+    const run = (needsReading(entry) ? this.reread(book, entry) : this.measure(book, entry)).finally(() => this.rereading.delete(book.id));
     this.rereading.set(book.id, run);
     return run;
   }
@@ -263,8 +286,42 @@ export class LibraryIndex {
     const now = this.entries[book.id];
     if (now && (!needsReading(now) || now.partsKey !== guess.partsKey)) return now;
     if (read.unread && !read.namesRead) return now ?? guess;
-    this.put(read);
-    return read;
+    return this.replace(guess, read);
+  }
+
+  /** Asks the MP3s of a book for their length. All of the book is read only if one of them is of another. */
+  private async measure(book: Book, entry: IndexEntry): Promise<IndexEntry> {
+    const lengths = await this.pool(
+      book.parts.filter((p) => p.ext === 'mp3'),
+      this.probeConcurrency,
+      async ({ fileId, size }) => {
+        const { readOnly } = driveRangeReader(this.drive, { id: fileId, size });
+        return { fileId, length: await mp3Length({ size, read: readOnly! }) };
+      },
+    );
+    const isOther = lengths.some(({ fileId, length }) => {
+      if (!length || length === 'told') return false;
+      const known = entry.parts.find((p) => p.fileId === fileId)?.durationMs ?? 0;
+      return !!length.uneven || Math.abs(length.durationMs - known) > SAME_LENGTH_MS;
+    });
+    const read: IndexEntry = isOther ? await this.readEntry(book, entry.partsKey) : { ...entry, measured: true };
+    const now = this.entries[book.id];
+    if (now !== entry || read.unread) return now ?? entry;
+    return this.replace(entry, read);
+  }
+
+  private replace(entry: IndexEntry, read: IndexEntry): IndexEntry {
+    const isNews = read.parts.some((p) => p.uneven && !entry.parts.some((q) => q.fileId === p.fileId && q.uneven));
+    const now = isNews ? { ...entry, measured: true as const, next: read } : read;
+    this.put(now);
+    return now;
+  }
+
+  /** The entry to open a book with: from here on places go by what was measured. */
+  opening(entry: IndexEntry): IndexEntry {
+    if (!entry.next || this.entries[entry.bookId] !== entry) return entry;
+    this.put(sinceNow(entry.next, entry));
+    return this.entries[entry.bookId]!;
   }
 
   /** Plan 4.2: how long an ebook's text is, for the share that was read. Counted when it is opened. Whether that was news. */
@@ -325,7 +382,7 @@ export class LibraryIndex {
   }
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
-    const entry = await this.readEntry(book, partsKey);
+    const entry = sinceNow(await this.readEntry(book, partsKey), this.entries[book.id]);
     // Drive's index may have come meanwhile: no guess over what it has.
     const now = this.entries[book.id];
     if (entry.unread && now?.partsKey === partsKey && !needsReading(now)) return now;
@@ -347,14 +404,16 @@ export class LibraryIndex {
     let unread = false;
     const probes = await this.pool(book.parts, this.probeConcurrency, async (part) => {
       if (part.sizeUnknown) unread = true;
-      const { size, read } = driveRangeReader(this.drive, { id: part.fileId, size: part.size });
+      const { size, read, readOnly } = driveRangeReader(this.drive, { id: part.fileId, size: part.size });
       // `probe` never throws, so a failed read is noted on its way there.
-      const noted: typeof read = (offset, length) =>
-        read(offset, length).catch((err: unknown) => {
-          if (!isAnswer(err)) unread = true;
-          throw err;
-        });
-      return probe({ size, read: noted }, part.ext);
+      const noted =
+        (reads: typeof read): typeof read =>
+        (offset, length) =>
+          reads(offset, length).catch((err: unknown) => {
+            if (!isAnswer(err)) unread = true;
+            throw err;
+          });
+      return probe({ size, read: noted(read), readOnly: noted(readOnly!) }, part.ext);
     });
 
     // A6: a part whose duration could not be probed falls back to a
@@ -366,7 +425,7 @@ export class LibraryIndex {
         durationMs = Math.round(((book.parts[i].size * 8) / 64000) * 1000);
         estimated = true;
       }
-      return { fileId: book.parts[i].fileId, durationMs };
+      return { fileId: book.parts[i].fileId, durationMs, ...(result.uneven ? { uneven: result.uneven } : {}) };
     });
     const totalMs = parts.reduce((sum, part) => sum + part.durationMs, 0);
 
@@ -397,6 +456,7 @@ export class LibraryIndex {
       entry.durationEstimated = true;
       entry.unread = unread;
     } else if (unread) entry.unread = true;
+    if (!unread && book.parts.some((p) => p.ext === 'mp3')) entry.measured = true;
 
     // A8: a sidecar cover wins; otherwise probe-found art is uploaded once
     // to appDataFolder so other devices skip probing.
