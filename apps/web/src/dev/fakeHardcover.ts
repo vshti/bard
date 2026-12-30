@@ -38,8 +38,8 @@ export const FAKE_BOOKS: Array<{ document: Json; editions: Array<Json & { id: nu
     document: { id: '101', title: 'The Lantern Road', author_names: ['Ada Demo'], release_year: 2021, slug: 'the-lantern-road', has_audiobook: true, has_ebook: true, image: {} },
     editions: [
       edition(1011, 1, { pages: 320 }),
-      edition(1012, 2, { audio_seconds: 36_000, publisher: { name: 'Demo Audio' } }),
-      edition(1013, 4, { pages: 300 }),
+      edition(1012, 2, { audio_seconds: 36_000, cached_image: { url: 'https://assets.hardcover.app/demo/1012.png' }, publisher: { name: 'Demo Audio' } }),
+      edition(1013, 4, { pages: 300, cached_image: { url: 'https://assets.hardcover.app/demo/1013.png' } }),
     ],
   },
   {
@@ -140,6 +140,23 @@ export class FakeHardcover {
       }
       case 'BardEditions':
         return { editions: FAKE_BOOKS.find((b) => b.document.id === String(v.book))?.editions ?? [] };
+      case 'BardDetails': {
+        const found = FAKE_BOOKS.find((b) => b.document.id === String(v.book));
+        const tag = (name: string, count: number): Json => ({ tag: name, count, spoilerRatio: 0 });
+        return {
+          books_by_pk: found
+            ? {
+                description: `<p>${'A lamp, a long road, and somebody who knows the way. '.repeat(9)}</p><p>Then it gets dark.</p>`,
+                release_year: found.document.release_year,
+                rating: 4.2,
+                ratings_count: 1234,
+                cached_tags: { Genre: [tag('Fantasy', 9), tag('Adventure', 5)], Mood: [tag('hopeful', 4), tag('dark', 2)] },
+                cached_featured_series: { position: 1, series: { name: 'The Lantern Cycle' } },
+              }
+            : null,
+          editions: [{ cached_contributors: v.edition === 1012 ? [{ author: { name: 'Nia Voice' }, contribution: 'Narrator' }] : [] }],
+        };
+      }
       case 'BardEntry':
         return { user_books: this.entries.filter((e) => e.book_id === v.book).map((e) => this.shown(e)) };
       case 'BardAdd': {

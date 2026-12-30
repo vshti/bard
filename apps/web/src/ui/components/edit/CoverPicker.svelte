@@ -10,6 +10,7 @@
     title,
     author,
     ebook,
+    bookId,
     chosen,
     onPick,
     onPaste,
@@ -19,6 +20,7 @@
     title: string;
     author: string;
     ebook: boolean;
+    bookId?: string;
     /** The id of the result that is the cover now, or is about to be. */
     chosen: number | null;
     onPick: (c: FoundCover) => void;
@@ -40,6 +42,9 @@
   let blank = $state.raw<ReadonlySet<number>>(new Set());
   let button = $state<HTMLButtonElement | null>(null);
   let running: AbortController | null = null;
+  const closing = new AbortController();
+  /** Plan 5. */
+  let fromHardcover = $state.raw<FoundCover[]>([]);
 
   /** Read out, and shown as long as there are no results. */
   const said = $derived.by(() => {
@@ -50,8 +55,16 @@
   });
 
   // Not the field: that would bring up a phone's keyboard, and take Ctrl+V.
-  onMount(() => button?.focus());
-  onDestroy(() => running?.abort());
+  onMount(() => {
+    button?.focus();
+    if (!bookId) return;
+    // The versions of the matched book. Without an answer the other ways are there.
+    void ctx?.hardcover?.covers(bookId, ebook ? 'ebook' : 'audio', closing.signal).then((list) => (fromHardcover = list), () => {});
+  });
+  onDestroy(() => {
+    running?.abort();
+    closing.abort();
+  });
 
   async function find(e: SubmitEvent): Promise<void> {
     e.preventDefault();
@@ -85,6 +98,37 @@
   }
 </script>
 
+{#snippet covers(list: FoundCover[])}
+  <ul>
+    {#each list as c (c.id)}
+      <li>
+        <button
+          type="button"
+          aria-label={[c.title, c.author, c.year].filter(Boolean).join(', ')}
+          aria-pressed={chosen === c.id}
+          onclick={() => onPick(c)}
+        >
+          {#if blank.has(c.id)}
+            <span>{c.title}</span>
+          {:else}
+            <img
+              loading="lazy"
+              referrerpolicy="no-referrer"
+              src={c.thumbUrl}
+              alt=""
+              width="100"
+              height="150"
+              draggable="false"
+              onload={(e) => check(e.currentTarget as HTMLImageElement, c.id)}
+              onerror={(e) => check(e.currentTarget as HTMLImageElement, c.id)}
+            />
+          {/if}
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <form class="cover-search" role="search" onsubmit={find} autocomplete="off">
   <label for="cover-words">Find a cover</label>
   <div class="cover-words">
@@ -95,43 +139,22 @@
 </form>
 
 <p class="visually-hidden" role="status">{said}</p>
-{#if search !== 'none'}
+{#if search !== 'none' || fromHardcover.length > 0}
   <div class="cover-results">
-    {#if search === 'offline'}
+    {#if fromHardcover.length > 0}
+      <h3>From Hardcover</h3>
+      {@render covers(fromHardcover)}
+    {/if}
+    {#if search === 'none'}
+      <!-- Nothing was looked for yet. -->
+    {:else if search === 'offline'}
       <p class="notice error" role="alert">You're offline. Connect to the internet to find a cover.</p>
     {:else if search === 'failed'}
       <p class="notice error" role="alert">Open Library didn't answer. Try again later, or use one of the ways below.</p>
     {:else if found.length === 0}
       <p class="notice" aria-hidden="true">{said}</p>
     {:else}
-      <ul>
-        {#each found as c (c.id)}
-          <li>
-            <button
-              type="button"
-              aria-label={[c.title, c.author, c.year].filter(Boolean).join(', ')}
-              aria-pressed={chosen === c.id}
-              onclick={() => onPick(c)}
-            >
-              {#if blank.has(c.id)}
-                <span>{c.title}</span>
-              {:else}
-                <img
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                  src={c.thumbUrl}
-                  alt=""
-                  width="100"
-                  height="150"
-                  draggable="false"
-                  onload={(e) => check(e.currentTarget as HTMLImageElement, c.id)}
-                  onerror={(e) => check(e.currentTarget as HTMLImageElement, c.id)}
-                />
-              {/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
+      {@render covers(found)}
     {/if}
   </div>
 {/if}

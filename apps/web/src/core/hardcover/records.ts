@@ -4,6 +4,7 @@
  */
 import { timeOf } from '../sync/records';
 import { known, listOf, numberOf, objectOf, slugOf } from './catalog';
+import { readDetails, type Details } from './details';
 import { dayOf } from './readerShelf';
 import { isStatus, type Edition, type Match, type Shelf, type Status } from './types';
 
@@ -22,6 +23,8 @@ export interface Fields {
   sent: { fraction: number } | null;
   /** False: this book's progress stays in Bard. */
   sending: boolean;
+  /** What Hardcover says of the book. */
+  details: Details | null;
 }
 type Name = keyof Fields;
 /** `user`: whose shelf it is for. */
@@ -98,6 +101,7 @@ const READERS: { [K in Name]: (v: unknown) => Fields[K] } = {
     return typeof fraction === 'number' && fraction >= 0 && fraction <= 1 ? { fraction } : null;
   },
   sending: (v) => v !== false,
+  details: readDetails,
 };
 
 /** Undefined where the field was never set. */

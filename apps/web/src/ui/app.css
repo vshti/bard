@@ -3001,6 +3001,12 @@ html.sheet-open {
   height: clamp(130px, 35vh - 70px, 260px); /* so it does with a message */
 }
 
+.cover-results h3 {
+  margin: 0 4px 4px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
 .cover-results ul {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -3484,6 +3490,57 @@ a.button.hc-main {
   margin-top: 16px;
   padding-top: 4px;
   border-top: 1px solid var(--glass-border);
+}
+
+/* What Hardcover says of the book (Plan 5, part 2). */
+.hc-details {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.hc-details p {
+  margin: 0 0 6px;
+}
+
+.hc-fact {
+  color: var(--text-dim);
+}
+
+.hc-details .hc-description {
+  margin-top: 12px;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.hc-description.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+}
+
+.hc-details h3 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.hc-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.hc-tags li {
+  padding: 4px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 14px;
+  font-size: 13px;
 }
 
 .hc-actions {

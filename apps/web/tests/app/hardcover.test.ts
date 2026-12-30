@@ -387,3 +387,32 @@ test('another match starts anew', async () => {
   await hc.removeMatch('b');
   expect(state().match).toBeNull();
 });
+
+describe('what Hardcover says of a book', () => {
+  beforeEach(() => hc.choose('b', match));
+
+  test('is asked once, again when it is old or wanted, and stays without a connection', async () => {
+    await hc.learn('b');
+    expect(state().details).toMatchObject({ genres: ['Fantasy', 'Adventure'], moods: ['hopeful', 'dark'], narrators: ['Nia Voice'] });
+    await hc.learn('b');
+    expect(asked('BardDetails')).toBe(1);
+    await hc.learn('b', true);
+    await wait(31 * 86_400_000);
+    site.offline = true;
+    await expect(hc.learn('b')).rejects.toMatchObject({ why: 'offline' });
+    expect(state().details?.genres).toHaveLength(2);
+    expect(asked('BardDetails')).toBe(2);
+  });
+
+  test('goes with the match', async () => {
+    await hc.learn('b');
+    await hc.removeMatch('b');
+    expect(state().details).toBeNull();
+  });
+
+  test('has the covers of its versions, those of the wanted kind first', async () => {
+    expect((await hc.covers('b', 'ebook')).map((c) => c.id)).toEqual([-1013, -1012]);
+    expect((await hc.covers('b', 'audio')).map((c) => c.id)).toEqual([-1012, -1013]);
+    expect(await hc.covers('c', 'audio')).toEqual([]);
+  });
+});

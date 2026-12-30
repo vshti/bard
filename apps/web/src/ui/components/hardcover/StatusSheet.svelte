@@ -10,6 +10,7 @@
   import { returnFocus } from '../../returnFocus';
   import { indexEntries, library, progressByBook, statusOf } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
+  import BookDetails from './BookDetails.svelte';
   import Connect from './Connect.svelte';
   import MatchBook from './MatchBook.svelte';
 
@@ -57,6 +58,7 @@
     there = null;
     fill();
     if (!now.match || !get(account)) return;
+    void hardcover.learn(bookId).catch(() => {}); // the button says what is wrong
     try {
       there = await hardcover.look(bookId);
       fill();
@@ -227,6 +229,12 @@
             </div>
           </section>
         {/if}
+      {/if}
+      {#if now.match && !changing && (now.details || $account)}
+        <section class="hc-progress" aria-label="From Hardcover">
+          {#if now.details}<BookDetails details={now.details} />{/if}
+          {#if $account}<button disabled={busy} onclick={() => void act(async () => (await hardcover.learn(bookId, true), 'The details are up to date.'))}>Update details</button>{/if}
+        </section>
       {/if}
       <p class="notice" role="status">{said}</p>
       {#if failed || $problems[bookId]}<p class="notice error" role="alert">{failed || WHY[$problems[bookId]!]}</p>{/if}

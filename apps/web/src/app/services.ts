@@ -319,7 +319,7 @@ export function createServices(ctx: AppContext): AppServices {
 
     findCovers: (query, signal) => findCovers(query, webFetch, signal),
 
-    fetchCover: (c, signal) => fetchCover(c, webFetch, signal),
+    fetchCover: (c, signal) => fetchCover(c, c.imageUrl.includes('.hardcover.app/') ? (ctx.nativePicture ?? webFetch) : webFetch, signal),
 
     canMerge(seriesId, bookId) {
       const raw = ctx.books.rawLibrary();
