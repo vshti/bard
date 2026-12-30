@@ -3,7 +3,7 @@
    * Plan 4.2: an ebook, over the screen it was opened from. The text itself is a `BookView`; this holds what lies
    * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
    */
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
   import { isOn, type VoiceState } from '../../app/voice';
@@ -33,12 +33,16 @@
   import { isNight, loadThemes, saveThemes, type Theme } from './themes';
   import LookSheet from './LookSheet.svelte';
   import MarksSheet from './MarksSheet.svelte';
+  import NavPanel from './NavPanel.svelte';
+  import { canDock, loadPanels, NO_PANELS, panelWidths, savePanels, type Panels, type PanelTab } from './panels';
   import PictureView from './PictureView.svelte';
   import PinnedPane from './PinnedPane.svelte';
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
   import VoiceControls from './VoiceControls.svelte';
+  import VoicePanel from './VoicePanel.svelte';
   import NoteSheet from './NoteSheet.svelte';
+  import { isTyping } from '../keyboard';
   import { googleFor } from '../../core/dictionary/words';
   import WordSheet from './WordSheet.svelte';
   import './reader.css';
@@ -127,6 +131,19 @@
   let height = $state(window.innerHeight);
   const isBeside = $derived(width >= 900 || width > height * 1.3);
 
+  /** Plan 6.1: on a large screen, what stays left and right of the page. Pinned pages lie in the left one there. */
+  let panels = $state.raw<Panels>(NO_PANELS);
+  /** Android's keyboard makes the page lower: the panel that is typed in stays all the same. */
+  let across = window.innerWidth;
+  let tall = $state(window.innerHeight);
+  function onResize(): void {
+    tall = isTyping() && window.innerWidth === across ? Math.max(tall, window.innerHeight) : window.innerHeight;
+    across = window.innerWidth;
+  }
+  const docks = $derived(canDock(width, tall));
+  const sides = $derived(opened ? panelWidths(panels, width, tall, isNarrated) : { left: 0, right: 0 });
+  const paneShows = $derived(pane && !docks);
+
   // ---- opening and closing ------------------------------------------------------
 
   const text = (p: FilePlace): TextPlace => toTextPlace(p, opened!.book.epub!.fileId, chapters.list);
@@ -155,15 +172,17 @@
         backTo = null;
       };
       void ctx.fonts?.load();
-      const [seen, mine, now, make] = await Promise.all([
+      const [seen, mine, beside, now, make] = await Promise.all([
         loadLook(ctx.local, bookId),
         loadThemes(ctx.local),
+        loadPanels(ctx.local),
         ctx.reading.open(bookId, goTo),
         createView ?? import('./bookView').then((m) => m.createBookView),
       ]);
       if (gone) return now.close();
       ({ look, own } = seen);
       themes = mine;
+      panels = beside;
       opened = now;
       makeView = make;
       search = createBookSearch(now.files, () => chapters.list);
@@ -277,7 +296,7 @@
     if (bars) ctx.hideSystemBars?.(!controls);
   });
   // What Android's Back closes. The sheets see to themselves.
-  $effect(() => (pane ? openLayer(() => (pane = false)) : undefined));
+  $effect(() => (paneShows ? openLayer(() => (pane = false)) : undefined));
   $effect(() => (layer === 'picture' ? openLayer(closePicture) : undefined));
 
   // One step for all of them: from a word's sheet to its picture and back is no way of its own.
@@ -303,7 +322,7 @@
   /** The page that counts: turned to, or where Bard went. Not one that was looked up. */
   let counted: TextPlace | null = null;
   /** Where the way back leads, from the first jump on. */
-  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean } | null>(null);
+  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean; isStored: boolean } | null>(null);
   let turnsSince = 0;
   let isJump = false;
   let wanted: TextPlace | null = null;
@@ -367,10 +386,13 @@
     else leadBack(from, isMark);
   }
 
-  /** To the page before the first of several jumps; pages turned in between make a new one. */
-  function leadBack(from: TextPlace | null | undefined, isMark: boolean): void {
-    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark };
-    else if (from) backTo = { place: from, page: pageAt(from), isMark };
+  /**
+   * To the page before the first of several jumps; pages turned in between make a new one.
+   * `isStored`: where it went is the place in the book now.
+   */
+  function leadBack(from: TextPlace | null | undefined, isMark: boolean, isStored = false): void {
+    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark, isStored: isStored || backTo.isStored };
+    else if (from) backTo = { place: from, page: pageAt(from), isMark, isStored };
     turnsSince = 0;
   }
 
@@ -378,8 +400,8 @@
     swallowTap();
     const to = backTo;
     if (!to || !opened) return;
-    // Pages were turned there: the old place has to be stored again.
-    const wasRead = turnsSince > 0;
+    // Pages were turned there, or the audio went there: the old place has to be stored again.
+    const wasRead = turnsSince > 0 || to.isStored;
     if (!(await show(to.place))) return;
     backTo = null;
     if (wasRead) await opened.place.turned({ place: filed(to.place), atEnd: false }).catch(() => {});
@@ -427,6 +449,8 @@
     if (before.playing && !next.playing && next.sentence) {
       // From here on the page counts again: where the voice stopped is a way back.
       counted = next.sentence.place;
+      // It read on, as turning does: a way back from before leads away from this place.
+      turnsSince = Math.max(turnsSince, 1);
       if (isAway) leadBack(counted, false);
       isAway = false;
     } else {
@@ -508,7 +532,23 @@
     if (!to || gone) return;
     isAway = false;
     mark();
-    if (shown && !(isUpTo(shown.place, to.place) && !isUpTo(shown.end, to.place))) await show(to.place);
+    if (!isHere(to.place)) await show(to.place);
+  }
+  const isHere = (place: TextPlace): boolean => !!shown && isUpTo(shown.place, place) && !isUpTo(shown.end, place);
+
+  /** From the audio panel. It can be far: there is a way back to the page that counted. */
+  async function seek(file: number, ms: number): Promise<void> {
+    view?.settle();
+    quiet = false;
+    const wasPlaying = said.playing;
+    const from = counted ?? shown?.place;
+    let hasMoved = false;
+    const to = await ctx.voice.seek(file, ms, async (place) => isHere(place) || (hasMoved = await show(place)));
+    if (!to || gone) return;
+    isAway = false;
+    mark();
+    if (wasPlaying) return void (isHere(to.place) || (await show(to.place)));
+    if (hasMoved) leadBack(from, false, true);
   }
 
   /** The player comes when the voice speaks; until then the page stays, also when it can't. */
@@ -597,6 +637,8 @@
     act();
   }
 
+  const SCROLLS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
+
   /** From the page and from around it. A sheet that is open hears its keys itself, and closes after this. */
   function onKey(e: KeyboardEvent): void {
     if (layer === 'picture' && e.key === 'Escape') {
@@ -607,7 +649,10 @@
     if (layer || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
-    if (at && at.ownerDocument === document && (e.key === ' ' || at.matches('input'))) return;
+    const isBar = at?.matches('[type="range"]') && [' ', 'p', 'Escape'].includes(e.key);
+    if (at && at.ownerDocument === document && !isBar && (e.key === ' ' || at.matches('input'))) return;
+    // These scroll a list that has the focus.
+    if (SCROLLS.includes(e.key) && (e.target as Element | null)?.closest?.('.reader-side-body')) return;
     const act = keyAction(e);
     if (!act) return;
     e.preventDefault();
@@ -624,7 +669,7 @@
       case 'Home': return () => edge('start');
       case 'End': return () => edge('end');
       case 'p': return isNarrated ? () => (waits ? endWait(false) : said.playing ? ctx.voice.pause() : play()) : null;
-      case 'Escape': return () => (pane ? (pane = false) : close());
+      case 'Escape': return () => (paneShows ? (pane = false) : close());
       default: return null;
     }
   }
@@ -647,9 +692,45 @@
     layer = 'picture';
   }
 
+  function setPanels(change: Partial<Panels>): void {
+    if (change.tab === 'pinned' || (change.left && panels.tab === 'pinned')) pinOrder = usedPins;
+    panels = { ...panels, ...change };
+    void savePanels(ctx.local, panels).catch(() => {});
+  }
+  function closePanel(change: Partial<Panels>): void {
+    setPanels(change);
+    host.focus({ preventScroll: true }); // the button with the focus is gone
+  }
+  const TAB = '.reader-side.left [aria-selected="true"]';
+  /** What had the focus is gone, or something new has come. */
+  async function focusOn(selector: string): Promise<void> {
+    await tick();
+    host.parentElement?.querySelector<HTMLElement>(selector)?.focus();
+  }
+  function openPanel(side: 'left' | 'right'): void {
+    setPanels({ [side]: true, last: side });
+    void focusOn(side === 'left' ? TAB : '.reader-side.right .reader-play');
+  }
+  /** In the panel while that is open, else over the page. */
+  function openPart(tab: Exclude<PanelTab, 'pinned'>): void {
+    if (!sides.left) return void (layer = tab);
+    setPanels({ tab });
+    void focusOn(tab === 'search' ? '.reader-side.left .reader-search' : TAB);
+  }
+  // The window has grown, and what lay over the page stands beside it now.
+  $effect(() => {
+    if (!sides.left || (layer !== 'contents' && layer !== 'marks' && layer !== 'search')) return;
+    const tab = layer;
+    untrack(() => {
+      layer = null;
+      setPanels({ tab });
+    });
+  });
+
   /** Something was picked in a sheet: it closes first, so that the page is there when it moves. */
   function pick(go: () => unknown): void {
     layer = null;
+    if (sides.left) host.focus({ preventScroll: true }); // the next key turns the page
     void go();
   }
 
@@ -730,8 +811,13 @@
   const groupOf = (hit: Hit): string => toc[entryAt(hit.place)]?.title ?? title;
 
   async function loadMarks(): Promise<void> {
-    unsorted = await ctx.services.loadBookmarks(bookId).catch(() => []);
-    usedPins = (await ctx.local.get<string[]>(`reading-pins/${bookId}`).catch(() => undefined)) ?? [];
+    const [list, used] = await Promise.all([
+      ctx.services.loadBookmarks(bookId).catch(() => []),
+      ctx.local.get<string[]>(`reading-pins/${bookId}`).catch(() => undefined),
+    ]);
+    // In this order: the side panel may show the last used one at once.
+    pinOrder = usedPins = used ?? [];
+    unsorted = list;
   }
   const changeMarks = async (change: Promise<Bookmark[]>): Promise<void> => {
     const list = await change.catch(() => null);
@@ -761,6 +847,18 @@
     await changeMarks(ctx.services.addPageMark(bookId, filed(place), name, pinned));
   }
 
+  /** This page, whether it has a bookmark already or not. */
+  async function markPin(): Promise<void> {
+    if (marked) await changeMarks(ctx.services.editPageMark(bookId, marked.id, { pinned: true }));
+    else await markPage(true);
+    await focusOn(TAB);
+  }
+
+  async function unpin(m: Bookmark, docked: boolean): Promise<void> {
+    await changeMarks(ctx.services.editPageMark(bookId, m.id, { pinned: false }));
+    if (docked && pins.length === 0) await focusOn(TAB);
+  }
+
   /** In the order of their last use when the pane opened: they don't change places under the finger. */
   let pinOrder = $state.raw<string[]>([]);
   const pins = $derived.by(() => {
@@ -768,7 +866,7 @@
     return marks.filter((m) => m.pinned).sort((a, b) => rank(a) - rank(b));
   });
   $effect(() => {
-    if (pane && pins.length === 0) pane = false;
+    if (paneShows && pins.length === 0) pane = false;
   });
   function togglePane(): void {
     if (pane) pane = false;
@@ -807,17 +905,26 @@
     if (problem) void open();
   }
 
+  const voiceButtons = $derived({
+    said: waits ? { ...said, status: 'getting' as const } : said,
+    onPlay: () => void play(),
+    onPause: () => (waits ? endWait(false) : ctx.voice.pause()),
+    onSkip: (by: 1 | -1) => void skip(by),
+    onSpeed: (rate: number) => ctx.voice.setSpeed(rate),
+  });
   const leftText = $derived(note || pagesLeft);
   const c = $derived(drawn.colours);
 </script>
 
 <svelte:document onvisibilitychange={() => follow()} />
-<svelte:window onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window onresize={onResize} onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
-  class={['reader', pane ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light', bars ? 'full' : '']}
+  class={['reader', paneShows ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light', bars ? 'full' : '', sides.left || sides.right ? 'docked' : '']}
   role="region"
   aria-label={title ? `Reading ${title}` : 'Reading'}
+  style:--left={sides.left ? `${sides.left}px` : null}
+  style:--right={sides.right ? `${sides.right}px` : null}
   style:--page={c.bg}
   style:--ink={c.ink}
   style:--ink-dim={c.dim}
@@ -855,7 +962,8 @@
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <div class="reader-head-start">
         <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
-        {#if opened}{@render pinned('reader-head-pin')}{/if}
+        {#if opened && !docks}{@render pinned('reader-head-pin')}
+        {:else if opened && !sides.left}<button class="reader-icon" aria-label="Show side panel" onclick={() => openPanel('left')}><Icon name="panel-left" size={22} /></button>{/if}
       </div>
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
@@ -863,8 +971,9 @@
         <span class="reader-title">{title}</span>
       {/if}
       <div class="reader-head-end">
-        {#if opened && isNarrated}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
+        {#if opened && isNarrated && !sides.left}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
         {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
+        {#if opened && isNarrated && docks && !sides.right}<button class="reader-icon" aria-label="Show audio panel" onclick={() => openPanel('right')}><Icon name="panel-right" size={22} /></button>{/if}
       </div>
     </header>
   {/if}
@@ -915,14 +1024,14 @@
             <div style:width={`${position.exact}%`}></div>
           </div>
           <div class="reader-tools">
-            <button class="reader-icon" aria-label="Contents" aria-haspopup="dialog" onclick={() => (layer = 'contents')}><Icon name="list" size={22} /></button>
+            <button class="reader-icon" aria-label="Contents" aria-haspopup={sides.left ? undefined : 'dialog'} onclick={() => openPart('contents')}><Icon name="list" size={22} /></button>
             {#if isNarrated}
-              <VoiceControls said={waits ? { ...said, status: 'getting' } : said} onPlay={() => void play()} onPause={() => (waits ? endWait(false) : ctx.voice.pause())} onSkip={(by) => void skip(by)} onSpeed={(rate) => ctx.voice.setSpeed(rate)} />
+              {#if !sides.right}<VoiceControls {...voiceButtons} />{/if}
             {:else}
-              <button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>
+              <button class="reader-icon" aria-label="Search" aria-haspopup={sides.left ? undefined : 'dialog'} onclick={() => openPart('search')}><Icon name="search" size={22} /></button>
             {/if}
-            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup="dialog" onclick={() => (layer = 'marks')}><Icon name="bookmark" size={22} /></button>
-            {@render pinned('reader-foot-pin')}
+            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup={sides.left ? undefined : 'dialog'} onclick={() => openPart('marks')}><Icon name="bookmark" size={22} /></button>
+            {#if !docks}{@render pinned('reader-foot-pin')}{/if}
             <!-- Where the menu has its own, on an e-ink screen. -->
             <button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>
           </div>
@@ -946,20 +1055,22 @@
 
   {#key clearings}{#if clearings}<ScreenClearer />{/if}{/key}
 
-  {#if pane && opened && makeView}
-    <PinnedPane
+  {#snippet pinnedPane(docked: boolean)}
+    {#if opened && makeView}<PinnedPane
       {opened}
+      {docked}
       {pins}
       look={drawn}
       createView={makeView}
       {placeOfMark}
       onGoTo={(m) => void jump(placeOfMark(m), { isMark: true })}
-      onUnpin={(m) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { pinned: false }))}
+      onUnpin={(m) => void unpin(m, docked)}
       onPicture={showPicture}
       onClose={() => (pane = false)}
       onUsed={usePin}
-    />
-  {/if}
+    />{/if}
+  {/snippet}
+  {#if paneShows}{@render pinnedPane(false)}{/if}
 
   {#if opened}
     <LookSheet
@@ -971,7 +1082,7 @@
       {themes}
       {families}
       fonts={ctx.fonts}
-      {width}
+      width={width - sides.left - sides.right}
       {height}
       canKeepAwake={screenLock?.supported ?? false}
       hasBattery={battery !== null}
@@ -980,29 +1091,51 @@
       onTry={(t) => (trial = t)}
       onClose={() => (layer = null)}
     />
-    <ContentsSheet
-      open={layer === 'contents'}
-      items={toc}
-      {current}
-      pageOfItem={(item) => pageAt(item.place)}
-      onPick={(item) => pick(() => goToEntry(item))}
-      onClose={() => (layer = null)}
-    />
-    {#if search}
-      <SearchSheet open={layer === 'search'} {search} {groupOf} pageOfHit={(hit) => pageAt(hit.place)} onPick={(hit) => pick(() => goToHit(hit))} onLookUp={ctx.dictionary ? lookUpTyped : undefined} onClose={() => (layer = null)} />
+    {#snippet contents(docked: boolean)}
+      <ContentsSheet
+        {docked}
+        open={docked || layer === 'contents'}
+        items={toc}
+        {current}
+        pageOfItem={(item) => pageAt(item.place)}
+        onPick={(item) => pick(() => goToEntry(item))}
+        onClose={() => (layer = null)}
+      />
+    {/snippet}
+    {#snippet searching(docked: boolean)}
+      {#if search}
+        <SearchSheet {docked} open={docked || layer === 'search'} {search} {groupOf} pageOfHit={(hit) => pageAt(hit.place)} onPick={(hit) => pick(() => goToHit(hit))} onLookUp={ctx.dictionary ? lookUpTyped : undefined} onClose={() => (layer = null)} />
+      {/if}
+    {/snippet}
+    {#snippet bookmarks(docked: boolean)}
+      <MarksSheet
+        {docked}
+        open={docked || layer === 'marks'}
+        {marks}
+        {marked}
+        pageOfMark={(m) => pageAt(placeOfMark(m))}
+        onMark={(pinned) => void markPage(pinned)}
+        onPick={(m) => pick(() => jump(placeOfMark(m), { isMark: true }))}
+        onPin={(m, pinned) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { pinned }))}
+        onRename={(m, name) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { name }))}
+        onRemove={(m) => void changeMarks(ctx.services.deleteBookmark(bookId, m.id))}
+        onClose={() => (layer = null)}
+      />
+    {/snippet}
+    {#if sides.left}
+      <NavPanel tab={panels.tab} onTab={(tab) => setPanels({ tab })} onClose={() => closePanel({ left: false })}>
+        {#if panels.tab === 'contents'}{@render contents(true)}
+        {:else if panels.tab === 'marks'}{@render bookmarks(true)}
+        {:else if panels.tab === 'search'}{@render searching(true)}
+        {:else if pins.length}{@render pinnedPane(true)}
+        {:else}<p class="reader-note">Nothing is pinned yet. Go to a page you want to keep beside the text, such as a map or a list of people, then tap the button.</p>
+          <button class="reader-outlined" onclick={() => void markPin()}>Pin this page</button>{/if}
+      </NavPanel>
     {/if}
-    <MarksSheet
-      open={layer === 'marks'}
-      {marks}
-      {marked}
-      pageOfMark={(m) => pageAt(placeOfMark(m))}
-      onMark={(pinned) => void markPage(pinned)}
-      onPick={(m) => pick(() => jump(placeOfMark(m), { isMark: true }))}
-      onPin={(m, pinned) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { pinned }))}
-      onRename={(m, name) => void changeMarks(ctx.services.editPageMark(bookId, m.id, { name }))}
-      onRemove={(m) => void changeMarks(ctx.services.deleteBookmark(bookId, m.id))}
-      onClose={() => (layer = null)}
-    />
+    {#if sides.right}
+      <VoicePanel {bookId} {title} {shown} {...voiceButtons} getNarration={() => ctx.reading.narrationOf(bookId)} onSeek={(file, ms) => void seek(file, ms)} onClose={() => closePanel({ right: false })} />
+    {/if}
+    {#if !sides.left}{@render contents(false)}{@render searching(false)}{@render bookmarks(false)}{/if}
     <Sheet open={layer === 'link'} title="Outside link" onClose={() => (layer = null)}>
       <p class="reader-leaving">This link leaves Bard: {leavingName}</p>
       <a class="reader-strong reader-leave" href={leaving} target="_blank" rel="noopener noreferrer" onclick={() => (layer = null)}>Open</a>
