@@ -162,6 +162,7 @@ test('an own dictionary from Drive answers when online is off', async ({ page })
 
 test('a footnote lies over the page; its place is one tap away, and so is the way back', async ({ page }) => {
   await firstCrossing(page);
+  await expect(page.locator('.reader-line').first()).toContainText('Back to page'); // the way back from Contents is there first
   const before = await line(page);
   await tapInBook(page, 'sup');
   const sheet = page.getByRole('dialog', { name: 'Note 1' });

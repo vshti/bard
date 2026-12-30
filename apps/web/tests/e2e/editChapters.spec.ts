@@ -151,6 +151,7 @@ test('layout: everything fits, can be touched, and the buttons below stay in rea
   const size = page.viewportSize()!;
   for (const width of [size.width, 360]) {
     await page.setViewportSize({ width, height: size.height });
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map((a) => a.finished))); // it has come in
     const panel = (await view(page).boundingBox())!;
     expect(await view(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
