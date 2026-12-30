@@ -99,15 +99,17 @@ export async function putShelf(ask: Ask, userId: number, match: Match, shelf: Sh
   const editionId = match.edition?.id;
   let entry = await findEntry(ask, userId, match.id);
   const openId = entry && openRead(entry)?.id;
+  /** A guessed start says nothing about a reading that is there already. */
+  const begun = openId && guessed.includes('startedOn') ? undefined : startedOn;
   // Reading again after Read is a new reading; reading on is not.
   const isThere = entry?.status === status && (status === READING ? !!openRead(entry) : status === READ ? !!lastRead(entry) : true);
   if (!isThere || (editionId && entry?.editionId !== editionId)) {
     const object = {
       ...(isThere ? {} : { status_id: status }),
       ...(editionId ? { edition_id: editionId } : {}),
-      ...(!isThere && status === READING && startedOn ? { user_date: startedOn } : {}),
+      ...(!isThere && status === READING && begun ? { user_date: begun } : {}),
       ...(!isThere && status === READ && finishedOn ? { user_date: finishedOn } : {}),
-      ...(!isThere && status === READ && startedOn ? { user_start_date: startedOn } : {}),
+      ...(!isThere && status === READ && begun ? { user_start_date: begun } : {}),
     };
     const answer = entry
       ? await ask<{ update_user_book?: unknown }>(

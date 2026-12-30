@@ -8,6 +8,8 @@ import type { AppDataStore } from '../core/sync/syncEngine';
 import type { KeyValueStore } from '../platform/types';
 import { editionsOf, searchBooks } from '../core/hardcover/catalog';
 import { createAsk, HardcoverError, mayWorkLater, type HardcoverProblem } from '../core/hardcover/client';
+import type { FoundCover } from '../core/covers/openLibrary';
+import { detailsOf, type Details } from '../core/hardcover/details';
 import { LinkStore } from '../core/hardcover/linkStore';
 import { findEntry, putProgress, putShelf, shelfOf, whoAmI, type Account, type Sent } from '../core/hardcover/readerShelf';
 import { changedAt, fieldOf, type Fields, type Link } from '../core/hardcover/records';
@@ -17,7 +19,7 @@ import { READ, READING, WANT, type Edition, type FoundBook, type Match, type She
 export { HardcoverError, SignInError };
 export { likelyEdition } from '../core/hardcover/catalog';
 export { PAUSED, READ, READING, STOPPED, WANT } from '../core/hardcover/types';
-export type { Account, Edition, FoundBook, HardcoverProblem, Link, Match, Shelf, SignInCode, Status };
+export type { Account, Details, Edition, FoundBook, HardcoverProblem, Link, Match, Shelf, SignInCode, Status };
 
 const ACCOUNT_KEY = 'bard-hardcover-account';
 /** Whose shelf the records speak of. */
@@ -30,6 +32,8 @@ const EVERY_MS = 15 * 60_000;
 const READING_AFTER_MS = 60_000;
 /** Less than this is no news. */
 const STEP = 0.001;
+const MOST_COVERS = 30;
+const DETAILS_AGE_MS = 30 * 86_400_000;
 /** Hardcover takes 60 requests a minute. */
 const AT_ONCE = 10;
 
@@ -51,6 +55,7 @@ export interface BookState {
   sending: boolean;
   /** 0 to 1. */
   sent: number | null;
+  details: Details | null;
 }
 
 export interface Hardcover {
@@ -73,6 +78,10 @@ export interface Hardcover {
   removeMatch(bookId: string): Promise<void>;
   /** Asks what Hardcover has of the book now: its status and days. Null: nothing. Rejects without an answer. */
   look(bookId: string): Promise<Shelf | null>;
+  /** Asks what Hardcover says of the book, and keeps it. Unless `anew`, only when that is not known or old. Rejects without an answer. */
+  learn(bookId: string, anew?: boolean): Promise<void>;
+  /** The covers of the matched book's versions, those of the wanted kind first. None without a match or a sign-in. */
+  covers(bookId: string, kind: 'audio' | 'ebook', signal?: AbortSignal): Promise<FoundCover[]>;
   /** `alsoThere`: `later` when it could not be sent now. Rejects when Hardcover refuses it; Bard has the status then. */
   setStatus(bookId: string, shelf: Shelf, alsoThere: boolean): Promise<'here' | 'sent' | 'later'>;
   /** Not now: Hardcover stays as it is, and the question doesn't come again. */
@@ -124,6 +133,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
 
   const stateOf: Hardcover['stateOf'] = (link, record) => {
     const match = fieldOf(link, 'match') ?? null;
+    const details = fieldOf(link, 'details');
     const said = fieldOf(link, 'shelf') ?? null;
     let shelf = said;
     // What was read or finished after the status was chosen.
@@ -138,6 +148,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       waits: !!match && !!fieldOf(link, 'todo'),
       sending: fieldOf(link, 'sending') ?? true,
       sent: fieldOf(link, 'sent')?.fraction ?? null,
+      details: details && details.bookId === match?.id && details.editionId === (match.edition?.id ?? null) ? details : null,
     };
   };
 
@@ -173,6 +184,12 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     const run = line.then(() => alone(async () => {
       const user = get(account);
       if (!user) throw new HardcoverError('signin');
+      // Another tab may have connected somebody else, and the sign-in is shared.
+      const stored = (await local.get<Account>(ACCOUNT_KEY)) ?? null;
+      if (stored?.id !== user.id) {
+        account.set(stored);
+        throw new HardcoverError('signin');
+      }
       try {
         await store.refresh(bookId);
         return await fn(user);
@@ -187,6 +204,17 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
 
   const problem = (bookId: string, e: unknown): void => {
     problems.update(({ [bookId]: _, ...rest }) => (e === null ? rest : { ...rest, [bookId]: e instanceof HardcoverError ? e.why : 'offline' }));
+  };
+
+  /** Only reads, so it needn't wait for its turn. */
+  const reading = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (!get(account)) throw new HardcoverError('signin');
+    try {
+      return await fn();
+    } catch (e) {
+      if (e instanceof HardcoverError && e.why === 'signin') await lost();
+      throw e;
+    }
   };
 
   const isMatch = (link: Link | undefined, id: number): boolean => fieldOf(link, 'match')?.id === id;
@@ -205,6 +233,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       try {
         const entry = await putShelf(ask, user.id, match, todo);
         const before = fieldOf(link, 'there')?.status;
+        if (before !== entry.status) vain.delete(bookId);
         await done({ there: { status: entry.status }, ...(before === entry.status ? {} : { sent: null }) });
         problem(bookId, null);
       } catch (e) {
@@ -281,7 +310,8 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
         try {
           await job();
         } catch (e) {
-          if (mayWorkLater(e)) break; // the others would fail in the same way
+          const only = e instanceof HardcoverError && (e.why === 'refused' || (e.why === 'offline' && e.answered));
+          if (!only) break; // the others would fail in the same way
         }
       }
       if (jobs.length > 0) saveSoon();
@@ -307,7 +337,13 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       if (!match) return null;
       const entry = await findEntry(ask, user.id, match.id);
       const status = entry?.status ?? null;
-      await store.change(bookId, (l) => (fieldOf(l, 'match')?.id !== match.id || (fieldOf(l, 'there') && fieldOf(l, 'there')!.status === status) ? null : { there: { status } }));
+      await store.change(bookId, (l) => {
+        const before = fieldOf(l, 'there');
+        if (!isMatch(l, match.id) || (before && before.status === status)) return null;
+        // Another status can mean another reading, which begins at nothing.
+        vain.delete(bookId);
+        return { there: { status }, sent: null };
+      });
       return entry && shelfOf(entry);
     });
 
@@ -370,27 +406,53 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       for (const [id, link] of Object.entries(store.all())) if (fieldOf(link, 'todo')) await store.change(id, { todo: null });
     },
 
-    search: (words, signal) => searchBooks(ask, words, signal).catch(async (e: unknown) => {
-      if (e instanceof HardcoverError && e.why === 'signin') await lost();
-      throw e;
-    }),
-    editions: (id, signal) => editionsOf(ask, id, signal),
+    search: (words, signal) => reading(() => searchBooks(ask, words, signal)),
+    editions: (id, signal) => reading(() => editionsOf(ask, id, signal)),
 
     async choose(bookId, match) {
       const isOther = fieldOf(store.get(bookId), 'match')?.id !== match.id;
-      await store.change(bookId, { match, ...(isOther ? { there: { status: null }, todo: null, asked: null, sent: null } : { sent: null }) });
+      await store.change(bookId, { match, ...(isOther ? { there: { status: null }, todo: null, asked: null, sent: null } : { sent: null }), details: null });
       vain.delete(bookId);
       problem(bookId, null);
       saveSoon();
     },
 
     async removeMatch(bookId) {
-      await store.change(bookId, { match: null, there: { status: null }, todo: null, asked: null, sent: null });
+      await store.change(bookId, { match: null, there: { status: null }, todo: null, asked: null, sent: null, details: null });
       problem(bookId, null);
       saveSoon();
     },
 
     look,
+
+    async learn(bookId, anew = false) {
+      const known = stateOf(store.get(bookId), undefined).details;
+      if (!anew && known && time() - Date.parse(known.askedOn) < DETAILS_AGE_MS) return;
+      const match = fieldOf(store.get(bookId), 'match');
+      if (!match) return;
+      const details = await reading(() => detailsOf(ask, match.id, match.edition?.id ?? null, now().toISOString().slice(0, 10)));
+      await store.change(bookId, (l) => (isMatch(l, match.id) ? { details } : null));
+      saveSoon();
+    },
+
+    async covers(bookId, kind, signal) {
+      const match = fieldOf(store.get(bookId), 'match');
+      if (!match || !get(account)) return [];
+      const urls = new Set<string>();
+      const editions = (await reading(() => editionsOf(ask, match.id, signal))).filter(({ imageUrl: url }) => url && !urls.has(url) && urls.add(url));
+      const fits = (e: Edition): number => (e.format === kind ? 0 : 1);
+      return editions
+        .sort((a, b) => fits(a) - fits(b))
+        .slice(0, MOST_COVERS)
+        .map((e) => ({
+          id: -e.id, // Open Library counts upwards
+          title: match.title,
+          ...(match.author ? { author: match.author } : {}),
+          ...(e.year ? { year: e.year } : {}),
+          thumbUrl: e.imageUrl!,
+          imageUrl: e.imageUrl!,
+        }));
+    },
 
     async setStatus(bookId, shelf, alsoThere) {
       const finished = recordOf(bookId)?.finished ?? false;
