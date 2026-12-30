@@ -449,6 +449,8 @@
     if (before.playing && !next.playing && next.sentence) {
       // From here on the page counts again: where the voice stopped is a way back.
       counted = next.sentence.place;
+      // It read on, as turning does: a way back from before leads away from this place.
+      turnsSince = Math.max(turnsSince, 1);
       if (isAway) leadBack(counted, false);
       isAway = false;
     } else {
