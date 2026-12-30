@@ -1,0 +1,93 @@
+/** Plan 8: a sentence explained by Gemini. The demo's Gemini has read nothing, but shows what it was asked. */
+import { expect, test, type Page } from '@playwright/test';
+import { gotoDemo } from './helpers';
+import { firstCrossing, hold, marked, pageText } from './readerHelpers';
+
+let errors: string[] = [];
+test.beforeEach(async ({ page }) => {
+  errors = [];
+  page.on('console', (m) => m.type() === 'error' && !/404/.test(m.text()) && errors.push(m.text()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route(/https:\/\/[^/]*(wiktionary|wikipedia|wikimedia)\.org\//, (route) => route.fulfill({ status: 404, headers: { 'access-control-allow-origin': '*' }, json: {} }));
+});
+test.afterEach(() => expect(errors).toEqual([]));
+
+async function addKey(page: Page): Promise<void> {
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await page.getByLabel('Your Gemini key').fill('a-made-up-key-123');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Your Gemini key is on this device')).toBeVisible();
+  await page.evaluate(() => (location.hash = '#/library'));
+}
+type Gemini = { asked: Array<{ sent: string; isNotes: boolean }>; offline: boolean };
+const sent = (page: Page): Promise<string[]> => page.evaluate(() => (globalThis as unknown as { __demo: { gemini: Gemini } }).__demo.gemini.asked.filter((a) => !a.isNotes).map((a) => a.sent));
+
+test('without a key nothing is offered', async ({ page }) => {
+  await gotoDemo(page);
+  await firstCrossing(page);
+  await hold(page, 'ferry');
+  await expect(page.getByRole('button', { name: 'Explain' })).toHaveCount(0);
+});
+
+test('a held word: its sentence explained, a question of one’s own, and it is still there later', async ({ page }) => {
+  await gotoDemo(page);
+  await addKey(page);
+  await firstCrossing(page);
+  const before = await pageText(page);
+  await hold(page, 'ferry');
+  await page.getByRole('button', { name: 'Explain' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Explain' });
+  await expect(sheet).toContainText('This is the demo');
+  const sentence = (await sheet.locator('blockquote').textContent())!;
+  expect(sentence).toContain('ferry');
+  expect((await marked(page)).replace(/\s+/g, ' ').trim()).toBe(sentence);
+  expect((await sent(page))[0]).toContain(`⟦${sentence}⟧`);
+  expect((await sent(page))[0]!.split('⟧')[1]).toMatch(/^\s*## What to answer/);
+
+  const field = sheet.getByLabel('Your question');
+  await field.fill('Who is Marit?');
+  await field.press('Enter');
+  await expect(sheet.getByRole('heading', { name: 'Who is Marit?' })).toBeVisible();
+  await expect(sheet).toContainText('This would be the answer to “Who is Marit?”');
+  await expect(sheet.getByLabel('Your question')).toHaveValue('');
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await marked(page)).toBe('');
+  expect(await pageText(page)).toBe(before);
+
+  await hold(page, 'ferry');
+  await page.getByRole('button', { name: 'Explain' }).click();
+  await expect(sheet).toContainText('This would be the answer to “Who is Marit?”');
+  expect(await sent(page)).toHaveLength(2);
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.reader')).toBeVisible();
+});
+
+test('no answer: it says so, and asks again', async ({ page }) => {
+  await gotoDemo(page);
+  await addKey(page);
+  await firstCrossing(page);
+  const offline = (on: boolean): Promise<void> => page.evaluate((v) => void ((globalThis as unknown as { __demo: { gemini: Gemini } }).__demo.gemini.offline = v), on);
+  await offline(true);
+  await hold(page, 'ferry');
+  await page.getByRole('button', { name: 'Explain' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Explain' });
+  await expect(sheet.getByRole('status')).toHaveText('Google didn’t answer. Try again with a connection.');
+  await offline(false);
+  await sheet.getByRole('button', { name: 'Ask again' }).click();
+  await expect(sheet).toContainText('This is the demo');
+});
+
+test('it fits a small phone', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone');
+  await page.setViewportSize({ width: 320, height: 640 });
+  await gotoDemo(page);
+  await addKey(page);
+  await firstCrossing(page);
+  await hold(page, 'ferry');
+  await page.getByRole('button', { name: 'Explain' }).click();
+  await expect(page.getByLabel('Your question')).toBeVisible();
+  expect(await page.evaluate(() => [...document.querySelectorAll('.explain, .explain *')].every((e) => e.getBoundingClientRect().right <= innerWidth + 0.5))).toBe(true);
+});

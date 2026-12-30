@@ -927,12 +927,13 @@ html.reader-open {
 /* ---- a word's meaning, and notes (plan 4.4) */
 .word-does {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 12px;
 }
 
 .word-does > * {
-  flex: 1;
+  flex: 1 0 auto;
 }
 
 .reader .word-google {
@@ -1073,6 +1074,76 @@ html.reader-open {
   margin: 0 0 10px;
   line-height: 1.5;
   overflow-wrap: anywhere;
+}
+
+/* ---- a sentence explained (plan 8) */
+.explain p,
+.explain li {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.explain > p {
+  margin: 0 0 10px;
+}
+
+.explain > .explain-first {
+  font-size: 17px;
+}
+
+.explain-sentence {
+  display: -webkit-box;
+  margin: 0 0 14px;
+  padding-left: 12px;
+  border-left: 3px solid var(--acc);
+  overflow: hidden;
+  color: var(--ink-dim);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.explain-how {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.explain-how li {
+  margin-bottom: 8px;
+}
+
+.explain-how b {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.explain-asked {
+  margin: 22px 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* It takes the focus only so that a screen reader goes on from here. */
+html .explain h3.explain-asked:focus {
+  outline: none !important;
+  box-shadow: none;
+}
+
+.explain-more {
+  display: flex;
+  gap: 8px;
+  margin: 16px 0 10px;
+}
+
+.explain-more input {
+  flex: 1;
+  min-width: 0;
 }
 
 /* ---- panels beside the page (plan 6.1): cards that float over the page's own colour, in a little of the cover's */
