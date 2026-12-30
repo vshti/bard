@@ -9,6 +9,7 @@
   import {
     controllerState,
     indexEntries,
+    hiddenBooks,
     library,
     openAndShow,
     type Book,
@@ -47,8 +48,8 @@
     if (!book || !series) return undefined;
     const ordered = orderedSeriesAudiobooks($library, series.id);
     const idx = ordered.findIndex((b) => b.id === book.id);
-    const next = idx >= 0 ? ordered[idx + 1] : undefined;
-    return next && { book: next, number: idx + 2 };
+    const at = idx >= 0 ? ordered.findIndex((b, i) => i > idx && !$hiddenBooks.has(b.id)) : -1;
+    return at >= 0 ? { book: ordered[at]!, number: at + 1 } : undefined;
   })());
 
   function currentRow(): HTMLElement | null {

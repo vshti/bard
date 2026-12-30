@@ -2,7 +2,7 @@
 import {
   downloadedIds,
   indexEntries,
-  library,
+  shownLibrary,
   openAndShow,
   progressByBook,
   type Book,
@@ -19,15 +19,15 @@ import Icon from '../icons/Icon.svelte';
 // as rows "{title} · {status} · #{index}" in reading order.
 let { seriesId = undefined }: { seriesId?: string } = $props();
 
-const libState = $derived({ library: $library, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds });
+const libState = $derived({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds });
 const allSeries = $derived(filterSeries(libState, ''));
-const series = $derived(seriesId ? $library.series[seriesId] : undefined);
-const books = $derived(seriesId ? orderedSeriesBooks($library, seriesId) : []);
+const series = $derived(seriesId ? $shownLibrary.series[seriesId] : undefined);
+const books = $derived(seriesId ? orderedSeriesBooks($shownLibrary, seriesId) : []);
 const children = $derived(
   series
     ? series.childSeriesIds
-        .filter((id) => $library.series[id])
-        .map((id) => ({ id, title: $library.series[id]!.title, summary: seriesSummary($library, id) }))
+        .filter((id) => $shownLibrary.series[id])
+        .map((id) => ({ id, title: $shownLibrary.series[id]!.title, summary: seriesSummary($shownLibrary, id) }))
     : [],
 );
 
@@ -35,7 +35,7 @@ const children = $derived(
 const author = $derived.by(() => {
   if (!seriesId) return undefined;
   const counts = new Map<string, number>();
-  for (const b of allSeriesBooks($library, seriesId)) {
+  for (const b of allSeriesBooks($shownLibrary, seriesId)) {
     const a = $indexEntries[b.id]?.meta?.author;
     if (a) counts.set(a, (counts.get(a) ?? 0) + 1);
   }
@@ -46,7 +46,7 @@ const author = $derived.by(() => {
 
 const header = $derived.by(() => {
   if (!series || !seriesId) return '';
-  const count = seriesSummary($library, seriesId).bookCount;
+  const count = seriesSummary($shownLibrary, seriesId).bookCount;
   return [series.title, author, `${count} ${count === 1 ? 'book' : 'books'}`].filter(Boolean).join(' · ');
 });
 
@@ -71,7 +71,7 @@ function back(): void {
           <li>
             <a class="series-row" href={`#/series/${child.id}`}>
               {#if child.summary.coverBookId}
-                <CoverArt bookId={child.summary.coverBookId} title={child.title} ebook={isEbook($library.books[child.summary.coverBookId]!)} class="row-cover" />
+                <CoverArt bookId={child.summary.coverBookId} title={child.title} ebook={isEbook($shownLibrary.books[child.summary.coverBookId]!)} class="row-cover" />
               {:else}
                 <span class="row-cover" style="background: var(--glass)" aria-hidden="true"></span>
               {/if}
