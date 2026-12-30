@@ -1909,7 +1909,8 @@ const CHECKS = {
         await showTools();
         await press('Listen');
         await until('the player', 10 * SECOND, () => page(`!!document.querySelector('.app-shell.player-open')`));
-        await sleep(SECOND);
+        await sleep(3 * SECOND);
+        expect(!isPlaying(await session()), 'the narration was paused, and Listen started it');
         await shot('e-ink-player');
         await key('VOLUME_DOWN');
         await until('a lower volume', 5 * SECOND, async () => (await volume()) < loud);

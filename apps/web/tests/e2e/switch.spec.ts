@@ -84,6 +84,8 @@ test('ten switches: the sound is not touched, and Back leads to where the first 
   await expect(page.locator('.reader-line').first()).toContainText('chapter');
   await still(page);
   await showBars(page);
+  await button(page, 'Play narration').click();
+  await expect(button(page, 'Pause narration')).toBeVisible();
   await toListen(page).click();
   await expect(page).toHaveURL(/#\/player$/);
   await expect(page.locator('.player').getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
@@ -129,6 +131,39 @@ test('paused, the page opens where the player was, and the player where the page
   await page.goBack();
   await expect(page.locator('.reader')).toHaveCount(0);
   await page.evaluate(() => (location.hash = '#/player'));
+  await playerSettled(page, 'open');
+  await wakePhone(page);
+  await page.locator('.player').getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('.player').getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+});
+
+test('with nothing spoken, Listen shows the player paused, and so does the way back and forth', async ({ page }) => {
+  await library(page);
+  await tile(page).click();
+  await page.locator('.ask-how').getByRole('button', { name: 'Read' }).click();
+  await expect(page.locator('.reader-line').first()).toContainText('chapter');
+  await still(page);
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('PageDown');
+    await still(page);
+    await showBars(page);
+    await toListen(page).click();
+    await expect(page).toHaveURL(/#\/player$/);
+    await playerSettled(page, 'open');
+    await wakePhone(page);
+    await expect(page.locator('.player')).toContainText('Tidewater');
+    await expect(page.locator('.player').getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+    await page.waitForTimeout(1000);
+    await shot(page, `listen-paused-${i}`);
+    expect(await page.evaluate(() => (window as unknown as { heard: number }).heard)).toBe(0);
+    await awake(page);
+    await toRead(page).click();
+    await expect(page.locator('.reader-line').first()).toContainText('chapter');
+    await still(page);
+    await showBars(page);
+    await expect(button(page, 'Play narration')).toBeVisible();
+  }
+  await toListen(page).click();
   await playerSettled(page, 'open');
   await wakePhone(page);
   await page.locator('.player').getByRole('button', { name: 'Play', exact: true }).click();
