@@ -69,7 +69,7 @@ jobs:
         run: node apps/windows/scripts/check.mjs apps/windows/target/debug/bard.exe
       # Artifacts can't be fetched by every script, so it is in the log as well.
       - name: What it left
-        if: failure()
+        if: failure() || inputs.trial
         run: |
           cd .superpowers/logs/windows || exit 0
           tail -n 60 *.log || true

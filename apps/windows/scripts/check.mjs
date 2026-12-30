@@ -282,7 +282,8 @@ const checks = {
     await page.evaluate(() => (location.hash = '#/settings'));
     await page.getByRole('checkbox', { name: 'Bring Bard to life' }).check();
     await until('the street', () => page.locator('html.bard-mode').count());
-    await sleep(500);
+    await openLantern();
+    await plays();
     await tray('icon');
     const small = await until('the bard', () => browser.contexts()[0].pages().find((p) => isDeskBard(p.url())));
     small.setDefaultTimeout(15_000);
@@ -303,6 +304,7 @@ const checks = {
     await page.screenshot({ path: join(LOGS, 'bard-mode.png') });
     await tray('icon');
     await until('it goes at a second click', async () => !(await isOpen()));
+    await page.evaluate(() => (location.hash = '#/settings'));
     await page.getByRole('checkbox', { name: 'Bring Bard to life' }).uncheck();
     await sleep(500);
     await openLantern();
