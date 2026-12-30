@@ -52,7 +52,7 @@
     }
     const v = Number((e.currentTarget as HTMLInputElement).value);
     dragOffsetMs = null;
-    void ctx?.controller.seekBook(bounds.startMs + v);
+    void ctx?.jumps.by(() => ctx.controller.seekBook(bounds.startMs + v));
   }
 
   // A thumb still held gives the bar back to the book.

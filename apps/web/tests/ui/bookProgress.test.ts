@@ -3,6 +3,7 @@
  * Plan 1.3 Task 3: BookProgress and ChapterProgress components.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { straight } from '../fakes/services';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 
 import type { ControllerState } from '../../src/ui/stores/app';
@@ -22,7 +23,7 @@ vi.mock('../../src/ui/stores/app', async (importOriginal) => {
 // ---------------------------------------------------------------- helpers
 
 function makeCtx(seekBook = vi.fn(async () => {})) {
-  return { controller: { seekBook } };
+  return { controller: { seekBook }, jumps: straight };
 }
 
 const CHAPTERS = [

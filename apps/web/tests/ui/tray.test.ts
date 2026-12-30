@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Plan 2.3: the small player at the tray: what it hears of the open book, and what it can ask for. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { straight } from '../fakes/services';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
@@ -44,7 +45,7 @@ beforeEach(() => {
   settings.set({ ...DEFAULT_SETTINGS, skipBackMs: 10_000, skipForwardMs: 30_000 });
   controllerState.set(null);
   trayNow = nowOf({ controller, reading } as never);
-  stop = serveTray(trayNow, (ask) => doForTray({ controller } as never, ask));
+  stop = serveTray(trayNow, (ask) => doForTray({ controller, jumps: straight } as never, ask));
 });
 afterEach(() => {
   cleanup();
@@ -90,8 +91,8 @@ it('while Bard asks which place is right, nothing here moves the book', async ()
   play({ awaitingDecision: true });
   render(TrayPlayer, { shell });
   expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Pause' })).disabled).toBe(true);
-  doForTray({ controller } as never, { do: 'seek', bookId: 'b', bookMs: 5 });
-  doForTray({ controller } as never, { do: 'toggle' });
+  doForTray({ controller, jumps: straight } as never, { do: 'seek', bookId: 'b', bookMs: 5 });
+  doForTray({ controller, jumps: straight } as never, { do: 'toggle' });
   expect(controller.seekBook).not.toHaveBeenCalled();
   expect(controller.togglePlay).not.toHaveBeenCalled();
 });
@@ -127,7 +128,7 @@ it('a drag goes where it was meant, also when the next chapter begins meanwhile;
   await tick();
   await fireEvent.change(line);
   expect(controller.seekBook).toHaveBeenCalledExactlyOnceWith(20_000);
-  doForTray({ controller } as never, { do: 'seek', bookId: 'other', bookMs: 5 });
+  doForTray({ controller, jumps: straight } as never, { do: 'seek', bookId: 'other', bookMs: 5 });
   expect(controller.seekBook).toHaveBeenCalledOnce();
 });
 

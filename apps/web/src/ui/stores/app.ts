@@ -63,6 +63,7 @@ import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
+import type { JumpOffer, Jumps } from '../../app/jumps';
 import type { Stats } from '../../app/stats';
 import type { SayAgain } from '../../app/sayAgain';
 import type { Extras } from '../../app/extras';
@@ -282,6 +283,8 @@ export const silence: Writable<Silence | null> = writable(null);
 export const sleepExtended: Writable<number | null> = writable(null);
 /** Plan 6.2: the way back after the sleep timer ran out. */
 export const napOffer: Writable<NapOffer | null> = writable(null);
+/** The way back after a jump in the open book. */
+export const jumpOffer: Writable<JumpOffer | null> = writable(null);
 /** So long nothing is said of that: a start or a seek is no silence. */
 const SILENCE_SHOWS_MS = 600;
 /** What to show in place of a chapter while Play has brought no sound; empty otherwise. */
@@ -324,6 +327,8 @@ export interface AppContext {
   voice: Voice;
   /** Plan 6.2: the way back after the sleep timer ran out. */
   naps: Naps;
+  /** The way back after a jump in the open book. */
+  jumps: Jumps;
   /** Plan 9: what is listened to and read. */
   stats: Stats;
   /** Plan 6.3: a sentence of a narrated ebook, once more. */

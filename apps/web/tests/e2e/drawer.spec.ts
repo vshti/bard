@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo, openBook, wakePhone } from './helpers';
 
 const BOOK = 'The Lantern Road'; // three 60 s chapters, opened 12 s into the second
-const drawer = (page: Page) => page.getByRole('dialog', { name: 'Chapters and bookmarks' });
+const drawer = (page: Page) => page.getByRole('dialog', { name: 'Chapters, bookmarks and history' });
 const listButton = (page: Page) => page.getByRole('button', { name: 'Chapter list' });
 const pill = (page: Page) => page.locator('.player-pill');
 

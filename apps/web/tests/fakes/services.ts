@@ -7,6 +7,9 @@ import { get } from 'svelte/store';
 import { createServices } from '../../src/app/services';
 import { library, type AppContext } from '../../src/ui/stores/app';
 
+/** Jumps as they are, without a way back. */
+export const straight = { by: async (move: () => Promise<unknown>) => void (await move()) } as AppContext['jumps'];
+
 export function withServices<T>(ctx: T): T {
   if (!ctx || typeof ctx !== 'object') return ctx;
   const c = ctx as unknown as AppContext & { services?: unknown };
@@ -15,6 +18,7 @@ export function withServices<T>(ctx: T): T {
     // Nothing is edited in these tests: what shows is what was scanned.
     if (!c.books) c.books = { rawLibrary: () => get(library) } as AppContext['books'];
     c.services = createServices(c);
+    if (!c.jumps) c.jumps = straight;
   }
   return ctx;
 }
