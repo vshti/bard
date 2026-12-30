@@ -166,7 +166,7 @@ html.e-ink .ring-bg {
   fill: var(--e-paper);
   stroke: var(--e-rest);
 }
-html.e-ink :is(.status, .ebook-kind) {
+html.e-ink :is(.status, .ebook-kind, .tile-mark) {
   background: var(--e-paper);
   border: 1px solid var(--e-ink);
   color: var(--e-ink);

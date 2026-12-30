@@ -25,6 +25,7 @@
   import { isEbook } from '../../core/types';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
+  import HardcoverMark from './hardcover/HardcoverMark.svelte';
 
   let {
     book = undefined,
@@ -219,7 +220,7 @@
 
 {#snippet editItem(id: string)}
   {#if getAppContext()?.hardcover}
-    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="bookmark" size={18} /></span>Reading status</button>
+    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="bookmark" size={18} /></span>Reading status <HardcoverMark bookId={id} words class="bm-mark" /></button>
   {/if}
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}

@@ -221,3 +221,31 @@ test('a footnote lies over the page; its place is one tap away, and so is the wa
   await showBars(page);
   await expect(page.locator('.reader-back')).toBeVisible();
 });
+
+test('a name: where it came up before, up to here, and Wikipedia is not asked until told to', async ({ page }) => {
+  await firstCrossing(page);
+  // Reading on, past the start of the next chapter.
+  await showBars(page);
+  await page.getByRole('button', { name: 'Contents' }).click();
+  await page.getByRole('button', { name: /^Fog/ }).click();
+  await expect.poll(() => pageText(page)).toContain('Marit untied');
+  await page.keyboard.press('PageDown');
+  await still(page);
+  await page.keyboard.press('PageUp');
+  await expect.poll(() => pageText(page)).toContain('Marit untied');
+  await hold(page, 'Marit');
+  const sheet = page.getByRole('dialog', { name: 'Marit' });
+  await expect(sheet.getByRole('status')).toHaveText('3 places up to here');
+  await expect(sheet.locator('.word-mention')).toHaveText([/^Marit Reed: Keeps the ferry/, /^Wren: Marit’s sister/, /^Marit untied the ferry/]);
+  await expect(sheet.getByRole('heading', { level: 3 })).toHaveText(['People of Tidewater', 'The First Crossing']);
+  expect(asked).toEqual([]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/who-${page.viewportSize()!.width}.png` });
+  await sheet.getByRole('tab', { name: 'Dictionary' }).click();
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  await sheet.getByRole('tab', { name: 'In this book' }).click();
+  await sheet.locator('.word-mention').first().click();
+  await expect.poll(() => pageText(page)).toContain('Marit Reed');
+  expect(await marked(page)).toBe('Marit');
+  await showBars(page);
+  await expect(page.getByRole('button', { name: /^Back to page/ })).toBeVisible();
+});

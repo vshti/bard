@@ -171,7 +171,11 @@
           {@render toggle("Keep the book's own colours", 'bookColours')}
           {@render toggle('Invert pictures on a dark page', 'invert')}
           {/if}
-          {#if isNarrated}{@render toggle('Mark the spoken sentence', 'voiceMark')}{/if}
+          {#if isNarrated && $eInk}{@render toggle('Mark the spoken sentence', 'voiceMark')}
+          {:else if isNarrated}
+            <Choice name="Spoken sentence" value={look.voiceMark ? look.voiceColour : 'plain'} options={[['shade', 'Shaded'], ['text', 'Coloured'], ['plain', 'Plain']]} onChange={(how) => set(how === 'plain' ? { voiceMark: false } : { voiceMark: true, voiceColour: how })} />
+            {@render toggle('Dim the rest of the page', 'voiceDim')}
+          {/if}
         {:else}
           <Choice name="Page" value={look.flow} options={[['pages', 'Pages'], ['scrolling', 'Scrolling']]} onChange={(flow) => set({ flow })} />
           {#if isPaged && $eInk}

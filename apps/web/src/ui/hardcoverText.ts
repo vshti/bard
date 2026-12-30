@@ -1,5 +1,5 @@
 /** Plan 5: how Bard speaks of Hardcover. */
-import { HardcoverError, PAUSED, READ, READING, STOPPED, WANT, type Edition, type HardcoverProblem, type Status } from '../app/hardcover';
+import { HardcoverError, PAUSED, READ, READING, STOPPED, WANT, type BookState, type Edition, type HardcoverProblem, type Status } from '../app/hardcover';
 import { formatLength } from './libraryView';
 
 export const STATUSES: Array<{ status: Status; name: string }> = [
@@ -19,6 +19,23 @@ export const WHY: Record<HardcoverProblem, string> = {
   refused: "Hardcover didn't accept this.",
 };
 export const whyOf = (e: unknown): string => (e instanceof HardcoverError ? WHY[e.why] : "Bard couldn't store this on your device. Try again.");
+
+/** `off`: what is read here doesn't go there. */
+export interface SyncSign {
+  kind: 'on' | 'off';
+  text: string;
+}
+/** Null: the book isn't matched. */
+export function syncSign(s: BookState, isConnected: boolean, problem?: HardcoverProblem): SyncSign | null {
+  if (!s.match) return null;
+  const off = (text: string): SyncSign => ({ kind: 'off', text });
+  if (!isConnected) return off('Hardcover is disconnected');
+  if (!s.sending) return off('Hardcover syncing is off');
+  if (problem === 'refused' || problem === 'scope') return off("Hardcover didn't accept the last change");
+  // Progress goes only to a book that is being read there.
+  if (s.shelf?.status === READING && s.there !== READING && !s.waits) return off('Not syncing: not marked as Reading on Hardcover');
+  return { kind: 'on', text: 'Syncing with Hardcover' };
+}
 
 const FORMATS = { physical: 'Printed book', audio: 'Audiobook', ebook: 'Ebook' };
 /** "Audiobook, 10h 0m, Demo Audio, 2023". */

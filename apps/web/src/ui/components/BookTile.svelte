@@ -13,6 +13,8 @@
   import { bookStatusText, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
+  import HardcoverMark from './hardcover/HardcoverMark.svelte';
+  import { syncSigns } from '../stores/syncSigns';
 
   // One book tile: cover (or title placeholder), progress ring, download
   // status. Split out of CoverGrid so the grid loop needs no deprecated
@@ -78,7 +80,7 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
-  aria-label={`${book.title}, ${note ? `${note}, ` : ''}${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}`}
+  aria-label={`${book.title}, ${note ? `${note}, ` : ''}${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}${$syncSigns[book.id] ? `, ${$syncSigns[book.id]!.text}` : ''}`}
 >
   <CoverArt bookId={book.id} title={book.title} {shape} {ebook} class="cover">
     {#if ebook}
@@ -96,6 +98,7 @@
           style="stroke-dasharray: {(pct * 119.38).toFixed(1)} 119.38"></circle>
       </svg>
     {/if}
+    <HardcoverMark bookId={book.id} silent class="tile-mark" />
     {#if badge}
       <span
         class={['status', `status-${badge.cls}`]}

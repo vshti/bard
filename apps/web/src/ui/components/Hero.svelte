@@ -5,6 +5,7 @@ import { isEbook } from '../../core/types';
 import { progressOf, readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
+import HardcoverMark from './hardcover/HardcoverMark.svelte';
 
 // The "continue listening" hero (mockup §2): cover, title, chapter, time left.
 let {
@@ -67,7 +68,7 @@ function resume(): Promise<void> {
     <h2 class="hero-title">{book.title}</h2>
     <!-- Plan 1.2 Task 8: the line is always there, so durations arriving after the first paint don't shift the page. -->
     <span class="hero-sub">
-      {sub || '\u00a0'}
+      <HardcoverMark bookId={book.id} class="hero-mark" />{sub || '\u00a0'}
     </span>
     <span class="hero-line" aria-hidden="true"><span style:width={`${((part ?? 0) * 100).toFixed(1)}%`}></span></span>
     {#if isNarrated}

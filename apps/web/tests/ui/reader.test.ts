@@ -555,7 +555,7 @@ describe('a narrated book', () => {
   it('marks what is spoken, and turns when a sentence begins on another page', async () => {
     await read();
     await press('Play narration');
-    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500));
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, false));
     expect(screen.getByRole('button', { name: 'Pause narration' })).toBeInTheDocument();
     const shows = view.shown.length;
     await say({ sentence: sentence(0, 1000, 900) }); // to the next page
@@ -672,7 +672,7 @@ describe('a narrated book', () => {
     });
     await press('Next sentence');
     await vi.waitFor(() => expect(lastShown()).toEqual({ chapter: 0, unit: 2000 }));
-    expect(view.speak).toHaveBeenLastCalledWith({ chapter: 0, unit: 2000 }, 500);
+    expect(view.speak).toHaveBeenLastCalledWith({ chapter: 0, unit: 2000 }, 500, false);
   });
 
   it('goes to the player once the voice speaks, and stays when it can’t', async () => {
@@ -703,11 +703,26 @@ describe('a narrated book', () => {
     await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
   });
 
+  it('dims the rest of the page while it speaks, not when paused or on a page looked at', async () => {
+    await local.set('reading-look', { voiceDim: true });
+    await read();
+    await press('Play narration');
+    expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, true);
+    await turn(at(2, 1));
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, false));
+    view.listeners.onTap!('middle' as never);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Back to narrator' })).toBeInTheDocument());
+    await press('Back to narrator');
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, true));
+    await press('Pause narration');
+    expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, false);
+  });
+
   it('without the mark none is made; the speed goes round', async () => {
     await local.set('reading-look', { voiceMark: false });
     await read();
     await press('Play narration');
-    expect(view.speak).toHaveBeenLastCalledWith(null, 500);
+    expect(view.speak).toHaveBeenLastCalledWith(null, 500, false);
     await press('Speed 1×');
     expect(voice.setSpeed).toHaveBeenLastCalledWith(1.25);
     await say({ speed: 1.3 });
@@ -778,5 +793,53 @@ describe('panels beside the page', () => {
     expect(screen.getByRole('tab', { name: 'Bookmarks' })).toHaveAttribute('aria-selected', 'true');
     await fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     expect(view.right).toHaveBeenCalledOnce();
+  });
+});
+
+/** Plan 6.3: a mention from beyond the reader's place would tell what comes. */
+describe('Who is this?', () => {
+  const chapter = (n: number): string => `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>In ${n} came Anna. ${'x'.repeat(4 * PAGE_UNITS)}</p></body></html>`;
+  const mentions = (): number => document.querySelectorAll('.word-mention').length;
+  const hold = async (p: TextPlace): Promise<void> => {
+    (view.listeners.onWord as unknown as (w: unknown) => void)({ word: 'Anna', place: p, length: 4, language: 'en' });
+    await vi.waitFor(() => expect(document.querySelector('.word-status')!.textContent).toMatch(/up to here|come up before/), { timeout: 3000 });
+  };
+  /** Of the words in a chapter, the name is the third. */
+  const anna = (c: number): TextPlace => ({ chapter: c, unit: 'In 0 came '.length });
+
+  beforeEach(() => {
+    const given = open.getMockImplementation()!;
+    open.mockImplementation(async (...a: unknown[]) => Object.assign((await given(...a)) as object, { files: { text: async (path: string) => chapter(list.findIndex((c) => c.path === path)) } }));
+    (h.ctx as Record<string, unknown>).dictionary = { isOnline: writable(false), lookUp: () => ({ own: Promise.resolve([]), online: Promise.resolve(null), article: Promise.resolve(null) }) };
+  });
+
+  it('on the page that is read: all before it', async () => {
+    start = filed(at(2));
+    await read();
+    await hold(anna(2));
+    expect(mentions()).toBe(2);
+  });
+
+  it('on a page that is only looked at: up to the one that was read, also after a second try to get there', async () => {
+    start = filed(at(1));
+    await read();
+    view.broken = new NotOnDeviceError('three.xhtml');
+    (view.listeners.onLink as unknown as (l: unknown) => void)({ inside: at(2) });
+    await vi.waitFor(() => screen.getByRole('button', { name: 'Try again' }));
+    view.broken = null;
+    await press('Try again');
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2)));
+    await hold(anna(2));
+    expect(mentions()).toBe(1);
+  });
+
+  it('in notes that stand behind the book, also when a page was turned there', async () => {
+    start = filed(at(0, 1));
+    await read();
+    (view.listeners.onLink as unknown as (l: unknown) => void)({ inside: at(3) });
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(3)));
+    await turn(at(3, 1));
+    await hold(anna(3));
+    expect(mentions()).toBe(1);
   });
 });

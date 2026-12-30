@@ -16,6 +16,8 @@
   // `.player-scene`; the menus stay outside it, as a moving parent would carry
   // and clip their fixed panels. Only phase `open` counts as an opened player.
   import PlayerMenu from '../components/PlayerMenu.svelte';
+  import HardcoverMark from '../components/hardcover/HardcoverMark.svelte';
+  import { syncSigns } from '../stores/syncSigns';
   import BookMenu from '../components/BookMenu.svelte';
   import PlayerSheets from '../components/PlayerSheets.svelte';
   import CoverArt from '../components/CoverArt.svelte';
@@ -523,8 +525,8 @@
             </div>
 
             <h1 class="player-title">{book?.title ?? ''}</h1>
-            {#if author}
-              <p class="player-author">{author}</p>
+            {#if author || (book && $syncSigns[book.id])}
+              <p class="player-author">{author}{#if book}<HardcoverMark bookId={book.id} class="player-mark" />{/if}</p>
             {/if}
 
             <div class="player-stack">
