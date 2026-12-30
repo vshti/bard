@@ -72,6 +72,10 @@ data class Stored(
             else -> record
         }
 
+    /** The listener has reset the book and heard nothing of it since: the record is at the start and names no file. */
+    val isReset: Boolean
+        get() = goTo == null && kept == null && record?.run { !finished && partFileId.isNullOrEmpty() && bookPositionMs <= 0 && timeOf(listenedAtOf(this)) > 0 } == true
+
     /** Somebody read on past the last spoken words of this ebook: nothing plays from there, and what did would drop that page. */
     val isPastSound: Boolean get() = (goTo ?: place)?.let { handoff?.book?.files?.narration?.isAfter(it) } == true
 

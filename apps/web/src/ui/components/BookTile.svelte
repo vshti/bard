@@ -10,7 +10,7 @@
   } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { ownShape } from '../coverLook';
-  import { bookStatusText, progressOf } from '../libraryView';
+  import { bookStatusText, isBegun, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
@@ -89,7 +89,7 @@
         {#if $indexEntries[book.id]?.ebook?.narrated}<Icon name="headphones" size={15} />{/if}
       </span>
     {/if}
-    {#if rec && progress && progress.totalMs > 0 && !rec.finished}
+    {#if rec && progress && progress.totalMs > 0 && !rec.finished && isBegun(rec)}
       <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
         <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
         <circle
