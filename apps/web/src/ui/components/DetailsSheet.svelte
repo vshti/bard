@@ -9,7 +9,7 @@
   import { plainText } from '../../core/hardcover/details';
   import { isEbook, type Book } from '../../core/types';
   import { ownShape } from '../coverLook';
-  import { fileFacts, lengthText, pathIn, relatedBooks } from '../bookFacts';
+  import { fileFacts, lengthText, pathIn, relatedBooks, saidOf } from '../bookFacts';
   import { statusName } from '../hardcoverText';
   import { dropLeftStep, historyStep } from '../historyStep';
   import { bookStatusText, progressOf } from '../libraryView';
@@ -52,15 +52,21 @@
   const hardcover = getAppContext()?.hardcover;
   const links = hardcover?.links ?? readable<Record<string, Link>>({});
   const there = $derived(hardcover && book ? hardcover.stateOf($links[book.id], record) : undefined);
-  /** The book's own words come first. */
-  const own = $derived(plainText(entry?.meta.description));
+  const said = $derived(saidOf(entry, there?.details));
+  /** Its series and narrator stand under the title. */
   const details = $derived.by(() => {
-    if (!there?.details) return own ? { description: own } : null;
-    return own ? { ...there.details, description: own } : there.details;
+    const own = {
+      description: plainText(said.description) || undefined,
+      genres: said.genres.length > 0 ? said.genres : undefined,
+      moods: said.moods.length > 0 ? said.moods : undefined,
+      year: said.year ?? undefined,
+    };
+    if (there?.details) return { ...there.details, ...own, narrators: undefined, series: series ? undefined : there.details.series };
+    return Object.values(own).some((v) => v !== undefined) ? own : null;
   });
   const similar = $derived(
-    hardcover && book
-      ? similarBooks({ library: $shownLibrary, index: $indexEntries }, book, (bookId) => hardcover.stateOf($links[bookId], undefined).details, (bookId) => $progressByBook[bookId]?.finished ?? false)
+    book
+      ? similarBooks({ library: $shownLibrary, index: $indexEntries }, book, (bookId) => saidOf($indexEntries[bookId], hardcover?.stateOf($links[bookId], undefined).details), (bookId) => $progressByBook[bookId]?.finished ?? false)
       : null,
   );
   const isMatched = $derived(!!there?.match);
@@ -186,7 +192,7 @@
         <div class="details-names">
           <h2 tabindex="-1">{book.title}</h2>
           {#if entry?.meta.author}<p>{entry.meta.author}</p>{/if}
-          {#if entry?.meta.narrator}<p>Read by {entry.meta.narrator}</p>{/if}
+          {#if said.narrator}<p>Read by {said.narrator}</p>{/if}
           {#if series}
             <button class="link" onclick={() => toSeries(series.id)}>{series.title}{book.seriesIndex !== null ? `, book ${book.seriesIndex}` : ''}</button>
           {/if}

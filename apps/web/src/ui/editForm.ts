@@ -1,5 +1,6 @@
 /** Plan 1.6 Task 4: what the fields of the edit sheet mean. Pure. */
-import type { BookForEdit } from '../app/services';
+import type { Details } from '../app/hardcover';
+import type { BookForEdit, DetailField } from '../app/services';
 import type { EditChange, SeriesRef } from '../core/library/edits';
 
 /** The fields as they are on screen. */
@@ -10,13 +11,19 @@ export interface EditForm {
   series: string;
   newSeries: string;
   number: string;
+  description: string;
+  narrator: string;
+  /** With commas between them, as `moods`. */
+  genres: string;
+  moods: string;
+  year: string;
 }
 
 /** Values of the series picker that are no id: Drive's ids have no colon. */
 export const NO_SERIES = '';
 export const NEW_SERIES = 'new:';
 
-export type FormField = 'title' | 'author' | 'series' | 'number';
+export type FormField = 'title' | 'author' | 'series' | 'number' | DetailField;
 
 export interface ReadForm {
   /** Only what differs from the book as it was loaded; `null` where that is the original. */
@@ -29,14 +36,30 @@ export interface ReadForm {
 
 const numberText = (n: number | null): string => (n === null ? '' : String(n));
 
-/** The fields filled with what the book has now, or had originally. */
-export function formOf(book: BookForEdit, which: 'current' | 'original'): EditForm {
+const DETAILS: DetailField[] = ['description', 'narrator', 'genres', 'moods', 'year'];
+export type SaidText = Record<DetailField, string>;
+/** What Hardcover says, as text to type in. */
+export function saidText(d: Details | null | undefined): SaidText {
+  return {
+    description: d?.description ?? '',
+    narrator: d?.narrators?.join(', ') ?? '',
+    genres: d?.genres?.join(', ') ?? '',
+    moods: d?.moods?.join(', ') ?? '',
+    year: d?.year ? String(d.year) : '',
+  };
+}
+const detailText = (book: BookForEdit, which: 'current' | 'original', field: DetailField, said: SaidText): string =>
+  book.details[field][which === 'current' ? 'own' : 'file'] ?? said[field];
+
+/** The fields filled with what the book has now, or had originally. `said`: shows where the book itself says nothing. */
+export function formOf(book: BookForEdit, which: 'current' | 'original', said: SaidText): EditForm {
   return {
     title: book.title[which],
     author: book.author[which],
     series: book.series[which]?.id ?? NO_SERIES,
     newSeries: '',
     number: numberText(book.seriesIndex[which]),
+    ...(Object.fromEntries(DETAILS.map((f) => [f, detailText(book, which, f, said)])) as SaidText),
   };
 }
 
@@ -124,13 +147,17 @@ function changeTo<T>(next: T, now: { original: T; current: T }): { value: T } | 
 const titleChange = (title: string, book: BookForEdit): { value: string } | null | undefined =>
   changeTo(title.trim(), { original: book.title.original.trim(), current: book.title.current.trim() });
 
+const listIn = (text: string): string[] => [...new Set(text.split(/[,;\n]/).map((t) => t.trim()).filter(Boolean))];
+/** As it is compared and stored. */
+const tidy = (field: string, text: string): string => (field === 'genres' || field === 'moods' ? listIn(text).join(', ') : text.replace(/\r\n?/g, '\n').trim());
+
 const nameKey = (title: string): string => title.trim().normalize('NFC').toLowerCase();
 
 /**
  * `topLevel`: the top-level series there are now; those the book was loaded
  * with count too. `newId`: the id for a series that isn't there yet.
  */
-export function readForm(form: EditForm, names: KeptNames, book: BookForEdit, topLevel: SeriesRef[], newId: string): ReadForm {
+export function readForm(form: EditForm, names: KeptNames, book: BookForEdit, topLevel: SeriesRef[], newId: string, said: SaidText): ReadForm {
   const change: EditChange = {};
   const errors: ReadForm['errors'] = {};
 
@@ -170,6 +197,20 @@ export function readForm(form: EditForm, names: KeptNames, book: BookForEdit, to
     if (to !== undefined) change.seriesIndex = to;
   }
 
+  const isOriginal = {} as Record<DetailField, boolean>;
+  for (const field of DETAILS) {
+    const text = tidy(field, form[field]);
+    const original = tidy(field, detailText(book, 'original', field, said));
+    isOriginal[field] = text === original;
+    const to = changeTo(text, { original, current: tidy(field, detailText(book, 'current', field, said)) });
+    if (to === undefined) continue;
+    if (field === 'year') {
+      if (to && !/^\d{0,4}$/.test(text)) errors.year = 'Enter a year, or leave it blank.';
+      else change.year = to && { value: text === '' ? null : Number(text) };
+    } else if (field === 'genres' || field === 'moods') change[field] = to && { value: listIn(text) };
+    else change[field] = to;
+  }
+
   const chapters = readNames(names, book);
   if (chapters) change.chapters = chapters;
 
@@ -181,6 +222,60 @@ export function readForm(form: EditForm, names: KeptNames, book: BookForEdit, to
       author: form.author.trim() === book.author.original.trim(),
       series: form.series === (book.series.original?.id ?? NO_SERIES),
       number: number === book.seriesIndex.original,
+      ...isOriginal,
     },
   };
+}
+
+// ------------------------------------------------------------------ what Hardcover has
+
+export interface Choice {
+  field: Exclude<FormField, 'number'>;
+  label: string;
+  /** On Hardcover. */
+  there: string;
+  /** In the sheet; '' for nothing. */
+  here: string;
+}
+
+const LABELS: Record<Choice['field'], string> = {
+  title: 'Title', author: 'Author', narrator: 'Narrator', series: 'Series', year: 'First published', description: 'Description', genres: 'Genres', moods: 'Moods',
+};
+
+/** The series of that name, also one inside another; else a new one. */
+function pickSeries(name: string, book: BookForEdit): Pick<EditForm, 'series' | 'newSeries'> {
+  const same = book.seriesOptions.filter((o) => nameKey(o.title) === nameKey(name));
+  const found = same.find((o) => o.topLevel) ?? same[0];
+  return found ? { series: found.id, newSeries: '' } : { series: NEW_SERIES, newSeries: name };
+}
+
+/** Where Hardcover has something else than the sheet. */
+export function choicesOf(form: EditForm, book: BookForEdit, details: Details): Choice[] {
+  const said = saidText(details);
+  const series = book.seriesOptions.find((o) => o.id === form.series)?.title ?? form.newSeries.trim();
+  const here = { ...form, series: series && [series, form.number.trim() && `book ${form.number.trim()}`].filter(Boolean).join(', ') };
+  const there = { title: details.title ?? '', author: details.author ?? '', series: details.series ?? '', ...said };
+  return (Object.keys(LABELS) as Array<Choice['field']>)
+    .filter((f) => f !== 'narrator' || !book.ebook || book.audioCover)
+    .map((field) => ({ field, label: LABELS[field], there: there[field], here: here[field].trim() }))
+    .filter((c) => c.there !== '' && (c.field === 'series' ? nameKey(c.there) !== nameKey(c.here) : tidy(c.field, c.there) !== tidy(c.field, c.here)));
+}
+
+/** The sheet with what was accepted. */
+export function acceptChoices(form: EditForm, fields: Array<Choice['field']>, book: BookForEdit, details: Details): EditForm {
+  const next = { ...form };
+  const said = saidText(details);
+  for (const field of fields) {
+    if (field === 'title' || field === 'author') next[field] = details[field] ?? '';
+    else if (field === 'series') Object.assign(next, pickSeries(details.inSeries!.name, book), { number: numberText(details.inSeries!.number ?? null) });
+    else next[field] = said[field];
+  }
+  return next;
+}
+
+/** What only shows because Hardcover says so follows it. */
+export function followSaid(form: EditForm, book: BookForEdit, before: SaidText, after: SaidText): EditForm {
+  const next = { ...form };
+  for (const f of DETAILS) if (book.details[f].own === null && form[f] === before[f]) next[f] = after[f];
+  return next;
 }

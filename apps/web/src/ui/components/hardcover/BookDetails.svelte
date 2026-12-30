@@ -2,7 +2,7 @@
   /** Plan 5, part 2: what Hardcover says of the book. */
   import type { Details } from '../../../app/hardcover';
 
-  let { details }: { details: Omit<Details, 'askedOn' | 'bookId' | 'editionId'> } = $props();
+  let { details }: { details: Partial<Details> } = $props();
 
   /** A long description starts closed. */
   const LONG = 280;

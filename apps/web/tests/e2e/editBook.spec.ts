@@ -186,7 +186,7 @@ test('layout: the Resets line up, everything fits and can be touched', async ({ 
     await page.setViewportSize({ width, height: page.viewportSize()!.height });
     const box = async (l: Locator) => (await l.boundingBox())!;
     const resets: Array<{ x: number; width: number; height: number }> = [];
-    for (const [name, label] of [['title', 'Title'], ['author', 'Author'], ['series', 'Series'], ['number', 'Number in series']] as const) {
+    for (const [name, label] of [['title', 'Title'], ['author', 'Author'], ['narrator', 'Narrator'], ['series', 'Series'], ['number', 'Number in series'], ['year', 'First published']] as const) {
       const button = await box(sheet(page).getByRole('button', { name: `Reset ${name}` }));
       const input = await box(sheet(page).getByLabel(label, { exact: true }));
       expect(button.height, name).toBe(input.height);
@@ -221,17 +221,20 @@ test('text fields are at least 16 px on touch, so iPads do not zoom', async ({ p
   const least = info.project.name === 'phone' ? 16 : 14;
   await gotoDemo(page, { hash: '#/library' });
   await openSheet(page);
-  for (const label of ['Title', 'Author', 'Series', 'Number in series']) {
+  for (const label of ['Title', 'Author', 'Series', 'Number in series', 'Description']) {
     const size = await sheet(page).getByLabel(label, { exact: true }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     expect(size, label).toBeGreaterThanOrEqual(least);
   }
 });
 
-test('the whole sheet fits a phone without scrolling, on top of everything', async ({ page }) => {
+test('the sheet is on top of everything, and Save stays in reach while the fields scroll', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
   await openSheet(page);
-  expect(await sheet(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
-  for (const name of ['Close', 'Change cover', 'Save', 'Cancel']) {
+  for (const name of ['Close', 'Change cover', 'Save', 'Cancel', 'to the end', 'Save', 'Cancel']) {
+    if (name === 'to the end') {
+      await sheet(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+      continue;
+    }
     const button = sheet(page).getByRole('button', { name, exact: true });
     expect(
       await button.evaluate((el) => {

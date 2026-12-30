@@ -173,3 +173,52 @@ test('a matched book shows at a glance whether it syncs', async ({ page }, { pro
   await expect(mark).toBeInViewport();
   await page.screenshot({ path: `test-results/hardcover-mark-player-${project.name}.png` });
 });
+
+test('Edit book takes from Hardcover what is ticked, and Details shows it', async ({ page }, { project }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  const edit = page.getByRole('dialog');
+  await menuOf(page, 'The Lantern Road');
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  await edit.getByRole('button', { name: 'Get details from Hardcover' }).click();
+  await connectInSheet(page);
+  await edit.getByRole('button', { name: /The Lantern Road/ }).click();
+  await edit.getByRole('button', { name: /Audiobook, 10h 0m/ }).click();
+
+  const choice = (name: string) => edit.getByRole('checkbox', { name: new RegExp(`^${name}`) });
+  await expect(choice('Series')).toBeChecked();
+  await expect(choice('Description')).toBeChecked();
+  await choice('Moods').uncheck();
+  expect(await edit.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: `test-results/hardcover-choices-${project.name}.png` });
+  await edit.getByRole('button', { name: /^Use \d+ of \d+$/ }).click();
+
+  await expect(edit.getByText('Filled in from Hardcover. Save to keep it.')).toBeVisible();
+  await expect(edit.getByLabel('Series name')).toHaveValue('The Lantern Cycle');
+  await expect(edit.getByLabel(/^Genres/)).toHaveValue('Fantasy, Adventure');
+  await expect(edit.getByLabel(/^Moods/)).toHaveValue('');
+  await edit.getByLabel(/^Genres/).fill('Fantasy, Cosy');
+  await page.screenshot({ path: `test-results/hardcover-edit-${project.name}.png` });
+  await edit.getByRole('button', { name: 'Save' }).click();
+  await expect(edit).toHaveCount(0);
+
+  await expect(page.getByRole('button', { name: 'Open series The Lantern Cycle' })).toBeVisible();
+  await page.getByRole('searchbox').fill('Lantern Road');
+  const book = page.getByRole('button', { name: /^The Lantern Road,/ }).first();
+  await book.click({ button: 'right' });
+  await page.getByRole('button', { name: 'Details' }).click();
+  await expect(edit.getByRole('button', { name: 'The Lantern Cycle, book 1' })).toBeVisible();
+  await expect(edit.getByText('Cosy')).toBeVisible();
+  await expect(edit.getByText('Adventure')).toHaveCount(0);
+  await expect(edit.getByRole('heading', { name: 'Moods' })).toHaveCount(0);
+  await page.screenshot({ path: `test-results/hardcover-edited-${project.name}.png` });
+  await edit.getByRole('button', { name: 'Close' }).click();
+
+  // Asked again there is only what was left out or changed, and Back takes nothing.
+  await book.click({ button: 'right' });
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  await edit.getByRole('button', { name: 'Get details from Hardcover' }).click();
+  await expect(edit.getByRole('checkbox')).toHaveCount(2);
+  await edit.getByRole('button', { name: 'Back' }).click();
+  await edit.getByRole('button', { name: 'Close' }).click(); // nothing changed, so nothing is asked
+  await expect(edit).toHaveCount(0);
+});

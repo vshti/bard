@@ -211,6 +211,4 @@ test('offline, a book that was never read: the row says why it is off', async ({
   await page.getByRole('button', { name: 'Edit book' }).click();
   await expect(sheet(page).getByText("Connect to the internet to load this book's chapters.")).toBeVisible();
   await expect(sheet(page).getByRole('button', { name: /^Chapter names/ })).toBeDisabled();
-  // And the sheet still fits a phone.
-  expect(await sheet(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
 });
