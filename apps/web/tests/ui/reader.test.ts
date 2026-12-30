@@ -979,3 +979,123 @@ describe('“Where was I?”', () => {
     expect(button()).toBeNull();
   });
 });
+
+describe('skimming', () => {
+  const slider = (): HTMLInputElement => screen.getByRole('slider', { name: 'Skim through the book' });
+  /** Drags to this page of the book, from 0. */
+  const drag = async (page: number): Promise<void> => {
+    await fireEvent.pointerDown(slider());
+    await fireEvent.input(slider(), { target: { value: String(page * PAGE_UNITS) } });
+  };
+  const letGo = (): Promise<boolean> => fireEvent.pointerUp(slider());
+  const last = (): TextPlace => view.shown.at(-1)!;
+
+  it('shows the page under the finger, and says which one it is', async () => {
+    await read();
+    await drag(6);
+    expect(line()).toContain('Page 7 of 12');
+    expect(line()).toContain('Two');
+    await vi.waitFor(() => expect(last()).toEqual(at(1, 2)));
+    expect(place.turned).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Stay here' })).toBeNull();
+  });
+
+  it('back leads to the page before all of it, with nothing stored and nothing read', async () => {
+    const pages = { shown: vi.fn(), spoken: vi.fn(), forget: vi.fn(), close: vi.fn() };
+    (h.ctx as Record<string, unknown>).stats = { open: () => pages };
+    start = filed(at(0, 1));
+    await read();
+    pages.shown.mockClear();
+    await drag(6);
+    await vi.waitFor(() => expect(last()).toEqual(at(1, 2)));
+    expect(pages.shown).not.toHaveBeenCalled(); // under the finger nothing is read
+    await letGo();
+    expect(await screen.findByRole('button', { name: 'Stay here' })).toBeInTheDocument();
+    expect(pages.shown).toHaveBeenCalledTimes(1);
+    await drag(9);
+    await letGo();
+    await vi.waitFor(() => expect(last()).toEqual(at(2, 1)));
+    await press('Back to page 2');
+    await vi.waitFor(() => expect(last()).toEqual(at(0, 1)));
+    expect(pages.forget).toHaveBeenCalledTimes(2);
+    expect(place.turned).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /^Back to|^Stay/ })).toBeNull();
+  });
+
+  it('Stay here makes it the place, and never ends the book', async () => {
+    await read();
+    await drag(11);
+    await letGo();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Stay here' }));
+    expect(place.turned).toHaveBeenCalledWith({ place: filed(at(2, 3)), atEnd: false });
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /^Back to|^Stay/ })).toBeNull());
+  });
+
+  it('a page turned there is a place too, and only the way back stays', async () => {
+    await read();
+    await drag(6);
+    await letGo();
+    await screen.findByRole('button', { name: 'Stay here' });
+    await turn(at(1, 3));
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Stay here' })).toBeNull());
+    expect(screen.getByRole('button', { name: 'Back to page 1' })).toBeInTheDocument();
+    expect(place.turned).toHaveBeenCalledWith({ place: filed(at(1, 3)), atEnd: false });
+  });
+
+  it('dragged back to where it began, or called off, it was no look at all', async () => {
+    await read();
+    await drag(6);
+    await vi.waitFor(() => expect(last()).toEqual(at(1, 2)));
+    await fireEvent.input(slider(), { target: { value: '0' } });
+    await letGo();
+    await vi.waitFor(() => expect(last()).toEqual(at(0)));
+    await drag(6);
+    await vi.waitFor(() => expect(last()).toEqual(at(1, 2)));
+    await fireEvent.keyDown(slider(), { key: 'Escape' });
+    await vi.waitFor(() => expect(last()).toEqual(at(0)));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(screen.queryByRole('button', { name: /^Back to|^Stay/ })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('by keys: a page, a chapter, and the end', async () => {
+    await read();
+    for (const key of ['ArrowRight', 'ArrowRight', 'PageUp']) await fireEvent.keyDown(slider(), { key });
+    expect(line()).toContain('Page 5 of 12');
+    await fireEvent.keyDown(slider(), { key: 'End' });
+    await fireEvent.keyDown(slider(), { key: 'Enter' });
+    await vi.waitFor(() => expect(last()).toEqual({ chapter: 2, unit: 4 * PAGE_UNITS - 1 }));
+    await screen.findByRole('button', { name: 'Stay here' });
+  });
+
+  it('a part that is not on this device says so, and leads back all the same', async () => {
+    await read();
+    await drag(6);
+    await vi.waitFor(() => expect(last()).toEqual(at(1, 2)));
+    view.broken = new NotOnDeviceError('three.xhtml');
+    await drag(9);
+    await letGo();
+    await screen.findByText(/isn't on this device yet/);
+    view.broken = null;
+    await press('Back to page 1');
+    await vi.waitFor(() => expect(last()).toEqual(at(0)));
+  });
+
+  it('while the voice speaks it reads on where it was, and the way back is to the narrator', async () => {
+    const said = writable<VoiceState>({ bookId: 'b', playing: false, sentence: null, status: 'ready', speed: 1 });
+    (h.ctx as Record<string, unknown>).voice = { attach: () => () => {}, state: said, spokenNow: () => null };
+    indexEntries.set({ b: { bookId: 'b', partsKey: '', meta: { title: 'The Book' }, ebook: { narrated: true }, parts: [], chapters: [] } } as never);
+    await read();
+    const speak = (page: number) => said.update((s) => ({ ...s, playing: true, sentence: { index: page, place: at(0, page), units: 50 } as never }));
+    speak(0);
+    await drag(6);
+    await vi.waitFor(() => expect(last()).toEqual(at(1, 2)));
+    speak(1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(last()).toEqual(at(1, 2));
+    await letGo();
+    expect(await screen.findByRole('button', { name: 'Back to narrator' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stay here' })).toBeNull();
+    indexEntries.set({});
+  });
+});
