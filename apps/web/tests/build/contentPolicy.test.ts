@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
+import { CLAUDE } from '../../src/core/explain/claude';
 import { GEMINI } from '../../src/core/explain/gemini';
 import { articleOf, define } from '../../src/core/dictionary/wikimedia';
 import { POLICY, windowsPolicy } from '../../build/contentPolicy';
@@ -49,6 +50,6 @@ test('the policy lets Bard ask Hardcover, and show its pictures', () => {
 });
 
 /** Plan 8. */
-test('the policy lets Bard ask Gemini', () => {
-  expect(POLICY.split('; ').find((r) => r.startsWith('connect-src'))).toContain(` ${new URL(GEMINI).origin}`);
+test('the policy lets Bard ask Gemini and Claude', () => {
+  for (const host of [GEMINI, CLAUDE]) expect(POLICY.split('; ').find((r) => r.startsWith('connect-src'))).toContain(` ${new URL(host).origin}`);
 });

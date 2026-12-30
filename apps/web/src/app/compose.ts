@@ -117,7 +117,7 @@ export type AppPlayer = PlatformPlayer & {
 export interface PlatformImpl {
   createStore(): KeyValueStore;
   createAuth(opts: { redirectUri: string; fetchFn?: typeof fetch; navigate?: (url: string) => void }): Auth;
-  /** Plan 8: where this device keeps the reader's Gemini key. */
+  /** Plan 8: where this device keeps the reader's keys for Gemini and Claude, both in this one secret. */
   geminiKey(): SecretStore;
   createDownloads(drive: DriveClient, fileSinks?: FileSinkFactory): Downloads;
   createPlayer(): AppPlayer;
@@ -182,8 +182,8 @@ export interface AppDeps {
   navigate?: (url: string) => void;
   /** Plan 5: the network for hardcover.app (default: the browser's `fetch`). */
   hardcoverFetch?: typeof fetch;
-  /** Plan 8: the network for Google's Gemini (default: the browser's `fetch`). */
-  geminiFetch?: typeof fetch;
+  /** Plan 8: the network for Gemini and Claude (default: the browser's `fetch`). */
+  aiFetch?: typeof fetch;
   /** Clock for sync record timestamps (default: system clock). */
   now?: () => Date;
 }
@@ -526,7 +526,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     fonts: createOwnFonts({ local, remote, mayAsk: () => auth.state() === 'signed-in' && navigator.onLine !== false }),
     dictionary: createDictionary({ local, drive, webFetch: (input, init) => fetch(input, init) }),
     explain: createExplain({
-      fetchFn: (input, init) => (deps.geminiFetch ?? fetch)(input, init),
+      fetchFn: (input, init) => (deps.aiFetch ?? fetch)(input, init),
       secret: platform.geminiKey(),
       local,
       remote,

@@ -314,7 +314,7 @@ export interface AppContext {
   fonts?: OwnFonts;
   /** Plan 4.4: what words mean. */
   dictionary?: Dictionary;
-  /** Plan 8: what a sentence means, by the reader's own Gemini key. */
+  /** Plan 8: what a sentence means, by the reader's own key for Gemini or Claude. */
   explain?: Explain;
   /** Plan 5: the books at hardcover.app. */
   hardcover?: Hardcover;

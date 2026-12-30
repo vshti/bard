@@ -3881,7 +3881,7 @@ i.rest {
   display: flex;
   max-width: 440px;
   padding: 4px;
-  border-radius: 14px;
+  border-radius: 999px;
   background: var(--glass);
 }
 .stats-kinds button {
@@ -4919,6 +4919,12 @@ i.rest {
 .set-key input {
   width: 100%;
   margin-top: 6px;
+}
+
+/* Beside `.stats-kinds`, which looks the same. */
+.explain-who {
+  max-width: 320px;
+  margin: 14px 0;
 }
 
 /* ---- Hardcover (Plan 5) ---- */

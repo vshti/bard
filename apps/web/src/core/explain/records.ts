@@ -2,14 +2,20 @@
  * Plan 8: what Bard keeps of a book's explanations: `explain/<bookId>.json` in Drive. Notes belong to a piece of the
  * text (`from-to`), and talks to a sentence.
  */
-import type { Model } from './gemini';
+import type { Provider } from './asking';
+import type { ClaudeModel } from './claude';
+import type { GeminiModel } from './gemini';
 import type { TextPlace } from '../reading/units';
+
+export type Model = GeminiModel | ClaudeModel;
 
 export interface Note {
   full: string;
   brief: string;
-  /** Google wouldn't have this part. */
+  /** Somebody wouldn't have this part. */
   isBlocked?: true;
+  /** Who; nobody said: Gemini. */
+  by?: Provider | 'both';
 }
 export interface Answer {
   text: string;
@@ -91,6 +97,16 @@ function mergeTalks(a: Talk, b: Talk): Talk {
   return { ...newer, turns: [...(first ? [first] : []), ...all.filter((t) => t.question !== null)] };
 }
 
+/** Who wouldn't have this part. */
+export const refusedBy = (note: Note): Provider | 'both' | null => (note.isBlocked ? (note.by ?? 'gemini') : null);
+export const refusal = (by: Provider | 'both'): Note => ({ full: '', brief: '', isBlocked: true, by });
+
+function mergeNotes(p: Note, q: Note): Note {
+  const [a, b] = [refusedBy(p), refusedBy(q)];
+  if (a && b) return a === b ? (JSON.stringify(p) > JSON.stringify(q) ? p : q) : refusal('both');
+  return JSON.stringify(p) > JSON.stringify(q) ? p : q;
+}
+
 /** Whoever does it, it comes out the same. */
 export function mergeExplained(a: Explained, b: Explained): Explained {
   const join = <T>(x: Record<string, T>, y: Record<string, T>, both: (p: T, q: T) => T): Record<string, T> =>
@@ -98,7 +114,7 @@ export function mergeExplained(a: Explained, b: Explained): Explained {
   return {
     schemaVersion: 1,
     bookId: a.bookId,
-    notes: join(a.notes, b.notes, (p, q) => (JSON.stringify(p) > JSON.stringify(q) ? p : q)),
+    notes: join(a.notes, b.notes, mergeNotes),
     talks: join(a.talks, b.talks, mergeTalks),
   };
 }

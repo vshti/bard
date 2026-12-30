@@ -18,7 +18,7 @@ export const POLICY = [
   // Covers found on the web: Open Library sends them on to the Internet Archive. Words: Wiktionary and Wikipedia. Hardcover: `api.` answers, `assets.` has the pictures.
   "img-src 'self' blob: data: https://covers.openlibrary.org https://archive.org https://*.archive.org https://upload.wikimedia.org https://thumb.wikimedia.org https://*.hardcover.app",
   "media-src 'self' blob:",
-  "connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://en.wiktionary.org https://*.wikipedia.org https://api.hardcover.app https://generativelanguage.googleapis.com",
+  "connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://en.wiktionary.org https://*.wikipedia.org https://api.hardcover.app https://generativelanguage.googleapis.com https://api.anthropic.com",
   'frame-src blob:',
   "object-src 'none'",
   "base-uri 'none'",
