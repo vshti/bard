@@ -408,6 +408,8 @@ export class PlayerController {
   private chapterIndex = 0;
   private playing = false;
   private speed = 1;
+  /** The player is faster than `speed` for now. */
+  private hurried = false;
   private finished = false;
   /** Finding #6: false while a prompt decides where this book resumes. */
   private positionKnown = true;
@@ -2184,11 +2186,23 @@ export class PlayerController {
     else if (this.mayCommand) void Promise.resolve(set).then(() => this.hold && this.want({ speed }));
   }
 
+  /**
+   * Plan 6.1: plays faster while a finger is held; null when it lifts. The book's speed stays what it is, and is all
+   * that is shown and saved. False when nothing plays that could be faster.
+   */
+  hurry(rate: number | null): boolean {
+    if (rate === null ? !this.hurried : this.hold || !this.playing) return false;
+    this.hurried = rate !== null;
+    this.player.setRate(rate ?? this.speed);
+    return true;
+  }
+
   /** The speed of a place, or the user's. Resolves once the player was told, or could not be. */
   private useSpeed(rate: number): unknown {
     const clamped = Math.min(Math.max(rate, 0.5), 3.0);
     this.speed = Math.round(clamped * 10) / 10;
     if (this.hold) return;
+    this.hurried = false;
     const set: unknown = this.player.setRate(this.speed);
     this.pushState();
     return set;

@@ -40,7 +40,7 @@ export const SETUP_DRAFT_KEY = 'setup-key-draft';
 /** Plan 1.3 Task 0: player preferences stored in localStorage. */
 export const PLAYER_CONTROLS_KEY = 'bard-player-controls';
 export const ANIMATED_PLAYER_KEY = 'bard-animated-player';
-export const TAP_HINT_KEY = 'bard-tap-hint-count';
+export const TAP_HINT_KEY = 'bard-tap-hint-count-2';
 /** Plan 1.4 Task 5: which player background this device shows. */
 export const PLAYER_BACKGROUND_KEY = 'bard-player-background';
 /** Plan 1.5 Task 4: whether the player keeps this device's screen on. */
