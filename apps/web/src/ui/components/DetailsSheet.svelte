@@ -65,8 +65,8 @@
     return Object.values(own).some((v) => v !== undefined) ? own : null;
   });
   const similar = $derived(
-    hardcover && book
-      ? similarBooks({ library: $library, index: $indexEntries }, book, (bookId) => hardcover.stateOf($links[bookId], undefined).details, (bookId) => $progressByBook[bookId]?.finished ?? false)
+    book
+      ? similarBooks({ library: $library, index: $indexEntries }, book, (bookId) => saidOf($indexEntries[bookId], hardcover?.stateOf($links[bookId], undefined).details), (bookId) => $progressByBook[bookId]?.finished ?? false)
       : null,
   );
   const isMatched = $derived(!!there?.match);
