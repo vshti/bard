@@ -140,6 +140,8 @@ describe('order', () => {
     expect(sorted(s, 'progress', true).slice(-3)).toEqual(['frost', 'thaw', 'kindling']); // those not begun are first
     const marked = { ...progress, lantern: { ...rec('lantern', 0, true, '2026-12-09T00:00:00Z'), listenedAt: '1970-01-01T00:00:00.000Z' } };
     expect(sorted(state({ progress: marked }), 'opened').slice(0, 3)).toEqual(['thaw', 'kindling', 'frost']);
+    const reset = { ...progress, lantern: { ...rec('lantern', 0, false, '2026-12-09T00:00:00Z'), partFileId: '' } };
+    expect(sorted(state({ progress: reset }), 'opened').slice(0, 3)).toEqual(['thaw', 'kindling', 'frost']);
   });
 
   it('is kept as text, and what cannot be read is no order', () => {

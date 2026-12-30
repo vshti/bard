@@ -14,6 +14,7 @@
     ['Late nights', 'A day ends at 4 AM, so reading past midnight stays with the evening.'],
     ['Two devices', 'Each keeps its own list, and Bard adds them up. The same minutes on two devices count once.'],
     ['Hidden books', 'Their time counts, their names don’t show.'],
+    ['Reset progress', 'What you did stays. The book starts a second round of its own.'],
   ];
 </script>
 

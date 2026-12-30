@@ -138,6 +138,14 @@ class LookFirstTest {
         assertTrue(drive.requests.none { it.isWrite })
     }
 
+    /** Reset elsewhere: Play begins the book anew. */
+    @Test fun goesToTheStartWhenTheBookWasResetElsewhere() = runTest {
+        val start = theirs().copy(partFileId = "", partOffsetMs = 0, bookPositionMs = 0)
+        val phone = away()
+        drive.put(start)
+        assertEquals(0L, phone.moves().to.bookPositionMs)
+    }
+
     /** What is heard from here on is later than all it has read (R17). */
     @Test fun remembersTheTimesItRead() = runTest {
         val phone = away()
@@ -379,7 +387,7 @@ class LookFirstTest {
     }
 
     @Test fun aBookThatWasOnlyMarkedHasNoPlace() = runTest {
-        val marked = theirs("f1", 0, NOON).copy(partFileId = "", bookPositionMs = 0)
+        val marked = theirs("f1", 0, 0).copy(partFileId = "", bookPositionMs = 0)
         for (phone in listOf(phone().also { it.handOver(handoff()) }, away())) {
             drive.put(marked)
             assertEquals(Look.Stay, phone.looks())

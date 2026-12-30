@@ -12,7 +12,7 @@
   import { fileFacts, lengthText, pathIn, relatedBooks, saidOf } from '../bookFacts';
   import { statusName } from '../hardcoverText';
   import { dropLeftStep, historyStep } from '../historyStep';
-  import { bookStatusText, progressOf } from '../libraryView';
+  import { bookStatusText, isBegun, progressOf } from '../libraryView';
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
   import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, hiddenBooks, indexEntries, library, shownLibrary, openAndShow, progressByBook, statusOf } from '../stores/app';
@@ -181,11 +181,33 @@
       void openAndShow(shown, as ? { as } : {});
     });
   }
+  let resetError = $state('');
+  let resetting = $state(false);
+  /** The sheet stays until it is done, and then makes way for the bar with Undo. */
+  async function reset(bookId: string): Promise<void> {
+    if (resetting) return;
+    resetting = true;
+    resetError = '';
+    try {
+      await getAppContext()?.services.resetProgress(bookId);
+      if (id === bookId) close();
+    } catch {
+      resetError = "Couldn't reset this book. Try again.";
+    } finally {
+      resetting = false;
+    }
+  }
+  /** Its page has the place then, and would store it again. */
+  const isRead = $derived.by(() => {
+    const route = parseRoute(location.hash);
+    return id !== null && route.name === 'read' && route.bookId === id;
+  });
   const isHidden = $derived(id !== null && $hiddenBooks.has(id));
   let failed = $state(false);
   $effect(() => {
     void id;
     failed = false;
+    resetError = '';
   });
   /** A hidden book's sheet closes, for the page to show Undo. One brought back stays open: it can be played now. */
   async function setHidden(bookId: string, hidden: boolean): Promise<void> {
@@ -267,11 +289,15 @@
           <button onclick={() => toStatus(book.id)}><Icon name="bookmark" size={16} /> {there?.shelf ? `Status: ${statusName(there.shelf.status)}` : 'Reading status'}</button>
         {/if}
         <button onclick={() => toEdit(book.id)}><Icon name="edit" size={16} /> Edit</button>
+        {#if isBegun(record) && !isRead}
+          <button disabled={resetting} onclick={() => void reset(book.id)}><Icon name="refresh" size={16} /> {resetting ? 'Resetting…' : 'Reset progress'}</button>
+        {/if}
         {#if !isHidden && !isUnder}
           <button onclick={() => void setHidden(book.id, true)}><Icon name="eye-off" size={16} /> Hide</button>
         {/if}
       </div>
 
+      {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
       {#if failed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 
       {#if counted}<BookStatsShort stats={counted} {marks} onAll={() => void showStats(true)} />{/if}

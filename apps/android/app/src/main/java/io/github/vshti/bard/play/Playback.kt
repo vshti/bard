@@ -287,9 +287,12 @@ class Playback(
             }
         }
 
-    /** As [shown], and also while the screens have the place and nothing is loaded yet. */
+    /**
+     * As [shown], and also while the screens have the place and nothing is loaded yet. Not a book that was reset,
+     * until it plays again: it counts as never begun.
+     */
     val lastBook: Pair<HandedBook, Spot>?
-        get() = shown ?: keep.state?.takeUnless { it.forgets }?.let { stored ->
+        get() = if (!wants && keep.state?.isReset == true) null else shown ?: keep.state?.takeUnless { it.forgets }?.let { stored ->
             stored.handoff?.let { it.book to spotOf(Next(it, stored.goTo ?: stored.place, chosen = false)) }
         }
 
@@ -617,7 +620,9 @@ class Playback(
         }
     }
 
-    private fun HeardPlace.isAt(place: Place?) = place != null && place.partFileId == fileIds[partIndex] &&
+    /** The start of a book that was reset names no file. */
+    private fun HeardPlace.isAt(place: Place?) = place != null &&
+        (place.partFileId == fileIds[partIndex] || (place.partFileId == "" && place.bookPositionMs <= 0 && partIndex == 0)) &&
         abs((place.partOffsetMs ?: 0) - offsetMs) <= SAME_SAVE_MS
 
     // ---- the place

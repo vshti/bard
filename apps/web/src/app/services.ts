@@ -8,8 +8,10 @@ import { get } from 'svelte/store';
 import type { EditChange } from '../core/library/edits';
 import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
-import type { FilePlace } from '../core/sync/place';
-import type { Bookmark } from '../core/sync/records';
+import { filePlaceOf, type FilePlace } from '../core/sync/place';
+import { pickLatest } from '../core/sync/latest';
+import { entryOf, listenedAtOf, timeOf, type Bookmark, type ProgressRecord } from '../core/sync/records';
+import { onceStored } from '../core/sync/syncEngine';
 import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
@@ -18,6 +20,7 @@ import { audioCoverId, detailsId, editsOfBook, splitChange } from '../core/libra
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { dropUnpinned } from '../core/reading/ebookFiles';
+import { roundOf } from '../core/stats/marks';
 import { bookForEdit, type BookForEdit, type DetailField } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
@@ -27,6 +30,7 @@ import {
   justHidden,
   library,
   progressByBook,
+  resetDone,
   signOutState,
   type AppContext,
   type ConflictEntry,
@@ -61,6 +65,13 @@ const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EXTRA_PREFIX];
 export interface AppServices {
   /** Does nothing for an ebook: no place is written for one. */
   markFinished(bookId: string, finished: boolean): Promise<void>;
+  /**
+   * The book counts as never begun from now on, on all devices. Its bookmarks, its edits and what Hardcover has stay.
+   * `resetDone` holds the way back. Works without a connection; rejects, with nothing changed, when it can't be stored.
+   */
+  resetProgress(bookId: string): Promise<void>;
+  /** Back to where the book was before its reset. */
+  undoReset(): Promise<void>;
   /** Resolves the open conflict with the chosen entry, then plays from it. */
   chooseConflict(choice: ConflictEntry): Promise<void>;
   /** Plan 1.5 Task 3: back to the position before Bard's last automatic move. */
@@ -162,6 +173,64 @@ export function createServices(ctx: AppContext): AppServices {
     return list.filter((b) => !b.deleted);
   };
 
+  /** Pauses the book if it is the open one, and tells its latest place on any device; null when it has none. */
+  const stopAndFind = async (bookId: string): Promise<{ place: FilePlace; finished: boolean } | null> => {
+    if (ctx.handover) await ctx.handover.ready();
+    if (ctx.controller.currentBookId === bookId) await ctx.controller.pausePlaying();
+    const found = await ctx.sync.open(bookId);
+    let latest = null;
+    let finished = false;
+    if (found.kind === 'ok') {
+      latest = entryOf(found.record);
+      finished = found.record.finished;
+    } else if (found.kind !== 'none') {
+      latest = pickLatest(found, ctx.sync.deviceId, ctx.reading.partsOf(bookId)).latest;
+      const isLocal = found.kind === 'other-device' && !!found.local && listenedAtOf(found.local) === latest.listenedAt;
+      finished = found.kind === 'conflict' ? found.record.finished : (isLocal ? found.local! : found.remote).finished;
+    }
+    // A page that was turned without a connection is in no record yet.
+    const held = await ctx.local.get<{ place: FilePlace; finished: boolean; at: string }>(heldKey(bookId));
+    if (held?.place && (!latest || timeOf(held.at) > timeOf(latest.listenedAt))) return { place: filePlaceOf(held.place), finished: held.finished };
+    return latest && { place: filePlaceOf(latest), finished };
+  };
+
+  /** Stores this place as the user's own choice, and brings the player there if it has the book. */
+  const goTo = async (bookId: string, place: FilePlace, finished: boolean, over = false): Promise<void> => {
+    const { controller, sync } = ctx;
+    const { returns } = await sync.standing(bookId);
+    const record = await onceStored((stored: (r: ProgressRecord) => void) => sync.resolve(bookId, place, { asked: { returns }, mark: finished, over }, stored));
+    await ctx.local.del(heldKey(bookId)); // else pages turned without a connection would bring it back
+    const { opened } = controller;
+    if (controller.currentBookId === bookId && opened) {
+      const isThere = await controller.openHere(opened.book, opened.entry, record).catch(() => false);
+      // It is stored. A player that stayed at the old place would go on there, so it loads the book anew.
+      if (!isThere && controller.currentBookId === bookId && !controller.isAt(record)) await controller.open(opened.book, opened.entry).catch(() => {});
+    }
+    void ctx.requestFlush();
+  };
+
+  /** One reset or Undo at a time: a second tap must not take the first one's result for the place to come back to. */
+  let resets: Promise<unknown> = Promise.resolve();
+  const inTurn = (run: () => Promise<void>): Promise<void> => {
+    const turn = resets.then(run);
+    resets = turn.catch(() => {});
+    return turn;
+  };
+
+  /** Plan 8: the statistics begin a round of their own with a reset. Resolves to the round before; never rejects. */
+  const beginRound = async (bookId: string, round: number | null): Promise<number | null> => {
+    try {
+      const before = roundOf(await ctx.stats.store.marks(), bookId) || null;
+      await ctx.stats.store.mark(bookId, { round });
+      void ctx.stats.sync();
+      return before;
+    } catch (err) {
+      console.warn('bard statistics: could not store the reset', err);
+      return null;
+    }
+  };
+  let roundBefore: number | null = null;
+
   const scanLibraryFolder = async (id: string): Promise<void> => {
     if (get(folderScans)[id] !== undefined) return;
     const count = (done: number): void => folderScans.update((s) => ({ ...s, [id]: done }));
@@ -191,6 +260,31 @@ export function createServices(ctx: AppContext): AppServices {
       }
       void ctx.requestFlush();
     },
+
+    resetProgress: (bookId) =>
+      inTurn(async () => {
+        const before = await stopAndFind(bookId);
+        if (!before) return;
+        await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false, true);
+        // From the start there is nothing to come back to, and an Undo that is still offered stays.
+        if (!before.finished && before.place.bookPositionMs <= 0) return;
+        roundBefore = await beginRound(bookId, Date.now());
+        justHidden.set(null); // the bar tells of what was done last
+        resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
+      }),
+
+    undoReset: () =>
+      inTurn(async () => {
+        const done = get(resetDone);
+        if (!done) return;
+        const now = await stopAndFind(done.bookId);
+        // Begun again meanwhile, here or on another device: that place is newer, and stays.
+        if (now && !now.finished && now.place.bookPositionMs <= 0) {
+          await goTo(done.bookId, done.place, done.finished);
+          await beginRound(done.bookId, roundBefore);
+        }
+        resetDone.update((shown) => (shown === done ? null : shown));
+      }),
 
     chooseConflict: (choice) => ctx.controller.chooseEntry(choice),
 
