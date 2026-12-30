@@ -10,6 +10,8 @@ test('takes the most named genres and moods, and gives nothing of the story away
   const d = await detailsOf(
     answering({
       books_by_pk: {
+        title: 'The Lantern Road',
+        cached_contributors: [{ author: { name: 'Ada' }, contribution: null }, { author: { name: 'Bo' }, contribution: 'Author' }, { author: { name: 'Tom' }, contribution: 'Translator' }],
         description: '<p>A lamp &amp; a road.</p><p>It&#39;s dark.</p>',
         release_year: 2021,
         rating: 4.25,
@@ -23,7 +25,7 @@ test('takes the most named genres and moods, and gives nothing of the story away
     1012,
     '2026-12-30',
   );
-  expect(d).toEqual({ bookId: 101, editionId: 1012, description: "A lamp & a road.\n\nIt's dark.", genres: ['Adventure', 'Fantasy'], moods: ['dark'], series: 'The Lantern Cycle, book 2', rating: 4.25, ratings: 12, year: 2021, narrators: ['Nia'], askedOn: '2026-12-30' });
+  expect(d).toEqual({ bookId: 101, editionId: 1012, description: "A lamp & a road.\n\nIt's dark.", genres: ['Adventure', 'Fantasy'], moods: ['dark'], title: 'The Lantern Road', author: 'Ada, Bo', inSeries: { name: 'The Lantern Cycle', number: 2 }, series: 'The Lantern Cycle, book 2', rating: 4.25, ratings: 12, year: 2021, narrators: ['Nia'], askedOn: '2026-12-30' });
   expect(readDetails(JSON.parse(JSON.stringify(d)))).toEqual(d);
 });
 
