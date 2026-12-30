@@ -23,6 +23,7 @@
   let {
     book,
     shape = 'own',
+    note = undefined,
     onOpen,
     onMenu,
     onPressStart,
@@ -30,6 +31,8 @@
   }: {
     book: Book;
     shape?: 'own' | 'tall';
+    /** Shown in place of its status. */
+    note?: string;
     onOpen: (book: Book) => void;
     onMenu: (book: Book, el?: HTMLElement) => void;
     onPressStart: (book: Book) => void;
@@ -77,7 +80,7 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
-  aria-label={`${book.title}, ${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}${$syncSigns[book.id] ? `, ${$syncSigns[book.id]!.text}` : ''}`}
+  aria-label={`${book.title}, ${note ? `${note}, ` : ''}${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}${$syncSigns[book.id] ? `, ${$syncSigns[book.id]!.text}` : ''}`}
 >
   <CoverArt bookId={book.id} title={book.title} {shape} {ebook} class="cover">
     {#if ebook}
@@ -104,5 +107,5 @@
     {/if}
   </CoverArt>
   <span class="tile-title">{book.title}</span>
-  <span class="tile-sub">{caption}</span>
+  <span class="tile-sub">{note || caption}</span>
 </button>

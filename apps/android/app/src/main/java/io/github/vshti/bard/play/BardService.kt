@@ -97,6 +97,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
         },
         stayAwake = { if (it) awake.acquire(AWAKE_MS) else if (awake.isHeld) awake.release() },
         slices = slices,
+        naps = napsOf(app),
     ).also {
         shared = it
         painter = WidgetPainter(app, it).also(it::add)
@@ -147,6 +148,10 @@ class BardService : MediaLibraryService(), PlaybackListener {
             sharedPainter(context).changed()
         }
     }
+    /** The screen goes off soon after the last touch, by itself or by its button. */
+    private val touch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = playback.touched()
+    }
     private val lyre by lazy { jpegOf(BitmapFactory.decodeResource(resources, R.drawable.launcher_art)) }
 
     override fun onCreate() {
@@ -185,6 +190,8 @@ class BardService : MediaLibraryService(), PlaybackListener {
         ContextCompat.registerReceiver(
             this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        val touches = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_USER_PRESENT) }
+        ContextCompat.registerReceiver(this, touch, touches, ContextCompat.RECEIVER_NOT_EXPORTED)
         changed()
     }
 
@@ -231,6 +238,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
     override fun onDestroy() {
         playback.remove(this)
         unregisterReceiver(screenOn)
+        unregisterReceiver(touch)
         scope.cancel()
         session.player.release()
         session.release()

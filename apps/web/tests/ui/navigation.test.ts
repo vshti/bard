@@ -59,6 +59,7 @@ function makeCtx(canSetVolume: boolean) {
       setSleepTimer: vi.fn(),
       setVolume: vi.fn(),
       nextChapter: vi.fn(async () => {}),
+      touched: vi.fn(),
       previousChapter: vi.fn(async () => {}),
       setVisualizer: vi.fn(),
       readFrequency: vi.fn((into: Uint8Array) => {

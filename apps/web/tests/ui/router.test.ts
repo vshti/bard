@@ -68,3 +68,9 @@ describe('parseRoute', () => {
     expect(parseRoute('#/settings/folders')).toEqual({ name: 'folders' });
   });
 });
+
+it('the library can be opened at the books that were not begun', () => {
+  expect(parseRoute('#/library/notStarted')).toEqual({ name: 'library', filter: 'notStarted' });
+  expect(parseRoute('#/library')).toEqual({ name: 'library' });
+  expect(parseRoute('#/library/else')).toEqual({ name: 'library' });
+});

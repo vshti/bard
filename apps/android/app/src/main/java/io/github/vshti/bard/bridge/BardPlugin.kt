@@ -202,6 +202,7 @@ class BardPlugin : Plugin() {
     @PluginMethod fun setVolume(call: PluginCall) = carryOut(call, calls::setVolume)
     @PluginMethod fun setEffects(call: PluginCall) = carryOut(call, calls::setEffects)
     @PluginMethod fun setSleep(call: PluginCall) = carryOut(call, calls::setSleep)
+    @PluginMethod fun takeNap(call: PluginCall) = answer(call) { calls.takeNap() }
 
     // ---- the place
 

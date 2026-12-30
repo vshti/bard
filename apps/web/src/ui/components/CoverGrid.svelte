@@ -24,7 +24,19 @@
     grouped = false,
     seriesIds = undefined,
     shape = 'own',
-  }: { books?: Book[]; grouped?: boolean; seriesIds?: string[]; shape?: 'own' | 'tall' } = $props();
+    notes = undefined,
+    row = $bindable(null),
+    onScroll = undefined,
+  }: {
+    books?: Book[];
+    grouped?: boolean;
+    seriesIds?: string[];
+    shape?: 'own' | 'tall';
+    /** Plan 7: one row that scrolls sideways, with these below the titles by the book's id. */
+    notes?: Record<string, string | undefined>;
+    row?: HTMLElement | null;
+    onScroll?: () => void;
+  } = $props();
 
   /** Of square covers, on a very wide window. */
   const MOST_IN_A_ROW = 20;
@@ -143,7 +155,7 @@
   const menuSeriesObj = $derived(menuSeries ? $library.series[menuSeries.id] : undefined);
 </script>
 
-<div class={['grid', shape === 'tall' && 'grid-tall']}>
+<div class={notes ? 'shelf-row' : ['grid', shape === 'tall' && 'grid-tall']} bind:this={row} onscroll={onScroll}>
   {#each tiles as tile (tile.key)}
     {#if tile.kind === 'series'}
       <SeriesTile
@@ -157,6 +169,7 @@
       <BookTile
         book={tile.book}
         {shape}
+        note={notes?.[tile.book.id]}
         onOpen={tileClick}
         onMenu={(book, el) => bookMenu(book, el)}
         onPressStart={pressStart}
@@ -164,7 +177,7 @@
       />
     {/if}
   {/each}
-  {#if shape === 'own'}
+  {#if shape === 'own' && !notes}
     {#each { length: MOST_IN_A_ROW } as _}<span class="grid-rest" aria-hidden="true"></span>{/each}
   {/if}
 </div>

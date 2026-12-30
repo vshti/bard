@@ -563,8 +563,24 @@ select {
   font-size: 14px;
 }
 
+/* How far it is. It has its place before that is known. */
+.hero-line {
+  width: min(100%, 260px);
+  height: 4px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--glass-strong);
+}
+
+.hero-line > span {
+  display: block;
+  height: 100%;
+  background: var(--tint-accent);
+}
+
 .hero-play {
-  margin-top: 12px;
+  margin-top: 14px;
   background: var(--text);
   color: #14121f;
   border-color: transparent;
@@ -675,6 +691,91 @@ select {
 
 .grid-tall > .tile {
   margin-bottom: 0;
+}
+
+/* Plan 7: a shelf of Home. All covers are equally high, each as wide as it is. */
+.shelf {
+  margin-bottom: 8px;
+}
+
+.shelf-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+.shelf-head .section-head {
+  flex: 1;
+  margin: 0;
+}
+
+.shelf-all {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.shelf-turn {
+  display: none;
+}
+
+.shelf-turn.always {
+  display: flex;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shelf-turn {
+    display: flex;
+  }
+}
+
+.shelf-turn button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+}
+
+.shelf-turn button[aria-disabled='true'] {
+  opacity: 0.3;
+}
+
+.shelf-row {
+  --high: 136px;
+  --left: calc(16px + env(safe-area-inset-left, 0px)); /* as in .content */
+  --right: calc(16px + env(safe-area-inset-right, 0px));
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  /* To the edges of the page, and room for the covers' shadow. */
+  margin: 0 calc(-1 * var(--right)) 0 calc(-1 * var(--left));
+  padding: 4px var(--right) 18px var(--left);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.shelf-row .tile-sub {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.shelf-row > .tile {
+  flex: none;
+  width: calc(var(--high) * var(--shape));
 }
 
 .tile {
@@ -817,7 +918,7 @@ select {
 }
 
 /* A narrow tile: two lines hold most titles. */
-.grid .tile-title {
+:is(.grid, .shelf-row) .tile-title {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1213,6 +1314,13 @@ select {
     --least: 160px;
     --below: 26px;
     column-gap: 20px;
+  }
+
+  .shelf-row {
+    --high: 168px;
+    --left: 20px;
+    --right: calc(36px + env(safe-area-inset-right, 0px));
+    gap: 20px;
   }
 
   .grid-tall {
@@ -3370,6 +3478,11 @@ html.sheet-open {
   vertical-align: -2px;
 }
 
+.hero-mark {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+
 .player-mark.hc-mark-off {
   color: inherit;
 }
@@ -3747,6 +3860,40 @@ a.button.hc-main {
   .app-shell.player-open .moved-bar {
     top: calc(64px + env(safe-area-inset-top, 0px));
   }
+}
+
+/* Plan 6.2: "Fell asleep?" has two ways to go, under the question. */
+.moved-bar.nap-bar {
+  flex-wrap: wrap;
+  padding: 6px 6px 6px 18px;
+}
+
+.nap-bar .moved-text {
+  flex: 1 1 calc(100% - 60px);
+}
+
+.nap-bar:not(:has(.nap-way)) .moved-text {
+  flex: 1 1 auto;
+}
+
+.nap-bar .moved-close {
+  order: 1;
+}
+
+.nap-bar .nap-way {
+  order: 2;
+  flex: 1 1 0;
+  padding: 0 12px;
+  border: 1px solid var(--glass-border);
+  color: var(--tint-accent);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nap-way span {
+  color: var(--text-dim);
+  font-weight: 400;
 }
 
 /* Two lines at most, so a long device name never pushes the buttons away. */
