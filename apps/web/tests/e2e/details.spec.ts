@@ -150,3 +150,30 @@ test('from a book to another one, which plays, and from the player', async ({ pa
   await page.goBack(); // what is said while a book gets ready stands on Home
   await expect(page.locator('.hero')).toBeVisible();
 });
+
+test('books that feel similar, by the moods Hardcover knows', async ({ page }, { project }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await detailsFromMenu(page, 'The Lantern Road');
+  await expect(sheet(page).getByRole('region', { name: /^Similar/ })).toHaveCount(0);
+  await sheet(page).getByRole('button', { name: 'Close' }).click();
+  const status = page.getByRole('dialog'); // its name changes with its page
+  for (const [title, version] of [['The Lantern Road', /Audiobook, 10h 0m/], ['Tidewater', /200 pages/]] as const) {
+    await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click({ button: 'right' });
+    await page.getByRole('navigation', { name: `Actions for ${title}` }).getByRole('button', { name: 'Reading status' }).click();
+    if (title === 'The Lantern Road') await status.getByRole('button', { name: 'Connect to Hardcover' }).click();
+    await status.getByRole('button', { name: new RegExp(title) }).click();
+    await status.getByRole('button', { name: version }).click();
+    await expect(status.getByRole('region', { name: 'From Hardcover' })).toContainText('hopeful');
+    await status.getByRole('button', { name: 'Close' }).click();
+    await expect(status).toHaveCount(0);
+  }
+  await detailsFromMenu(page, 'The Lantern Road');
+  const row = sheet(page).getByRole('region', { name: 'Similar in mood' });
+  await expect(row.getByRole('button')).toHaveCount(1);
+  await row.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/similar-${project.name}.png` });
+  await row.getByRole('button', { name: 'Details of Tidewater, hopeful, dark' }).click();
+  await expect(sheet(page).getByRole('heading', { name: 'Tidewater' })).toBeVisible();
+  await expect(sheet(page).getByRole('region', { name: 'Similar in mood' }).getByRole('button', { name: 'Details of The Lantern Road, hopeful, dark' })).toBeVisible();
+  expect(await sheet(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
