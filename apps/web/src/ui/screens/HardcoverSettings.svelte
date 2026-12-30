@@ -7,8 +7,8 @@
   const { account, signedOut } = $derived(hardcover);
 </script>
 
-<section class="card">
-  <h2>Hardcover</h2>
+<section class="set-part">
+  <h3>Hardcover</h3>
   {#if $account}
     <div class="set-dict">
       <span class="set-label">Connected as {$account.name}</span>

@@ -1,7 +1,7 @@
 /** Plan 4.2 Task 6: looking up another part of the book, and the way back. */
 import { expect, test } from '@playwright/test';
 import { gotoDemo } from './helpers';
-import { keptUnits, openEbook, pageText, showBars, still, tapInBook } from './readerHelpers';
+import { closeSide, keptUnits, openEbook, pageText, showBars, still, tapInBook, toPart } from './readerHelpers';
 
 test('contents, and back: the place is the old one until a page is turned', async ({ page }) => {
   await gotoDemo(page);
@@ -14,6 +14,7 @@ test('contents, and back: the place is the old one until a page is turned', asyn
   await page.getByRole('button', { name: 'Contents' }).click();
   await expect(page.locator('.reader-row.current')).toContainText('The Harbour Clock');
   await page.getByRole('button', { name: /The House on Tanner Street/ }).click();
+  await closeSide(page);
   await expect.poll(() => pageText(page)).toContain('[7.1]');
   const back = page.getByRole('button', { name: /^Back to page \d+$/ });
   await expect(back).toBeVisible();
@@ -24,8 +25,7 @@ test('contents, and back: the place is the old one until a page is turned', asyn
   await expect(back).toHaveCount(0);
 
   // With a page turned there, the way back stores the old page again.
-  await page.getByRole('button', { name: 'Contents' }).click();
-  await page.getByRole('button', { name: /The House on Tanner Street/ }).click();
+  await toPart(page, /The House on Tanner Street/);
   await expect.poll(() => pageText(page)).toContain('[7.1]');
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => keptUnits(page, 'demo-paper-compass')).toBeGreaterThan(units! * 3);
@@ -45,6 +45,7 @@ test('search: accents, the word marked on its page, words kept', async ({ page }
   const hit = page.locator('.reader-hit').first();
   await expect(hit.locator('b')).toHaveText('Señora Álv');
   await hit.click();
+  await closeSide(page);
   await expect.poll(() => pageText(page)).toContain('Señora Álvarez');
   const marked = await page.evaluate(() => {
     const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { getContents(): Array<{ doc: Document }> };
@@ -57,7 +58,8 @@ test('search: accents, the word marked on its page, words kept', async ({ page }
   await expect(page.locator('.reader-hit').first()).toBeVisible();
   await box.fill('zzzz');
   await expect(page.getByText('Nothing found')).toBeVisible();
-  await page.goBack();
+  if (await page.getByRole('dialog').isVisible()) await page.goBack();
+  else await box.press('Escape');
   await expect(box).toHaveCount(0);
   await expect(page.locator('.reader')).toBeVisible();
 });
@@ -65,8 +67,7 @@ test('search: accents, the word marked on its page, words kept', async ({ page }
 test('a link to a note and back, one out of Bard, and the map', async ({ page }, info) => {
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
-  await page.getByRole('button', { name: 'Contents' }).click();
-  await page.getByRole('button', { name: /The First Crossing/ }).click();
+  await toPart(page, /The First Crossing/);
   await expect.poll(() => pageText(page)).toContain('Marit untied');
   await tapInBook(page, 'a#ref1');
   await page.getByRole('button', { name: 'Go to the note' }).click();
@@ -86,8 +87,7 @@ test('a link to a note and back, one out of Bard, and the map', async ({ page },
   await page.keyboard.press('Escape');
   await expect(picture).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Contents' }).click();
-  await page.getByRole('button', { name: /^Fog/ }).click();
+  await toPart(page, /^Fog/);
   await expect.poll(() => pageText(page)).toContain('Marit untied');
   await page.keyboard.press('End');
   await expect.poll(() => pageText(page)).toContain('example.com');

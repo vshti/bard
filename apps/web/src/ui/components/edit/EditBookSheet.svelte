@@ -342,7 +342,7 @@
   {#if choosing}{@render noticeOf(choosing)}{/if}
 {/snippet}
 
-<Sheet bind:this={sheet} open title={naming ? 'Chapter names' : asking ? 'From Hardcover' : choosing === audio ? 'Change audiobook cover' : choosing ? 'Change cover' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
+<Sheet bind:this={sheet} open side title={naming ? 'Chapter names' : asking ? 'From Hardcover' : choosing === audio ? 'Change audiobook cover' : choosing ? 'Change cover' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
   <div class={asking ? undefined : 'edit-book'}>
     {#if !naming && !asking}<input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => chooseFile(e.currentTarget)} />{/if}
     {#if loadFailed}

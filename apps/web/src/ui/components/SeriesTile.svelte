@@ -2,6 +2,7 @@
   import { coverLooks, coverUrls, library } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { ownShape } from '../coverLook';
+  import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
 
   // One tile for a whole series (mockup §2): stacked-cover hint, title, book count.
@@ -61,9 +62,9 @@
   }
 </script>
 
+<div class="tile-cell" style:--shape={shape.toFixed(4)}>
 <button
   class="tile series-tile"
-  style:--shape={shape.toFixed(4)}
   bind:this={tileEl}
   onclick={open}
   oncontextmenu={(e) => {
@@ -90,3 +91,6 @@
   <span class="tile-title">{title}</span>
   <span class="tile-sub">{countText}</span>
 </button>
+  <!-- Plan 10: what a long press and a right click open, in sight. -->
+  <span class="tile-end"><button class="tile-more" aria-label={`Actions for ${title}`} aria-haspopup="dialog" onclick={(e) => onMenu?.(id, e.currentTarget)}><Icon name="more" size={18} /></button></span>
+</div>

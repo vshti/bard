@@ -69,13 +69,13 @@ test('the library uses the space on a wide window', async ({ page }) => {
   expect((await page.locator('.content').boundingBox())!.width).toBeLessThanOrEqual(1600);
 });
 
-test('the player bar starts at the rail', async ({ page }) => {
+test('the player bar floats beside the rail', async ({ page }) => {
   await gotoDemo(page);
   await openBook(page, 'The Lantern Road');
   await page.evaluate(() => (location.hash = '#/library'));
   const bar = page.getByRole('region', { name: 'Player bar' });
   await expect(bar).toBeVisible();
-  expect((await bar.boundingBox())!.x).toBe(64);
+  expect((await bar.boundingBox())!.x).toBe(76);
 });
 
 test('on a touch screen this wide the names are always there (iPad sideways)', async ({ browser, baseURL }) => {

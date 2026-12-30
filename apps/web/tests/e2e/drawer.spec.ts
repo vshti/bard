@@ -149,11 +149,12 @@ test.describe('desktop', () => {
     await expect(drawer(page)).toHaveCSS('animation-name', 'none');
   });
 
-  test("outside the player the bar's chapter list is still the sheet", async ({ page }) => {
+  test("outside the player the bar's chapter list opens at its button", async ({ page }) => {
     await openBook(page, BOOK);
     await page.evaluate(() => (location.hash = '#/library'));
     await page.getByRole('region', { name: 'Player bar' }).getByRole('button', { name: 'Chapters' }).click();
-    await expect(page.locator('.sheet')).toBeVisible();
+    await expect(page.locator('.popover .chapter-row').first()).toBeVisible();
+    await expect(page.locator('.sheet')).toHaveCount(0);
     await expect(drawer(page)).toHaveCount(0);
   });
 });

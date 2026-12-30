@@ -62,12 +62,35 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await expect(left(page)).toHaveCount(0);
   await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(0);
   await button(page, 'Contents').click();
-  await expect(page.getByRole('dialog', { name: 'Contents' })).toBeVisible();
+  await expect(left(page).getByRole('tab', { name: 'Contents' })).toHaveAttribute('aria-selected', 'true'); // there again, and no sheet
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a page turned in the instant the panel closes is a whole page', async ({ page }) => {
+  await gotoDemo(page);
+  await openEbook(page, 'The Paper Compass');
+  await still(page);
+  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+    if (!(await left(page).isVisible())) {
+      await showBars(page);
+      await button(page, 'Contents').click();
+    }
+    await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(320);
+    await still(page);
+    // Both at once: the slide has begun when the page gets its new width.
+    await page.evaluate((k) => {
+      document.querySelector('.reader-page')!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+      requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLElement>('[aria-label="Close side panel"]')!.click()));
+    }, key);
+    await expect(left(page)).toHaveCount(0);
+    await still(page);
+  }
 });
 
 test('nothing moves from tab to tab, and the edge is dragged to another width that stays', async ({ page }) => {
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
+  await expect(page.locator('.reader-head.narrated')).toBeVisible(); // Read and Listen are there
   await button(page, 'Show side panel').click();
   const places = () =>
     page.locator('.reader-page, .reader-side, .reader-side-head button, .reader-side-body, .reader-head button').evaluateAll((all) => all.map((el) => [el.textContent!.slice(0, 9), ...Object.values(el.getBoundingClientRect().toJSON() as object)].join()));

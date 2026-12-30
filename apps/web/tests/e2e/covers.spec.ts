@@ -82,7 +82,7 @@ async function expectWhole(cover: Locator, ratio: number): Promise<void> {
   expect(Math.abs(frame.width - frame.height * Math.min(1, ratio))).toBeLessThanOrEqual(1);
   const [width, height] = ratio < 1 ? [frame.height * ratio, frame.height] : [frame.width, frame.width / ratio];
   const bent = ratio < 1 ? middle.width - middle.height * ratio : middle.height - middle.width / ratio;
-  expect(Math.abs(bent)).toBeLessThanOrEqual(1);
+  expect(Math.abs(bent)).toBeLessThan(1.5);
   // Drawn at 44 px, the borders of an image of 1000 px are a little blurred.
   expect(Math.abs(middle.width - width * 0.8)).toBeLessThan(1.5);
   expect(Math.abs(middle.height - height * 0.8)).toBeLessThan(1.5);

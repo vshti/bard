@@ -155,7 +155,7 @@ test('over a pale cover the title is as readable as before the theme change', as
     await paleCover(page);
     const title = page.locator('.player-title');
     const box = (await title.boundingBox())!;
-    const [bg] = await samplePixels(page, [[box.x + 2, box.y + 2]]);
+    const [bg] = await samplePixels(page, [[box.x - 6, box.y + 2]]);
     const now = contrast(await drawn(title, bg!), bg!);
     expect(now, background).toBeGreaterThanOrEqual(contrast([242, 240, 250], bg!) - 0.01);
     if (background !== 'cover') expect(now, background).toBeGreaterThanOrEqual(4.5);

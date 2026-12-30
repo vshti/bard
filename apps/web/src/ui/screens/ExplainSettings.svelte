@@ -59,8 +59,8 @@
   }
 </script>
 
-<section class="card">
-  <h2>Explain</h2>
+<section class="set-part">
+  <h3>Explain</h3>
   <p class="set-note">Hold a word in an ebook and choose “Explain”: Gemini or Claude tells you what the sentence means and how the story got there, from what you have read so far.</p>
   <div class="stats-kinds explain-who" role="group" aria-label="Who explains">
     {#each BOTH as p (p)}<button aria-pressed={shown === p} disabled={checking} onclick={() => void pick(p)}>{NAMES[p].it}</button>{/each}

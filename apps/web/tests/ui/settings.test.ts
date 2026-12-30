@@ -294,7 +294,7 @@ describe('Settings screen (plan 1.2 Task 13, M9)', () => {
     await vi.waitFor(() => expect(steps).toEqual(['key', 'signed out']));
   });
 
-  it('advanced rows show the folder, or how many there are, and the end of the client id', async () => {
+  it('rows show the folder, or how many there are, and the end of the client id', async () => {
     const root = (name: string) => ({ id: name, name, location: null, bookIds: [] });
     library.set({ rootId: 'r', roots: [root('Audiobooks')], books: {}, series: {}, top: [] });
     const ctx = { ...makeSettingsCtx(fakeRemote({})) };
@@ -353,7 +353,7 @@ describe('Settings screen', () => {
     render(SettingsScreen);
 
     expect(
-      screen.getByText('Paused while the screen is locked on iPhone/iPad'),
+      screen.getByText(/Moving background .*in the player\. Paused while the screen is locked on iPhone and iPad/),
     ).toBeInTheDocument();
 
     await fireEvent.click(screen.getByLabelText('Skip silence'));

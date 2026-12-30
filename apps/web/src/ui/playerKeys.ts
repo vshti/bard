@@ -1,9 +1,9 @@
 /**
  * Plan 6.1: a keyboard plays and pauses with the spacebar, and skips with the arrows left and right, wherever a book
- * is in the player; on the full player, up and down are the volume. An open ebook has its own keys (`Reader.svelte`).
+ * is in the player; on the full player, up and down are the volume, and Escape closes it. An open ebook has its own keys (`Reader.svelte`).
  */
 import { get } from 'svelte/store';
-import { playerLayer } from './playerLayer';
+import { leavePlayer, playerLayer } from './playerLayer';
 import { showFlash, skipStep } from './skip';
 import { controllerState, hiddenBooks, volumeRev, type AppContext } from './stores/app';
 
@@ -50,9 +50,20 @@ export function installPlayerKeys(ctx: Pick<AppContext, 'controller'>, isElsewhe
 
   const onPointer = (): void => void (tabs = false);
 
+  /** What lies over the player closes with the same key, perhaps before `onKey` hears of it. */
+  let wasOver = false;
+  const noteOver = (e: KeyboardEvent): void => void (e.key === 'Escape' && (wasOver = !!document.querySelector(`${OVER}, .maps-panel`)));
+
   function onKey(e: KeyboardEvent): void {
     if (e.key === 'Tab') tabs = true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    if (e.key === 'Escape') {
+      if (!wasOver && !isElsewhere() && !e.isComposing && get(playerLayer.phase) === 'open') {
+        e.preventDefault();
+        leavePlayer();
+      }
+      return;
+    }
     const st = get(controllerState);
     if (!st?.bookId || isElsewhere()) return;
     if (!st.playing && get(hiddenBooks).has(st.bookId)) return; // no player shows it
@@ -71,9 +82,11 @@ export function installPlayerKeys(ctx: Pick<AppContext, 'controller'>, isElsewhe
     run();
   }
 
+  window.addEventListener('keydown', noteOver, true);
   window.addEventListener('keydown', onKey);
   window.addEventListener('pointerdown', onPointer, true);
   return () => {
+    window.removeEventListener('keydown', noteOver, true);
     window.removeEventListener('keydown', onKey);
     window.removeEventListener('pointerdown', onPointer, true);
   };

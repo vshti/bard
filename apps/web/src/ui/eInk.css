@@ -12,6 +12,7 @@ html.e-ink {
   --glass-border: #000;
   --surface: #fff;
   --surface-solid: #fff;
+  --bar: #fff;
   --tint-1: #fff;
   --tint-2: #fff;
   --tint-accent: #000;
@@ -35,6 +36,7 @@ html.e-ink.ink-night {
   --glass-border: #fff;
   --surface: #000;
   --surface-solid: #000;
+  --bar: #000;
   --tint-1: #000;
   --tint-2: #000;
   --tint-accent: #fff;
@@ -134,7 +136,35 @@ html.e-ink .look-steps input {
   border: 0;
   background: none;
 }
-html.e-ink :is(.card, .popover, .sheet, .drawer, .mini, .pbar, .welcome) {
+html.e-ink :is(.popover, .sheet, .drawer, .mini, .tabbar, .pbar, .welcome) {
+  border: 1px solid var(--e-ink);
+}
+html.e-ink .mini {
+  border-bottom: 0;
+}
+html.e-ink .set-check input,
+html.e-ink .set-check input::before {
+  transition: none;
+}
+html.e-ink .set-check input {
+  color: var(--e-ink);
+  border: 2px solid var(--e-ink);
+  background: var(--e-paper);
+}
+html.e-ink .set-check input::before {
+  top: 1px;
+  left: 1px;
+  background: var(--e-ink);
+}
+html.e-ink .set-check input:checked {
+  color: var(--e-paper);
+  background: var(--e-ink);
+}
+html.e-ink .set-check input:checked::before {
+  background: var(--e-paper);
+}
+html.e-ink .chips .chip:not(.active),
+html.e-ink .set-dict > button {
   border: 1px solid var(--e-ink);
 }
 /* Chosen. */
@@ -162,9 +192,18 @@ html.e-ink .player-cover-placeholder {
 html.e-ink :is(.cover.placeholder::before, .cover.placeholder::after, .cover-title) {
   color: var(--e-ink);
 }
-html.e-ink .ring-bg {
-  fill: var(--e-paper);
-  stroke: var(--e-rest);
+html.e-ink .tile-line {
+  height: 8px;
+  border: 1px solid var(--e-ink);
+  background: var(--e-paper);
+}
+/* No colours, and no grey where the page ends: what is below the bar is empty at once. */
+html.e-ink .hero-glow {
+  display: none;
+}
+html.e-ink .under-bars::before {
+  height: calc(40px + env(safe-area-inset-bottom, 0px));
+  background: var(--e-paper);
 }
 html.e-ink :is(.status, .ebook-kind, .tile-mark) {
   background: var(--e-paper);
@@ -190,6 +229,9 @@ html.e-ink .mini-bar {
 html.e-ink :is(.player-collapse, .player-chapters, .player-more, .player-pill) {
   background: var(--e-paper) !important;
   border: 1px solid var(--e-ink);
+}
+html.e-ink .player-pill {
+  border-color: transparent; /* its name and arrow are enough, between two lines */
 }
 html.e-ink .progress-block {
   --rest: var(--e-rest) !important;

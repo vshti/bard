@@ -26,6 +26,9 @@ export type IconName =
   | 'list'
   | 'more'
   | 'moon'
+  | 'clock'
+  | 'status'
+  | 'check-off'
   | 'sun'
   | 'gauge'
   | 'bookmark-plus'
@@ -86,6 +89,9 @@ export const ICON_NAMES = [
   'list',
   'more',
   'moon',
+  'clock',
+  'status',
+  'check-off',
   'sun',
   'gauge',
   'bookmark-plus',
@@ -205,6 +211,11 @@ export const ICON_PATHS: Record<IconName, string[]> = {
     'M11.4 18 a0.6 0.6 0 1 0 1.2 0 a0.6 0.6 0 1 0 -1.2 0',
   ],
   moon: ['M19 14.5 C17.8 17.8 14.6 20 11 19.5 C7 19 4 15.5 4.5 11.5 C5 8 7.5 5.2 11 4.5 C10 7.5 11 11 13.5 13 C15.5 14.5 17.5 14.8 19 14.5 Z'],
+  // A clock with the hands at four: the sleep timer. The moon is for a dark page.
+  clock: ['M12 4 A8 8 0 1 1 12 20 A8 8 0 1 1 12 4 Z', 'M12 7.8 V12 L15 14'],
+  // A closed book with a tick on it: where a book stands with its reader.
+  status: ['M7.5 4 H18 V20 H7.5 C6.1 20 5 18.9 5 17.5 V6.5 C5 5.1 6.1 4 7.5 4 Z', 'M5 17.5 C5 16.1 6.1 15.5 7.5 15.5 H18', 'M8.8 9.8 L11 12 L15 7.6'],
+  'check-off': ['M5 12.5 L10 17.5 L19 7', 'M5 5 L19 19'],
   sun: ['M12 8 A4 4 0 1 1 12 16 A4 4 0 1 1 12 8 Z', 'M12 3 V5', 'M12 19 V21', 'M3 12 H5', 'M19 12 H21', 'M5.6 5.6 L7.1 7.1', 'M16.9 16.9 L18.4 18.4', 'M18.4 5.6 L16.9 7.1', 'M7.1 16.9 L5.6 18.4'],
   gauge: [
     'M4.5 16.5 A8.5 8.5 0 1 1 19.5 16.5',

@@ -184,6 +184,8 @@ test('layout: the Resets line up, everything fits and can be touched', async ({ 
 
   for (const width of [page.viewportSize()!.width, 360]) {
     await page.setViewportSize({ width, height: page.viewportSize()!.height });
+    // It comes in anew where it changes sides.
+    await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
     const box = async (l: Locator) => (await l.boundingBox())!;
     const resets: Array<{ x: number; width: number; height: number }> = [];
     for (const [name, label] of [['title', 'Title'], ['author', 'Author'], ['narrator', 'Narrator'], ['series', 'Series'], ['number', 'Number in series'], ['year', 'First published']] as const) {

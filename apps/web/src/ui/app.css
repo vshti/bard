@@ -2,6 +2,36 @@
  * cover colours live only inside the player (the --book-* variables, which
  * transition over 600 ms). Mockup: docs/mockups/dark-minimal-desktop.html. */
 
+/* Plan 10: Bard's own letters, the same on every device. Newsreader for titles, Figtree for the rest; the licences lie
+ * beside the files. Each has a second file for letters such as ő or ş, which is only fetched for one. */
+@font-face {
+  font-family: 'Bard Serif';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/newsreader-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Bard Serif Ext';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/newsreader-latin-ext-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Bard Sans';
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('/fonts/figtree-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Bard Sans Ext';
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('/fonts/figtree-latin-ext-wght-normal.woff2') format('woff2');
+}
+
 @property --tint-1 {
   syntax: '<color>';
   inherits: true;
@@ -48,6 +78,10 @@
   --glass-strong: rgba(255, 255, 255, 0.1);
   --glass-border: rgba(255, 255, 255, 0.07);
   --radius: 14px;
+  --serif: 'Bard Serif', 'Bard Serif Ext', Georgia, 'Times New Roman', serif;
+  --sans: 'Bard Sans', 'Bard Sans Ext', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* The bars that float over the page, a step above the cards. */
+  --bar: #1c1c21;
   --rail: calc(64px + env(safe-area-inset-left, 0px)); /* the desktop menu; 76 px on touch screens, below */
   --tint-on: #ffffff;
   --tint-accent-on: #14121f;
@@ -106,7 +140,7 @@ html:has(.player) {
 
 body {
   color: var(--text);
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   min-height: 100vh;
 }
 
@@ -336,6 +370,27 @@ button:is(.nav-item, .tab) {
 
 /* ---------------------------------------------------------------- primitives */
 
+/* What a page's name counts, after it. */
+.h1-note {
+  color: var(--text-dim);
+  font: 400 16px var(--sans);
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+h1,
+.section-head {
+  font-family: var(--serif);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+h1 {
+  margin: 8px 0 16px;
+  font-size: 36px;
+  line-height: 1.1;
+}
+
 .notice {
   color: var(--text-dim);
   margin: 10px 0;
@@ -424,8 +479,8 @@ button {
   color: inherit;
   background: var(--glass);
   border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 8px 14px;
+  border-radius: 999px;
+  padding: 8px 16px;
   cursor: pointer;
 }
 
@@ -435,8 +490,8 @@ a.button {
   color: inherit;
   background: var(--glass);
   border: 1px solid transparent;
-  border-radius: 10px;
-  padding: 8px 14px;
+  border-radius: 999px;
+  padding: 8px 16px;
   text-decoration: none;
 }
 
@@ -445,11 +500,15 @@ button:disabled {
   cursor: default;
 }
 
+/* Plan 10: the one main thing to do is gold and round, everywhere. */
 button.primary {
-  background: var(--text);
-  color: #14121f;
+  min-height: 44px;
+  padding: 8px 20px;
   border-color: transparent;
-  font-weight: 700;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
 }
 
 input[type='text'],
@@ -508,17 +567,42 @@ select {
 
 /* ---------------------------------------------------------------- hero */
 
+/* Plan 10: the book the listener is in leads Home. */
 .hero {
+  position: relative;
+  isolation: isolate;
   display: flex;
-  gap: 18px;
+  flex-direction: column;
+  gap: 22px;
   align-items: center;
-  margin: 6px 0 32px;
+  margin: 20px 0 30px;
+}
+
+/* From edge to edge, up to the top of the window, and gone before the shelves. */
+.hero-glow {
+  position: absolute;
+  inset: -40px calc(-16px - env(safe-area-inset-right, 0px)) -30px calc(-16px - env(safe-area-inset-left, 0px));
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  /* Under Android's clock the page is black: it begins softly there. */
+  -webkit-mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 3), #000 30%, transparent 96%);
+  mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 3), #000 30%, transparent 96%);
+}
+
+.hero-glow > span {
+  position: absolute;
+  inset: -60px;
+  background: center / cover;
+  filter: blur(60px) saturate(1.2);
+  opacity: 0.5;
 }
 
 .hero-cover {
-  --side: 120px;
+  --side: min(248px, 68vw);
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 8px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
   border: none;
   padding: 0;
 }
@@ -533,8 +617,10 @@ select {
 .hero-text {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   min-width: 0;
+  max-width: 100%;
+  text-align: center;
 }
 
 .hero-sub {
@@ -545,17 +631,19 @@ select {
 }
 
 .hero-label {
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-size: 11px;
+  font-size: 15px;
   color: var(--text-dim);
 }
 
 .hero-title {
-  margin: 6px 0;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 24px;
+  margin: 6px 0 8px;
+  font-family: var(--serif);
+  font-size: 34px;
   font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .hero-sub {
@@ -565,9 +653,9 @@ select {
 
 /* How far it is. It has its place before that is known. */
 .hero-line {
-  width: min(100%, 260px);
+  width: min(100%, 220px);
   height: 4px;
-  margin-top: 10px;
+  margin-top: 12px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--glass-strong);
@@ -580,13 +668,14 @@ select {
 }
 
 .hero-play {
-  margin-top: 14px;
-  background: var(--text);
-  color: #14121f;
+  margin-top: 18px;
+  min-height: 48px;
+  background: var(--accent);
+  color: var(--accent-on);
   border-color: transparent;
-  font-weight: 700;
+  font-weight: 600;
   border-radius: 999px;
-  padding: 10px 20px;
+  padding: 10px 26px;
 }
 
 /* Beside Resume, and as high. */
@@ -594,25 +683,18 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 14px;
-  padding: 10px 14px;
+  margin-top: 18px;
+  min-height: 48px;
+  padding: 10px 18px;
   border-radius: 999px;
-  background: none;
-  color: var(--text-dim);
-}
-
-/* Under it, where the two have no room side by side. */
-@media (max-width: 480px) {
-  .hero-more {
-    flex-basis: 100%;
-    margin-top: 4px;
-    padding-left: 2px;
-  }
+  background: var(--glass-strong);
+  color: var(--text);
 }
 
 .hero-both {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 0 10px;
 }
 
@@ -621,9 +703,9 @@ select {
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 8px;
   align-items: center;
-  margin: 0 0 16px -10px /* the first name lines up with the covers */;
+  margin: 0 0 18px;
 }
 
 .chip {
@@ -631,20 +713,26 @@ select {
   border: none;
   color: var(--text-dim);
   padding: 7px 10px;
+  border-radius: 999px;
   font-size: 14px;
   min-height: 44px;
   min-width: 44px;
+}
+
+.chips .chip {
+  padding: 7px 16px;
+  background: var(--surface-solid);
 }
 
 .chip:hover {
   color: var(--text);
 }
 
-.chip.active {
-  color: var(--text);
-  text-decoration: underline 2px var(--tint-accent);
-  text-underline-offset: 8px;
-  text-decoration-skip-ink: none;
+/* Plan 10: what is chosen is filled gold, everywhere. Tabs have a line under them. */
+.chips .chip.active {
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
 }
 
 .chip.refresh {
@@ -657,6 +745,13 @@ select {
   max-width: 420px;
 }
 
+input.search {
+  min-height: 46px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--surface-solid);
+}
+
 /* Plan 1.2 Task 10 (L6): on phones the search has its own row and the chips scroll sideways. */
 .search-row {
   display: flex;
@@ -667,6 +762,9 @@ select {
 @media (max-width: 899px) {
   .chips {
     flex-wrap: nowrap;
+    /* To the edges of the page. */
+    margin-inline: calc(-16px - env(safe-area-inset-left, 0px)) calc(-16px - env(safe-area-inset-right, 0px));
+    padding-inline: calc(16px + env(safe-area-inset-left, 0px)) calc(16px + env(safe-area-inset-right, 0px));
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -698,16 +796,16 @@ select {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border-radius: 999px;
   background: none;
   color: var(--text);
   font-size: 14px;
 }
 
 .pick[aria-pressed='true'] {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--bg);
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-on);
 }
 
 .pick-count {
@@ -758,7 +856,7 @@ select {
   margin-bottom: calc(-1 * var(--below));
 }
 
-.grid > .tile {
+.grid > .tile-cell {
   flex: var(--shape) 1 calc(var(--least) * var(--shape));
   min-width: 0;
   margin-bottom: var(--below); /* a row gap would also count for rows of `.grid-rest` */
@@ -777,7 +875,7 @@ select {
   margin-bottom: 0;
 }
 
-.grid-tall > .tile {
+.grid-tall > .tile-cell {
   margin-bottom: 0;
 }
 
@@ -838,12 +936,12 @@ select {
 }
 
 .shelf-row {
-  --high: 136px;
+  --high: 158px;
   --left: calc(16px + env(safe-area-inset-left, 0px)); /* as in .content */
   --right: calc(16px + env(safe-area-inset-right, 0px));
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 16px;
   /* To the edges of the page, and room for the covers' shadow. */
   margin: 0 calc(-1 * var(--right)) 0 calc(-1 * var(--left));
   padding: 4px var(--right) 18px var(--left);
@@ -861,7 +959,7 @@ select {
   overflow-wrap: anywhere;
 }
 
-.shelf-row > .tile {
+.shelf-row > :is(.tile, .tile-cell) {
   flex: none;
   width: calc(var(--high) * var(--shape));
 }
@@ -876,14 +974,83 @@ select {
   gap: 8px;
 }
 
+/* Plan 10: a tile with its ⋮ beside the title. */
+.tile-cell {
+  position: relative;
+}
+
+.tile-cell > .tile {
+  width: 100%;
+}
+
+.tile-cell .tile-title {
+  padding-right: 22px;
+}
+
+/* As high as the cover, so that the button hangs right below it. */
+.tile-end {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  aspect-ratio: var(--shape);
+  pointer-events: none;
+}
+
+.grid-tall .tile-end {
+  aspect-ratio: 2 / 3;
+}
+
+.tile-more {
+  position: absolute;
+  top: calc(100% - 5px);
+  right: -14px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-dim);
+  pointer-events: auto;
+}
+
+.tile-more:hover {
+  color: var(--text);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tile-more {
+    opacity: 0;
+  }
+
+  .tile-cell:hover .tile-more,
+  .tile-more:focus-visible {
+    opacity: 1;
+  }
+}
+
 .cover {
   position: relative;
   display: block;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 12px;
+  border-radius: 6px;
   overflow: hidden;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* A dark cover still has an edge on the black page. */
+.cover:not(.stack)::before,
+.stack-front::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  pointer-events: none;
 }
 
 .cover.own {
@@ -903,7 +1070,7 @@ select {
   position: absolute;
   top: 8%;
   left: 12%;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--serif);
   font-size: clamp(40px, 38cqw, 96px);
   font-weight: 700;
   line-height: 1;
@@ -937,32 +1104,23 @@ select {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
-.ring {
+/* How far it is, along the cover's lower edge. */
+.tile-line {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  width: 34px;
-  height: 34px;
-  transform: rotate(-90deg);
+  inset: auto 0 0;
+  height: 5px;
+  background: rgba(0, 0, 0, 0.6);
 }
 
-/* An ebook has what it is in that corner. */
-.ebook-kind ~ .ring {
-  top: 8px;
-  bottom: auto;
+.tile-line > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
 }
 
-.ring-bg {
-  fill: none;
-  stroke: rgba(0, 0, 0, 0.45);
-  stroke-width: 4;
-}
-
-.ring-fg {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 4;
-  stroke-linecap: round;
+.ebook-kind:has(~ .tile-line),
+.tile-line ~ .tile-mark {
+  bottom: 11px;
 }
 
 .status {
@@ -987,8 +1145,8 @@ select {
   display: flex;
   gap: 3px;
   padding: 4px 6px;
-  border-radius: 8px;
-  background: rgba(8, 8, 10, 0.82);
+  border-radius: 999px;
+  background: rgba(8, 8, 10, 0.72);
   color: #fff;
 }
 
@@ -1078,7 +1236,7 @@ select {
   width: 44px;
   height: 44px;
   flex: none;
-  border-radius: 8px;
+  border-radius: 4px;
 }
 
 /* In the middle of its place, so that the text of all rows begins in one line. */
@@ -1114,7 +1272,7 @@ select {
 }
 
 .section-head {
-  font-size: 16px;
+  font-size: 22px;
   margin: 8px 0 12px;
 }
 
@@ -1133,7 +1291,7 @@ select {
 .stack-front {
   position: absolute;
   inset: 0;
-  border-radius: 12px;
+  border-radius: 6px;
 }
 
 .stack-back {
@@ -1178,12 +1336,14 @@ select {
 }
 
 .unavailable-id {
+  min-width: 0;
   color: var(--text-dim);
-  font-family: ui-monospace, monospace;
-  font-size: 13px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 .forget {
+  min-height: 44px;
   color: #ff9d9d;
 }
 
@@ -1193,37 +1353,49 @@ select {
   position: fixed;
   left: calc(12px + env(safe-area-inset-left, 0px));
   right: calc(12px + var(--gutter, 0px) + env(safe-area-inset-right, 0px));
-  bottom: 12px;
+  bottom: calc(10px + 62px + env(safe-area-inset-bottom, 0px)); /* on the tab bar (plan 1.1 Task 8) */
   z-index: 10;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
-  background: var(--surface);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
-  border-radius: var(--radius);
+  padding: 10px 10px 10px 12px;
+  background: var(--bar);
+  box-shadow: inset 0 -1px var(--glass-border), 0 0 30px rgba(0, 0, 0, 0.5);
+  border-radius: 24px 24px 0 0;
   cursor: pointer;
-}
-
-/* Below 900 px the mini player sits on top of the tab bar (plan 1.1 Task 8). */
-.mini {
-  bottom: calc(12px + 58px + env(safe-area-inset-bottom, 0px));
 }
 
 /* ---------------------------------------------------------------- tab bar (< 900 px) */
 
 .tabbar {
   position: fixed;
-  left: 0;
-  right: var(--gutter, 0px);
-  bottom: 0;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  right: calc(12px + var(--gutter, 0px) + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   z-index: 11;
   display: flex;
   justify-content: space-around;
-  height: calc(58px + env(safe-area-inset-bottom, 0px));
-  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
-  background: var(--surface);
-  border-top: 1px solid var(--glass-border);
+  height: 62px;
+  padding: 0 6px;
+  border-radius: 24px;
+  background: var(--bar);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+/* Plan 10: the small player and the tabs are one bar that floats over the page, with a fine line between them. */
+.mini + .tabbar {
+  border-radius: 0 0 24px 24px;
+}
+
+/* What passes under it fades out, so that no cut-off line of text shows below it. */
+.under-bars::before {
+  content: '';
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 10;
+  height: calc(56px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(transparent, var(--bg) calc(100% - 10px - env(safe-area-inset-bottom, 0px)));
+  pointer-events: none;
 }
 
 .tab {
@@ -1256,17 +1428,18 @@ select {
 
 .pbar {
   position: fixed;
-  left: var(--rail);
-  right: var(--gutter, 0px);
-  bottom: 0;
+  left: calc(var(--rail) + 12px);
+  right: calc(16px + var(--gutter, 0px) + env(safe-area-inset-right, 0px));
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   z-index: 10;
   display: grid;
   grid-template-columns: minmax(180px, 1fr) minmax(320px, 2fr) minmax(180px, 1fr);
   align-items: center;
   gap: 16px;
-  padding: 10px calc(20px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) 20px;
-  background: var(--surface);
-  border-top: 1px solid var(--glass-border);
+  padding: 10px 20px 10px 16px;
+  border-radius: 22px;
+  background: var(--bar);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
 }
 
 .pbar-now {
@@ -1286,7 +1459,7 @@ select {
   width: calc(48px * var(--shape));
   height: 48px;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: 5px;
 }
 
 .pbar-text {
@@ -1399,7 +1572,7 @@ select {
 /* Room to breathe on wide windows (mockup .main, .grid, .hero). */
 @media (min-width: 900px) {
   .content {
-    padding: calc(22px + env(safe-area-inset-top, 0px)) calc(36px + env(safe-area-inset-right, 0px)) calc(110px + env(safe-area-inset-bottom, 0px)) 20px;
+    padding: calc(22px + env(safe-area-inset-top, 0px)) calc(36px + env(safe-area-inset-right, 0px)) calc(136px + env(safe-area-inset-bottom, 0px)) 20px;
   }
 
   .grid {
@@ -1421,16 +1594,49 @@ select {
   }
 
   .hero {
-    gap: 28px;
-    margin-bottom: 40px;
+    flex-direction: row;
+    gap: 44px;
+    margin: 34px 0 44px;
+  }
+
+  /* Also behind the menu; at the right it ends softly, as a very wide window goes on after the page. */
+  .hero-glow {
+    inset: -56px calc(-36px - env(safe-area-inset-right, 0px)) -44px calc(-20px - var(--rail));
+    -webkit-mask: linear-gradient(#000 30%, transparent 96%), linear-gradient(to left, transparent, #000 30%);
+    -webkit-mask-composite: source-in;
+    mask: linear-gradient(#000 30%, transparent 96%), linear-gradient(to left, transparent, #000 30%);
+    mask-composite: intersect;
   }
 
   .hero-cover {
-    --side: 190px;
+    --side: clamp(200px, 36vh, 300px);
+  }
+
+  .hero-text {
+    align-items: flex-start;
+    text-align: left;
   }
 
   .hero-title {
-    font-size: 30px;
+    font-size: clamp(38px, 4.4vw, 58px);
+    line-height: 1.02;
+    margin-bottom: 12px;
+  }
+
+  .hero-line {
+    width: 320px;
+  }
+
+  .hero-both {
+    justify-content: flex-start;
+  }
+
+  .section-head {
+    font-size: 24px;
+  }
+
+  h1 {
+    font-size: 42px;
   }
 }
 
@@ -1502,16 +1708,11 @@ select {
   color: var(--text);
 }
 
-.sheet-actions button.active {
-  background: var(--glass-strong);
-  color: var(--accent);
-}
-
 .mini-cover {
   width: calc(44px * var(--shape));
   height: 44px;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: 5px;
 }
 
 .mini-text {
@@ -1545,10 +1746,11 @@ select {
 }
 
 .mini-toggle {
-  width: 40px;
-  height: 40px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
   padding: 0;
+  background: none;
   font-size: 15px;
   flex-shrink: 0;
 }
@@ -1616,7 +1818,10 @@ select {
 }
 
 .back {
-  margin-bottom: 12px;
+  margin: 0 0 8px -12px;
+  padding-inline: 12px;
+  background: none;
+  color: var(--text-dim);
   min-height: 44px;
   min-width: 44px;
 }
@@ -1761,7 +1966,7 @@ html:has(.player-open .player.flat),
 .player-more {
   display: grid;
   place-items: center;
-  background: rgba(0, 0, 0, 0.3); /* mockup .ib */
+  background: none;
   border: none;
   color: var(--text);
   padding: 0;
@@ -1773,7 +1978,7 @@ html:has(.player-open .player.flat),
 .player-collapse:hover,
 .player-chapters:hover,
 .player-more:hover {
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(0, 0, 0, 0.3);
 }
 
 .player-series {
@@ -1818,7 +2023,7 @@ html:has(.player-open .player.flat),
   display: block;
   width: 100%;
   height: 100%;
-  border-radius: var(--radius);
+  border-radius: 8px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
 }
 
@@ -1951,11 +2156,11 @@ input[type='range'] {
   }
 
   /* As tall as the window allows, and the same size in both views. The
-   * column's other rows take about 440 px. */
+   * column's other rows take about 450 px. */
   .player-main > .player-cover-wrap {
     flex: 0 1 auto;
     width: auto;
-    height: clamp(220px, 100vh - 440px, 520px);
+    height: clamp(220px, 100vh - 450px, 520px);
     min-height: 220px;
     margin-top: auto;
   }
@@ -1994,18 +2199,16 @@ input[type='range'] {
 
 /* Serif title and author (mockup .ser). */
 .player-title {
-  margin: 14px 0 0;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 24px;
-  font-weight: 500;
-  line-height: 1.2;
+  margin: 12px 0 0;
+  font-size: 30px;
+  line-height: 1.12;
   text-align: center;
+  text-wrap: balance;
 }
 
 .player-author {
   margin: 2px 0 0;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 13px;
+  font-size: 14px;
   opacity: 0.7;
   text-align: center;
 }
@@ -2139,7 +2342,6 @@ input[type='range'] {
   position: relative; /* above the chapter bar's tall hit area */
   display: flex;
   justify-content: center;
-  margin: 10px 0;
 }
 
 .player-pill {
@@ -2147,12 +2349,13 @@ input[type='range'] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  min-height: 44px;
+  padding: 6px 14px;
   border: none;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.3);
+  background: none;
   color: var(--text);
-  font-size: 12px;
+  font-size: 15px;
   cursor: pointer;
 }
 
@@ -2163,7 +2366,7 @@ input[type='range'] {
 }
 
 .player-pill:hover {
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.3);
 }
 
 /* Transport row (mockup .ctrls). The button sizes stay the global .ctl/.ctl-play
@@ -2215,7 +2418,7 @@ input[type='range'] {
 }
 
 .tb-label {
-  font-size: 10px;
+  font-size: 11px;
   white-space: nowrap;
 }
 
@@ -2679,7 +2882,7 @@ input[type='range'] {
   .player-cover-wrap {
     flex: none;
     /* By its height: a tall cover has more of it, for the same width. */
-    --cover: min(78vw / var(--shape), 420px, 46dvh);
+    --cover: min(84vw / var(--shape), 420px, 46dvh);
     width: calc(var(--cover) * var(--shape));
     height: var(--cover); /* moves with the width to another shape */
     /* The cover starts at 18% of the height; the top bar takes 56 px of it. */
@@ -2691,16 +2894,16 @@ input[type='range'] {
   }
 
   .player:not(.rest) .player-cover-wrap {
-    /* The cover takes the height the controls leave. About 366 px is spoken
+    /* The cover takes the height the controls leave. About 374 px is spoken
      * for (top bar, title, author, controls); what is still spare is split
      * above the cover and below the title. Lengths, not `auto`, so the move
      * between the two views can animate. A tall cover leaves some for a long
      * title, as a square one does by its width. */
-    --cover: min(74vw / var(--shape), 400px, max(33dvh, 100dvh - 430px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - (1 - var(--shape)) * 150px));
+    --cover: min(79vw / var(--shape), 400px, max(33dvh, 100dvh - 438px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - (1 - var(--shape)) * 150px));
     width: calc(var(--cover) * var(--shape));
     margin: max(
         6px,
-        (100dvh - 366px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover)) / 2
+        (100dvh - 374px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover)) / 2
       )
       auto 2px;
   }
@@ -2844,13 +3047,13 @@ html.sheet-open {
   background: none;
 }
 
-.sheet.clear {
+.sheet.clear:not(.side) {
   max-height: 56vh;
   box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.35);
 }
 
 @media (min-width: 900px), (max-height: 500px) {
-  .sheet.clear {
+  .sheet.clear:not(.side) {
     left: auto;
     right: 12px;
     bottom: 12px;
@@ -2894,11 +3097,18 @@ html.sheet-open {
   left: auto;
   width: 440px;
   max-height: none;
+  min-height: 100%;
   padding-top: calc(14px + env(safe-area-inset-top, 0px));
   padding-right: calc(18px + env(safe-area-inset-right, 0px));
   border-width: 0 0 0 1px;
   border-radius: 0;
   animation-name: drawer-in;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet.side {
+    animation: none;
+  }
 }
 
 .sheet-head {
@@ -2945,10 +3155,17 @@ html.sheet-open {
   border: 1px solid transparent;
   color: var(--text);
   font-size: 14px;
+  min-height: 44px;
 }
 
 .sheet-actions button:hover {
   background: var(--glass-strong);
+}
+
+.sheet-actions button.active {
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
 }
 
 .sheet-speed {
@@ -3107,8 +3324,9 @@ html.sheet-open {
 }
 
 .conflict-actions button {
+  min-height: 46px;
   padding: 10px 14px;
-  border-radius: var(--radius);
+  border-radius: 999px;
   background: var(--glass);
   border: 1px solid transparent;
   color: var(--text);
@@ -3120,8 +3338,9 @@ html.sheet-open {
 }
 
 .conflict-actions button.conflict-primary {
-  background: var(--glass-strong);
-  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------- book menu (Task 16) */
@@ -3149,9 +3368,10 @@ html.sheet-open {
   background: none;
   border: none;
   border-radius: 8px;
+  min-height: 44px;
   padding: 11px 10px;
   color: var(--text);
-  font-size: 14px;
+  font-size: 15px;
 }
 
 .bm-icon {
@@ -3197,7 +3417,7 @@ html.sheet-open {
   flex: none;
   width: calc(148px * var(--shape));
   height: 148px;
-  border-radius: 10px;
+  border-radius: 6px;
 }
 
 .details-names {
@@ -3207,8 +3427,8 @@ html.sheet-open {
 
 .details-names h2 {
   margin: 0 0 6px;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 22px;
+  font-family: var(--serif);
+  font-size: 26px;
   font-weight: 500;
   line-height: 1.25;
 }
@@ -3245,15 +3465,26 @@ html.sheet-open {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 14px 0 4px;
+  margin: 16px 0 10px;
+}
+
+.details-acts:empty {
+  display: none;
 }
 
 .details-acts button {
   display: inline-flex;
+  flex: 1;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  min-height: 44px;
+  min-height: 48px;
   border-radius: 999px;
+}
+
+.details .book-menu {
+  gap: 0;
+  margin: 0 -10px;
 }
 
 .details-part {
@@ -3507,7 +3738,7 @@ i.rest {
 }
 .stat-book h2 {
   margin: 0 0 4px;
-  font-family: Georgia, 'Times New Roman', serif;
+  font-family: var(--serif);
   font-size: 20px;
   font-weight: 500;
   line-height: 1.2;
@@ -3650,7 +3881,7 @@ i.rest {
   display: flex;
   max-width: 440px;
   padding: 4px;
-  border-radius: 14px;
+  border-radius: 999px;
   background: var(--glass);
 }
 .stats-kinds button {
@@ -4134,6 +4365,7 @@ i.rest {
   background: var(--accent);
   color: var(--accent-on);
   border-color: transparent;
+  border-radius: 999px;
   font-weight: 600;
 }
 
@@ -4343,8 +4575,9 @@ i.rest {
 }
 
 .edit-book button[aria-pressed='true'] {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-on);
 }
 
 .ch-tools {
@@ -4486,45 +4719,92 @@ i.rest {
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
 
+/* A book can have hundreds of chapters. */
+.popover:has(.chapter-row) {
+  width: 320px;
+  max-height: min(60dvh, 520px);
+}
+
 /* ---------------------------------------------------------------- settings */
 
 .settings-screen {
   max-width: 560px;
 }
 
+/* Plan 10: a list of rows with a line between them, each with what it is set to at its end. */
 .settings-screen .card {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 20px;
-  margin-bottom: 16px;
+  margin-bottom: 40px;
 }
 
-.set-row {
-  display: grid;
-  /* Not the width a field would like, which is more than a narrow phone has. */
-  grid-template-columns: 110px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  margin: 14px 0;
+/* The page's name stands apart from the first part's. */
+.settings-screen > h1 {
+  margin-bottom: 28px;
+}
+
+.settings-screen h2 {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 500;
+}
+
+.settings-screen h3 {
+  margin: 22px 0 2px;
+  color: var(--text-dim);
   font-size: 14px;
+  font-weight: 600;
 }
 
-.set-dict {
+.settings-screen h2 + h3,
+.settings-screen h2 + .set-part > h3 {
+  margin-top: 10px;
+}
+
+.set-row,
+.set-dict,
+.set-check,
+.set-link-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin: 12px 0;
-  font-size: 14px;
+  gap: 16px;
+  min-height: 58px;
+  margin: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--glass-border);
+  font-size: 16px;
 }
 
-.set-dict > .set-label {
+.set-label {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+/* What a row is set to, without a box around it. */
+.set-row :is(select, input[type='text']) {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  min-height: 44px;
+  padding-inline: 8px 4px;
+  background: none;
+  color: var(--text-dim);
+  text-align: right;
+  text-align-last: right;
+}
+
+.set-row input[type='text'] {
+  width: 200px;
+}
+
+.set-row:hover :is(select, input) {
+  color: var(--text);
+}
+
 .set-dict > button {
   flex: none;
+  min-height: 44px;
+  border-radius: 999px;
 }
 
 .set-small {
@@ -4533,32 +4813,94 @@ i.rest {
   font-size: 13px;
 }
 
+/* The switch comes first in the page, for its label, and stands at the end. */
 .set-check {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0;
-  font-size: 15px;
+  flex-direction: row-reverse;
   cursor: pointer;
 }
 
 .set-check input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--accent);
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 48px;
+  height: 28px;
+  margin: 0;
+  border-radius: 999px;
+  background: #3a3a42;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.set-check input::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+
+.set-check input:checked {
+  background: var(--accent);
+}
+
+.set-check input:checked::before {
+  transform: translateX(20px);
+  background: var(--accent-on);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .set-check input,
+  .set-check input::before {
+    transition: none;
+  }
+}
+
+/* A row that a note says more of ends after the note. */
+:is(.set-row, .set-check, .set-dict):has(+ .set-note) {
+  min-height: 48px;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 
 .set-note {
-  margin: 10px 0 0;
-  font-size: 13px;
+  margin: 0;
+  padding: 0 64px 14px 0;
+  border-bottom: 1px solid var(--glass-border);
+  font-size: 14px;
+  line-height: 1.4;
   color: var(--text-dim);
 }
 
-.set-advanced-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 12px;
+/* Two notes in a row are one. */
+.set-note:has(+ .set-note) {
+  padding-bottom: 8px;
+  border-bottom: 0;
+}
+
+.set-key + .set-note {
+  margin-top: 8px;
+}
+
+.set-link-row {
+  width: 100%;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.set-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-dim);
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 
 .set-key {
@@ -4660,6 +5002,7 @@ i.rest {
   display: block;
   width: 100%;
   min-height: 46px;
+  border-radius: 999px;
   background: var(--accent);
   color: var(--accent-on);
   font-weight: 600;
@@ -4781,17 +5124,27 @@ a.button.hc-main {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--glass-border);
-  border-radius: 12px;
+  border-radius: 999px;
   font-size: 14px;
   cursor: pointer;
 }
 
 .hc-status:has(:checked) {
-  border-color: var(--accent);
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
 }
 
+.hc-status:has(:focus-visible) {
+  outline: 2px solid var(--tint-on);
+  outline-offset: 2px;
+}
+
+/* The fill says it; still there for the keyboard and screen readers. */
 .hc-status input {
-  accent-color: var(--accent);
+  position: absolute;
+  opacity: 0;
 }
 
 .hc-days {
@@ -4932,6 +5285,11 @@ a.button.hc-main {
   gap: 8px;
 }
 
+.dl-actions button {
+  min-height: 44px;
+  padding-inline: 14px;
+}
+
 .dl-title {
   overflow-wrap: anywhere;
 }
@@ -4950,7 +5308,7 @@ a.button.hc-main {
 .update-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 158px);
   transform: translateX(-50%);
   z-index: 45;
   display: flex;
@@ -4977,7 +5335,7 @@ a.button.hc-main {
 .moved-bar {
   position: fixed;
   left: 50%;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 140px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 158px);
   transform: translateX(-50%);
   z-index: 20;
   display: flex;
@@ -4998,7 +5356,7 @@ a.button.hc-main {
 }
 
 .app-shell:has(.update-toast) .moved-bar {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 208px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 226px);
 }
 
 /* On the player: under the header, wherever a banner leaves it. The header is

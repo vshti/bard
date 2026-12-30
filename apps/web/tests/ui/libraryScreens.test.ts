@@ -80,7 +80,7 @@ describe('tiles', () => {
     await search('kindling');
     expect(screen.getByRole('button', { name: /^Book 1 - Kindling,/ }).querySelector('.status [data-icon]')).toHaveAttribute('data-icon', 'download');
     await search('flame');
-    expect(screen.getByRole('button', { name: /^Book 2 - Flame,/ }).querySelector('.status [data-icon]')).toHaveAttribute('data-icon', 'cloud');
+    expect(screen.getByRole('button', { name: /^Book 2 - Flame,/ }).querySelector('.status')).toBeNull();
   });
 
   it('a downloading tile shows its percentage and an error shows !', async () => {

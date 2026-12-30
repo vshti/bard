@@ -52,8 +52,8 @@
   const drop = (id: string): Promise<void> => dictionary.drop(id).catch(() => void (problem = "This dictionary couldn't be removed."));
 </script>
 
-<section class="card">
-  <h2>Dictionary</h2>
+<section class="set-part">
+  <h3>Dictionary</h3>
   <label class="set-check">
     <input type="checkbox" aria-describedby="online-note" checked={$isOnline} onchange={(e) => void dictionary.setOnline(e.currentTarget.checked).catch(() => {})} />
     <span>Look words up online</span>

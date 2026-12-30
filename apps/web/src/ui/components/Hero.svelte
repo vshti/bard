@@ -1,9 +1,10 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { detailsOf, openAndShow, placeMs } from '../stores/app';
+import { coverUrls, detailsOf, openAndShow, placeMs } from '../stores/app';
 import { isEbook } from '../../core/types';
 import { progressOf, readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
+import { growFrom } from '../playerLayer';
 import CoverArt from './CoverArt.svelte';
 import HardcoverMark from './hardcover/HardcoverMark.svelte';
 
@@ -54,8 +55,16 @@ function remainingLabel(ms: number): string {
   return `${Math.max(1, m)}m left`;
 }
 
+let coverEl = $state<HTMLElement | null>(null);
+
 function resume(): Promise<void> {
+  growFrom(coverEl);
   return openAndShow(book);
+}
+
+function listen(): Promise<void> {
+  growFrom(coverEl);
+  return openAndShow(book, { as: 'listen' });
 }
 </script>
 
@@ -64,7 +73,9 @@ function resume(): Promise<void> {
 {/snippet}
 
 <section class="hero" aria-label={ebook ? 'Continue reading' : 'Continue listening'}>
-  <button class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
+  <!-- Plan 10: the colours of its cover, behind it. The one place for them outside the player (the owner's wish). -->
+  {#if $coverUrls[book.id]}<span class="hero-glow" aria-hidden="true"><span style:background-image={`url("${$coverUrls[book.id]}")`}></span></span>{/if}
+  <button bind:this={coverEl} class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
     <CoverArt bookId={book.id} title={book.title} {ebook} class="hero-art" />
   </button>
   <div class="hero-text">
@@ -78,7 +89,7 @@ function resume(): Promise<void> {
     {#if isNarrated}
       <div class="hero-both">
         <button class="hero-play" onclick={() => openAndShow(book, { as: 'read' })}><Icon name="book" size={16} /> Read</button>
-        <button class="hero-play" onclick={() => openAndShow(book, { as: 'listen' })}><Icon name="headphones" size={16} /> Listen</button>
+        <button class="hero-play" onclick={listen}><Icon name="headphones" size={16} /> Listen</button>
         {@render more()}
       </div>
     {:else}

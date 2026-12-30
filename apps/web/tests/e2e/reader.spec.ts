@@ -1,7 +1,7 @@
 /** Plan 4.2 Tasks 4 and 5: a book of the demo, read in a real browser, on a phone and a computer. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
-import { kept, openEbook, pageText, percent, showBars, still } from './readerHelpers';
+import { kept, openEbook, pageText, percent, showBars, still, toPart } from './readerHelpers';
 
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
@@ -64,8 +64,7 @@ test('every page of two chapters, on and back; quick taps all count', async ({ p
 test('the last page is all of the book', async ({ page }) => {
   await gotoDemo(page);
   await openEbook(page, 'The Paper Compass');
-  await page.getByRole('button', { name: 'Contents' }).click();
-  await page.getByRole('button', { name: /Homeward/ }).click();
+  await toPart(page, /Homeward/);
   await expect.poll(() => pageText(page)).toContain('[12.1]');
   await still(page);
   for (let i = 0; i < 20 && (await percent(page)) < 100; i += 1) {
@@ -119,8 +118,7 @@ async function firstWords(page: Page, all = false): Promise<string> {
 test('the look: colours of the page win, sizes keep the place, a choice stays', async ({ page }, info) => {
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
-  await page.getByRole('button', { name: 'Contents' }).click();
-  await page.getByRole('button', { name: /The First Crossing/ }).click();
+  await toPart(page, /The First Crossing/);
   await expect.poll(() => pageText(page)).toContain('Marit untied');
   await page.keyboard.press('ArrowRight');
   await still(page);

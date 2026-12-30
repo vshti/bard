@@ -223,6 +223,17 @@ export function sceneOpacity(progress: number): number {
 }
 
 /** Transform that lays `from` over `to` at progress 0 and is 'none' at 1. */
+/** Plan 10: the cover a book was opened by. The player's own grows out of it, where it is still in sight. */
+let opener: Element | null = null;
+export function growFrom(cover: Element | null): void {
+  opener = cover;
+}
+/** Where that cover is now. Forgotten once the player is open: the way back leads to the small player. */
+export function openerRect(): DOMRect | null {
+  const at = opener?.isConnected ? opener.getBoundingClientRect() : null;
+  return at && at.width > 0 && at.bottom > 0 && at.top < window.innerHeight ? at : null;
+}
+
 export function glide(from: DOMRect, to: DOMRect, progress: number): string {
   if (progress >= 1) return 'none';
   const left = 1 - progress;

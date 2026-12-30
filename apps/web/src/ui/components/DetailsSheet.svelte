@@ -12,16 +12,17 @@
   import { fileFacts, lengthText, pathIn, relatedBooks, saidOf } from '../bookFacts';
   import { statusName } from '../hardcoverText';
   import { dropLeftStep, historyStep } from '../historyStep';
-  import { bookStatusText, isBegun, progressOf } from '../libraryView';
+  import { bookStatusText, progressOf } from '../libraryView';
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
-  import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, hiddenBooks, indexEntries, library, shownLibrary, openAndShow, progressByBook, statusOf } from '../stores/app';
+  import { controllerState, coverLooks, detailsOf, downloadedIds, getAppContext, hiddenBooks, indexEntries, library, shownLibrary, openAndShow, progressByBook } from '../stores/app';
   import { similarBooks, type SimilarBook } from '../similarBooks';
   import { statistics, statsPage } from '../stores/statistics';
   import { bookStats, marksOf } from '../bookStats';
   import { openLayer } from '../openLayers';
   import type { Narration } from '../../core/reading/narration';
   import Icon from '../icons/Icon.svelte';
+  import BookMenu from './BookMenu.svelte';
   import CoverArt from './CoverArt.svelte';
   import BookDetails from './hardcover/BookDetails.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
@@ -171,8 +172,6 @@
   const goBack = (): void => void show(trail.pop()!, true);
   // They get what they need now: once the sheet is closed, it has no book.
   const toSeries = (seriesId: string): void => leave(() => (location.hash = `#/series/${seriesId}`));
-  const toStatus = (bookId: string): void => leave(() => statusOf.set({ bookId }));
-  const toEdit = (bookId: string): void => leave(() => editingBookId.set(bookId));
   function start(shown: Book, as?: 'read' | 'listen'): void {
     leave(() => {
       // What is said while a book gets ready, or can't be played, stands on the page under the reader.
@@ -180,22 +179,6 @@
       if (!isRead && parseRoute(location.hash).name === 'read') location.hash = '#/';
       void openAndShow(shown, as ? { as } : {});
     });
-  }
-  let resetError = $state('');
-  let resetting = $state(false);
-  /** The sheet stays until it is done, and then makes way for the bar with Undo. */
-  async function reset(bookId: string): Promise<void> {
-    if (resetting) return;
-    resetting = true;
-    resetError = '';
-    try {
-      await getAppContext()?.services.resetProgress(bookId);
-      if (id === bookId) close();
-    } catch {
-      resetError = "Couldn't reset this book. Try again.";
-    } finally {
-      resetting = false;
-    }
   }
   /** Its page has the place then, and would store it again. */
   const isRead = $derived.by(() => {
@@ -207,14 +190,12 @@
   $effect(() => {
     void id;
     failed = false;
-    resetError = '';
   });
-  /** A hidden book's sheet closes, for the page to show Undo. One brought back stays open: it can be played now. */
-  async function setHidden(bookId: string, hidden: boolean): Promise<void> {
+  /** One brought back stays open: it can be played now. */
+  async function bringBack(bookId: string): Promise<void> {
     failed = false;
     try {
-      await getAppContext()?.services.setHidden([bookId], hidden);
-      if (hidden) close();
+      await getAppContext()?.services.setHidden([bookId], false);
     } catch {
       failed = true;
     }
@@ -276,7 +257,7 @@
 
       <div class="details-acts">
         {#if isHidden}
-          <button class="primary" onclick={() => void setHidden(book.id, false)}><Icon name="eye" size={16} /> Bring back to Bard</button>
+          <button class="primary" onclick={() => void bringBack(book.id)}><Icon name="eye" size={16} /> Bring back to Bard</button>
         {:else if locked || isUnder}
           <!-- Its status says why it can't be opened; or it is open. -->
         {:else if ebook && entry?.ebook?.narrated}
@@ -285,19 +266,21 @@
         {:else}
           <button class="primary" onclick={() => start(book)}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : part !== null ? 'Resume' : 'Play'}</button>
         {/if}
-        {#if hardcover}
-          <button onclick={() => toStatus(book.id)}><Icon name="bookmark" size={16} /> {there?.shelf ? `Status: ${statusName(there.shelf.status)}` : 'Reading status'}</button>
-        {/if}
-        <button onclick={() => toEdit(book.id)}><Icon name="edit" size={16} /> Edit</button>
-        {#if isBegun(record) && !isRead}
-          <button disabled={resetting} onclick={() => void reset(book.id)}><Icon name="refresh" size={16} /> {resetting ? 'Resetting…' : 'Reset progress'}</button>
-        {/if}
-        {#if !isHidden && !isUnder}
-          <button onclick={() => void setHidden(book.id, true)}><Icon name="eye-off" size={16} /> Hide</button>
-        {/if}
       </div>
-
-      {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
+      {#key book.id}
+        <BookMenu
+          {book}
+          series={book.seriesId ? $library.series[book.seriesId] : undefined}
+          downloaded={$downloadedIds.has(book.id)}
+          finished={record?.finished ?? false}
+          inDetails
+          status={there?.shelf ? statusName(there.shelf.status) : ''}
+          canReset={!isRead}
+          canHide={!isHidden && !isUnder}
+          onLeave={leave}
+          onClose={close}
+        />
+      {/key}
       {#if failed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 
       {#if counted}<BookStatsShort stats={counted} {marks} onAll={() => void showStats(true)} />{/if}

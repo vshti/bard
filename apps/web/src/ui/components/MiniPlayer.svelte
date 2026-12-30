@@ -6,7 +6,7 @@ import CoverArt from './CoverArt.svelte';
 import { isEbook } from '../../core/types';
 import { draggable } from '../gestures/drag';
 import { playerDrag } from '../gestures/playerDrag';
-import { playerLayer, sceneOpacity } from '../playerLayer';
+import { growFrom, playerLayer, sceneOpacity } from '../playerLayer';
 
 // Glass mini player pinned above the bottom edge (mockup option B). Hidden
 // until a book is open; tapping it, or dragging it up, opens the full player (Task 16).
@@ -39,6 +39,7 @@ async function toggle(): Promise<void> {
 const drag = playerDrag('up');
 
 function goPlayer(): void {
+  growFrom(null);
   location.hash = '#/player';
 }
 </script>

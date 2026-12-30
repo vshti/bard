@@ -290,7 +290,7 @@ html.reader-open {
 @media (min-width: 390px) and (max-width: 899px) {
   html.e-ink .reader:not(.docked) .reader-tools {
     min-height: 54px;
-    margin: 0 calc(100vw / 12 - 22px - max(20px, 50vw - 280px)) 1px;
+    margin: 0 calc(100vw / 12 + 15px - 22px - max(20px, 50vw - 280px)) 12px; /* the menu floats: 18px in from the sides, 10 from below */
   }
 }
 
@@ -507,7 +507,7 @@ html.reader-open {
   display: flex;
   flex: 1;
   min-width: 0;
-  border-radius: 12px;
+  border-radius: 999px;
   background: var(--glass);
   overflow: hidden;
 }
@@ -521,7 +521,7 @@ html.reader-open {
   min-height: 44px;
   padding: 0 8px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 999px;
   background: none;
   font-size: 14px;
 }
@@ -622,7 +622,7 @@ html.reader-open {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 999px;
   background: none;
   color: var(--ink);
   font-size: 14px;
@@ -716,7 +716,7 @@ html.reader-open {
 .look-actions button {
   flex: 1;
   min-height: 46px;
-  border-radius: 12px;
+  border-radius: 999px;
 }
 
 .look-actions button:not(.reader-strong) {
@@ -738,7 +738,7 @@ html.reader-open {
   min-height: 44px;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: 999px;
   overflow: hidden;
 }
 

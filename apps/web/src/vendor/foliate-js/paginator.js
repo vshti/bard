@@ -433,6 +433,8 @@ export class Paginator extends HTMLElement {
     // BARD: where the last way of its own ended, as the browser rounded it. A `scroll` that ends there is no reader's.
     #anchoredAt = null
     #scrollTimer = null // BARD
+    #slideSize = 0
+    #sizeBefore = null // BARD: while a slide ends in the layout it began in
     #finishSlide = null // BARD
     #isLoading = false // BARD: from the old page's going until the new one stands at its place
     #drawn = false // BARD: a page has been shown
@@ -763,6 +765,11 @@ export class Paginator extends HTMLElement {
     }
     render() {
         if (!this.#view) return
+        // BARD: a slide on its way was to a page of the old size. It ends there first, and the new layout keeps what that page shows.
+        if (this.#finishSlide) {
+            this.#sizeBefore = this.#slideSize
+            try { this.#finishSlide() } finally { this.#sizeBefore = null }
+        }
         this.#view.render(this.#beforeRender({
             vertical: this.#vertical,
             rtl: this.#rtl,
@@ -783,7 +790,7 @@ export class Paginator extends HTMLElement {
             : scrolled ? 'height' : 'width'
     }
     get size() {
-        return this.#container.getBoundingClientRect()[this.sideProp]
+        return this.#sizeBefore ?? this.#container.getBoundingClientRect()[this.sideProp]
     }
     get viewSize() {
         return this.#view.element.getBoundingClientRect()[this.sideProp]
@@ -975,6 +982,7 @@ export class Paginator extends HTMLElement {
                 this.#afterScroll(reason)
             }
             this.#finishSlide = end
+            this.#slideSize = size
             return animate(element[scrollProp], offset, 300, easeOutQuad,
                 x => { if (!isDone) element[scrollProp] = x }).then(end)
         }

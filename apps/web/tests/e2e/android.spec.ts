@@ -79,7 +79,7 @@ test('Bard reaches the edges of the screen, and nothing to press or read lies un
   const box = async (what: string) => (await page.locator(what).first().boundingBox())!;
   await expect.poll(async () => (await box('.content input[type=search]')).y).toBeGreaterThanOrEqual(top);
   const tabs = await box('.tabbar');
-  expect(tabs.y + tabs.height).toBe(height);
+  expect(tabs.y + tabs.height).toBe(height - bottom - 10); // it floats
   const tab = await box('.tabbar .tab');
   expect(tab.y + tab.height).toBeLessThanOrEqual(height - bottom);
   await page.mouse.wheel(0, 200);

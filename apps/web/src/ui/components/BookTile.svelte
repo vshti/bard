@@ -12,11 +12,12 @@
   import { ownShape } from '../coverLook';
   import { bookStatusText, isBegun, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
+  import { growFrom } from '../playerLayer';
   import CoverArt from './CoverArt.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
   import { syncSigns } from '../stores/syncSigns';
 
-  // One book tile: cover (or title placeholder), progress ring, download
+  // One book tile: cover (or title placeholder), progress line, download
   // status. Split out of CoverGrid so the grid loop needs no deprecated
   // `{@const}` and the derived per-book values live with the tile.
   // Plan 4.1 Task 6: an ebook's says what it is, and nothing of listening; where it can be read, also how far.
@@ -49,7 +50,8 @@
   const downloaded = $derived($downloadedIds.has(book.id));
   const dl = $derived($downloadStates[book.id]);
 
-  // Plan 1.2 Task 10 (H2): ✓ finished first, then ⬇ downloaded, ☁ otherwise;
+  // Plan 1.2 Task 10 (H2): ✓ finished first, then ⬇ downloaded, and nothing for one that is
+  // only streamed (plan 10: most are, so it says little);
   // a download in progress shows its percentage, a failed one shows !.
   const badge = $derived.by(() => {
     if (rec?.finished) return { icon: 'check' as const, cls: 'finished' };
@@ -60,16 +62,18 @@
       return { text: `${p}%`, cls: 'downloading', pct: p };
     }
     if (dl?.state === 'error') return { text: '!', cls: 'error' };
-    // Of an ebook the text is kept anyway, once it was opened.
-    return ebook ? null : { icon: 'cloud' as const, cls: 'cloud' };
+    return null;
   });
 </script>
 
+<div class="tile-cell" style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}>
 <button
   class="tile"
-  style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}
   bind:this={tileEl}
-  onclick={() => onOpen(book)}
+  onclick={(e) => {
+    growFrom(e.currentTarget.querySelector('.cover'));
+    onOpen(book);
+  }}
   oncontextmenu={(e) => {
     e.preventDefault();
     onMenu(book, tileEl ?? undefined);
@@ -90,13 +94,7 @@
       </span>
     {/if}
     {#if rec && progress && progress.totalMs > 0 && !rec.finished && isBegun(rec)}
-      <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-        <circle class="ring-bg" cx="22" cy="22" r="19"></circle>
-        <circle
-          class="ring-fg"
-          cx="22" cy="22" r="19"
-          style="stroke-dasharray: {(pct * 119.38).toFixed(1)} 119.38"></circle>
-      </svg>
+      <span class="tile-line" aria-hidden="true"><span style:width={`${(pct * 100).toFixed(1)}%`}></span></span>
     {/if}
     <HardcoverMark bookId={book.id} silent class="tile-mark" />
     {#if badge}
@@ -109,3 +107,6 @@
   <span class="tile-title">{book.title}</span>
   <span class="tile-sub">{note || caption}</span>
 </button>
+  <!-- Plan 10: what a long press and a right click open, in sight. -->
+  <span class="tile-end"><button class="tile-more" aria-label={`Actions for ${book.title}`} aria-haspopup="dialog" onclick={(e) => onMenu(book, e.currentTarget)}><Icon name="more" size={18} /></button></span>
+</div>

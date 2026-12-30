@@ -140,7 +140,7 @@ describe('without downloads', () => {
     const noop = () => {};
     const { container } = render(BookTile, { book: WOK, onOpen: noop, onMenu: noop, onPressStart: noop, onPressEnd: noop });
     expect(container.querySelector('.status')).toBeNull();
-    expect(screen.getByRole('button').getAttribute('aria-label')).not.toMatch(/stream|download/);
+    expect(screen.getByRole('button', { name: /^The Way of Kings,|^The Way of Kings$/ }).getAttribute('aria-label')).not.toMatch(/stream|download/);
   });
 
   it('the library has no such filter', () => {
