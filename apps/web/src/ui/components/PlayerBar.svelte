@@ -8,7 +8,9 @@
   import {
     getAppContext,
     indexEntries,
+    isReset,
     library,
+    progressByBook,
     settings,
     silenceText,
   } from '../stores/app';
@@ -25,7 +27,8 @@
   const ctx = getAppContext();
   const { phase, progress } = playerLayer;
   const st = $derived($drawnState);
-  const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
+  /** Not one that was reset, until it plays again: it counts as never begun. */
+  const book = $derived(st?.bookId && (st.playing || !isReset($progressByBook[st.bookId])) ? $library.books[st.bookId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
   const chapterTitle = $derived(
     st && entry?.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : (book?.title ?? ''),

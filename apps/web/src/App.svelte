@@ -22,6 +22,7 @@ import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
+import ResetBar from './ui/components/ResetBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
@@ -303,7 +304,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><NapBar /></div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /></div>
       {/if}
     </div>
 

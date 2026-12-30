@@ -12,7 +12,7 @@
   import { fileFacts, lengthText, pathIn, relatedBooks } from '../bookFacts';
   import { statusName } from '../hardcoverText';
   import { dropLeftStep, historyStep } from '../historyStep';
-  import { bookStatusText, progressOf } from '../libraryView';
+  import { bookStatusText, isBegun, progressOf } from '../libraryView';
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
   import { similarBooks, type SimilarBook } from '../similarBooks';
@@ -134,6 +134,22 @@
       void openAndShow(shown, as ? { as } : {});
     });
   }
+  let resetError = $state('');
+  /** The sheet stays until it is done, and then makes way for the bar with Undo. */
+  async function reset(bookId: string): Promise<void> {
+    resetError = '';
+    try {
+      await getAppContext()?.services.resetProgress(bookId);
+      if (id === bookId) close();
+    } catch {
+      resetError = "Couldn't reset this book. Try again.";
+    }
+  }
+  /** Its page has the place then, and would store it again. */
+  const isRead = $derived.by(() => {
+    const route = parseRoute(location.hash);
+    return id !== null && route.name === 'read' && route.bookId === id;
+  });
   /** It lies open under this sheet, which has its own Read and Listen. */
   const isUnder = $derived.by(() => {
     if (id === null) return false;
@@ -197,7 +213,12 @@
           <button onclick={() => toStatus(book.id)}><Icon name="bookmark" size={16} /> {there?.shelf ? `Status: ${statusName(there.shelf.status)}` : 'Reading status'}</button>
         {/if}
         <button onclick={() => toEdit(book.id)}><Icon name="edit" size={16} /> Edit</button>
+        {#if isBegun(record) && !isRead}
+          <button onclick={() => void reset(book.id)}><Icon name="refresh" size={16} /> Reset progress</button>
+        {/if}
       </div>
+
+      {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
 
       {#if details}
         {#key book.id}<div data-no-drag><BookDetails {details} /></div>{/key}

@@ -82,6 +82,8 @@ interface QueueItem {
   finished?: boolean;
   /** Plan 3.1: `handOver` gave this mark to the native part. */
   handed?: true;
+  /** The user reset the book, or took that back: older places elsewhere don't count beside it. */
+  over?: true;
 }
 
 /** Plan 3.1: the last native return that was stored, as it can come again. */
@@ -272,6 +274,8 @@ export interface ResolveOptions {
   asked?: Weighed;
   /** When the user made their choice; now, when not said. */
   at?: string;
+  /** For the user's own choice: with this finished mark, whatever it was, and over every older place on other devices. */
+  mark?: boolean;
 }
 
 /** Plan 1.1 Task 4: what changed locally (drives flushing and the UI's progress map). */
@@ -1112,6 +1116,10 @@ export class SyncEngine {
       await this.leaveLater(fileName, queueKey, item, ourRecord, remoteRecord, turn);
       return;
     }
+    if (item.over && this.isOverAll(ourRecord, remoteRecord)) {
+      await this.putAndTrack(fileName, queueKey, item.text, turn, item);
+      return;
+    }
     if (remoteRecord.deviceId === this.device.id) {
       // Our own record heads the remote. Plan 1.2 Task 3: if it heads a
       // conflict, ours replaces the head but the other entries stay pending.
@@ -1156,6 +1164,12 @@ export class SyncEngine {
     // can't silently clear it; then tell the app.
     await this.putMerged(fileName, queueKey, item, merged, turn);
     for (const cb of [...this.conflictListeners]) cb(merged.bookId);
+  }
+
+  /** Whether nothing in Drive is later than the reset `ours`: no listening, and no finished mark. */
+  private isOverAll(ours: ProgressRecord, drive: ProgressRecord): boolean {
+    if (drive.finished && timeOf(drive.updatedAt) > timeOf(ours.updatedAt)) return false;
+    return [entryOf(drive), ...(drive.pendingConflict ?? [])].every((e) => timeOf(e.listenedAt) <= timeOf(listenedAtOf(ours)));
   }
 
   /**
@@ -1622,13 +1636,13 @@ export class SyncEngine {
       this.nothingCameBack(fileName, returns);
       const baseVersion = await this.seenVersion(bookId, opts);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
-      const mark = queued?.mode === 'finished' ? queued.finished : undefined;
+      const mark = opts?.mark ?? (queued?.mode === 'finished' ? queued.finished : undefined);
       await this.localRecord(bookId);
       this.knowTime(bookId, chosen.listenedAt);
       const at = this.later(bookId, tappedMs);
       this.knowTime(bookId, at);
       const record = await this.resolvedRecord(bookId, chosen, { ...opts, at }, null, mark);
-      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve' };
+      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve', ...(opts?.mark === undefined ? {} : { over: true }) };
       await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
       await this.local.set(`syncq/${fileName}`, item);
       await this.local.set(`progress/${bookId}`, record);
@@ -1693,7 +1707,12 @@ export class SyncEngine {
       const landed = this.coverUpload(uploading, { seen: baseVersion, read: reachable, automatic });
       // Queued before the upload, and the base last: if the app is closed
       // anywhere in between, flush or the next open finishes the answer.
-      const item: QueueItem = { text: JSON.stringify(resolved), baseVersion: landed ?? baseVersion, mode: 'resolve' };
+      const item: QueueItem = {
+        text: JSON.stringify(resolved),
+        baseVersion: landed ?? baseVersion,
+        mode: 'resolve',
+        ...(opts?.mark === undefined ? {} : { over: true }),
+      };
       await this.markChosen(fileName, opts);
       await this.local.set(`syncq/${fileName}`, item); // supersedes any queued write
       await this.local.set(`progress/${bookId}`, resolved);

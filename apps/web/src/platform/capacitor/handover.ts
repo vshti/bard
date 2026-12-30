@@ -15,7 +15,7 @@ import { partsKeyOf } from '../../core/library/index';
 import type { Narration } from '../../core/reading/narration';
 import { isHeard } from '../../core/reading/units';
 import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type Place } from '../../core/sync/place';
-import { entryOf, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
+import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
 import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
@@ -934,7 +934,11 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       dropDone(); // one that had to ask until now
     }),
     sync.onChange((c) => {
-      if (c.kind === 'forget') void inMoves(() => local.del(moveKey(c.bookId))).catch(() => {});
+      // An Undo from before a reset would bring the old place back.
+      if (c.kind === 'forget' || (c.kind === 'progress' && isReset(c.record))) {
+        const bookId = c.kind === 'forget' ? c.bookId : c.record.bookId;
+        void inMoves(() => local.del(moveKey(bookId))).catch(() => {});
+      }
       refresh();
     }),
   ];

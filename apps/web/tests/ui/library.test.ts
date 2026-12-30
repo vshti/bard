@@ -210,6 +210,12 @@ describe('continueBook', () => {
     state.progress['wok'].finished = true;
     expect(continueBook(state)).toBeUndefined();
   });
+
+  it('ignores books at their very start: never begun, or reset', () => {
+    const state = makeState();
+    state.progress['wor'].bookPositionMs = 0;
+    expect(continueBook(state)?.id).not.toBe('wor');
+  });
 });
 
 describe('filterBooks', () => {

@@ -23,6 +23,7 @@
     type Series,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
+  import { isBegun } from '../libraryView';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
@@ -88,6 +89,24 @@
     // Plan 1.2 Task 4 (I2): one path; it never takes a position from the view.
     await ctx.services.markFinished(book.id, !finished);
     onClose?.();
+  }
+
+  let resetting = $state(false);
+  let resetError = $state('');
+  /** Without a question first: the bar that follows has an Undo. */
+  async function reset(): Promise<void> {
+    const ctx = getAppContext();
+    if (!ctx || book === undefined || resetting) return;
+    resetting = true;
+    resetError = '';
+    try {
+      await ctx.services.resetProgress(book.id);
+      onClose?.();
+    } catch {
+      resetError = "Couldn't reset this book. Try again.";
+    } finally {
+      resetting = false;
+    }
   }
 
   /** Plan 4.3. The menu goes first, as in `edit`. */
@@ -161,6 +180,10 @@
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="undo" size={18} /></span>Mark unfinished</button>
   {:else}
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
+  {/if}
+  {#if book && isBegun($progressByBook[book.id])}
+    <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="refresh" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
+    {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
   {/if}
 {/snippet}
 
