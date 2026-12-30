@@ -9,6 +9,7 @@
  * `setPositionState` are wired when the browser supports them (A12: volume is
  * not settable on iOS web).
  */
+import { shareAt } from '../../core/media/uneven';
 import { isIOSWeb } from './ios';
 import type {
   MediaMeta,
@@ -17,6 +18,7 @@ import type {
   PlayerState,
   PlaySource,
 } from '../types';
+import type { Uneven } from '../../core/media/uneven';
 import { EffectsRig, type RigDeps } from './effects';
 
 const POSITION_INTERVAL_MS = 1000;
@@ -29,6 +31,9 @@ const PAST_END_MS = 1_000;
 
 /** Where a place past the end of its file goes: this long before the end. */
 const BEFORE_END_MS = 10_000;
+
+/** A player whose length for an uneven MP3 is this close to the real one has read all of it: its times are right. */
+const SAME_LENGTH = 0.01;
 
 const isRefusal = (err: unknown): boolean => err instanceof DOMException && err.name === 'NotAllowedError';
 
@@ -44,6 +49,11 @@ export class WebPlayer implements PlatformPlayer {
   private rate = 1;
   private metadataReady = false;
   private pendingOffsetMs = 0;
+  /**
+   * How far the place is ahead of the element's own time. Only in an uneven MP3 it isn't 0: there the element takes a
+   * time for a share of the file, so it is sent to where the place really is, and counts on from a time of its own.
+   */
+  private aheadMs = 0;
   private autoResume = false;
   /**
    * Plan 1.2 Task 6 (I4): each `applySource` load gets a token; only the
@@ -124,7 +134,7 @@ export class WebPlayer implements PlatformPlayer {
       if (this.swapSeekSec !== null) this.swapSeekSec = offsetMs / 1000;
       const at = this.withinAudio(offsetMs);
       // Forward past the end from its last seconds: that must not go back.
-      this.audio.currentTime = (at < offsetMs ? Math.max(at, Math.min(this.where()?.offsetMs ?? at, offsetMs)) : at) / 1000;
+      this.goTo(at < offsetMs ? Math.max(at, Math.min(this.where()?.offsetMs ?? at, offsetMs)) : at);
       this.updatePositionState();
       return;
     }
@@ -135,7 +145,7 @@ export class WebPlayer implements PlatformPlayer {
 
   where(): { partIndex: number; offsetMs: number } | null {
     if (!this.metadataReady || this.swapSeekSec !== null) return null;
-    return { partIndex: this.partIndex, offsetMs: this.audio.currentTime * 1000 };
+    return { partIndex: this.partIndex, offsetMs: this.placeMs() };
   }
 
   setRate(rate: number): void {
@@ -263,7 +273,7 @@ export class WebPlayer implements PlatformPlayer {
     if (this.pendingLoad === null) {
       // `from` may itself still be loading after an earlier swap: it reads 0
       // then, and the position it was heading for is the real one.
-      this.swapSeekSec ??= atSec;
+      this.swapSeekSec ??= atSec + this.aheadMs / 1000;
       if (el.readyState >= 1) this.applySwapSeek();
     }
     el.playbackRate = this.rate;
@@ -291,15 +301,38 @@ export class WebPlayer implements PlatformPlayer {
    * it would go on to the next file, or finish the book, without being heard.
    */
   private withinAudio(offsetMs: number): number {
-    const lengthMs = this.audio.duration * 1000;
+    const lengthMs = this.lengthMs();
     if (!(lengthMs > 0 && Number.isFinite(lengthMs)) || offsetMs <= lengthMs + PAST_END_MS) return offsetMs;
     return Math.max(0, lengthMs - BEFORE_END_MS);
+  }
+
+  /** Of the file that plays, if its times are guesses to this player. */
+  private uneven(): Uneven | null {
+    const { uneven } = this.sources[this.partIndex] ?? {};
+    const isRight = !!uneven && Math.abs(this.audio.duration * 1000 - uneven.durationMs) <= uneven.durationMs * SAME_LENGTH;
+    return uneven && !isRight ? uneven : null;
+  }
+
+  private lengthMs(): number {
+    return this.uneven()?.durationMs ?? this.audio.duration * 1000;
+  }
+
+  private placeMs(): number {
+    return this.audio.currentTime * 1000 + this.aheadMs;
+  }
+
+  private goTo(placeMs: number): void {
+    const uneven = this.uneven();
+    const guessMs = this.audio.duration * 1000;
+    const timeMs = uneven && guessMs > 0 && Number.isFinite(guessMs) ? shareAt(uneven, placeMs) * guessMs : placeMs;
+    this.audio.currentTime = timeMs / 1000;
+    this.aheadMs = placeMs - timeMs;
   }
 
   private applySwapSeek(): void {
     if (this.swapSeekSec === null) return;
     try {
-      this.audio.currentTime = this.withinAudio(this.swapSeekSec * 1000) / 1000;
+      this.goTo(this.withinAudio(this.swapSeekSec * 1000));
     } catch {
       // Not seekable yet; loadedmetadata retries.
       return;
@@ -326,6 +359,7 @@ export class WebPlayer implements PlatformPlayer {
   private applySource(source: PlaySource, offsetMs: number, autoResume: boolean): void {
     this.metadataReady = false;
     this.pendingOffsetMs = offsetMs;
+    this.aheadMs = 0;
     this.autoResume = autoResume;
     this.pendingLoad = ++this.loadToken;
     this.swapSeekSec = null;
@@ -347,7 +381,7 @@ export class WebPlayer implements PlatformPlayer {
     this.pendingOffsetMs = 0;
     if (offsetMs > 0) {
       try {
-        this.audio.currentTime = this.withinAudio(offsetMs) / 1000;
+        this.goTo(this.withinAudio(offsetMs));
       } catch {
         // Seek before metadata is a no-op in some UAs; drop it.
       }
@@ -426,7 +460,7 @@ export class WebPlayer implements PlatformPlayer {
   private emitPosition(): void {
     // While a swapped-in element loads it reads 0; the user is where the swap
     // will start. Never report a position they didn't reach.
-    const offsetMs = Math.round((this.swapSeekSec ?? this.audio.currentTime) * 1000);
+    const offsetMs = Math.round(this.swapSeekSec !== null ? this.swapSeekSec * 1000 : this.placeMs());
     for (const cb of [...this.positionCbs]) cb(this.partIndex, offsetMs);
   }
 
@@ -439,9 +473,10 @@ export class WebPlayer implements PlatformPlayer {
   }
 
   private updatePositionState(): void {
-    const duration = this.audio.duration;
+    const duration = this.lengthMs() / 1000;
     if (!Number.isFinite(duration) || duration <= 0) return;
-    this.showPlace({ duration, position: this.audio.currentTime, playbackRate: this.rate });
+    const at = this.placeMs() / 1000;
+    this.showPlace({ duration, position: this.uneven() ? Math.min(at, duration) : at, playbackRate: this.rate });
   }
 
   /** Where the system shows it. The Windows app has its own way. */
@@ -456,9 +491,9 @@ export class WebPlayer implements PlatformPlayer {
   private maybePreloadNext(): void {
     const next = this.sources[this.partIndex + 1];
     if (!next || this.preloadLink) return;
-    const durationSec = this.audio.duration;
-    if (!Number.isFinite(durationSec) || durationSec <= 0) return;
-    const remainingMs = durationSec * 1000 - this.audio.currentTime * 1000;
+    const lengthMs = this.lengthMs();
+    if (!Number.isFinite(lengthMs) || lengthMs <= 0) return;
+    const remainingMs = lengthMs - this.placeMs();
     if (remainingMs > PRELOAD_WINDOW_MS) return;
     const link = document.createElement('link');
     link.rel = 'preload';

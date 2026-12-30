@@ -8,6 +8,7 @@ import io.github.vshti.bard.keep.orNull
 import io.github.vshti.bard.keep.phoneOf
 import io.github.vshti.bard.keep.sleep
 import io.github.vshti.bard.keep.sliceOf
+import io.github.vshti.bard.keep.unevenOf
 import io.github.vshti.bard.play.HeardLog
 import io.github.vshti.bard.play.Playback
 import io.github.vshti.bard.widget.Tint
@@ -58,7 +59,12 @@ class Calls(
         val inside = Reader(data).orNull("inside") { name ->
             inner(name).run { json.keys().asSequence().associateWith { sliceOf(inner(it)) } }
         }
-        playback.load(fileIds, Reader(data).count("partIndex").toInt(), Reader(data).rounded("offsetMs"), inside.orEmpty())
+        val uneven = Reader(data).orNull("uneven") { name ->
+            inner(name).run { json.keys().asSequence().associateWith { unevenOf(inner(it)) } }
+        }
+        playback.load(
+            fileIds, Reader(data).count("partIndex").toInt(), Reader(data).rounded("offsetMs"), inside.orEmpty(), uneven.orEmpty(),
+        )
     }
     fun play() = command { playback.play() }
     fun pause() = command { playback.pause() }

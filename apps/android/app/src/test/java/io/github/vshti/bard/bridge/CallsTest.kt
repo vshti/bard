@@ -200,6 +200,18 @@ class CallsTest {
         assertTrue(keep.state!!.handoff!!.book.isReady)
     }
 
+    @Test fun theMeasuredTimesOfAnMp3ComeWithIt() = bard { page ->
+        page.opens()
+        page.takes()
+        fun load(uneven: JSONObject) = page.calls.load(
+            JSONObject().put("fileIds", JSONArray(listOf("f1"))).put("partIndex", 0).put("offsetMs", 0).put("uneven", JSONObject().put("f1", uneven)),
+        )
+        val uneven = JSONObject().put("durationMs", 600_000).put("guessMs", 200_000).put("at", JSONArray(listOf(0.5)))
+        load(uneven)
+        assertEquals(mapOf("f1" to io.github.vshti.bard.play.Uneven(600_000, 200_000, listOf(0.5))), engine.uneven)
+        assertEquals("bad-call", code { load(JSONObject()) })
+    }
+
     @Test fun whatMakesNoSenseIsRejectedAndNamesNothing() = bard { page ->
         page.opens()
         page.takes()

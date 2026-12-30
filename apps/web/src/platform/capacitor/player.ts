@@ -93,7 +93,9 @@ export class NativePlayer implements PlatformPlayer {
     this.spot = null;
     const sounds = sources.flatMap(({ fileId, inside }) => (inside ? [[fileId, inside] as const] : []));
     const inside = sounds.length > 0 ? { inside: Object.fromEntries(sounds) } : {};
-    await this.move('load', this.link.command('load', { fileIds: sources.map((s) => s.fileId), partIndex, offsetMs, ...inside }));
+    const guessed = sources.flatMap(({ fileId, uneven }) => (uneven ? [[fileId, uneven] as const] : []));
+    const uneven = guessed.length > 0 ? { uneven: Object.fromEntries(guessed) } : {};
+    await this.move('load', this.link.command('load', { fileIds: sources.map((s) => s.fileId), partIndex, offsetMs, ...inside, ...uneven }));
   }
   async seek(partIndex: number, offsetMs: number): Promise<void> {
     await this.move('seek', this.link.command('seek', { partIndex, offsetMs }));

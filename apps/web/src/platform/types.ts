@@ -11,6 +11,7 @@
  * imports it from there.
  */
 
+import type { Uneven } from '../core/media/uneven';
 import type { Readable } from 'svelte/store';
 import type { TokenProvider } from '../core/drive/driveClient';
 import type { PendingOpenResult } from '../core/sync/records';
@@ -71,6 +72,8 @@ export interface PlaySource {
   url: string;
   /** Plan 4.5: a sound inside an ebook. */
   inside?: Inside;
+  /** Of an MP3 whose times the player would only guess. */
+  uneven?: Uneven;
 }
 
 /** Where a sound lies in the EPUB `fileId`, which is `of` bytes long. `packed`: with deflate, in so many bytes; `size` is what it is unpacked. */

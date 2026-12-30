@@ -24,7 +24,8 @@ import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/set
 import { buildLibraryOf } from '../core/library/classify';
 import { CoverCache } from '../core/library/covers';
 import { HARDCOVER_CLIENT_ID } from '../core/hardcover/app';
-import { hasOwnNames, LibraryIndex, needsReading } from '../core/library/index';
+import { hasOwnNames, LibraryIndex, needsMeasuring, needsReading } from '../core/library/index';
+import { isUneven } from '../core/media/uneven';
 import { rootIdsOf, withRoots } from '../core/library/roots';
 import { LibraryScanner, NothingReadError, type ScanResult } from '../core/library/scan';
 import { AuthExpiredError, DriveClient } from '../core/drive/driveClient';
@@ -281,11 +282,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const streamed = sources(book, false);
       const local = get(downloadedIds).has(bookId) ? sources(book, true) : null;
       // Plan 1.6.1: the files of `entry`, as the player's times are; the library may have changed since.
-      return entry.parts.map(({ fileId }) => {
+      return entry.parts.map(({ fileId, uneven }) => {
         const i = book.parts.findIndex((p) => p.fileId === fileId);
         if (i < 0) return { fileId, url: '' };
         // A file added since the download is streamed.
-        return local && downloads.hasPart(bookId, fileId) ? local[i]! : streamed[i]!;
+        const source = local && downloads.hasPart(bookId, fileId) ? local[i]! : streamed[i]!;
+        return isUneven(uneven) ? { ...source, uneven } : source;
       });
     },
     partsFor: (bookId, entry) => ctx.reading.heard(bookId)?.parts ?? partsOfEntry(entry),
@@ -688,8 +690,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         const opened = at
           ? controller.openHere(...shown, at).then(async (isThere) => (isThere ? standing(book.id) : { kind: 'superseded' as const }))
           : controller.open(...shown);
-        // Plan 1.6.1: a guess is read again behind it, for the next opening.
-        if (tries === 1 && needsReading(entry)) void readAgain(book.id);
+        // Plan 1.6.1: a guess is read again behind it, for the next opening. So is an MP3 whose length was never doubted.
+        if (tries === 1 && (needsReading(entry) || needsMeasuring(entry, raw))) void readAgain(book.id);
         // Plan 3.1: without another tap, the place was taken away meanwhile. See above, once it is back.
         const result = await opened;
         // Another book was tapped, which may not have come to the controller yet: this one must not play.

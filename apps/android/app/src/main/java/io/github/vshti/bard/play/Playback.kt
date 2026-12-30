@@ -318,7 +318,7 @@ class Playback(
     // ---- commands of the screens
 
     /** Loads, and stays paused. That is no listening, so nothing is saved for the new place. */
-    fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long, inside: Map<String, Slice> = emptyMap()): Boolean = fromScreens {
+    fun load(fileIds: List<String>, partIndex: Int, offsetMs: Long, inside: Map<String, Slice> = emptyMap(), uneven: Map<String, Uneven> = emptyMap()): Boolean = fromScreens {
         require(partIndex in fileIds.indices)
         callOffMoves()
         endLook()
@@ -329,6 +329,7 @@ class Playback(
         wantNoSound()
         keep.settleGoTo()
         slices.put(inside)
+        engine.uneven = uneven
         open(fileIds, Spot(partIndex, maxOf(0, offsetMs)))
         pausedAtMs = null
         loadedAtMs = clock.nowMs()
@@ -852,6 +853,7 @@ class Playback(
         val stored = keep.state!!
         engine.unload()
         slices.put(next.handoff.book.slices)
+        engine.uneven = next.handoff.book.uneven
         open(next.handoff.book.files.parts.map { it.fileId }, spotOf(next))
         speed = usableRate(stored.speed!!)
         takeSleep(next.handoff)

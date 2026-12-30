@@ -367,8 +367,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         whole: book.whole !== false,
         narration,
         parts: book.parts.map(({ fileId, durationMs }, i) => {
-          const inside = sources[i]?.fileId === fileId && sources[i]!.inside;
-          return { fileId, durationMs, ...(inside ? { inside } : {}) };
+          const { inside, uneven } = sources[i]?.fileId === fileId ? sources[i]! : {};
+          return { fileId, durationMs, ...(inside ? { inside } : {}), ...(uneven ? { uneven } : {}) };
         }),
         chapters: session.chapters.map(({ title, startMs }, i, all) => ({
           title,
