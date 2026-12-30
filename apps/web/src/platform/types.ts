@@ -29,6 +29,13 @@ export interface KeyValueStore {
   keys(prefix: string): Promise<string[]>;
 }
 
+/** Plan 8: one secret of the user's on this device, as safe as the device can keep it. Never synced. */
+export interface SecretStore {
+  read(): Promise<string | null>;
+  /** Null: forgets it. */
+  write(secret: string | null): Promise<void>;
+}
+
 /** Google Web client pair (Task 10). Stored in the auth database, never in a URL. */
 export interface Credentials {
   clientId: string;

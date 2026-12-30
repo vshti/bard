@@ -51,6 +51,7 @@ export class FakeBard implements BardPlugin {
    * when the page has given up on it.
    */
   readonly fails: Partial<Record<Method, NativeCode | 'never' | 'late'>> = {};
+  gemini: string | null = null;
   /** Signing out goes wrong before anything is forgotten. */
   signOutFails = false;
   /** Signing out is done, but the phone could not store it. */
@@ -340,6 +341,12 @@ export class FakeBard implements BardPlugin {
   /** Plan 4b. Not in `calls`: they have no part in what the player does. */
   maker = 'Google';
   takesPageKeys = false;
+  geminiKey(): Promise<{ key: string | null }> {
+    return this.call('geminiKey', () => ({ key: this.gemini }));
+  }
+  setGeminiKey({ key }: { key: string | null }): Promise<void> {
+    return this.call('setGeminiKey', () => void (this.gemini = key));
+  }
   async device(): Promise<{ maker: string }> {
     return { maker: this.maker };
   }

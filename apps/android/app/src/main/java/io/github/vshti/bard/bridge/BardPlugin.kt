@@ -83,6 +83,7 @@ class BardPlugin : Plugin() {
     }
     private lateinit var notifications: AskOnce
     private lateinit var pdf: PdfCalls
+    private lateinit var gemini: LockedText
     private lateinit var clips: ExoClips
     private lateinit var clipCalls: ClipCalls
 
@@ -106,6 +107,7 @@ class BardPlugin : Plugin() {
         notifications = notificationsOnce(activity)
         pdf = sharedPdf ?: PdfCalls(File(app.cacheDir, "pdf/open.pdf"), ::AndroidPages).also { sharedPdf = it }
         scope.launch(Dispatchers.IO) { pdf.clear() }
+        gemini = LockedText(File(app.noBackupFilesDir, "gemini-key"), KeystoreLock("bard-gemini"))
         clips = ExoClips(app)
         clipCalls = ClipCalls({ screen.isFront }, { isSignedOut(app) }, clips)
         pageKeys.turn = { screen.pageKey(it) }
@@ -204,6 +206,8 @@ class BardPlugin : Plugin() {
 
     // ---- the device
 
+    @PluginMethod fun geminiKey(call: PluginCall) = answerOnDisk(call) { JSONObject().put("key", gemini.read() ?: JSONObject.NULL) }
+    @PluginMethod fun setGeminiKey(call: PluginCall) = carryOutOnDisk(call) { gemini.write(if (it.isNull("key")) null else it.getString("key")) }
     @PluginMethod fun device(call: PluginCall) = answer(call) { JSONObject().put("maker", Build.MANUFACTURER) }
     @PluginMethod fun openPanel(call: PluginCall) = carryOut(call) {
         webPanel.launch(panelFor(activity, it.getString("url"), it.getBoolean("dark")))

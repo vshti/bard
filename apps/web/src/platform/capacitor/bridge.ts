@@ -453,6 +453,10 @@ export interface BardPlugin {
   /** False after a sign-out and before the first sign-in. It asks nobody. */
   /** Who made this device, as Android says it. */
   device(): Promise<{ maker: string }>;
+  /** Plan 8: kept locked with a key that Android has and gives nobody. Without one: `key` is missing or null. */
+  geminiKey(): Promise<{ key?: string | null }>;
+  /** Null: forgets it. Rejects when it can't be kept. */
+  setGeminiKey(options: { key: string | null }): Promise<void>;
   /** Volume keys come as `pageKey` and leave the volume alone, for as long as Bard is in front. */
   setPageKeys(options: { on: boolean }): Promise<void>;
   /** How bright the screen is, from 0 to 1. */

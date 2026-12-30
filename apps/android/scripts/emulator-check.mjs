@@ -2129,6 +2129,48 @@ const CHECKS = {
     },
   },
 
+  explain: {
+    folder: 'Ebooks',
+    title: 'A sentence is explained with a key that Android keeps locked, also after Bard was ended',
+    async run(note) {
+      const KEY = 'a-made-up-key-123';
+      const hasKey = () => page(`document.body.innerText.includes('Your Gemini key is on this device')`);
+      await go('#/settings');
+      await until('the field for the key', 15 * SECOND, () => page(`(() => {
+        const field = document.querySelector('.set-key input');
+        if (!field) return false;
+        field.value = ${JSON.stringify(KEY)};
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`));
+      await press('Save');
+      await until('the key kept', 15 * SECOND, hasKey);
+      const file = await ask(`run-as ${APP} cat no_backup/gemini-key | base64`);
+      const kept = Buffer.from(file, 'base64');
+      expect(kept.length > KEY.length && !kept.includes(KEY), 'the key lies open on the phone');
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      await show();
+      await go('#/settings');
+      await until('the key after a new start', 15 * SECOND, hasKey);
+      await openTide('Read');
+      await goToChapter('Fog');
+      await shell('input swipe 400 1200 400 1200 900');
+      await press('Explain');
+      await until('the answer', 30 * SECOND, () => page(`document.querySelector('.explain')?.innerText.includes('This is the demo') ?? false`));
+      note(`the key is ${kept.length} locked bytes on the phone, and it still opens after a new start`);
+      await key('BACK');
+      expect(await hasReader(), 'Back closed the book, not only the answer');
+      await key('BACK');
+      await go('#/settings');
+      await until('the button to remove it', 15 * SECOND, () => page(`(() => {
+        const row = [...document.querySelectorAll('.set-dict')].find((r) => r.innerText.includes('Your Gemini key'));
+        row?.querySelector('button').click();
+        return !!row;
+      })()`));
+      await until('the key gone', 15 * SECOND, async () => !(await ask(`run-as ${APP} ls no_backup`)).includes('gemini-key'));
+    },
+  },
+
   'ebook-back': {
     folder: 'Ebooks',
     title: 'Back closes what lies over the page, then the book, while it reads aloud',

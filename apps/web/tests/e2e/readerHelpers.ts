@@ -87,3 +87,48 @@ export async function tapInBook(page: Page, selector: string): Promise<void> {
   }, selector);
   await page.mouse.click(at.x, at.y);
 }
+
+/** The middle of this word, which is on the page that shows. */
+export const wordAt = (page: Page, word: string): Promise<{ x: number; y: number }> =>
+  page.evaluate((w) => {
+    const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { getContents(): Array<{ doc: Document }> };
+    const doc = pager.getContents()[0]!.doc;
+    const frame = doc.defaultView!.frameElement!.getBoundingClientRect();
+    const box = document.querySelector('.reader-page')!.getBoundingClientRect();
+    const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      for (const m of node.nodeValue!.matchAll(new RegExp(`\\b${w}\\b`, 'g'))) {
+        const range = doc.createRange();
+        range.setStart(node, m.index);
+        range.setEnd(node, m.index + w.length);
+        const r = range.getBoundingClientRect();
+        const at = { x: frame.left + r.left + r.width / 2, y: frame.top + r.top + r.height / 2 };
+        if (at.x > box.left && at.x < box.right && r.width) return at;
+      }
+    }
+    throw new Error(`${w} is not on the page`);
+  }, word);
+/** The demo's narrated book has a ferry, a bell and a note at the start of its first chapter. */
+export async function firstCrossing(page: Page): Promise<void> {
+  await openEbook(page, 'Tidewater');
+  await showBars(page);
+  await page.getByRole('button', { name: 'Contents' }).click();
+  await page.getByRole('button', { name: /The First Crossing/ }).click();
+  await expect.poll(() => pageText(page)).toContain('Marit untied');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await still(page);
+}
+export async function hold(page: Page, word: string): Promise<void> {
+  await still(page);
+  const { x, y } = await wordAt(page, word);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expect(page.getByRole('dialog', { name: word })).toBeVisible();
+  await page.mouse.up();
+}
+export const marked = (page: Page, as = 'bard-found'): Promise<string> =>
+  page.evaluate((name) => {
+    const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { getContents(): Array<{ doc: Document }> };
+    const view = pager.getContents()[0]!.doc.defaultView as unknown as { CSS: { highlights: Map<string, Set<Range>> } };
+    return [...(view.CSS.highlights.get(name) ?? [])].map(String).join();
+  }, as);

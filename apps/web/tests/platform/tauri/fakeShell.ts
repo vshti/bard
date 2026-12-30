@@ -35,6 +35,8 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       trayLines: nothing(),
       trayBard: nothing(),
       setStartWithWindows: nothing(),
+      geminiKey: vi.fn(async () => null),
+      setGeminiKey: nothing(),
     },
   };
 }

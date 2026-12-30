@@ -51,6 +51,10 @@ export interface Shell {
   /** Bard mode: a click on the icon calls a bard instead. */
   trayBard(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;
+  /** Plan 8: from the Credential Manager. */
+  geminiKey(): Promise<string | null>;
+  /** Null: forgets it. */
+  setGeminiKey(key: string | null): Promise<void>;
 }
 
 export const shell: Shell = {
@@ -81,4 +85,6 @@ export const shell: Shell = {
   trayBard: (on) => invoke('tray_bard', { on }),
   setKeepInTray: (on) => invoke('set_keep_in_tray', { on }),
   setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),
+  geminiKey: () => invoke('gemini_key'),
+  setGeminiKey: (key) => invoke('set_gemini_key', { key }),
 };

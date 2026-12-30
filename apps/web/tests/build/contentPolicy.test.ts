@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expect, test } from 'vitest';
+import { GEMINI } from '../../src/core/explain/gemini';
 import { articleOf, define } from '../../src/core/dictionary/wikimedia';
 import { POLICY, windowsPolicy } from '../../build/contentPolicy';
 
@@ -45,4 +46,9 @@ test('the policy lets Bard ask Hardcover, and show its pictures', () => {
   const rule = (name: string): string => POLICY.split('; ').find((r) => r.startsWith(name))!;
   expect(rule('connect-src')).toContain(' https://api.hardcover.app');
   expect(rule('img-src')).toContain(' https://*.hardcover.app');
+});
+
+/** Plan 8. */
+test('the policy lets Bard ask Gemini', () => {
+  expect(POLICY.split('; ').find((r) => r.startsWith('connect-src'))).toContain(` ${new URL(GEMINI).origin}`);
 });

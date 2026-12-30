@@ -5,8 +5,9 @@
 import { startAppWith } from '../app/compose';
 import type { AppContext } from '../ui/stores/app';
 import { toFakeDrive } from './androidDemo';
+import { FakeGemini } from './fakeGemini';
 
 export async function startDesktopDemo(): Promise<AppContext> {
   const { desktopPlatform } = await import('../platform/tauri/platform');
-  return startAppWith({ platform: desktopPlatform(), deps: { fetchFn: toFakeDrive('http://127.0.0.1:5190') } });
+  return startAppWith({ platform: desktopPlatform(), deps: { fetchFn: toFakeDrive('http://127.0.0.1:5190'), geminiFetch: new FakeGemini().fetch } });
 }

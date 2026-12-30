@@ -30,6 +30,11 @@ const ID: &str = "io.github.vshti.bard";
 const ID: &str = "io.github.vshti.bard.demo";
 #[cfg(all(feature = "trial", not(feature = "demo")))]
 const ID: &str = "io.github.vshti.bard.trial";
+/// The name of what is kept locked. The trial shares it with the Bard on this PC.
+#[cfg(feature = "trial")]
+const SAFE: &str = "io.github.vshti.bard";
+#[cfg(not(feature = "trial"))]
+const SAFE: &str = ID;
 
 /// Exactly there: Tauri itself looks at neither the port nor what comes before the name.
 fn is_page(url: &url::Url) -> bool {
@@ -58,12 +63,14 @@ fn scroll_bars() -> ScrollBarStyle {
     return ScrollBarStyle::Default;
 }
 
-fn vault() -> Box<dyn vault::Vault> {
+fn vault(name: &str) -> Box<dyn vault::Vault> {
     #[cfg(windows)]
-    // The trial uses the sign-in that Bard on this PC has.
-    return Box::new(vault::Credentials::new(if cfg!(feature = "trial") { "io.github.vshti.bard" } else { ID }));
+    return Box::new(vault::Credentials::new(name));
     #[cfg(not(windows))]
-    return Box::new(vault::Memory::default());
+    return Box::new({
+        let _ = name;
+        vault::Memory::default()
+    });
 }
 
 /// Windows then takes the window, the shortcut and the media controls for one app.
@@ -140,7 +147,7 @@ pub fn run() {
     #[cfg(windows)]
     name_this_app();
     let google = google::Google::new();
-    let tokens = Arc::new(Tokens::new(google.clone(), vault()));
+    let tokens = Arc::new(Tokens::new(google.clone(), vault(SAFE)));
     let downloads: Arc<OnceLock<Arc<Downloads>>> = Arc::default();
     let streams = Arc::new(Streams::new(google.clone(), tokens.clone(), downloads.clone(), PAGE));
     let loader = streams.clone();
@@ -188,6 +195,8 @@ pub fn run() {
             shell::set_start_with_windows,
             shell::downloads_folder,
             shell::choose_downloads_folder,
+            shell::gemini_key,
+            shell::set_gemini_key,
             #[cfg(feature = "demo")]
             shell::press_tray,
         ])
@@ -201,7 +210,7 @@ pub fn run() {
                 }
             }));
             let _ = downloads.set(books.clone());
-            app.manage(Shell::new(google, tokens, books.clone(), Habits::new(&folder, &app.package_info().name)));
+            app.manage(Shell::new(google, tokens, books.clone(), Habits::new(&folder, &app.package_info().name), vault(&format!("{SAFE}.gemini"))));
             tauri::async_runtime::spawn(books.run(loader));
             tray::install(app.handle())?;
             // Windows itself started Bard: it waits beside the clock.

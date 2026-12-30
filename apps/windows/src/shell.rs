@@ -6,6 +6,7 @@ use crate::{
     media::{Controls, Names, Place, Playback, Press},
     signin::{PATIENCE, SignIn},
     tokens::{Key, State, Tokens},
+    vault::Vault,
 };
 use reqwest::header::CONTENT_TYPE;
 use serde::{Deserialize, Serialize};
@@ -78,6 +79,7 @@ pub struct Shell {
     pub tokens: Arc<Tokens>,
     pub downloads: Arc<Downloads>,
     pub habits: Habits,
+    gemini: Box<dyn Vault>,
     pub page: Page,
     /// Once the window is there.
     pub controls: OnceLock<Box<dyn Controls>>,
@@ -87,8 +89,8 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(google: Google, tokens: Arc<Tokens>, downloads: Arc<Downloads>, habits: Habits) -> Self {
-        Self { google, tokens, downloads, habits, page: Page::default(), controls: OnceLock::new(), playing: Mutex::new(Playback::None), waiting: Mutex::default(), saved: Notify::new() }
+    pub fn new(google: Google, tokens: Arc<Tokens>, downloads: Arc<Downloads>, habits: Habits, gemini: Box<dyn Vault>) -> Self {
+        Self { google, tokens, downloads, habits, gemini, page: Page::default(), controls: OnceLock::new(), playing: Mutex::new(Playback::None), waiting: Mutex::default(), saved: Notify::new() }
     }
 
     pub fn press(&self, press: Press) {
@@ -287,6 +289,21 @@ pub async fn sign_out(shell: Kept<'_, Shell>) -> Result<(), String> {
 #[tauri::command]
 pub async fn token(shell: Kept<'_, Shell>, refused: Option<String>) -> Result<String, &'static str> {
     shell.tokens.get(refused.as_deref()).await.map_err(|r| r.code())
+}
+
+/// The reader's own key for Google's Gemini. The page asks Google with it, so the page gets it.
+#[tauri::command]
+pub async fn gemini_key(shell: Kept<'_, Shell>) -> Result<Option<String>, String> {
+    shell.gemini.read().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_gemini_key(shell: Kept<'_, Shell>, key: Option<String>) -> Result<(), String> {
+    match key {
+        Some(key) => shell.gemini.write(&key),
+        None => shell.gemini.clear(),
+    }
+    .map_err(|e| e.to_string())
 }
 
 fn on_main(app: &AppHandle, act: impl FnOnce(&dyn Controls) + Send + 'static) {

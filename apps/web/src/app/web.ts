@@ -15,6 +15,7 @@ import { startAppWith, type PlatformImpl } from './compose';
 
 export const webPlatform: PlatformImpl = {
   createStore: () => new IdbStore(),
+  geminiKey: () => new TokenStore().geminiKey(),
   createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(new TokenStore(), redirectUri, fetchFn, navigate),
   createDownloads: (drive, fileSinks) => new WebDownloads(drive, fileSinks),
   createPlayer: () => new WebPlayer(),
