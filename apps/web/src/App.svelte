@@ -9,6 +9,7 @@ import SetupScreen from './ui/screens/Setup.svelte';
 import DownloadsScreen from './ui/screens/Downloads.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
+import HiddenScreen from './ui/screens/Hidden.svelte';
 import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
@@ -23,6 +24,7 @@ import ListenNotice from './ui/components/ListenNotice.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
 import ResetBar from './ui/components/ResetBar.svelte';
+import HiddenBar from './ui/components/HiddenBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
@@ -66,7 +68,7 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
 ];
 
 /** The entry of the menu that a screen belongs to. */
-const menuName = (r: Route): Route['name'] => (r.name === 'folders' ? 'settings' : r.name);
+const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name);
 
 const { phase } = playerLayer;
 
@@ -304,7 +306,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /></div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /></div>
       {/if}
     </div>
 
@@ -327,6 +329,8 @@ $effect(() => {
         <DownloadsScreen />
       {:else if under.name === 'folders'}
         <FoldersScreen />
+      {:else if under.name === 'hidden'}
+        <HiddenScreen />
       {:else}
         <SettingsScreen />
       {/if}

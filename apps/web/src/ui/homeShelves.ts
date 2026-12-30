@@ -32,8 +32,11 @@ function lotOf(id: string, day: string): number {
   return (h ^ (h >>> 13)) >>> 0;
 }
 
-/** Each book stands on one shelf at most, and a shelf without books isn't there. `hero` stands above them. */
-export function homeShelves(state: LibraryState, hero: string | undefined, today: string): Shelf[] {
+/**
+ * Each book stands on one shelf at most, and a shelf without books isn't there. `hero` stands above them. `whole` is the
+ * library with the hidden books: they stand nowhere, but one that was finished still tells which comes next.
+ */
+export function homeShelves(state: LibraryState, hero: string | undefined, today: string, whole = state.library): Shelf[] {
   const { library, progress, index } = state;
   const all = Object.values(library.books);
   const canOpen = (b: Book): boolean => !index[b.id]?.ebook?.locked;
@@ -58,12 +61,13 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
 
   /** After the book of a series that was finished last, the next of its kind, unless another of them is under way. */
   const next: Array<{ book: Book; after: Book }> = [];
-  for (const books of numbered.values()) {
+  for (const id of numbered.keys()) {
+    const books = orderedSeriesBooks(whole, id).filter((b) => b.seriesIndex !== null);
     const last = books.filter(isFinished).sort(lastFirst)[0];
     if (!last) continue;
     const kind = books.filter((b) => isEbook(b) === isEbook(last));
-    if (kind.some(isUnderWay)) continue;
-    const book = kind.slice(kind.indexOf(last) + 1).find((b) => isNew(b) && canOpen(b));
+    if (kind.some((b) => library.books[b.id] && isUnderWay(b))) continue;
+    const book = kind.slice(kind.indexOf(last) + 1).find((b) => library.books[b.id] && isNew(b) && canOpen(b));
     if (book) next.push({ book, after: last });
   }
   const nextBooks = take(next.sort((a, b) => lastFirst(a.after, b.after)).map((n) => n.book));

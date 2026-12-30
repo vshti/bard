@@ -9,14 +9,14 @@
   import { plainText } from '../../core/hardcover/details';
   import { isEbook, type Book } from '../../core/types';
   import { ownShape } from '../coverLook';
-  import { fileFacts, lengthText, pathIn, relatedBooks } from '../bookFacts';
+  import { fileFacts, lengthText, pathIn, relatedBooks, saidOf } from '../bookFacts';
   import { statusName } from '../hardcoverText';
   import { dropLeftStep, historyStep } from '../historyStep';
   import { bookStatusText, isBegun, progressOf } from '../libraryView';
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
+  import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, hiddenBooks, indexEntries, library, shownLibrary, openAndShow, progressByBook, statusOf } from '../stores/app';
   import { similarBooks, type SimilarBook } from '../similarBooks';
-  import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, indexEntries, library, openAndShow, progressByBook, statusOf } from '../stores/app';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
   import BookDetails from './hardcover/BookDetails.svelte';
@@ -39,8 +39,8 @@
     const { ms, totalMs } = progressOf(entry, record);
     return totalMs > 0 ? Math.min(1, Math.max(0, ms / totalMs)) : null;
   });
-  const series = $derived(book?.seriesId ? $library.series[book.seriesId] : undefined);
-  const related = $derived(book ? relatedBooks({ library: $library, index: $indexEntries }, book) : { series: [], author: [] });
+  const series = $derived(book?.seriesId ? $shownLibrary.series[book.seriesId] : undefined);
+  const related = $derived(book ? relatedBooks({ library: $shownLibrary, index: $indexEntries }, book) : { series: [], author: [] });
   const facts = $derived.by(() => {
     const status = book ? bookStatusText({ index: $indexEntries, progress: $progressByBook }, book) : '';
     const length = lengthText(entry);
@@ -52,15 +52,21 @@
   const hardcover = getAppContext()?.hardcover;
   const links = hardcover?.links ?? readable<Record<string, Link>>({});
   const there = $derived(hardcover && book ? hardcover.stateOf($links[book.id], record) : undefined);
-  /** The book's own words come first. */
-  const own = $derived(plainText(entry?.meta.description));
+  const said = $derived(saidOf(entry, there?.details));
+  /** Its series and narrator stand under the title. */
   const details = $derived.by(() => {
-    if (!there?.details) return own ? { description: own } : null;
-    return own ? { ...there.details, description: own } : there.details;
+    const own = {
+      description: plainText(said.description) || undefined,
+      genres: said.genres.length > 0 ? said.genres : undefined,
+      moods: said.moods.length > 0 ? said.moods : undefined,
+      year: said.year ?? undefined,
+    };
+    if (there?.details) return { ...there.details, ...own, narrators: undefined, series: series ? undefined : there.details.series };
+    return Object.values(own).some((v) => v !== undefined) ? own : null;
   });
   const similar = $derived(
-    hardcover && book
-      ? similarBooks({ library: $library, index: $indexEntries }, book, (bookId) => hardcover.stateOf($links[bookId], undefined).details, (bookId) => $progressByBook[bookId]?.finished ?? false)
+    book
+      ? similarBooks({ library: $shownLibrary, index: $indexEntries }, book, (bookId) => saidOf($indexEntries[bookId], hardcover?.stateOf($links[bookId], undefined).details), (bookId) => $progressByBook[bookId]?.finished ?? false)
       : null,
   );
   const isMatched = $derived(!!there?.match);
@@ -155,6 +161,23 @@
     const route = parseRoute(location.hash);
     return id !== null && route.name === 'read' && route.bookId === id;
   });
+  const isHidden = $derived(id !== null && $hiddenBooks.has(id));
+  let failed = $state(false);
+  $effect(() => {
+    void id;
+    failed = false;
+    resetError = '';
+  });
+  /** A hidden book's sheet closes, for the page to show Undo. One brought back stays open: it can be played now. */
+  async function setHidden(bookId: string, hidden: boolean): Promise<void> {
+    failed = false;
+    try {
+      await getAppContext()?.services.setHidden([bookId], hidden);
+      if (hidden) close();
+    } catch {
+      failed = true;
+    }
+  }
   /** It lies open under this sheet, which has its own Read and Listen. */
   const isUnder = $derived.by(() => {
     if (id === null) return false;
@@ -191,7 +214,7 @@
         <div class="details-names">
           <h2 tabindex="-1">{book.title}</h2>
           {#if entry?.meta.author}<p>{entry.meta.author}</p>{/if}
-          {#if entry?.meta.narrator}<p>Read by {entry.meta.narrator}</p>{/if}
+          {#if said.narrator}<p>Read by {said.narrator}</p>{/if}
           {#if series}
             <button class="link" onclick={() => toSeries(series.id)}>{series.title}{book.seriesIndex !== null ? `, book ${book.seriesIndex}` : ''}</button>
           {/if}
@@ -206,7 +229,9 @@
       <HardcoverMark bookId={book.id} words class="details-sync" />
 
       <div class="details-acts">
-        {#if locked || isUnder}
+        {#if isHidden}
+          <button class="primary" onclick={() => void setHidden(book.id, false)}><Icon name="eye" size={16} /> Bring back to Bard</button>
+        {:else if locked || isUnder}
           <!-- Its status says why it can't be opened; or it is open. -->
         {:else if ebook && entry?.ebook?.narrated}
           <button class="primary" onclick={() => start(book, 'read')}><Icon name="book" size={16} /> Read</button>
@@ -221,9 +246,13 @@
         {#if isBegun(record) && !isRead}
           <button disabled={resetting} onclick={() => void reset(book.id)}><Icon name="refresh" size={16} /> {resetting ? 'Resetting…' : 'Reset progress'}</button>
         {/if}
+        {#if !isHidden && !isUnder}
+          <button onclick={() => void setHidden(book.id, true)}><Icon name="eye-off" size={16} /> Hide</button>
+        {/if}
       </div>
 
       {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
+      {#if failed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 
       {#if details}
         {#key book.id}<div data-no-drag><BookDetails {details} /></div>{/key}

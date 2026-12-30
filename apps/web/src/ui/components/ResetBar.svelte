@@ -2,7 +2,7 @@
   // "Dune was reset", with Undo, where the "Moved" bar hangs too, and only without that one.
   import Icon from '../icons/Icon.svelte';
   import { swallowSecondTap } from '../secondTap';
-  import { getAppContext, isReset, positionMove, progressByBook, resetDone } from '../stores/app';
+  import { getAppContext, isReset, justHidden, positionMove, progressByBook, resetDone } from '../stores/app';
 
   const SHOWN_MS = 30_000;
 
@@ -40,7 +40,7 @@
   const quiet = (e: Event): void => e.stopPropagation();
 </script>
 
-<div role="status">{#if $resetDone && !$positionMove}
+<div role="status">{#if $resetDone && !$positionMove && !$justHidden}
   <div class="moved-bar" role="presentation" onmousemove={quiet} onfocusin={quiet} onfocusout={quiet}>
     <span class="moved-text">{failed ? "Couldn't undo it. Try again." : `${$resetDone.title} is back to not started`}</span>
     <button class="moved-undo" onclick={undo}>Undo</button>

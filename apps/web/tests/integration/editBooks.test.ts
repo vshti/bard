@@ -107,6 +107,23 @@ function gate(): { until: Promise<void>; open: () => void } {
   return { until, open };
 }
 
+it('details go to a record of their own, and show on both devices', async () => {
+  const a = await bootDevice(drive, newDevice('A'));
+  await primed();
+  await a.ctx.services.saveBookEdit(BOOK, { genres: { value: ['Cosy'] }, narrator: { value: 'Uncommon Voice' }, year: { value: null } });
+  expect(entryOf().meta).toMatchObject({ genres: ['Cosy'], narrator: 'Uncommon Voice', year: null });
+  expect(a.ctx.edits.all()[BOOK]).toBeUndefined();
+  await a.ctx.syncEdits();
+
+  const b = await bootDevice(drive, newDevice('B'));
+  await vi.waitFor(() => expect(entryOf()?.meta.genres).toEqual(['Cosy']));
+  await primed();
+  expect(search('uncommon voice')).toEqual([BOOK]);
+  expect((await b.ctx.services.bookForEdit(BOOK)).details).toMatchObject({ genres: { file: null, own: 'Cosy' }, year: { own: '' }, moods: { own: null } });
+  await b.ctx.services.saveBookEdit(BOOK, { genres: null });
+  expect(entryOf().meta.genres).toBeUndefined();
+});
+
 describe('names', () => {
   it('an edit made on A shows on B after B starts', async () => {
     const a = await bootDevice(drive, newDevice('A'));

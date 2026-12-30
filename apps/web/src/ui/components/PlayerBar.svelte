@@ -9,6 +9,7 @@
     getAppContext,
     indexEntries,
     isReset,
+    hiddenBooks,
     library,
     progressByBook,
     settings,
@@ -27,8 +28,13 @@
   const ctx = getAppContext();
   const { phase, progress } = playerLayer;
   const st = $derived($drawnState);
-  /** Not one that was reset, until it plays again: it counts as never begun. */
-  const book = $derived(st?.bookId && (st.playing || !isReset($progressByBook[st.bookId])) ? $library.books[st.bookId] : undefined);
+  /**
+   * Not one that was reset, as it counts as never begun, nor a hidden one. While either plays, as from Android's widget,
+   * it must have a way to stop.
+   */
+  const book = $derived(
+    st?.bookId && (st.playing || !(isReset($progressByBook[st.bookId]) || $hiddenBooks.has(st.bookId))) ? $library.books[st.bookId] : undefined,
+  );
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
   const chapterTitle = $derived(
     st && entry?.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : (book?.title ?? ''),

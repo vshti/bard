@@ -11,7 +11,7 @@
  */
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
-import { applyToEntry, applyToLibrary, audioCoverId, coverOwner, editedCover, type BookEdits } from '../core/library/edits';
+import { applyToEntry, applyToLibrary, audioCoverId, coverOwner, editedCover, editsOfBook, type BookEdits } from '../core/library/edits';
 import { hasOwnNames, type IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
 import { isEbook, type Book, type Library } from '../core/types';
@@ -78,7 +78,7 @@ export function createShownBooks(deps: {
   /** The cover being loaded; only the last one asked for may show. */
   const coverLoading = new Map<string, { wanted: string; done: Promise<void> }>();
 
-  const editsOf = (bookId: string): BookEdits | undefined => edits.all()[bookId];
+  const editsOf = (bookId: string): BookEdits | undefined => editsOfBook(edits.all(), bookId);
   const wantedCover = (bookId: string): string => editedCover(editsOf(bookId));
 
   /** Plan 4.3: what an ebook has to play, once this device knows it. Not in its index entry, which all devices share. */
@@ -114,7 +114,7 @@ export function createShownBooks(deps: {
   function showEntries(): void {
     noneUnshown();
     const all = edits.all();
-    indexEntries.set(Object.fromEntries(Object.entries(rawEntries).map(([id, raw]) => [id, withEdits(raw, all[id])])));
+    indexEntries.set(Object.fromEntries(Object.entries(rawEntries).map(([id, raw]) => [id, withEdits(raw, editsOfBook(all, id))])));
   }
 
   function showTitles(): void {

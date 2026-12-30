@@ -16,16 +16,17 @@ import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
-import { audioCoverId } from '../core/library/edits';
+import { audioCoverId, detailsId, editsOfBook, splitChange } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { dropUnpinned } from '../core/reading/ebookFiles';
-import { bookForEdit, type BookForEdit } from './bookForEdit';
+import { bookForEdit, type BookForEdit, type DetailField } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
   folderProblems,
   folderScans,
+  justHidden,
   library,
   progressByBook,
   resetDone,
@@ -35,7 +36,7 @@ import {
 } from '../ui/stores/app';
 
 export { ForgetOfflineError } from '../core/sync/syncEngine';
-export type { BookForEdit };
+export type { BookForEdit, DetailField };
 
 /** Plan 3.1: the player on this phone keeps the place still, so nothing may be deleted: it would come back. */
 export class PlaceAwayError extends Error {
@@ -129,6 +130,11 @@ export interface AppServices {
   saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
   /** Plan 4.3 Task 8: the cover for listening to a narrated ebook, in the same way. Null: the book's own again. */
   saveAudioCover(bookId: string, cover: CoverImage | null): Promise<void>;
+  /**
+   * Hides these books on all devices, or brings them back. Resolves once that is stored on this device and shows; rejects,
+   * with nothing changed, when it can't be. One that plays is paused, as no control is left; `justHidden` offers Undo.
+   */
+  setHidden(bookIds: string[], hidden: boolean): Promise<void>;
 }
 
 /** The browser's own, also in the demo: the injected one is for Drive. */
@@ -245,7 +251,9 @@ export function createServices(ctx: AppContext): AppServices {
         if (!before) return;
         await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false, true);
         // From the start there is nothing to come back to, and an Undo that is still offered stays.
-        if (before.finished || before.place.bookPositionMs > 0) resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
+        if (!before.finished && before.place.bookPositionMs <= 0) return;
+        justHidden.set(null); // the bar tells of what was done last
+        resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
       }),
 
     undoReset: () =>
@@ -386,7 +394,7 @@ export function createServices(ctx: AppContext): AppServices {
       const provisional = !!entry && needsReading(entry);
       const raw = books.unedited(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
-      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], audioEdits: edits.all()[audioCoverId(bookId)], provisional });
+      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: editsOfBook(edits.all(), bookId), audioEdits: edits.all()[audioCoverId(bookId)], provisional });
     },
 
     originalCover: (bookId) => ctx.books.originalCover(bookId),
@@ -402,13 +410,24 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     async saveBookEdit(bookId, change, cover) {
-      await ctx.edits.change(bookId, change, cover);
+      const { book, details } = splitChange(change);
+      await ctx.edits.change(bookId, book, cover);
+      if (details) await ctx.edits.change(detailsId(bookId), details);
       void ctx.syncEdits();
     },
 
     async saveAudioCover(bookId, cover) {
       await ctx.edits.change(audioCoverId(bookId), cover ? {} : { cover: null }, cover ?? undefined);
       void ctx.syncEdits();
+    },
+
+    async setHidden(bookIds, hidden) {
+      const title = get(library).books[bookIds[0] ?? '']?.title ?? 'This book';
+      await ctx.hidden.change(bookIds, hidden);
+      justHidden.set(hidden && bookIds.length > 0 ? { ids: bookIds, what: bookIds.length === 1 ? `“${title}” is` : `${bookIds.length} books are` } : null);
+      void ctx.syncEdits();
+      const open = ctx.controller.currentBookId;
+      if (hidden && open !== null && bookIds.includes(open)) await ctx.controller.pausePlaying().catch(() => {});
     },
   };
 }

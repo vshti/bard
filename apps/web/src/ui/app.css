@@ -3256,7 +3256,8 @@ html.sheet-open {
 /* ---------------------------------------------------------------- edit book (Plan 1.6 Task 4) */
 /* Sizes from docs/mockups/edit-book.html; colours and fields as in the rest of the app. */
 
-.sheet:has(.edit-book) {
+.sheet:has(.edit-book),
+.sheet:has(.edit-hc) {
   max-width: 440px;
   max-height: 94vh;
   max-height: 94dvh; /* iPad: without the browser's own bars */
@@ -3291,7 +3292,19 @@ html.sheet-open {
   white-space: nowrap;
 }
 
+.edit-book textarea {
+  display: block;
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  padding-block: 9px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.45;
+  color: inherit;
+}
+
 .edit-book input,
+.edit-book textarea,
 .edit-book select {
   width: 100%;
   min-width: 0;
@@ -3386,11 +3399,67 @@ html.sheet-open {
   margin-top: 14px;
 }
 
-.edit-book .edit-save {
+.edit-book .edit-save,
+.edit-hc .edit-save {
   background: var(--accent);
   color: var(--accent-on);
   border-color: transparent;
   font-weight: 600;
+}
+
+.edit-book .edit-hardcover {
+  margin: 0 0 12px;
+}
+
+.edit-accepted:empty {
+  display: none;
+}
+
+.edit-accepted {
+  margin: -4px 0 12px;
+}
+
+/* ---- what to take from Hardcover ---- */
+
+.hc-choices legend {
+  padding: 0;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.hc-choice {
+  display: flex;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--glass-border);
+  cursor: pointer;
+}
+
+.hc-choice input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.hc-choice .hc-there,
+.hc-choice .hc-here {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+
+.hc-choice .hc-here {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.edit-hc .edit-note {
+  margin-top: 12px;
 }
 
 #edit-chapters-offline {
@@ -3635,7 +3704,9 @@ html.sheet-open {
 }
 
 /* A book can have hundreds of chapters: Cancel and Done stay in reach. */
-.chapter-names .edit-actions {
+.chapter-names .edit-actions,
+.edit-book form .edit-actions,
+.edit-hc > .edit-actions {
   position: sticky;
   bottom: calc(-26px - env(safe-area-inset-bottom, 0px)); /* over the sheet's own padding, as are the margins */
   margin: 4px -18px calc(-26px - env(safe-area-inset-bottom, 0px));
@@ -3643,13 +3714,14 @@ html.sheet-open {
   background: var(--surface-solid);
 }
 
-.sheet:has(.chapter-names) {
+.sheet:has(.chapter-names, .edit-book form, .edit-hc) {
   scroll-padding-bottom: 84px; /* a field that gets focus stops above them */
 }
 
 /* Below 16 px, iPads and iPhones zoom in on a field that gets focus. */
 @media (any-pointer: coarse) {
   .edit-book input,
+  .edit-book textarea,
   .edit-book select {
     font-size: 16px;
   }

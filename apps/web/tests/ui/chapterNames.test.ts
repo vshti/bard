@@ -31,6 +31,7 @@ function loaded(chapters: Chapter[] | null, title = { original: 'ribbonwood_64k'
     author: { original: '', current: '' },
     series: { original: null, current: null },
     seriesIndex: { original: null, current: null },
+    details: { description: { file: null, own: null }, narrator: { file: null, own: null }, genres: { file: null, own: null }, moods: { file: null, own: null }, year: { file: null, own: null } },
     coverEdited: false,
     seriesOptions: [],
     chapters,

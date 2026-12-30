@@ -11,7 +11,9 @@ import {
   hasLibraryFolder,
   indexEntries,
   isReset,
+  hiddenBooks,
   library,
+  shownLibrary,
   libraryFolders,
   libraryStatus,
   platformHas,
@@ -61,7 +63,7 @@ $effect.pre(() => {
 
 /** Plan 4.1 Task 6: with one kind of book there is nothing to choose, and a choice made before counts as All. */
 const bothKinds = $derived.by(() => {
-  const books = Object.values($library.books);
+  const books = Object.values($shownLibrary.books);
   return books.some(isEbook) && !books.every(isEbook);
 });
 const isOffered = (id: LibraryFilter): boolean =>
@@ -69,7 +71,7 @@ const isOffered = (id: LibraryFilter): boolean =>
 const chosen = $derived<LibraryFilter>(filterOverride ?? (mode === 'finished' ? 'finished' : (asked ?? 'all')));
 const filter = $derived<LibraryFilter>(isOffered(chosen) ? chosen : 'all');
 const libState = $derived({
-  library: $library,
+  library: $shownLibrary,
   index: $indexEntries,
   progress: $progressByBook,
   downloaded: $downloadedIds,
@@ -80,11 +82,11 @@ const cont = $derived(showHero ? continueBook(libState) : undefined);
 const contEntry = $derived(cont ? $indexEntries[cont.id] : undefined);
 const contRecord = $derived(cont ? $progressByBook[cont.id] : undefined);
 const visible = $derived(filterBooks(libState, filter, query));
-const unavailable = $derived($library.rootId ? unavailableIds(libState) : []);
+const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library }).filter((id) => !$hiddenBooks.has(id)) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
-const played = $derived(isHome && Object.keys($progressByBook).some((id) => $library.books[id] && !isReset($progressByBook[id])));
-const shelves = $derived(played ? homeShelves(libState, cont?.id, today) : []);
+const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id])));
+const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library) : []);
 const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
 const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
@@ -225,7 +227,9 @@ async function forget(id: string): Promise<void> {
 
       {#if nothingMatches}
         <p class="notice">
-          {isOffline ? 'No cached books yet — connect and pull down to refresh.' : 'No books match. Try a different filter or search.'}
+          {#if hasBooks && Object.keys($shownLibrary.books).length === 0}
+            All your books are hidden. <a href="#/settings/hidden">Hidden books</a> in Settings brings them back.
+          {:else}{isOffline ? 'No cached books yet — connect and pull down to refresh.' : 'No books match. Try a different filter or search.'}{/if}
         </p>
       {/if}
 

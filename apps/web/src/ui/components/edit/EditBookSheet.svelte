@@ -5,10 +5,14 @@
   // Nothing is stored before Save, and Save sends only what was changed here:
   // another device may have edited the other fields meanwhile.
   import { onDestroy, onMount, tick } from 'svelte';
+  import { get } from 'svelte/store';
   import type { BookForEdit } from '../../../app/services';
+  import type { Details } from '../../../app/hardcover';
   import type { FoundCover } from '../../../core/covers/openLibrary';
   import type { CoverImage } from '../../../core/sync/editStore';
   import {
+    acceptChoices,
+    followSaid,
     formOf,
     keepNames,
     keepSteps,
@@ -17,19 +21,23 @@
     NO_SERIES,
     originalNames,
     readForm,
+    saidText,
     showNames,
+    type Choice,
     type EditForm,
     type FormField,
     type KeptNames,
   } from '../../editForm';
   import Icon from '../../icons/Icon.svelte';
   import { pictureIn, readPicture } from '../../pastedPicture';
-  import { getAppContext, library } from '../../stores/app';
+  import { bookTotalMs } from '../../libraryView';
+  import { getAppContext, indexEntries, library } from '../../stores/app';
   import CoverArt from '../CoverArt.svelte';
   import Sheet from '../Sheet.svelte';
   import { CANT_OPEN, CoverDraft, isNoPicture, NO_PICTURE, type CoverTrouble } from './coverDraft.svelte';
   import ChapterNames from './ChapterNames.svelte';
   import CoverPicker from './CoverPicker.svelte';
+  import FromHardcover from './FromHardcover.svelte';
 
   let { bookId, onClose }: { bookId: string; onClose: () => void } = $props();
 
@@ -38,7 +46,9 @@
 
   let book = $state.raw<BookForEdit | null>(null);
   let loadFailed = $state(false);
-  let form = $state<EditForm>({ title: '', author: '', series: NO_SERIES, newSeries: '', number: '' });
+  let form = $state<EditForm>({ title: '', author: '', series: NO_SERIES, newSeries: '', number: '', ...saidText(null) });
+  /** What Hardcover says, as the form goes by it. */
+  let said = $state.raw(saidText(null));
   let formEl = $state<HTMLFormElement | null>(null);
   /** Save was pressed: from then on, fields say what is wrong with them. */
   let tried = $state(false);
@@ -48,7 +58,8 @@
   onMount(async () => {
     try {
       const loaded = await ctx!.services.bookForEdit(bookId);
-      form = formOf(loaded, 'current');
+      said = saidText(hardcover && (await savedDetails()));
+      form = formOf(loaded, 'current', said);
       names = loadedNames(loaded);
       book = loaded;
     } catch {
@@ -59,6 +70,44 @@
     await tick();
     if (document.activeElement?.matches('.sheet-close')) formEl?.querySelector('button')?.focus();
   });
+
+  // ---- Hardcover ------------------------------------------------------------
+
+  const hardcover = ctx?.hardcover;
+  let asking = $state(false);
+  let answer = $state.raw<Details | null>(null);
+
+  async function savedDetails(): Promise<Details | null> {
+    await hardcover!.load().catch(() => {});
+    return hardcover!.stateOf(get(hardcover!.links)[bookId], undefined).details;
+  }
+
+  function takeDetails(fields: Array<Choice['field']>, details: Details): void {
+    // What wasn't ticked stays as the sheet has it, also when that is nothing.
+    form = acceptChoices(form, fields, book!, details);
+    said = saidText(details);
+    accepted = fields.length;
+    void leaveAsking();
+  }
+  /** So many were taken; Save has yet to store them. */
+  let accepted = $state(0);
+
+  /** Every way back but that one. */
+  function dropDetails(): void {
+    if (answer && book) {
+      const next = saidText(answer);
+      form = followSaid(form, book, said, next);
+      said = next;
+    }
+    void leaveAsking();
+  }
+
+  async function leaveAsking(): Promise<void> {
+    asking = false;
+    answer = null;
+    await tick();
+    formEl?.querySelector<HTMLElement>('.edit-hardcover')?.focus();
+  }
 
   // ---- cover ----------------------------------------------------------------
 
@@ -103,7 +152,7 @@
 
   /** Ctrl+V, but not into a field, and not among the chapter names, where the cover doesn't show. */
   function onPasteKey(e: ClipboardEvent): void {
-    if (!book || naming || saving || document.activeElement?.matches('input, textarea')) return;
+    if (!book || naming || asking || saving || document.activeElement?.matches('input, textarea')) return;
     e.preventDefault();
     const picture = pictureIn(e.clipboardData);
     if (!picture) choosing ??= own; // the message names the ways of that view
@@ -164,6 +213,7 @@
         book,
         Object.values($library.series).filter((s) => s.parentSeriesId === null),
         newSeriesId,
+        said,
       ),
   );
   const errors = $derived(tried && read ? read.errors : {});
@@ -175,7 +225,7 @@
 
   function reset(field: FormField): void {
     if (!book) return;
-    form[field] = formOf(book, 'original')[field];
+    form[field] = formOf(book, 'original', said)[field];
     if (field === 'series') form.newSeries = '';
   }
 
@@ -233,10 +283,11 @@
   }
 
   function onSheetClose(): void {
-    const all = !(naming || choosing) || backed;
+    const all = !(naming || choosing || asking) || backed;
     backed = false;
     if (all) requestClose();
     else if (naming) dropNames();
+    else if (asking) dropDetails();
     else void leaveCovers();
   }
 </script>
@@ -291,9 +342,9 @@
   {#if choosing}{@render noticeOf(choosing)}{/if}
 {/snippet}
 
-<Sheet bind:this={sheet} open title={naming ? 'Chapter names' : choosing === audio ? 'Change audiobook cover' : choosing ? 'Change cover' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
-  <div class="edit-book">
-    {#if !naming}<input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => chooseFile(e.currentTarget)} />{/if}
+<Sheet bind:this={sheet} open title={naming ? 'Chapter names' : asking ? 'From Hardcover' : choosing === audio ? 'Change audiobook cover' : choosing ? 'Change cover' : 'Edit book'} aside={naming ? selectedCount : ''} onClose={onSheetClose}>
+  <div class={asking ? undefined : 'edit-book'}>
+    {#if !naming && !asking}<input type="file" accept="image/*" hidden bind:this={fileInput} onchange={(e) => chooseFile(e.currentTarget)} />{/if}
     {#if loadFailed}
       <p class="notice error" role="alert">Couldn't load this book. It may no longer be in your library.</p>
     {:else if !book}
@@ -308,6 +359,17 @@
         bind:changed={namesTouched}
         onDone={keepChapters}
         onCancel={dropNames}
+      />
+    {:else if asking && hardcover}
+      <FromHardcover
+        {hardcover}
+        {bookId}
+        {book}
+        {form}
+        seconds={book.ebook ? undefined : bookTotalMs({ index: $indexEntries }, bookId) / 1000 || undefined}
+        bind:details={answer}
+        onUse={takeDetails}
+        onBack={dropDetails}
       />
     {:else if choosing}
       <fieldset disabled={saving}>
@@ -359,6 +421,14 @@
             </div>
           {/if}
 
+          {#if hardcover}
+            <button type="button" class="edit-chapters edit-hardcover" onclick={() => (asking = true)}>
+              <span>Get details from Hardcover</span>
+              <span class="edit-count"><Icon name="chevron-right" size={14} /></span>
+            </button>
+            <p class="edit-note edit-accepted" role="status">{accepted > 0 && changed ? 'Filled in from Hardcover. Save to keep it.' : ''}</p>
+          {/if}
+
           <div class="edit-field">
             <label for="edit-title">Title</label>
             <input
@@ -377,6 +447,18 @@
             <input type="text" id="edit-author" bind:value={form.author} />
             {@render resetButton('author')}
           </div>
+
+          {#if !book.ebook || book.audioCover}
+          <div class="edit-field">
+            <label for="edit-narrator">Narrator</label>
+            <input
+              type="text"
+              id="edit-narrator"
+              bind:value={form.narrator}
+            />
+            {@render resetButton('narrator')}
+          </div>
+          {/if}
 
           <div class="edit-field">
             <label for="edit-series">Series</label>
@@ -416,6 +498,47 @@
             />
             {@render resetButton('number')}
             {@render problem('number')}
+          </div>
+
+          <div class="edit-field">
+            <label for="edit-year">First published</label>
+            <input
+              type="text"
+              id="edit-year"
+              inputmode="numeric"
+              maxlength="4"
+              bind:value={form.year}
+              aria-invalid={errors.year ? 'true' : undefined}
+              aria-describedby={errors.year ? 'edit-year-error' : undefined}
+            />
+            {@render resetButton('year')}
+            {@render problem('year')}
+          </div>
+
+          <div class="edit-field">
+            <label for="edit-description">Description</label>
+            <textarea id="edit-description" rows="5" bind:value={form.description}></textarea>
+            {@render resetButton('description')}
+          </div>
+
+          <div class="edit-field">
+            <label for="edit-genres">Genres, with commas between them</label>
+            <input
+              type="text"
+              id="edit-genres"
+              bind:value={form.genres}
+            />
+            {@render resetButton('genres')}
+          </div>
+
+          <div class="edit-field">
+            <label for="edit-moods">Moods, with commas between them</label>
+            <input
+              type="text"
+              id="edit-moods"
+              bind:value={form.moods}
+            />
+            {@render resetButton('moods')}
           </div>
 
           {#if !book.ebook}

@@ -1,9 +1,12 @@
 /** Plan 1.6 Task 3: what the edit sheet needs to know of a book. Pure. */
-import { applyToEntry, chapterKey, editedCover, chapterNamedAfterBook, editedNames, type BookEdits, type SeriesRef } from '../core/library/edits';
+import { plainText } from '../core/hardcover/details';
+import { applyToEntry, chapterKey, DETAIL_FIELDS, editedCover, chapterNamedAfterBook, editedNames, type BookEdits, type SeriesRef } from '../core/library/edits';
 import type { IndexEntry } from '../core/library/index';
 import { naturalCompare } from '../core/library/naturalSort';
-import { isEbook, type Library } from '../core/types';
+import { isEbook, type BookMeta, type Library } from '../core/types';
 import { bareEntry } from './shownBooks';
+
+export type DetailField = (typeof DETAIL_FIELDS)[number];
 
 export interface BookForEdit {
   ebook: boolean;
@@ -13,6 +16,11 @@ export interface BookForEdit {
   author: { original: string; current: string };
   series: { original: SeriesRef | null; current: SeriesRef | null };
   seriesIndex: { original: number | null; current: number | null };
+  /**
+   * What the book is about, as text to type in; lists have commas. `file`: what its files say. `own`: that, or the
+   * edit. Null where there is none, so what Hardcover says shows; '' where an edit says there is nothing.
+   */
+  details: Record<DetailField, { file: string | null; own: string | null }>;
   coverEdited: boolean;
   /** Plan 4.3: of a narrated ebook, for the player: whether it has one of its own. */
   audioCover?: { edited: boolean };
@@ -69,6 +77,13 @@ function seriesOptions(raw: Library, shown: Library, own: SeriesRef | null): Boo
     .map(({ series: s, path }) => ({ id: s.id, label: path.join(' › '), title: s.title, topLevel: s.parentSeriesId === null }));
 }
 
+function detailText(meta: BookMeta, field: DetailField): string | null {
+  const v = meta[field];
+  if (v === undefined) return null;
+  if (field === 'description') return plainText(v);
+  return Array.isArray(v) ? v.join(', ') : v === null ? '' : String(v).trim();
+}
+
 export function bookForEdit(
   bookId: string,
   from: {
@@ -99,6 +114,9 @@ export function bookForEdit(
     series,
     // As above: this is the number the series page shows and sorts by.
     seriesIndex: { original: book.seriesIndex, current: shown.books[bookId]?.seriesIndex ?? null },
+    details: Object.fromEntries(
+      DETAIL_FIELDS.map((field) => [field, { file: detailText(entry.meta, field) || null, own: detailText(now.meta, field) }]),
+    ) as BookForEdit['details'],
     coverEdited: editedCover(edits) !== '',
     ...(from.entry?.ebook?.narrated ? { audioCover: { edited: editedCover(from.audioEdits) !== '' } } : {}),
     seriesOptions: seriesOptions(raw, shown, series.original),

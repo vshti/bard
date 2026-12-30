@@ -452,6 +452,10 @@ export interface BardPlugin {
   device(): Promise<{ maker: string }>;
   /** Volume keys come as `pageKey` and leave the volume alone, for as long as Bard is in front. */
   setPageKeys(options: { on: boolean }): Promise<void>;
+  /** How bright the screen is, from 0 to 1. */
+  screenLight(): Promise<{ light: number }>;
+  /** For as long as Bard is in front, and until it ends. -1: as bright as Android wants it. */
+  setScreenLight(options: { light: number }): Promise<void>;
   /** A web page over the lower part of the screen; over all of it where the browser can't. Rejects without a browser. */
   openPanel(options: { url: string; dark: boolean }): Promise<void>;
 

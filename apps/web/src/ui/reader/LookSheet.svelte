@@ -9,7 +9,9 @@
   import Choice from './look/Choice.svelte';
   import FontPicker from './look/FontPicker.svelte';
   import Stepper from './look/Stepper.svelte';
+  import type { ScreenLight } from '../../platform/types';
   import Switch from './look/Switch.svelte';
+  import { brightness, levelOf, setSlidesBrightness, slidesBrightness } from './brightness';
   import ThemeEditor from './look/ThemeEditor.svelte';
   import ThemePicker from './look/ThemePicker.svelte';
   import { MOST_THEMES, TEMPLATES, type Theme } from './themes';
@@ -27,6 +29,8 @@
     height,
     isNarrated = false,
     canKeepAwake = false,
+    hasSlide = false,
+    screenLight = undefined,
     hasBattery = false,
     onChange,
     onThemes,
@@ -46,6 +50,9 @@
     height: number;
     isNarrated?: boolean;
     canKeepAwake?: boolean;
+    /** The device has a touchscreen. */
+    hasSlide?: boolean;
+    screenLight?: ScreenLight;
     hasBattery?: boolean;
     onChange: (look: Look, own: boolean) => void;
     onThemes: (themes: Theme[]) => void;
@@ -66,6 +73,12 @@
     onChange(next, own);
   }
   const CLEAR_NAMES: Record<ClearEvery, string> = { never: 'Never', '5': '5', '10': '10', '20': '20', chapter: 'Chapter' };
+  /** How bright the device is by itself: a page can't tell, and is not made brighter. */
+  let ownLevel = $state(1);
+  $effect(() => {
+    if (open && tab === 'page' && $brightness === null) void screenLight?.now().then((now) => (ownLevel = levelOf(now)), () => {});
+  });
+  const setLevel = (level: number): void => brightness.set(!screenLight && level === 1 ? null : level);
   const canColumns = $derived(columnsAt({ columns: 4, size: 8 }, width, height) > 1);
   const isPaged = $derived(look.flow === 'pages');
 
@@ -192,6 +205,14 @@
           {@render toggle('Tap the sides to turn', 'tapTurns')}
           {@render toggle('Both sides go forward', 'bothForward', !look.tapTurns)}
           {@render toggle('Swap the sides', 'swapSides', !look.tapTurns || look.bothForward)}
+          {#if !$eInk}
+            <label class="look-row">
+              <span class="look-name">Brightness</span>
+              <input class="look-range" type="range" min="0" max="100" value={Math.round(($brightness ?? ownLevel) * 100)} oninput={(e) => setLevel(Number(e.currentTarget.value) / 100)} />
+            </label>
+            {#if hasSlide}<Switch name="Slide on the left for brightness" on={$slidesBrightness} disabled={!isPaged} onChange={setSlidesBrightness} />{/if}
+            {#if $brightness !== null}<button class="look-wide" onclick={() => brightness.set(null)}>Back to the screen's own brightness</button>{/if}
+          {/if}
           {#if canKeepAwake}{@render toggle('Keep the screen on', 'awake')}{/if}
           <h3 class="look-kind">Above and below the text</h3>
           {@render toggle('Title and chapter above', 'head')}
