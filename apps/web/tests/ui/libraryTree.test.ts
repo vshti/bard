@@ -12,14 +12,13 @@ function state(progress = {}) {
 
 describe('nested series', () => {
   it('books three levels deep appear in search and the All filter', () => {
-    const all = filterBooks(state(), 'all', '').map((b) => b.id);
+    const all = filterBooks(state(), '').map((b) => b.id);
     expect(all).toEqual(expect.arrayContaining(['frost', 'thaw']));
     // In order: Winter Cycle's books by index.
     expect(all.indexOf('frost')).toBeLessThan(all.indexOf('thaw'));
-    expect(filterBooks(state(), 'all', 'frost').map((b) => b.id)).toEqual(['frost']);
+    expect(filterBooks(state(), 'frost').map((b) => b.id)).toEqual(['frost']);
     // Search by an enclosing series' title finds the nested books too.
-    expect(filterBooks(state(), 'all', 'tales of the north').map((b) => b.id)).toEqual(['frost', 'thaw']);
-    expect(filterBooks(state({ thaw: rec('thaw', 0, true) }), 'finished', '').map((b) => b.id)).toEqual(['thaw']);
+    expect(filterBooks(state(), 'tales of the north').map((b) => b.id)).toEqual(['frost', 'thaw']);
   });
 
   it('a series of series counts every book beneath it and takes the first book as its cover', () => {

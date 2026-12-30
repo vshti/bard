@@ -41,7 +41,6 @@ const entryOf = (id = BOOK) => get(indexEntries)[id]!;
 const search = (text: string): string[] =>
   filterBooks(
     { library: get(library), index: get(indexEntries), progress: get(progressByBook), downloaded: get(downloadedIds) },
-    'all',
     text,
   ).map((b) => b.id);
 

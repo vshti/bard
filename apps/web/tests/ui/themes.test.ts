@@ -1,6 +1,6 @@
 /** Plan 4.3.1: themes, each for a light and a dark page. */
 import { describe, expect, it } from 'vitest';
-import { coloursOf, contrast, isNight, loadThemes, paletteNow, saveThemes, TEMPLATES, themeOf, THEMES, type Theme } from '../../src/ui/reader/themes';
+import { cardOf, coloursOf, contrast, isNight, loadThemes, paletteNow, saveThemes, TEMPLATES, themeOf, THEMES, type Theme } from '../../src/ui/reader/themes';
 import { Kv } from '../fakes/kv';
 
 const all = [...THEMES, ...TEMPLATES.map((t, i): Theme => ({ id: `own-${i}`, name: '', ...t }))];
@@ -15,6 +15,25 @@ describe('themes', () => {
       expect(contrast(c.acc, on)).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrast(c.on, c.acc)).toBeGreaterThanOrEqual(4.5);
+  });
+  it.each(all.flatMap((t) => [[t, true], [t, false]] as Array<[Theme, boolean]>))('$id can be read on a panel of any cover, night %s', (t, night) => {
+    const { colours } = paletteNow(t, night);
+    for (const cover of ['#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#ffff00', '#808080']) {
+      const c = cardOf(colours, cover);
+      for (const on of [c.head, c.foot, colours.bg]) for (const word of [c.ink, c.dim, c.acc]) expect(contrast(word, on)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(c.on, c.acc)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+  it('a page between light and dark takes less of the cover, and never reads worse for it', () => {
+    for (let v = 0x50; v <= 0x90; v++) {
+      const grey = `#${v.toString(16).repeat(3)}`;
+      const c = coloursOf({ bg: grey, fg: '#ffffff', acc: '#ffcc00' });
+      const least = Math.min(4.5, contrast(c.dim, c.bg), contrast(c.dim, c.bar)) - 0.01;
+      for (const cover of ['#ffffff', '#000000']) {
+        const k = cardOf(c, cover);
+        for (const on of [k.head, k.foot]) for (const word of [k.ink, k.dim, k.acc]) expect(contrast(word, on)).toBeGreaterThanOrEqual(least);
+      }
+    }
   });
   it('names and ids are single, and an unknown one is the first', () => {
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);

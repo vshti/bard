@@ -35,6 +35,9 @@ import {
   unavailableIds,
 } from '../../src/ui/stores/app';
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
+import { libraryChoice } from '../../src/ui/stores/libraryChoice';
+import { EVERYTHING } from '../../src/ui/libraryChoice';
+beforeEach(() => libraryChoice.set(EVERYTHING));
 
 // ------------------------------------------------------------------ fixtures
 
@@ -219,25 +222,14 @@ describe('continueBook', () => {
 });
 
 describe('filterBooks', () => {
-  it('the finished filter shows only finished books', () => {
-    expect(filterBooks(makeState(), 'finished', '').map((b) => b.id)).toEqual(['tress']);
-  });
-
   it('a search for "sanderson" matches by author', () => {
-    expect(filterBooks(makeState(), 'all', 'sanderson').map((b) => b.id)).toEqual(['wok']);
+    expect(filterBooks(makeState(), 'sanderson').map((b) => b.id)).toEqual(['wok']);
   });
 
   it('matches title and series case-insensitively too', () => {
-    expect(filterBooks(makeState(), 'all', 'TRESS').map((b) => b.id)).toEqual(['tress']);
+    expect(filterBooks(makeState(), 'TRESS').map((b) => b.id)).toEqual(['tress']);
     // Series books come back in reading order (seriesIndex 1 before 2).
-    expect(filterBooks(makeState(), 'all', 'stormlight').map((b) => b.id)).toEqual(['wok', 'wor']);
-  });
-
-  it('filters by download state and not-started state', () => {
-    expect(filterBooks(makeState(), 'downloaded', '').map((b) => b.id)).toEqual(['tress']);
-    const state = makeState();
-    Object.assign(state.progress['wor'], { partFileId: '', bookPositionMs: 0 }); // indexed but never started
-    expect(filterBooks(state, 'notStarted', '').map((b) => b.id)).toEqual(['wor']);
+    expect(filterBooks(makeState(), 'stormlight').map((b) => b.id)).toEqual(['wok', 'wor']);
   });
 });
 

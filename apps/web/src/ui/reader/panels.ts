@@ -13,10 +13,13 @@ export interface Panels {
 }
 export const NO_PANELS: Panels = { left: false, tab: 'contents', right: false, last: 'left' };
 
-export const LEFT_PX = 320;
+/** The least each needs, with the gap around it. */
+export const LEFT_PX = 328;
+export const RIGHT_PX = 296;
+/** Where the page can spare it, each gets so much more. */
+export const MORE_PX = 36;
 /** A map needs more than a list does. */
-export const PINNED_PX = 420;
-export const RIGHT_PX = 300;
+export const PINNED_PX = 440;
 /** So much is left for the text. */
 export const LEAST_PAGE_PX = 400;
 /** An iPad held either way, and no phone. */
@@ -31,9 +34,11 @@ export function panelWidths(p: Panels, width: number, height: number, hasVoice: 
     if (p.last === 'left') right = false;
     else left = false;
   }
-  const rightPx = right ? RIGHT_PX : 0;
+  const spare = width - LEAST_PAGE_PX - (left ? LEFT_PX : 0) - (right ? RIGHT_PX : 0);
+  const more = Math.max(0, Math.min(MORE_PX, Math.floor(spare / (left && right ? 2 : 1))));
+  const rightPx = right ? RIGHT_PX + more : 0;
   const isRoomy = p.tab === 'pinned' && width - PINNED_PX - rightPx >= LEAST_PAGE_PX;
-  return { left: left ? (isRoomy ? PINNED_PX : LEFT_PX) : 0, right: rightPx };
+  return { left: left ? (isRoomy ? PINNED_PX : LEFT_PX + more) : 0, right: rightPx };
 }
 
 const KEY = 'reading-panels';

@@ -3,7 +3,8 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { heldKey } from '../../src/core/reading/readingPlace';
-import { bookStatusText, continueBook, filterBooks, isBegun } from '../../src/ui/libraryView';
+import { bookStatusText, continueBook, isBegun } from '../../src/ui/libraryView';
+import { chosenBooks, EVERYTHING, LIBRARY_ORDER } from '../../src/ui/libraryChoice';
 import { controllerState, downloadedIds, indexEntries, isReset, library, openResult, progressByBook, resetDone } from '../../src/ui/stores/app';
 import { Phone, rest, wait } from './androidPhone';
 import { ASK, BOOK, bootDevice, newDevice, placeAt, remoteRecord, type Device } from './devices';
@@ -31,7 +32,7 @@ async function listen(app: BootedApp, ms: number): Promise<void> {
 function expectUnbegun(): void {
   expect(isBegun(shown())).toBe(false);
   expect(continueBook(state())).toBeUndefined();
-  expect(filterBooks(state(), 'notStarted', '').map((b) => b.id)).toContain(BOOK);
+  expect(chosenBooks({ ...state(), tags: {} }, { ...EVERYTHING, status: 'notStarted' }, '', LIBRARY_ORDER).map((b) => b.id)).toContain(BOOK);
   expect(bookStatusText(state(), get(library).books[BOOK]!)).toBe('Not started');
 }
 

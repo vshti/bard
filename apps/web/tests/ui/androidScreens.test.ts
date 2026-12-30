@@ -18,6 +18,9 @@ import { DEFAULT_SETTINGS, WEB_FEATURES, authState, downloadStates, library, pla
 import { updateReady } from '../../src/app/serviceWorker';
 import type { DownloadStatus } from '../../src/platform/types';
 import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../src/ui/stores/playerPrefs';
+import { libraryChoice } from '../../src/ui/stores/libraryChoice';
+import { EVERYTHING } from '../../src/ui/libraryChoice';
+beforeEach(() => libraryChoice.set(EVERYTHING));
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {
