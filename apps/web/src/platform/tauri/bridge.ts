@@ -1,10 +1,11 @@
 /** The Rust part of the Windows app, as the screens see it. The only import of Tauri. `apps/windows/src/shell.rs` has the same names. */
 import { Channel, invoke } from '@tauri-apps/api/core';
-import type { AuthState } from '../types';
+import type { DownloadedPart, NativeDownload, NativeDownloads } from '../capacitor/bridge';
+import type { AuthState, DownloadsFolder } from '../types';
 
 /** A media key, or a press on what Windows shows of Bard. */
 export type Press = { action: Exclude<MediaSessionAction, 'seekto'> } | { action: 'seekto'; seekTime: number };
-export type ShellEvent = ({ type: 'media' } & Press) | { type: 'quit' };
+export type ShellEvent = ({ type: 'media' } & Press) | ({ type: 'download' } & NativeDownload) | { type: 'quit' };
 export type Playback = 'none' | 'paused' | 'playing';
 
 export interface Shell {
@@ -26,6 +27,17 @@ export interface Shell {
   mediaPlaying(playing: Playback): Promise<void>;
   /** In seconds, of the file that plays. */
   mediaPlace(place: { position: number; duration: number; rate: number }): Promise<void>;
+  download(book: { bookId: string; parts: DownloadedPart[] }): Promise<void>;
+  /** Also one that is still on its way. */
+  removeDownload(bookId: string): Promise<void>;
+  downloads(): Promise<NativeDownloads>;
+  /** The connection is back. */
+  online(): Promise<void>;
+  downloadsFolder(): Promise<DownloadsFolder>;
+  /** Asks the listener. Resolves with where they lie then, also when nothing was chosen. */
+  chooseDownloadsFolder(): Promise<DownloadsFolder>;
+  /** From Hardcover's site only. Rejects with the status, or with 0. */
+  picture(url: string): Promise<ArrayBuffer>;
   /** After `quit`: the place is on its way. */
   quitReady(): Promise<void>;
 }
@@ -43,5 +55,12 @@ export const shell: Shell = {
   mediaCover: (picture) => invoke('media_cover', picture),
   mediaPlaying: (playing) => invoke('media_playing', { playing }),
   mediaPlace: (place) => invoke('media_place', { place }),
+  download: (book) => invoke('download', { book }),
+  removeDownload: (bookId) => invoke('remove_download', { bookId }),
+  downloads: () => invoke('downloads'),
+  online: () => invoke('online'),
+  downloadsFolder: () => invoke('downloads_folder'),
+  chooseDownloadsFolder: () => invoke('choose_downloads_folder'),
+  picture: (url) => invoke('picture', { url }),
   quitReady: () => invoke('quit_ready'),
 };

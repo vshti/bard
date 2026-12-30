@@ -30,6 +30,8 @@ const PAST_END_MS = 1_000;
 /** Where a place past the end of its file goes: this long before the end. */
 const BEFORE_END_MS = 10_000;
 
+const isRefusal = (err: unknown): boolean => err instanceof DOMException && err.name === 'NotAllowedError';
+
 export class WebPlayer implements PlatformPlayer {
   readonly canSetVolume: boolean;
 
@@ -52,6 +54,8 @@ export class WebPlayer implements PlatformPlayer {
   private pendingLoad: number | null = null;
   /** Where a swapped-in element must start once its metadata is in. */
   private swapSeekSec: number | null = null;
+  /** An element that took over while it played, or was about to. */
+  private swapStart: { el: HTMLAudioElement; started: Promise<void> } | null = null;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private preloadLink: HTMLLinkElement | null = null;
 
@@ -88,7 +92,21 @@ export class WebPlayer implements PlatformPlayer {
   async play(): Promise<void> {
     // Plan 1.1 Task 6: synchronously, inside the gesture, before play().
     this.rig?.beforePlay();
-    await this.audio.play();
+    // Until the file's first data is there, the rig can move this very start to another element (the player opens and
+    // wants its wave). That ends it here, and the other one's start is the one that counts.
+    let el = this.audio;
+    let started = el.play();
+    for (;;) {
+      try {
+        await started;
+        break;
+      } catch (err) {
+        if (this.audio === el && el !== this.plainAudio && this.swapStart?.el === el && isRefusal(err)) this.rig?.fallBackToPlain();
+        if (this.audio === el) throw err;
+        el = this.audio;
+        started = this.swapStart?.el === el ? this.swapStart.started : el.play();
+      }
+    }
     this.setState('playing');
   }
 
@@ -249,7 +267,8 @@ export class WebPlayer implements PlatformPlayer {
       if (el.readyState >= 1) this.applySwapSeek();
     }
     el.playbackRate = this.rate;
-    if (wasPlaying) void el.play().catch((err: unknown) => this.onSwapRefused(el, err));
+    this.swapStart = wasPlaying ? { el, started: el.play() } : null;
+    this.swapStart?.started.catch((err: unknown) => this.onSwapRefused(el, err));
   }
 
   /**
@@ -258,8 +277,7 @@ export class WebPlayer implements PlatformPlayer {
    */
   private onSwapRefused(el: HTMLAudioElement, err: unknown): void {
     if (this.audio !== el || this.state !== 'playing') return; // swapped again, or paused meanwhile
-    const refused = err instanceof DOMException && err.name === 'NotAllowedError';
-    if (!refused || el === this.plainAudio) {
+    if (!isRefusal(err) || el === this.plainAudio) {
       this.setState('error');
       return;
     }

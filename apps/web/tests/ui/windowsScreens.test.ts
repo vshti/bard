@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
+import DownloadsScreen from '../../src/ui/screens/Downloads.svelte';
 import SettingsScreen from '../../src/ui/screens/Settings.svelte';
 import { WEB_FEATURES, platformHas, signInError } from '../../src/ui/stores/app';
 
@@ -27,13 +28,14 @@ const makeCtx = (state: string) => ({
   local: { get: async () => undefined },
   drive: { listChildren: vi.fn(async () => []) },
   getRootId: () => null,
-  desktop: { openSignInAgain: vi.fn(), giveUpSignIn: vi.fn(() => end.no('given_up')), beforeQuit: vi.fn() },
+  downloads: { usage: async () => ({ perBook: {}, totalBytes: 0, quotaBytes: null }) },
+  desktop: { downloadsFolder: async () => ({ path: 'C:\\Books', left: 0 }), chooseDownloadsFolder: vi.fn(async () => ({ path: 'D:\\Bard books', left: 0 })), openSignInAgain: vi.fn(), giveUpSignIn: vi.fn(() => end.no('given_up')), beforeQuit: vi.fn() },
 });
 
 beforeEach(() => {
   location.hash = '';
   signInError.set(null);
-  platformHas.set({ ...WEB_FEATURES, downloads: false, desktop: true });
+  platformHas.set({ ...WEB_FEATURES, desktop: true });
 });
 afterEach(() => {
   cleanup();
@@ -75,4 +77,17 @@ it('the settings say nothing of iPhones', () => {
   const { container } = render(SettingsScreen);
   expect(container.textContent).toContain('Skip silence');
   expect(container.textContent).not.toMatch(/iPhone/);
+});
+
+it('shows where downloads lie, and lets them lie elsewhere', async () => {
+  const ctx = makeCtx('signed-in');
+  h.ctx = ctx;
+  render(DownloadsScreen);
+  await screen.findByText('C:\\Books');
+  const change = screen.getByRole('button', { name: 'Change…' });
+  await fireEvent.click(change);
+  await screen.findByText('D:\\Bard books');
+  ctx.desktop.chooseDownloadsFolder.mockRejectedValueOnce('read-only');
+  await fireEvent.click(change);
+  expect((await screen.findByRole('alert')).textContent).toContain("can't keep books");
 });

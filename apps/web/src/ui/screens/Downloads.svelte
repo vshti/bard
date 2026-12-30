@@ -5,6 +5,7 @@
    * buttons, and the "Delete downloads when finished" toggle (the
    * controller's finish hook then drops the download — see `createAutoDelete`).
    */
+  import type { DownloadsFolder } from '../../platform/types';
   import { onMount } from 'svelte';
   import {
     downloadStates,
@@ -40,8 +41,22 @@
     }
   }
 
+  // Plan 2.2: only on Windows.
+  let folder = $state<DownloadsFolder | null>(null);
+  let folderProblem = $state(false);
+  async function chooseFolder(): Promise<void> {
+    folderProblem = false;
+    try {
+      folder = (await ctx?.desktop?.chooseDownloadsFolder()) ?? folder;
+      await load(); // another disk has other room
+    } catch {
+      folderProblem = true;
+    }
+  }
+
   onMount(() => {
     void load();
+    void ctx?.desktop?.downloadsFolder().then((f) => (folder = f), () => {});
   });
 
   function titleOf(bookId: string): string {
@@ -84,7 +99,7 @@
     return total > 0 ? Math.floor((done / total) * 100) : 0;
   }
 
-  // Plan 3.2: only Android gives these.
+  // Plan 3.2: Android gives these, and Windows all but the Wi-Fi.
   const WAITS = { wifi: 'Waiting for Wi-Fi', connection: 'Waiting for a connection', turn: 'Waiting' };
   const WHY = {
     full: `Not enough room on this ${$platformHas.phoneSettings ? 'phone' : 'device'}`,
@@ -125,7 +140,7 @@
   {#if active.length > 0}
     <ul class="dl-list">
       {#each active as [bookId, s] (bookId)}
-        <li class={['dl-row', $platformHas.phoneSettings && 'dl-said']}>
+        <li class={['dl-row', ($platformHas.phoneSettings || $platformHas.desktop) && 'dl-said']}>
           <span class="dl-title">{titleOf(bookId)}</span>
           {#if s.state === 'downloading'}
             <span class="dl-size">{formatBytes(s.bytesDone)} of {formatBytes(s.bytesTotal)} · {s.waits ? WAITS[s.waits] : `${pct(s.bytesDone, s.bytesTotal)}%`}</span>
@@ -135,7 +150,7 @@
             <span class="dl-actions">
               <button class="dl-remove" onclick={() => retry(bookId)}>Retry</button>
               <!-- What is there of it stays on the phone, for the retry. -->
-              {#if $platformHas.phoneSettings || $library.books[bookId]?.epub}
+              {#if $platformHas.phoneSettings || $platformHas.desktop || $library.books[bookId]?.epub}
                 <button class="dl-remove" onclick={() => ctx?.downloads.cancel(bookId)}>Cancel</button>
               {/if}
             </span>
@@ -167,6 +182,20 @@
 
   {#if $platformHas.phoneSettings}
     <p class="set-note">Downloads are removed if you uninstall Bard.</p>
+  {/if}
+
+  {#if folder}
+    <div class="dl-row dl-said">
+      <span class="dl-title">Downloads folder</span>
+      <span class="dl-size">{folder.path}</span>
+      <button onclick={() => void chooseFolder()}>Change…</button>
+    </div>
+    {#if folder.left}
+      <p class="notice error" role="alert">{folder.left === 1 ? 'One book' : `${folder.left} books`} couldn't move to this folder: there is no room, or the old folder can't be reached. Bard tries again when you choose a folder, or start Bard anew.</p>
+    {:else}
+      <p class="set-note">Books that are here already move to a new folder by themselves.</p>
+    {/if}
+    {#if folderProblem}<p class="notice error" role="alert">Bard can't keep books in that folder. Choose another one.</p>{/if}
   {/if}
 
   <label class="set-check dl-autodelete">

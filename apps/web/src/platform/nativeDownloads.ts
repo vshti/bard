@@ -1,15 +1,18 @@
 /**
- * Plan 3.2: downloads on Android. The native part makes them, also with Bard closed, and holds all that is known of
- * them; this is what the screens see of it. It hears of a change only while Bard is on the screen, so it asks for
- * everything whenever Bard is back.
+ * Plan 3.2: downloads that a native part makes, on Android also with Bard closed, and on Windows (plan 2.2). It holds
+ * all that is known of them; this is what the screens see of it. On Android it hears of a change only while Bard is on
+ * the screen, so it asks for everything whenever Bard is back.
  */
 import { get } from 'svelte/store';
-import type { Book, EpubFile, Part } from '../../core/types';
-import { library } from '../../ui/stores/app';
-import { downloadOnWifiOnly } from '../../ui/stores/playerPrefs';
-import type { DownloadStatus, Downloads } from '../types';
-import type { BardPlugin, DownloadedPart, NativeDownload } from './bridge';
-import { inTime, type NativeLink } from './nativeLink';
+import type { Book, EpubFile, Part } from '../core/types';
+import { library } from '../ui/stores/app';
+import { downloadOnWifiOnly } from '../ui/stores/playerPrefs';
+import type { DownloadStatus, Downloads } from './types';
+import { inTime } from '../core/drive/timeLimit';
+import type { BardPlugin, DownloadedPart, NativeDownload } from './capacitor/bridge';
+import type { NativeLink } from './capacitor/nativeLink';
+
+type Calls = Pick<BardPlugin, 'download' | 'cancelDownload' | 'removeDownload' | 'downloads' | 'setDownloads'>;
 
 /** The start of Bard waits for the first answer, so not for ever. */
 const ANSWER_MS = 5_000;
@@ -50,15 +53,18 @@ export class NativeDownloads implements Downloads {
   /** The files of each whole book, and of those asked for from this page. */
   private readonly files = new Map<string, ReadonlyMap<string, DownloadedPart>>();
   private readonly subscribers = new Set<(bookId: string, s: DownloadStatus) => void>();
+  /** For each `hydrate` that waits for its answer, what was told of meanwhile: that is newer. */
+  private readonly waiting = new Set<Set<string>>();
   private wifiOnly = true;
   /** `wifiOnly` as the native part has it. */
   private told: boolean | null = null;
 
   constructor(
-    private readonly plugin: BardPlugin,
-    link: NativeLink,
+    private readonly plugin: Calls,
+    link: Pick<NativeLink, 'on'>,
   ) {
     link.on('download', (e) => {
+      for (const heard of this.waiting) heard.add(e.bookId);
       this.put(e.bookId, statusOf(e));
       // Asked for by an earlier page: this one doesn't know its files.
       if (e.state === 'done' && !this.files.has(e.bookId)) this.askAgain();
@@ -143,7 +149,9 @@ export class NativeDownloads implements Downloads {
   }
 
   async hydrate(): Promise<void> {
-    const { whole, loading } = await inTime(this.plugin.downloads(), ANSWER_MS);
+    const heard = new Set<string>();
+    this.waiting.add(heard);
+    const { whole, loading } = await inTime(() => this.plugin.downloads(), ANSWER_MS).finally(() => this.waiting.delete(heard));
     const now = new Map<string, DownloadStatus>();
     for (const { bookId, parts, bytes } of whole) {
       now.set(bookId, { state: 'done', bytes });
@@ -151,7 +159,7 @@ export class NativeDownloads implements Downloads {
     }
     for (const d of loading) now.set(d.bookId, statusOf(d));
     for (const [bookId, s] of this.statuses) if (!now.has(bookId) && s.state !== 'none') now.set(bookId, NONE);
-    for (const [bookId, s] of now) this.put(bookId, s);
+    for (const [bookId, s] of now) if (!heard.has(bookId)) this.put(bookId, s);
     this.loadReplaced();
   }
 
@@ -169,7 +177,7 @@ export class NativeDownloads implements Downloads {
   }
 
   async usage(): Promise<{ perBook: Record<string, number>; totalBytes: number; quotaBytes: number | null }> {
-    const { whole, loading, freeBytes } = await inTime(this.plugin.downloads(), ANSWER_MS);
+    const { whole, loading, freeBytes } = await inTime(() => this.plugin.downloads(), ANSWER_MS);
     const totalBytes = whole.reduce((n, w) => n + w.bytes, 0) + loading.reduce((n, d) => n + (d.done ?? 0), 0);
     return {
       perBook: Object.fromEntries(whole.map((w) => [w.bookId, w.bytes])),

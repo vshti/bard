@@ -20,6 +20,13 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       mediaCover: nothing(),
       mediaPlaying: nothing(),
       mediaPlace: nothing(),
+      download: nothing(),
+      removeDownload: nothing(),
+      downloads: vi.fn(async () => ({ whole: [], loading: [], freeBytes: 0 })),
+      online: nothing(),
+      downloadsFolder: vi.fn(async () => ({ path: 'C:\\Books', left: 0 })),
+      chooseDownloadsFolder: vi.fn(async () => ({ path: 'D:\\Bard books', left: 0 })),
+      picture: vi.fn(async () => new Uint8Array([1, 2]).buffer),
       quitReady: nothing(),
     },
   };

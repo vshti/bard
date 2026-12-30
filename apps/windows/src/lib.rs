@@ -1,4 +1,5 @@
 //! Bard as a Windows app: the web app in a window of its own (`apps/web`, mode `windows`), with what a page can't do.
+mod downloads;
 mod google;
 mod media;
 mod shell;
@@ -10,8 +11,9 @@ mod tokens;
 mod tray;
 mod vault;
 
+use downloads::Downloads;
 use shell::Shell;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use stream::Streams;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent, webview::Color, webview::NewWindowResponse};
 use tauri_plugin_window_state::StateFlags;
@@ -99,13 +101,16 @@ pub fn run() {
     name_this_app();
     let google = google::Google::new();
     let tokens = Arc::new(Tokens::new(google.clone(), vault()));
-    let streams = Arc::new(Streams::new(google.clone(), tokens.clone(), PAGE));
+    let downloads: Arc<OnceLock<Arc<Downloads>>> = Arc::default();
+    let streams = Arc::new(Streams::new(google.clone(), tokens.clone(), downloads.clone(), PAGE));
+    let loader = streams.clone();
 
     tauri::Builder::default()
         // First, so that a second start ends before it does anything.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show(app)))
         // Not whether it was visible: Bard would start hidden after it was quit from the tray.
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).build())
+        .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("bard", move |_, request, responder| {
             let streams = streams.clone();
             tauri::async_runtime::spawn(async move { responder.respond(streams.answer(request).await) });
@@ -124,12 +129,27 @@ pub fn run() {
             shell::media_playing,
             shell::media_place,
             shell::quit_ready,
+            shell::picture,
+            shell::download,
+            shell::remove_download,
+            shell::downloads,
+            shell::online,
+            shell::downloads_folder,
+            shell::choose_downloads_folder,
             #[cfg(feature = "demo")]
             shell::press_tray,
         ])
         .setup(move |app| {
             // Before the window: its page asks for them at once.
-            app.manage(Shell::new(google, tokens));
+            let teller = app.handle().clone();
+            let books = Arc::new(Downloads::open(&app.path().app_local_data_dir()?, downloads::free_bytes, move |report| {
+                if let Some(shell) = teller.try_state::<Shell>() {
+                    shell.page.tell(shell::Event::Download { report });
+                }
+            }));
+            let _ = downloads.set(books.clone());
+            app.manage(Shell::new(google, tokens, books.clone()));
+            tauri::async_runtime::spawn(books.run(loader));
             tray::install(app.handle())?;
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Bard")

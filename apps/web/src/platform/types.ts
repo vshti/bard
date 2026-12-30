@@ -209,12 +209,22 @@ export interface OutsideTaps {
   handle(on: { book: (bookId: string) => void; downloads: () => void }): () => void;
 }
 
+/** `left`: how many books couldn't move there from the one before. */
+export interface DownloadsFolder {
+  path: string;
+  left: number;
+}
+
 /** Plan 2.1: what only an app in a window of its own has (Windows). */
 export interface Desktop {
   /** While `signIn` waits for the browser. */
   openSignInAgain(): void;
   /** `signIn` then rejects. */
   giveUpSignIn(): void;
+  /** Where downloads lie on this computer. */
+  downloadsFolder(): Promise<DownloadsFolder>;
+  /** Asks the listener for another one. Resolves with where they lie then. */
+  chooseDownloadsFolder(): Promise<DownloadsFolder>;
   /** The app waits a few seconds for `save` before it ends. */
   beforeQuit(save: () => Promise<void>): () => void;
 }

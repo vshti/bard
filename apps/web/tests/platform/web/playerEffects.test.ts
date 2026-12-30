@@ -427,3 +427,70 @@ it('a routed element the browser refuses to start hands back to the plain one', 
   expect(plain.currentTime).toBe(102);
   expect(states).toEqual([]); // the app never saw a pause or an error
 });
+
+/** As a browser's: play() waits for the data, and a pause meanwhile ends it. */
+function slow(el: El): void {
+  let waits: { yes: () => void; no: (e: unknown) => void } | null = null;
+  const { pause, loaded } = el;
+  el.play = () => {
+    el.paused = false;
+    el.dispatchEvent(new Event('play'));
+    return el.readyState >= 1 ? Promise.resolve() : new Promise<void>((yes, no) => (waits = { yes, no }));
+  };
+  el.pause = () => {
+    pause.call(el);
+    waits?.no(new DOMException('interrupted by pause()', 'AbortError'));
+    waits = null;
+  };
+  el.loaded = () => {
+    loaded.call(el);
+    if (!el.paused) waits?.yes();
+    waits = null;
+  };
+}
+
+it('the player opening while a book is still about to start takes over, and it counts as playing', async () => {
+  const { plain, routed, player, states } = setup();
+  slow(plain);
+  slow(routed);
+  await player.load(SOURCES, 0, 72_000);
+  const started = player.play(); // its file is on its way
+  player.setVisualizer(true);
+  await settle();
+  expect(plain.paused).toBe(true);
+  routed.loaded();
+  await started;
+
+  expect(routed.paused).toBe(false);
+  expect(routed.currentTime).toBe(72);
+  expect(states.at(-1)).toBe('playing');
+});
+
+it('a pause while the taken over start is on its way ends it', async () => {
+  const { plain, routed, player, states } = setup();
+  slow(plain);
+  slow(routed);
+  await player.load(SOURCES, 0, 0);
+  const started = player.play().catch((e: DOMException) => e.name);
+  player.setVisualizer(true);
+  await settle();
+  player.pause();
+  routed.loaded();
+  expect(await started).toBe('AbortError');
+  expect(routed.paused).toBe(true);
+  expect(states.at(-1)).toBe('paused');
+});
+
+it('refused while it takes over a start: the plain one starts after all', async () => {
+  const { plain, routed, player, states } = setup();
+  slow(plain);
+  routed.play = () => Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
+  await player.load(SOURCES, 0, 0);
+  const started = player.play();
+  player.setVisualizer(true);
+  await settle();
+  plain.loaded();
+  await started;
+  expect(plain.paused).toBe(false);
+  expect(states.at(-1)).toBe('playing');
+});
