@@ -313,10 +313,23 @@ const checks = {
     await plays();
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
-    const line = async () => (await small.locator('.lines mark').textContent()).trim();
+    const line = async () => (await small.locator('.lines .now').textContent()).trim();
     const first = await until('a line', line);
     await until('the next line', async () => (await line()) !== first, 30_000);
     await small.screenshot({ path: join(LOGS, 'lines.png') });
+    const choose = async (text) => {
+      await small.getByRole('button', { name: 'Text in this player' }).click();
+      await small.getByRole('button', { name: text }).click();
+    };
+    await choose('Current sentence');
+    await small.locator('.lines.one .now').waitFor();
+    await small.screenshot({ path: join(LOGS, 'one-line.png') });
+    await choose('Audiobook only');
+    await small.locator('.listen').waitFor();
+    expect(!(await small.locator('.lines').count()), 'text in the audiobook look');
+    await small.screenshot({ path: join(LOGS, 'audiobook-only.png') });
+    await choose('Three lines');
+    await until('the lines again', line);
     await small.getByRole('button', { name: 'Open Bard' }).click();
     await openLantern();
     await plays();

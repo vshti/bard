@@ -44,7 +44,7 @@ import { installPageKeys } from './ui/pageKeys';
 import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
-import { doForTray, trayHasLines, trayNow } from './ui/tray';
+import { doForTray, trayNow } from './ui/tray';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
 
@@ -179,7 +179,7 @@ onMount(() => {
     const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
-    const stopTray = ctx.desktop?.tray(trayNow(ctx), trayHasLines(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
+    const stopTray = ctx.desktop?.tray(trayNow(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
     stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray].forEach((s) => s());
     if (!ctx.backButton) return;
     const stops = [stopKeys, stopPlayerKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];

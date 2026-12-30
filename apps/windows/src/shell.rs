@@ -204,11 +204,6 @@ pub fn show_bard(app: AppHandle, window: WebviewWindow) {
 }
 
 #[tauri::command]
-pub fn tray_lines(lines: Kept<'_, crate::tray::Lines>, on: bool) {
-    lines.0.store(on, std::sync::atomic::Ordering::Relaxed);
-}
-
-#[tauri::command]
 pub fn habits(shell: Kept<'_, Shell>) -> Shown {
     shell.habits.shown()
 }

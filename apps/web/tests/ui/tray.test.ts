@@ -9,6 +9,7 @@ import { doForTray, trayNow as nowOf } from '../../src/ui/tray';
 import { serveTray } from '../../src/platform/tauri/tray/line';
 import TrayPlayer from '../../src/platform/tauri/tray/TrayPlayer.svelte';
 import { controllerState, DEFAULT_SETTINGS, indexEntries, library, settings } from '../../src/ui/stores/app';
+import { trayText } from '../../src/ui/stores/playerPrefs';
 
 /** As the browser's: everyone on the line hears it but the one who speaks. */
 const lines = new Set<FakeLine>();
@@ -44,6 +45,7 @@ beforeEach(() => {
   indexEntries.set({ b: { chapters: [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 100_000 }] } } as never);
   settings.set({ ...DEFAULT_SETTINGS, skipBackMs: 10_000, skipForwardMs: 30_000 });
   controllerState.set(null);
+  trayText.set('three');
   trayNow = nowOf({ controller, reading } as never);
   stop = serveTray(trayNow, (ask) => doForTray({ controller, jumps: straight } as never, ask));
 });
@@ -150,13 +152,13 @@ it('shows the line that is read, between those around it, and fetches a dozen at
   reading.heard.mockReturnValue(narration);
   play({ bookMs: 5_500 });
   render(TrayPlayer, { shell });
-  const line = await screen.findByText('Line 5.', { selector: 'mark' });
-  expect(line.parentElement!.textContent).toMatch(/Line 4\. +Line 5\. +Line 6\./);
+  const line = await screen.findByText('Line 5.', { selector: '.now p' });
+  expect(line.closest('.lines')!.textContent).toMatch(/Line 4\. *Line 5\. *Line 6\./);
   play({ bookMs: 6_100 });
-  await screen.findByText('Line 6.', { selector: 'mark' });
+  await screen.findByText('Line 6.', { selector: '.now p' });
   expect(reading.wordsOf).toHaveBeenCalledOnce();
   play({ bookMs: 90_000 });
-  await screen.findByText('Line 90.', { selector: 'mark' });
+  await screen.findByText('Line 90.', { selector: '.now p' });
   expect(reading.wordsOf).toHaveBeenCalledTimes(2);
 });
 
@@ -170,14 +172,14 @@ it('without the words the player is there all the same, and it does not ask on a
   play({ bookMs: 7_500 });
   await tick();
   expect(reading.wordsOf).toHaveBeenCalledOnce();
-  expect(container.querySelector('mark')!.textContent).toBe('');
+  expect(container.querySelector('.now p')!.textContent).toBe('');
 });
 
 it('the last line stays while the next words come', async () => {
   reading.heard.mockReturnValue(narration);
   play({ bookMs: 5_500 });
   render(TrayPlayer, { shell });
-  await screen.findByText('Line 5.', { selector: 'mark' });
+  await screen.findByText('Line 5.', { selector: '.now p' });
   let come = (): void => {};
   reading.wordsOf.mockImplementationOnce(async (_: string, asked: { index: number }[]) => {
     await new Promise<void>((r) => (come = r));
@@ -185,9 +187,9 @@ it('the last line stays while the next words come', async () => {
   });
   play({ bookMs: 90_000 });
   await tick();
-  expect(screen.getByText('Line 5.', { selector: 'mark' })).toBeTruthy();
+  expect(screen.getByText('Line 5.', { selector: '.now p' })).toBeTruthy();
   come();
-  await screen.findByText('Line 90.', { selector: 'mark' });
+  await screen.findByText('Line 90.', { selector: '.now p' });
 });
 
 it('looks for no words while nobody looks', async () => {
@@ -196,4 +198,33 @@ it('looks for no words while nobody looks', async () => {
   play({ bookMs: 131_000 });
   await tick();
   expect(reading.wordsOf).not.toHaveBeenCalled();
+});
+
+it('shows the current sentence alone, or no text at all and then fetches none', async () => {
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  const { container } = render(TrayPlayer, { shell });
+  await screen.findByText('Line 5.');
+  await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Three lines/, pressed: true })));
+  await fireEvent.click(screen.getByRole('button', { name: /^Current sentence/ }));
+  await screen.findByText('Line 5.');
+  await vi.waitFor(() => expect(screen.queryByText('Line 4.')).toBeNull());
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: /^Audiobook only/ }));
+  await vi.waitFor(() => expect(container.querySelector('.lines')).toBeNull());
+  expect(container.querySelector('.listen')).toBeTruthy();
+  expect(get(trayText)).toBe('none');
+  play({ bookMs: 90_000 });
+  await tick();
+  expect(reading.wordsOf).toHaveBeenCalledOnce();
+});
+
+it('a book of sound alone looks as the Listen screen does, with nothing to choose', async () => {
+  play();
+  const { container } = render(TrayPlayer, { shell });
+  await screen.findByText('Emma');
+  expect(container.querySelector('.listen')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Text in this player' })).toBeNull();
 });
