@@ -6,9 +6,10 @@
    * the document in `settings.json` (last-write-wins across devices).
    */
   import { onMount } from 'svelte';
-  import { getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
+  import { desktop, getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
+  import type { Habits } from '../../platform/types';
   import Icon from '../icons/Icon.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
@@ -26,6 +27,17 @@
     deviceName = next.name;
     deviceSaved = true;
   }
+
+  // Plan 2.3: what the Windows app itself does. Windows is asked again after each change.
+  let habits = $state<Habits | null>(null);
+  let habitsError = $state(false);
+  const readHabits = async (): Promise<void> => void (habits = (await $desktop?.habits().catch(() => null)) ?? null);
+  async function change(box: HTMLInputElement, habit: keyof Habits, set: (on: boolean) => Promise<void>): Promise<void> {
+    habitsError = !(await set(box.checked).then(() => true, () => false));
+    await readHabits();
+    if (habits) box.checked = habits[habit]; // refused, it is what it was
+  }
+  onMount(() => void readHabits());
 
   let keySuffix = $state<string | null>(null);
   onMount(() => {
@@ -188,6 +200,21 @@
       />
     </label>
     <p class="set-note">{deviceSaved ? 'Saved.' : 'Your other devices show this name when you last listened here.'}</p>
+
+    {#if $desktop && habits}
+      <!-- Plan 2.3 -->
+      <label class="set-check">
+        <input type="checkbox" checked={habits.keepInTray} onchange={(e) => void change(e.currentTarget, 'keepInTray', $desktop.setKeepInTray)} />
+        <span>Keep playing when the window is closed</span>
+      </label>
+      <p class="set-note">Bard then stays beside the clock. Quit it there with a right click.</p>
+      <label class="set-check">
+        <input type="checkbox" checked={habits.startWithWindows} onchange={(e) => void change(e.currentTarget, 'startWithWindows', $desktop.setStartWithWindows)} />
+        <span>Start with Windows</span>
+      </label>
+      <p class="set-note">Bard waits beside the clock until you need it.</p>
+      {#if habitsError}<p class="notice error" role="alert">Windows didn't take that change. Try again.</p>{/if}
+    {/if}
 
     <!-- Plan 4b -->
     <label class="set-check">

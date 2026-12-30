@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount, tick } from 'svelte';
 import { get } from 'svelte/store';
-import { STREAMING_UNAVAILABLE_MESSAGE, authState, getAppContext, platformHas, startApp, streamingAvailable } from './ui/stores/app';
+import { STREAMING_UNAVAILABLE_MESSAGE, authState, desktop, getAppContext, platformHas, startApp, streamingAvailable } from './ui/stores/app';
 import LibraryScreen from './ui/screens/Library.svelte';
 import PlayerScreen from './ui/screens/Player.svelte';
 import SeriesScreen from './ui/screens/Series.svelte';
@@ -24,6 +24,7 @@ import MovedBar from './ui/components/MovedBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
 import TabBar from './ui/components/TabBar.svelte';
+import TitleBar from './ui/components/TitleBar.svelte';
 import PlayerBar from './ui/components/PlayerBar.svelte';
 import Icon from './ui/icons/Icon.svelte';
 import type { IconName } from './ui/icons/paths';
@@ -35,6 +36,7 @@ import { installPageKeys } from './ui/pageKeys';
 import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
+import { doForTray, trayNow } from './ui/tray';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
 
@@ -160,7 +162,8 @@ onMount(() => {
     const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
-    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars].forEach((s) => s());
+    const stopTray = ctx.desktop?.tray(trayNow, (ask) => doForTray(ctx, ask)) ?? (() => {});
+    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray].forEach((s) => s());
     if (!ctx.backButton) return;
     const stops = [stopKeys, stopPlayerKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
@@ -238,6 +241,7 @@ $effect(() => {
   style:--notices={`${noticesHeight}px`}
   style:--kept={`${keptHeight}px`}
 >
+  {#if $desktop}<TitleBar desktop={$desktop} canSearch={!booting && !bootError && !alone} quiet={reading || $phase !== 'closed'} />{/if}
   {#if !alone}
   <!-- Plan 1.3 Task 6: fade the sidebar out on the player while its chrome is
        hidden. Opacity-only (see .chrome-hidden in app.css) — no layout shift. -->

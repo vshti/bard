@@ -47,6 +47,7 @@ import type {
 import { continueBook, narrationSources, progressOf, sourcesFor } from '../ui/libraryView';
 import {
   authState,
+  desktop,
   signInError,
   controllerState,
   downloadStates,
@@ -861,6 +862,7 @@ const OPEN_TRIES = 3;
 export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   const existing = getAppContext();
   if (existing) return existing;
+  desktop.set(opts.platform.desktop ?? null);
   const ctx = await bootstrap(opts.deps ?? {}, opts.platform);
   setAppContext(ctx);
 
