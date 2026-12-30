@@ -611,10 +611,16 @@ select {
   inset: 0;
   border-radius: 40px;
   background: rgb(10 10 12 / var(--shade));
-  box-shadow: 0 0 40px 34px rgb(10 10 12 / var(--shade));
+  box-shadow: 0 0 64px 72px rgb(10 10 12 / var(--shade));
 }
 
 .hero.pictured .hero-text {
+  position: relative;
+}
+
+/* What follows stands before that darkness, which ends below the picture. */
+.home-top:has(.hero.pictured) > .shelf,
+.home-top:has(.hero.pictured) ~ :is(.shelf, .notice) {
   position: relative;
 }
 
@@ -1726,7 +1732,7 @@ input.search {
     content: '';
     position: absolute;
     inset: 0;
-    background: linear-gradient(to right, transparent 45%, rgb(10 10 12 / var(--shade)) 51%);
+    background: linear-gradient(to right, transparent 26%, rgb(10 10 12 / calc(var(--shade) * 0.16)) 33%, rgb(10 10 12 / calc(var(--shade) * 0.5)) 40%, rgb(10 10 12 / calc(var(--shade) * 0.86)) 46%, rgb(10 10 12 / var(--shade)) 51%);
   }
 
   .home-top .shelf-row {
