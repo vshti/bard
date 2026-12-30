@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { samePlace } from '../../../src/core/sync/place';
 import {
-  chapterFileId, countUnits, pageOf, partsOf, rangeAt, toFilePlace, toTextPlace, unitsBefore, visibleAt, type Chapter,
+  chapterFileId, countUnits, pageOf, partsOf, rangeAt, textIn, toFilePlace, toTextPlace, unitsBefore, visibleAt, type Chapter,
 } from '../../../src/core/reading/units';
 
 const body = (html: string): HTMLElement =>
@@ -18,6 +18,14 @@ describe('units', () => {
     expect(countUnits(body('<math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi></math>'))).toBe(1);
     expect(countUnits(body('<svg xmlns="http://www.w3.org/2000/svg"><image/><text>a</text></svg>'))).toBe(1000);
     expect(countUnits(body(''))).toBe(1);
+  });
+
+  it('gives the words between two units as one line', () => {
+    const root = body('<p>One <b>two</b>\n  three. Fo\u00adur.</p><p>Five.</p>');
+    const at = (words: string): number => root.textContent!.indexOf(words);
+    expect(textIn(root, 0, at(' Fo'))).toBe('One two three.');
+    expect(textIn(root, at('Fo'), at('Five'))).toBe('Four.');
+    expect(textIn(root, at('Five'), 9999)).toBe('Five.');
   });
 
   it('comes back to every point of the text', () => {

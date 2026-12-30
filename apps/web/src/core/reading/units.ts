@@ -163,6 +163,14 @@ export function rangeAt(root: Node, unit: number): Range {
   return range;
 }
 
+/** The words from one unit to another, as one line. */
+export function textIn(root: Node, from: number, to: number): string {
+  const range = rangeAt(root, from);
+  const end = rangeAt(root, to);
+  range.setEnd(end.startContainer, end.startOffset);
+  return range.toString().replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+}
+
 function setTo(range: Range, { node, text }: Atom, offset: number): void {
   if (!text) range.setStartBefore(node);
   else {
