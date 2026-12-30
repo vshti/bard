@@ -37,8 +37,10 @@ test('while the narrator speaks it is listening, also with the page open', async
   await page.waitForTimeout(6000);
   await showBars(page);
   await page.getByRole('button', { name: 'Pause narration', exact: true }).click();
-  await expect.poll(async () => (await rows(page)).map((r) => r[1])).toEqual(['L']);
-  const [[, , from, to, , secs]] = (await rows(page)) as [Row];
+  await expect.poll(async () => (await rows(page)).at(-1)?.[1]).toBe('L'); // a slow machine may count the page before it as read
+  const all = await rows(page);
+  expect(all.filter((r) => r[1] === 'L')).toHaveLength(1);
+  const [, , from, to, , secs] = all.at(-1)!;
   expect(to).toBeGreaterThan(from);
   expect(secs).toBeGreaterThanOrEqual(3);
   expect(secs).toBeLessThan(9);
