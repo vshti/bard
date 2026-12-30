@@ -12,7 +12,7 @@ declare const phone: PagePhone;
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'mayWrite', 'putHandoff', 'putProgress',
-  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys',
+  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys',
 ];
 
 /** What Android puts into the page before the app runs. */
@@ -94,6 +94,26 @@ test('Bard reaches the edges of the screen, and nothing to press or read lies un
   const controls = await box('.player-controls');
   expect(controls.y + controls.height).toBeLessThanOrEqual(height - bottom);
   expect(await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+});
+
+test('a PDF of an audiobook: native draws its pages', async ({ page }) => {
+  await gotoLibrary(page);
+  await openBook(page, 'The Quiet Engine');
+  await wakePhone(page);
+  await page.getByRole('button', { name: 'Maps and PDFs' }).click();
+  await page.getByRole('button', { name: 'Booklet' }).click();
+  const picture = page.locator('.maps-area img');
+  const src = () => picture.getAttribute('src');
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(3);
+  const first = await src();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect.poll(src).not.toBe(first);
+  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+  await back(page);
+  await expect(page.locator('.maps-panel')).toHaveCount(0);
+  expect(await page.evaluate(() => phone.bard.pdf.open)).toBe(false);
+  expect(await page.evaluate(() => phone.bard.pdf.bytes)).toBeGreaterThan(500);
 });
 
 test('downloads: from the menu, waiting, on its way, failed, there, and gone', async ({ page }) => {

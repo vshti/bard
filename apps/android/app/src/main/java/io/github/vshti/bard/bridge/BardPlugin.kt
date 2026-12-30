@@ -40,14 +40,17 @@ import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 
 private var shared: Stage? = null
+private var sharedPdf: PdfCalls? = null
 
 /**
  * What the screens may ask of the native part; the types are in `bridge.ts`, and what it does in [Calls] and
@@ -75,6 +78,7 @@ class BardPlugin : Plugin() {
         scope.launch { screen.download(event) }
     }
     private lateinit var notifications: AskOnce
+    private lateinit var pdf: PdfCalls
 
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
@@ -94,6 +98,8 @@ class BardPlugin : Plugin() {
         downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
         downloads.add(hearDownload)
         notifications = notificationsOnce(activity)
+        pdf = sharedPdf ?: PdfCalls(File(app.cacheDir, "pdf/open.pdf"), ::AndroidPages).also { sharedPdf = it }
+        scope.launch(Dispatchers.IO) { pdf.clear() }
         pageKeys.turn = { screen.pageKey(it) }
         activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
@@ -148,6 +154,7 @@ class BardPlugin : Plugin() {
         pageKeys.turn = null
         screen.end()
         scope.cancel()
+        CoroutineScope(Dispatchers.IO).launch { pdf.clear() }
     }
 
     private fun answer(call: PluginCall, work: suspend (data: JSONObject) -> JSONObject?) {
@@ -216,6 +223,16 @@ class BardPlugin : Plugin() {
     @PluginMethod fun takeBack(call: PluginCall) = answer(call) { calls.takeBack() }
     @PluginMethod fun returned(call: PluginCall) = answer(call, calls::returned)
     @PluginMethod fun putCover(call: PluginCall) = carryOut(call, calls::putCover)
+
+    // ---- a PDF
+
+    private fun answerOnDisk(call: PluginCall, work: suspend (data: JSONObject) -> JSONObject?) =
+        answer(call) { withContext(Dispatchers.IO) { work(it) } }
+
+    @PluginMethod fun putPdf(call: PluginCall) = carryOutOnDisk(call, pdf::put)
+    @PluginMethod fun openPdf(call: PluginCall) = answerOnDisk(call, pdf::open)
+    @PluginMethod fun pdfPage(call: PluginCall) = answerOnDisk(call, pdf::page)
+    @PluginMethod fun closePdf(call: PluginCall) = carryOutOnDisk(call, pdf::close)
 
     // ---- downloads
 

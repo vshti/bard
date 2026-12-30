@@ -201,8 +201,8 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     const audio = new Map<DemoAudio, Uint8Array>();
     for (const name of DEMO_AUDIO) audio.set(name, await loadAudio(name));
     const sizes = Object.fromEntries([...audio].map(([n, b]) => [n, b.length])) as Record<DemoAudio, number>;
-    const { tree, audioFor, coverHues } = buildDemoTree(sizes, () => 0);
-    const bytes = new Map<string, Uint8Array>();
+    const { tree, audioFor, coverHues, others } = buildDemoTree(sizes, () => 0);
+    const bytes = new Map<string, Uint8Array>(others);
     for (const [fileId, name] of audioFor) {
       bytes.set(fileId, audio.get(name)!);
       demoAudioByFile.set(fileId, name);

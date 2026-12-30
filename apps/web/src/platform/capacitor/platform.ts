@@ -14,6 +14,7 @@ import { NativeDownloads } from '../nativeDownloads';
 import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';
+import { pdfReader } from './pdf';
 import { NativePlayer } from './player';
 
 /** Back to the plain address, so that the start decides which screen comes. */
@@ -88,6 +89,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     searchOver: (url, dark) => plugin.openPanel({ url, dark }),
     hideSystemBars: hideBars,
     nativePicture,
+    readPdf: pdfReader(plugin),
     outsideTaps: {
       handle(on) {
         onTap = on;
