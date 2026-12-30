@@ -279,15 +279,15 @@ describe('Settings screen (plan 1.2 Task 13, M9)', () => {
     await vi.waitFor(() => expect(steps).toEqual(['place', 'signed out']));
   });
 
-  it('sign out forgets the Gemini key too, and goes on when that fails (plan 8)', async () => {
+  it('sign out forgets the keys for Gemini and Claude too, and goes on when that fails (plan 8)', async () => {
     const steps: string[] = [];
     const ctx = makeSettingsCtx(fakeRemote({}));
     ctx.auth.signOut.mockImplementation(async () => void steps.push('signed out'));
-    const forgetKey = async (): Promise<void> => {
+    const forgetKeys = async (): Promise<void> => {
       steps.push('key');
       throw new Error('disk');
     };
-    h.ctx = { ...ctx, explain: { hasKey: readable(true), forgetKey } };
+    h.ctx = { ...ctx, explain: { hasKey: readable(true), keys: readable({ gemini: true, claude: false }), provider: readable('gemini'), forgetKeys } };
     render(SettingsScreen);
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     await fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));

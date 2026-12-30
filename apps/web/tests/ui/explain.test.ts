@@ -4,7 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { readable, writable } from 'svelte/store';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FLASH_LITE, GeminiError, type Explain, type Explaining, type ExplainStep, type Turn } from '../../src/app/explain';
+import { AskError, type Explain, type Explaining, type ExplainStep, type Provider, type Turn } from '../../src/app/explain';
+import { HAIKU, OPUS } from '../../src/core/explain/claude';
+import { FLASH_LITE } from '../../src/core/explain/gemini';
 import ExplainSheet from '../../src/ui/reader/ExplainSheet.svelte';
 import WordSheet from '../../src/ui/reader/WordSheet.svelte';
 import ExplainSettings from '../../src/ui/screens/ExplainSettings.svelte';
@@ -17,8 +19,8 @@ const settle = async (): Promise<void> => {
 const first: Turn = { question: null, at: '1', answer: { text: 'He is angry.', how: [{ where: 'Two', text: 'She left.' }], matters: 'It sets them apart.', open: 'Where she went.' } };
 const status = (): string => screen.getByRole('status').textContent!;
 
-function sheet(step: ExplainStep, turns: Turn[] = [first]) {
-  const it = { sentence: 'He never forgave her.', place: { chapter: 1, unit: 2 }, length: 21, turns: writable(turns), step: writable(step), ask: vi.fn(async () => {}), again: vi.fn(async () => {}) };
+function sheet(step: ExplainStep, turns: Turn[] = [first], provider: Provider = 'gemini') {
+  const it = { sentence: 'He never forgave her.', place: { chapter: 1, unit: 2 }, length: 21, turns: writable(turns), step: writable(step), provider: readable(provider), ask: vi.fn(async () => {}), again: vi.fn(async () => {}) };
   render(ExplainSheet, { open: true, explaining: it as Explaining, onClose: vi.fn() });
   return it;
 }
@@ -86,6 +88,23 @@ describe('the sheet', () => {
     screen.getByText(/no notes on part of the story/);
   });
 
+  it('names who is asked, and who answered', async () => {
+    const it = sheet({ is: 'asking' }, [first, { question: 'Why?', answer: { text: 'So.' }, model: OPUS, at: '2' }], 'claude');
+    expect(status()).toBe('Asking Claude…');
+    it.step.set({ is: 'failed', why: 'credit' });
+    await tick();
+    expect(status()).toMatch(/API credit is used up, or a spending limit is reached/);
+    it.step.set({ is: 'failed', why: 'offline' });
+    await tick();
+    expect(status()).toMatch(/^Anthropic didn’t answer/);
+    screen.getByText(/^Answered by Google’s Gemini and Anthropic’s Claude from/); // one kept from before there was Claude names nobody
+    expect(screen.queryByText(/smaller model/)).toBeNull();
+    it.turns.set([{ ...first, model: HAIKU }]);
+    await tick();
+    screen.getByText(/^From Claude’s smaller model/);
+    screen.getByText(/^Answered by Anthropic’s Claude from/);
+  });
+
   it('the text of the page is not here', () => {
     render(ExplainSheet, { open: true, explaining: null, isMissing: true, onClose: vi.fn() });
     expect(status()).toContain('isn’t on this device');
@@ -104,22 +123,33 @@ it('a held word offers it only where it can', async () => {
 
 describe('the card in Settings', () => {
   function card(setKey: (key: string) => Promise<void>) {
-    const hasKey = writable(false);
-    const explain = { hasKey, setKey: vi.fn(setKey), forgetKey: vi.fn(async () => hasKey.set(false)) };
+    const keys = writable<Record<Provider, boolean>>({ gemini: false, claude: false });
+    const provider = writable<Provider>('gemini');
+    const has = (who: Provider, is: boolean): void => {
+      keys.update((k) => ({ ...k, [who]: is }));
+      if (is) provider.set(who);
+    };
+    const explain = {
+      keys,
+      provider,
+      setKey: vi.fn(async (who: Provider, key: string) => (await setKey(key), has(who, true))),
+      use: vi.fn(async (who: Provider) => provider.set(who)),
+      forgetKey: vi.fn(async (who: Provider) => (has(who, false), provider.update((p) => (p === who ? 'gemini' : p)))),
+    };
     render(ExplainSettings, { explain: explain as unknown as Explain });
-    const type = async (value: string): Promise<void> => {
-      await fireEvent.input(screen.getByLabelText('Your Gemini key'), { target: { value } });
+    const type = async (value: string, label = 'Your Gemini key'): Promise<void> => {
+      await fireEvent.input(screen.getByLabelText(label), { target: { value } });
       await fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await settle();
     };
-    return { explain, hasKey, type };
+    return { explain, type };
   }
 
   it('keeps a key, never shows it again, and removes it', async () => {
-    const { explain, hasKey, type } = card(async () => hasKey.set(true));
+    const { explain, type } = card(async () => {});
     expect(screen.getByLabelText('Your Gemini key')).toHaveProperty('type', 'password');
     await type(' my-made-up-key \n');
-    expect(explain.setKey).toHaveBeenCalledWith('my-made-up-key');
+    expect(explain.setKey).toHaveBeenCalledWith('gemini', 'my-made-up-key');
     screen.getByText('Your Gemini key is on this device');
     expect(document.body.innerHTML).not.toContain('my-made-up-key');
     await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
@@ -128,9 +158,34 @@ describe('the card in Settings', () => {
     expect(screen.getByLabelText('Your Gemini key')).toHaveProperty('value', '');
   });
 
+  it('Claude beside Gemini: who has no key is only looked at', async () => {
+    const { explain, type } = card(async () => {});
+    const pressed = (): string => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent).join();
+    await type('my-gemini-key');
+    await fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
+    expect(pressed()).toBe('Claude');
+    expect(explain.use).not.toHaveBeenCalled();
+    screen.getByText('Until then, Gemini answers.');
+    screen.getByText(/Claude costs money/);
+    expect(document.body.textContent).toContain('sent only to Anthropic');
+    await type('my-claude-key', 'Your Claude key');
+    expect(explain.setKey).toHaveBeenLastCalledWith('claude', 'my-claude-key');
+    screen.getByText('Your Claude key is on this device');
+    await fireEvent.click(screen.getByRole('button', { name: 'Gemini' }));
+    expect(explain.use).toHaveBeenCalledWith('gemini');
+    screen.getByText('Your Gemini key is on this device');
+    expect(document.body.textContent).toContain('sent only to Google');
+    await fireEvent.click(screen.getByRole('button', { name: 'Claude' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    await settle();
+    expect(explain.forgetKey).toHaveBeenCalledWith('claude');
+    expect(pressed()).toBe('Claude');
+    screen.getByLabelText('Your Claude key');
+  });
+
   it.each<[string, Error, RegExp]>([
-    ['a wrong key', new GeminiError('key'), /doesn’t know this key/],
-    ['no connection', new GeminiError('offline'), /with a connection/],
+    ['a wrong key', new AskError('key'), /doesn’t know this key/],
+    ['no connection', new AskError('offline'), /with a connection/],
     ['a device that keeps nothing', new Error('disk'), /couldn’t keep the key/],
   ])('%s', async (_, err, says) => {
     const { type } = card(() => Promise.reject(err));

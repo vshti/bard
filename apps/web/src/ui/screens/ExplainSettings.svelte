@@ -1,22 +1,41 @@
 <script lang="ts">
-  /** Plan 8: the reader's own Gemini key, for explaining what they read. */
-  import { GeminiError, type Explain } from '../../app/explain';
+  /** Plan 8: who explains what they read, and the reader's own keys for that. */
+  import { AskError, type Explain, type Provider } from '../../app/explain';
 
   let { explain }: { explain: Explain } = $props();
-  const { hasKey } = $derived(explain);
+  const { keys, provider } = $derived(explain);
+
+  const NAMES: Record<Provider, { it: string; from: string; keysAt: string }> = {
+    gemini: { it: 'Gemini', from: 'Google', keysAt: 'Google AI Studio' },
+    claude: { it: 'Claude', from: 'Anthropic', keysAt: 'the Claude Console' },
+  };
+  const BOTH: Provider[] = ['gemini', 'claude'];
+
+  /** Null: who is asked. Somebody without a key can be looked at, and isn't asked yet. */
+  let looksAt = $state<Provider | null>(null);
+  const shown = $derived(looksAt ?? $provider);
+  const who = $derived(NAMES[shown]);
 
   let key = $state('');
   let checking = $state(false);
   let problem = $state('');
 
-  const WHY: Partial<Record<GeminiError['why'], string>> = {
-    key: 'Google doesn’t know this key. Copy it once more from Google AI Studio.',
-    offline: 'Google didn’t answer. Try again with a connection.',
-    busy: 'Google is busy. Try again in a minute.',
-    place: 'Google doesn’t offer Gemini’s free plan where you are.',
-    odd: 'Google gave an answer that Bard doesn’t understand. Try again later.',
-  };
+  const why = (err: AskError, { it, from, keysAt }: (typeof NAMES)[Provider]): string | undefined =>
+    ({
+      key: `${from} doesn’t know this key. Copy it once more from ${keysAt}.`,
+      offline: `${from} didn’t answer. Try again with a connection.`,
+      busy: `${from} is busy. Try again in a minute.`,
+      place: `${from} doesn’t offer ${it}’s free plan where you are.`,
+      odd: `${from} gave an answer that Bard doesn’t understand. Try again later.`,
+    })[err.why as string];
 
+  async function pick(provider: Provider): Promise<void> {
+    if (checking || provider === shown) return;
+    looksAt = provider;
+    key = '';
+    problem = '';
+    if ($keys[provider]) await explain.use(provider).catch(() => void (problem = 'This device couldn’t keep your choice.'));
+  }
   async function save(): Promise<void> {
     const typed = key.replace(/\s+/g, '');
     if (!typed || checking) return;
@@ -24,27 +43,31 @@
     problem = '';
     try {
       // A header takes nothing else; a pasted sentence isn't one either.
-      if (!/^[\x21-\x7e]{10,300}$/.test(typed)) throw new GeminiError('key');
-      await explain.setKey(typed);
+      if (!/^[\x21-\x7e]{10,300}$/.test(typed)) throw new AskError('key');
+      await explain.setKey(shown, typed);
       key = '';
     } catch (err) {
-      problem = (err instanceof GeminiError && WHY[err.why]) || 'This device couldn’t keep the key.';
+      problem = (err instanceof AskError && why(err, who)) || 'This device couldn’t keep the key.';
     } finally {
       checking = false;
     }
   }
   async function remove(): Promise<void> {
     problem = '';
-    await explain.forgetKey().catch(() => void (problem = 'The key couldn’t be removed.'));
+    looksAt = shown; // it stays, also when the other one is asked now
+    await explain.forgetKey(shown).catch(() => void (problem = 'The key couldn’t be removed.'));
   }
 </script>
 
 <section class="card">
   <h2>Explain</h2>
-  <p class="set-note">Hold a word in an ebook and choose “Explain”: Google’s Gemini tells you what the sentence means and how the story got there, from what you have read so far.</p>
-  {#if $hasKey}
+  <p class="set-note">Hold a word in an ebook and choose “Explain”: Gemini or Claude tells you what the sentence means and how the story got there, from what you have read so far.</p>
+  <div class="stats-kinds explain-who" role="group" aria-label="Who explains">
+    {#each BOTH as p (p)}<button aria-pressed={shown === p} disabled={checking} onclick={() => void pick(p)}>{NAMES[p].it}</button>{/each}
+  </div>
+  {#if $keys[shown]}
     <div class="set-dict">
-      <span class="set-label">Your Gemini key is on this device</span>
+      <span class="set-label">Your {who.it} key is on this device</span>
       <button onclick={() => void remove()}>Remove</button>
     </div>
   {:else}
@@ -56,13 +79,28 @@
       }}
     >
       <label>
-        <span>Your Gemini key</span>
+        <span>Your {who.it} key</span>
         <input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={key} />
       </label>
       <button type="submit" disabled={checking || !key.trim()}>{checking ? 'Checking…' : 'Save'}</button>
     </form>
-    <p class="set-note">A key is free: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">make one in Google AI Studio</a>, in a project without billing, so that nothing can be charged. Each device needs it once.</p>
+    {#if shown !== $provider && $keys[$provider]}<p class="set-note">Until then, {NAMES[$provider].it} answers.</p>{/if}
+    {#if shown === 'gemini'}
+      <p class="set-note">A key is free: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">make one in Google AI Studio</a>, in a project without billing, so that nothing can be charged. Each device needs it once.</p>
+    {:else}
+      <p class="set-note"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Make a key in the Claude Console</a>. Give it a workspace of its own with a low spending limit: then nobody can use up more than that, should the key ever get out. Each device needs it once.</p>
+    {/if}
   {/if}
-  <p class="set-note">The key stays on this device and is sent only to Google. Each chapter that you finish goes to Gemini once, for notes; a question goes with the pages before it and some earlier scenes. On the free plan Google may use these texts to improve its products, and people there may read them.</p>
+  {#if shown === 'claude'}
+    <p class="set-note">Claude costs money, from your API credit: about 5 to 20 US cents for a question, more the further you are in a book, and a few cents for the notes on a whole book.</p>
+  {/if}
+  <p class="set-note">
+    The key stays on this device and is sent only to {who.from}. Each chapter that you finish goes to {who.it} once, for notes; a question goes with the pages before it and some earlier scenes.
+    {#if shown === 'gemini'}
+      On the free plan Google may use these texts to improve its products, and people there may read them.
+    {:else}
+      Anthropic says that it doesn’t train its models on these texts unless you allow it, and usually deletes them within 30 days.
+    {/if}
+  </p>
   {#if problem}<p class="notice error" role="alert">{problem}</p>{/if}
 </section>

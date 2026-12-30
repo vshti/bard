@@ -2,7 +2,7 @@
   /** Plan 8: what a sentence means and how the story got there, and more questions about it. */
   import { tick } from 'svelte';
   import { readable } from 'svelte/store';
-  import { FLASH_LITE, type Explaining, type ExplainStep, type ExplainWhy, type Turn } from '../../app/explain';
+  import { isSmall, providerOf, type Explaining, type ExplainStep, type ExplainWhy, type Provider, type Turn } from '../../app/explain';
   import { endOfDay } from '../../core/explain/gemini';
   import Sheet from '../components/Sheet.svelte';
 
@@ -21,19 +21,26 @@
   } = $props();
 
   const NONE = readable<Turn[]>([]);
+  const GEMINI = readable<Provider>('gemini');
   const READING = readable<ExplainStep>({ is: 'reading' });
   const turns = $derived(explaining?.turns ?? NONE);
   const step = $derived(explaining?.step ?? READING);
+  const provider = $derived(explaining?.provider ?? GEMINI);
+  const NAMES: Record<Provider, { it: string; from: string }> = { gemini: { it: 'Gemini', from: 'Google' }, claude: { it: 'Claude', from: 'Anthropic' } };
+  const who = $derived(NAMES[$provider]);
+  /** Whose answers are here, which is not always who is asked now. */
+  const answeredBy = $derived([...new Set($turns.flatMap((t) => (t.answer ? [t.model ? providerOf(t.model) : 'gemini'] : [])))].map((p) => `${NAMES[p].from}’s ${NAMES[p].it}`).join(' and '));
 
   const hour = (): string => new Date(endOfDay(Date.now())).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const WHY: Record<ExplainWhy, () => string> = {
-    key: () => 'Google doesn’t accept your Gemini key. You can add another one in Settings.',
+    key: () => `${who.from} doesn’t accept your ${who.it} key. You can add another one in Settings.`,
     'used-up': () => `Today’s free questions are used up. This one is kept: ask again after ${hour()}.`,
-    blocked: () => 'Gemini gives no answer about this passage. That can happen with violent scenes, or when an answer comes too close to the book’s own words.',
-    busy: () => 'Gemini is busy. Try again in a minute.',
-    offline: () => 'Google didn’t answer. Try again with a connection.',
+    credit: () => 'Claude didn’t take the question. Most often that means your API credit is used up, or a spending limit is reached: the Claude Console shows it. This question is kept.',
+    blocked: () => `${who.it} gives no answer about this passage. That can happen with violent scenes, or when an answer comes too close to the book’s own words.`,
+    busy: () => `${who.it} is busy. Try again in a minute.`,
+    offline: () => `${who.from} didn’t answer. Try again with a connection.`,
     place: () => 'Google doesn’t offer Gemini’s free plan where you are.',
-    odd: () => 'Gemini’s answer was of no use. Try again.',
+    odd: () => `${who.it}’s answer was of no use. Try again.`,
     text: () => 'Part of this book isn’t on this device, and Google Drive didn’t answer.',
     spoiler: () => 'Bard held this answer back: it named something that you haven’t come to yet.',
   };
@@ -45,8 +52,8 @@
     switch ($step.is) {
       case 'reading': return 'Reading back…';
       case 'notes': return $step.of > 1 ? `Catching up on the story, ${$step.done} of ${$step.of}…` : 'Catching up on the story…';
-      case 'asking': return 'Asking Gemini…';
-      case 'waiting': return 'Google wants a short break between questions…';
+      case 'asking': return `Asking ${who.it}…`;
+      case 'waiting': return `${who.from} wants a short break between questions…`;
       case 'failed': return WHY[$step.why]();
       default: return unanswered ? (unanswered.question ? `“${unanswered.question}” has no answer yet.` : 'This sentence has no answer yet.') : '';
     }
@@ -91,7 +98,7 @@
         {#if turn.answer.matters}<h3 class="reader-group">Why it matters</h3><p>{turn.answer.matters}</p>{/if}
         {#if turn.answer.open}<h3 class="reader-group">Not told yet</h3><p>{turn.answer.open}</p>{/if}
         {#if turn.isThin}<p class="word-source">Bard has no notes on part of the story, so this may miss something.</p>{/if}
-        {#if turn.model === FLASH_LITE}<p class="word-source">From Gemini’s smaller model: the larger one was busy, or used up for today.</p>{/if}
+        {#if turn.model && isSmall(turn.model)}<p class="word-source">From {NAMES[providerOf(turn.model)].it}’s smaller model: the larger one {providerOf(turn.model) === 'gemini' ? 'was busy, or used up for today' : 'was busy, or gave no answer'}.</p>{/if}
       {:else if isIdle && turn !== unanswered}
         <p class="reader-note">No answer. <button class="explain-again" onclick={() => void again(turn.at)}>Ask again</button></p>
       {/if}
@@ -105,7 +112,7 @@
         <input class="reader-search" aria-label="Your question" placeholder="Ask more about this" autocomplete="off" enterkeyhint="send" maxlength="500" bind:value={words} />
         <button class="reader-strong" type="submit" disabled={!words.trim()}>Ask</button>
       </form>
-      <p class="word-source">Answered by Google’s Gemini from what you have read so far. It can be wrong.</p>
+      <p class="word-source">Answered by {answeredBy} from what you have read so far. It can be wrong.</p>
     {/if}
   </div>
 </Sheet>

@@ -2,14 +2,20 @@
  * Plan 8: what Bard keeps of a book's explanations: `explain/<bookId>.json` in Drive. Notes belong to a piece of the
  * text (`from-to`), and talks to a sentence.
  */
-import type { Model } from './gemini';
+import type { Provider } from './asking';
+import type { ClaudeModel } from './claude';
+import type { GeminiModel } from './gemini';
 import type { TextPlace } from '../reading/units';
+
+export type Model = GeminiModel | ClaudeModel;
 
 export interface Note {
   full: string;
   brief: string;
-  /** Google wouldn't have this part. */
+  /** Somebody wouldn't have this part. */
   isBlocked?: true;
+  /** Who; nobody said: Gemini. */
+  by?: Provider;
 }
 export interface Answer {
   text: string;

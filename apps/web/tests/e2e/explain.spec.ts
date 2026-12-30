@@ -1,4 +1,4 @@
-/** Plan 8: a sentence explained by Gemini. The demo's Gemini has read nothing, but shows what it was asked. */
+/** Plan 8: a sentence explained by Gemini or Claude. The demo's have read nothing, but show what they were asked. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
 import { firstCrossing, hold, marked, pageText } from './readerHelpers';
@@ -19,8 +19,8 @@ async function addKey(page: Page): Promise<void> {
   await expect(page.getByText('Your Gemini key is on this device')).toBeVisible();
   await page.evaluate(() => (location.hash = '#/library'));
 }
-type Gemini = { asked: Array<{ sent: string; isNotes: boolean }>; offline: boolean };
-const sent = (page: Page): Promise<string[]> => page.evaluate(() => (globalThis as unknown as { __demo: { gemini: Gemini } }).__demo.gemini.asked.filter((a) => !a.isNotes).map((a) => a.sent));
+type Ai = { asked: Array<{ sent: string; isNotes: boolean }>; offline: boolean };
+const sent = (page: Page): Promise<string[]> => page.evaluate(() => (globalThis as unknown as { __demo: { ai: Ai } }).__demo.ai.asked.filter((a) => !a.isNotes).map((a) => a.sent));
 
 test('without a key nothing is offered', async ({ page }) => {
   await gotoDemo(page);
@@ -66,11 +66,30 @@ test('a held word: its sentence explained, a question of one’s own, and it is 
   await expect(page.locator('.reader')).toBeVisible();
 });
 
+test('Claude beside Gemini: the one that is chosen answers', async ({ page }) => {
+  await gotoDemo(page);
+  await addKey(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  const who = page.getByRole('group', { name: 'Who explains' });
+  await who.getByRole('button', { name: 'Claude' }).click();
+  await expect(page.getByText('Until then, Gemini answers.')).toBeVisible();
+  await page.getByLabel('Your Claude key').fill('another-made-up-key');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Your Claude key is on this device')).toBeVisible();
+  await page.evaluate(() => (location.hash = '#/library'));
+  await firstCrossing(page);
+  await hold(page, 'ferry');
+  await page.getByRole('button', { name: 'Explain' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Explain' });
+  await expect(sheet).toContainText('Answered by Anthropic’s Claude');
+  expect(await sent(page)).toHaveLength(1);
+});
+
 test('no answer: it says so, and asks again', async ({ page }) => {
   await gotoDemo(page);
   await addKey(page);
   await firstCrossing(page);
-  const offline = (on: boolean): Promise<void> => page.evaluate((v) => void ((globalThis as unknown as { __demo: { gemini: Gemini } }).__demo.gemini.offline = v), on);
+  const offline = (on: boolean): Promise<void> => page.evaluate((v) => void ((globalThis as unknown as { __demo: { ai: Ai } }).__demo.ai.offline = v), on);
   await offline(true);
   await hold(page, 'ferry');
   await page.getByRole('button', { name: 'Explain' }).click();
