@@ -313,7 +313,6 @@ button:is(.nav-item, .tab) {
   flex: 1;
   min-width: 0;
   padding: calc(20px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(180px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px)); /* room for the mini player + tab bar */
-  max-width: 1600px;
 }
 
 /* Only there to switch the bars off together; they are fixed. */
@@ -1218,9 +1217,9 @@ input.search {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  gap: 6px 12px;
 }
 
 .series-row {
@@ -1336,6 +1335,9 @@ input.search {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  column-gap: 56px;
 }
 
 .unavailable li {
@@ -1586,14 +1588,15 @@ input.search {
     padding: calc(22px + env(safe-area-inset-top, 0px)) calc(36px + env(safe-area-inset-right, 0px)) calc(136px + env(safe-area-inset-bottom, 0px)) 20px;
   }
 
+  /* Covers grow with a very wide window, from about 1860 px on. */
   .grid {
-    --least: 160px;
+    --least: clamp(160px, 8.6vw, 220px);
     --below: 26px;
     column-gap: 20px;
   }
 
   .shelf-row {
-    --high: 168px;
+    --high: clamp(168px, 9vw, 240px);
     --left: 20px;
     --right: calc(36px + env(safe-area-inset-right, 0px));
     gap: 20px;
@@ -1601,7 +1604,7 @@ input.search {
 
   .grid-tall {
     gap: 26px 20px;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(clamp(140px, 7.5vw, 190px), 1fr));
   }
 
   .hero {
@@ -1623,7 +1626,7 @@ input.search {
   }
 
   .hero-cover {
-    --side: clamp(200px, 36vh, 300px);
+    --side: clamp(200px, 36vh, clamp(300px, 16vw, 400px));
   }
 
   .hero-text {
@@ -1651,6 +1654,30 @@ input.search {
 
   h1 {
     font-size: 42px;
+  }
+}
+
+/* A very wide window: the first shelf stands beside the book to go on with. */
+@media (min-width: 1800px) {
+  .home-top {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 56px;
+  }
+
+  .home-top .hero-title {
+    font-size: clamp(38px, 2.4vw, 64px);
+  }
+
+  .home-top > .shelf {
+    position: relative; /* before the hero's light */
+    align-self: center;
+    margin: 0;
+  }
+
+  .home-top .shelf-row {
+    --left: 0px; /* or it would lie over the hero's half */
+    padding-bottom: 0;
   }
 }
 
@@ -2174,7 +2201,7 @@ input[type='range'] {
   .player-main > .player-cover-wrap {
     flex: 0 1 auto;
     width: auto;
-    height: clamp(220px, 100vh - 450px, 520px);
+    height: clamp(220px, 100vh - 450px, clamp(520px, 29vw, 720px));
     min-height: 220px;
     margin-top: auto;
   }
@@ -2299,7 +2326,7 @@ input[type='range'] {
 .player-stack {
   position: relative;
   width: 100%;
-  max-width: 420px;
+  max-width: clamp(420px, 23vw, 560px);
   margin-top: 16px;
 }
 
@@ -3856,9 +3883,6 @@ i.rest {
 
 /* The page of all books. */
 
-.stats-screen {
-  max-width: 1120px;
-}
 .stats-screen h2 {
   margin: 0 0 12px;
   font-size: 17px;
@@ -4202,6 +4226,19 @@ i.rest {
   }
   .stats-finished {
     grid-column: 1 / -1;
+  }
+}
+
+/* The hours, or the day that was picked, get a column of their own. */
+@media (min-width: 1600px) {
+  .stats-columns {
+    grid-template-columns: minmax(0, 1.35fr) repeat(2, minmax(0, 1fr));
+  }
+  .stats-columns > div:first-child {
+    display: contents;
+  }
+  .stats-columns > div:nth-child(2) {
+    grid-column: 3;
   }
 }
 
@@ -4745,6 +4782,23 @@ i.rest {
   max-width: 560px;
 }
 
+/* As many columns as fit, a part never split. */
+@media (min-width: 1100px) {
+  .settings-screen {
+    max-width: 2240px;
+    columns: 440px 3;
+    column-gap: clamp(72px, 5vw, 128px);
+  }
+
+  .settings-screen > h1 {
+    column-span: all;
+  }
+
+  .settings-screen > .card {
+    break-inside: avoid;
+  }
+}
+
 /* Plan 10: a list of rows with a line between them, each with what it is set to at its end. */
 .settings-screen .card {
   margin-bottom: 40px;
@@ -5254,7 +5308,7 @@ a.button.hc-main {
 
 /* ---------------------------------------------------------------- downloads */
 
-.downloads-screen {
+.downloads-screen > :not(.dl-list) {
   max-width: 640px;
 }
 
@@ -5269,9 +5323,9 @@ a.button.hc-main {
   list-style: none;
   margin: 0 0 16px;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+  gap: 8px 12px;
 }
 
 .dl-row {

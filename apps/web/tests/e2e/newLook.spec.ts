@@ -64,7 +64,7 @@ test('Home has the colours of the cover, and nothing sticks out of the page', as
   await gotoDemo(page);
   await expect(page.locator('.hero-glow')).toBeVisible();
   await expect(page.locator('.hero-glow')).toHaveAttribute('style', /--glow-1: ?#[0-9a-f]{6}/);
-  // Also on a window wider than the page ever gets, it goes from side to side.
+  // Also on a very wide window, where a shelf stands beside it, it goes from side to side.
   for (const width of [page.viewportSize()!.width, ...(isPhone() ? [] : [2200])]) {
     await page.setViewportSize({ width, height: 900 });
     const [box, inner] = await page.evaluate(() => {

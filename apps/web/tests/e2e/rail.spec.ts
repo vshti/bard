@@ -65,8 +65,24 @@ test('the library uses the space on a wide window', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   await gotoDemo(page, { hash: '#/library' });
   expect((await page.locator('.grid').first().boundingBox())!.width).toBeGreaterThan(1100);
-  await page.setViewportSize({ width: 2200, height: 900 });
-  expect((await page.locator('.content').boundingBox())!.width).toBeLessThanOrEqual(1600);
+  await page.setViewportSize({ width: 2560, height: 1240 });
+  expect((await page.locator('.grid').first().boundingBox())!.width).toBeGreaterThan(2400);
+});
+
+test('on a very wide window the first shelf stands beside the book to go on with, and Settings has three columns', async ({ page }) => {
+  await gotoDemo(page);
+  const [hero, first, second] = [page.locator('.hero'), page.locator('.shelf').nth(0), page.locator('.shelf').nth(1)];
+  const box = async (l: typeof hero) => (await l.boundingBox())!;
+  await expect(second).toBeVisible();
+  expect((await box(first)).y).toBeGreaterThan((await box(hero)).y + (await box(hero)).height - 1);
+  await page.setViewportSize({ width: 2560, height: 1240 });
+  expect((await box(first)).x).toBeGreaterThan((await box(hero)).x + (await box(hero)).width);
+  expect((await box(second)).y).toBeGreaterThan((await box(first)).y + (await box(first)).height);
+  expect((await box(second)).width).toBeGreaterThan(2400);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  const lefts = await page.locator('.settings-screen > .card').evaluateAll((all) => all.map((c) => c.getBoundingClientRect().left));
+  expect(new Set(lefts).size).toBe(3);
 });
 
 test('the player bar floats beside the rail', async ({ page }) => {

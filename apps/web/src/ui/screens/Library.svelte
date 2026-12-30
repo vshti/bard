@@ -242,7 +242,11 @@ async function forget(id: string): Promise<void> {
     {/if}
 
     {#if showHero && cont}
-      <Hero book={cont} entry={contEntry} record={contRecord} />
+      <!-- On a very wide window the first shelf stands beside it. -->
+      <div class={{ 'home-top': played && shelves.length > 0 }}>
+        <Hero book={cont} entry={contEntry} record={contRecord} />
+        {#if played && shelves[0]}<HomeShelf shelf={shelves[0]} />{/if}
+      </div>
     {/if}
 
     {#if !$hasLibraryFolder}
@@ -264,7 +268,7 @@ async function forget(id: string): Promise<void> {
         </div>
       </section>
     {:else if played}
-      {#each shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
+      {#each cont ? shelves.slice(1) : shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
       <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
       {#if !isHome}<h1>{mode === 'finished' ? 'Finished' : 'Library'}</h1>{/if}

@@ -16,7 +16,7 @@ export interface Shelf {
   all?: string;
 }
 
-const LIMIT = 12;
+const LIMIT = 16; // fills a very wide window
 
 /** When it came to Drive: the first of its files. What was listed before Bard asked for that has the file's own time. */
 export function addedAt(book: Book): number {

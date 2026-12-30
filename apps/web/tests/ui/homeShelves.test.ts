@@ -94,8 +94,8 @@ describe('home shelves', () => {
       for (let i = 0; i < 40; i++) books[`x${i}`] = { ...books.lantern!, id: `x${i}`, parts: [{ ...books.lantern!.parts[0]!, createdTime: day(20) }] };
     });
     const { added, fresh } = shelvesOf(s);
-    expect(added).toHaveLength(12);
-    expect(fresh).toHaveLength(12);
+    expect(added).toHaveLength(16);
+    expect(fresh).toHaveLength(16);
     expect(fresh!.filter((id) => added!.includes(id))).toEqual([]);
     expect(fresh).toEqual(shelvesOf(s).fresh);
     expect(fresh).not.toEqual(shelvesOf(s, undefined, 'tomorrow').fresh);
