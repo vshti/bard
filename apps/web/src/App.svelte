@@ -14,6 +14,8 @@ import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
+import StatusHost from './ui/components/hardcover/StatusHost.svelte';
+import HardcoverQuestion from './ui/components/hardcover/Question.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
 import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
@@ -30,6 +32,7 @@ import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
 import { installPageKeys } from './ui/pageKeys';
+import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
@@ -154,11 +157,12 @@ onMount(() => {
     if (!ctx || gone) return;
     void ctx.maker?.().then(meetDevice, () => {});
     const stopKeys = installPageKeys(ctx);
+    const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
-    stopPhone = () => [stopKeys, stopBars].forEach((s) => s());
+    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars].forEach((s) => s());
     if (!ctx.backButton) return;
-    const stops = [stopKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
+    const stops = [stopKeys, stopPlayerKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
   });
   return () => {
@@ -282,6 +286,7 @@ $effect(() => {
 
       <PhoneNotices />
       <ListenNotice />
+      {#if !booting && !alone && getAppContext()?.hardcover}<HardcoverQuestion hardcover={getAppContext()!.hardcover!} />{/if}
 
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
@@ -339,7 +344,7 @@ $effect(() => {
       </div>
     {/await}
   {/if}
-  {#if !booting}<EbookSheet /><AskHow /><EditHost /><ConflictHost /><TintHost />{/if}
+  {#if !booting}<EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>

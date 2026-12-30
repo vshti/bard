@@ -38,6 +38,9 @@
   import { createIdleTracker, controlsShown, type IdleTracker } from '../playerIdle';
   import { draggable } from '../gestures/drag';
   import { playerDrag } from '../gestures/playerDrag';
+  import { createSideTaps } from '../gestures/sideTaps';
+  import PlayerFlash from '../components/player/PlayerFlash.svelte';
+  import { skipStep } from '../skip';
   import ReadListen from '../components/ReadListen.svelte';
   import { readerHash } from '../router';
   import { glide, leavePlayer, playerLayer, reducedMotion, sceneOpacity, swapLayer, travelDistance, type LayerPhase } from '../playerLayer';
@@ -327,9 +330,30 @@
     ...dragDown,
     onStart: () => {
       press = null;
-      dragDown.onStart();
+      if (!sideTaps.holding) dragDown.onStart(); // the layer ignores the rest of a drag that it was not given
     },
   }));
+
+  // ---- Plan 6.1: double taps and a held finger ---------------------------------
+
+  /** The speed while a finger is held: 2×, as on YouTube, or 3× for a book that is as fast as that already. */
+  let faster = $state<number | null>(null);
+  const sideTaps = createSideTaps({
+    active: () => opened && hasBook && $playerSheet === '' && !st?.awaitingDecision,
+    resting: () => resting,
+    onSkip: (side) => ctx && skipStep(ctx, side),
+    onHold: () => {
+      const rate = (st?.speed ?? 1) < 2 ? 2 : 3;
+      if (!ctx?.controller.hurry(rate)) return false;
+      press = null; // no tap: it doesn't show the controls
+      faster = rate;
+      return true;
+    },
+    onRelease: () => {
+      faster = null;
+      ctx?.controller.hurry(null);
+    },
+  });
 
   /** The scene is taller than the window, and a finger must be able to scroll it. */
   let scrolls = $state(false);
@@ -454,7 +478,7 @@
   ontouchend={touchEnded}
   onclickcapture={swallowClick}
 >
-  <div class={['player-scene', scrolls ? 'scrolls' : '']} bind:this={sceneEl} {@attach sceneDrag}>
+  <div class={['player-scene', scrolls ? 'scrolls' : '']} bind:this={sceneEl} {@attach sceneDrag} {@attach sideTaps.attach}>
     {#if !st?.bookId}
       <div class="player-body player-nothing">
         <header class="player-top">{@render collapseButton()}</header>
@@ -531,8 +555,10 @@
 
         <!-- Plan 1.3 Task 8: the phone hint, first three opens only -->
         {#if !$isWide && showHint && !$eInk}
-          <p class="player-hint">Tap to show controls</p>
+          <p class="player-hint">Tap to show controls<br />Double-tap a side to skip · Hold for 2×</p>
         {/if}
+
+        <PlayerFlash {faster} />
 
         <!-- Not in the tool row, whose toast hides with the controls. -->
         <Toast class="player-notice" message={notice} onClear={() => (notice = '')} />
