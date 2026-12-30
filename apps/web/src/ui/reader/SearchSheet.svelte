@@ -1,11 +1,12 @@
 <script lang="ts">
   /** Plan 4.2 Task 6: search in the book. */
   import { MOST_HITS, type Hit } from '../../core/reading/bookText';
-  import Sheet from '../components/Sheet.svelte';
+  import SheetOrPanel from './SheetOrPanel.svelte';
   import type { BookSearch } from './bookSearch';
 
   let {
     open,
+    docked = false,
     search,
     groupOf,
     pageOfHit,
@@ -14,6 +15,8 @@
     onClose,
   }: {
     open: boolean;
+    /** In the side panel. */
+    docked?: boolean;
     search: BookSearch;
     /** The name of the part of the book that a hit is in. */
     groupOf: (hit: Hit) => string;
@@ -54,7 +57,7 @@
   });
 </script>
 
-<Sheet {open} title="Search in this book" {onClose}>
+<SheetOrPanel {docked} {open} title="Search in this book" {onClose}>
   <input
     class="reader-search"
     type="search"
@@ -87,4 +90,4 @@
       {/each}
     </ul>
   {/each}
-</Sheet>
+</SheetOrPanel>

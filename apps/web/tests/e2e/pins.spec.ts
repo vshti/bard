@@ -12,6 +12,8 @@ const paneText = (page: Page): Promise<string> =>
   });
 
 test('pin a map and a list of people, and read on beside them', async ({ page }, info) => {
+  // A larger screen has its panel (readerPanels.spec.ts).
+  if (info.project.name === 'desktop') await page.setViewportSize({ width: 1280, height: 590 });
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
   await page.getByRole('button', { name: 'Pinned pages' }).click(); // none yet: the list

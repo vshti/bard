@@ -57,8 +57,8 @@ export const keptUnits = async (page: Page, bookId: string): Promise<number | nu
 export const reader = (page: Page) => page.getByRole('region', { name: /^Reading/ });
 /** Shows the bars, as a tap in the middle does. */
 export async function showBars(page: Page): Promise<void> {
-  const { width, height } = page.viewportSize()!;
-  if (!(await page.locator('.reader-head').isVisible())) await page.mouse.click(width / 2, height / 2);
+  const box = (await page.locator('.reader-page').boundingBox())!;
+  if (!(await page.locator('.reader-head').isVisible())) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('.reader-head')).toBeVisible();
 }
 /** Waits until no page moves any more, and gives its text. */

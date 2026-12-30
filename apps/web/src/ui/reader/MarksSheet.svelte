@@ -2,11 +2,12 @@
   /** Plan 4.2 Task 7: the bookmarks of the book, and which of them stay beside the text. */
   import { tick } from 'svelte';
   import type { Bookmark } from '../stores/app';
-  import Sheet from '../components/Sheet.svelte';
+  import SheetOrPanel from './SheetOrPanel.svelte';
   import Icon from '../icons/Icon.svelte';
 
   let {
     open,
+    docked = false,
     marks,
     marked,
     pageOfMark,
@@ -18,6 +19,8 @@
     onClose,
   }: {
     open: boolean;
+    /** In the side panel. */
+    docked?: boolean;
     marks: Bookmark[];
     /** The bookmark on the page that shows. */
     marked: Bookmark | undefined;
@@ -56,7 +59,7 @@
   }
 </script>
 
-<Sheet {open} title="Bookmarks" {onClose}>
+<SheetOrPanel {docked} {open} title="Bookmarks" {onClose}>
   <div class="reader-mark-now">
     <button class="reader-strong" onclick={() => (marked ? onRemove(marked) : onMark(false))}>{marked ? 'Remove bookmark' : 'Bookmark this page'}</button>
     {#if !marked?.pinned}<button class="reader-outlined" onclick={() => (marked ? onPin(marked, true) : onMark(true))}>Pin this page</button>{/if}
@@ -86,4 +89,4 @@
       <li class="reader-note">No bookmarks yet</li>
     {/each}
   </ul>
-</Sheet>
+</SheetOrPanel>
