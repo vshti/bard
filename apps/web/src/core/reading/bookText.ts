@@ -4,7 +4,7 @@ import { NotOnDeviceError, type EbookFiles } from './ebookFiles';
 import { BLOCKS, countUnits, PICTURE_UNITS, type Chapter, type TextPlace } from './units';
 
 /** A moment when the page has nothing else to do. */
-export const idle = (): Promise<void> =>
+const idle = (): Promise<void> =>
   new Promise((done) => {
     if (typeof requestIdleCallback === 'function') requestIdleCallback(() => done(), { timeout: 500 });
     else setTimeout(done, 0);
@@ -63,21 +63,12 @@ export const MOST_HITS = 500;
 const MOST_IN_CHAPTER = 200;
 const AROUND = 40;
 /** Between two blocks: no word goes across. */
-export const BORDER = '\n';
+const BORDER = '\n';
 
-export interface PlainText {
-  text: string;
-  /** Of each of its characters. */
-  units: number[];
-  /** From where to where in `text` a heading goes. */
-  headings: Array<[number, number]>;
-}
-
-/** The text as it reads. */
-export function plainText(body: Element): PlainText {
+/** The text as it reads, with the unit of each of its characters. */
+function plainText(body: Element): { text: string; units: number[] } {
   const parts: string[] = [];
   const units: number[] = [];
-  const headings: PlainText['headings'] = [];
   let unit = 0;
   let last = BORDER;
   const add = (char: string): void => {
@@ -106,13 +97,11 @@ export function plainText(body: Element): PlainText {
     }
     const block = BLOCKS.has(name);
     if (block) add(BORDER);
-    const from = parts.length;
     node.childNodes.forEach(walk);
-    if (/^h[1-6]$/.test(name)) headings.push([from, parts.length]);
     if (block) add(BORDER);
   };
   walk(body);
-  return { text: parts.join(''), units, headings };
+  return { text: parts.join(''), units };
 }
 
 /** Without case and accents, and for each character where it came from. */

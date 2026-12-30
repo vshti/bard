@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 /** Plan 4.4: what the sheet of a held word says. */
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { readable } from 'svelte/store';
 import { tick } from 'svelte';
 import { expect, it, vi } from 'vitest';
 import type { Dictionary, Lookup } from '../../src/app/dictionary';
 import type { Article, Entry } from '../../src/core/dictionary/wikimedia';
-import type { MentionsState } from '../../src/ui/reader/mentions';
 import WordSheet from '../../src/ui/reader/WordSheet.svelte';
 
 const entry = (word: string, text: string, source = 'Wiktionary'): Entry => ({ word, language: 'English', source, url: 'https://en.wiktionary.org/wiki/x', meanings: [{ kind: 'Noun', texts: [{ text }], more: 2 }] });
@@ -106,64 +105,4 @@ it('a name that Wiktionary does not know can have an article', async () => {
   await settle();
   expect(status()).toContain("doesn't know");
   screen.getByText('A harbor is a place for ships.');
-});
-
-/** Plan 6.3. */
-const mention = { place: { chapter: 0, unit: 5 }, units: 5, before: 'He met ', name: 'Marit', after: ' at dawn.' };
-const state = (s: MentionsState['state'], count = 0, notHere = 0): MentionsState => ({ state: s, found: count ? [mention] : [], count, notHere });
-const about = (mentions: MentionsState, more: Record<string, unknown> = {}) => sheet({ online: Promise.resolve([entry('Marit', 'a given name')]) }, { word: 'Marit', asked: 1, mentions, groupOf: () => 'The First Crossing', pageOf: () => 3, onMention: vi.fn(), ...more });
-
-it('a name that came up before: where, and Wikipedia is asked only when the dictionary is opened', async () => {
-  const { lookUp, all } = about(state('done', 1));
-  await settle();
-  expect(status()).toBe('1 place up to here');
-  screen.getByText('The First Crossing');
-  await fireEvent.click(screen.getByRole('button', { name: /He met Marit at dawn/ }));
-  expect((all as unknown as { onMention: unknown }).onMention).toHaveBeenCalledWith(mention);
-  expect(lookUp).not.toHaveBeenCalled();
-  await fireEvent.click(screen.getByRole('tab', { name: 'Dictionary' }));
-  await settle();
-  screen.getByText('a given name');
-  await fireEvent.click(screen.getByRole('tab', { name: 'In this book' }));
-  await fireEvent.click(screen.getByRole('tab', { name: 'Dictionary' }));
-  await settle();
-  expect(lookUp).toHaveBeenCalledOnce();
-});
-
-it('a new name says so, and nobody else is asked; a word that is none shows the dictionary', async () => {
-  const first = about(state('done'));
-  await settle();
-  expect(status()).toBe("This name hasn't come up before in what you have read");
-  expect(first.lookUp).not.toHaveBeenCalled();
-  cleanup();
-  const { lookUp } = about(state('none'));
-  await settle();
-  expect(lookUp).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('tab')).toBeNull();
-});
-
-it('waits a moment while it isn’t clear, and then stays with the dictionary', async () => {
-  const { lookUp, rerender, all } = about(state('unsure'));
-  await settle();
-  expect(lookUp).not.toHaveBeenCalled();
-  await vi.waitFor(() => expect(lookUp).toHaveBeenCalledOnce(), { timeout: 1500 });
-  await rerender({ ...all, mentions: state('done', 1) });
-  expect(screen.getByRole('tab', { name: 'Dictionary' })).toHaveAttribute('aria-selected', 'true');
-  // Another word begins anew.
-  await rerender({ ...all, asked: 2, mentions: state('done', 1) });
-  await settle();
-  expect(screen.getByRole('tab', { name: 'In this book' })).toHaveAttribute('aria-selected', 'true');
-});
-
-it('in German, where every noun has a capital, the dictionary comes first', async () => {
-  const { lookUp } = about(state('done', 1), { language: 'ger' });
-  await settle();
-  expect(lookUp).toHaveBeenCalledOnce();
-  expect(screen.getByRole('tab', { name: 'Dictionary' })).toHaveAttribute('aria-selected', 'true');
-});
-
-it('says what it could not look through, and how many there are', async () => {
-  about(state('done', 340, 2));
-  await settle();
-  expect(status()).toBe("The first 200 of 340 places up to here. 2 chapters aren't on this device yet and couldn't be searched");
 });
