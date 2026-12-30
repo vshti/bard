@@ -1303,7 +1303,9 @@ class Playback(
             save() // on disk only: it goes on in a moment
             cutAtMs = clock.nowMs()
         } else if (started) {
-            stepBack(clock.nowMs() - cutAtMs)
+            // Not from in here: ExoPlayer still has to say that it plays, and that would be taken for sound from the new place.
+            val goneMs = clock.nowMs() - cutAtMs
+            scope.launch { stepBack(goneMs) }
         }
         newsAtMs = clock.elapsedMs()
         changed()
@@ -1311,9 +1313,10 @@ class Playback(
 
     /** The words that a call or spoken directions cut off are said again. */
     private fun stepBack(goneMs: Long) {
+        if (!wants || interruptions.suspended || !engine.loaded) return
         if (before != null) return // it did already, and there was no sound since
         val to = spotAfter(-maxOf(AFTER_CUT_MS, rewindMs(goneMs)))
-        if (engine.loaded && engine.canSeek(to)) jumpForPlay(to)
+        if (engine.canSeek(to)) jumpForPlay(to)
     }
 
     override fun halted() = halt()

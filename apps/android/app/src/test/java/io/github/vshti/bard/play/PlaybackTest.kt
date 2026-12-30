@@ -2022,10 +2022,20 @@ class PlaybackTest {
         plays(20 * SECOND)
         engine.suspend(true)
         pass(4 * SECOND)
+        engine.buffersMs = 500
         engine.suspend(false)
+        pass(100)
+        assertTrue("seek f1 ${START + 17 * SECOND}" in engine.log)
         // Until there is sound the place is the one that was reached.
-        engine.suspend(true)
+        playback.halted()
+        now()
         assertKept("f1", START + 20 * SECOND)
+    }
+
+    @Test fun afterSpokenDirectionsItPlaysOnFromTheLastWords() = bard {
+        plays(20 * SECOND)
+        engine.suspend(true)
+        pass(4 * SECOND)
         engine.suspend(false)
         pass(SECOND)
         assertAt("f1", START + 18 * SECOND)

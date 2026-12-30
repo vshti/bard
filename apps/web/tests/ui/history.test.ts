@@ -78,6 +78,13 @@ it('says when there is nothing, and when nothing is counted', async () => {
   expect(screen.getByText(/^History needs/)).toBeInTheDocument();
 });
 
+it('says so when the narration of an ebook cannot be read', async () => {
+  library.set({ rootId: 'r', books: { b: { id: 'b', kind: 'epub', title: 'Tidewater', epub: { fileId: 'b' } } as unknown as Book }, series: {}, top: [] });
+  Object.assign(h.ctx as object, { reading: { narrationOf: async () => Promise.reject(new Error('offline')) } });
+  render(HistoryList);
+  expect(await screen.findByText(/couldn't read this book's narration/)).toBeInTheDocument();
+});
+
 it('the bar leads back and can be dismissed; the sleep timer has its place first', async () => {
   jumpOffer.set({ toMs: 5_400_000, backMs: 600_000 });
   render(JumpBar);

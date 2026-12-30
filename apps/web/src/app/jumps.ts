@@ -80,8 +80,10 @@ export function createJumps({ controller, state, isFinished }: {
       if (!back) return;
       clearTimeout(timer);
       const arrived = await controller.seekPlace(back.from.place);
-      // A jump to the end finishes a book that plays.
-      if (arrived && !back.from.wasFinished && isFinished(back.from.bookId) && get(state).bookId === back.from.bookId) await controller.markFinished(false);
+      // A jump to the end finishes a book that plays, and that may not be stored yet.
+      const { bookId, totalMs } = get(state);
+      const mayBeFinished = isFinished(back.from.bookId) || back.toMs >= totalMs - FAR_MS;
+      if (arrived && !back.from.wasFinished && mayBeFinished && bookId === back.from.bookId) await controller.markFinished(false);
       if (get(made) !== back) return;
       if (arrived) clear();
       else showForAWhile();

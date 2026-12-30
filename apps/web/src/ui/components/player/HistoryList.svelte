@@ -24,16 +24,18 @@
 
   let settled = $state(false);
   let narration = $state.raw<Narration | null>(null);
+  let failed = $state(false);
   $effect(() => {
     void ctx?.stats.settle().finally(() => (settled = true));
   });
   $effect(() => {
     narration = null;
+    failed = false;
     const id = bookId;
     if (!ctx || !id || !book || !isEbook(book)) return;
     void ctx.reading.narrationOf(id).then(
       (n) => id === get(controllerState)?.bookId && (narration = n),
-      () => {},
+      () => id === get(controllerState)?.bookId && (failed = true),
     );
   });
 
@@ -89,4 +91,8 @@
       </li>
     {/each}
   </ul>
+{:else if failed}
+  <p class="notice">Bard couldn't read this book's narration, so it can't show where you were. Try again when you are online.</p>
+{:else}
+  <p class="notice" role="status">Loading…</p>
 {/if}
