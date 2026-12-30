@@ -261,7 +261,7 @@ describe('at 900 px and up', () => {
     const rail = await screen.findByRole('navigation', { name: 'Main' });
     const links = within(rail).getAllByRole('link');
     expect(links.map((l) => l.querySelector('.nav-label')?.textContent)).toEqual([
-      'Home', 'Library', 'Series', 'Downloads', 'Finished', 'Settings',
+      'Home', 'Library', 'Series', 'Statistics', 'Downloads', 'Finished', 'Settings',
     ]);
     expect(within(rail).getByRole('link', { current: 'page' })).toHaveAccessibleName('Library');
     expect(rail.querySelector('.logo .nav-label')).toHaveTextContent('Bard');
