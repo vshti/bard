@@ -201,6 +201,12 @@ export interface PageKeys {
   handle(cb: (by: number) => void): () => void;
 }
 export type SystemBarsOver = (dark: boolean) => void;
+/** The light of the screen, from 0 to 1, for as long as Bard is in front. Only on Android. */
+export interface ScreenLight {
+  now(): Promise<number>;
+  /** Null: the device's own again. */
+  set(light: number | null): void;
+}
 /** They go while a book is read, and come back with its buttons. */
 export type HideSystemBars = (hidden: boolean) => void;
 

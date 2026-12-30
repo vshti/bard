@@ -6,7 +6,7 @@ import { derived, get, writable, type Readable, type Writable } from 'svelte/sto
 import { CLEAR_EVERY_KEY, E_INK_KEY, INK_NIGHT_KEY, VOLUME_TURNS_KEY } from '../../platform/web/storageKeys';
 
 /** Nothing is stored before a choice, so that a device can still be met for the first time. */
-function chosen<T extends string>(key: string, values: readonly T[]): Writable<T | null> {
+export function chosen<T extends string>(key: string, values: readonly T[]): Writable<T | null> {
   let first: string | null = null;
   try {
     first = localStorage.getItem(key);

@@ -373,6 +373,14 @@ export class FakeBard implements BardPlugin {
   async setPageKeys({ on }: { on: boolean }): Promise<void> {
     this.takesPageKeys = on;
   }
+  /** -1: Android's own, which is a quarter here. */
+  light = -1;
+  async screenLight(): Promise<{ light: number }> {
+    return { light: this.light < 0 ? 0.25 : this.light };
+  }
+  async setScreenLight({ light }: { light: number }): Promise<void> {
+    this.light = light;
+  }
 
   isSignedIn(): Promise<{ signedIn: boolean }> {
     return this.call('isSignedIn', () => ({ signedIn: this.account.signedIn }));
