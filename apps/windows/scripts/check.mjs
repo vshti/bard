@@ -43,7 +43,7 @@ async function until(what, ask, ms = 15_000) {
     await sleep(250);
   }
 }
-const powershell = async (...args) => (await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args])).stdout.trim();
+const powershell = async (...args) => { const r = await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args]); if (r.stderr) console.log('DIAG', r.stderr); return r.stdout.trim(); };
 const media = async (...args) => JSON.parse(await powershell('-File', at('media.ps1'), ...args));
 
 const fakeDrive = async (route, body) => {
@@ -305,6 +305,15 @@ const checks = {
     await tray('show');
     await sleep(1_500);
     expect(await window(), 'it went though it is pinned');
+    await small.evaluate(() => { window.seen = []; for (const t of ['pointerdown','mousedown','pointermove','pointerup','pointercancel','mouseup']) addEventListener(t, (e) => window.seen.push([t, Math.round(performance.now()), e.clientX, e.clientY, e.target.className]), true); });
+    const show = async (what) => { console.log('DIAG', what, JSON.stringify(await window()), JSON.stringify((await small.evaluate(() => window.seen.splice(0))).slice(0, 14))); };
+    await show('before');
+    await windows('-Title', NAME, '-Right', '-300', '-Down', '-200'); await show('first');
+    await windows('-Title', NAME, '-Right', '-300', '-Down', '-200'); await show('second');
+    await small.evaluate(() => document.querySelector('.grip').addEventListener('pointerdown', (e) => e.stopImmediatePropagation(), true));
+    await small.evaluate(() => document.querySelector('.grip').addEventListener('mousedown', () => window.__TAURI_INTERNALS__.invoke('act_on_window', { act: 'drag' }).then((v) => window.seen.push(['ok', v]), (e) => window.seen.push(['no', String(e)]))));
+    await windows('-Title', NAME, '-Right', '-100', '-Down', '-100'); await show('mousedown');
+    await windows('-Title', NAME, '-Right', '-100', '-Down', '-100'); await show('mousedown again');
     await windows('-Title', NAME, '-Right', '-300', '-Down', '-200');
     const to = await until('it moves', async () => {
       const w = await window();

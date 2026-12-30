@@ -13,6 +13,9 @@ public class Win {
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
+  struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
   struct Box { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box b);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
@@ -22,6 +25,7 @@ public class Win {
     Box b; GetWindowRect(new IntPtr(h), out b);
     int x = b.Left + 7, y = (b.Top + b.Bottom) / 2;
     Go(x, y);
+    POINT c; GetCursorPos(out c); Console.Error.WriteLine("at " + x + "," + y + " cursor " + c.X + "," + c.Y + " over " + WindowFromPoint(c) + " of " + h);
     mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(400);
     for (int i = 1; i <= 10; i++) Go(x + right * i / 10, y + down * i / 10);
     mouse_event(4, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(400);
