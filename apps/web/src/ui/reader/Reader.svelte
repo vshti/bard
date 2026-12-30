@@ -32,7 +32,6 @@
   import PageLines from './PageLines.svelte';
   import { isNight, loadThemes, saveThemes, type Theme } from './themes';
   import LookSheet from './LookSheet.svelte';
-  import { createMentions, type Mentions } from './mentions';
   import MarksSheet from './MarksSheet.svelte';
   import NavPanel from './NavPanel.svelte';
   import { canDock, loadPanels, NO_PANELS, panelWidths, savePanels, type Panels, type PanelTab } from './panels';
@@ -85,7 +84,6 @@
   let chapters = $state.raw<{ list: Chapter[]; counted: boolean }>({ list: [], counted: false });
   let toc = $state.raw<TocItem[]>([]);
   let search = $state.raw<BookSearch | null>(null);
-  let mentions = $state.raw<Mentions | null>(null);
   let look = $state.raw<Look>(defaultLook());
   let own = $state(false);
   let themes = $state.raw<Theme[]>([]);
@@ -188,7 +186,6 @@
       opened = now;
       makeView = make;
       search = createBookSearch(now.files, () => chapters.list);
-      mentions = createMentions(now.files, () => chapters.list);
       stops.push(
         now.chapters.subscribe((c) => (chapters = c)),
         now.toc.subscribe((t) => (toc = t)),
@@ -214,7 +211,6 @@
         if (layer || !ctx.dictionary) return;
         view?.mark(w.place, w.length);
         word = w;
-        mentions?.ask({ word: w.word, held: w.place, ...readUpTo(w.place) });
         layer = 'word';
       });
       view.onMissing((_, error) => {
@@ -224,9 +220,8 @@
       // Known also when its page can't be shown: a jump from there leads back to it.
       // While the voice speaks, the page opens where it is.
       const spoken = ctx.voice?.spokenNow(bookId)?.place;
-      const first = spoken ?? (now.start ? text(now.start) : null);
-      if (first) count(first);
-      await show(first ?? { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
+      counted = spoken ?? (now.start ? text(now.start) : null);
+      await show(counted ?? { chapter: Math.max(0, chapters.list.findIndex((c) => c.units > 0)), unit: 0 });
     } catch (err) {
       if (!gone) problem = err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'damaged';
       endWait(false);
@@ -316,7 +311,6 @@
   let ofWord = $state(false);
   const isAsking = $derived(!!word.place && (layer === 'word' || (layer === 'picture' && ofWord)));
   $effect(() => (isAsking ? () => view?.mark(null) : undefined));
-  $effect(() => (isAsking ? () => mentions?.stop() : undefined));
 
   function onOnline(): void {
     if (problem === 'offline') void open();
@@ -327,12 +321,6 @@
 
   /** The page that counts: turned to, or where Bard went. Not one that was looked up. */
   let counted: TextPlace | null = null;
-  /** The last one that is part of the way through the book, unlike notes. */
-  let readAt: TextPlace | null = null;
-  function count(p: TextPlace): void {
-    counted = p;
-    if (chapters.list[p.chapter]?.units) readAt = p;
-  }
   /** Where the way back leads, from the first jump on. */
   let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean; isStored: boolean } | null>(null);
   let turnsSince = 0;
@@ -366,11 +354,11 @@
     else if (why === 'turn' && said.playing && !isSpokenHere()) isAway = true;
     else if (why === 'layout') follow();
     if (why !== 'layout') missing = null; // a turn that failed puts the old page back
-    if (why === 'jump' && !isJump) count(s.place);
+    if (why === 'jump' && !isJump) counted = s.place;
     if (why === 'turn' || isJump) behind = false;
     if (why !== 'turn') return;
     controls = false;
-    count(s.place);
+    counted = s.place;
     if (said.playing) backTo = null; // the way back is the one to the narrator
     if (backTo && ++turnsSince > BACK_STAYS_TURNS) backTo = null;
     void opened?.place.turned({ place: filed(s.place), atEnd: s.atEnd }).catch(() => {});
@@ -460,10 +448,10 @@
     if (next.sentence !== before.sentence || next.playing !== before.playing) mark();
     if (before.playing && !next.playing && next.sentence) {
       // From here on the page counts again: where the voice stopped is a way back.
-      count(next.sentence.place);
+      counted = next.sentence.place;
       // It read on, as turning does: a way back from before leads away from this place.
       turnsSince = Math.max(turnsSince, 1);
-      if (isAway) leadBack(next.sentence.place, false);
+      if (isAway) leadBack(counted, false);
       isAway = false;
     } else {
       // A moment after a pause the exact sentence can be a later one.
@@ -616,7 +604,7 @@
     swallowTap();
     const place = missing?.place;
     missing = null;
-    // With a page there, it is a look at another one: nobody has read up to it.
+    // With a page there, it is a look at another one, with a way back.
     if (place) void (shown ? jump(place) : show(place));
   }
 
@@ -732,17 +720,6 @@
     setPanels({ [side]: true, last: side });
     void focusOn(side === 'left' ? TAB : '.reader-side.right .reader-play');
   }
-  /** What may be told about a word that was held here: up to it, but no more than was read or heard when this page is only looked at. */
-  function readUpTo(held: TextPlace): { until: TextPlace; end: TextPlace } {
-    const here = { until: held, end: shown?.end ?? held };
-    if (said.playing && said.sentence) {
-      const at = said.sentence.place;
-      return isAway ? { until: at, end: at } : here;
-    }
-    if (!counted || (counted === readAt && isHere(counted))) return here;
-    const reached = readAt ?? { chapter: 0, unit: 0 };
-    return { until: reached, end: reached };
-  }
   /** In the panel while that is open, else over the page. */
   function openPart(tab: Exclude<PanelTab, 'pinned'>): void {
     if (!sides.left) return void (layer = tab);
@@ -836,7 +813,7 @@
     const place = (await opened?.placeOf(item.href)) ?? item.place;
     await jump(place);
   }
-  async function goToHit(hit: Pick<Hit, 'place' | 'units'>): Promise<void> {
+  async function goToHit(hit: Hit): Promise<void> {
     await jump(hit.place);
     view?.mark(hit.place, hit.units);
   }
@@ -1179,10 +1156,6 @@
         language={word.language}
         asked={word}
         dictionary={ctx.dictionary}
-        mentions={(word.place && $mentions) || undefined}
-        groupOf={(m) => toc[entryAt(m.place)]?.title ?? title}
-        pageOf={(m) => pageAt(m.place)}
-        onMention={(m) => pick(() => goToHit(m))}
         onListen={isNarrated && word.place ? () => pick(() => word.place && listenFrom(word.place)) : undefined}
         onSearch={ctx.searchOver ? () => searchOver(word.word) : undefined}
           onPicture={(src, alt) => showPicture(src, alt, true)}

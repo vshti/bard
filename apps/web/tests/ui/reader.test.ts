@@ -796,50 +796,14 @@ describe('panels beside the page', () => {
   });
 });
 
-/** Plan 6.3: a mention from beyond the reader's place would tell what comes. */
-describe('Who is this?', () => {
-  const chapter = (n: number): string => `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>In ${n} came Anna. ${'x'.repeat(4 * PAGE_UNITS)}</p></body></html>`;
-  const mentions = (): number => document.querySelectorAll('.word-mention').length;
-  const hold = async (p: TextPlace): Promise<void> => {
-    (view.listeners.onWord as unknown as (w: unknown) => void)({ word: 'Anna', place: p, length: 4, language: 'en' });
-    await vi.waitFor(() => expect(document.querySelector('.word-status')!.textContent).toMatch(/up to here|come up before/), { timeout: 3000 });
-  };
-  /** Of the words in a chapter, the name is the third. */
-  const anna = (c: number): TextPlace => ({ chapter: c, unit: 'In 0 came '.length });
-
-  beforeEach(() => {
-    const given = open.getMockImplementation()!;
-    open.mockImplementation(async (...a: unknown[]) => Object.assign((await given(...a)) as object, { files: { text: async (path: string) => chapter(list.findIndex((c) => c.path === path)) } }));
-    (h.ctx as Record<string, unknown>).dictionary = { isOnline: writable(false), lookUp: () => ({ own: Promise.resolve([]), online: Promise.resolve(null), article: Promise.resolve(null) }) };
-  });
-
-  it('on the page that is read: all before it', async () => {
-    start = filed(at(2));
-    await read();
-    await hold(anna(2));
-    expect(mentions()).toBe(2);
-  });
-
-  it('on a page that is only looked at: up to the one that was read, also after a second try to get there', async () => {
-    start = filed(at(1));
-    await read();
-    view.broken = new NotOnDeviceError('three.xhtml');
-    (view.listeners.onLink as unknown as (l: unknown) => void)({ inside: at(2) });
-    await vi.waitFor(() => screen.getByRole('button', { name: 'Try again' }));
-    view.broken = null;
-    await press('Try again');
-    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2)));
-    await hold(anna(2));
-    expect(mentions()).toBe(1);
-  });
-
-  it('in notes that stand behind the book, also when a page was turned there', async () => {
-    start = filed(at(0, 1));
-    await read();
-    (view.listeners.onLink as unknown as (l: unknown) => void)({ inside: at(3) });
-    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(3)));
-    await turn(at(3, 1));
-    await hold(anna(3));
-    expect(mentions()).toBe(1);
-  });
+it('a second try to get to a chapter has a way back too', async () => {
+  start = filed(at(1));
+  await read();
+  view.broken = new NotOnDeviceError('three.xhtml');
+  (view.listeners.onLink as unknown as (l: unknown) => void)({ inside: at(2) });
+  await vi.waitFor(() => screen.getByRole('button', { name: 'Try again' }));
+  view.broken = null;
+  await press('Try again');
+  await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2)));
+  await vi.waitFor(() => screen.getByRole('button', { name: /^Back to page/ }));
 });
