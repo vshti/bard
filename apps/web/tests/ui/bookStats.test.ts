@@ -4,7 +4,7 @@ import { NO_MARKS, type Marks } from '../../src/core/stats/marks';
 import type { Stretch, Way } from '../../src/core/stats/stretch';
 import { listsOf } from '../../src/core/stats/sums';
 import type { Book } from '../../src/core/types';
-import { bookStats, dayText, durationText, habitText, marksOf, pagesAnHour, peakText, shareIsOf, speedOf, switchesOf, timesText, usualChapter, whereText } from '../../src/ui/bookStats';
+import { bookStats, readingPace, USUAL_PACE, dayText, durationText, habitText, marksOf, pagesAnHour, peakText, shareIsOf, speedOf, switchesOf, timesText, usualChapter, whereText } from '../../src/ui/bookStats';
 
 const at = (hour: number, minute = 0, day = 5) => new Date(2026, 0, day, hour, minute).getTime() / 1000;
 const row = (way: Way, from: number, to: number, when: number, secs = 600, speed = 1): Stretch => ({ book: 'b', way, from, to, at: when, secs, speed });
@@ -67,4 +67,21 @@ test('where a sitting was: chapters by name, else percents', () => {
   expect(usualChapter(marks, 500)).toBe(100);
   expect(usualChapter([], 500)).toBeNull();
   expect(marksOf({ chapters: [{ title: 'A', startMs: 0 }, { title: 'B', startMs: 5000 }] } as unknown as IndexEntry, undefined)).toEqual([{ title: 'A', at: 0 }, { title: 'B', at: 5 }]);
+});
+
+test('time left goes by the pace of this reader: in this book, else in all, else the usual one', () => {
+  const read = (book: string, units: number, secs: number, at: number): Stretch => ({ ...row('R', 0, units, at, secs), book });
+  const paceOf = (rows: Stretch[], book = 'b') => Math.round(readingPace(listsOf([{ device: 'd', rows, books: {} }]).all, book));
+  expect(paceOf([])).toBe(USUAL_PACE);
+  expect(paceOf([read('b', 5_000, 599, 10_000)])).toBe(USUAL_PACE);
+  expect(paceOf([read('b', 15_000, 600, 10_000)])).toBe(1500);
+  // Half an hour in this book counts alone; less does not.
+  expect(paceOf([read('x', 60_000, 1_800, 10_000), read('b', 15_000, 1_800, 20_000)])).toBe(500);
+  expect(paceOf([read('x', 60_000, 1_800, 10_000), read('b', 15_000, 600, 20_000)])).toBe(1875);
+  // What was read last counts, up to five hours.
+  expect(paceOf([read('b', 900_000, 18_000, 10_000), read('b', 300_000, 18_000, 40_000)])).toBe(1000);
+  // Leafing, or a page that was left open.
+  expect([paceOf([read('b', 900_000, 1_800, 10_000)]), paceOf([read('b', 100, 1_800, 10_000)])]).toEqual([4000, 300]);
+  // Listening has its own speed.
+  expect(paceOf([{ ...row('L', 0, 90_000, 10_000, 1_800) }])).toBe(USUAL_PACE);
 });

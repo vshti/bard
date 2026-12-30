@@ -6,6 +6,7 @@
   import { sliderHold } from '../../gestures/drag';
   import { indexEntries, getAppContext } from '../../stores/app';
   import { clockText, timeLeft, drawNow, drawnState } from '../../stores/drawnState';
+  import { createEndsAt } from '../../stores/endsAt';
   import { chapterBounds } from '../../progress';
 
   interface Props {
@@ -34,6 +35,9 @@
 
   const elapsed = $derived($clockText(shownOffset));
   const remaining = $derived($clockText(Math.max(0, chDuration - shownOffset)));
+
+  const endsAt = createEndsAt();
+  const ends = $derived($endsAt(Math.max(0, chDuration - shownOffset)));
 
   /** Android's Back lets go of the thumb. */
   const hold = sliderHold(() => (dragOffsetMs = null));
@@ -104,7 +108,7 @@
   </div>
   <div class="pl-labels">
     <span class="pl-label cp-elapsed">{elapsed}</span>
-    <span class="pl-label cp-mid">Chapter</span>
+    <span class="pl-label cp-mid">Chapter{#if ends}<span class="pl-ends">{` · ends ${ends}`}</span>{/if}</span>
     <span class="pl-label">{timeLeft(remaining)}</span>
   </div>
 </div>
