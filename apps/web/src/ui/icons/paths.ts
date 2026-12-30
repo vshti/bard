@@ -36,6 +36,8 @@ export type IconName =
   | 'chevron-right'
   | 'close'
   | 'refresh'
+  | 'sync'
+  | 'sync-off'
   | 'undo'
   | 'download'
   | 'cloud'
@@ -89,6 +91,8 @@ export const ICON_NAMES = [
   'chevron-right',
   'close',
   'refresh',
+  'sync',
+  'sync-off',
   'undo',
   'download',
   'cloud',
@@ -233,6 +237,9 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   letters: ['M3.5 18 L8.5 6 L13.5 18', 'M5.3 14 H11.7', 'M20.5 12 V18', 'M20.5 15 A2.8 2.8 0 1 1 14.9 15 A2.8 2.8 0 1 1 20.5 15 Z'],
   pin: ['M9 4 H15 L14.3 10 L17.5 13.5 H6.5 L9.7 10 Z', 'M12 13.5 V20'],
   close: ['M6.5 6.5 L17.5 17.5', 'M17.5 6.5 L6.5 17.5'],
+  // Two arrows after each other in a round; and the same, struck through.
+  sync: ['M5 11 A7.2 7.2 0 0 1 18 7.5', 'M18.6 3.6 V8 H14.2', 'M19 13 A7.2 7.2 0 0 1 6 16.5', 'M5.4 20.4 V16 H9.8'],
+  'sync-off': ['M5 11 A7.2 7.2 0 0 1 8.6 5.7', 'M12 4.8 A7.2 7.2 0 0 1 18 7.5', 'M18.6 3.6 V8 H14.2', 'M19 13 A7.2 7.2 0 0 1 17.8 16.3', 'M14.5 18.8 A7.2 7.2 0 0 1 6 16.5', 'M5.4 20.4 V16 H9.8', 'M4 4 L20 20'],
   refresh: ['M19 12 A7 7 0 1 1 16.5 6.6', 'M17.2 3 V7.2 H13'],
   undo: ['M5.5 9.5 H14 C17 9.5 19 11.5 19 14.2 C19 17 17 19 14 19 H9', 'M9.5 5.5 L5.5 9.5 L9.5 13.5'],
   download: ['M12 4.5 V15', 'M7.5 10.8 L12 15.3 L16.5 10.8', 'M5.5 19.5 H18.5'],

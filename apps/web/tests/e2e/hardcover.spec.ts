@@ -119,3 +119,40 @@ test('the details of a matched book, and its covers in Edit book', async ({ page
   await expect(sheet.getByRole('alert')).toContainText("This picture can't be saved from here.");
   await expect(sheet.getByRole('link', { name: 'Open the picture' })).toHaveAttribute('href', 'https://assets.hardcover.app/demo/1012.png');
 });
+
+test('a matched book shows at a glance whether it syncs', async ({ page }, { project }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  const tile = page.getByRole('button', { name: /^The Lantern Road,/ }).first();
+  await expect(tile).toBeVisible();
+  await expect(tile.locator('.hc-mark')).toHaveCount(0);
+  await menuOf(page, 'The Lantern Road');
+  await page.getByRole('button', { name: 'Reading status' }).click();
+  await connectInSheet(page);
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /The Lantern Road/ }).click();
+  await sheet.getByRole('button', { name: /Audiobook, 10h 0m/ }).click();
+  await sheet.getByRole('radio', { name: 'Reading' }).check();
+  await sheet.getByRole('button', { name: 'Save' }).click();
+  await expect(sheet.getByText('Saved in Bard and on Hardcover.')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^The Lantern Road,.*, Syncing with Hardcover$/ }).first()).toBeVisible();
+  await expect(tile.locator('.hc-mark-on')).toBeVisible();
+  await page.screenshot({ path: `test-results/hardcover-mark-on-${project.name}.png` });
+
+  await menuOf(page, 'The Lantern Road');
+  const row = page.getByRole('button', { name: 'Reading status' });
+  await expect(row).toContainText('Syncing with Hardcover');
+  await page.screenshot({ path: `test-results/hardcover-mark-menu-${project.name}.png` });
+  await row.click();
+  await sheet.getByLabel('Send my progress while I read it').uncheck();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^The Lantern Road,.*, Hardcover syncing is off$/ }).first()).toBeVisible();
+  await tile.click();
+  const mark = page.getByRole('main').getByRole('img', { name: 'Hardcover syncing is off' });
+  await expect(mark).toBeVisible();
+  await page.waitForTimeout(1500); // the player has opened
+  await expect(mark).toBeInViewport();
+  await page.screenshot({ path: `test-results/hardcover-mark-player-${project.name}.png` });
+});
