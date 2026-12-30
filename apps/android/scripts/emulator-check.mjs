@@ -1963,7 +1963,10 @@ const CHECKS = {
     title: "A finger on the left of a book's page changes the screen's brightness, and Android's own comes back with the library",
     async run(note) {
       /** What Bard's window asks of the screen: -1, or nothing, is Android's own. */
-      const asked = async () => Number((await shell('dumpsys window windows')).match(/io\.github\.vshti\.bard[\s\S]*?\bsbrt=([\d.-]+)/)?.[1] ?? -1);
+      const asked = async () => {
+        const mine = (await shell('dumpsys window windows')).split(/^\s*Window #/m).find((w) => /^\d+ Window\{[^}]*io\.github\.vshti\.bard[^}]*MainActivity/.test(w));
+        return Number(mine?.match(/\bsbrt=([\d.-]+)/)?.[1] ?? -1);
+      };
       const setting = () => shell('settings get system screen_brightness');
       await openTide('Read');
       await goToChapter('Fog');

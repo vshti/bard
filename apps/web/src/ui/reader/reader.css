@@ -789,6 +789,12 @@ html.reader-open {
   accent-color: var(--acc);
 }
 
+.look-range {
+  flex: 0 1 180px;
+  min-height: 44px;
+  accent-color: var(--acc);
+}
+
 /* ---- a picture, and pinned pages */
 
 .reader-picture {

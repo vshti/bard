@@ -818,7 +818,7 @@ describe('a finger that slides on the left', () => {
     await read();
     expect(slide().start()).toBe(true);
     slide().by(-0.4);
-    await vi.waitFor(() => expect(veil()).toBeCloseTo(0.34));
+    await vi.waitFor(() => expect(veil()).toBeCloseTo(0.28));
     slide().by(0.1);
     await vi.waitFor(() => expect(document.querySelector('.reader-veil')).toBeNull());
     slide().end();

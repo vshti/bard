@@ -19,7 +19,7 @@ export function setSlidesBrightness(on: boolean): void {
 }
 
 /** The darkest page can still be read. */
-const DARKEST_VEIL = 0.85;
+const DARKEST_VEIL = 0.7;
 export const veilOf = (level: number | null): number => (level === null ? 0 : (1 - level) * DARKEST_VEIL);
 
 /** The eye sees half the light as much more than half as bright. */

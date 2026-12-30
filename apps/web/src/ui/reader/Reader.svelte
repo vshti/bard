@@ -1136,6 +1136,7 @@
       {height}
       canKeepAwake={screenLock?.supported ?? false}
       hasSlide={navigator.maxTouchPoints > 0}
+      screenLight={ctx.screenLight}
       hasBattery={battery !== null}
       onChange={(l, only) => void changeLook(l, only)}
       onThemes={changeThemes}

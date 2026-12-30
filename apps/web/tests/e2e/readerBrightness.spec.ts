@@ -78,6 +78,27 @@ test('the look settings give the own brightness back, and the rest of Bard was n
   await showBars(page);
   await page.getByRole('button', { name: 'How the page looks' }).click();
   await page.getByRole('tab', { name: 'Page' }).click();
-  await page.getByRole('button', { name: 'Back to the screen’s own brightness' }).or(page.getByRole('button', { name: "Back to the screen's own brightness" })).click();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brightness-look.png` });
+  await page.getByRole('button', { name: "Back to the screen's own brightness" }).click();
   await expect(page.locator('.reader-veil')).toHaveCount(0);
+  await page.getByRole('slider', { name: 'Brightness' }).fill('50');
+  expect(await veil(page)).toBeCloseTo(0.35);
+});
+
+test('of two fingers, the first one counts, also when it lifts first', async ({ page }) => {
+  await onAPage(page);
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: string, touchPoints: Array<{ x: number; y: number; id: number }>) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchMove', touchPoints });
+  const first = (y: number) => ({ x: 60, y, id: 1 });
+  const second = (y: number) => ({ x: 60, y, id: 2 });
+  await send('touchStart', [first(300)]);
+  for (let y = 310; y <= 400; y += 10) await send('touchMove', [first(y)]);
+  const dark = await veil(page);
+  expect(dark).toBeGreaterThan(0.05);
+  await send('touchStart', [first(400), second(700)]);
+  await send('touchEnd', [second(700)]);
+  await send('touchMove', [second(690)]);
+  await send('touchEnd', []);
+  expect(await veil(page)).toBe(dark);
+  await expect(page.locator('.reader-brightness')).toHaveCount(0);
 });

@@ -1,6 +1,7 @@
 package io.github.vshti.bard.bridge
 
 import android.content.Intent
+import android.content.res.Resources
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -107,6 +108,7 @@ class BardPlugin : Plugin() {
         val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) {
                 pageKeys.on = false // until the new page asks
+                light(-1f)
                 screen.pageStarted()
             }
 
@@ -201,12 +203,16 @@ class BardPlugin : Plugin() {
     }
     @PluginMethod fun screenLight(call: PluginCall) = answer(call) {
         val own = activity.window.attributes.screenBrightness
-        val system = Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-        JSONObject().put("light", if (own >= 0) own.toDouble() else (system / 255.0).coerceIn(0.0, 1.0))
+        val system = Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, -1)
+        // Some makers count further than 255.
+        val name = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android")
+        val most = if (name != 0) Resources.getSystem().getInteger(name) else 255
+        val usual = if (system in 0..most) system.toDouble() / most else 0.2
+        JSONObject().put("light", if (own >= 0) own.toDouble() else usual)
     }
     /** Of Bard's window alone: Android's own setting stays, and shows again wherever Bard isn't. */
-    @PluginMethod fun setScreenLight(call: PluginCall) = carryOut(call) {
-        val light = it.getDouble("light").toFloat()
+    @PluginMethod fun setScreenLight(call: PluginCall) = carryOut(call) { light(it.getDouble("light").toFloat()) }
+    private fun light(light: Float) {
         activity.window.attributes = activity.window.attributes.apply {
             screenBrightness = if (light < 0) BRIGHTNESS_OVERRIDE_NONE else light.coerceIn(0.01f, 1f)
         }
