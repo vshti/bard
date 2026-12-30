@@ -10,6 +10,10 @@ on:
         description: 'Put the installer into the log too'
         type: boolean
         default: false
+      trial:
+        description: 'Make the installer of the trial: it stands beside an installed Bard'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'apps/windows/**'
@@ -99,16 +103,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Clear old installers
         run: rm -rf apps/windows/target/release/bundle
-      - run: pnpm -C apps/windows installer
+      - run: pnpm -C apps/windows ${{ inputs.trial && 'trial' || 'installer' }}
+        env:
+          VITE_BARD_MODE: ${{ inputs.trial && 'on' || '' }}
       - name: Install it, start it, and take it away again
         shell: powershell
+        env:
+          NAME: ${{ inputs.trial && 'Bard mode trial' || 'Bard' }}
+          EXE: ${{ inputs.trial && 'bard-mode-trial' || 'bard' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $setup = (Get-ChildItem apps/windows/target/release/bundle/nsis/*-setup.exe).FullName
           Start-Process $setup '/S' -Wait
-          $dir = "$env:LOCALAPPDATA\Bard"
+          $dir = "$env:LOCALAPPDATA\$env:NAME"
           Get-ChildItem $dir | Format-Table Name, Length
-          $bard = Start-Process "$dir\bard.exe" -PassThru
+          $bard = Start-Process "$dir\$env:EXE.exe" -PassThru
           $title = ''
           foreach ($i in 1..60) { Start-Sleep 1; $bard.Refresh(); if ($bard.HasExited) { throw "Bard ended with $($bard.ExitCode)" }; $title = $bard.MainWindowTitle; if ($title) { break } }
           if ($title -ne 'Bard') { throw "its window is called '$title'" }
@@ -117,8 +126,8 @@ jobs:
           Stop-Process $bard
           Start-Sleep 2
           Start-Process "$dir\uninstall.exe" '/S' -Wait
-          foreach ($i in 1..20) { if (-not (Test-Path "$dir\bard.exe")) { break }; Start-Sleep 1 }
-          if (Test-Path "$dir\bard.exe") { throw 'it is still there' }
+          foreach ($i in 1..20) { if (-not (Test-Path "$dir\$env:EXE.exe")) { break }; Start-Sleep 1 }
+          if (Test-Path "$dir\$env:EXE.exe") { throw 'it is still there' }
       - uses: actions/upload-artifact@v4
         with:
           name: installer

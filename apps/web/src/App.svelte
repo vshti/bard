@@ -41,6 +41,7 @@ import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { doForTray, trayHasLines, trayNow } from './ui/tray';
+import { bardOn } from './ui/bard/mode';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
 
@@ -171,7 +172,7 @@ onMount(() => {
     const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
-    const stopTray = ctx.desktop?.tray(trayNow(ctx), trayHasLines(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
+    const stopTray = ctx.desktop?.tray(trayNow(ctx), trayHasLines(ctx), (ask) => doForTray(ctx, ask), bardOn) ?? (() => {});
     stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray].forEach((s) => s());
     if (!ctx.backButton) return;
     const stops = [stopKeys, stopPlayerKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
@@ -359,6 +360,10 @@ $effect(() => {
         <button onclick={closeBook}>Close book</button>
       </div>
     {/await}
+  {/if}
+  <!-- Late too: most of the time it is off. -->
+  {#if $bardOn && !booting && !bootError}
+    {#await import('./ui/bard/BardMode.svelte') then { default: BardMode }}<BardMode {route} page={under.name} />{:catch}{/await}
   {/if}
   {#if !booting}<DetailsSheet />
   <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}

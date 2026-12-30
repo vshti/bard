@@ -24,10 +24,12 @@ use tokens::Tokens;
 /// The page's own address. Its stores hang on it: never change it.
 const PAGE: &str = "https://tauri.localhost";
 
-#[cfg(not(feature = "demo"))]
+#[cfg(not(any(feature = "demo", feature = "trial")))]
 const ID: &str = "io.github.vshti.bard";
 #[cfg(feature = "demo")]
 const ID: &str = "io.github.vshti.bard.demo";
+#[cfg(all(feature = "trial", not(feature = "demo")))]
+const ID: &str = "io.github.vshti.bard.trial";
 
 /// Exactly there: Tauri itself looks at neither the port nor what comes before the name.
 fn is_page(url: &url::Url) -> bool {
@@ -58,7 +60,8 @@ fn scroll_bars() -> ScrollBarStyle {
 
 fn vault() -> Box<dyn vault::Vault> {
     #[cfg(windows)]
-    return Box::new(vault::Credentials::new(ID));
+    // The trial uses the sign-in that Bard on this PC has.
+    return Box::new(vault::Credentials::new(if cfg!(feature = "trial") { "io.github.vshti.bard" } else { ID }));
     #[cfg(not(windows))]
     return Box::new(vault::Memory::default());
 }
@@ -151,7 +154,7 @@ pub fn run() {
             }
         }))
         // Not whether it was visible: Bard would start hidden after it was quit from the tray.
-        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).with_denylist(&[tray::PLAYER]).build())
+        .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).with_denylist(&[tray::PLAYER, tray::DESK_BARD]).build())
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("bard", move |_, request, responder| {
             let streams = streams.clone();
@@ -180,6 +183,7 @@ pub fn run() {
             shell::show_bard,
             shell::habits,
             shell::tray_lines,
+            shell::tray_bard,
             shell::set_keep_in_tray,
             shell::set_start_with_windows,
             shell::downloads_folder,

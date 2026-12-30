@@ -220,6 +220,8 @@ export interface OutsideTaps {
 export type WindowAct = 'drag' | 'minimize' | 'maximize' | 'close';
 /** Plan 2.3: the open book, for a small player outside the page. The place is in the book, as are the chapter's ends. */
 export interface TrayNow {
+  /** Bard mode: the world the story plays in. */
+  bard?: string;
   bookId: string;
   title: string;
   chapter: string;
@@ -275,8 +277,8 @@ export interface Desktop {
   /** Plan 2.3: the window has no title bar but the page's own. */
   actOnWindow(act: WindowAct): void;
   onMaximized(cb: (maximized: boolean) => void): () => void;
-  /** `hasLines`: the small player then opens with room for them. */
-  tray(now: Readable<TrayNow | null>, hasLines: Readable<boolean>, act: (ask: TrayAsk) => void): () => void;
+  /** `hasLines`: the small player then opens with room for them. `bard`: a bard comes in its place. */
+  tray(now: Readable<TrayNow | null>, hasLines: Readable<boolean>, act: (ask: TrayAsk) => void, bard?: Readable<boolean>): () => void;
   habits(): Promise<Habits>;
   setKeepInTray(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;

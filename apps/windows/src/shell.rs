@@ -207,6 +207,11 @@ pub fn tray_lines(lines: Kept<'_, crate::tray::Lines>, on: bool) {
 }
 
 #[tauri::command]
+pub fn tray_bard(app: AppHandle, on: bool) {
+    crate::tray::set_bard_mode(&app, on);
+}
+
+#[tauri::command]
 pub fn habits(shell: Kept<'_, Shell>) -> Shown {
     shell.habits.shown()
 }

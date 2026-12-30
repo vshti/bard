@@ -68,7 +68,8 @@ async function start(...args) {
   await attach();
 }
 /** The small player at the tray is a page of its own. */
-const isSmall = (url) => new URL(url).search === '?tray';
+const isSmall = (url) => new URL(url).search.startsWith('?tray');
+const isDeskBard = (url) => new URL(url).search === '?tray-bard';
 async function attach() {
   browser = await until('Bard starts', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), 60_000);
   page = await until('its page', () => browser.contexts()[0]?.pages().find((p) => !isSmall(p.url())));
@@ -250,7 +251,7 @@ const checks = {
   },
   async 'the small player beside the clock works the book, and sets the timer'() {
     await tray('icon');
-    const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
+    const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url()) && !isDeskBard(p.url())));
     small.setDefaultTimeout(15_000);
     small.on('pageerror', (e) => complaints.push(String(e)));
     const isOpen = async () => (await windows()).some((w) => w.title === 'Bard, small player' && w.visible);
@@ -277,6 +278,36 @@ const checks = {
     await tray('show');
     await until('it goes when something else is used', async () => !(await isOpen()));
   },
+  async 'in bard mode a bard comes in its place, stays, and works the book'() {
+    await page.evaluate(() => (location.hash = '#/settings'));
+    await page.getByRole('checkbox', { name: 'Bring Bard to life' }).check();
+    await until('the street', () => page.locator('html.bard-mode').count());
+    await sleep(500);
+    await tray('icon');
+    const small = await until('the bard', () => browser.contexts()[0].pages().find((p) => isDeskBard(p.url())));
+    small.setDefaultTimeout(15_000);
+    small.on('pageerror', (e) => complaints.push(String(e)));
+    const isOpen = async () => (await windows()).some((w) => w.title === 'Bard, the bard' && w.visible);
+    await until('its window', isOpen);
+    await small.getByText('The Lantern Road').first().waitFor();
+    await small.getByRole('button', { name: 'Pause' }).click();
+    await stops();
+    await small.getByRole('button', { name: 'Play', exact: true }).click();
+    await plays();
+    await sleep(4_000);
+    await small.screenshot({ path: join(LOGS, 'desk-bard.png'), omitBackground: true });
+    expect(await small.evaluate(() => getComputedStyle(document.body).backgroundColor === 'rgba(0, 0, 0, 0)'), 'it has a background');
+    await tray('show');
+    await sleep(1_000);
+    expect(await isOpen(), 'it went when something else was used');
+    await page.screenshot({ path: join(LOGS, 'bard-mode.png') });
+    await tray('icon');
+    await until('it goes at a second click', async () => !(await isOpen()));
+    await page.getByRole('checkbox', { name: 'Bring Bard to life' }).uncheck();
+    await sleep(500);
+    await openLantern();
+    await plays();
+  },
   async 'a narrated ebook shows its lines in the small player'() {
     await tray('toggle');
     await stops();
@@ -295,7 +326,7 @@ const checks = {
     await page.locator('.player').getByRole('button', { name: 'Play', exact: true }).click();
     await plays();
     await tray('icon');
-    const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
+    const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url()) && !isDeskBard(p.url())));
     const line = async () => (await small.locator('.lines mark').textContent()).trim();
     const first = await until('a line', line);
     await until('the next line', async () => (await line()) !== first, 30_000);

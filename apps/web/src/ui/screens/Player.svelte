@@ -22,6 +22,7 @@
   import PlayerSheets from '../components/PlayerSheets.svelte';
   import CoverArt from '../components/CoverArt.svelte';
   import PlayerBackdrop from '../components/player/PlayerBackdrop.svelte';
+  import { bardOn } from '../bard/mode';
   import AudioWave from '../components/player/AudioWave.svelte';
   import BookProgress from '../components/player/BookProgress.svelte';
   import ChapterProgress from '../components/player/ChapterProgress.svelte';
@@ -499,6 +500,8 @@
     {:else}
       <!-- Plan 1.3 Task 5: live cover background -->
       {#if !$eInk}<PlayerBackdrop coverUrl={coverUrl} seed={st.bookId} animated={$animatedPlayer} paused={!opened} background={$playerBackground} />{/if}
+
+      {#if $bardOn}{#await import('../bard/Stage.svelte') then { default: Stage }}<Stage {resting} {opened} cover={coverEl ?? null} />{:catch}{/await}{/if}
 
       <div class="player-body">
         <!-- Plan 1.3 Task 8: the phone scene fades to the cover at rest -->

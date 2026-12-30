@@ -101,13 +101,15 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
           if (shape === cb) shape = null;
         };
       },
-      tray(now, hasLines, act) {
+      tray(now, hasLines, act, bard) {
         const stop = serveTray(now, act);
         const stopLines = hasLines.subscribe((on) => void shell.trayLines(on).catch(() => {}));
+        const stopBard = bard?.subscribe((on) => void shell.trayBard(on).catch(() => {}));
         sleep = (timer) => act({ do: 'sleep', timer });
         return () => {
           stop();
           stopLines();
+          stopBard?.();
           sleep = null;
         };
       },

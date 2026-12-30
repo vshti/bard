@@ -12,6 +12,8 @@ name = "bard_windows"
 [features]
 # The app for the checks: it talks to the fake Drive and a fake Google on this PC, and keeps to itself.
 demo = []
+# To try something beside the Bard that is installed: another app to Windows, with the same sign-in.
+trial = []
 
 [build-dependencies]
 tauri-build = "2.8.1"

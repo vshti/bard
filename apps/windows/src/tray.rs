@@ -15,11 +15,15 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, WindowEvent, Wry,
     menu::{MenuBuilder, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    webview::Color,
 };
 
 const ID: &str = "bard";
 /// The window of the small player.
 pub const PLAYER: &str = "tray";
+/// Bard mode's: a bard who stands on the desktop, and stays until sent away.
+pub const DESK_BARD: &str = "tray-bard";
+const DESK_BARD_SIZE: (f64, f64) = (320.0, 390.0);
 /// Its size, before Windows' scaling.
 const SIZE: (f64, f64) = (340.0, 214.0);
 /// What the lines of a narrated ebook add to its height.
@@ -40,6 +44,10 @@ struct Closed(Mutex<Option<Instant>>);
 /// Whether the open book has lines to show.
 #[derive(Default)]
 pub struct Lines(pub AtomicBool);
+
+/// Whether bard mode is on.
+#[derive(Default)]
+pub struct BardMode(pub AtomicBool);
 
 /// What is only there with a book.
 struct ForBook {
@@ -65,6 +73,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.manage(book);
     app.manage(Closed::default());
     app.manage(Lines::default());
+    app.manage(BardMode::default());
     TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().expect("Bard's icon").clone())
         .tooltip("Bard")
@@ -111,8 +120,9 @@ fn clicked(app: &AppHandle, icon: Rect) {
     if !app.state::<Shell>().has_book() {
         return shell::show(app);
     }
+    let desk_bard = app.state::<BardMode>().0.load(Ordering::Relaxed);
     // The click came before the player saw that it was left.
-    if let Some(player) = app.get_webview_window(PLAYER).filter(|w| w.is_visible().unwrap_or(false)) {
+    if let Some(player) = app.get_webview_window(if desk_bard { DESK_BARD } else { PLAYER }).filter(|w| w.is_visible().unwrap_or(false)) {
         return close_player(&player);
     }
     if app.state::<Closed>().0.lock().unwrap().is_some_and(|at| at.elapsed() < SAME_CLICK) {
@@ -121,7 +131,7 @@ fn clicked(app: &AppHandle, icon: Rect) {
     // Not from here: Tauri warns that making a window in an event handler can hang on Windows.
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if let Err(e) = open_player(&app, icon) {
+        if let Err(e) = if desk_bard { open_desk_bard(&app, icon) } else { open_player(&app, icon) } {
             eprintln!("no small player: {e}");
             shell::show(&app);
         }
@@ -136,13 +146,7 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
         Some(window) => window,
         None => {
             let window = crate::window(app, PLAYER, "index.html?tray").title("Bard, small player").inner_size(SIZE.0, SIZE.1).resizable(false).skip_taskbar(true).always_on_top(true).visible(false).build()?;
-            let this = window.clone();
-            window.on_window_event(move |e| {
-                if let WindowEvent::CloseRequested { api, .. } = e {
-                    api.prevent_close();
-                    close_player(&this);
-                }
-            });
+            only_hides(&window);
             window
         }
     };
@@ -161,6 +165,59 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
     window.set_focus()?;
     std::thread::spawn(move || close_when_left(&window));
     Ok(())
+}
+
+fn only_hides(window: &tauri::WebviewWindow) {
+    let this = window.clone();
+    window.on_window_event(move |e| {
+        if let WindowEvent::CloseRequested { api, .. } = e {
+            api.prevent_close();
+            close_player(&this);
+        }
+    });
+}
+
+/// Over the icon at first; after that where it was dragged to. Nothing is seen of the window but what the page draws.
+fn open_desk_bard(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap();
+    let window = match app.get_webview_window(DESK_BARD) {
+        Some(window) => window,
+        None => {
+            let window = crate::window(app, DESK_BARD, "index.html?tray-bard")
+                .title("Bard, the bard")
+                .inner_size(DESK_BARD_SIZE.0, DESK_BARD_SIZE.1)
+                .transparent(true)
+                .background_color(Color(0, 0, 0, 0))
+                .shadow(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .always_on_top(true)
+                .visible(false)
+                .build()?;
+            only_hides(&window);
+            let (at, size): (PhysicalPosition<i32>, PhysicalSize<i32>) = (icon.position.to_physical(1.0), icon.size.to_physical(1.0));
+            if let Some(monitor) = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?) {
+                let area = monitor.work_area();
+                let own = ((DESK_BARD_SIZE.0 * monitor.scale_factor()) as i32, (DESK_BARD_SIZE.1 * monitor.scale_factor()) as i32);
+                let (x, y) = beside((at.x, at.y, size.width, size.height), (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32), own);
+                window.set_position(PhysicalPosition::new(x, y))?;
+            }
+            window
+        }
+    };
+    window.show()?;
+    shell::set_seen(&window, true);
+    window.set_focus()
+}
+
+/// Whichever of the two is there goes: from now on the other one comes.
+pub fn set_bard_mode(app: &AppHandle, on: bool) {
+    if app.state::<BardMode>().0.swap(on, Ordering::Relaxed) != on
+        && let Some(window) = app.get_webview_window(if on { PLAYER } else { DESK_BARD })
+    {
+        close_player(&window);
+    }
 }
 
 /// It goes when anything else is clicked. Asked of Windows: what the window hears of its focus also comes when only the

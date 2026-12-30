@@ -33,6 +33,7 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       habits: vi.fn(async () => ({ keepInTray: true, startWithWindows: false })),
       setKeepInTray: nothing(),
       trayLines: nothing(),
+      trayBard: nothing(),
       setStartWithWindows: nothing(),
     },
   };

@@ -1,6 +1,7 @@
 /** Plan 2.3: what a small player outside the page shows of the open book, and what it can ask for. */
 import { derived, get, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayNow } from '../platform/types';
+import { bardOn, bookWorld } from './bard/mode';
 import { trayLines } from './trayLines';
 import { chapterBounds } from './progress';
 import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, settings, type AppContext } from './stores/app';
@@ -29,7 +30,7 @@ export const trayBook: Readable<Omit<TrayNow, 'lines'> | null> = derived([contro
 });
 
 export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading'>): Readable<TrayNow | null> =>
-  derived([trayBook, trayLines(ctx)], ([book, lines]) => book && { ...book, lines });
+  derived([trayBook, trayLines(ctx), bardOn, bookWorld()], ([book, lines, on, world]) => book && { ...book, lines, ...(on ? { bard: world } : {}) });
 
 /** The small player leaves room for lines, before it opens. */
 export const trayHasLines = ({ reading }: Pick<AppContext, 'reading'>): Readable<boolean> =>

@@ -10,6 +10,7 @@
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import type { Habits } from '../../platform/types';
+  import { bardMode, worldChoice, type WorldChoice } from '../bard/mode';
   import Icon from '../icons/Icon.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
@@ -75,6 +76,37 @@
 
 <main class="settings-screen">
   <h1>Settings</h1>
+
+  <!-- Not on an e-ink screen, where nothing may move. -->
+  {#if !$eInk}
+    <section class="card">
+      <h2>Bard mode</h2>
+      <label class="set-check">
+        <input type="checkbox" aria-describedby="bard-note" checked={$bardMode} onchange={(e) => bardMode.set(e.currentTarget.checked)} />
+        <span>Bring Bard to life</span>
+      </label>
+      <p class="set-note" id="bard-note">A street of storytellers, listeners and little plays, from ancient times to the future. The page of a book stays quiet. Only on this device.</p>
+      {#if $bardMode}
+        <label class="set-row">
+          <span class="set-label">World</span>
+          <select aria-label="World" value={$worldChoice} onchange={(e) => worldChoice.set(e.currentTarget.value as WorldChoice)}>
+            <option value="book">Follows the book</option>
+            <option value="ancient">Ancient times</option>
+            <option value="fantasy">Fantasy</option>
+            <option value="sea">High seas</option>
+            <option value="gaslight">Gaslight</option>
+            <option value="haunted">Haunted</option>
+            <option value="noir">Noir</option>
+            <option value="today">Today</option>
+            <option value="future">Future</option>
+          </select>
+        </label>
+        {#if import.meta.env.MODE === 'demo'}
+          <button class="btn" onclick={() => window.dispatchEvent(new Event('bard-desk'))}>See the small player for Windows</button>
+        {/if}
+      {/if}
+    </section>
+  {/if}
 
   <section class="card">
     <h2>Playback</h2>

@@ -61,3 +61,7 @@ export const CLEAR_EVERY_KEY = 'bard-clear-every';
 export const LIBRARY_SORT_KEY = 'bard-library-sort';
 /** Whether a finger on the left side of a book's page changes how bright it is. */
 export const SLIDE_BRIGHTNESS_KEY = 'bard-slide-brightness';
+
+/** Bard mode, and which world it shows: of this device. */
+export const BARD_MODE_KEY = 'bard-mode';
+export const BARD_WORLD_KEY = 'bard-mode-world';
