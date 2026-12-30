@@ -58,6 +58,7 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
+import type { NapOffer, Naps } from '../../app/naps';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
@@ -88,7 +89,6 @@ export {
   filterBooks,
   filterSeries,
   orderedSeriesBooks,
-  recentBooks,
   seriesCountText,
   seriesSummary,
   formatBytes,
@@ -260,6 +260,8 @@ export const signOutState: Writable<'idle' | 'busy' | 'failed'> = writable('idle
 export const silence: Writable<Silence | null> = writable(null);
 /** Plan 3.2: what the sleep timer has since a shake just now. The player says it and takes it away. */
 export const sleepExtended: Writable<number | null> = writable(null);
+/** Plan 6.2: the way back after the sleep timer ran out. */
+export const napOffer: Writable<NapOffer | null> = writable(null);
 /** So long nothing is said of that: a start or a seek is no silence. */
 const SILENCE_SHOWS_MS = 600;
 /** What to show in place of a chapter while Play has brought no sound; empty otherwise. */
@@ -298,6 +300,8 @@ export interface AppContext {
   nativePicture?: typeof fetch;
   /** Plan 4.3: the narration of the ebook that is open for reading. */
   voice: Voice;
+  /** Plan 6.2: the way back after the sleep timer ran out. */
+  naps: Naps;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */

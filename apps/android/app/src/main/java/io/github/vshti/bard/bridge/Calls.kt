@@ -68,6 +68,12 @@ class Calls(
         command { Reader(data).run { playback.setEffects(flag("skipSilence"), flag("volumeBoost")) } }
     fun setSleep(data: JSONObject) = command { playback.setSleep(Reader(data).orNull("sleep") { sleep(it) }) }
 
+    /** Plan 6.2: once, and only to the page that has the screen. */
+    fun takeNap(): JSONObject {
+        if (!screen.isFront) throw NotOnScreen()
+        return JSONObject().put("nap", playback.takeNap()?.toJson().orNull())
+    }
+
     private inline fun command(work: () -> Boolean) {
         if (!screen.isFront || !work()) throw Refused()
     }

@@ -3,6 +3,7 @@
  * Pure functions so the rules are unit-testable without a DOM.
  */
 import type { AuthState } from '../platform/types';
+import type { LibraryFilter } from './libraryView';
 
 export type SetupStepName = 'key' | 'signin' | 'folder';
 
@@ -10,7 +11,7 @@ export type Route =
   | { name: 'setup'; step?: SetupStepName }
   | { name: 'guide' }
   | { name: 'home' }
-  | { name: 'library' }
+  | { name: 'library'; filter?: LibraryFilter }
   | { name: 'finished' }
   | { name: 'series'; seriesId?: string }
   | { name: 'downloads' }
@@ -31,7 +32,7 @@ export function parseRoute(hash: string): Route {
     case 'guide':
       return { name: 'guide' };
     case 'library':
-      return { name: 'library' };
+      return parts[1] === 'notStarted' ? { name: 'library', filter: 'notStarted' } : { name: 'library' };
     case 'finished':
       return { name: 'finished' };
     case 'downloads':

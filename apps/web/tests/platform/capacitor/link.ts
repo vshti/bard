@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { BardPlugin, NativeDownloads, NativeEvent } from '../../../src/platform/capacitor/bridge';
+import type { BardPlugin, NativeDownloads, NativeEvent, NativeNap } from '../../../src/platform/capacitor/bridge';
 
 /** A plugin that says yes to everything; `say` sends an event. */
 export function fakePlugin() {
@@ -24,6 +24,7 @@ export function fakePlugin() {
     leaveScreen: done(),
     actOnBack: vi.fn(async (_options: { id: number }) => ({ act: true })),
     setPhone: done(),
+    takeNap: vi.fn(async (): Promise<{ nap: NativeNap | null }> => ({ nap: null })),
     takeBack: vi.fn(async () => ({ id: 1, place: null })),
     returned: vi.fn(async (): Promise<{ back: { id: number; place: null } | null }> => ({ back: null })),
     putCover: done(),

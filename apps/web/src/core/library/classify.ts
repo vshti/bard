@@ -38,6 +38,7 @@ function toPart(node: DriveNode): Part {
     // Task 9: carried through so the library index can key on content.
     md5: node.md5,
     modifiedTime: node.modifiedTime,
+    ...(node.createdTime ? { createdTime: node.createdTime } : {}),
   };
 }
 
@@ -155,6 +156,7 @@ function makeEbook(node: DriveNode, sidecars: Book['sidecars']): Book {
       size: node.size ? Number(node.size) : 0,
       md5: node.md5,
       modifiedTime: node.modifiedTime,
+      ...(node.createdTime ? { createdTime: node.createdTime } : {}),
     },
     seriesId: null,
     seriesIndex: seriesOrderKey(title),

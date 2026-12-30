@@ -137,6 +137,19 @@ class CallsTest {
         assertFalse(page.calls.mayWrite())
     }
 
+    @Test fun thePageGetsTheNapOnceAndOnlyWhileItHasTheScreen() = bard { page ->
+        plays()
+        session.nextSleep()
+        pass(16 * MIN)
+        assertEquals("not-on-screen", code { page.calls.takeNap() })
+        page.opens()
+        val nap = page.calls.takeNap().getJSONObject("nap")
+        assertEquals("b1", nap.getString("bookId"))
+        assertEquals("f1", nap.getJSONObject("set").getString("fileId"))
+        assertTrue(nap.getJSONObject("stopped").getLong("offsetMs") > nap.getJSONObject("touched").getLong("offsetMs"))
+        assertTrue(page.calls.takeNap().isNull("nap"))
+    }
+
     @Test fun thePlayerDoesWhatThePageAsks() = bard { page ->
         page.opens()
         page.takes()

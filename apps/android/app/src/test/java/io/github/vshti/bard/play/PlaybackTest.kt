@@ -94,7 +94,9 @@ internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = 
     var mode = 0
     var services = 0
     var awake = false
-    val playback = Playback(engine, keep, clock, scope, { mode }, { services++ }, { awake = it })
+    val playback = Playback(
+        engine, keep, clock, scope, { mode }, { services++ }, { awake = it }, naps = NapOnDisk({ testDisk.nap }, { testDisk.nap = it }),
+    )
     val page = Page().also(playback::add)
     val session get() = playback.session
 
@@ -1818,6 +1820,86 @@ class PlaybackTest {
         session.nextSleep()
         assertEquals(1f, engine.volume)
         assertEquals(Sleep.Minutes(clock.nowMs() + 30 * MIN), playback.sleep)
+    }
+
+    // ---- "Fell asleep?"
+
+    private fun Bard.assertNap(set: Long, touched: Long, stopped: Long, file: String = "f1") {
+        val nap = playback.takeNap()!!
+        assertEquals("b1", nap.bookId)
+        for ((found, ms) in listOf(nap.set to set, nap.touched to touched, nap.stopped to stopped)) {
+            assertTrue("expected $ms, was $found", found.fileId == file && found.offsetMs in ms - 300..ms + 300)
+        }
+        assertNull(playback.takeNap()) // it is given once
+    }
+
+    @Test fun aTimerThatRanOutLeavesWhereItWasSetAndLastTouched() = bard {
+        plays(5 * SECOND)
+        session.nextSleep()
+        pass(5 * MIN)
+        playback.touched()
+        assertNull(playback.takeNap())
+        pass(11 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertNap(START + 5 * SECOND, START + 5 * MIN + 5 * SECOND, START + 15 * MIN + 5 * SECOND)
+    }
+
+    @Test fun aTimerOfTheScreensCountsFromWhereNativeTookOver() = bard {
+        plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 3 * MIN)) }
+        pass(4 * MIN)
+        playback.takeNap()!!.run {
+            assertTrue("$set", set.offsetMs in START..10 * MIN)
+            assertTrue("$stopped", stopped.offsetMs in START + 3 * MIN - SECOND..START + 3 * MIN + SECOND)
+        }
+    }
+
+    @Test fun aSkipAndAShakeAreTouchesAndKeepWhereItWasSet() = bard {
+        plays()
+        session.nextSleep()
+        pass(2 * MIN)
+        assertTrue(session.extendSleep())
+        pass(MIN)
+        session.back()
+        val here = playback.shown!!.second.offsetMs
+        pass(25 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertNap(START, here, here + 22 * MIN)
+    }
+
+    @Test fun theEndOfTheChapterLeavesOneToo() = bard {
+        plays { chapters(0, 14 * MIN) }
+        repeat(4) { session.nextSleep() }
+        assertEquals(Sleep.EndOfChapter, playback.sleep)
+        pass(5 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertNap(START, START, 14 * MIN)
+    }
+
+    /** The night is long, and Android may have ended the process in it. */
+    @Test fun itOutlivesTheProcessButNotASignOut() = runTest {
+        val disk = disk()
+        Bard(this, disk).run { plays(); session.nextSleep(); pass(16 * MIN) }
+        assertNotNull(disk.nap)
+        assertNotNull(Bard(this, disk).playback.takeNap())
+        assertNull(disk.nap)
+        Bard(this, disk).run {
+            plays()
+            session.nextSleep()
+            pass(16 * MIN)
+            assertNotNull(disk.nap)
+            playback.signOut().await()
+        }
+        assertNull(disk.nap)
+    }
+
+    @Test fun aPauseOrATimerThatIsOffLeavesNothing() = bard {
+        plays()
+        playback.touched()
+        session.nextSleep()
+        pass(MIN)
+        session.pause()
+        pass(20 * MIN)
+        assertNull(playback.takeNap())
     }
 
     // ---- the shake
