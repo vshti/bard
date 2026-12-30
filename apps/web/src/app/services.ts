@@ -16,7 +16,7 @@ import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
-import { audioCoverId, detailsId, editsOfBook, splitChange } from '../core/library/edits';
+import { audioCoverId, backgroundId, detailsId, editsOfBook, splitChange, type BackgroundSide } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { dropUnpinned } from '../core/reading/ebookFiles';
@@ -131,6 +131,10 @@ export interface AppServices {
   saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
   /** Plan 4.3 Task 8: the cover for listening to a narrated ebook, in the same way. Null: the book's own again. */
   saveAudioCover(bookId: string, cover: CoverImage | null): Promise<void>;
+  /** The user's own picture behind the book on Home, in the same way. Null: none. */
+  saveBackground(bookId: string, side: BackgroundSide, picture: CoverImage | null): Promise<void>;
+  /** One that `bookBackgrounds` names; null when it can't be had now. */
+  background(name: string): Promise<Blob | null>;
   /**
    * Hides these books on all devices, or brings them back. Resolves once that is stored on this device and shows; rejects,
    * with nothing changed, when it can't be. One that plays is paused, as no control is left; `justHidden` offers Undo.
@@ -441,6 +445,13 @@ export function createServices(ctx: AppContext): AppServices {
       await ctx.edits.change(audioCoverId(bookId), cover ? {} : { cover: null }, cover ?? undefined);
       void ctx.syncEdits();
     },
+
+    async saveBackground(bookId, side, picture) {
+      await ctx.edits.change(backgroundId(bookId, side), picture ? {} : { cover: null }, picture ?? undefined);
+      void ctx.syncEdits();
+    },
+
+    background: (name) => ctx.edits.cover(name),
 
     async setHidden(bookIds, hidden) {
       const title = get(library).books[bookIds[0] ?? '']?.title ?? 'This book';
