@@ -301,25 +301,29 @@ const checks = {
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
     const from = await until('its window', window);
     await small.getByRole('button', { name: 'Pin', exact: true }).click();
-    await small.locator('.grip').waitFor();
-    await tray('show');
-    await sleep(1_500);
-    expect(await window(), 'it went though it is pinned');
-    await windows('-Title', NAME, '-Right', '-300', '-Down', '-200');
-    const to = await until('it moves', async () => {
-      const w = await window();
-      return w && w.x !== from.x && w;
-    });
-    expect(Math.abs(to.x - from.x + 300) < 20 && Math.abs(to.y - from.y + 200) < 20, `dragged from ${from.x}, ${from.y} to ${to.x}, ${to.y}`);
-    await small.screenshot({ path: join(LOGS, 'pinned.png') });
-    await sleep(1_000);
-    await tray('icon');
-    await until('the icon closes it', async () => !(await window()));
-    await sleep(500);
-    await tray('icon');
-    const again = await until('its window again', window);
-    expect(again.x === to.x && again.y === to.y, `left at ${to.x}, ${to.y}, opened at ${again.x}, ${again.y}`);
-    await small.getByRole('button', { name: 'Pin', exact: true }).click();
+    try {
+      await small.locator('.grip').waitFor();
+      await tray('show');
+      await sleep(1_500);
+      expect(await window(), 'it went though it is pinned');
+      await windows('-Title', NAME, '-Right', '-300', '-Down', '-200');
+      const to = await until('it moves', async () => {
+        const w = await window();
+        return w && w.x !== from.x && w;
+      });
+      expect(Math.abs(to.x - from.x + 300) < 20 && Math.abs(to.y - from.y + 200) < 20, `dragged from ${from.x}, ${from.y} to ${to.x}, ${to.y}`);
+      await small.screenshot({ path: join(LOGS, 'pinned.png') });
+      await sleep(1_000);
+      await tray('icon');
+      await until('the icon closes it', async () => !(await window()));
+      await sleep(500);
+      await tray('icon');
+      const again = await until('its window again', window);
+      expect(again.x === to.x && again.y === to.y, `left at ${to.x}, ${to.y}, opened at ${again.x}, ${again.y}`);
+    } finally {
+      // Left pinned, it would be in the way of what comes next.
+      if (await small.locator('.grip').count()) await small.getByRole('button', { name: 'Pin', exact: true }).dispatchEvent('click');
+    }
     await small.locator('.grip').waitFor({ state: 'detached' });
     await tray('show');
     await until('unpinned, it goes', async () => !(await window()));
@@ -349,7 +353,7 @@ const checks = {
     await small.screenshot({ path: join(LOGS, 'lines.png') });
     const choose = async (text) => {
       await small.getByRole('button', { name: 'Text in this player' }).click();
-      await small.getByRole('button', { name: text }).click();
+      await small.getByRole('button', { name: new RegExp(`^${text}`) }).click();
     };
     await choose('Current sentence');
     await small.locator('.lines.one .now').waitFor();

@@ -60,6 +60,11 @@
     if (now?.locked) dragged = null;
   });
 
+  // A pinned player is still there when the book goes, or another comes.
+  $effect(() => {
+    if (!now || (picks === 'text' && !now.text)) picks = null;
+  });
+
   /** A sentence longer than its room goes along with the voice. */
   $effect(() => {
     const lines = now?.lines;

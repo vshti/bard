@@ -15,12 +15,16 @@ public class Win {
   public static void Close(long h) { PostMessage(new IntPtr(h), 0x10, IntPtr.Zero, IntPtr.Zero); }
   struct Box { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Box b);
+  struct Spot { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref Spot s);
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr extra);
   static void Go(int x, int y) { SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); }
   public static void Drag(long h, int right, int down) {
     Box b; GetWindowRect(new IntPtr(h), out b);
-    int x = b.Left + 7, y = (b.Top + b.Bottom) / 2;
+    // Around the page is an edge that nobody sees.
+    Spot s = new Spot(); ClientToScreen(new IntPtr(h), ref s);
+    int x = s.X + 7, y = (b.Top + b.Bottom) / 2;
     Go(x, y);
     mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(400);
     for (int i = 1; i <= 10; i++) Go(x + right * i / 10, y + down * i / 10);

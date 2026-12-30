@@ -49,8 +49,9 @@ impl Pin {
         if *kept == new {
             return Ok(());
         }
+        fs::write(&self.file, serde_json::to_vec(&new)?)?;
         *kept = new;
-        fs::write(&self.file, serde_json::to_vec(&new)?)
+        Ok(())
     }
 }
 

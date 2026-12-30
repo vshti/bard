@@ -248,3 +248,16 @@ it('it opens pinned when it was left so', async () => {
   render(TrayPlayer, { shell });
   expect(await screen.findByRole('button', { name: 'Pin', pressed: true })).toBeTruthy();
 });
+
+it('left open, a choice goes with the book it was for', async () => {
+  reading.heard.mockReturnValue(narration);
+  play();
+  render(TrayPlayer, { shell });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Text in this player' }));
+  reading.heard.mockReturnValue(undefined);
+  play({ bookMs: 131_000 });
+  await screen.findByRole('slider');
+  await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+  controllerState.set(null);
+  expect(await screen.findByRole('button', { name: 'Pin' })).toBeTruthy();
+});
