@@ -420,6 +420,15 @@ export interface BardPlugin {
   /** For the notification. Null: the book has none any more. */
   putCover(options: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void>;
 
+  /**
+   * Plan 6.4: a PDF in pieces, in their order, and then its pages as pictures. Native has one at a time: the first
+   * piece of another `doc` takes its place, and what is asked of an earlier one rejects.
+   */
+  putPdf(options: { doc: number; first: boolean; base64: string }): Promise<void>;
+  openPdf(options: { doc: number }): Promise<{ pages: number }>;
+  pdfPage(options: { doc: number; page: number; width: number }): Promise<{ base64: string }>;
+  closePdf(options: { doc: number }): Promise<void>;
+
   /** Queues the book, or tries it again. The rest comes as events. */
   download(options: {
     bookId: string;

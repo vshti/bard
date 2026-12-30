@@ -1,9 +1,11 @@
 import {
   audioExt,
+  extraKind,
   isEpubName,
   type AudioExt,
   type Book,
   type DriveNode,
+  type Extra,
   type Library,
   type LibraryRoot,
   type Overrides,
@@ -101,6 +103,37 @@ function findSidecars(folderNode: DriveNode, audioLessChildren: DriveNode[]): Bo
     }
   }
   return sidecars;
+}
+
+/** Other names for the cover, which the player shows already. */
+const COVERS = /^(cover|folder|front|albumart)(?!\p{L})/iu;
+const plain = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+/** Plan 6.4: the pictures and PDFs right in these folders, but for covers. A picture with the book's own name is one. */
+function extrasIn(folders: DriveNode[], titles: string[]): Extra[] {
+  const own = new Set(titles.map(plain));
+  return folders.flatMap((f) => f.children ?? []).flatMap((c): Extra[] => {
+    const kind = c.isFolder ? null : extraKind(c);
+    if (!kind || (kind === 'picture' && (COVERS.test(c.name) || own.has(plain(titleFromFileName(c.name)))))) return [];
+    return [{ fileId: c.id, name: titleFromFileName(c.name), kind, size: c.size ? Number(c.size) : null, version: c.md5 ?? c.modifiedTime }];
+  }).sort((a, b) => naturalCompare(a.name, b.name));
+}
+
+function giveExtras(book: Book, extras: Extra[]): void {
+  if (extras.length > 0) book.extras = extras;
+}
+
+/** Several books in one folder: a file that is named after some of them is theirs, any other is everybody's. */
+function shareExtras(folder: DriveNode, books: Book[]): void {
+  const extras = extrasIn([folder], books.map((b) => b.title));
+  if (extras.length === 0) return;
+  /** By the longest title that fits: "Dune Messiah map" is not Dune's. */
+  const named = (e: Extra): Book[] => {
+    const fit = books.filter((b) => plain(b.title) !== '' && ` ${plain(e.name)} `.startsWith(` ${plain(b.title)} `));
+    const longest = Math.max(...fit.map((b) => plain(b.title).length));
+    return fit.filter((b) => plain(b.title).length === longest);
+  };
+  for (const b of books) giveExtras(b, extras.filter((e) => named(e).length === 0 || named(e).includes(b)));
 }
 
 function audioLessChildFolders(node: DriveNode, memo: Map<string, boolean>): DriveNode[] {
@@ -271,6 +304,7 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
   if (overrides.merge.includes(node.id)) {
     const below = collectAudioBelow(node).sort((a, b) => comparePaths(a.path, b.path));
     const book = makeFolderBook(node, below.map((x) => x.file), findSidecars(node, audioLess), false);
+    giveExtras(book, extrasIn([node, ...audioLess], [book.title]));
     ctx.books[book.id] = book;
     return { kind: 'book', book, ebooks: ebooksWithAudiobook(node, ctx) };
   }
@@ -301,6 +335,7 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
         ctx.books[b.id] = b;
         return b;
       });
+    shareExtras(node, direct);
     const contents: Book[] = [...direct];
     const childSeries: Series[] = [];
     for (const outcome of childOutcomes) {
@@ -348,9 +383,11 @@ function classifyFolder(node: DriveNode, ctx: Ctx): FolderOutcome {
   // folder (not a series). It supplies that book's sidecars and cover.
   if (directBooks.length === 1 && subBooks.length === 0 && subSeries.length === 0) {
     directBooks[0]!.sidecars = findSidecars(node, audioLess);
+    giveExtras(directBooks[0]!, extrasIn([node, ...audioLess], [directBooks[0]!.title, node.name]));
     return { kind: 'book', book: directBooks[0], ebooks: ebooksWithAudiobook(node, ctx) };
   }
 
+  shareExtras(node, directBooks);
   // Series: two or more books, or books coming from subfolders (even one).
   return seriesOf([...directBooks, ...subBooks], subSeries);
 }
@@ -362,8 +399,9 @@ export function buildLibrary(root: DriveNode, overrides: Overrides): Library {
 
   // Loose audio files directly in the root are each their own book (§8 rule 2).
   const top: Library['top'] = [];
-  for (const f of audioChildren(root)) {
-    const b = makeFileBook(f, findSidecars(root, audioLess));
+  const loose = audioChildren(root).map((f) => makeFileBook(f, findSidecars(root, audioLess)));
+  shareExtras(root, loose);
+  for (const b of loose) {
     ctx.books[b.id] = b;
     top.push({ type: 'book', id: b.id });
   }

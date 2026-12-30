@@ -30,7 +30,8 @@
   import Toast from '../components/player/Toast.svelte';
   import ChapterDrawer from '../components/player/ChapterDrawer.svelte';
   import Icon from '../icons/Icon.svelte';
-  import { isWide, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
+  import MapsPanel from '../components/player/MapsPanel.svelte';
+  import { isWide, mapsOpen, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
@@ -234,6 +235,14 @@
     if (!opened) closeSheet();
   });
   onDestroy(closeSheet);
+
+  // ---- Plan 6.4: the maps beside the player ------------------------------------
+
+  const maps = $derived(opened && $mapsOpen && book?.extras ? book.extras : null);
+  $effect(() => {
+    if (!opened || (book && !book.extras)) mapsOpen.set(false);
+  });
+  onDestroy(() => mapsOpen.set(false));
 
   // ---- Plan 1.7 Task 2: moving between the small player and the full one -----
 
@@ -473,6 +482,7 @@
     $eInk || $playerBackground === 'minimal' || !hasBook ? 'flat' : '',
     opened ? '' : 'moving',
     phase === 'settling' ? 'settling' : '',
+    maps && $isWide ? 'with-maps' : '',
   ].join(' ')}
   tabindex="-1"
   bind:this={playerEl}
@@ -570,6 +580,10 @@
       {#if $platformHas.wave && !$eInk}<AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />{/if}
     {/if}
   </div>
+
+  {#if maps && st?.bookId}
+    {#key st.bookId}<MapsPanel extras={maps} playing={st.playing} onClose={() => mapsOpen.set(false)} />{/key}
+  {/if}
 
   {#if st}
     <PlayerSheets chapterSheet={!$isWide} />

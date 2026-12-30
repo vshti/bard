@@ -40,6 +40,7 @@ import type {
   ScreenLock,
   Silence,
   OutsideTaps,
+  PdfPages,
 } from '../../platform/types';
 import {
   PlaceNotSavedError,
@@ -59,6 +60,7 @@ import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
+import type { Extras } from '../../app/extras';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
@@ -302,6 +304,10 @@ export interface AppContext {
   voice: Voice;
   /** Plan 6.2: the way back after the sleep timer ran out. */
   naps: Naps;
+  /** Plan 6.4: maps and booklets beside an audiobook. */
+  extras: Extras;
+  /** Plan 6.4: only on Android, whose web view shows no PDF. */
+  readPdf?: (file: Blob) => Promise<PdfPages>;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */

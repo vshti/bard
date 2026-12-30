@@ -11,7 +11,7 @@
  * are scanned.
  */
 import { DriveApiError, DriveClient, SyncTokenGoneError } from '../drive/driveClient';
-import { isEpubName, type DriveNode } from '../types';
+import { extraKind, isEpubName, type DriveNode } from '../types';
 import { isBookFile } from './classify';
 import type { KeyValueStore } from '../../platform/types';
 
@@ -333,7 +333,7 @@ export class LibraryScanner {
       // The target itself changed. Its real parent is wherever the target
       // lives; in the library it stays under the shortcut, by its name. What
       // is in a folder arrives as changes of its own (parented to the target's id).
-      return replaceEpub(existing, file);
+      return replaceContent(existing, file);
     }
     // Another shortcut to what is here already: the first way to it counts.
     if (existing && file.shortcutId !== existing.shortcutId) return false;
@@ -366,7 +366,7 @@ export class LibraryScanner {
         }
       }
       // A shortcut brings its own time and no size: those here are its target's.
-      if (!file.shortcutId && replaceEpub(existing, file)) changed = true;
+      if (!file.shortcutId && replaceContent(existing, file)) changed = true;
       return changed;
     }
 
@@ -424,7 +424,7 @@ export class LibraryScanner {
       this.detach(known, byId);
       known.name = node.name;
       known.parentId = node.parentId;
-      replaceEpub(known, node);
+      replaceContent(known, node);
       return known;
     });
   }
@@ -497,13 +497,13 @@ function takeContent(node: DriveNode, { size, md5, modifiedTime }: DriveNode): v
 }
 
 /**
- * An EPUB that has new bytes under its id gets their size, md5 and time;
+ * An EPUB, a picture or a PDF that has new bytes under its id gets their size, md5 and time;
  * returns whether they are new. Audio keeps those of its scan: its index entry
  * hangs on them, and an existing library must not be read anew because
  * a tag was edited, nor its lengths move under the places in it.
  */
-function replaceEpub(node: DriveNode, file: DriveNode): boolean {
-  if (!isEpubName(node.name)) return false;
+function replaceContent(node: DriveNode, file: DriveNode): boolean {
+  if (!isEpubName(node.name) && !extraKind(node)) return false;
   if (node.size === file.size && node.md5 === file.md5 && node.modifiedTime === file.modifiedTime) return false;
   takeContent(node, file);
   return true;

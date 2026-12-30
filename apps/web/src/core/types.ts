@@ -14,6 +14,12 @@ export function isEpubName(name: string): boolean {
   return /\.epub$/i.test(name);
 }
 
+/** Plan 6.4: what of a book's folder can be looked at. */
+export function extraKind({ name, mimeType }: Pick<DriveNode, 'name' | 'mimeType'>): Extra['kind'] | null {
+  if (/\.pdf$/i.test(name) || mimeType === 'application/pdf') return 'pdf';
+  return /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(name) ? 'picture' : null;
+}
+
 export interface DriveNode {
   id: string;
   name: string;
@@ -65,6 +71,17 @@ export interface EpubFile {
   createdTime?: string;
 }
 
+/** Plan 6.4: a map, a picture or a booklet that lies beside a book's sound in Drive. */
+export interface Extra {
+  fileId: string;
+  name: string;
+  kind: 'picture' | 'pdf';
+  /** Bytes; null when Drive hasn't said it. */
+  size: number | null;
+  /** Changes with the file. */
+  version: string;
+}
+
 export interface Book {
   id: string;
   kind: 'file' | 'folder';
@@ -76,6 +93,8 @@ export interface Book {
   sidecars: { metadataJson?: string; opf?: string; cover?: string };
   /** Set on an ebook: `parts` is empty, `kind` is 'file' and `id` is this file's id. */
   epub?: EpubFile;
+  /** Plan 6.4: only of an audiobook, and only where there are any. */
+  extras?: Extra[];
 }
 
 export function isEbook(book: Pick<Book, 'epub'>): boolean {

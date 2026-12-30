@@ -5,9 +5,9 @@
   // anchor the popover to it); Mark adds a bookmark at the current position
   // and confirms with a toast. The nav keeps the "Player options" name the
   // smoke and layout tests scope by.
-  import { bookmarksRev, controllerState, getAppContext, indexEntries, settings, volumeRev } from '../../stores/app';
+  import { bookmarksRev, controllerState, getAppContext, indexEntries, library, settings, volumeRev } from '../../stores/app';
   import { clockText, drawnState } from '../../stores/drawnState';
-  import { playerSheet, sheetAnchor } from '../../stores/layout';
+  import { mapsOpen, playerSheet, sheetAnchor } from '../../stores/layout';
   import { keepScreenOn } from '../../stores/playerPrefs';
   import Icon from '../../icons/Icon.svelte';
   import Toast from './Toast.svelte';
@@ -22,6 +22,9 @@
   const st = $derived($controllerState);
   /** Plan 6.3: only the words of a narrated ebook are at hand. */
   const hasWords = $derived(!!st?.bookId && !!$indexEntries[st.bookId]?.ebook?.narrated);
+
+  /** Plan 6.4: pictures and PDFs in the folder of an audiobook. */
+  const hasMaps = $derived(!!st?.bookId && !!$library.books[st.bookId]?.extras);
 
   // The synced setting can lag a click (the write is a round-trip), so the
   // row keeps its own mirror and defers to the store until it lands.
@@ -109,6 +112,12 @@
     <button class="tb" aria-label="What did they just say?" onclick={(e) => open('said', e.currentTarget)}>
       <Icon name="said" />
       <span class="tb-label">Just said</span>
+    </button>
+  {/if}
+  {#if hasMaps}
+    <button class={['tb', $mapsOpen ? 'on' : ''].join(' ')} aria-label="Maps and PDFs" aria-pressed={$mapsOpen} onclick={() => mapsOpen.update((on) => !on)}>
+      <Icon name="map" />
+      <span class="tb-label">Maps</span>
     </button>
   {/if}
   {#if screenLock}

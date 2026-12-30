@@ -65,12 +65,13 @@ const oneFile = (id, title, series) => ({ id, title, series, files: [`${id}-audi
 const LONG = oneFile('demo-ember-1', 'Book 1 - Kindling', 'The Ember Trilogy');
 const SHORT = oneFile('demo-ember-3', 'Book 3 - Ash', 'The Ember Trilogy');
 const FROST = oneFile('demo-frost', 'Book 1 - Frost', 'Winter Cycle');
+const QUIET = oneFile('demo-quiet', 'The Quiet Engine');
 /** Of these the session tells only the time in the chapter, so Bard itself is asked. */
 const LANTERN = { id: 'demo-lantern-m4b', title: 'The Lantern Road', files: ['demo-lantern-m4b'], lengths: [0], asks: true };
 const HARBOUR = { id: 'demo-harbour', title: 'Far Harbour', files: ['demo-harbour-1', 'demo-harbour-2'], lengths: [MINUTE, 3 * MINUTE], asks: true };
 /** An ebook with narration. `readTide` fills in the rest, from what Bard has read of it. */
 const TIDE = { id: 'demo-tidewater', title: 'Tidewater', files: [], lengths: [], texts: [], spoken: [], asks: true };
-const BOOKS = [LONG, SHORT, FROST, LANTERN, HARBOUR, TIDE];
+const BOOKS = [LONG, SHORT, FROST, QUIET, LANTERN, HARBOUR, TIDE];
 /** Where the first chapter of the Lantern book ends. */
 const CHAPTER_ENDS_MS = MINUTE;
 /** Of the three minutes of the demo file: longer than every wait here. */
@@ -1954,6 +1955,35 @@ const CHECKS = {
       await key('BACK');
       await until('the bars back in the library', 10 * SECOND, async () => !(await hasReader()) && (await edges()).bottom > 0);
       await shot('full-screen-library');
+    },
+  },
+
+  maps: {
+    title: "The pictures and the PDF in an audiobook's folder, over the player while it plays",
+    async run(note) {
+      await open(QUIET);
+      // A tap on a book plays it.
+      await untilPlaying();
+      await press('Maps and PDFs');
+      const width = () => page(`document.querySelector('.maps-area img')?.naturalWidth ?? 0`);
+      const shown = () => page(`document.querySelector('.maps-area img')?.src ?? ''`);
+      await press('Map of the Works');
+      await until('the map', 20 * SECOND, width);
+      const map = await shown();
+      await press('Booklet');
+      await until('the booklet', 20 * SECOND, async () => (await text()).includes('Page 1 of 2') && (await shown()) !== map && (await width()));
+      expect((await width()) === 2000, `a page is ${await width()} px wide`);
+      const first = await shown();
+      await shot('maps-page-1');
+      await press('Next page');
+      await until('page 2', 10 * SECOND, async () => (await text()).includes('Page 2 of 2') && (await shown()) !== first && (await width()));
+      await shot('maps-page-2');
+      expect(isPlaying(await session()), 'the sound stopped');
+      await key('BACK');
+      await until('the player again', 5 * SECOND, () => page(`!document.querySelector('.maps-panel') && !!document.querySelector('.app-shell.player-open')`));
+      note('a map and both pages of a PDF, drawn by Android, and the book played on');
+      await press('Pause');
+      await untilPaused();
     },
   },
 

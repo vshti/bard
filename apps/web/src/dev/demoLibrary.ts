@@ -16,6 +16,7 @@
  * A file book's id is the audio file's id (m4b rule 1); a folder book's id is
  * its folder's id (mp3 rule 3). `DEMO_IDS` names the books with known states.
  */
+import { makePdf } from './makePdf';
 import type { DriveNode } from '../core/types';
 import type { FakeDrive } from './fakeDrive';
 import { HARBOUR_LIGHTS, PAPER_COMPASS, TIDEWATER } from './demoBooks';
@@ -59,6 +60,8 @@ export interface DemoTree {
   audioFor: Map<string, DemoAudio>;
   /** cover fileId → hue to render. */
   coverHues: Map<string, number>;
+  /** Files that are there as they are, by their id. */
+  others: Map<string, Uint8Array>;
 }
 
 function folder(id: string, name: string, parentId: string | null, children: DriveNode[]): DriveNode {
@@ -115,7 +118,15 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
       ]),
     ]),
   ]);
-  return { tree, audioFor, coverHues };
+  // Plan 6.4: a map and a booklet beside one of the books.
+  const engine = tree.children!.find((c) => c.id === DEMO_IDS.downloaded)!;
+  coverHues.set('demo-map', 90);
+  const booklet = makePdf(['The Quiet Engine', 'The lower halls']);
+  engine.children!.push(
+    file('demo-map', 'Map of the Works.png', 'image/png', engine.id, coverSize(90)),
+    file('demo-booklet', 'Booklet.pdf', 'application/pdf', engine.id, booklet.length),
+  );
+  return { tree, audioFor, coverHues, others: new Map([['demo-booklet', booklet]]) };
 }
 
 /** The folder with the three ebooks; puts their files into `bytes`. */

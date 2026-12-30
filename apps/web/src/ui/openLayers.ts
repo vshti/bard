@@ -20,3 +20,7 @@ export function closeTopLayer(): boolean {
   top?.close();
   return top !== undefined;
 }
+
+export function isTopLayer(close: () => void): boolean {
+  return layers.at(-1)?.close === close;
+}

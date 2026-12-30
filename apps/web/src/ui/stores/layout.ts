@@ -22,6 +22,9 @@ export const isWide: Readable<boolean> = readableMq(WIDE_QUERY);
 
 export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'said' | 'menu';
 
+/** Plan 6.4: the maps of the book lie open beside the player, or over it where there is no room beside. */
+export const mapsOpen: Writable<boolean> = writable(false);
+
 /** Which player sheet is open — shared by the full player and the desktop bar. */
 export const playerSheet: Writable<PlayerSheet> = writable('');
 

@@ -11,6 +11,7 @@ import { EbookDownloads } from './ebookDownloads';
 import { createReading } from './reading';
 import { createDictionary } from './dictionary';
 import { createHardcover } from './hardcover';
+import { createExtras } from './extras';
 import { createNaps, type NapElsewhere } from './naps';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
@@ -44,6 +45,7 @@ import type {
   PlaySource,
   ScreenLock,
   OutsideTaps,
+  PdfPages,
 } from '../platform/types';
 import { continueBook, narrationSources, progressOf, sourcesFor } from '../ui/libraryView';
 import {
@@ -122,6 +124,8 @@ export interface PlatformImpl {
   naps?: NapElsewhere;
   /** Where the cover goes as it is, and the lock screen's square is made there: the widget has the cover's own shape. */
   makesSquareCover?: boolean;
+  /** Plan 6.4: only where no page can show a PDF by itself (Android). */
+  readPdf?: (file: Blob) => Promise<PdfPages>;
   /** Plan 3.1: only on Android. */
   backButton?: BackButton;
   /** Plan 4.5: only on Android. */
@@ -491,6 +495,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       markFinished: (bookId, finished) => ctx.services.markFinished(bookId, finished),
     }),
     naps,
+    extras: createExtras({ local, drive }),
+    readPdf: platform.readPdf,
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,

@@ -296,3 +296,11 @@ export interface Downloads {
   /** The connection is back. */
   online?(): void;
 }
+
+/** Plan 6.4: a PDF whose pages the platform draws. One at a time: another one takes its place. */
+export interface PdfPages {
+  count: number;
+  /** A picture of the page, from 0 on, so many pixels wide. */
+  page(index: number, width: number): Promise<Blob>;
+  close(): void;
+}

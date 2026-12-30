@@ -27,8 +27,8 @@ export async function startPhone(signedIn: boolean) {
   for (const name of DEMO_AUDIO) audio.set(name, await bytesOf(`/demo/audio/${name}`));
   const cover = await bytesOf('/icons/icon-192.png');
   const sizes = Object.fromEntries([...audio].map(([n, b]) => [n, b.length])) as Record<DemoAudio, number>;
-  const { tree, audioFor, coverHues } = buildDemoTree(sizes, () => cover.length);
-  const bytes = new Map([...audioFor].map(([fileId, name]) => [fileId, audio.get(name)!]));
+  const { tree, audioFor, coverHues, others } = buildDemoTree(sizes, () => cover.length);
+  const bytes = new Map([...others, ...[...audioFor].map(([fileId, name]) => [fileId, audio.get(name)!] as const)]);
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
   const drive = new FakeDrive({ tree, bytes });
   drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];

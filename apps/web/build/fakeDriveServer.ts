@@ -66,8 +66,8 @@ export async function demoDrive(): Promise<FakeDrive> {
   for (const name of DEMO_AUDIO) audio.set(name, await fileAt(`../demo/audio/${name}`));
   const cover = await fileAt('../public/icons/icon-192.png');
   const sizes = Object.fromEntries([...audio].map(([n, b]) => [n, b.length])) as Record<DemoAudio, number>;
-  const { tree, audioFor, coverHues } = buildDemoTree(sizes, () => cover.length);
-  const bytes = new Map<string, Uint8Array>();
+  const { tree, audioFor, coverHues, others } = buildDemoTree(sizes, () => cover.length);
+  const bytes = new Map<string, Uint8Array>(others);
   for (const [fileId, name] of audioFor) bytes.set(fileId, audio.get(name)!);
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
   const ebooks = await buildDemoEbooks(bytes, async () => cover);

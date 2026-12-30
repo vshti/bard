@@ -2181,6 +2181,144 @@ input[type='range'] {
   }
 }
 
+/* Plan 6.4: maps and booklets. Over the player on phones, beside it where there is room. */
+.maps-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 28;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: var(--surface-solid);
+}
+
+.maps-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+}
+
+.maps-names {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.maps-names button,
+.maps-icon {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.maps-names button {
+  max-width: 240px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.maps-names button[aria-pressed='true'] {
+  background: var(--glass-strong);
+  color: var(--text);
+}
+
+.maps-icon {
+  display: grid;
+  place-items: center;
+  color: var(--text);
+}
+
+.maps-icon:disabled {
+  opacity: 0.35;
+}
+
+.maps-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.maps-area {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.maps-area img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+}
+
+.maps-view iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.maps-say {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+.maps-foot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+@media (min-width: 900px) {
+  /* The player keeps what its controls need, and the map has the rest. */
+  .player {
+    --maps: clamp(320px, 100vw - var(--rail) - 480px, 68vw);
+  }
+
+  .maps-panel {
+    inset: 0 0 0 auto;
+    width: var(--maps);
+    border-left: 1px solid var(--glass-border);
+  }
+
+  .with-maps .player-body {
+    margin-right: var(--maps);
+    padding-right: 0;
+  }
+
+  .with-maps .player-grid {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+
+  .with-maps .player-top {
+    margin-right: 0;
+  }
+}
+
 .drawer-backdrop {
   position: fixed;
   inset: 0;

@@ -761,6 +761,16 @@ test('one that failed does not stop the next', async () => {
 describe('what a change says of a file', () => {
   const values = (n: DriveNode | undefined) => [n?.size, n?.md5, n?.modifiedTime];
 
+  test.each(['Map.pdf', 'Map.JPG'])('a replaced %s has its new size, md5 and time', async (name) => {
+    const { drive, scanner, change, quiet } = twoFolders();
+    drive.add({ id: 'map', name, mimeType: 'x/y', parents: ['a'], size: '100', md5: 'map-1' });
+    await scanner.refresh(['a', 'b']);
+    change({ id: 'map', size: '900', md5: 'map-2', modifiedTime: T2 });
+    const { trees, changed } = await scanner.refresh(['a', 'b']);
+    expect([values(byId(trees, 'map')), changed]).toEqual([['900', 'map-2', T2], true]);
+    quiet();
+  });
+
   test('a replaced EPUB has its new size, md5 and time; audio keeps its own', async () => {
     const { scanner, change, quiet } = twoFolders();
     const before = values(byId((await scanner.refresh(['a', 'b'])).trees, 'one'));
