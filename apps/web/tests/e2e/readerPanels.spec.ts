@@ -14,7 +14,6 @@ test.afterEach(() => expect(errors).toEqual([]));
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const left = (page: Page) => page.getByRole('complementary', { name: 'Side panel' });
-const right = (page: Page) => page.getByRole('complementary', { name: 'Audio panel' });
 const shot = async (page: Page, name: string): Promise<void> => void (process.env.SHOTS && (await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })));
 
 test('contents, bookmarks, pinned pages and search on the left, over a restart', async ({ page }) => {
@@ -24,8 +23,8 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await button(page, 'Show side panel').click();
   await expect(left(page).getByRole('tab', { name: 'Contents' })).toHaveAttribute('aria-selected', 'true');
   const box = (await page.locator('.reader-page').boundingBox())!;
-  expect(box.x).toBe(364);
-  expect(box.width).toBe(wide - 364);
+  expect(box.x).toBe(320);
+  expect(box.width).toBe(wide - 320);
   await left(page).getByRole('button', { name: /^The First Crossing/ }).click();
   await expect.poll(() => pageText(page)).toContain('Marit untied');
   await expect(left(page).locator('.current')).toContainText('The First Crossing');
@@ -40,7 +39,7 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await left(page).getByRole('tab', { name: 'Pinned' }).click();
   await left(page).getByRole('button', { name: 'Pin this page' }).click();
   await expect(left(page).getByRole('button', { name: 'Go to this page' })).toBeVisible();
-  await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(440);
+  await expect.poll(async () => (await page.locator('.reader-page').boundingBox())!.x).toBe(320);
   await still(page);
   await shot(page, 'left-pinned');
 
@@ -66,80 +65,78 @@ test('contents, bookmarks, pinned pages and search on the left, over a restart',
   await expect(page.getByRole('dialog', { name: 'Contents' })).toBeVisible();
 });
 
-test('the voice on the right: before it ever spoke, while it speaks, and paused', async ({ page }) => {
+test('nothing moves from tab to tab, and the edge is dragged to another width that stays', async ({ page }) => {
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
-  await button(page, 'Contents').click();
-  await button(page, /^The First Crossing/).click();
-  await expect.poll(() => pageText(page)).toContain('Marit untied');
-  await button(page, 'Show audio panel').click();
-  await expect(page.locator('.reader-tools').getByRole('button', { name: 'Play narration' })).toHaveCount(0);
-  const bar = right(page).getByRole('slider', { name: 'Chapter position' });
-  await expect(bar).toBeVisible();
-  await expect(right(page).locator('.reader-voice-chapter')).toHaveText('The First Crossing');
-  const start = Number(await bar.inputValue());
-  await right(page).getByRole('button', { name: 'Play narration' }).click();
-  await expect(right(page).getByRole('button', { name: 'Pause narration' })).toBeVisible();
-  await expect.poll(async () => Number(await bar.inputValue())).toBeGreaterThan(start);
-  await shot(page, 'right-playing');
-  // They float: a gap on every side of the card.
-  const card = (await right(page).boundingBox())!;
-  const window_ = page.viewportSize()!;
-  expect([card.y, window_.width - card.x - card.width, window_.height - card.y - card.height]).toEqual([12, 12, 12]);
-  const text = (await page.locator('.reader-page').boundingBox())!;
-  expect(card.x - text.x - text.width).toBe(12);
+  await button(page, 'Show side panel').click();
+  const places = () =>
+    page.locator('.reader-page, .reader-side, .reader-side-head button, .reader-side-body, .reader-head button').evaluateAll((all) => all.map((el) => [el.textContent!.slice(0, 9), ...Object.values(el.getBoundingClientRect().toJSON() as object)].join()));
+  const first = await places();
+  await left(page).getByRole('tab', { name: 'Pinned' }).click();
+  await left(page).getByRole('button', { name: 'Pin this page' }).click();
+  await expect(left(page).getByRole('button', { name: 'Go to this page' })).toBeVisible();
+  const boxes = (all: string[]) => all.map((one) => one.replace(/^[^,]*,/, ''));
+  expect(boxes(await places())).toEqual(boxes(first));
+  for (const name of ['Bookmarks', 'Search', 'Contents']) {
+    await left(page).getByRole('tab', { name }).click();
+    expect(boxes(await places()), name).toEqual(boxes(first));
+  }
 
-  await right(page).getByRole('button', { name: 'Next chapter' }).click();
-  await expect(right(page).locator('.reader-voice-chapter')).toHaveText('Fog');
-  await expect.poll(() => still(page)).toContain('Marit untied');
-  await right(page).getByRole('button', { name: 'Pause narration' }).click();
-  await expect(right(page).getByRole('button', { name: 'Play narration' })).toBeVisible();
-
-  // Paused, it moves the place and the page, and there is a way back.
-  const before = (await keptUnits(page, 'demo-tidewater'))!;
-  await right(page).getByRole('button', { name: 'Next chapter' }).click();
-  await expect(right(page).locator('.reader-voice-chapter')).toHaveText('The Surveyor’s Table');
-  await expect.poll(() => keptUnits(page, 'demo-tidewater')).toBeGreaterThan(before);
-  await showBars(page);
-  await expect(button(page, /^Back to page/)).toBeVisible();
-  const page1 = await still(page);
-  await button(page, /^Back to page/).click();
-  await expect.poll(() => keptUnits(page, 'demo-tidewater')).toBe(before);
-  await expect.poll(() => still(page)).not.toBe(page1);
-  await expect(right(page).locator('.reader-voice-chapter')).toHaveText('Fog');
-
-  await right(page).getByRole('button', { name: 'Next chapter' }).click();
-  await expect(right(page).locator('.reader-voice-chapter')).toHaveText('The Surveyor’s Table');
-  await bar.focus();
-  const first = Number(await bar.inputValue());
-  for (let i = 0; i < 4; i++) await bar.press('ArrowRight');
-  await expect.poll(async () => Number(await bar.inputValue())).toBe(first + 2000);
-  const at = Number(await bar.inputValue());
-  const high = Number(await bar.getAttribute('max'));
-  const box = (await bar.boundingBox())!;
-  await page.mouse.click(box.x + box.width * 0.6, box.y + box.height / 2);
-  await expect.poll(async () => Number(await bar.inputValue())).toBeGreaterThan(Math.max(at, high * 0.4));
-  // Play goes on from there.
-  const paused = Number(await bar.inputValue());
-  await right(page).getByRole('button', { name: 'Play narration' }).click();
-  await expect.poll(async () => Number(await bar.inputValue())).toBeGreaterThan(paused);
-  expect(Number(await bar.inputValue())).toBeLessThan(paused + high * 0.4);
-});
-
-test('a book without a voice has no audio panel, also when it was left open', async ({ page }) => {
-  await gotoDemo(page);
-  await openEbook(page, 'Tidewater');
-  await button(page, 'Show audio panel').click();
-  await expect(right(page)).toBeVisible();
+  const wide = async () => (await left(page).boundingBox())!.width;
+  const text = async () => (await page.locator('.reader-page').boundingBox())!.x;
+  const edge = page.getByRole('separator', { name: 'Width of the side panel' });
+  const drag = async (to: number): Promise<void> => {
+    const at = (await edge.boundingBox())!;
+    await page.mouse.move(at.x + 8, 300);
+    await page.mouse.down();
+    await page.mouse.move(to - 60, 300);
+    await page.mouse.move(to, 300);
+  };
+  const place = await keptUnits(page, 'demo-tidewater');
+  await drag(520);
+  const held = await wide();
+  expect(held).toBeGreaterThan(480);
+  expect(await text()).toBe(320); // the page waits
+  await page.mouse.up();
+  await expect.poll(text).toBe(held);
+  await drag(50);
+  await page.mouse.up();
+  await expect.poll(text).toBe(312);
+  await left(page).getByRole('tab', { name: 'Pinned' }).click();
+  await shot(page, 'left-narrow');
+  const last = (await left(page).getByRole('tab', { name: 'Search' }).boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual((await button(page, 'Close side panel').boundingBox())!.x + 0.5);
+  const pinned = async () => (await page.locator('.reader-docked').boundingBox())!.width;
+  const before = await pinned();
+  await drag(560);
+  expect(await pinned()).toBeCloseTo(before, 0);
+  await page.mouse.up();
+  const kept = await wide();
+  await expect.poll(text).toBe(kept);
+  await expect(edge).not.toBeFocused(); // the arrow keys still turn the page
+  await still(page);
+  await shot(page, 'left-wide');
+  expect(await keptUnits(page, 'demo-tidewater')).toBe(place);
   await button(page, 'Close book').click();
-  await openEbook(page, 'The Paper Compass');
-  await expect(right(page)).toHaveCount(0);
-  await expect(button(page, 'Show audio panel')).toHaveCount(0);
+  await openEbook(page, 'Tidewater');
+  expect(await wide()).toBe(kept);
 });
 
-/** iPads upright and lying, a computer, and a short window. `both`: they fit side by side. */
-for (const [width, height, both] of [[768, 1024, false], [1024, 768, true], [1180, 820, true], [1440, 900, true]] as const) {
-  test(`nothing overlaps or is cut with panels at ${width}×${height}`, async ({ page }) => {
+test('a narrated book is listened to from the foot of the page, beside the panel too', async ({ page }) => {
+  await gotoDemo(page);
+  await openEbook(page, 'Tidewater');
+  await button(page, 'Show side panel').click();
+  await expect(button(page, 'Show audio panel')).toHaveCount(0);
+  await left(page).getByRole('button', { name: /^The First Crossing/ }).click();
+  await expect.poll(() => pageText(page)).toContain('Marit untied');
+  await showBars(page);
+  await page.locator('.reader-tools').getByRole('button', { name: 'Play narration' }).click();
+  await expect(button(page, 'Pause narration')).toBeVisible();
+});
+
+/** iPads upright and lying, and a computer. */
+for (const [width, height] of [[768, 1024], [1024, 768], [1180, 820], [1440, 900]] as const) {
+  test(`nothing overlaps or is cut with the panel at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await gotoDemo(page);
     await openEbook(page, 'Tidewater');
@@ -158,17 +155,11 @@ for (const [width, height, both] of [[768, 1024, false], [1024, 768, true], [118
       expect((await page.locator('.reader-page').boundingBox())!.width).toBeGreaterThanOrEqual(400);
     };
     await check();
-    await button(page, 'Show audio panel').click();
-    await expect(right(page).getByRole('slider')).toBeVisible();
-    await check();
     await button(page, 'Show side panel').click();
     await expect(left(page)).toBeVisible();
-    await expect(right(page)).toHaveCount(both ? 1 : 0);
     await still(page);
     await check();
     await shot(page, `panels-${width}`);
-    if (!both) await button(page, 'Close side panel').click(); // the other comes back
-    await expect(right(page)).toBeVisible();
   });
 }
 
@@ -177,6 +168,5 @@ test('a phone on its side, and a small window, stay as they were', async ({ page
   await gotoDemo(page);
   await openEbook(page, 'Tidewater');
   await expect(button(page, 'Show side panel')).toHaveCount(0);
-  await expect(button(page, 'Show audio panel')).toHaveCount(0);
   await expect(button(page, 'Pinned pages')).toBeVisible();
 });

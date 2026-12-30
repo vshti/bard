@@ -73,6 +73,14 @@ private val SLEEP = SessionCommand("sleep", Bundle.EMPTY)
 private const val AWAKE_MS = 10_000L
 
 private var shared: Playback? = null
+private var unpacked: Unpacked? = null
+
+/** What a player reads the files of a book with, from this phone or from Drive. [slices]: where the sounds of its ebook lie. */
+internal fun filesOf(app: Context, slices: Slices): BookSource.Factory {
+    // One for all players: two would write over each other's file.
+    val sounds = unpacked ?: Unpacked(File(app.cacheDir, "sounds")).also { unpacked = it }
+    return BookSource.Factory(sharedShelf(app)::wholeFile, { DriveStream(sharedTokens(app), DRIVE_BASE) }, slices, sounds)
+}
 
 /** The one [Playback] of the process, for the service, the plugin and the widget. On the main thread, as all of it. */
 fun sharedPlayback(context: Context): Playback = shared ?: context.applicationContext.let { app ->
@@ -80,11 +88,8 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
     val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bard:start")
         .apply { setReferenceCounted(false) }
     val slices = Slices()
-    val files = BookSource.Factory(
-        sharedShelf(app)::wholeFile, { DriveStream(sharedTokens(app), DRIVE_BASE) }, slices, Unpacked(File(app.cacheDir, "sounds")),
-    )
     Playback(
-        engine = ExoEngine(app, files),
+        engine = ExoEngine(app, filesOf(app, slices)),
         keep = sharedKeep(app),
         clock = PhoneClock,
         scope = MainScope(),

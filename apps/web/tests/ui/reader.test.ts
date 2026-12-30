@@ -796,8 +796,30 @@ describe('panels beside the page', () => {
     expect(side()).toBeNull();
   });
 
+  it('are dragged wider by the edge or the keys, and stay so', async () => {
+    await read();
+    await press('Show side panel');
+    const edge = screen.getByRole('separator', { name: 'Width of the side panel' });
+    edge.setPointerCapture = () => {};
+    const by = (type: string, x: number) => fireEvent(edge, Object.assign(new MouseEvent(type, { bubbles: true, clientX: x }), { pointerId: 1 }));
+    const wide = async () => (await local.get<{ wide: number }>('reading-panels'))!.wide;
+    await by('pointerdown', 320);
+    await by('pointermove', 400);
+    expect(edge).toHaveAttribute('aria-valuenow', '400');
+    expect(await wide()).toBe(320);
+    await by('pointercancel', 400);
+    expect(edge).toHaveAttribute('aria-valuenow', '320');
+    await by('pointerdown', 320);
+    await by('pointermove', 2000);
+    await by('pointerup', 2000);
+    expect(await wide()).toBe(624); // 400 are left for the page
+    await fireEvent.keyDown(edge, { key: 'ArrowLeft' });
+    expect(await wide()).toBe(604);
+    expect(view.left).not.toHaveBeenCalled();
+  });
+
   it('take over what lay over the page when the window grows', async () => {
-    await local.set('reading-panels', { left: true, tab: 'search', right: false, last: 'left' });
+    await local.set('reading-panels', { left: true, tab: 'search' });
     await resize(600, 768);
     await read();
     await press('Bookmarks');

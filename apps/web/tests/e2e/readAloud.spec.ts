@@ -56,7 +56,7 @@ for (const [width, height] of [[320, 640], [360, 740], [390, 844], [844, 390], [
     await page.setViewportSize({ width, height });
     const bars = page.locator('.reader-head button, .reader-tools button').filter({ visible: true });
     // Light and dark is in the sheet alone where there is no room.
-    await expect(bars).toHaveCount(width < 350 ? 12 : width >= 760 && height >= 600 ? 14 : 13);
+    await expect(bars).toHaveCount(width < 350 ? 12 : 13);
     const boxes = await bars.evaluateAll((all) => all.map((el) => ({ name: el.ariaLabel ?? el.textContent, ...el.getBoundingClientRect().toJSON() }) as { name: string; left: number; right: number; top: number; bottom: number; width: number; height: number }));
     for (const b of boxes) {
       expect(b.left, b.name).toBeGreaterThanOrEqual(0);
