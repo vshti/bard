@@ -84,3 +84,15 @@ test('the player lets go of a hidden book, and its own menu does not offer it', 
   await menuOf(page, /^Tidewater,/, 'Hide from Bard');
   await expect(bar).toHaveCount(0);
 });
+
+test("a hidden book is not among the books that another one's details lead to", async ({ page }) => {
+  await gotoDemo(page, { hash: '#/series/demo-ember' });
+  await page.evaluate(() => (location.hash = '#/library'));
+  await page.getByLabel('Search books').fill('Ash');
+  await menuOf(page, /^Book 3 - Ash,/, 'Hide from Bard');
+  await page.getByLabel('Search books').fill('Kindling');
+  await menuOf(page, /^Book 1 - Kindling,/, 'Details');
+  const sheet = page.getByRole('dialog', { name: 'Details' });
+  await expect(sheet.getByRole('region', { name: /^More in / }).getByRole('button')).toHaveCount(1);
+  await expect(sheet.getByRole('button', { name: 'Details of Book 3 - Ash' })).toHaveCount(0);
+});
