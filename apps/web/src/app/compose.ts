@@ -14,6 +14,7 @@ import { createExplain } from './explain';
 import { createHardcover } from './hardcover';
 import { createExtras } from './extras';
 import { createNaps, type NapElsewhere } from './naps';
+import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
@@ -136,6 +137,8 @@ export interface PlatformImpl {
   createHandover?(ctx: AppContext): Handover;
   /** Plan 6.2: where another part of Bard has a sleep timer too. */
   naps?: NapElsewhere;
+  /** Plan 9: where another part of Bard plays, and counts, while Bard is off the screen. */
+  heard?: HeardElsewhere;
   /** Where the cover goes as it is, and the lock screen's square is made there: the widget has the cover's own shape. */
   makesSquareCover?: boolean;
   /** Plan 6.4: only where no page can show a PDF by itself (Android). */
@@ -325,7 +328,24 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   // Plan 1.2 Task 2: the controller owns the decision; the store mirrors it.
   controller.decision.subscribe((d) => openResult.set(d));
   controller.moved.subscribe((m) => positionMove.set(m));
-  const naps = createNaps({ controller, state: controller.state, local, elsewhere: platform.naps });
+  const naps = createNaps({ controller, state: controller.state, local, elsewhere: platform.naps, onSleptThrough: (...nap) => stats.sleptThrough(...nap) });
+  const stats = createStats({
+    controller,
+    state: controller.state,
+    local,
+    remote,
+    deviceId: device.id,
+    now: deps.now,
+    isOn: () => get(settings).countReading,
+    hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+    book: (bookId) => get(library).books[bookId],
+    entry: (bookId) => get(indexEntries)[bookId],
+    heard: (bookId) => ctx.reading.heard(bookId),
+    narrationOf: (bookId) => ctx.reading.narrationOf(bookId),
+    ...(platform.createHandover ? { isAway: () => ctx.handover?.isReady() !== true } : {}),
+    elsewhere: platform.heard,
+  });
+  replaceDisposer('stats', stats.stop);
   const stopOffer = naps.offer.subscribe((o) => napOffer.set(o));
   replaceDisposer('naps', () => [stopOffer, naps.stop].forEach((stop) => stop()));
   const sayAgain = createSayAgain({ controller, state: controller.state, clips: platform.createClips() });
@@ -373,6 +393,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     'change',
     sync.onChange((c) => {
       if (c.kind === 'progress') {
+        // Another device lists its own.
+        const isOurs = (c.record.markedBy ?? c.record.deviceId) === device.id;
+        if (c.record.finished && isOurs && !get(progressByBook)[c.record.bookId]?.finished) stats.finished(c.record.bookId);
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
         ctx.hardcover?.moved(c.record);
       } else if (c.kind === 'forget') {
@@ -528,6 +551,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       markFinished: (bookId, finished) => ctx.services.markFinished(bookId, finished),
     }),
     naps,
+    stats,
     sayAgain,
     extras: createExtras({ local, drive }),
     readPdf: platform.readPdf,
@@ -540,7 +564,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), stats.sync()]);
       books.retryCovers();
     },
     createScreenLock: platform.createScreenLock,

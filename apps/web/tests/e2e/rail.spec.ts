@@ -2,7 +2,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { gotoDemo, openBook } from './helpers';
 
-const NAMES = ['Home', 'Library', 'Series', 'Downloads', 'Finished', 'Settings'];
+const NAMES = ['Home', 'Library', 'Series', 'Statistics', 'Downloads', 'Finished', 'Settings'];
 const opacity = (l: Locator) => l.evaluate((el) => getComputedStyle(el).opacity);
 const link = (page: Page, name: string) =>
   page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true });

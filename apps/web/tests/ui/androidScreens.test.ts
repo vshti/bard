@@ -120,7 +120,7 @@ describe('without downloads', () => {
 
   it('there is no Downloads in the tabs or the sidebar, and its address leads home', async () => {
     const tabs = render(TabBar, { current: 'home' });
-    expect(tabs.container.querySelectorAll('a')).toHaveLength(3);
+    expect(tabs.container.querySelectorAll('a')).toHaveLength(4);
     expect(screen.queryByRole('link', { name: 'Downloads' })).toBeNull();
     cleanup();
     h.ctx = makeCtx('signed-in', 'root');

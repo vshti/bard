@@ -1,6 +1,6 @@
 <script lang="ts">
   // Plan 1.1 Task 8 (#14): bottom tabs below 900 px. Series and Finished are
-  // Library filter chips, so four tabs cover every screen. Plan 1.3 Task 1:
+  // Library filter chips, so five tabs cover every screen. Plan 1.3 Task 1:
   // the emoji/Unicode glyphs are replaced by the Bard icon set.
   import Icon from '../icons/Icon.svelte';
   import type { IconName } from '../icons/paths';
@@ -11,6 +11,7 @@
   const TABS: Array<{ href: string; name: string; label: string; icon: IconName }> = [
     { href: '#/', name: 'home', label: 'Home', icon: 'home' },
     { href: '#/library', name: 'library', label: 'Library', icon: 'library' },
+    { href: '#/statistics', name: 'statistics', label: 'Statistics', icon: 'statistics' },
     { href: '#/downloads', name: 'downloads', label: 'Downloads', icon: 'downloads' },
     { href: '#/settings', name: 'settings', label: 'Settings', icon: 'settings' },
   ];

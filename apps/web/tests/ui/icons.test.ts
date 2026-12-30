@@ -142,7 +142,7 @@ describe('tab bar (plan 1.3 Task 1)', () => {
     expect(tabs.textContent).not.toMatch(/[⌂▦⬇⚙]/);
     // Every tab now carries an icon svg.
     const links = within(tabs).getAllByRole('link');
-    expect(links.length).toBe(4);
+    expect(links.length).toBe(5);
     for (const link of links) {
       expect(link.querySelector('svg')).not.toBeNull();
     }
@@ -156,7 +156,7 @@ describe('sidebar (plan 1.3 Task 1)', () => {
     render(App);
     const sidebar = await screen.findByRole('navigation', { name: 'Main' });
     const links = within(sidebar).getAllByRole('link');
-    expect(links.length).toBe(6); // home, library, series, downloads, finished, settings
+    expect(links.length).toBe(7); // home, library, series, statistics, downloads, finished, settings
     for (const link of links) {
       expect(link.querySelector('svg')).not.toBeNull();
     }

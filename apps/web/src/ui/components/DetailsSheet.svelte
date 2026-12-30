@@ -17,11 +17,17 @@
   import { parseRoute } from '../router';
   import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, hiddenBooks, indexEntries, library, shownLibrary, openAndShow, progressByBook, statusOf } from '../stores/app';
   import { similarBooks, type SimilarBook } from '../similarBooks';
+  import { statistics, statsPage } from '../stores/statistics';
+  import { bookStats, marksOf } from '../bookStats';
+  import { openLayer } from '../openLayers';
+  import type { Narration } from '../../core/reading/narration';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
   import BookDetails from './hardcover/BookDetails.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
   import Sheet from './Sheet.svelte';
+  import BookStatsPage from './stats/BookStatsPage.svelte';
+  import BookStatsShort from './stats/BookStatsShort.svelte';
 
   /** The books that were left for another one here, the last at the end. */
   let trail = $state<string[]>([]);
@@ -74,6 +80,34 @@
     if (id !== null && isMatched) void hardcover?.learn(id).catch(() => {}); // what is known of it shows
   });
 
+  // ---- what was counted of it
+  const counted = $derived(open && book && $statistics ? bookStats($statistics, book, entry, record) : null);
+  const onStats = $derived(open && $statsPage !== null && counted !== null);
+  const isInner = $derived(onStats && !!$statsPage?.isInner);
+  let narration = $state.raw<{ id: string; is: Narration } | null>(null);
+  // The names of its chapters. Only the full page asks for them where they aren't at hand, as that can take a while.
+  $effect(() => {
+    if (!book || !ebook || !counted?.share) return;
+    const { id } = book;
+    const reading = getAppContext()?.reading;
+    const here = reading?.heard(id);
+    if (here) narration = { id, is: here };
+    else if (onStats && narration?.id !== id) void reading?.narrationOf(id).then((is) => (narration = { id, is }), () => {});
+  });
+  const marks = $derived(marksOf(entry, narration && narration.id === id ? narration.is : undefined));
+
+  let top = 0;
+  async function showStats(isOn: boolean): Promise<void> {
+    const sheet = body?.closest('.sheet');
+    if (isOn) top = sheet?.scrollTop ?? 0;
+    statsPage.set(isOn ? { isInner: true } : null);
+    await tick();
+    if (sheet) sheet.scrollTop = isOn ? 0 : top;
+    body?.querySelector<HTMLElement>('h2, .stat-all')?.focus({ preventScroll: true });
+  }
+  const toDetails = (): void => void showStats(false);
+  $effect(() => (isInner ? openLayer(toDetails) : undefined)); // Android's Back
+
   // ---- where it is in Drive
   let path = $state('');
   $effect(() => {
@@ -101,7 +135,14 @@
   // ---- open and closed
   function close(): void {
     detailsOf.set(null);
+    statsPage.set(null);
     void returnFocus();
+  }
+  /** Back in the browser. From the statistics it leads to the details, which are the step before. */
+  function stepBack(e?: Event): void {
+    if (e?.type !== 'popstate' || !isInner) return close();
+    history.pushState({ detailsSheet: true }, '');
+    toDetails();
   }
   $effect(() => {
     if ($detailsOf !== null && !open) close();
@@ -110,7 +151,7 @@
   onMount(() => {
     if ($detailsOf === null) dropLeftStep('detailsSheet');
   });
-  $effect(() => (open ? historyStep('detailsSheet', close) : undefined));
+  $effect(() => (open ? historyStep('detailsSheet', stepBack) : undefined));
 
   /** The sheet's step in the browser's history goes first, or it would take away what opens next. */
   function leave(then: () => void): void {
@@ -203,8 +244,13 @@
   {/if}
 {/snippet}
 
-<Sheet {open} side title="Details" onClose={close}>
-  {#if book}
+<Sheet {open} side title={onStats ? 'Your reading' : 'Details'} onClose={close}>
+  {#if book && counted && onStats}
+    <div class="details" bind:this={body}>
+      <button class="details-back" onclick={() => void showStats(false)}><Icon name="chevron-left" size={16} /> Details</button>
+      <BookStatsPage {book} stats={counted} {marks} onDeleted={() => (isInner ? toDetails() : close())} />
+    </div>
+  {:else if book}
     <div class="details" bind:this={body}>
       {#if trail.length > 0}
         <button class="details-back" onclick={goBack} aria-label={`Back to ${$library.books[trail.at(-1)!]?.title ?? 'the last book'}`}><Icon name="chevron-left" size={16} /> {$library.books[trail.at(-1)!]?.title ?? 'Back'}</button>
@@ -253,6 +299,8 @@
 
       {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
       {#if failed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
+
+      {#if counted}<BookStatsShort stats={counted} {marks} onAll={() => void showStats(true)} />{/if}
 
       {#if details}
         {#key book.id}<div data-no-drag><BookDetails {details} /></div>{/key}

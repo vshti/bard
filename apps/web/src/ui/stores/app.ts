@@ -63,6 +63,7 @@ import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
+import type { Stats } from '../../app/stats';
 import type { SayAgain } from '../../app/sayAgain';
 import type { Extras } from '../../app/extras';
 import type { Reading, Unreadable } from '../../app/reading';
@@ -323,6 +324,8 @@ export interface AppContext {
   voice: Voice;
   /** Plan 6.2: the way back after the sleep timer ran out. */
   naps: Naps;
+  /** Plan 9: what is listened to and read. */
+  stats: Stats;
   /** Plan 6.3: a sentence of a narrated ebook, once more. */
   sayAgain: SayAgain;
   /** Plan 6.4: maps and booklets beside an audiobook. */

@@ -66,7 +66,7 @@ private class Window(private val bard: Bard, val stage: Stage) {
         { id, image, tint -> covers += id to image; tints += tint },
         { signedOut = true; steps += "signed out, ${bard.state}"; tokenGone.await() },
         { markWaits.await(); marked().also { steps += "on disk: $it, ${if (bard.keep.state?.handoff == null) "empty" else "a book"}" } },
-        { queueGone++ },
+        { queueGone++ }, bard.heardLog,
     )
     /** Everything the page heard, in order. */
     val heard = mutableListOf<JSONObject>()
@@ -148,6 +148,21 @@ class CallsTest {
         assertEquals("f1", nap.getJSONObject("set").getString("fileId"))
         assertTrue(nap.getJSONObject("stopped").getLong("offsetMs") > nap.getJSONObject("touched").getLong("offsetMs"))
         assertTrue(page.calls.takeNap().isNull("nap"))
+    }
+
+    @Test fun thePageGetsWhatWasHeardWithoutItUntilItSaysThatItHasIt() = bard { page ->
+        plays(20 * SECOND)
+        session.pause()
+        pass(SECOND)
+        assertEquals("not-on-screen", code { page.calls.heard() })
+        assertEquals("not-on-screen", code { page.calls.dropHeard(JSONObject().put("upTo", 1)) })
+        page.opens()
+        assertEquals("b1", page.calls.heard().getJSONArray("heard").getJSONObject(0).getString("book"))
+        val upTo = page.calls.heard().getLong("upTo")
+        assertEquals("bad-call", code { page.calls.dropHeard(JSONObject()) })
+        page.calls.dropHeard(JSONObject().put("upTo", upTo))
+        assertEquals(0, page.calls.heard().getJSONArray("heard").length())
+        assertEquals(0, page.calls.heard().getInt("upTo"))
     }
 
     @Test fun thePlayerDoesWhatThePageAsks() = bard { page ->

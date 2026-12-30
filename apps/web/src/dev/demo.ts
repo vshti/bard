@@ -43,11 +43,12 @@ import {
   emptyDemoTree,
   type DemoAudio,
 } from './demoLibrary';
+import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -264,6 +265,12 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
         lastTitle: 'The Vanished Atlas',
         lastAuthor: 'R. Ferro',
       });
+
+      if (opts.scenario === 'statistics') {
+        const { files, tidewater } = demoStats(new Date());
+        for (const [name, text] of Object.entries(files)) putAppData(drive, name, JSON.parse(text));
+        putAppData(drive, `progress/${DEMO_IDS.narrated}.json`, progress(DEMO_IDS.narrated, '', 0, tidewater));
+      }
 
       // The Quiet Engine is already downloaded: manifest + bytes, as WebDownloads writes them.
       const quietFile = `${DEMO_IDS.downloaded}-audio`;

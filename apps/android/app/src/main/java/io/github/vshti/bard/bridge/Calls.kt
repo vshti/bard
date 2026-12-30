@@ -8,6 +8,7 @@ import io.github.vshti.bard.keep.orNull
 import io.github.vshti.bard.keep.phoneOf
 import io.github.vshti.bard.keep.sleep
 import io.github.vshti.bard.keep.sliceOf
+import io.github.vshti.bard.play.HeardLog
 import io.github.vshti.bard.play.Playback
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.widget.tintOf
@@ -47,6 +48,7 @@ class Calls(
     private val signOutIsOnDisk: suspend () -> Boolean,
     /** Downloads that are under way end, and leave nothing. Whole books stay. */
     private val forgetDownloads: () -> Unit,
+    private val heardLog: HeardLog,
 ) {
     // ---- the player
 
@@ -72,6 +74,19 @@ class Calls(
     fun takeNap(): JSONObject {
         if (!screen.isFront) throw NotOnScreen()
         return JSONObject().put("nap", playback.takeNap()?.toJson().orNull())
+    }
+
+    /** Plan 9: what was heard without the page. It stays until the page says that it has it. */
+    fun heard(): JSONObject {
+        if (!screen.isFront) throw NotOnScreen()
+        val (rows, upTo) = heardLog.all()
+        return JSONObject().put("heard", JSONArray(rows)).put("upTo", upTo)
+    }
+
+    fun dropHeard(data: JSONObject) {
+        val upTo = Reader(data).count("upTo")
+        if (!screen.isFront) throw NotOnScreen()
+        heardLog.drop(upTo)
     }
 
     private inline fun command(work: () -> Boolean) {
@@ -165,7 +180,11 @@ class Calls(
             playback.signOut(first).await()
         } finally {
             forgetDownloads()
-            putCover("", null, null)
+            try {
+                heardLog.clear()
+            } finally {
+                putCover("", null, null)
+            }
         }
     }
 }

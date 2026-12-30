@@ -6,6 +6,7 @@ import { heldKey } from '../../src/core/reading/readingPlace';
 import { bookStatusText, continueBook, isBegun } from '../../src/ui/libraryView';
 import { chosenBooks, EVERYTHING, LIBRARY_ORDER } from '../../src/ui/libraryChoice';
 import { controllerState, downloadedIds, indexEntries, isReset, library, openResult, progressByBook, resetDone } from '../../src/ui/stores/app';
+import { roundOf } from '../../src/core/stats/marks';
 import { Phone, rest, wait } from './androidPhone';
 import { ASK, BOOK, bootDevice, newDevice, placeAt, remoteRecord, type Device } from './devices';
 import { FakeDrive } from './fakeDrive';
@@ -242,4 +243,17 @@ it('on the phone the native part gets the reset too, and does not bring the plac
   expectUnbegun();
   expect(isReset(remoteRecord(drive)!)).toBe(true);
   phone.kill();
+});
+
+it('its statistics begin a round of their own, and Undo takes that back too', async () => {
+  setTime('10:00');
+  const app = await boot(newDevice('A'));
+  await listen(app, 40 * MIN);
+  const { store } = app.ctx.stats;
+  const round = async () => roundOf(await store.marks(), BOOK);
+  await store.mark(BOOK, { round: 1000 });
+  await app.ctx.services.resetProgress(BOOK);
+  expect(await round()).toBeGreaterThan(1000);
+  await app.ctx.services.undoReset();
+  expect(await round()).toBe(1000);
 });

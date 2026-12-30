@@ -36,6 +36,8 @@ export function createNaps(deps: {
   state: Readable<ControllerState | null>;
   local: KeyValueStore;
   elsewhere?: NapElsewhere;
+  /** The listener slept from `from` to `to`; or no longer, as they went forward again. */
+  onSleptThrough?(bookId: string, from: FilePlace, to: FilePlace, isUndone: boolean): void;
 }): Naps {
   const { controller, state, local, elsewhere } = deps;
   const nap = writable<Nap | null>(null);
@@ -105,6 +107,7 @@ export function createNaps(deps: {
     async goBack(way) {
       const from = get(nap);
       if (!from || !(await go(way.place))) return;
+      deps.onSleptThrough?.(from.bookId, way.place, from.stopped, false);
       went.set({ bookId: from.bookId, to: way.ms, from: from.stopped });
       if (get(nap) === from) keep(null);
       showForAWhile();
@@ -113,8 +116,10 @@ export function createNaps(deps: {
       const back = get(went);
       if (!back) return;
       clearTimeout(timer);
-      if (await go(back.from)) noLongerWent();
-      else showForAWhile();
+      if (await go(back.from)) {
+        noLongerWent();
+        deps.onSleptThrough?.(back.bookId, back.from, back.from, true);
+      } else showForAWhile();
     },
     dismiss() {
       if (get(went)) noLongerWent();

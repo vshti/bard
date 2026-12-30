@@ -27,6 +27,8 @@ export function fakePlugin() {
     playClip: done(),
     stopClip: done(),
     takeNap: vi.fn(async (): Promise<{ nap: NativeNap | null }> => ({ nap: null })),
+    heard: vi.fn(async () => ({ heard: [], upTo: 0 })),
+    dropHeard: done(),
     takeBack: vi.fn(async () => ({ id: 1, place: null })),
     returned: vi.fn(async (): Promise<{ back: { id: number; place: null } | null }> => ({ back: null })),
     putCover: done(),

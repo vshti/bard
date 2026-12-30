@@ -20,6 +20,7 @@ import { audioCoverId, detailsId, editsOfBook, splitChange } from '../core/libra
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { dropUnpinned } from '../core/reading/ebookFiles';
+import { roundOf } from '../core/stats/marks';
 import { bookForEdit, type BookForEdit, type DetailField } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
@@ -147,6 +148,7 @@ export function createServices(ctx: AppContext): AppServices {
     if (ctx.handover) signOutState.set('busy');
     await ctx.handover?.beforeSignOut().catch(() => {});
     if (ctx.hardcover) await atMost(3000, ctx.hardcover.disconnect()).catch(() => {}); // before the page may start anew
+    if (ctx.stats) await atMost(3000, ctx.stats.signOut()).catch(() => {});
     await ctx.explain?.forgetKey().catch(() => {});
     try {
       await ctx.auth.signOut();
@@ -216,6 +218,20 @@ export function createServices(ctx: AppContext): AppServices {
     return turn;
   };
 
+  /** Plan 9: the statistics begin a round of their own with a reset. Resolves to the round before; never rejects. */
+  const beginRound = async (bookId: string, round: number | null): Promise<number | null> => {
+    try {
+      const before = roundOf(await ctx.stats.store.marks(), bookId) || null;
+      await ctx.stats.store.mark(bookId, { round });
+      void ctx.stats.sync();
+      return before;
+    } catch (err) {
+      console.warn('bard statistics: could not store the reset', err);
+      return null;
+    }
+  };
+  let roundBefore: number | null = null;
+
   const scanLibraryFolder = async (id: string): Promise<void> => {
     if (get(folderScans)[id] !== undefined) return;
     const count = (done: number): void => folderScans.update((s) => ({ ...s, [id]: done }));
@@ -253,6 +269,7 @@ export function createServices(ctx: AppContext): AppServices {
         await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false, true);
         // From the start there is nothing to come back to, and an Undo that is still offered stays.
         if (!before.finished && before.place.bookPositionMs <= 0) return;
+        roundBefore = await beginRound(bookId, Date.now());
         justHidden.set(null); // the bar tells of what was done last
         resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
       }),
@@ -263,7 +280,10 @@ export function createServices(ctx: AppContext): AppServices {
         if (!done) return;
         const now = await stopAndFind(done.bookId);
         // Begun again meanwhile, here or on another device: that place is newer, and stays.
-        if (now && !now.finished && now.place.bookPositionMs <= 0) await goTo(done.bookId, done.place, done.finished);
+        if (now && !now.finished && now.place.bookPositionMs <= 0) {
+          await goTo(done.bookId, done.place, done.finished);
+          await beginRound(done.bookId, roundBefore);
+        }
         resetDone.update((shown) => (shown === done ? null : shown));
       }),
 

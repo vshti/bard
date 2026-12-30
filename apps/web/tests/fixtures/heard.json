@@ -1,0 +1,21 @@
+[
+  { "name": "a short listen", "steps": [{ "file": "f1", "ms": 10000, "for": 20000 }],
+    "gives": [["f1", 10000, 30000, 0, 20000, 1]] },
+  { "name": "a tap on Play and Pause is none", "steps": [{ "file": "f1", "ms": 0, "for": 2000 }], "gives": [] },
+  { "name": "a long one comes in pieces, and the last is kept however short", "steps": [{ "file": "f1", "ms": 0, "for": 121000 }],
+    "gives": [["f1", 0, 60000, 0, 60000, 1], ["f1", 60000, 120000, 60000, 60000, 1], ["f1", 120000, 121000, 120000, 1000, 1]] },
+  { "name": "a skip ends one and begins another", "steps": [{ "file": "f1", "ms": 0, "for": 10000 }, { "file": "f1", "ms": 40000, "for": 10000 }],
+    "gives": [["f1", 0, 10000, 0, 10000, 1], ["f1", 40000, 50000, 10000, 10000, 1]] },
+  { "name": "going back too", "steps": [{ "file": "f1", "ms": 60000, "for": 10000 }, { "file": "f1", "ms": 40000, "for": 10000 }],
+    "gives": [["f1", 60000, 70000, 0, 10000, 1], ["f1", 40000, 50000, 10000, 10000, 1]] },
+  { "name": "the next file", "steps": [{ "file": "f1", "ms": 90000, "for": 10000 }, { "file": "f2", "ms": 0, "for": 5000 }],
+    "gives": [["f1", 90000, 100000, 0, 10000, 1], ["f2", 0, 5000, 10000, 5000, 1]] },
+  { "name": "at double speed", "steps": [{ "file": "f1", "ms": 0, "for": 20000, "speed": 2 }],
+    "gives": [["f1", 0, 40000, 0, 20000, 2]] },
+  { "name": "held for double speed, which nobody says", "steps": [{ "file": "f1", "ms": 0, "for": 10000, "speed": 1, "real": 2 }],
+    "gives": [["f1", 0, 20000, 0, 10000, 2]] },
+  { "name": "a wait for the network is no listening", "steps": [{ "file": "f1", "ms": 0, "for": 10000 }, { "wait": 30000 }, { "file": "f1", "ms": 10000, "for": 10000 }],
+    "gives": [["f1", 0, 20000, 0, 20000, 1]] },
+  { "name": "a pause", "steps": [{ "file": "f1", "ms": 0, "for": 10000 }, { "silent": 30000 }, { "file": "f1", "ms": 10000, "for": 10000 }],
+    "gives": [["f1", 0, 10000, 0, 10000, 1], ["f1", 10000, 20000, 40000, 10000, 1]] }
+]

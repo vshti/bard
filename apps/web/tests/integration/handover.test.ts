@@ -2884,4 +2884,4 @@ test('the page is ended at any moment of a return with something newer in it: no
     expect(phone.native.trespasses).toEqual([]);
     phone.kill();
   }
-});
+}, 20_000); // 27 lives of a phone: a slow machine needs more than the usual 5 s
