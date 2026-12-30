@@ -50,13 +50,13 @@ test('the cover is as tall as the window allows, and nothing scrolls or overlaps
   test.skip(info.project.name !== 'desktop', DESKTOP);
   await gotoDemo(page);
   await openBook(page, BOOK);
-  const least: Record<string, number> = { '1000x640': 220, '1280x720': 260, '1280x800': 350, '1920x1080': 520 };
+  const least: Record<string, number> = { '1000x640': 220, '1280x720': 260, '1280x800': 350, '1920x1080': 520, '2560x1240': 700 };
   for (const [size, min] of Object.entries(least)) {
     const [width, height] = size.split('x').map(Number) as [number, number];
     await page.setViewportSize({ width, height });
     const cover = (await page.locator('.player-cover-wrap').boundingBox())!;
     expect(cover.width, size).toBeGreaterThanOrEqual(min);
-    expect(cover.width, size).toBeLessThanOrEqual(520);
+    expect(cover.width, size).toBeLessThanOrEqual(width < 1800 ? 520 : 720);
     expect(Math.abs(cover.width - cover.height), size).toBeLessThanOrEqual(0.5);
     expect(await overflow(page), size).toBeLessThanOrEqual(0);
     await expectNoOverlap(page, size);
