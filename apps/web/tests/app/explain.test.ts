@@ -158,7 +158,7 @@ describe('what the reader has not met', () => {
   it('is held back when it comes again', async () => {
     ai.answers.push(naming, naming);
     const it = await make().open(book(), FORGAVE, 'en');
-    expect(await done(it)).toEqual({ is: 'failed', why: 'spoiler' });
+    expect(await done(it)).toMatchObject({ is: 'failed', why: 'spoiler' });
     expect(JSON.stringify([get(it.turns), [...local.map.values()]])).not.toContain('Torvald');
   });
   it('counts when it comes later in the same chapter too', async () => {
@@ -270,7 +270,7 @@ describe('when it fails', () => {
     expect(get(it.turns)[0]!.model).toBe(FLASH_LITE);
     ai.usedUp.add(FLASH_LITE);
     await it.ask('Why?');
-    expect(get(it.step)).toEqual({ is: 'failed', why: 'used-up' });
+    expect(get(it.step)).toMatchObject({ is: 'failed', why: 'used-up' });
     expect(get(it.turns)[1]).toMatchObject({ question: 'Why?', answer: null });
     // Tomorrow, after Bard was closed.
     ai.usedUp.clear();
@@ -297,7 +297,7 @@ describe('when it fails', () => {
   ])('%s', async (_, make_, why) => {
     make_();
     const it = await make().open(book(), FORGAVE, 'en');
-    expect(await done(it)).toEqual({ is: 'failed', why });
+    expect(await done(it)).toMatchObject({ is: 'failed', why });
   });
   it('a later chapter that is not here holds nothing up', async () => {
     gone.add('four.xhtml');
@@ -398,13 +398,24 @@ describe('the key', () => {
   });
 });
 
+describe('keys and the sign-out', () => {
+  it('a key that is still being checked isn’t kept after it', async () => {
+    secret = null;
+    ai.latencyMs = 20;
+    const explain = make();
+    const adding = explain.setKey('claude', 'my-claude-key');
+    await explain.forgetKeys();
+    await adding;
+    expect([secret, get(explain.hasKey)]).toEqual([null, false]);
+  });
+});
+
 describe('with Claude', () => {
   beforeEach(() => {
     secret = JSON.stringify({ use: 'claude', gemini: 'my-gemini-key', claude: 'my-claude-key' });
   });
   it('is asked with its own key, and gets nothing that comes after the sentence', async () => {
     const it = await make().open(book(), FORGAVE, 'en');
-    expect(get(it.provider)).toBe('gemini'); // not loaded yet
     expect(await done(it)).toEqual({ is: 'rest' });
     expect(get(it.turns)[0]).toMatchObject({ model: OPUS });
     expect(ai.asked.map((a) => [a.isNotes, a.model, a.key])).toEqual([[true, HAIKU, 'my-claude-key'], [false, OPUS, 'my-claude-key']]);
@@ -413,12 +424,12 @@ describe('with Claude', () => {
   it('holds back what it knows of the rest of the book, too', async () => {
     const naming = () => ({ text: 'She will meet Torvald.' });
     ai.answers.push(naming, naming);
-    expect(await done(await make().open(book(), FORGAVE, 'en'))).toEqual({ is: 'failed', why: 'spoiler' });
+    expect(await done(await make().open(book(), FORGAVE, 'en'))).toEqual({ is: 'failed', why: 'spoiler', who: 'claude' });
   });
   it('without credit it says so, and keeps the question', async () => {
     ai.hasCredit = false;
     const it = await make().open(book(), FORGAVE, 'en');
-    expect(await done(it)).toEqual({ is: 'failed', why: 'credit' });
+    expect(await done(it)).toEqual({ is: 'failed', why: 'credit', who: 'claude' });
     ai.hasCredit = true;
     await it.again();
     expect(await done(it)).toEqual({ is: 'rest' });
@@ -444,5 +455,30 @@ describe('with Claude', () => {
     expect(notes).toHaveLength(1);
     expect(notes[0]!.sent.match(/^## Part/gm)).toHaveLength(1);
     expect(get(it.turns)[0]!.isThin).toBeUndefined();
+  });
+  it('a part that neither will have isn’t asked for again, also after an exchange with Drive', async () => {
+    secret = 'my-gemini-key';
+    await done(await make().open(book(), FORGAVE, 'en'));
+    const file = await vi.waitFor(() => JSON.parse(files.get('explain/b.json')!));
+    const [id] = Object.keys(file.notes);
+    file.notes[id!] = { full: '', brief: '', isBlocked: true };
+    file.talks = {};
+    files.set('explain/b.json', JSON.stringify(file));
+    secret = JSON.stringify({ use: 'claude', claude: 'my-claude-key' });
+    const refuse = ai.fetch;
+    const notes: string[] = [];
+    Object.assign(ai, {
+      fetch: (async (url, init) => {
+        if (!String(init?.body).includes('"notes"')) return refuse(url, init);
+        notes.push(String(init?.body));
+        return Response.json({ content: [], stop_reason: 'refusal' });
+      }) as typeof fetch,
+    });
+    const kv = new Kv();
+    await done(await make(kv).open(book(), FORGAVE, 'en'));
+    expect(notes).toHaveLength(1);
+    await vi.waitFor(() => expect(JSON.parse(files.get('explain/b.json')!).notes[id!].by).toBe('both'));
+    await done(await make(kv).open(book(), placeOf(3, 'walked'), 'en'));
+    expect(notes).toHaveLength(1);
   });
 });

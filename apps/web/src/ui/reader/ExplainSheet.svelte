@@ -21,13 +21,11 @@
   } = $props();
 
   const NONE = readable<Turn[]>([]);
-  const GEMINI = readable<Provider>('gemini');
   const READING = readable<ExplainStep>({ is: 'reading' });
   const turns = $derived(explaining?.turns ?? NONE);
   const step = $derived(explaining?.step ?? READING);
-  const provider = $derived(explaining?.provider ?? GEMINI);
   const NAMES: Record<Provider, { it: string; from: string }> = { gemini: { it: 'Gemini', from: 'Google' }, claude: { it: 'Claude', from: 'Anthropic' } };
-  const who = $derived(NAMES[$provider]);
+  const who = $derived(NAMES['who' in $step ? $step.who : 'gemini']);
   /** Whose answers are here, which is not always who is asked now. */
   const answeredBy = $derived([...new Set($turns.flatMap((t) => (t.answer ? [t.model ? providerOf(t.model) : 'gemini'] : [])))].map((p) => `${NAMES[p].from}’s ${NAMES[p].it}`).join(' and '));
 

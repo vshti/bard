@@ -15,7 +15,7 @@ export interface Note {
   /** Somebody wouldn't have this part. */
   isBlocked?: true;
   /** Who; nobody said: Gemini. */
-  by?: Provider;
+  by?: Provider | 'both';
 }
 export interface Answer {
   text: string;
@@ -97,6 +97,16 @@ function mergeTalks(a: Talk, b: Talk): Talk {
   return { ...newer, turns: [...(first ? [first] : []), ...all.filter((t) => t.question !== null)] };
 }
 
+/** Who wouldn't have this part. */
+export const refusedBy = (note: Note): Provider | 'both' | null => (note.isBlocked ? (note.by ?? 'gemini') : null);
+export const refusal = (by: Provider | 'both'): Note => ({ full: '', brief: '', isBlocked: true, by });
+
+function mergeNotes(p: Note, q: Note): Note {
+  const [a, b] = [refusedBy(p), refusedBy(q)];
+  if (a && b) return a === b ? (JSON.stringify(p) > JSON.stringify(q) ? p : q) : refusal('both');
+  return JSON.stringify(p) > JSON.stringify(q) ? p : q;
+}
+
 /** Whoever does it, it comes out the same. */
 export function mergeExplained(a: Explained, b: Explained): Explained {
   const join = <T>(x: Record<string, T>, y: Record<string, T>, both: (p: T, q: T) => T): Record<string, T> =>
@@ -104,7 +114,7 @@ export function mergeExplained(a: Explained, b: Explained): Explained {
   return {
     schemaVersion: 1,
     bookId: a.bookId,
-    notes: join(a.notes, b.notes, (p, q) => (JSON.stringify(p) > JSON.stringify(q) ? p : q)),
+    notes: join(a.notes, b.notes, mergeNotes),
     talks: join(a.talks, b.talks, mergeTalks),
   };
 }

@@ -19,8 +19,10 @@ const settle = async (): Promise<void> => {
 const first: Turn = { question: null, at: '1', answer: { text: 'He is angry.', how: [{ where: 'Two', text: 'She left.' }], matters: 'It sets them apart.', open: 'Where she went.' } };
 const status = (): string => screen.getByRole('status').textContent!;
 
-function sheet(step: ExplainStep, turns: Turn[] = [first], provider: Provider = 'gemini') {
-  const it = { sentence: 'He never forgave her.', place: { chapter: 1, unit: 2 }, length: 21, turns: writable(turns), step: writable(step), provider: readable(provider), ask: vi.fn(async () => {}), again: vi.fn(async () => {}) };
+type Unsaid<T> = T extends { who: Provider } ? Omit<T, 'who'> & { who?: Provider } : T;
+function sheet(said: Unsaid<ExplainStep>, turns: Turn[] = [first]) {
+  const step = ('is' in said && ['asking', 'waiting', 'failed'].includes(said.is) ? { who: 'gemini', ...said } : said) as ExplainStep;
+  const it = { sentence: 'He never forgave her.', place: { chapter: 1, unit: 2 }, length: 21, turns: writable(turns), step: writable(step), ask: vi.fn(async () => {}), again: vi.fn(async () => {}) };
   render(ExplainSheet, { open: true, explaining: it as Explaining, onClose: vi.fn() });
   return it;
 }
@@ -39,14 +41,14 @@ describe('the sheet', () => {
     expect(screen.getByLabelText('Your question')).toHaveProperty('value', '');
 
     it.turns.set([first, { question: 'Who is she?', answer: null, at: '2' }]);
-    it.step.set({ is: 'asking' });
+    it.step.set({ is: 'asking', who: 'gemini' });
     await tick();
     screen.getByRole('heading', { name: 'Who is she?' });
     expect(status()).toBe('Asking Gemini…');
     expect(screen.queryByLabelText('Your question')).toBeNull();
   });
 
-  it.each<[ExplainStep, string]>([
+  it.each<[Unsaid<ExplainStep>, string]>([
     [{ is: 'reading' }, 'Reading back…'],
     [{ is: 'notes', done: 1, of: 1 }, 'Catching up on the story…'],
     [{ is: 'notes', done: 2, of: 9 }, 'Catching up on the story, 2 of 9…'],
@@ -89,12 +91,12 @@ describe('the sheet', () => {
   });
 
   it('names who is asked, and who answered', async () => {
-    const it = sheet({ is: 'asking' }, [first, { question: 'Why?', answer: { text: 'So.' }, model: OPUS, at: '2' }], 'claude');
+    const it = sheet({ is: 'asking', who: 'claude' }, [first, { question: 'Why?', answer: { text: 'So.' }, model: OPUS, at: '2' }]);
     expect(status()).toBe('Asking Claude…');
-    it.step.set({ is: 'failed', why: 'credit' });
+    it.step.set({ is: 'failed', why: 'credit', who: 'claude' });
     await tick();
     expect(status()).toMatch(/API credit is used up, or a spending limit is reached/);
-    it.step.set({ is: 'failed', why: 'offline' });
+    it.step.set({ is: 'failed', why: 'offline', who: 'claude' });
     await tick();
     expect(status()).toMatch(/^Anthropic didn’t answer/);
     screen.getByText(/^Answered by Google’s Gemini and Anthropic’s Claude from/); // one kept from before there was Claude names nobody
