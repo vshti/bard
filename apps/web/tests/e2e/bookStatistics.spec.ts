@@ -12,7 +12,11 @@ async function detailsOf(page: Page, title: string): Promise<void> {
   await expect(sheet(page)).toBeVisible();
   await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 }
-const percents = async (page: Page): Promise<number[]> => (await sheet(page).locator('.stat-big b').allInnerTexts()).map((t) => parseInt(t.replace(/\D/g, ''), 10));
+async function percents(page: Page): Promise<number[]> {
+  const both = sheet(page).locator('.stat-big b');
+  await expect(both).toHaveCount(2); // they come from Drive
+  return (await both.allInnerTexts()).map((t) => parseInt(t.replace(/\D/g, ''), 10));
+}
 
 test('a narrated ebook: how much was listened to and read, in short and in full', async ({ page }, { project }) => {
   await gotoDemo(page, { scenario: 'statistics' });
@@ -83,6 +87,7 @@ test('an audiobook and an ebook without a voice have their time; a book never op
   await sheet(page).evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({ path: `test-results/stats-audio-${project.name}.png` });
   await page.goBack();
+  await expect(short).toBeVisible();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
   await detailsOf(page, 'Book 3 - Ash');
