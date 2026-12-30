@@ -152,4 +152,8 @@ export interface BookMeta {
   seriesIndex?: number;
   description?: string;
   durationMs?: number;
+  /** Only as edited: the files' own aren't read. An empty one says that there is none. */
+  genres?: string[];
+  moods?: string[];
+  year?: number | null;
 }

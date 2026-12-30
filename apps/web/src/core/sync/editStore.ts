@@ -21,7 +21,7 @@
  */
 import type { KeyValueStore } from '../../platform/types';
 import { base64ToBytes, bytesToBase64 } from '../library/covers';
-import { changeEdits, coverTime, editedCover, mergeEdits, parseEdits, type BookEdits, type EditChange } from '../library/edits';
+import { changeEdits, coverTime, editedCover, isStripped, mergeEdits, parseEdits, type BookEdits, type EditChange } from '../library/edits';
 import { timeOf } from './records';
 import type { AppDataStore } from './syncEngine';
 
@@ -121,7 +121,8 @@ export class EditStore {
     const edits = parseEdits(JSON.stringify(raw?.edits ?? null));
     if (edits === 'newer') return 'newer';
     if (!raw || !edits || edits.bookId !== bookId) return null;
-    const remoteVersion = typeof raw.remoteVersion === 'string' ? raw.remoteVersion : null;
+    // What an older Bard couldn't read is read again.
+    const remoteVersion = typeof raw.remoteVersion === 'string' && !isStripped(edits) ? raw.remoteVersion : null;
     return { edits, remoteVersion, unsent: raw.unsent === true };
   }
 
