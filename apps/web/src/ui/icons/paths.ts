@@ -51,10 +51,14 @@ export type IconName =
   | 'paste'
   | 'picture'
   | 'sentence-back'
-  | 'sentence-next';
+  | 'sentence-next'
+  | 'panel-left'
+  | 'panel-right';
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
+  'panel-left',
+  'panel-right',
   'letters',
   'pin',
   'home',
@@ -254,6 +258,8 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   paste: ['M8 5.5 H6 V20 H18 V5.5 H16', 'M9 4 H15 V7.5 H9 Z'],
   picture: ['M4 6 H20 V18 H4 Z', 'M4 15.5 L9 11 L13 14.8 L15.5 12.5 L20 16.5', 'M15.5 9.2 H15.6'],
   // Lines of text, and the way through them.
+  'panel-left': ['M5 5 H19 C19.6 5 20 5.4 20 6 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 V6 C4 5.4 4.4 5 5 5 Z', 'M9.5 5 V19'],
+  'panel-right': ['M5 5 H19 C19.6 5 20 5.4 20 6 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 V6 C4 5.4 4.4 5 5 5 Z', 'M14.5 5 V19'],
   'sentence-back': ['M4 6 H20', 'M4 11 H15', 'M20 17 H5', 'M8.5 13.5 L5 17 L8.5 20.5'],
   'sentence-next': ['M4 6 H20', 'M9 11 H20', 'M4 17 H19', 'M15.5 13.5 L19 17 L15.5 20.5'],
 };

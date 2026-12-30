@@ -5,6 +5,9 @@
 const MIN_KEYBOARD_PX = 120;
 const TYPED_INTO = 'textarea, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=button])';
 
+/** Android's keyboard may be there. */
+export const isTyping = (): boolean => document.activeElement?.matches(TYPED_INTO) ?? false;
+
 export function keepFieldInView(): () => void {
   let width = window.innerWidth;
   /** Without a keyboard. */

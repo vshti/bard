@@ -1,10 +1,11 @@
 <script lang="ts">
   /** Plan 4.2 Task 6: the book's contents, with the page of each entry. */
   import type { TocItem } from '../../app/reading';
-  import Sheet from '../components/Sheet.svelte';
+  import SheetOrPanel from './SheetOrPanel.svelte';
 
   let {
     open,
+    docked = false,
     items,
     current,
     pageOfItem,
@@ -12,6 +13,8 @@
     onClose,
   }: {
     open: boolean;
+    /** In the side panel. */
+    docked?: boolean;
     items: TocItem[];
     /** Where the reader is, as a number of `items`; -1 before the first. */
     current: number;
@@ -23,10 +26,15 @@
   function inView(node: HTMLElement): void {
     if (node.getAttribute('aria-current')) requestAnimationFrame(() => node.scrollIntoView?.({ block: 'center' }));
   }
+  /** In the panel it stays open, and goes along as one reads. */
+  let rows = $state<HTMLElement>();
+  $effect(() => {
+    if (docked && current >= 0) rows?.children[current]?.scrollIntoView?.({ block: 'nearest' });
+  });
 </script>
 
-<Sheet {open} title="Contents" {onClose}>
-  <ul class="reader-rows">
+<SheetOrPanel {docked} {open} title="Contents" {onClose}>
+  <ul class="reader-rows" bind:this={rows}>
     {#each items as item, i (i)}
       <li>
         <button
@@ -42,4 +50,4 @@
       </li>
     {/each}
   </ul>
-</Sheet>
+</SheetOrPanel>
