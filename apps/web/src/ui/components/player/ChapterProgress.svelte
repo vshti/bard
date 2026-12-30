@@ -11,22 +11,19 @@
   interface Props {
     /** It shows the place, and changes nothing. */
     locked?: boolean;
-    /** Plan 6.1: of a book that the player may not have. Without it: what the player says. */
-    at?: { chapters: { startMs: number }[]; chapterIndex: number; bookMs: number; totalMs: number };
-    onSeek?: (bookMs: number) => void;
     onDragStart?: () => void;
     onDragEnd?: () => void;
   }
-  let { locked = false, at = undefined, onSeek = undefined, onDragStart, onDragEnd }: Props = $props();
+  let { locked = false, onDragStart, onDragEnd }: Props = $props();
 
   const ctx = getAppContext();
   const st = $derived($drawnState);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
-  const chapters = $derived(at?.chapters ?? entry?.chapters ?? []);
+  const chapters = $derived(entry?.chapters ?? []);
 
-  const totalMs = $derived((at ?? st)?.totalMs ?? 0);
-  const bookMs = $derived((at ?? st)?.bookMs ?? 0);
-  const chapterIndex = $derived((at ?? st)?.chapterIndex ?? 0);
+  const totalMs = $derived(st?.totalMs ?? 0);
+  const bookMs = $derived(st?.bookMs ?? 0);
+  const chapterIndex = $derived(st?.chapterIndex ?? 0);
 
   const bounds = $derived(chapterBounds(chapters, chapterIndex, totalMs));
   const chDuration = $derived(Math.max(1, bounds.endMs - bounds.startMs));
@@ -55,8 +52,7 @@
     }
     const v = Number((e.currentTarget as HTMLInputElement).value);
     dragOffsetMs = null;
-    if (onSeek) onSeek(bounds.startMs + v);
-    else void ctx?.controller.seekBook(bounds.startMs + v);
+    void ctx?.controller.seekBook(bounds.startMs + v);
   }
 
   // A thumb still held gives the bar back to the book.
