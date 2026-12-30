@@ -1,7 +1,7 @@
 <script lang="ts">
   // Plan 2.3: the small player that a click on Bard's icon beside the clock opens. Mockup: platforms.html, Windows 2.
   // In one size (`tray.rs`). A narrated ebook shows its text here; without text it looks as the Listen screen does.
-  // It goes when anything else is clicked.
+  // It goes when anything else is clicked, unless it is pinned: then the line at its left moves it.
   import { onMount, tick } from 'svelte';
   import PlayerBackdrop from '../../../ui/components/player/PlayerBackdrop.svelte';
   import Icon from '../../../ui/icons/Icon.svelte';
@@ -11,7 +11,7 @@
   import type { Shell } from '../bridge';
   import { callBard } from './line';
 
-  let { shell }: { shell: Pick<Shell, 'actOnWindow' | 'showBard'> } = $props();
+  let { shell }: { shell: Pick<Shell, 'actOnWindow' | 'showBard' | 'pinned' | 'setPinned'> } = $props();
 
   const TIMERS: Array<{ label: string; timer: SleepTimer }> = [
     ...[15, 30, 45, 60].map((minutes) => ({ label: `${minutes} min`, timer: { kind: 'minutes' as const, minutes } })),
@@ -30,6 +30,7 @@
   let picks = $state<'sleep' | 'text' | null>(null);
   /** While the thumb is held: where in the chapter that played when it was taken. */
   let dragged = $state<{ bookId: string; startMs: number; at: number } | null>(null);
+  let pinned = $state(false);
   let main = $state<HTMLElement | null>(null);
   let box = $state<HTMLElement | null>(null);
   let said = $state<HTMLElement | null>(null);
@@ -38,6 +39,7 @@
   let ask: (a: TrayAsk) => void = () => {};
 
   onMount(() => {
+    void shell.pinned().then((on) => (pinned = on), () => {});
     const line = callBard((n) => (now = n));
     ask = line.ask;
     const onSeen = (): void => void (document.visibilityState === 'hidden' && ((picks = null), (dragged = null)));
@@ -89,6 +91,10 @@
     main?.querySelector<HTMLElement>(button)?.focus();
   }
 
+  async function pin(on: boolean): Promise<void> {
+    await shell.setPinned(on).then(() => (pinned = on), () => {});
+  }
+
   function pick(a: TrayAsk): void {
     ask(a);
     void show(null);
@@ -111,6 +117,20 @@
 {/snippet}
 
 <main bind:this={main}>
+  {#if pinned}
+    <div class="grip" role="presentation" title="Drag to move" onpointerdown={(e) => e.button === 0 && void shell.actOnWindow('drag')}></div>
+  {/if}
+  {#if !picks}
+    <div class="corner">
+      {#if now?.text}
+        <button class="text" aria-label="Text in this player" title="Text in this player" onclick={() => void show('text')}><Icon name="letters" size={18} /></button>
+      {/if}
+      <button class={{ pinned }} aria-label="Pin" aria-pressed={pinned} title={pinned ? 'Unpin' : 'Pin: stays on top'} onclick={() => void pin(!pinned)}><Icon name="pin" size={18} /></button>
+      {#if pinned}
+        <button aria-label="Close" title="Close" onclick={() => void shell.actOnWindow('close')}><Icon name="close" size={18} /></button>
+      {/if}
+    </div>
+  {/if}
   {#if !now}
     <p class="none">No book is open.</p>
   {:else if picks === 'sleep'}
@@ -128,11 +148,8 @@
       {/each}
     </div>
   {:else}
-    {#if now.text}
-      <button class="text" aria-label="Text in this player" onclick={() => void show('text')}><Icon name="letters" size={18} /></button>
-    {/if}
     {#if withText}
-      <div class="book">
+      <div class={['book', { pinned }]}>
         {#if now.cover}<img src={now.cover} alt="" />{:else}<span class="no-cover"></span>{/if}
         {@render names(now.chapter || now.title, now.chapter && now.title)}
       </div>
@@ -240,18 +257,58 @@
     font-weight: 600;
   }
 
-  .text {
+  .corner {
     position: absolute;
-    top: 10px;
-    right: 10px;
-    width: 32px;
-    height: 32px;
+    top: 8px;
+    right: 8px;
+    display: flex;
+  }
+
+  .corner button {
+    width: 30px;
+    height: 30px;
     border-radius: 50%;
     color: var(--text-dim);
   }
 
+  .corner .pinned {
+    color: var(--accent);
+  }
+
   .book {
-    padding-right: 32px;
+    padding-right: 58px;
+  }
+
+  .book.pinned {
+    padding-right: 88px;
+  }
+
+  /* All of the left edge can be grabbed; the line shows where. */
+  .grip {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 14px;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .grip::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 5px;
+    width: 4px;
+    height: 56px;
+    border-radius: 2px;
+    background: var(--accent);
+    opacity: 0.7;
+    transform: translateY(-50%);
+    transition: height 0.15s, opacity 0.15s;
+  }
+
+  .grip:hover::after {
+    height: 80px;
+    opacity: 1;
   }
 
   /* As the Listen screen: the cover in the middle, on its own colours. */
@@ -266,7 +323,7 @@
   .listen :is(img, .no-cover) {
     width: auto;
     height: 122px;
-    max-width: 220px;
+    max-width: 130px; /* the buttons stand beside it */
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
 
@@ -292,6 +349,7 @@
     justify-content: center;
     gap: 6px;
     height: 116px;
+    padding: 0 6px;
     margin-top: 8px;
     font-size: 15px;
     line-height: 21px;

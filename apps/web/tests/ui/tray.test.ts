@@ -27,7 +27,7 @@ class FakeLine {
 }
 
 const controller = { togglePlay: vi.fn(async () => {}), skip: vi.fn(async () => {}), seekBook: vi.fn(async () => {}), setSleepTimer: vi.fn(), exactly: () => ({ partIndex: 0, offsetMs: (get(controllerState)?.bookMs ?? 0) }) };
-const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}) };
+const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}), pinned: vi.fn(async () => false), setPinned: vi.fn(async (_: boolean) => {}) };
 const play = (over: object = {}) =>
   controllerState.set({ bookId: 'b', bookMs: 130_000, totalMs: 300_000, chapterIndex: 1, playing: true, speed: 1, sleep: null, sleepRemainingMs: null, awaitingDecision: false, ...over } as never);
 let stop: () => void;
@@ -227,4 +227,24 @@ it('a book of sound alone looks as the Listen screen does, with nothing to choos
   await screen.findByText('Emma');
   expect(container.querySelector('.listen')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Text in this player' })).toBeNull();
+});
+
+it('pinned, it can be dragged by the line at its side, and closed', async () => {
+  play();
+  const { container } = render(TrayPlayer, { shell });
+  await screen.findByText('Emma');
+  expect(container.querySelector('.grip')).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Pin', pressed: false }));
+  expect(shell.setPinned).toHaveBeenCalledExactlyOnceWith(true);
+  await screen.findByRole('button', { name: 'Pin', pressed: true });
+  await fireEvent.pointerDown(container.querySelector('.grip')!, { button: 0 });
+  expect(shell.actOnWindow).toHaveBeenLastCalledWith('drag');
+  await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(shell.actOnWindow).toHaveBeenLastCalledWith('close');
+});
+
+it('it opens pinned when it was left so', async () => {
+  shell.pinned.mockResolvedValueOnce(true);
+  render(TrayPlayer, { shell });
+  expect(await screen.findByRole('button', { name: 'Pin', pressed: true })).toBeTruthy();
 });

@@ -2,6 +2,7 @@
 //! opens the menu.
 use crate::{
     media::{Names, Playback, Press},
+    pin::Pin,
     shell::{self, Event, Shell, SleepTimer},
 };
 use std::{
@@ -136,6 +137,11 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
             window
         }
     };
+    if let Some(own) = pinned_place(app)? {
+        window.set_position(own.0)?;
+        window.set_size(own.1)?;
+        return present(window);
+    }
     let (at, size): (PhysicalPosition<i32>, PhysicalSize<i32>) = (icon.position.to_physical(1.0), icon.size.to_physical(1.0));
     let monitor = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?);
     if let Some(monitor) = monitor {
@@ -145,6 +151,21 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
         window.set_position(PhysicalPosition::new(x, y))?;
         window.set_size(PhysicalSize::new(own.0, own.1))?;
     }
+    present(window)
+}
+
+/// Where a pinned player was left, if that is still on a screen.
+fn pinned_place(app: &AppHandle) -> tauri::Result<Option<(PhysicalPosition<i32>, PhysicalSize<i32>)>> {
+    let Some(at) = app.state::<Pin>().place() else { return Ok(None) };
+    let middle = (f64::from(at.0) + SIZE.0 / 2.0, f64::from(at.1) + SIZE.1 / 2.0);
+    let Some(monitor) = app.monitor_from_point(middle.0, middle.1)? else { return Ok(None) };
+    let (area, scale) = (monitor.work_area(), monitor.scale_factor());
+    let own = PhysicalSize::new((SIZE.0 * scale) as i32, (SIZE.1 * scale) as i32);
+    let (x, y) = (within(at.0, area.position.x, area.size.width as i32, own.width, 0), within(at.1, area.position.y, area.size.height as i32, own.height, 0));
+    Ok(Some((PhysicalPosition::new(x, y), own)))
+}
+
+fn present(window: tauri::WebviewWindow) -> tauri::Result<()> {
     window.show()?;
     shell::set_seen(&window, true);
     window.set_focus()?;
@@ -153,17 +174,28 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
 }
 
 /// It goes when anything else is clicked. Asked of Windows: what the window hears of its focus also comes when only the
-/// page in it takes that over, and then the player would vanish as it opens.
+/// page in it takes that over, and then the player would vanish as it opens. A pinned one stays, and its place is kept.
 fn close_when_left(player: &tauri::WebviewWindow) {
     let own = own_handle(player);
     let opened = Instant::now();
+    let pin = player.state::<Pin>();
     let mut was_in_front = false;
+    let mut was_at = None;
     // Should Windows not let it to the front, it stays until something else than this comes there.
     let mut first = 0;
     while player.is_visible().unwrap_or(false) {
         let now = in_front();
         was_in_front |= now == own;
-        if opened.elapsed() < OPENING {
+        if pin.is_on() {
+            // Once it rests there.
+            let at = player.outer_position().ok().filter(|_| !player.is_minimized().unwrap_or(true));
+            if let Some(at) = at.filter(|_| at == was_at)
+                && let Err(e) = pin.moved_to((at.x, at.y))
+            {
+                eprintln!("the small player's place isn't kept: {e}");
+            }
+            was_at = at;
+        } else if opened.elapsed() < OPENING {
             first = now;
         } else if now != 0 && now != own && (was_in_front || now != first) {
             // For a moment there may be none.
@@ -205,10 +237,13 @@ pub fn close_player(window: &tauri::WebviewWindow) {
 /// Over the icon in the middle, or under it when the taskbar is at the top; never beyond the edges of the screen.
 /// `icon` and `area` are x, y, width and height.
 fn beside(icon: (i32, i32, i32, i32), area: (i32, i32, i32, i32), (width, height): (i32, i32)) -> (i32, i32) {
-    let within = |at: i32, from: i32, room: i32, own: i32| at.min(from + room - own - GAP).max(from + GAP);
     let above = icon.1 - height - GAP;
     let y = if above >= area.1 { above } else { icon.1 + icon.3 + GAP };
-    (within(icon.0 + (icon.2 - width) / 2, area.0, area.2, width), within(y, area.1, area.3, height))
+    (within(icon.0 + (icon.2 - width) / 2, area.0, area.2, width, GAP), within(y, area.1, area.3, height, GAP))
+}
+
+fn within(at: i32, from: i32, room: i32, own: i32, gap: i32) -> i32 {
+    at.min(from + room - own - gap).max(from + gap)
 }
 
 pub fn show_names(app: &AppHandle, names: &Names) {

@@ -30,6 +30,8 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       quitReady: nothing(),
       actOnWindow: nothing(),
       showBard: nothing(),
+      pinned: vi.fn(async () => false),
+      setPinned: nothing(),
       habits: vi.fn(async () => ({ keepInTray: true, startWithWindows: false })),
       setKeepInTray: nothing(),
       setStartWithWindows: nothing(),

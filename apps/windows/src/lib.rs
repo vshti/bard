@@ -9,6 +9,7 @@ mod stream;
 #[cfg(test)]
 mod testing;
 mod tokens;
+mod pin;
 mod tray;
 mod vault;
 
@@ -182,6 +183,8 @@ pub fn run() {
             shell::act_on_window,
             shell::show_bard,
             shell::habits,
+            shell::pinned,
+            shell::set_pinned,
             shell::set_keep_in_tray,
             shell::set_start_with_windows,
             shell::downloads_folder,
@@ -203,6 +206,7 @@ pub fn run() {
             let _ = downloads.set(books.clone());
             app.manage(Shell::new(google, tokens, books.clone(), Habits::new(&folder, &app.package_info().name), vault(&format!("{ID}.gemini"))));
             tauri::async_runtime::spawn(books.run(loader));
+            app.manage(pin::Pin::open(&folder));
             tray::install(app.handle())?;
             // Windows itself started Bard: it waits beside the clock.
             let hidden = std::env::args().any(|a| a == habits::HIDDEN);
