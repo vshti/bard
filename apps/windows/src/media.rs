@@ -96,6 +96,7 @@ mod session {
                 pressed(Press::SeekTo { seek_time: wanted.as_secs_f64() });
                 Ok(())
             }))?;
+            controls.DisplayUpdater()?.SetType(MediaPlaybackType::Music)?;
             // Until a book is open Windows shows nothing of Bard, and the keys belong to others.
             controls.SetIsEnabled(false)?;
             Ok(Self { controls })
@@ -103,7 +104,6 @@ mod session {
 
         fn set_names(&self, names: Names) -> Result<()> {
             let display = self.controls.DisplayUpdater()?;
-            display.SetType(MediaPlaybackType::Music)?;
             let music = display.MusicProperties()?;
             music.SetTitle(&HSTRING::from(names.title))?;
             music.SetArtist(&HSTRING::from(names.artist))?;
@@ -112,6 +112,8 @@ mod session {
         }
 
         fn set_cover(&self, picture: Vec<u8>) -> Result<()> {
+            #[cfg(feature = "demo")]
+            eprintln!("a cover of {} bytes", picture.len());
             let display = self.controls.DisplayUpdater()?;
             if picture.is_empty() {
                 display.SetThumbnail(None)?;

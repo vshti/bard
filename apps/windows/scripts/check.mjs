@@ -67,6 +67,8 @@ async function start() {
     log('page.log', `${m.type()}: ${m.text()}\n`);
     if (/Content Security Policy|Refused to/i.test(m.text())) complaints.push(m.text());
   });
+  await page.waitForLoadState();
+  await page.locator('.app-shell, .setup-screen').first().waitFor();
   page.on('pageerror', (e) => complaints.push(String(e)));
 }
 /** By the menu of the icon beside the clock. */
@@ -76,8 +78,12 @@ async function quit() {
   const code = await Promise.race([bard.ended, sleep(10_000, 'still there', { ref: false })]);
   expect(code === 0, `Bard ended with ${code}`);
 }
-/** '' when no window shows. */
-const windowTitle = () => powershell('-Command', `(Get-Process -Id ${bard.pid}).MainWindowTitle`);
+const windows = async (...args) => {
+  const all = JSON.parse(await powershell('-File', at('windows.ps1'), '-Id', String(bard.pid), ...args));
+  log('windows.log', `${JSON.stringify(all)}\n`);
+  return all;
+};
+const isShown = async () => (await windows()).some((w) => w.title === 'Bard' && w.visible);
 const seen = () => page.evaluate(() => document.visibilityState);
 /** Seconds into the chapter. */
 const place = async () => {
@@ -100,7 +106,7 @@ const checks = {
   async 'the first start asks for a key of the type Desktop app'() {
     await start();
     await page.getByText('Desktop app').waitFor();
-    await until('the window', async () => (await windowTitle()) === 'Bard');
+    await until('the window', isShown);
     await page.getByLabel('Client ID').fill('1234-demo.apps.googleusercontent.com');
     await page.getByLabel('Client secret').fill('demo-secret');
     await page.getByRole('button', { name: 'Continue' }).click();
@@ -142,8 +148,8 @@ const checks = {
     await until('it jumped into the third chapter', async () => (await place()) >= 5 && (await place()) < 20);
   },
   async 'closing the window leaves the book playing, unseen'() {
-    await powershell('-Command', `[void](Get-Process -Id ${bard.pid}).CloseMainWindow()`);
-    await until('the window goes', async () => (await windowTitle()) === '');
+    await windows('-Close');
+    await until('the window goes', async () => !(await isShown()));
     await until('the page knows that nobody looks', async () => (await seen()) === 'hidden');
     const from = (await media()).position;
     await sleep(6_000);
@@ -155,7 +161,7 @@ const checks = {
     const code = await Promise.race([second.ended, sleep(15_000, 'still there', { ref: false })]);
     if (code === 'still there') second.kill();
     expect(code !== 'still there', 'a second Bard runs');
-    await until('the window', async () => (await windowTitle()) === 'Bard');
+    await until('the window', isShown);
     await until('the page is seen', async () => (await seen()) === 'visible');
     await plays();
   },

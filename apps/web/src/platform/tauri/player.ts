@@ -44,7 +44,7 @@ export class DesktopPlayer extends WebPlayer {
     this.cover = url;
     void (url ? fetch(url).then((r) => r.arrayBuffer()) : Promise.resolve(new ArrayBuffer(0)))
       .then((bytes) => (this.cover === url ? this.shell.mediaCover(new Uint8Array(bytes)) : undefined))
-      .catch(() => {});
+      .catch((e: unknown) => console.warn('bard: Windows shows no cover:', e));
   }
 
   /** Until the length of the new file is known, that of the one before would be wrong. */
