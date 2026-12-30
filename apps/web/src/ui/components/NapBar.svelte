@@ -2,7 +2,7 @@
   // Plan 6.2: "Fell asleep?", where the "Moved" bar hangs too, and only without that one.
   import Icon from '../icons/Icon.svelte';
   import { swallowSecondTap } from '../secondTap';
-  import { formatClock, getAppContext, napOffer, positionMove } from '../stores/app';
+  import { formatClock, getAppContext, napOffer, positionMove, resetDone } from '../stores/app';
 
   const NAMES = { set: 'Timer set', touched: 'Last touched' };
 
@@ -15,7 +15,7 @@
   const quiet = (e: Event): void => e.stopPropagation();
 </script>
 
-<div role="status">{#if $napOffer && !$positionMove}
+<div role="status">{#if $napOffer && !$positionMove && !$resetDone}
   <div class="moved-bar nap-bar" role="presentation" onmousemove={quiet} onfocusin={quiet} onfocusout={quiet}>
     {#if $napOffer.kind === 'ask'}
       <span class="moved-text">Fell asleep? The timer stopped at {formatClock($napOffer.stoppedMs)}. Go back to:</span>

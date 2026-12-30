@@ -4,6 +4,7 @@ import { naturalCompare } from '../core/library/naturalSort';
 import { PAUSED, STOPPED, WANT, type Status } from '../core/hardcover/types';
 import { addedAt } from './homeShelves';
 import { bookTotalMs, filterBooks, filterSeries, progressOf, type LibraryState } from './libraryView';
+import { isReset } from './stores/place';
 
 export type Kind = 'audiobooks' | 'ebooks' | 'narrated';
 export type ReadingStatus = 'notStarted' | 'inProgress' | 'finished' | 'want' | 'paused' | 'stopped';
@@ -184,7 +185,7 @@ export function sortBooks(state: ChoiceState, books: Book[], { by, turned }: Lib
       return byValue(false, (b) => addedAt(b) || undefined);
     case 'opened':
       // Marked as finished is not opened: `listenedAt` is 1970 then.
-      return byValue(false, (b) => Date.parse(state.progress[b.id]?.listenedAt ?? state.progress[b.id]?.updatedAt ?? '') || undefined);
+      return byValue(false, (b) => (isReset(state.progress[b.id]) ? undefined : Date.parse(state.progress[b.id]?.listenedAt ?? state.progress[b.id]?.updatedAt ?? '') || undefined));
     case 'progress':
       return byValue(false, (b) => partOf(state, b));
     case 'length':

@@ -18,7 +18,7 @@ export type { Settings } from '../../core/sync/settingsStore';
 export type { AuthState, DownloadStatus, KeyValueStore, PlaySource } from '../../platform/types';
 export type { ControllerState, PositionMove } from '../../core/player/controller';
 
-import type { Place } from '../../core/sync/place';
+import type { FilePlace, Place } from '../../core/sync/place';
 import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
 import type { OpenResult, ProgressRecord } from '../../core/sync/records';
@@ -75,7 +75,7 @@ import { readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
-export { NEVER_LISTENED, sortEntries } from '../../core/sync/records';
+export { isReset, NEVER_LISTENED, sortEntries } from '../../core/sync/records';
 export { placeMs } from './place';
 import { resetServiceWorker, StreamingUnavailableError } from '../../app/serviceWorker';
 
@@ -164,6 +164,8 @@ export const desktop: Writable<Desktop | null> = writable(null);
 export const editingBookId: Writable<string | null> = writable(null);
 /** Plan 7: the book whose details are open. */
 export const detailsOf: Writable<string | null> = writable(null);
+/** The book that was reset last, and its place before that, for the bar with Undo. */
+export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
