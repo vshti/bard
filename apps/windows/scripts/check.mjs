@@ -72,7 +72,7 @@ const isSmall = (url) => new URL(url).search === '?tray';
 async function attach() {
   browser = await until('Bard starts', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), 60_000);
   page = await until('its page', () => browser.contexts()[0]?.pages().find((p) => !isSmall(p.url())));
-  page.setDefaultTimeout(15_000);
+  page.setDefaultTimeout(14_000);
   page.on('console', (m) => {
     log('page.log', `${m.type()}: ${m.text()}\n`);
     if (/Content Security Policy|Refused to/i.test(m.text())) complaints.push(m.text());
@@ -251,7 +251,7 @@ const checks = {
   async 'the small player beside the clock works the book, and sets the timer'() {
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
-    small.setDefaultTimeout(15_000);
+    small.setDefaultTimeout(14_000);
     small.on('pageerror', (e) => complaints.push(String(e)));
     const isOpen = async () => (await windows()).some((w) => w.title === 'Bard, small player' && w.visible);
     await until('its window', isOpen);
@@ -427,13 +427,46 @@ for (const out of [drive.stdout, drive.stderr]) out.on('data', (d) => log('fake-
 try {
   await clean();
   await until('the fake Drive', async () => (await fetch(`${DRIVE}/drive/v3/files`)).status === 401, 60_000);
-  for (const [name, check] of Object.entries(checks)) {
+  const all = Object.entries(checks);
+  const BAR = 'the title bar finds a book, and works the window';
+  const list = [...all.slice(0, 3), ...Array.from({ length: 150 }, () => [BAR, checks[BAR]])];
+  const stuck = async (name) => {
+    const say = (k, v) => console.log(`STUCK ${k}: ${v}`);
+    const within = (p, ms = 8_000) => Promise.race([Promise.resolve(p).catch((e) => `error ${e.message}`), sleep(ms, 'NO ANSWER', { ref: false })]);
+    say('step', name);
+    say('windows', await within(powershell('-File', at('windows.ps1'), '-Id', String(bard.pid)), 30_000));
+    say('responding', await within(powershell('-Command', `(Get-Process -Id ${bard.pid}).Responding`), 30_000));
+    const targets = await within(fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()));
+    say('targets', JSON.stringify(targets).slice(0, 1500));
+    if (Array.isArray(targets)) for (const t of targets.filter((t) => t.type === 'page')) {
+      const ask = (expression) => within(new Promise((done) => {
+        const line = new WebSocket(t.webSocketDebuggerUrl);
+        line.onopen = () => line.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+        line.onmessage = (m) => (done(m.data), line.close());
+        line.onerror = () => done('no line');
+      }));
+      say(`page ${t.url}`, await ask('document.visibilityState'));
+      say('its shell', await ask("window.__TAURI_INTERNALS__.invoke('habits')"));
+    }
+    const cdb = 'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe';
+    const { stdout } = await within(run(cdb, ['-pv', '-p', String(bard.pid), '-y', resolve(EXE, '..'), '-c', '.lines; ~*k 60; qd'], { maxBuffer: 1e8, timeout: 120_000 }), 130_000).then((r) => (r.stdout ? r : { stdout: String(r) }));
+    console.log('STACKS\n' + stdout.slice(0, 200_000));
+    process.exit(1);
+  };
+  let round = 0;
+  for (const [name, check] of list) {
+    round++;
+    const guard = setTimeout(() => void stuck(name), 60_000);
     const began = Date.now();
     try {
-      await check();
+      await Promise.race([check(), new Promise((_, no) => setTimeout(() => no(new Error('SLOW')), 13_000))]);
+      clearTimeout(guard);
+      if (round > 3) await page.keyboard.press('Escape');
       console.log(`PASS  ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
     } catch (e) {
       failed = true;
+      console.log(`round ${round}: ${e.message}`);
+      if (round > 3) await stuck(name);
       console.log(`FAIL  ${name}\n      ${e.message}`);
       if (page) await page.screenshot({ path: join(LOGS, `${name.replace(/[^a-z]+/gi, '-').slice(0, 60)}.png`), timeout: 5_000 }).catch(() => {});
       if (!page) break; // it never started
