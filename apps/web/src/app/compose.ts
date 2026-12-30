@@ -462,6 +462,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       now: () => (deps.now?.() ?? new Date()).getTime(),
       flush: requestFlush,
       isSpoken: (bookId) => controller.isPlaying(bookId),
+      isInPlayer: (bookId) => controller.currentBookId === bookId,
       isAway: () => ctx.handover?.isReady() === false,
       beforeStart: async (bookId) => {
         // What was heard while Bard was off the screen comes first. A page opens without it too, if it can't be had.

@@ -22,6 +22,9 @@
   /** While the thumb is held: where in the chapter that played when it was taken. */
   let dragged = $state<{ bookId: string; startMs: number; at: number } | null>(null);
   let main = $state<HTMLElement | null>(null);
+  let box = $state<HTMLElement | null>(null);
+  let said = $state<HTMLElement | null>(null);
+  let lineAt = -1;
   let ask: (a: TrayAsk) => void = () => {};
 
   onMount(() => {
@@ -42,6 +45,18 @@
 
   $effect(() => {
     if (now?.locked) dragged = null;
+  });
+
+  /** The line that is read stays in the middle; within a long sentence the text goes along. */
+  $effect(() => {
+    const lines = now?.lines;
+    if (!lines || !box || !said) return;
+    const { offsetTop, offsetHeight } = said;
+    const at = offsetHeight > box.clientHeight / 2 ? offsetTop + offsetHeight * lines.part : offsetTop + offsetHeight / 2;
+    // Another line comes with other text around it: from there the old place means nothing.
+    box.style.scrollBehavior = lines.index === lineAt ? 'smooth' : 'auto';
+    box.scrollTop = at - box.clientHeight / 2;
+    lineAt = lines.index;
   });
 
   function drag(value: number): void {
@@ -97,6 +112,13 @@
         {#if now.chapter}<p class="title">{now.title}</p>{/if}
       </div>
     </div>
+    {#if now.lines}
+      <div class="lines" bind:this={box}>
+        <p>
+          <span>{now.lines.before}</span>{' '}<mark bind:this={said}>{now.lines.now}</mark>{' '}<span>{now.lines.after}</span>
+        </p>
+      </div>
+    {/if}
     <input
       type="range"
       aria-label="Place in the chapter"
@@ -185,6 +207,22 @@
   .chapter {
     font-size: 14px;
     font-weight: 600;
+  }
+
+  .lines {
+    position: relative;
+    height: 100px;
+    margin-top: 10px;
+    overflow: hidden;
+    color: var(--text-dim);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  mark {
+    position: relative;
+    background: none;
+    color: var(--text);
   }
 
   .title,

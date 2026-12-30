@@ -1,11 +1,12 @@
 /** Plan 2.3: what a small player outside the page shows of the open book, and what it can ask for. */
 import { derived, get, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayNow } from '../platform/types';
+import { trayLines } from './trayLines';
 import { chapterBounds } from './progress';
 import { controllerState, coverUrls, heardCover, indexEntries, library, settings, type AppContext } from './stores/app';
 
 /** Null: no book is open. */
-export const trayNow: Readable<TrayNow | null> = derived([controllerState, library, indexEntries, coverUrls, settings], ([st, lib, entries, covers, set]) => {
+export const trayBook: Readable<Omit<TrayNow, 'lines'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings], ([st, lib, entries, covers, set]) => {
   const book = st?.bookId ? lib.books[st.bookId] : undefined;
   if (!st || !book) return null;
   const chapters = entries[book.id]?.chapters ?? [];
@@ -26,6 +27,13 @@ export const trayNow: Readable<TrayNow | null> = derived([controllerState, libra
     sleepRemainingMs: st.sleepRemainingMs,
   };
 });
+
+export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading'>): Readable<TrayNow | null> =>
+  derived([trayBook, trayLines(ctx)], ([book, lines]) => book && { ...book, lines });
+
+/** The small player leaves room for lines, before it opens. */
+export const trayHasLines = ({ reading }: Pick<AppContext, 'reading'>): Readable<boolean> =>
+  derived(controllerState, (st) => !!st?.bookId && !!reading.heard(st.bookId));
 
 export function doForTray({ controller }: Pick<AppContext, 'controller'>, ask: TrayAsk): void {
   const st = get(controllerState);

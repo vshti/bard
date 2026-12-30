@@ -46,6 +46,8 @@ export interface Shell {
   showBard(): Promise<void>;
   habits(): Promise<Habits>;
   setKeepInTray(on: boolean): Promise<void>;
+  /** Whether the small player opens with room for lines. */
+  trayLines(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;
 }
 
@@ -73,6 +75,7 @@ export const shell: Shell = {
   actOnWindow: (act) => invoke('act_on_window', { act }),
   showBard: () => invoke('show_bard'),
   habits: () => invoke('habits'),
+  trayLines: (on) => invoke('tray_lines', { on }),
   setKeepInTray: (on) => invoke('set_keep_in_tray', { on }),
   setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),
 };

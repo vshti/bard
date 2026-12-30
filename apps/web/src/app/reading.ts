@@ -117,6 +117,8 @@ export interface ReadingDeps {
   flush(): Promise<void>;
   /** Whether its narration plays: then the place is the voice's. */
   isSpoken?(bookId: string): boolean;
+  /** Playing or not: its narration stays at hand. */
+  isInPlayer?(bookId: string): boolean;
   /** Plan 4.5: Bard is off the screen, or has only just come back: the place is the native part's. */
   isAway?(): boolean;
   /** Before its place is looked up: what the player still has to store. */
@@ -376,7 +378,7 @@ export function createReading(deps: ReadingDeps): Reading {
     const kept = narrated.get(bookId);
     if (kept?.key === key) return kept.coming;
     const mine = { key, at: null as Narration | null, coming: readNarration(bookId) };
-    for (const id of [...narrated.keys()]) if (!deps.isSpoken?.(id)) narrated.delete(id);
+    for (const id of [...narrated.keys()]) if (!deps.isSpoken?.(id) && !deps.isInPlayer?.(id)) narrated.delete(id);
     narrated.set(bookId, mine);
     mine.coming = mine.coming.then(
       (narration) => {
