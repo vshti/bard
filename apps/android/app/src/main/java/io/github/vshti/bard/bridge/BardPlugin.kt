@@ -37,6 +37,7 @@ import io.github.vshti.bard.drive.toFailure
 import io.github.vshti.bard.drive.toGrant
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
+import io.github.vshti.bard.play.ExoClips
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedPlayback
 import kotlinx.coroutines.CancellationException
@@ -79,6 +80,8 @@ class BardPlugin : Plugin() {
     }
     private lateinit var notifications: AskOnce
     private lateinit var pdf: PdfCalls
+    private lateinit var clips: ExoClips
+    private lateinit var clipCalls: ClipCalls
 
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
@@ -100,11 +103,14 @@ class BardPlugin : Plugin() {
         notifications = notificationsOnce(activity)
         pdf = sharedPdf ?: PdfCalls(File(app.cacheDir, "pdf/open.pdf"), ::AndroidPages).also { sharedPdf = it }
         scope.launch(Dispatchers.IO) { pdf.clear() }
+        clips = ExoClips(app)
+        clipCalls = ClipCalls({ screen.isFront }, { isSignedOut(app) }, clips)
         pageKeys.turn = { screen.pageKey(it) }
         activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) {
                 pageKeys.on = false // until the new page asks
+                clips.stop()
                 screen.pageStarted()
             }
 
@@ -154,6 +160,7 @@ class BardPlugin : Plugin() {
         pageKeys.turn = null
         screen.end()
         scope.cancel()
+        clips.release()
         CoroutineScope(Dispatchers.IO).launch { pdf.clear() }
     }
 
@@ -210,6 +217,9 @@ class BardPlugin : Plugin() {
     @PluginMethod fun setEffects(call: PluginCall) = carryOut(call, calls::setEffects)
     @PluginMethod fun setSleep(call: PluginCall) = carryOut(call, calls::setSleep)
     @PluginMethod fun takeNap(call: PluginCall) = answer(call) { calls.takeNap() }
+
+    @PluginMethod fun playClip(call: PluginCall) = carryOut(call, clipCalls::play)
+    @PluginMethod fun stopClip(call: PluginCall) = carryOut(call) { clipCalls.stop() }
 
     // ---- the place
 
@@ -296,7 +306,7 @@ class BardPlugin : Plugin() {
         }
     }
 
-    @PluginMethod fun signOut(call: PluginCall) = carryOut(call) { calls.signOut() }
+    @PluginMethod fun signOut(call: PluginCall) = carryOut(call) { clips.stop(); calls.signOut() }
 
     /**
      * Without a call when Android made the activity anew behind Google's screen, and the page with it. The access

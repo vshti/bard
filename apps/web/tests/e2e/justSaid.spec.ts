@@ -30,8 +30,37 @@ test('shows what was spoken up to now, goes along, and says a sentence again', a
   // It plays on, and the list with it.
   await expect.poll(() => said.count(), { timeout: 15_000 }).toBeGreaterThan(count);
   const first = await said.first().innerText();
+  const place = () => page.evaluate(async () => {
+    const path = '/src/ui/stores/app.ts';
+    const { getAppContext } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/ui/stores/app');
+    const { controller } = getAppContext()!;
+    let playing = false;
+    controller.state.subscribe((s) => (playing = s.playing))();
+    return { ms: Math.round(controller.exactly().offsetMs), playing };
+  });
+  // A tap says one again: the book is paused, and stays where it is.
   await said.first().click();
-  await expect(now).toHaveText(first);
+  await expect(said.first()).toHaveClass(/saying/);
+  const stands = await place();
+  expect(stands.playing).toBe(false);
+  const here = await now.innerText();
+  await expect(page.locator('.just-said .saying')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByText("can't be played")).toHaveCount(0);
+  expect(await place()).toEqual(stands);
+  // Also when it was paused before.
+  await said.nth(1).click();
+  await expect(said.nth(1)).toHaveClass(/saying/);
+  expect(await place()).toEqual(stands);
+  await expect(now).toHaveText(here);
+  // Play goes on with the book, and ends the sentence.
+  await page.evaluate(async () => {
+    const path = '/src/ui/stores/app.ts';
+    const { getAppContext } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/ui/stores/app');
+    await getAppContext()!.controller.togglePlay();
+  });
+  await expect(page.locator('.just-said .saying')).toHaveCount(0);
+  await expect.poll(async () => (await place()).playing).toBe(true);
+  expect((await place()).ms).toBeGreaterThanOrEqual(stands.ms - 100);
   await page.getByRole('button', { name: 'Earlier' }).click();
   await expect(said.first()).not.toHaveText(first);
   await expect(said.first()).toBeInViewport();

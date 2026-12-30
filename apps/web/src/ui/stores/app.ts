@@ -60,6 +60,7 @@ import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
+import type { SayAgain } from '../../app/sayAgain';
 import type { Extras } from '../../app/extras';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
@@ -308,6 +309,8 @@ export interface AppContext {
   voice: Voice;
   /** Plan 6.2: the way back after the sleep timer ran out. */
   naps: Naps;
+  /** Plan 6.3: a sentence of a narrated ebook, once more. */
+  sayAgain: SayAgain;
   /** Plan 6.4: maps and booklets beside an audiobook. */
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */

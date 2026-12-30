@@ -2026,6 +2026,11 @@ export class PlayerController {
     return this.incoming !== null;
   }
 
+  /** Play was pressed, and is still on its way to a sound. */
+  get isStarting(): boolean {
+    return this.starting !== null;
+  }
+
   private get shownPlaying(): boolean {
     return this.hold?.wants.play ?? this.playing;
   }

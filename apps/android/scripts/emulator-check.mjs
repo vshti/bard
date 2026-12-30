@@ -1808,6 +1808,43 @@ const CHECKS = {
     },
   },
 
+  'ebook-said': {
+    folder: 'Ebooks',
+    title: 'A sentence said again, from a paused and a playing ebook, which stays where it is',
+    async run(note) {
+      await openTide('Listen');
+      await untilPlaying();
+      await sleep(15 * SECOND);
+      await press('Pause');
+      const { ms } = await untilPaused();
+      await press('What did they just say?');
+      const count = () => page(`document.querySelectorAll('.just-said .said').length`);
+      await until('the sentences', 20 * SECOND, async () => (await count()) > 1);
+      const isSaying = () => page(`!!document.querySelector('.just-said .saying')`);
+      const tap = () => page(`document.querySelector('.just-said .said').click()`);
+      const say = async (when) => {
+        await tap();
+        const began = Date.now();
+        await until(`a sentence said while ${when}`, 5 * SECOND, isSaying);
+        await until('its end', 30 * SECOND, async () => !(await isSaying()));
+        expect(!(await text()).includes("can't be played"), 'Bard says that it could not be played');
+        expect(Date.now() - began > 700, `it was over after ${Date.now() - began} ms`);
+        return untilPaused();
+      };
+      const after = await say('paused');
+      expect(Math.abs(after.ms - ms) < 50, `the book went from ${clock(ms)} to ${clock(after.ms)}`);
+      note(`paused at ${clock(ms)}, and still there after a sentence`);
+      await key('MEDIA_PLAY');
+      await untilPlaying();
+      await sleep(6 * SECOND);
+      const stopped = await say('playing');
+      expect(stopped.ms > ms, `the book is at ${clock(stopped.ms)}`);
+      await sleep(3 * SECOND);
+      expect(!isPlaying(await session()), 'the book plays again by itself');
+      note(await inDrive(TIDE, (await untilPaused()).ms));
+    },
+  },
+
   'ebook-killed': {
     folder: 'Ebooks',
     title: 'The process killed while it reads an ebook aloud, then a headset key',
