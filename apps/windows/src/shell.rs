@@ -2,12 +2,13 @@
 use crate::{
     downloads::{All, Downloads, Report, Wanted},
     google::Google,
+    habits::{Habits, Shown},
     media::{Controls, Names, Place, Playback, Press},
     signin::{PATIENCE, SignIn},
     tokens::{Key, State, Tokens},
 };
 use reqwest::header::CONTENT_TYPE;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
@@ -36,8 +37,24 @@ pub enum Event {
         #[serde(flatten)]
         report: Report,
     },
+    /// The window fills the screen, or no longer.
+    Window {
+        maximized: bool,
+    },
+    /// Chosen in the tray's menu.
+    Sleep {
+        timer: Option<SleepTimer>,
+    },
     /// Bard is about to end: the page saves, and then says `quit_ready`.
     Quit,
+}
+
+/// The page's `SleepTimer`.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum SleepTimer {
+    Minutes { minutes: u32 },
+    EndOfChapter,
 }
 
 #[derive(Default)]
@@ -60,6 +77,7 @@ pub struct Shell {
     pub google: Google,
     pub tokens: Arc<Tokens>,
     pub downloads: Arc<Downloads>,
+    pub habits: Habits,
     pub page: Page,
     /// Once the window is there.
     pub controls: OnceLock<Box<dyn Controls>>,
@@ -69,12 +87,16 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(google: Google, tokens: Arc<Tokens>, downloads: Arc<Downloads>) -> Self {
-        Self { google, tokens, downloads, page: Page::default(), controls: OnceLock::new(), playing: Mutex::new(Playback::None), waiting: Mutex::default(), saved: Notify::new() }
+    pub fn new(google: Google, tokens: Arc<Tokens>, downloads: Arc<Downloads>, habits: Habits) -> Self {
+        Self { google, tokens, downloads, habits, page: Page::default(), controls: OnceLock::new(), playing: Mutex::new(Playback::None), waiting: Mutex::default(), saved: Notify::new() }
     }
 
     pub fn press(&self, press: Press) {
         self.page.tell(Event::Media { press });
+    }
+
+    pub fn has_book(&self) -> bool {
+        *self.playing.lock().unwrap() != Playback::None
     }
 
     /// Play or Pause, whichever it is now.
@@ -143,8 +165,55 @@ fn open_sign_in(url: String) {
 // ---- what the page asks
 
 #[tauri::command]
-pub fn listen(shell: Kept<'_, Shell>, events: Channel<Event>) {
+pub fn listen(window: WebviewWindow, shell: Kept<'_, Shell>, events: Channel<Event>) {
     *shell.page.0.lock().unwrap() = Some(events);
+    tell_shape(&window);
+}
+
+pub fn tell_shape(window: &WebviewWindow) {
+    window.state::<Shell>().page.tell(Event::Window { maximized: window.is_maximized().unwrap_or(false) });
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Act {
+    Drag,
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// The page's own title bar.
+#[tauri::command]
+pub fn act_on_window(window: WebviewWindow, act: Act) -> tauri::Result<()> {
+    match act {
+        Act::Drag => window.start_dragging(),
+        Act::Minimize => window.minimize(),
+        Act::Maximize if window.is_maximized()? => window.unmaximize(),
+        Act::Maximize => window.maximize(),
+        Act::Close => window.close(),
+    }
+}
+
+#[tauri::command]
+pub fn show_bard(app: AppHandle, window: WebviewWindow) {
+    crate::tray::close_player(&window);
+    show(&app);
+}
+
+#[tauri::command]
+pub fn habits(shell: Kept<'_, Shell>) -> Shown {
+    shell.habits.shown()
+}
+
+#[tauri::command]
+pub fn set_keep_in_tray(shell: Kept<'_, Shell>, on: bool) -> Result<(), String> {
+    shell.habits.set_keep_in_tray(on).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn set_start_with_windows(shell: Kept<'_, Shell>, on: bool) -> Result<(), String> {
+    shell.habits.set_start_with_windows(on).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]

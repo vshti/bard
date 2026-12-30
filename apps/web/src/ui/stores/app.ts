@@ -146,6 +146,8 @@ export const bookmarksRev: Writable<number> = writable(0);
 
 /** Plan 1.3 fix F5: bumped when the volume changes; the level itself is `controller.volume`. */
 export const volumeRev: Writable<number> = writable(0);
+/** Plan 2.3: an app in a window of its own, whose title bar the page draws. */
+export const desktop: Writable<Desktop | null> = writable(null);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */

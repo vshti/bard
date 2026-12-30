@@ -57,19 +57,21 @@ let bard, browser, page;
 /** What the page complains about. */
 const complaints = [];
 
-function launch() {
-  const child = spawn(EXE, [], { env: { ...process.env, BARD_DEBUG_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
+function launch(args = []) {
+  const child = spawn(EXE, args, { env: { ...process.env, BARD_DEBUG_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
   child.ended = new Promise((done) => child.on('exit', (code) => done(code)));
   for (const out of [child.stdout, child.stderr]) out.on('data', (d) => log('bard.log', d));
   return child;
 }
-async function start() {
-  bard = launch();
+async function start(...args) {
+  bard = launch(args);
   await attach();
 }
+/** The small player at the tray is a page of its own. */
+const isSmall = (url) => new URL(url).search === '?tray';
 async function attach() {
   browser = await until('Bard starts', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), 60_000);
-  page = await until('its page', () => browser.contexts()[0]?.pages()[0]);
+  page = await until('its page', () => browser.contexts()[0]?.pages().find((p) => !isSmall(p.url())));
   page.setDefaultTimeout(15_000);
   page.on('console', (m) => {
     log('page.log', `${m.type()}: ${m.text()}\n`);
@@ -97,8 +99,9 @@ async function attach() {
     };
   });
 }
+const invoke = (what, args) => page.evaluate(([what, args]) => window.__TAURI_INTERNALS__.invoke(what, args), [what, args]);
 /** By the menu of the icon beside the clock. */
-const tray = (item) => page.evaluate((item) => window.__TAURI_INTERNALS__.invoke('press_tray', { item }), item);
+const tray = (item) => invoke('press_tray', { item });
 async function quit() {
   await tray('quit').catch(() => {});
   const code = await Promise.race([bard.ended, sleep(10_000, 'still there', { ref: false })]);
@@ -116,7 +119,7 @@ const isShown = async () => (await windows()).some((w) => w.title === 'Bard' && 
  */
 async function seen() {
   await browser.close(); // only the connection
-  const [target] = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter((t) => t.type === 'page');
+  const [target] = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter((t) => t.type === 'page' && !isSmall(t.url));
   const line = new WebSocket(target.webSocketDebuggerUrl);
   try {
     return await new Promise((done, fail) => {
@@ -230,6 +233,43 @@ const checks = {
     expect(page.url() === was && browser.contexts()[0].pages().length === 1, `Bard shows ${page.url()}`);
     expect(await page.evaluate(() => window.open('https://example.com/') === null), 'a second window came');
   },
+  async 'the title bar finds a book, and works the window'() {
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search your library' }).fill('salt');
+    await page.getByRole('option', { name: /Salt and Starlight/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('option').first().waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Maximize' }).click();
+    await page.getByRole('button', { name: 'Restore' }).click();
+    await page.getByRole('button', { name: 'Maximize' }).waitFor();
+    await page.locator('.title-bar').getByRole('button', { name: 'Close' }).click();
+    await until('the window goes', async () => !(await isShown()));
+    await tray('show');
+    await until('the window', isShown);
+    await plays();
+  },
+  async 'the small player beside the clock works the book, and sets the timer'() {
+    await tray('icon');
+    const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
+    small.setDefaultTimeout(15_000);
+    small.on('pageerror', (e) => complaints.push(String(e)));
+    const isOpen = async () => (await windows()).some((w) => w.title === 'Bard, small player' && w.visible);
+    await until('its window', isOpen);
+    await small.getByText('The Lantern Road').waitFor();
+    await small.getByRole('button', { name: 'Pause' }).click();
+    await stops();
+    await small.getByRole('button', { name: 'Play', exact: true }).click();
+    await plays();
+    await small.getByRole('button', { name: 'Sleep timer' }).click();
+    await small.getByRole('button', { name: '30 min' }).click();
+    await small.getByRole('button', { name: /^Sleep timer, (30:00|29:)/ }).waitFor();
+    await tray('sleep:off');
+    await small.getByRole('button', { name: 'Sleep timer', exact: true }).waitFor();
+    await small.screenshot({ path: join(LOGS, 'small-player.png') });
+    await page.screenshot({ path: join(LOGS, 'bard.png') });
+    await small.getByRole('button', { name: 'Open Bard' }).click();
+    await until('it goes', async () => !(await isOpen()));
+  },
   async 'quitting keeps the place, and the next start is still signed in'() {
     await tray('toggle');
     await stops();
@@ -254,7 +294,7 @@ const checks = {
     await page.getByRole('button', { name: /^Download \(/ }).click();
     await page.evaluate(() => (location.hash = '#/downloads'));
     await page.getByRole('button', { name: 'Remove Salt and Starlight' }).waitFor();
-    const { path: folder } = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
+    const { path: folder } = await invoke('downloads_folder');
     await page.getByText(folder).waitFor();
     const [book] = readdirSync(folder);
     expect(readdirSync(join(folder, book)).some((f) => f.endsWith('-audio')), `in ${folder}: ${readdirSync(join(folder, book))}`);
@@ -274,11 +314,46 @@ const checks = {
   async 'a removed download leaves nothing behind'() {
     await page.evaluate(() => (location.hash = '#/downloads'));
     await page.getByRole('button', { name: 'Remove Salt and Starlight' }).click();
-    const { path: folder } = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
+    const { path: folder } = await invoke('downloads_folder');
     await until('the folder is empty', () => readdirSync(folder).length === 0);
   },
+  async 'started by Windows it waits beside the clock'() {
+    const list = () => powershell('-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value -join '|'");
+    const mine = `"${EXE}" --hidden`.toLowerCase();
+    await page.evaluate(() => (location.hash = '#/settings'));
+    await page.getByLabel('Start with Windows').check();
+    await until('Windows knows', async () => (await list()).toLowerCase().includes(mine));
+    await quit();
+    await start('--hidden');
+    await sleep(2_000);
+    expect(!(await isShown()), 'its window shows');
+    try {
+      expect((await seen()) === 'hidden', 'the page believes that somebody looks');
+    } finally {
+      await attach();
+    }
+    await tray('show');
+    await until('the window', isShown);
+    try {
+      await until('the page is seen', async () => (await seen()) === 'visible');
+    } finally {
+      await attach();
+    }
+    await page.evaluate(() => (location.hash = '#/settings'));
+    await page.getByLabel('Start with Windows').uncheck();
+    await until('Windows forgets it', async () => !(await list()).toLowerCase().includes(mine));
+  },
+  async 'closing the window ends Bard, once that is chosen'() {
+    await page.getByLabel('Keep playing when the window is closed').uncheck();
+    await until('it is kept', async () => !(await invoke('habits')).keepInTray);
+    await windows('-Close');
+    const code = await Promise.race([bard.ended, sleep(10_000, 'still there', { ref: false })]);
+    expect(code === 0, `Bard ended with ${code}`);
+    await start();
+    await invoke('set_keep_in_tray', { on: true });
+  },
   async 'signing out asks for the sign-in again, and keeps the key'() {
-    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('sign_out'));
+    await invoke('sign_out');
     await page.reload();
     await page.getByRole('button', { name: 'Sign in with Google' }).waitFor();
     await quit();

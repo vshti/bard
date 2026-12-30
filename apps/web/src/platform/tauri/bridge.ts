@@ -1,11 +1,12 @@
 /** The Rust part of the Windows app, as the screens see it. The only import of Tauri. `apps/windows/src/shell.rs` has the same names. */
 import { Channel, invoke } from '@tauri-apps/api/core';
+import type { SleepTimer } from '../../core/player/rules';
 import type { DownloadedPart, NativeDownload, NativeDownloads } from '../capacitor/bridge';
-import type { AuthState, DownloadsFolder } from '../types';
+import type { AuthState, DownloadsFolder, Habits, WindowAct } from '../types';
 
 /** A media key, or a press on what Windows shows of Bard. */
 export type Press = { action: Exclude<MediaSessionAction, 'seekto'> } | { action: 'seekto'; seekTime: number };
-export type ShellEvent = ({ type: 'media' } & Press) | ({ type: 'download' } & NativeDownload) | { type: 'quit' };
+export type ShellEvent = ({ type: 'media' } & Press) | ({ type: 'download' } & NativeDownload) | { type: 'window'; maximized: boolean } | { type: 'sleep'; timer: SleepTimer } | { type: 'quit' };
 export type Playback = 'none' | 'paused' | 'playing';
 
 export interface Shell {
@@ -40,6 +41,12 @@ export interface Shell {
   picture(url: string): Promise<ArrayBuffer>;
   /** After `quit`: the place is on its way. */
   quitReady(): Promise<void>;
+  actOnWindow(act: WindowAct): Promise<void>;
+  /** From the small player at the tray. */
+  showBard(): Promise<void>;
+  habits(): Promise<Habits>;
+  setKeepInTray(on: boolean): Promise<void>;
+  setStartWithWindows(on: boolean): Promise<void>;
 }
 
 export const shell: Shell = {
@@ -63,4 +70,9 @@ export const shell: Shell = {
   chooseDownloadsFolder: () => invoke('choose_downloads_folder'),
   picture: (url) => invoke('picture', { url }),
   quitReady: () => invoke('quit_ready'),
+  actOnWindow: (act) => invoke('act_on_window', { act }),
+  showBard: () => invoke('show_bard'),
+  habits: () => invoke('habits'),
+  setKeepInTray: (on) => invoke('set_keep_in_tray', { on }),
+  setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),
 };

@@ -6,7 +6,7 @@ import { get } from 'svelte/store';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
 import DownloadsScreen from '../../src/ui/screens/Downloads.svelte';
 import SettingsScreen from '../../src/ui/screens/Settings.svelte';
-import { WEB_FEATURES, platformHas, signInError } from '../../src/ui/stores/app';
+import { WEB_FEATURES, desktop, platformHas, signInError } from '../../src/ui/stores/app';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {
@@ -90,4 +90,28 @@ it('shows where downloads lie, and lets them lie elsewhere', async () => {
   ctx.desktop.chooseDownloadsFolder.mockRejectedValueOnce('read-only');
   await fireEvent.click(change);
   expect((await screen.findByRole('alert')).textContent).toContain("can't keep books");
+});
+
+it('the settings of the app itself: what Windows has counts, and a change it refuses is told', async () => {
+  const has = { keepInTray: true, startWithWindows: false };
+  const ctx = makeCtx('signed-in');
+  const habits = {
+    actOnWindow: vi.fn(),
+    habits: async () => ({ ...has }),
+    setKeepInTray: vi.fn(async (on: boolean) => void (has.keepInTray = on)),
+    setStartWithWindows: vi.fn(async () => Promise.reject(new Error('no'))),
+  };
+  Object.assign(ctx.desktop, habits);
+  h.ctx = ctx;
+  desktop.set(ctx.desktop as never);
+  render(SettingsScreen);
+  const keep = await screen.findByLabelText<HTMLInputElement>('Keep playing when the window is closed');
+  expect(keep.checked).toBe(true);
+  await fireEvent.click(keep);
+  await vi.waitFor(() => expect(habits.setKeepInTray).toHaveBeenCalledExactlyOnceWith(false));
+  expect(screen.queryByRole('alert')).toBeNull();
+  await fireEvent.click(screen.getByLabelText('Start with Windows'));
+  expect((await screen.findByRole('alert')).textContent).toContain("Windows didn't take that change");
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Start with Windows').checked).toBe(false));
+  desktop.set(null);
 });

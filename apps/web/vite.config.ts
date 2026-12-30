@@ -36,6 +36,14 @@ const underBars = (): Plugin => ({
   transformIndexHtml: (html) => html.replace('initial-scale=1.0', 'initial-scale=1.0, viewport-fit=cover'),
 });
 
+/** Plan 2.3: the Windows app draws its own title bar over the page, and the screens leave room for it as for Android's bars. */
+const underTitleBar = (): Plugin => ({
+  name: 'bard-under-title-bar',
+  enforce: 'pre',
+  transform: (code, id) =>
+    /\.(css|svelte)$/.test(id) && code.includes('safe-area-inset-top') ? { code: code.replace(/env\(safe-area-inset-top(, 0px)?\)/g, 'var(--title-bar, 0px)'), map: null } : null,
+});
+
 export default defineConfig(({ mode }) => ({
   base: process.env.GITHUB_PAGES && !isAndroid(mode) && !isWindows(mode) ? '/bard/' : '/',
   // `--mode fake-drive` is only the fake Drive for the emulator, on this PC only.
@@ -49,6 +57,7 @@ export default defineConfig(({ mode }) => ({
     markdownHtml(),
     m4bType(),
     isAndroid(mode) && underBars(),
+    isWindows(mode) && underTitleBar(),
     ownParts(isAndroid(mode) ? 'android' : isWindows(mode) ? 'windows' : 'web'),
     contentPolicy(isAndroid(mode) ? null : isWindows(mode) ? windowsPolicy(mode === 'windows-demo') : POLICY),
     svelte(),

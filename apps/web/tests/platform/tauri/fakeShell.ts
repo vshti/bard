@@ -28,6 +28,11 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       chooseDownloadsFolder: vi.fn(async () => ({ path: 'D:\\Bard books', left: 0 })),
       picture: vi.fn(async () => new Uint8Array([1, 2]).buffer),
       quitReady: nothing(),
+      actOnWindow: nothing(),
+      showBard: nothing(),
+      habits: vi.fn(async () => ({ keepInTray: true, startWithWindows: false })),
+      setKeepInTray: nothing(),
+      setStartWithWindows: nothing(),
     },
   };
 }
