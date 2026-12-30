@@ -437,43 +437,38 @@ try {
   const button = page.locator('.title-bar').getByRole('button', { name: 'Close' });
   const box = await button.boundingBox();
   const ratio = await page.evaluate(() => devicePixelRatio);
-  const ends = Date.now() + 9 * 60_000;
-  let round = 0, stuckAt = 0;
+  const X = String(Math.round((box.x + box.width / 2) * ratio)), Y = String(Math.round((box.y + box.height / 2) * ratio));
+  if (HOW === 'alone') await browser.close(); // only the connection: from here nobody but Windows looks at Bard
+  const ends = Date.now() + 14 * 60_000;
+  let round = 0, froze = 0, hidden = 0;
+  const show = async () => { const second = launch(); await within(second.ended, 15_000); await sleep(400); };
+  const moves = async (ms) => {
+    const first = (await media()).position;
+    const until = Date.now() + ms;
+    while (Date.now() < until) { await sleep(300); if ((await media()).position !== first) return true; }
+    return false;
+  };
   while (Date.now() < ends) {
     round++;
-    if (round % 40 === 0) { await media('-Press', 'seek', '-To', '5'); await sleep(300); await plays(); }
-    let how;
-    if (HOW === 'cdp') how = await within(button.click({ timeout: 6_000 }), 8_000);
-    if (HOW === 'script') how = await within(page.evaluate(() => document.querySelector('.title-bar button[aria-label=Close]').click()));
-    if (HOW === 'mouse') how = await powershell('-File', at('click.ps1'), '-X', String(Math.round((box.x + box.width / 2) * ratio)), '-Y', String(Math.round((box.y + box.height / 2) * ratio)), '-Handle', String(main));
-    if (process.env.BARD_TRY === 'later') await sleep(400);
-    const answer = await alive();
-    if (HOW === 'mouse' && round === 1) { await sleep(500); console.log(`first real click at ${how}: shown ${await isShown()}`); }
-    if (answer === 'NO ANSWER') {
-      stuckAt = round;
-      console.log(`round ${round}: frozen after the click (${how})`);
-      const [m1, c1] = [await within(media(), 30_000), await cpu()];
-      await sleep(8_000);
-      const [m2, c2] = [await within(media(), 30_000), await cpu()];
-      say('media', `${m1.status} ${m1.position} then ${m2.status} ${m2.position}`);
-      say('cpu', `\n${c1}\n--\n${c2}`);
-      const cdb = 'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe';
-      for (const line of c2.split(/\r?\n/).filter((l) => / renderer /.test(l))) {
-        const r = await within(run(cdb, ['-pv', '-p', line.split(' ')[0], '-c', '~*k 30; qd'], { maxBuffer: 1e8, timeout: 90_000 }), 100_000);
-        console.log(`STACKS of ${line}\n` + String(r.stdout ?? r).slice(0, 60_000));
-      }
-      const second = launch();
-      await within(second.ended, 15_000);
-      await sleep(3_000);
-      say('shown again', `${await isShown()}, the page: ${await alive(10_000)}`);
-      const m3 = await within(media(), 30_000);
-      say('media', `${m3.status} ${m3.position}`);
-      break;
+    if (round % 12 === 0) { await media('-Press', 'seek', '-To', '5'); await sleep(500); }
+    await powershell('-File', at('click.ps1'), '-X', X, '-Y', Y, '-Handle', String(main));
+    await sleep(500);
+    if (!(await isShown())) hidden++; else { console.log(`round ${round}: still shown`); await show(); continue; }
+    if (!(await moves(12_000))) {
+      froze++;
+      const m = await media();
+      console.log(`round ${round}: FROZEN, ${JSON.stringify(m).slice(0, 200)}`);
+      await media('-Press', 'pause'); await sleep(2_000);
+      console.log(`  the pause key: ${(await media()).status}`);
+      await show();
+      console.log(`  shown: ${await isShown()}, goes on: ${await moves(12_000)}, ${(await media()).status}`);
+      await media('-Press', 'play'); await sleep(1_000);
+      if (froze === 5) break;
+      continue;
     }
-    await tray('show');
-    await sleep(100);
+    await show();
   }
-  console.log(`DONE ${HOW}: ${round} rounds, ${stuckAt ? 'FROZE' : 'never froze'}`);
+  console.log(`DONE ${HOW}: ${round} rounds, hidden ${hidden}, froze ${froze}`);
 } finally {
   if (bard && bard.exitCode === null) bard.kill();
   drive.kill();

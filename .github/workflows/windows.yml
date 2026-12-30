@@ -36,7 +36,7 @@ env:
 
 jobs:
   check:
-    strategy: { fail-fast: false, matrix: { how: [mouse], try: [none, nodefer, order, later], n: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { how: [alone], try: [none], n: [1, 2, 3, 4, 5, 6, 7], include: [{ how: held, try: none, n: 1 }, { how: held, try: none, n: 2 }] } }
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
