@@ -60,7 +60,7 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import { withoutHidden } from '../../core/library/hidden';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
-import type { CoverImage, EditStore } from '../../core/sync/editStore';
+import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
 import type { Stats } from '../../app/stats';
@@ -84,7 +84,7 @@ import { resetServiceWorker, StreamingUnavailableError } from '../../app/service
 export { DEFAULT_SETTINGS };
 export { applyTint, applyTintFromBlob, applyBookTint, applyBookTintFromBlob, DEFAULT_TINT, dominantColors, placeholderGradient } from '../theme/coverTint';
 
-import { audioCoverId } from '../../core/library/edits';
+import { audioCoverId, type Backgrounds } from '../../core/library/edits';
 import type { CoverLook } from '../coverLook';
 import type { SignInError } from '../signInErrors';
 import type { DeviceIdentity } from '../../app/device';
@@ -184,6 +184,8 @@ export const coverUrls: Writable<Record<string, string>> = writable({});
 export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
 /** Plan 4.1 Task 5: set together with `coverUrls` when it is known, else a little later. */
 export const coverLooks: Writable<Record<string, CoverLook>> = writable({});
+/** The books with a background of the user's own, for Home. A new object also when a picture may be there now that wasn't. */
+export const bookBackgrounds: Writable<Record<string, Backgrounds>> = writable({});
 /** Plan 1.2 Task 13: the last failed sign-in, shown on Setup step 2 until Sign in is pressed again. */
 export const signInError: Writable<SignInError | null> = writable(null);
 
@@ -354,7 +356,7 @@ export interface AppContext {
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */
   createScreenLock?: (opts: { onRefused: () => void }) => ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
-  prepareCover(file: Blob): Promise<CoverImage>;
+  prepareCover(file: Blob, size?: PictureSize): Promise<CoverImage>;
   /** The ids of the chosen library folders; none on first run. */
   getRootIds(): string[];
   /** The first library folder, or null on first run. */
