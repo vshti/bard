@@ -139,6 +139,10 @@ test('a matched book shows at a glance whether it syncs', async ({ page }, { pro
   await expect(page.getByRole('button', { name: /^The Lantern Road,.*, Syncing with Hardcover$/ }).first()).toBeVisible();
   await expect(tile.locator('.hc-mark-on')).toBeVisible();
   await page.screenshot({ path: `test-results/hardcover-mark-on-${project.name}.png` });
+  await page.evaluate(() => (location.hash = '#/'));
+  await expect(page.locator('.hero').getByRole('img', { name: 'Syncing with Hardcover' })).toBeVisible();
+  await page.locator('.hero').screenshot({ path: `test-results/hero-mark-${project.name}.png` });
+  await page.evaluate(() => (location.hash = '#/library'));
 
   await menuOf(page, 'The Lantern Road');
   const row = page.getByRole('button', { name: 'Reading status' });
