@@ -3,6 +3,7 @@
    * Plan 4.2: an ebook, over the screen it was opened from. The text itself is a `BookView`; this holds what lies
    * around it, and says which pages were read (`ReadingPlace`): those that were turned to, never those looked up.
    */
+  import { bookKeys } from '../bookKeys';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
@@ -197,7 +198,10 @@
       view = make(host, now, { look: drawn });
       view.onShown(onShown);
       view.onTap(onTap);
-      view.onKey(onKey);
+      view.onKey((e) => {
+        onKey(e);
+        for (const wants of bookKeys) wants(e);
+      });
       view.onLink((link) => {
         if ('inside' in link) return void jump(link.inside);
         if ('note' in link) {

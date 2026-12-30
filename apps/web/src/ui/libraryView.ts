@@ -131,7 +131,7 @@ function seriesTrail(lib: Library, seriesId: string | null): string[] {
 /** Searchable text for a book: title, author, its series and every series above it. */
 function haystack(state: LibraryState, book: Book): string {
   const meta = state.index[book.id]?.meta;
-  return [book.title, meta?.author, meta?.series, ...seriesTrail(state.library, book.seriesId)]
+  return [book.title, meta?.author, meta?.narrator, meta?.series, ...seriesTrail(state.library, book.seriesId)]
     .filter(Boolean)
     .join(' ')
     .toLowerCase();
@@ -238,6 +238,29 @@ export function filterSeries(state: LibraryState, query: string): string[] {
     .filter((s) => !q || s.title.toLowerCase().includes(q) || allSeriesBooks(state.library, s.id).some((b) => haystack(state, b).includes(q)))
     .sort((a, b) => naturalCompare(a.title, b.title))
     .map((s) => s.id);
+}
+
+/** Plan 2.3: what the search of the title bar offers: names that hold the words first. Without words, what was played last. */
+export function quickSearch(state: LibraryState, query: string): { series: string[]; books: Book[] } {
+  const q = query.trim().toLowerCase();
+  if (!q) {
+    const played = Object.values(state.progress).filter((r) => isInUse(state, r));
+    played.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+    return { series: [], books: played.slice(0, 6).map((r) => state.library.books[r.bookId]!) };
+  }
+  const byName = (name: string): number => {
+    const at = name.toLowerCase().indexOf(q);
+    return at === 0 ? 0 : at > 0 ? 1 : 2;
+  };
+  return {
+    // A series by its own name only: its books are listed below.
+    series: filterSeries(state, q)
+      .filter((id) => byName(state.library.series[id]!.title) < 2)
+      .slice(0, 4),
+    books: filterBooks(state, 'all', q)
+      .sort((a, b) => byName(a.title) - byName(b.title))
+      .slice(0, 8),
+  };
 }
 
 /** Its book is in the library. */

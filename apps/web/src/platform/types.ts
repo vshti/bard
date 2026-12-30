@@ -11,6 +11,7 @@
  * imports it from there.
  */
 
+import type { Readable } from 'svelte/store';
 import type { TokenProvider } from '../core/drive/driveClient';
 import type { PendingOpenResult } from '../core/sync/records';
 import type { SleepTimer } from '../core/player/rules';
@@ -209,6 +210,33 @@ export interface OutsideTaps {
   handle(on: { book: (bookId: string) => void; downloads: () => void }): () => void;
 }
 
+/** Plan 2.3: `drag` moves the window with the pointer that is down; `maximize` also takes it back. */
+export type WindowAct = 'drag' | 'minimize' | 'maximize' | 'close';
+/** Plan 2.3: the open book, for a small player outside the page. The place is in the book, as are the chapter's ends. */
+export interface TrayNow {
+  bookId: string;
+  title: string;
+  chapter: string;
+  cover: string | null;
+  startMs: number;
+  endMs: number;
+  bookMs: number;
+  playing: boolean;
+  /** A question about the place is open. */
+  locked: boolean;
+  skipBackMs: number;
+  skipForwardMs: number;
+  sleep: SleepTimer;
+  sleepRemainingMs: number | null;
+}
+export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer };
+
+export interface Habits {
+  /** Closing the window leaves Bard beside the clock. */
+  keepInTray: boolean;
+  startWithWindows: boolean;
+}
+
 /** `left`: how many books couldn't move there from the one before. */
 export interface DownloadsFolder {
   path: string;
@@ -227,6 +255,13 @@ export interface Desktop {
   chooseDownloadsFolder(): Promise<DownloadsFolder>;
   /** The app waits a few seconds for `save` before it ends. */
   beforeQuit(save: () => Promise<void>): () => void;
+  /** Plan 2.3: the window has no title bar but the page's own. */
+  actOnWindow(act: WindowAct): void;
+  onMaximized(cb: (maximized: boolean) => void): () => void;
+  tray(now: Readable<TrayNow | null>, act: (ask: TrayAsk) => void): () => void;
+  habits(): Promise<Habits>;
+  setKeepInTray(on: boolean): Promise<void>;
+  setStartWithWindows(on: boolean): Promise<void>;
 }
 
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */

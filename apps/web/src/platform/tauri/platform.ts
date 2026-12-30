@@ -1,5 +1,6 @@
 /** Plan 2.1: the Windows app's side of the platform. Loaded by `startApp()` in the Windows builds only. */
 import type { PlatformImpl } from '../../app/compose';
+import type { SleepTimer } from '../../core/player/rules';
 import { narrationSources, sourcesFor } from '../../ui/libraryView';
 import type { NativeLink } from '../capacitor/nativeLink';
 import { NativeDownloads } from '../nativeDownloads';
@@ -9,6 +10,7 @@ import { createScreenLock } from '../web/wakeLock';
 import { DesktopAuth } from './auth';
 import { shell as rust, type Shell, type ShellEvent } from './bridge';
 import { DesktopPlayer } from './player';
+import { serveTray } from './tray/line';
 
 /** Where the Rust part answers with the sound of books. */
 const SOUND = 'https://bard.localhost/';
@@ -62,10 +64,15 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
   let player: DesktopPlayer | null = null;
   let loads: ((e: Heard) => void) | null = null;
   let save: (() => Promise<void>) | null = null;
+  let maximized = false;
+  let sleep: ((timer: SleepTimer) => void) | null = null;
+  let shape: ((maximized: boolean) => void) | null = null;
   void shell
     .listen((e) => {
       if (e.type === 'media') player?.press(e);
       else if (e.type === 'download') loads?.(e);
+      else if (e.type === 'sleep') sleep?.(e.timer);
+      else if (e.type === 'window') shape?.((maximized = e.maximized));
       else void (save?.() ?? Promise.resolve()).catch(() => {}).then(() => shell.quitReady());
     })
     .catch(() => {});
@@ -78,6 +85,7 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     createScreenLock,
     prepareCover,
     nativePicture: nativePicture(shell),
+    systemBarsOver: (dark) => document.documentElement.classList.toggle('title-on-light', !dark),
     sourcesFor: (book) => sourcesFor(book, false, SOUND),
     narrationSources: (epub, audio) => narrationSources(epub, audio, SOUND),
     desktop: {
@@ -85,6 +93,25 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
       giveUpSignIn: () => void shell.giveUpSignIn().catch(() => {}),
       downloadsFolder: () => shell.downloadsFolder(),
       chooseDownloadsFolder: () => shell.chooseDownloadsFolder(),
+      actOnWindow: (act) => void shell.actOnWindow(act).catch(() => {}),
+      onMaximized(cb) {
+        shape = cb;
+        cb(maximized);
+        return () => {
+          if (shape === cb) shape = null;
+        };
+      },
+      tray(now, act) {
+        const stop = serveTray(now, act);
+        sleep = (timer) => act({ do: 'sleep', timer });
+        return () => {
+          stop();
+          sleep = null;
+        };
+      },
+      habits: () => shell.habits(),
+      setKeepInTray: (on) => shell.setKeepInTray(on),
+      setStartWithWindows: (on) => shell.setStartWithWindows(on),
       beforeQuit(cb) {
         save = cb;
         return () => {

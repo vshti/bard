@@ -13,7 +13,7 @@ it('only bridge.ts imports Tauri', () => {
 
 it('only the Windows builds load platform/tauri', () => {
   const users = sources.filter(([file, text]) => !file.startsWith('src/platform/tauri/') && /['"][^'"]*\/tauri\//.test(text));
-  expect(users.map(([file]) => file).sort()).toEqual(['src/app/web.ts', 'src/dev/desktopDemo.ts']);
+  expect(users.map(([file]) => file).sort()).toEqual(['src/app/web.ts', 'src/dev/desktopDemo.ts', 'src/main.ts']);
   for (const [file, text] of users) expect(text, file).not.toMatch(/^import [^;]*\/tauri\//m);
 });
 
