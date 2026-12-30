@@ -252,6 +252,8 @@ export interface ControllerDeps {
   now?: () => number;
   /** A13: called after `markFinished(true)`; Task 15 uses it to remove downloads. */
   onFinished?: (bookId: string) => void;
+  /** Whether the last place could be stored on this device. Called when that changes. */
+  onStored?: (isStored: boolean) => void;
   /** Plan 3.2: a shake gave the sleep timer more; it has `leftMs` now. */
   onExtended?: (leftMs: number) => void;
   /** Plan 6.2: the sleep timer ran out, and stopped what played. */
@@ -346,6 +348,7 @@ export class PlayerController {
   private readonly partsFor: (bookId: string, entry: IndexEntry) => BookParts;
   private readonly now: () => number;
   private readonly onFinished?: (bookId: string) => void;
+  private readonly onStored?: (isStored: boolean) => void;
   private readonly onExtended?: (leftMs: number) => void;
   private readonly onSlept?: (nap: Nap) => void;
   private readonly artworkFor?: (bookId: string) => Promise<string | null>;
@@ -409,6 +412,7 @@ export class PlayerController {
    * been played yet. Until sound starts that is still the place here (`place`).
    */
   private rewoundFrom: Spot | null = null;
+  private isStored = true;
   /**
    * Plan 1.6.1: the recorded place, when its file isn't in the book and the
    * player stands at about the same time instead. Until that is heard or the
@@ -465,6 +469,7 @@ export class PlayerController {
     this.partsFor = deps.partsFor?.bind(deps) ?? ((_, entry) => partsOfEntry(entry));
     this.now = deps.now ?? (() => Date.now());
     this.onFinished = deps.onFinished;
+    this.onStored = deps.onStored;
     this.onExtended = deps.onExtended;
     this.onSlept = deps.onSlept;
     this.artworkFor = deps.artworkFor;
@@ -2376,6 +2381,7 @@ export class PlayerController {
     const run = this.ownsPlace ? this.saveIfMine(save) : this.sync.save(save);
     this.saving = run.then(
       (record) => {
+        this.noteStored(true);
         // Another place in it: newer listening stayed; the player is not there.
         const here = !!record && equalPlace(record, save);
         if (gen === this.openGen && here) this.lastRecord = record;
@@ -2383,9 +2389,16 @@ export class PlayerController {
       () => {
         // Not saved after all. By the key: a tap on another book changes `openGen` before this place is stored.
         if (this.lastSavedKey === key) this.lastSavedKey = null;
+        this.noteStored(false);
       },
     );
     await run;
+  }
+
+  private noteStored(isStored: boolean): void {
+    if (isStored === this.isStored) return;
+    this.isStored = isStored;
+    this.onStored?.(isStored);
   }
 
   /** The same where nothing of a new book may have been heard yet: its start is no place then. */
@@ -2491,7 +2504,7 @@ export class PlayerController {
   private startSaveTicker(): void {
     if (this.saveTimer !== null || !this.positionKnown) return;
     this.saveTimer = setInterval(() => {
-      void this.saveNow();
+      void this.saveNow().catch(() => {});
     }, SAVE_INTERVAL_MS);
   }
 
@@ -2542,7 +2555,7 @@ export class PlayerController {
       const { index } = this.timeline.chapterAt(bookMs);
       if (index !== this.chapterIndex) {
         this.chapterIndex = index;
-        if (!quietly) void this.saveNow(); // Global Constraints: save on chapter change
+        if (!quietly) void this.saveNow().catch(() => {}); // Global Constraints: save on chapter change
         this.publishMetadata();
       }
     }
@@ -2595,6 +2608,7 @@ export class PlayerController {
         this.pausedAtMs = null; // the pause (and its rewind budget) is spent
         if (!wasPlaying) this.touched();
         this.startSaveTicker();
+        if (!this.isStored) void this.saveNow().catch(() => {});
         break;
       case 'paused':
         this.playing = false;
@@ -2612,7 +2626,7 @@ export class PlayerController {
       case 'ended':
         this.playing = false;
         this.stopSaveTicker();
-        if (this.book.whole === false) void this.saveNow(); // the rest is there to be read
+        if (this.book.whole === false) void this.saveNow().catch(() => {}); // the rest is there to be read
         else void this.markFinished(true);
         break;
       case 'error':
@@ -2620,7 +2634,7 @@ export class PlayerController {
         this.stopSaveTicker();
         // Plan 1.2 Task 6 (m17): keep what was heard. The player emits no
         // position on error, so this is the last good tick.
-        void this.saveNow();
+        void this.saveNow().catch(() => {});
         break;
       case 'loading':
       case 'idle':

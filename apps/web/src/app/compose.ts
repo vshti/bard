@@ -77,6 +77,7 @@ import {
   openFailed,
   openResult,
   placeAway,
+  placeUnsaved,
   playerTrouble,
   positionMove,
   platformHas,
@@ -302,6 +303,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         }
       : {}),
     now: deps.now && (() => deps.now!().getTime()),
+    onStored: (isStored) => placeUnsaved.set(!isStored),
     onExtended: (leftMs) => sleepExtended.set(leftMs),
     onSlept: (nap) => naps.ranOut(nap),
     onFinished: createAutoDelete({
@@ -310,6 +312,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       remove: (bookId) => downloads.remove(bookId),
     }),
   });
+  placeUnsaved.set(false);
   /** The player's names and artwork, in case this is its book. */
   const tellPlayer = (bookId: string): void => {
     const book = get(library).books[bookId];

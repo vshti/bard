@@ -61,9 +61,30 @@ test('the message goes when the listener plays the open book', async () => {
   await expect.poll(alerts).toEqual([]);
 });
 
+test('without another book too: it says that the place is not saved', async () => {
+  location.hash = '#/library';
+  const kv = new Kv();
+  const app = await bootDevice(new FakeDrive(), { kv, name: 'PC' } as unknown as Device);
+  render(PhoneNotices);
+  await openPlain(app);
+  const { set } = kv;
+  kv.set = async (key, v) => {
+    if (key.startsWith('progress/')) throw new DOMException('full', 'QuotaExceededError');
+    return set(key, v);
+  };
+  await app.ctx.controller.seekBook(12 * MIN);
+  await app.ctx.controller.saveNow().catch(() => {});
+  await expect.poll(alerts).toEqual([expect.stringMatching(/^Bard can't save your place on this device/)]);
+  kv.set = set;
+  await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await expect.poll(alerts).toEqual([]);
+  expect((kv.map.get(`progress/${BOOK}`) as ProgressRecord).bookPositionMs).toBe(12 * MIN);
+});
+
 test('a book that fails for another reason is no news here: the player shows it, as before', async () => {
   const { app, other, works } = await refused();
   works();
+  await app.ctx.controller.saveNow();
   app.ctx.index.ensure = () => Promise.reject(new TypeError('Failed to fetch'));
   await openAndShow(other);
   expect([location.hash, alerts()]).toEqual(['#/player', []]);

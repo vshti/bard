@@ -11,6 +11,8 @@
     openAndShow,
     openFailed,
     placeAway,
+    placeHeld,
+    placeUnsaved,
     platformHas,
     playerTrouble,
     signOutState,
@@ -41,7 +43,7 @@
   const again = $derived(st?.bookId ? { button: 'Try again', act: play } : {});
 
   const notice = $derived.by((): Notice | null => {
-    if (!$platformHas.phoneSettings) return failed ? notOpened(failed.book, failed.unsavedIn) : null;
+    if (!$platformHas.phoneSettings) return failed?.unsavedIn !== undefined ? notOpened(failed.book, failed.unsavedIn) : $placeUnsaved ? unsaved : failed ? notOpened(failed.book) : null;
     if ($signOutState === 'failed') {
       return {
         text: "Bard couldn't sign out completely. After a restart you may still be signed in. If this phone is full, free some space, then try again.",
@@ -59,10 +61,28 @@
         act: () => ctx()?.handover?.tryAgain(),
       };
     }
+    if ($placeUnsaved && failed?.unsavedIn === undefined) return unsaved; // the others say that it is saved
     // The newest first: `openFailed` is taken back when something stops the open book after that tap.
     if (failed) return notOpened(failed.book, failed.unsavedIn);
-    return stuck ? notOpened(stuck) : troubleOf($playerTrouble);
+    return (stuck ? notOpened(stuck) : troubleOf($playerTrouble)) ?? ($placeHeld ? held($placeHeld) : null);
   });
+
+  const unsaved: Notice = {
+    text: "Bard can't save your place on this device, so it may be lost when you close Bard. If the device is full, free some space, then try again.",
+    button: 'Try again',
+    act: () => ctx()?.controller.saveNow().catch(() => {}),
+  };
+
+  function held(why: 'late' | 'disk'): Notice {
+    return {
+      text:
+        why === 'disk'
+          ? "Your place is saved here, but this phone is too full for Bard to send it to your other devices. Free some space, then try again."
+          : "Your place is saved here, but Bard's player isn't answering, so your other devices don't get it yet. Bard keeps trying.",
+      button: 'Try again',
+      act: () => ctx()?.handover?.tryAgain(),
+    };
+  }
 
   function notOpened(book: Book, unsavedIn?: string): Notice {
     const text =
