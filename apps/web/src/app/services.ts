@@ -14,11 +14,11 @@ import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
 import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
-import { audioCoverId } from '../core/library/edits';
+import { audioCoverId, detailsId, editsOfBook, splitChange } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { dropUnpinned } from '../core/reading/ebookFiles';
-import { bookForEdit, type BookForEdit } from './bookForEdit';
+import { bookForEdit, type BookForEdit, type DetailField } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
@@ -32,7 +32,7 @@ import {
 } from '../ui/stores/app';
 
 export { ForgetOfflineError } from '../core/sync/syncEngine';
-export type { BookForEdit };
+export type { BookForEdit, DetailField };
 
 /** Plan 3.1: the player on this phone keeps the place still, so nothing may be deleted: it would come back. */
 export class PlaceAwayError extends Error {
@@ -313,7 +313,7 @@ export function createServices(ctx: AppContext): AppServices {
       const provisional = !!entry && needsReading(entry);
       const raw = books.unedited(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);
-      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: edits.all()[bookId], audioEdits: edits.all()[audioCoverId(bookId)], provisional });
+      return bookForEdit(bookId, { raw, shown: get(library), entry, edits: editsOfBook(edits.all(), bookId), audioEdits: edits.all()[audioCoverId(bookId)], provisional });
     },
 
     originalCover: (bookId) => ctx.books.originalCover(bookId),
@@ -329,7 +329,9 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     async saveBookEdit(bookId, change, cover) {
-      await ctx.edits.change(bookId, change, cover);
+      const { book, details } = splitChange(change);
+      await ctx.edits.change(bookId, book, cover);
+      if (details) await ctx.edits.change(detailsId(bookId), details);
       void ctx.syncEdits();
     },
 

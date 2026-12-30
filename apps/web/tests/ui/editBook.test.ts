@@ -44,6 +44,7 @@ function loaded(over: Partial<BookForEdit> = {}): BookForEdit {
     author: { original: 'Ann Author', current: 'Ann Author' },
     series: { original: null, current: { id: 'wood', title: 'Woodland' } },
     seriesIndex: { original: 2, current: 2 },
+    details: { description: { file: null, own: null }, narrator: { file: null, own: null }, genres: { file: null, own: null }, moods: { file: null, own: null }, year: { file: null, own: null } },
     coverEdited: false,
     seriesOptions: [
       { id: 'fan', label: 'Fantasy', title: 'Fantasy', topLevel: true },

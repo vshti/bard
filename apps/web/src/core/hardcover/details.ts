@@ -11,6 +11,9 @@ export interface Details {
   /** The most named first. */
   genres?: string[];
   moods?: string[];
+  title?: string;
+  author?: string;
+  inSeries?: { name: string; number?: number };
   /** "The Lantern Cycle, book 2". */
   series?: string;
   /** Of 5. */
@@ -54,11 +57,12 @@ const tagsOf = (v: unknown): string[] | undefined => {
   return tags.length > 0 ? [...new Set(tags)].slice(0, MOST_TAGS) : undefined;
 };
 
-function seriesOf(v: unknown): string | undefined {
+function seriesOf(v: unknown): Details['inSeries'] {
   const s = objectOf(v);
-  const name = textOf(objectOf(s.series).name);
+  const name = textOf(objectOf(s.series).name) || textOf(s.name);
   if (!name) return undefined;
-  return typeof s.position === 'number' && s.position > 0 ? `${name}, book ${s.position}` : name;
+  const n = s.position ?? s.number;
+  return { name, ...(typeof n === 'number' && Number.isFinite(n) && n > 0 ? { number: n } : {}) };
 }
 
 const ratingOf = (v: unknown): number | undefined => (typeof v === 'number' && v > 0 && v <= 5 ? v : undefined);
@@ -66,6 +70,17 @@ const words = (v: unknown): string[] | undefined => {
   const list = listOf(v).map(textOf).filter(Boolean);
   return list.length > 0 ? list : undefined;
 };
+
+const MOST_AUTHORS = 4;
+/** Those who wrote it: the others have a part of their own, such as Translator. */
+function authorOf(v: unknown): string | undefined {
+  const all = listOf(v).map(objectOf);
+  const names = all
+    .filter((c) => /^(author|writer)?$/i.test(textOf(c.contribution)))
+    .map((c) => textOf(objectOf(c.author).name))
+    .filter(Boolean);
+  return names.length > 0 ? [...new Set(names)].slice(0, MOST_AUTHORS).join(', ') : undefined;
+}
 
 function narratorsOf(v: unknown): string[] | undefined {
   const names = listOf(v)
@@ -76,30 +91,41 @@ function narratorsOf(v: unknown): string[] | undefined {
   return names.length > 0 ? [...new Set(names)].slice(0, MOST_NARRATORS) : undefined;
 }
 
+/** What is asked of a book. */
+export const BOOK_FIELDS = 'title cached_contributors description release_year rating ratings_count cached_tags cached_featured_series';
+
+/** `edition`: the version that was chosen, with its `cached_contributors`. */
+export function detailsFrom(book: unknown, edition: unknown, match: Pick<Details, 'bookId' | 'editionId'>, today: string): Details {
+  const b = objectOf(book);
+  const tags = objectOf(b.cached_tags);
+  const inSeries = seriesOf(b.cached_featured_series);
+  return known<Details>({
+    ...match,
+    description: plainText(b.description),
+    genres: tagsOf(tags.Genre),
+    moods: tagsOf(tags.Mood),
+    title: textOf(b.title),
+    author: authorOf(b.cached_contributors),
+    inSeries,
+    series: inSeries && (inSeries.number ? `${inSeries.name}, book ${inSeries.number}` : inSeries.name),
+    rating: ratingOf(b.rating),
+    ratings: numberOf(b.ratings_count),
+    year: numberOf(b.release_year),
+    narrators: narratorsOf(objectOf(edition).cached_contributors),
+    askedOn: today,
+  });
+}
+
 export async function detailsOf(ask: Ask, bookId: number, editionId: number | null, today: string, signal?: AbortSignal): Promise<Details> {
   const { books_by_pk: raw, editions } = await ask<{ books_by_pk?: unknown; editions?: unknown }>(
     `query BardDetails($book: Int!, $edition: Int!) {
-      books_by_pk(id: $book) { description release_year rating ratings_count cached_tags cached_featured_series }
+      books_by_pk(id: $book) { ${BOOK_FIELDS} }
       editions(where: { id: { _eq: $edition } }, limit: 1) { cached_contributors } }`,
     { book: bookId, edition: editionId ?? 0 },
     signal,
   );
   if (!raw) throw new HardcoverError('refused', 'Hardcover has no such book');
-  const b = objectOf(raw);
-  const tags = objectOf(b.cached_tags);
-  return known<Details>({
-    bookId,
-    editionId,
-    description: plainText(b.description),
-    genres: tagsOf(tags.Genre),
-    moods: tagsOf(tags.Mood),
-    series: seriesOf(b.cached_featured_series),
-    rating: ratingOf(b.rating),
-    ratings: numberOf(b.ratings_count),
-    year: numberOf(b.release_year),
-    narrators: narratorsOf(objectOf(listOf(editions)[0]).cached_contributors),
-    askedOn: today,
-  });
+  return detailsFrom(raw, listOf(editions)[0], { bookId, editionId }, today);
 }
 
 /** What was stored, which another version of Bard may have written. */
@@ -113,6 +139,9 @@ export function readDetails(v: unknown): Details | null {
     description: plainText(d.description),
     genres: words(d.genres),
     moods: words(d.moods),
+    title: textOf(d.title),
+    author: textOf(d.author),
+    inSeries: seriesOf(d.inSeries),
     series: textOf(d.series),
     rating: ratingOf(d.rating),
     ratings: numberOf(d.ratings),

@@ -146,6 +146,8 @@ export class FakeHardcover {
         return {
           books_by_pk: found
             ? {
+                title: found.document.title,
+                cached_contributors: [{ author: { name: (found.document.author_names as string[])[0] }, contribution: null }, { author: { name: 'Tom Translator' }, contribution: 'Translator' }],
                 description: `<p>${'A lamp, a long road, and somebody who knows the way. '.repeat(9)}</p><p>Then it gets dark.</p>`,
                 release_year: found.document.release_year,
                 rating: 4.2,

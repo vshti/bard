@@ -3,7 +3,7 @@
  * against an in-memory Drive that can fail and pause calls.
  */
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
-import { changeEdits, parseEdits, type BookEdits } from '../../../src/core/library/edits';
+import { changeEdits, detailsId, parseEdits, type BookEdits } from '../../../src/core/library/edits';
 import { bytesToBase64 } from '../../../src/core/library/covers';
 import { EditStore, type CoverImage } from '../../../src/core/sync/editStore';
 import type { AppDataStore } from '../../../src/core/sync/syncEngine';
@@ -445,6 +445,23 @@ describe('sync', () => {
     await done;
     warned(/sync failed/);
   });
+});
+
+test('what an older Bard kept of the details, which it cannot read, is read again', async () => {
+  const drive = new MemoryDrive();
+  const id = detailsId('b1');
+  const a = device(drive);
+  await a.store.change(id, { genres: { value: ['Fantasy'] }, year: { value: null } });
+  await a.store.sync();
+  const { version } = drive.files.get(`edits/${id}.json`)!;
+
+  const local = new MemoryKv();
+  local.map.set(`bard-edits/${id}`, { edits: { schemaVersion: 1, bookId: id }, remoteVersion: version, unsent: false });
+  drive.writes();
+  const b = device(drive, local);
+  await b.store.sync();
+  expect(b.store.all()[id]).toMatchObject({ genres: { value: ['Fantasy'] }, year: { value: null } });
+  expect(drive.writes()).toEqual([]);
 });
 
 describe('covers', () => {

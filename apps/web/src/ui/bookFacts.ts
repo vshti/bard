@@ -1,4 +1,5 @@
 /** Plan 7: what a book's details say. Pure, like `libraryView`. */
+import type { Details } from '../app/hardcover';
 import { isEbook, type Book, type DriveNode } from '../core/types';
 import type { IndexEntry } from '../core/library/index';
 import { addedAt } from './homeShelves';
@@ -14,6 +15,25 @@ export function pathIn(root: DriveNode, id: string): string[] | null {
     if (below) return [root.name, ...below];
   }
   return null;
+}
+
+export interface Said {
+  description: string;
+  narrator: string;
+  genres: string[];
+  moods: string[];
+  year: number | null;
+}
+/** What a book is about: what its files or the reader say of it, and else what Hardcover says. */
+export function saidOf(entry: Pick<IndexEntry, 'meta'> | undefined, details: Details | null | undefined): Said {
+  const { description, narrator, genres, moods, year } = entry?.meta ?? {};
+  return {
+    description: description ?? details?.description ?? '',
+    narrator: narrator ?? details?.narrators?.join(', ') ?? '',
+    genres: genres ?? details?.genres ?? [],
+    moods: moods ?? details?.moods ?? [],
+    year: year === undefined ? (details?.year ?? null) : year,
+  };
 }
 
 /** Of an ebook its narration; '' while it isn't known. */

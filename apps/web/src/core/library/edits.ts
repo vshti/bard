@@ -31,6 +31,13 @@ export interface BookEdits {
   cover?: Stamped<string>;
   /** `chapterKey` → name. */
   chapters?: Record<string, Stamped<string>>;
+  /** Only in the record of `detailsId`. '' and [] = none. */
+  description?: Stamped<string>;
+  narrator?: Stamped<string>;
+  genres?: Stamped<string[]>;
+  moods?: Stamped<string[]>;
+  /** null = none. */
+  year?: Stamped<number | null>;
 }
 
 /** `null` resets. A key that is absent is left alone. */
@@ -41,6 +48,11 @@ export interface EditChange {
   seriesIndex?: { value: number | null } | null;
   cover?: { value: string } | null;
   chapters?: Record<string, { value: string } | null>;
+  description?: { value: string } | null;
+  narrator?: { value: string } | null;
+  genres?: { value: string[] } | null;
+  moods?: { value: string[] } | null;
+  year?: { value: number | null } | null;
 }
 
 /** A chapter name applies only this close to its stored time, in the same file. */
@@ -54,6 +66,7 @@ const CHAPTER_TOLERANCE_MS = 1000;
 const LAST_MS = 8e15;
 
 const AUDIO = '!audio';
+const DETAILS = '!details';
 /**
  * Plan 4.3 Task 8: a narrated ebook's cover for listening has an edits record of its own under this id, with only
  * `cover` in it: an older Bard would drop a field it doesn't know, and leaves a record alone.
@@ -61,6 +74,33 @@ const AUDIO = '!audio';
 export const audioCoverId = (bookId: string): string => bookId + AUDIO;
 /** The book of a cover's id. */
 export const coverOwner = (id: string): string => (id.endsWith(AUDIO) ? id.slice(0, -AUDIO.length) : id);
+
+/**
+ * What a book is about has a record of its own too, for the same reason: under this id, with `DETAIL_FIELDS` in it and
+ * nothing else.
+ */
+export const detailsId = (bookId: string): string => bookId + DETAILS;
+export const DETAIL_FIELDS = ['description', 'narrator', 'genres', 'moods', 'year'] as const;
+
+/** A change to a book, by the records it goes to. */
+export function splitChange(change: EditChange): { book: EditChange; details: EditChange | null } {
+  const isDetail = ([name]: [string, unknown]): boolean => (DETAIL_FIELDS as readonly string[]).includes(name);
+  const all = Object.entries(change);
+  const details = all.filter(isDetail);
+  return { book: Object.fromEntries(all.filter((e) => !isDetail(e))), details: details.length > 0 ? Object.fromEntries(details) : null };
+}
+
+/** Both records of a book as one, to show it by. */
+export function editsOfBook(all: Record<string, BookEdits>, bookId: string): BookEdits | undefined {
+  const own = Object.hasOwn(all, bookId) ? all[bookId] : undefined;
+  const id = detailsId(bookId);
+  const details = Object.hasOwn(all, id) ? all[id] : undefined;
+  if (!details) return own;
+  return { ...own, ...Object.fromEntries(DETAIL_FIELDS.flatMap((name) => (details[name] ? [[name, details[name]]] : []))), schemaVersion: 1, bookId };
+}
+
+/** An older Bard stored it, which drops the fields it doesn't know. */
+export const isStripped = (e: BookEdits): boolean => e.bookId.endsWith(DETAILS) && !DETAIL_FIELDS.some((name) => e[name]);
 
 /** The file name of the edited cover, or '' when the original counts. */
 export function editedCover(edits: BookEdits | undefined): string {
@@ -84,6 +124,11 @@ function record(bookId: string, f: Fields): BookEdits {
     ...(f.chapters && {
       chapters: Object.fromEntries(Object.entries(f.chapters).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     }),
+    ...(f.description && { description: f.description }),
+    ...(f.narrator && { narrator: f.narrator }),
+    ...(f.genres && { genres: f.genres }),
+    ...(f.moods && { moods: f.moods }),
+    ...(f.year && { year: f.year }),
   };
 }
 
@@ -101,6 +146,7 @@ const isSeries: Check<SeriesRef | null> = (v): v is SeriesRef | null =>
   v === null || (isObject(v) && isText(v.id) && v.id !== '' && isName(v.title));
 const isNumber: Check<number | null> = (v): v is number | null =>
   v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0);
+const isList: Check<string[]> = (v): v is string[] => Array.isArray(v) && v.every(isName);
 const isCoverOf =
   (bookId: string): Check<string> =>
   (v): v is string =>
@@ -165,6 +211,11 @@ export function parseEdits(text: string): BookEdits | 'newer' | null {
     seriesIndex: readStamped(d.seriesIndex, isNumber),
     cover: readStamped(d.cover, isCoverOf(d.bookId)),
     chapters: chapters.length > 0 ? Object.fromEntries(chapters) : undefined,
+    description: readStamped(d.description, isText),
+    narrator: readStamped(d.narrator, isText),
+    genres: readStamped(d.genres, isList),
+    moods: readStamped(d.moods, isList),
+    year: readStamped(d.year, isNumber),
   });
 }
 
@@ -205,6 +256,11 @@ export function changeEdits(current: BookEdits | undefined, bookId: string, chan
     seriesIndex: stamp(current?.seriesIndex, change.seriesIndex, isNumber, 'number'),
     cover: stamp(current?.cover, change.cover, isCoverOf(bookId), 'cover'),
     chapters,
+    description: stamp(current?.description, change.description, isText, 'description'),
+    narrator: stamp(current?.narrator, change.narrator, isText, 'narrator'),
+    genres: stamp(current?.genres, change.genres, isList, 'genres'),
+    moods: stamp(current?.moods, change.moods, isList, 'moods'),
+    year: stamp(current?.year, change.year, isNumber, 'year'),
   });
 }
 
@@ -235,6 +291,11 @@ export function mergeEdits(a: BookEdits, b: BookEdits): BookEdits {
     seriesIndex: newer(a.seriesIndex, b.seriesIndex),
     cover: newer(a.cover, b.cover),
     chapters,
+    description: newer(a.description, b.description),
+    narrator: newer(a.narrator, b.narrator),
+    genres: newer(a.genres, b.genres),
+    moods: newer(a.moods, b.moods),
+    year: newer(a.year, b.year),
   });
 }
 
@@ -346,6 +407,11 @@ export function applyToEntry(raw: IndexEntry, edits: BookEdits | undefined, file
   if (seriesIndex) {
     if (seriesIndex.value !== null) meta.seriesIndex = seriesIndex.value;
     else delete meta.seriesIndex;
+  }
+  // Also when it is none: then what others say of the book doesn't take its place.
+  for (const name of DETAIL_FIELDS) {
+    const to = edited<unknown>(edits?.[name]);
+    if (to) Object.assign(meta, { [name]: to.value });
   }
 
   const follows = title !== undefined && chapterNamedAfterBook(raw, fileTitle) !== null;
