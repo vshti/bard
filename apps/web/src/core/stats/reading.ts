@@ -81,6 +81,11 @@ export class ReadRecorder {
     }
   }
 
+  /** The page was only looked at: whatever it was open for doesn't count. */
+  forget(nowMs: number): void {
+    this.fresh(0, 0, nowMs);
+  }
+
   close(nowMs: number): void {
     this.tick(nowMs);
     this.settle(this.from, this.to, LEAST_AT_END_MS);

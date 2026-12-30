@@ -64,3 +64,11 @@ test('scrolled a little at a time, no text and no second counts twice', () => {
   expect(given.reduce((sum, [, , secs]) => sum + secs, 0)).toBeCloseTo(72, 0);
   for (const [i, [from]] of given.entries()) if (i > 0) expect(from).toBe(given[i - 1]![1]);
 });
+
+test('a page that was only looked at does not count, and the next begins anew', () => {
+  pages.show(6000, 7200, 40 * SECOND, true);
+  pages.forget(100 * SECOND);
+  pages.show(0, 1200, 100 * SECOND, true);
+  pages.show(1200, 2400, 130 * SECOND, true);
+  expect(given).toEqual([[0, 1200, 40], [0, 1200, 30]]);
+});
