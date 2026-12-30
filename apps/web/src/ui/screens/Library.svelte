@@ -1,11 +1,11 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import type { LibraryState } from '../stores/app';
+import { readable } from 'svelte/store';
+import type { Link } from '../../app/hardcover';
 import {
   authState,
   continueBook,
   downloadedIds,
-  filterBooks,
   getAppContext,
   folderProblems,
   hasLibraryFolder,
@@ -19,74 +19,127 @@ import {
   progressByBook,
   knownTitles,
   unavailableIds,
-  type LibraryFilter,
 } from '../stores/app';
-import { isEbook } from '../../core/types';
-import { filterSeries } from '../libraryView';
+import {
+  chosenBooks,
+  chosenSeries,
+  EVERYTHING,
+  isFiltered,
+  LIBRARY_ORDER,
+  offered,
+  SORTS,
+  TAG_GROUPS,
+  toggleTag,
+  type BookTags,
+  type ChoiceState,
+  type LibraryChoice,
+  type ReadingStatus,
+} from '../libraryChoice';
+import { libraryChoice, librarySort } from '../stores/libraryChoice';
+import { saidOf } from '../bookFacts';
 import { homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
 import HomeShelf from '../components/HomeShelf.svelte';
 import PullToRefresh from '../components/PullToRefresh.svelte';
+import LibrarySheet from '../components/LibrarySheet.svelte';
 import Icon from '../icons/Icon.svelte';
 
 // Home / Library / Finished screens (mockup §2). Plan 1.2 Task 10 (L9): Home
 // is the hero plus shelves (plan 7; the library when nothing has been played);
-// Library is the full grid with filters and no hero. `finished` pins the
-// filter, and `asked` is the one in the address.
-let { mode = 'home', asked = undefined }: { mode?: 'home' | 'library' | 'finished'; asked?: LibraryFilter } = $props();
+// Library is the full grid with filters and no hero. `finished` begins with
+// that filter, and `asked` is the one in the address.
+let { mode = 'home', asked = undefined }: { mode?: 'home' | 'library' | 'finished'; asked?: ReadingStatus } = $props();
 
-const FILTERS: Array<{ id: LibraryFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'audiobooks', label: 'Audiobooks' },
-  { id: 'ebooks', label: 'Ebooks' },
-  { id: 'notStarted', label: 'Not started' },
-  { id: 'downloaded', label: 'Downloaded' },
-  { id: 'finished', label: 'Finished' },
-  // Plan 1.2 Task 10 (M11): Series is reachable below 900 px.
-  { id: 'series', label: 'Series' },
-];
+const KINDS = { audiobooks: 'Audiobooks', ebooks: 'Ebooks', narrated: 'Ebooks with narration' };
+const STATUSES: Record<ReadingStatus, string> = {
+  notStarted: 'Not started',
+  inProgress: 'In progress',
+  finished: 'Finished',
+  want: 'Want to read',
+  paused: 'Paused',
+  stopped: 'Did not finish',
+};
 
-let filterOverride = $state<LibraryFilter | null>(null);
 let query = $state('');
 let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 let refreshing = $state(false);
 
-// Home and Library are one component that stays: what was chosen before is not what the address asks for now.
+let sheetOpen = $state(false);
+/** Takes the focus from a button that goes when it is pressed. */
+let filterButton = $state<HTMLElement | null>(null);
+const linked = $derived(mode === 'finished' ? 'finished' : asked);
+/** Null: the Library's own choice, which stays. A link that asks for some books begins anew each time. */
+let ofLink = $state<LibraryChoice | null>(null);
 $effect.pre(() => {
-  if (!asked) return;
-  filterOverride = null;
-  query = '';
+  const status = linked;
+  ofLink = status ? { ...EVERYTHING, status } : null;
+  if (status) query = '';
 });
+// Home and Library are one component that stays: what was open there isn't here.
+$effect.pre(() => {
+  void mode;
+  sheetOpen = false;
+});
+const chosen = $derived(ofLink ?? $libraryChoice);
+function choose(c: LibraryChoice): void {
+  if (ofLink) ofLink = c;
+  else libraryChoice.set(c);
+}
 
-/** Plan 4.1 Task 6: with one kind of book there is nothing to choose, and a choice made before counts as All. */
-const bothKinds = $derived.by(() => {
-  const books = Object.values($shownLibrary.books);
-  return books.some(isEbook) && !books.every(isEbook);
+const hardcover = getAppContext()?.hardcover;
+const links = hardcover?.links ?? readable<Record<string, Link>>({});
+const tags = $derived.by(() => {
+  const out: Record<string, BookTags> = {};
+  for (const id of Object.keys($shownLibrary.books)) {
+    const there = hardcover?.stateOf($links[id], $progressByBook[id]);
+    const { genres, moods, year } = saidOf($indexEntries[id], there?.details);
+    out[id] = { genres, moods, year: year ?? undefined, rating: there?.details?.rating, shelf: there?.shelf?.status };
+  }
+  return out;
 });
-const isOffered = (id: LibraryFilter): boolean =>
-  id === 'audiobooks' || id === 'ebooks' ? bothKinds : id !== 'downloaded' || $platformHas.downloads;
-const chosen = $derived<LibraryFilter>(filterOverride ?? (mode === 'finished' ? 'finished' : (asked ?? 'all')));
-const filter = $derived<LibraryFilter>(isOffered(chosen) ? chosen : 'all');
 const libState = $derived({
   library: $shownLibrary,
   index: $indexEntries,
   progress: $progressByBook,
   downloaded: $downloadedIds,
-} satisfies LibraryState);
+  tags,
+} satisfies ChoiceState);
+const offers = $derived(offered(libState, chosen));
+/** What there is no button for doesn't count: with one kind of book there is nothing to choose. */
+const choice = $derived<LibraryChoice>({
+  ...chosen,
+  kind: chosen.kind && offers.kinds.includes(chosen.kind) ? chosen.kind : null,
+  downloaded: chosen.downloaded && $platformHas.downloads,
+});
+const filtered = $derived(isFiltered(choice));
 const isHome = $derived(mode === 'home');
 const showHero = $derived(isHome);
 const cont = $derived(showHero ? continueBook(libState) : undefined);
 const contEntry = $derived(cont ? $indexEntries[cont.id] : undefined);
 const contRecord = $derived(cont ? $progressByBook[cont.id] : undefined);
-const visible = $derived(filterBooks(libState, filter, query));
+const visible = $derived(chosenBooks(libState, choice, query, $librarySort));
 const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library }).filter((id) => !$hiddenBooks.has(id)) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
 const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id]));
 const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library) : []);
-const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
+const seriesIds = $derived(choice.series ? chosenSeries(libState, choice, query) : undefined);
+const counted = (n: number, what: string): string => `${n} ${what}`;
+const result = $derived(seriesIds ? counted(seriesIds.length, 'series') : counted(visible.length, visible.length === 1 ? 'book' : 'books'));
+const sortName = $derived.by(() => {
+  const s = SORTS.find(({ by }) => by === $librarySort.by);
+  return choice.series || !s?.ways ? '' : `${s.name}, ${s.ways[$librarySort.turned ? 1 : 0]}`;
+});
+/** Chosen in the sheet, where no button of the row shows it. */
+const picked = $derived.by(() => {
+  const out: Array<{ key: string; label: string; without: LibraryChoice }> = [];
+  if (choice.kind === 'narrated') out.push({ key: 'kind', label: KINDS.narrated, without: { ...choice, kind: null } });
+  if (choice.status === 'want' || choice.status === 'paused' || choice.status === 'stopped') out.push({ key: 'status', label: STATUSES[choice.status], without: { ...choice, status: null } });
+  for (const group of TAG_GROUPS) for (const tag of choice[group]) out.push({ key: `${group} ${tag}`, label: tag, without: toggleTag(choice, group, tag) });
+  return out;
+});
 const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
 const hasBooks = $derived(Object.keys($library.books).length > 0);
@@ -162,6 +215,10 @@ async function forget(id: string): Promise<void> {
 }
 </script>
 
+{#snippet chip(label: string, on: boolean, act: () => void)}
+  <button class={['chip', on ? 'active' : '']} aria-pressed={on} onclick={act}>{label}</button>
+{/snippet}
+
 <main class="library-screen">
   <PullToRefresh onRefresh={refresh} {busy}>
     {#if isOffline}
@@ -212,17 +269,46 @@ async function forget(id: string): Promise<void> {
       <div class="search-row">
         <label class="visually-hidden" for="library-search">Search books</label>
         <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
+        <button class="chip" bind:this={filterButton} onclick={() => (sheetOpen = true)} aria-haspopup="dialog" aria-label="Sort and filter"><Icon name="sliders" size={18} /></button>
         <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
       </div>
       <div class="chips">
-        {#each FILTERS.filter((f) => isOffered(f.id)) as f (f.id)}
-          <button
-            class={['chip', filter === f.id ? 'active' : '']}
-            aria-pressed={filter === f.id}
-            onclick={() => (filterOverride = f.id)}
-          >{f.label}</button>
+        {@render chip('All', !filtered && !choice.series, () => choose(EVERYTHING))}
+        {#each ['audiobooks', 'ebooks'] as const as kind (kind)}
+          {#if offers.kinds.includes(kind)}{@render chip(KINDS[kind], choice.kind === kind, () => choose({ ...choice, kind: choice.kind === kind ? null : kind }))}{/if}
         {/each}
+        {#each ['notStarted', 'inProgress', 'finished'] as const as status (status)}
+          {@render chip(STATUSES[status], choice.status === status, () => choose({ ...choice, status: choice.status === status ? null : status }))}
+        {/each}
+        {#if $platformHas.downloads}{@render chip('Downloaded', choice.downloaded, () => choose({ ...choice, downloaded: !choice.downloaded }))}{/if}
+        {@render chip('Series', choice.series, () => choose({ ...choice, series: !choice.series }))}
       </div>
+      {#if filtered || sortName}
+        <div class="library-chosen">
+          <span role="status">{[result, sortName].filter(Boolean).join(' · ')}</span>
+          {#each picked as p (p.key)}
+            <button class="pick" aria-label={`Remove ${p.label}`} onclick={() => (choose(p.without), filterButton?.focus())}>{p.label} <Icon name="close" size={12} /></button>
+          {/each}
+        </div>
+      {/if}
+      <LibrarySheet
+        open={sheetOpen}
+        {libState}
+        {choice}
+        sort={$librarySort}
+        kinds={offers.kinds.map((id) => ({ id, label: KINDS[id] }))}
+        statuses={offers.statuses.map((id) => ({ id, label: STATUSES[id] }))}
+        downloads={$platformHas.downloads}
+        {result}
+        onChoice={choose}
+        onSort={(s) => librarySort.set(s)}
+        onReset={() => {
+          // A link's page begins with what it asks for, and the order is the Library's.
+          choose(linked ? { ...EVERYTHING, status: linked } : EVERYTHING);
+          if (!linked) librarySort.set(LIBRARY_ORDER);
+        }}
+        onClose={() => (sheetOpen = false)}
+      />
 
       {#if nothingMatches}
         <p class="notice">
@@ -235,7 +321,7 @@ async function forget(id: string): Promise<void> {
       {#if seriesIds}
         <CoverGrid {seriesIds} />
       {:else}
-        <CoverGrid books={visible} shape={filter === 'ebooks' ? 'tall' : 'own'} grouped={filter === 'all' && query.trim() === ''} />
+        <CoverGrid books={visible} shape={choice.kind === 'ebooks' || choice.kind === 'narrated' ? 'tall' : 'own'} grouped={!filtered && $librarySort.by === 'library' && query.trim() === ''} />
       {/if}
     {/if}
 

@@ -3,7 +3,8 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeEpub, smilOf } from '../../src/dev/makeEpub';
-import { downloadStates, downloadedIds, filterBooks, indexEntries, library, progressByBook } from '../../src/ui/stores/app';
+import { chosenBooks, EVERYTHING, LIBRARY_ORDER } from '../../src/ui/libraryChoice';
+import { downloadStates, downloadedIds, indexEntries, library, progressByBook } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { Phone, rest, wait } from './androidPhone';
 import { bootDevice, newDevice } from './devices';
@@ -50,7 +51,7 @@ describe('on the web', () => {
     expect(size).toBeLessThan(SOUND);
     await ctx.downloads.download(book(), { narration: true }); // the web has no way to
     await vi.waitFor(() => expect(state()).toEqual({ state: 'done', bytes: size, textOnly: true }));
-    expect(filterBooks({ library: get(library), index: get(indexEntries), progress: get(progressByBook), downloaded: get(downloadedIds) }, 'downloaded', '').map((b) => b.id)).toEqual([TIDE]);
+    expect(chosenBooks({ tags: {}, library: get(library), index: get(indexEntries), progress: get(progressByBook), downloaded: get(downloadedIds) }, { ...EVERYTHING, downloaded: true }, '', LIBRARY_ORDER).map((b) => b.id)).toEqual([TIDE]);
     expect((await ctx.downloads.usage()).perBook).toEqual({ [TIDE]: size });
     await ctx.services.clearCache();
     drive.offline = true;

@@ -100,7 +100,6 @@ export {
   formatClock,
   sourcesFor,
   unavailableIds,
-  type LibraryFilter,
   type LibraryState,
 } from '../libraryView';
 /** @deprecated import from `src/app/device` */

@@ -38,7 +38,7 @@
       .sort((a, b) => naturalCompare(a.title, b.title)),
   );
   const toChoose = $derived(
-    choosing ? filterBooks({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, 'all', query) : [],
+    choosing ? filterBooks({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query) : [],
   );
   /** Another device may have hidden one meanwhile. */
   const picked = $derived(chosen.filter((id) => $shownLibrary.books[id]));
