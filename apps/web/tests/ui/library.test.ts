@@ -211,9 +211,9 @@ describe('continueBook', () => {
     expect(continueBook(state)).toBeUndefined();
   });
 
-  it('ignores books at their very start: never begun, or reset', () => {
+  it('ignores a book that was reset', () => {
     const state = makeState();
-    state.progress['wor'].bookPositionMs = 0;
+    Object.assign(state.progress['wor'], { partFileId: '', bookPositionMs: 0 });
     expect(continueBook(state)?.id).not.toBe('wor');
   });
 });
@@ -236,7 +236,7 @@ describe('filterBooks', () => {
   it('filters by download state and not-started state', () => {
     expect(filterBooks(makeState(), 'downloaded', '').map((b) => b.id)).toEqual(['tress']);
     const state = makeState();
-    state.progress['wor'].bookPositionMs = 0; // indexed but never started
+    Object.assign(state.progress['wor'], { partFileId: '', bookPositionMs: 0 }); // indexed but never started
     expect(filterBooks(state, 'notStarted', '').map((b) => b.id)).toEqual(['wor']);
   });
 });

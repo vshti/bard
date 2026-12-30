@@ -1,7 +1,6 @@
 <script lang="ts">
 import { onMount } from 'svelte';
 import type { LibraryState } from '../stores/app';
-import { isBegun } from '../libraryView';
 import {
   authState,
   continueBook,
@@ -11,6 +10,7 @@ import {
   folderProblems,
   hasLibraryFolder,
   indexEntries,
+  isReset,
   library,
   libraryFolders,
   libraryStatus,
@@ -83,7 +83,7 @@ const visible = $derived(filterBooks(libState, filter, query));
 const unavailable = $derived($library.rootId ? unavailableIds(libState) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
-const played = $derived(isHome && Object.keys($progressByBook).some((id) => $library.books[id] && isBegun($progressByBook[id])));
+const played = $derived(isHome && Object.keys($progressByBook).some((id) => $library.books[id] && !isReset($progressByBook[id])));
 const shelves = $derived(played ? homeShelves(libState, cont?.id, today) : []);
 const seriesIds = $derived(filter === 'series' ? filterSeries(libState, query) : undefined);
 const isOffline = $derived(offline || $libraryStatus === 'offline');

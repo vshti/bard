@@ -187,15 +187,26 @@ export function createServices(ctx: AppContext): AppServices {
   };
 
   /** Stores this place as the user's own choice, and brings the player there if it has the book. */
-  const goTo = async (bookId: string, place: FilePlace, finished: boolean): Promise<void> => {
+  const goTo = async (bookId: string, place: FilePlace, finished: boolean, over = false): Promise<void> => {
     const { controller, sync } = ctx;
     const { returns } = await sync.standing(bookId);
-    const record = await onceStored((stored: (r: ProgressRecord) => void) => sync.resolve(bookId, place, { asked: { returns }, mark: finished }, stored));
+    const record = await onceStored((stored: (r: ProgressRecord) => void) => sync.resolve(bookId, place, { asked: { returns }, mark: finished, over }, stored));
     await ctx.local.del(heldKey(bookId)); // else pages turned without a connection would bring it back
     const { opened } = controller;
-    // It is stored: a player that can't get there opens the book anew at the next tap.
-    if (controller.currentBookId === bookId && opened) await controller.openHere(opened.book, opened.entry, record).catch(() => {});
+    if (controller.currentBookId === bookId && opened) {
+      const isThere = await controller.openHere(opened.book, opened.entry, record).catch(() => false);
+      // It is stored. A player that stayed at the old place would go on there, so it loads the book anew.
+      if (!isThere && controller.currentBookId === bookId && !controller.isAt(record)) await controller.open(opened.book, opened.entry).catch(() => {});
+    }
     void ctx.requestFlush();
+  };
+
+  /** One reset or Undo at a time: a second tap must not take the first one's result for the place to come back to. */
+  let resets: Promise<unknown> = Promise.resolve();
+  const inTurn = (run: () => Promise<void>): Promise<void> => {
+    const turn = resets.then(run);
+    resets = turn.catch(() => {});
+    return turn;
   };
 
   const scanLibraryFolder = async (id: string): Promise<void> => {
@@ -228,25 +239,24 @@ export function createServices(ctx: AppContext): AppServices {
       void ctx.requestFlush();
     },
 
-    async resetProgress(bookId) {
-      const before = await stopAndFind(bookId);
-      if (!before) return;
-      await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false);
-      resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
-    },
+    resetProgress: (bookId) =>
+      inTurn(async () => {
+        const before = await stopAndFind(bookId);
+        if (!before) return;
+        await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false, true);
+        // From the start there is nothing to come back to, and an Undo that is still offered stays.
+        if (before.finished || before.place.bookPositionMs > 0) resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
+      }),
 
-    async undoReset() {
-      const done = get(resetDone);
-      if (!done) return;
-      resetDone.set(null);
-      try {
-        await stopAndFind(done.bookId);
-        await goTo(done.bookId, done.place, done.finished);
-      } catch (err) {
-        resetDone.update((now) => now ?? done);
-        throw err;
-      }
-    },
+    undoReset: () =>
+      inTurn(async () => {
+        const done = get(resetDone);
+        if (!done) return;
+        const now = await stopAndFind(done.bookId);
+        // Begun again meanwhile, here or on another device: that place is newer, and stays.
+        if (now && !now.finished && now.place.bookPositionMs <= 0) await goTo(done.bookId, done.place, done.finished);
+        resetDone.update((shown) => (shown === done ? null : shown));
+      }),
 
     chooseConflict: (choice) => ctx.controller.chooseEntry(choice),
 

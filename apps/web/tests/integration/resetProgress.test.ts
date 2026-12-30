@@ -86,7 +86,7 @@ it('Undo brings back the place and the finished mark', async () => {
 });
 
 /** B was reset without a connection, while Drive has older listening of A, or a finished mark. */
-it.each([[{}, 'follows'], [{ finished: true }, 'follows'], [ASK, 'asks']])('a reset without a connection wins over older listening elsewhere (%o, %s)', async (more) => {
+it.each<[object, string]>([[{}, 'follows'], [{ finished: true }, 'follows'], [ASK, 'asks']])('a reset without a connection wins over older listening elsewhere (%o, %s)', async (more) => {
   const b = newDevice('B');
   setTime('09:00');
   await listen(await boot(b), 10 * MIN);
@@ -127,6 +127,68 @@ it('listening elsewhere after a reset without a connection still counts', async 
   const again = await boot(b);
   await open(again);
   expect(place()).toBe(50 * MIN);
+});
+
+it('begun anew without a connection after the reset, the old place elsewhere still does not come back', async () => {
+  const b = newDevice('B');
+  setTime('09:00');
+  await listen(await boot(b), 10 * MIN);
+  setTime('10:00');
+  await listen(await boot(newDevice('A')), 40 * MIN);
+  drive.offline = true;
+  setTime('11:00');
+  const app = await boot(b, ASK);
+  await app.ctx.services.resetProgress(BOOK);
+  setTime('11:10');
+  await open(app);
+  await app.ctx.controller.seekBook(MIN);
+  await app.ctx.controller.saveNow();
+  drive.offline = false;
+  await app.ctx.sync.flush();
+  expect(remoteRecord(drive)).toMatchObject({ bookPositionMs: MIN });
+  expect(remoteRecord(drive)!.pendingConflict ?? []).toEqual([]);
+});
+
+it('Undo never takes the place of later listening elsewhere', async () => {
+  setTime('10:00');
+  const app = await boot(newDevice('A'));
+  await listen(app, 40 * MIN);
+  setTime('10:10');
+  await app.ctx.services.resetProgress(BOOK);
+  await app.ctx.sync.flush();
+  const at = '2026-12-21T10:10:20.000Z';
+  drive.writeAppData(`progress/${BOOK}.json`, JSON.stringify({ ...remoteRecord(drive)!, ...placeAt(5 * MIN), deviceId: 'dev-b', deviceName: 'B', updatedAt: at, listenedAt: at }));
+  clock += 25_000;
+  await app.ctx.services.undoReset();
+  await app.ctx.sync.flush();
+  expect(get(resetDone)).toBeNull();
+  expect(remoteRecord(drive)).toMatchObject({ bookPositionMs: 5 * MIN, deviceId: 'dev-b' });
+});
+
+it('a second tap keeps the way back, and another speed keeps the reset', async () => {
+  setTime('10:00');
+  const app = await boot(newDevice('A'));
+  await listen(app, 40 * MIN);
+  setTime('10:10');
+  await Promise.all([app.ctx.services.resetProgress(BOOK), app.ctx.services.resetProgress(BOOK)]);
+  expect(get(resetDone)).toMatchObject({ place: { bookPositionMs: 40 * MIN } });
+  await app.ctx.controller.setSpeed(1.5);
+  await app.ctx.controller.saveNow();
+  await app.ctx.sync.flush();
+  expect(isReset(shown())).toBe(true);
+  expect(remoteRecord(drive)).toMatchObject({ speed: 1.5, partFileId: '' });
+  await app.ctx.services.undoReset();
+  expect(place()).toBe(40 * MIN);
+});
+
+it('a player that cannot go to the start loads the book anew there', async () => {
+  setTime('10:00');
+  const app = await boot(newDevice('A'));
+  await listen(app, 40 * MIN);
+  setTime('10:10');
+  vi.spyOn(app.ctx.controller, 'openHere').mockResolvedValueOnce(false);
+  await app.ctx.services.resetProgress(BOOK);
+  expect(place()).toBe(0);
 });
 
 it('a page that was turned without a connection does not come back either; a book never begun has nothing to reset', async () => {

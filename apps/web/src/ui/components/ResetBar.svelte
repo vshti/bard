@@ -10,6 +10,7 @@
 
   $effect(() => {
     const shown = $resetDone;
+    failed = false;
     if (!shown) return;
     const timer = setTimeout(() => resetDone.update((now) => (now === shown ? null : now)), SHOWN_MS);
     return () => clearTimeout(timer);

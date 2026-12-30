@@ -30,7 +30,7 @@ beforeEach(() => {
     top: [{ type: 'series', id: 's' }, { type: 'book', id: 'a' }, { type: 'book', id: 'c' }],
   } as never);
   indexEntries.set({ c: { bookId: 'c', parts: [], chapters: [], meta: { author: 'Bram Stoker', narrator: 'Karen Savage' } } } as never);
-  progressByBook.set({ c: { bookId: 'c', bookPositionMs: 5, updatedAt: '2026-12-01T00:00:00Z', finished: false } } as never);
+  progressByBook.set({ c: { bookId: 'c', updatedAt: '2026-12-01T00:00:00Z', finished: false } } as never);
 });
 afterEach(cleanup);
 

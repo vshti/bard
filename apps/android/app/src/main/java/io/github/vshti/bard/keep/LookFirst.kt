@@ -110,7 +110,8 @@ private fun weigh(state: Stored, found: Remote): Look {
     val here = state.here
     // This phone's own place needs not be among them: it is weighed by its time below.
     val latest = pickLatest(PendingOpenResult.Conflict(placesIn(record)), handoff.device.id, book).latest
-    if (latest.partFileId == "") return Look.Stay // only marked, never listened to
+    // Only marked, never listened to. With a time it was reset, and the start of the book is a place like any other.
+    if (latest.partFileId == "" && timeOf(latest.listenedAt) <= 0) return Look.Stay
 
     val chosen = handoff.goTo?.takeIf { state.followed }
     if (chosen != null && (here == null || !samePlace(here, chosen, book))) {

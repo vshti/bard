@@ -31,6 +31,7 @@ for (const from of ['menu', 'details'] as const) {
     await expect(bar).toContainText(`${title} is back to not started`);
     await expect(page.locator('.sheet')).toHaveCount(0);
     await expect(tile).toHaveAccessibleName(/Not started/);
+    await expect(tile.locator('.ring')).toHaveCount(0);
     const box = (await bar.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);

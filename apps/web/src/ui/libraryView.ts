@@ -12,7 +12,7 @@ import type { ProgressRecord } from '../core/sync/records';
 import type { AudioFile } from '../core/reading/narration';
 import { chapterFileId } from '../core/reading/units';
 import type { PlaySource } from '../platform/types';
-import { placeMs } from './stores/place';
+import { isReset, placeMs } from './stores/place';
 
 /** `h:mm:ss`, omitting the hour when zero: 20 s → "0:20", 75 s → "1:15". */
 export function formatClock(ms: number): string {
@@ -244,7 +244,7 @@ export function filterSeries(state: LibraryState, query: string): string[] {
 export function quickSearch(state: LibraryState, query: string): { series: string[]; books: Book[] } {
   const q = query.trim().toLowerCase();
   if (!q) {
-    const played = Object.values(state.progress).filter((r) => isInUse(state, r) && isBegun(r));
+    const played = Object.values(state.progress).filter((r) => isInUse(state, r) && !isReset(r));
     played.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
     return { series: [], books: played.slice(0, 6).map((r) => state.library.books[r.bookId]!) };
   }
@@ -273,11 +273,11 @@ function isInUse(state: LibraryState, rec: ProgressRecord): boolean {
   return state.library.books[rec.bookId] !== undefined;
 }
 
-/** The book to resume: most recently updated unfinished record of a begun book still in the library (mockup §2 hero). */
+/** The book to resume: most recently updated unfinished record of a book still in the library, and not reset since (mockup §2 hero). */
 export function continueBook(state: LibraryState): Book | undefined {
   let best: ProgressRecord | undefined;
   for (const rec of Object.values(state.progress)) {
-    if (rec.finished || !isBegun(rec)) continue;
+    if (rec.finished || isReset(rec)) continue;
     if (!isInUse(state, rec)) continue;
     if (!best || rec.updatedAt > best.updatedAt) best = rec;
   }

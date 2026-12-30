@@ -135,14 +135,19 @@
     });
   }
   let resetError = $state('');
+  let resetting = $state(false);
   /** The sheet stays until it is done, and then makes way for the bar with Undo. */
   async function reset(bookId: string): Promise<void> {
+    if (resetting) return;
+    resetting = true;
     resetError = '';
     try {
       await getAppContext()?.services.resetProgress(bookId);
       if (id === bookId) close();
     } catch {
       resetError = "Couldn't reset this book. Try again.";
+    } finally {
+      resetting = false;
     }
   }
   /** Its page has the place then, and would store it again. */
@@ -214,7 +219,7 @@
         {/if}
         <button onclick={() => toEdit(book.id)}><Icon name="edit" size={16} /> Edit</button>
         {#if isBegun(record) && !isRead}
-          <button onclick={() => void reset(book.id)}><Icon name="refresh" size={16} /> Reset progress</button>
+          <button disabled={resetting} onclick={() => void reset(book.id)}><Icon name="refresh" size={16} /> {resetting ? 'Resetting…' : 'Reset progress'}</button>
         {/if}
       </div>
 
