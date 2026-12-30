@@ -100,6 +100,8 @@ export interface Handoff {
   forgottenAt: number | null;
   speed: number;
   sleep: { kind: 'minutes'; endsAtMs: number } | { kind: 'endOfChapter' } | null;
+  /** Plan 6.2: with a sleep timer, where it was set and where somebody last did anything. */
+  awake?: NativeAwake | null;
   settings: {
     skipBackMs: number;
     skipForwardMs: number;
@@ -163,6 +165,8 @@ export interface NativeReturn {
     sleep: Handoff['sleep'];
     pausedAtMs: number | null;
     lookedAtMs: number | null;
+    /** As in the hand-off. */
+    awake?: NativeAwake | null;
   } | null;
 }
 
@@ -370,6 +374,7 @@ export interface NativeNap {
   touched: NativeSpot;
   stopped: NativeSpot;
 }
+export type NativeAwake = Pick<NativeNap, 'set' | 'touched'>;
 export interface NativeSpot {
   fileId: string;
   offsetMs: number;

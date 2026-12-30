@@ -147,6 +147,16 @@ it('a drag, a second finger and a lost touch end it', () => {
   expect(onRelease).toHaveBeenCalledTimes(2);
 });
 
+it.each([['blur', () => window.dispatchEvent(new Event('blur'))], ['the screen going off', () => document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))]])('%s ends it', (_, leaves) => {
+  send('pointerdown', 350);
+  wait(700);
+  expect(onHold).toHaveBeenCalledTimes(1);
+  leaves();
+  expect(onRelease).toHaveBeenCalledTimes(1);
+  send('pointerup', 350);
+  expect(onRelease).toHaveBeenCalledTimes(1);
+});
+
 it('nothing is released that was not taken', () => {
   onHold.mockReturnValueOnce(false);
   send('pointerdown', 350);

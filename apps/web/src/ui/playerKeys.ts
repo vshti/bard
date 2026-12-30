@@ -14,6 +14,7 @@ const VOLUME_STEP = 0.05;
 /** Menus, sheets and questions have the keys while they are open. */
 const OVER = '[role="dialog"], [role="alertdialog"], [role="menu"], .sheet, .popover, .drawer';
 /** These have a use of their own for these keys. */
+/** `data-own-arrows`: a slider that keeps the arrows also when it was only clicked, as they would do something else. */
 const OWN_KEYS = 'input:not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tab"]';
 
 export function installPlayerKeys(ctx: Pick<AppContext, 'controller'>, isElsewhere: () => boolean): () => void {
@@ -57,6 +58,7 @@ export function installPlayerKeys(ctx: Pick<AppContext, 'controller'>, isElsewhe
     if ((phase !== 'closed' && phase !== 'open') || document.querySelector(OVER)) return;
     const at = e.target instanceof HTMLElement ? e.target : null;
     if (at?.closest(OWN_KEYS)) return;
+    if (e.key !== ' ' && at?.closest('[data-own-arrows]')) return;
     // What was reached by the keyboard keeps its keys. A button that was clicked only has the focus left over.
     const control = at?.closest<HTMLElement>(e.key === ' ' ? 'button, summary, [role="button"], input' : 'input') ?? null;
     if (control && tabs) return;

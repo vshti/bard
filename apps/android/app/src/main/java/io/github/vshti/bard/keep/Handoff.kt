@@ -58,6 +58,16 @@ sealed interface Sleep {
     data object EndOfChapter : Sleep
 }
 
+/** A time in one of a book's files. */
+data class FileSpot(val fileId: String, val offsetMs: Long) {
+    fun toJson(): JSONObject = JSONObject().put("fileId", fileId).put("offsetMs", offsetMs)
+}
+
+/** Plan 6.2: with a sleep timer, where it was [set], and where somebody last [touched] anything. */
+data class Awake(val set: FileSpot, val touched: FileSpot) {
+    fun toJson(): JSONObject = JSONObject().put("set", set.toJson()).put("touched", touched.toJson())
+}
+
 /** What the listener chose for this phone. */
 data class PhoneSettings(
     val resumeAfterCall: Boolean,
@@ -111,6 +121,7 @@ data class Handoff(
     val speed: Double,
     val sleep: Sleep?,
     val settings: HandedSettings,
+    val awake: Awake? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("v", 1)
@@ -137,6 +148,7 @@ data class Handoff(
         .put("forgottenAt", forgottenAt.orNull())
         .put("speed", speed)
         .put("sleep", sleep.toJson())
+        .also { json -> awake?.let { json.put("awake", it.toJson()) } }
         .put(
             "settings",
             JSONObject().put("skipBackMs", settings.skipBackMs).put("skipForwardMs", settings.skipForwardMs)
@@ -200,11 +212,13 @@ data class Live(
     val sleep: Sleep?,
     val pausedAtMs: Long?,
     val lookedAtMs: Long?,
+    val awake: Awake? = null,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("fileIds", JSONArray(fileIds)).put("partIndex", partIndex).put("offsetMs", offsetMs)
         .put("playing", playing).put("speed", speed).put("finished", finished).put("sleep", sleep.toJson())
         .put("pausedAtMs", pausedAtMs.orNull()).put("lookedAtMs", lookedAtMs.orNull())
+        .also { json -> awake?.let { json.put("awake", it.toJson()) } }
 }
 
 data class NativeReturn(
@@ -329,6 +343,8 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
                 flag("followLastPosition"), flag("resumeAfterCall"), flag("pauseOnUnplug"),
             )
         },
+        // What an older Bard stored has none.
+        awake = orNull("awake") { name -> inner(name).run { Awake(spot("set"), spot("touched")) } },
     )
 }
 
@@ -338,6 +354,8 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
 /** What an older Bard stored has no `shake`. */
 internal fun phoneOf(from: Reader): PhoneSettings =
     from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug"), orNull("shake") { flag(it) } ?: true) }
+
+private fun Reader.spot(name: String): FileSpot = inner(name).run { FileSpot(id("fileId"), ms("offsetMs")) }
 
 internal fun keptOf(from: Reader): KeptPlace = from.run {
     KeptPlace(

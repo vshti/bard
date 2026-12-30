@@ -20,6 +20,9 @@
   let words = $state.raw<Record<number, string>>({});
   let problem = $state('');
   let list = $state<HTMLElement | null>(null);
+  /** Not while the listener reads further up. */
+  let follows = true;
+  let top = 0;
 
   $effect(() => {
     const id = bookId;
@@ -27,15 +30,17 @@
     words = {};
     problem = '';
     to = -1;
+    follows = true;
     if (!ctx || !id) return;
     ctx.reading.narrationOf(id).then((n) => {
       if (id === bookId) narration = n;
-    }, failed);
+    }, failedFor(id));
   });
 
-  function failed(err: unknown): void {
+  const failedFor = (id: string) => (err: unknown): void => {
+    if (id !== bookId) return;
     problem = err instanceof UnreadableError && err.why === 'offline' ? 'The text needs a connection.' : "Bard can't read the text of this book.";
-  }
+  };
 
   /** Where the voice is. */
   $effect(() => {
@@ -66,36 +71,56 @@
       if (id !== bookId) return;
       problem = '';
       words = { ...words, ...Object.fromEntries(missing.map((s, i) => [s.index, found[i]!])) };
-    }, failed);
+    }, failedFor(id));
   });
+
+  const current = (): Element | null => list?.querySelector('[aria-current="true"]') ?? null;
+  const hasNow = $derived(words[now] !== undefined);
+  const hasWords = $derived(shown.some((s) => words[s.index]));
 
   // The newest is at the end, where the eye starts.
   $effect(() => {
     void now;
-    void words;
-    void tick().then(() => list?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' }));
+    if (hasNow) void tick().then(() => follows && current()?.scrollIntoView?.({ block: 'nearest' }));
   });
 
+  function onScroll(): void {
+    const at = current()?.getBoundingClientRect();
+    const box = list?.getBoundingClientRect();
+    if (!list || !at || !box) return;
+    // Back down at what is spoken, it goes along again.
+    const isDown = list.scrollTop > top;
+    top = list.scrollTop;
+    follows = (isDown || follows) && at.top < box.bottom && at.bottom > box.top;
+  }
+
+  /** They come in at the top, and that is where they are looked for. */
+  function earlier(): void {
+    from = Math.max(0, from - BEFORE);
+    follows = false;
+    if (list) list.scrollTop = 0;
+  }
+
   function sayAgain(s: Sentence): void {
+    follows = true;
     if (ctx && narration) void ctx.controller.seekPlace(narration.placeOf(s));
   }
 
 </script>
 
-<div class="just-said" bind:this={list}>
+<div class="just-said" bind:this={list} onscroll={onScroll}>
   {#if problem}
     <p class="sheet-note" role="status">{problem}</p>
   {:else}
-    {#if from > 0 && shown.length > 0}
-      <button class="said-earlier" onclick={() => (from = Math.max(0, from - BEFORE))}>Earlier</button>
+    {#if from > 0 && hasWords}
+      <button class="said-earlier" onclick={earlier}>Earlier</button>
     {/if}
     {#each shown as s (s.index)}
       {#if words[s.index]}
         <button class="said" aria-current={s.index === now} onclick={() => sayAgain(s)}>{words[s.index]}</button>
       {/if}
-    {:else}
-      <p class="sheet-note">Getting the text…</p>
     {/each}
+    {#if !hasWords}<p class="sheet-note">Getting the text…</p>{/if}
   {/if}
 </div>
-{#if !problem && shown.length > 0}<p class="sheet-note">Tap a sentence to hear it again</p>{/if}
+{#if !problem && hasWords}<p class="sheet-note">Tap a sentence to hear it again</p>{/if}

@@ -66,6 +66,16 @@ const restarted = (kv: Kv) => device(drive, 'phone', { kv });
 
 const saves = (d: Phone) => vi.spyOn(d.sync, 'save');
 
+test('a timer that was set natively brings where it was set', async () => {
+  const d = await phone();
+  await d.controller.detach();
+  const awake = { set: { fileId: 'f1', offsetMs: 3 * MIN }, touched: { fileId: 'f1', offsetMs: 5 * MIN } };
+  const sleep = { kind: 'minutes' as const, endsAtMs: Date.now() + 10 * MIN };
+  const rest = await d.controller.attach(TITLED, real(THREE), live({ playing: true, sleep, awake }));
+  await rest?.();
+  expect(d.controller.session?.awake?.set).toMatchObject({ partFileId: 'f1', partOffsetMs: 3 * MIN });
+});
+
 describe('detach', () => {
   test('stores the last place first, then nothing more, whatever the player says for 10 minutes', async () => {
     const d = await phone();

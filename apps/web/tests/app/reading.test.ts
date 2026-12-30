@@ -204,6 +204,20 @@ describe('the narration', () => {
     expect(await why(bench.reading.wordsOf('other', all))).toBe('gone');
   });
 
+  it('words of a chapter that was read are there without reading it again', async () => {
+    await set(TOLD);
+    const n = await bench.reading.narrationOf('b');
+    await bench.reading.wordsOf('b', [n.sentence(1)!]);
+    const parse = vi.spyOn(DOMParser.prototype, 'parseFromString');
+    const get = vi.spyOn(bench.local, 'get');
+    expect(await bench.reading.wordsOf('b', [n.sentence(2)!])).toEqual(['Last words.']);
+    expect(parse).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect(await bench.reading.wordsOf('b', [n.sentence(0)!])).toEqual(['First words.']);
+    expect(parse).toHaveBeenCalled();
+    parse.mockRestore();
+  });
+
   it('of a book without one: silent', async () => {
     await set();
     expect(await why(bench.reading.narrationOf('b'))).toBe('silent');

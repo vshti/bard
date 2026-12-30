@@ -394,21 +394,32 @@ export function createReading(deps: ReadingDeps): Reading {
     return mine.coming;
   }
 
+  /** Plan 6.3: the voice asks for a sentence every few seconds, out of the same chapter. */
+  let said: { key: string; files: Promise<EbookFiles>; bodies: Map<number, Promise<Element>> } | null = null;
+  const BODIES = 2;
+
   async function wordsOf(bookId: string, sentences: Sentence[]): Promise<string[]> {
     const narration = await narrationOf(bookId);
     const book = deps.rawBook(bookId);
     if (!book?.epub) throw new UnreadableError('gone');
     try {
-      const mine = open?.bookId === bookId && partsKeyOf(open.found.book) === keyOf(bookId) ? open.found.files : null;
-      const files = mine ?? (await openEbookFiles({ local: deps.local, reader: readerOf(book.epub.fileId), now: deps.now }, { id: bookId, key: partsKeyOf(book) }));
-      const bodies = new Map<number, Promise<Element>>();
+      const key = `${bookId} ${keyOf(bookId)}`;
+      if (said?.key !== key) {
+        const mine = open?.bookId === bookId && partsKeyOf(open.found.book) === keyOf(bookId) ? open.found.files : null;
+        const files = mine ?? openEbookFiles({ local: deps.local, reader: readerOf(book.epub.fileId), now: deps.now }, { id: bookId, key: partsKeyOf(book) });
+        said = { key, files: Promise.resolve(files), bodies: new Map() };
+      }
+      const { files, bodies } = said;
       const bodyOf = (chapter: number): Promise<Element> => {
-        const body = bodies.get(chapter) ?? chapterBody(files, narration.table.chapters[chapter]!.path);
-        bodies.set(chapter, body);
+        const body = bodies.get(chapter) ?? files.then((f) => chapterBody(f, narration.table.chapters[chapter]!.path));
+        bodies.delete(chapter);
+        bodies.set(chapter, body); // the last used is at the end
+        for (const old of [...bodies.keys()].slice(0, -BODIES)) bodies.delete(old);
         return body;
       };
       return await Promise.all(sentences.map(async ({ place, units }) => textIn(await bodyOf(place.chapter), place.unit, place.unit + units)));
     } catch (err) {
+      said = null; // to be tried again
       throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
     }
   }
