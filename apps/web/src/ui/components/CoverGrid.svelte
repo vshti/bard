@@ -3,7 +3,7 @@
   import {
     downloadedIds,
     getAppContext,
-    library,
+    shownLibrary,
     openAndShow,
     progressByBook,
   } from '../stores/app';
@@ -57,7 +57,7 @@
   }
 
   // NOTE: the derived value below must reference `grouped`, `books`
-  // and `$library` directly — Svelte only tracks identifiers inside the
+  // and `$shownLibrary` directly — Svelte only tracks identifiers inside the
   // expression, not what a helper function reads.
   // Plan 1.2 Task 10 (owner report): a series tile counts every book beneath
   // it, at any depth, and takes the first one's cover.
@@ -94,7 +94,7 @@
   }
 
   const tiles = $derived(
-    seriesIds ? seriesTiles($library, seriesIds) : grouped ? groupTiles($library) : flatTiles(books),
+    seriesIds ? seriesTiles($shownLibrary, seriesIds) : grouped ? groupTiles($shownLibrary) : flatTiles(books),
   );
 
   function openBook(book: Book): Promise<void> {
@@ -131,7 +131,7 @@
   }
 
   function seriesMenu(id: string, el?: HTMLElement): void {
-    const s = $library.series[id];
+    const s = $shownLibrary.series[id];
     if (s) {
       menuSeries = s;
       anchorEl = el ?? null;
@@ -152,7 +152,7 @@
     closeMenu();
   });
 
-  const menuSeriesObj = $derived(menuSeries ? $library.series[menuSeries.id] : undefined);
+  const menuSeriesObj = $derived(menuSeries ? $shownLibrary.series[menuSeries.id] : undefined);
 </script>
 
 <div class={notes ? 'shelf-row' : ['grid', shape === 'tall' && 'grid-tall']} bind:this={row} onscroll={onScroll}>
@@ -191,7 +191,7 @@
   {#if menuBook}
     <BookMenu
       book={menuBook}
-      series={menuBook.seriesId ? $library.series[menuBook.seriesId] : undefined}
+      series={menuBook.seriesId ? $shownLibrary.series[menuBook.seriesId] : undefined}
       downloaded={$downloadedIds.has(menuBook.id)}
       finished={$progressByBook[menuBook.id]?.finished ?? false}
       onClose={closeMenu}

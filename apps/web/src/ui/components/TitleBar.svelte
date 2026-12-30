@@ -2,7 +2,7 @@
   // Plan 2.3: the title bar of the Windows app, which the page draws itself: back and forward, the search (Ctrl+K,
   // or Ctrl+F), and the buttons of the window. It lies over everything. Mockup: platforms.html, Windows 1.
   import type { Desktop } from '../../platform/types';
-  import { downloadedIds, indexEntries, library, openAndShow, progressByBook, type Book } from '../stores/app';
+  import { downloadedIds, indexEntries, shownLibrary, openAndShow, progressByBook, type Book } from '../stores/app';
   import { APP_NAME } from '../constants';
   import Icon from '../icons/Icon.svelte';
   import { bookStatusText, quickSearch, seriesCountText, seriesSummary } from '../libraryView';
@@ -39,7 +39,7 @@
   });
 
   const found = $derived(
-    open ? quickSearch({ library: $library, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query) : { series: [], books: [] },
+    open ? quickSearch({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query) : { series: [], books: [] },
   );
   const hits = $derived<Hit[]>([
     ...found.series.map((id) => ({ key: `series:${id}`, kind: 'series' as const, id })),
@@ -147,8 +147,8 @@
             <div class={['hit', hit === active && 'active']} id={`found-${hit.key}`} role="option" tabindex="-1" aria-selected={hit === active} onmousemove={() => (at = i)} onclick={() => choose(hit)}>
               {#if hit.kind === 'series'}
                 <span class="hit-icon"><Icon name="series" size={20} /></span>
-                <span class="hit-name">{$library.series[hit.id]?.title}</span>
-                <span class="hit-more">{seriesCountText(seriesSummary($library, hit.id))}</span>
+                <span class="hit-name">{$shownLibrary.series[hit.id]?.title}</span>
+                <span class="hit-more">{seriesCountText(seriesSummary($shownLibrary, hit.id))}</span>
               {:else}
                 <CoverArt bookId={hit.book.id} title={hit.book.title} class="hit-cover" />
                 <span class="hit-name">{hit.book.title}{#if $indexEntries[hit.book.id]?.meta?.author}<small>{$indexEntries[hit.book.id]!.meta!.author}</small>{/if}</span>

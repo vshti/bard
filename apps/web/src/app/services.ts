@@ -24,6 +24,7 @@ import {
   controllerState,
   folderProblems,
   folderScans,
+  justHidden,
   library,
   progressByBook,
   signOutState,
@@ -119,6 +120,11 @@ export interface AppServices {
   saveBookEdit(bookId: string, change: EditChange, cover?: CoverImage): Promise<void>;
   /** Plan 4.3 Task 8: the cover for listening to a narrated ebook, in the same way. Null: the book's own again. */
   saveAudioCover(bookId: string, cover: CoverImage | null): Promise<void>;
+  /**
+   * Hides these books on all devices, or brings them back. Resolves once that is stored on this device and shows; rejects,
+   * with nothing changed, when it can't be. One that plays is paused, as no control is left; `justHidden` offers Undo.
+   */
+  setHidden(bookIds: string[], hidden: boolean): Promise<void>;
 }
 
 /** The browser's own, also in the demo: the injected one is for Drive. */
@@ -336,6 +342,15 @@ export function createServices(ctx: AppContext): AppServices {
     async saveAudioCover(bookId, cover) {
       await ctx.edits.change(audioCoverId(bookId), cover ? {} : { cover: null }, cover ?? undefined);
       void ctx.syncEdits();
+    },
+
+    async setHidden(bookIds, hidden) {
+      const title = get(library).books[bookIds[0] ?? '']?.title ?? 'This book';
+      await ctx.hidden.change(bookIds, hidden);
+      justHidden.set(hidden && bookIds.length > 0 ? { ids: bookIds, what: bookIds.length === 1 ? `“${title}” is` : `${bookIds.length} books are` } : null);
+      void ctx.syncEdits();
+      const open = ctx.controller.currentBookId;
+      if (hidden && open !== null && bookIds.includes(open)) await ctx.controller.pausePlaying().catch(() => {});
     },
   };
 }

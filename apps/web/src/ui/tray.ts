@@ -3,11 +3,11 @@ import { derived, get, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayNow } from '../platform/types';
 import { trayLines } from './trayLines';
 import { chapterBounds } from './progress';
-import { controllerState, coverUrls, heardCover, indexEntries, library, settings, type AppContext } from './stores/app';
+import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, settings, type AppContext } from './stores/app';
 
 /** Null: no book is open. */
-export const trayBook: Readable<Omit<TrayNow, 'lines'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings], ([st, lib, entries, covers, set]) => {
-  const book = st?.bookId ? lib.books[st.bookId] : undefined;
+export const trayBook: Readable<Omit<TrayNow, 'lines'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings, hiddenBooks], ([st, lib, entries, covers, set, hidden]) => {
+  const book = st?.bookId && (st.playing || !hidden.has(st.bookId)) ? lib.books[st.bookId] : undefined;
   if (!st || !book) return null;
   const chapters = entries[book.id]?.chapters ?? [];
   const { startMs, endMs } = chapterBounds(chapters, st.chapterIndex, st.totalMs);

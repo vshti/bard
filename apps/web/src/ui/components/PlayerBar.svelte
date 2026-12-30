@@ -8,6 +8,7 @@
   import {
     getAppContext,
     indexEntries,
+    hiddenBooks,
     library,
     settings,
     silenceText,
@@ -25,7 +26,8 @@
   const ctx = getAppContext();
   const { phase, progress } = playerLayer;
   const st = $derived($drawnState);
-  const book = $derived(st?.bookId ? $library.books[st.bookId] : undefined);
+  /** A hidden one only while it plays, as from Android's widget: it must have a way to stop. */
+  const book = $derived(st?.bookId && (st.playing || !$hiddenBooks.has(st.bookId)) ? $library.books[st.bookId] : undefined);
   const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
   const chapterTitle = $derived(
     st && entry?.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : (book?.title ?? ''),
