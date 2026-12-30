@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { joined, mp3Frame, mp3Of } from '../../fixtures/mp3';
+import { joined, headFrame, mp3Of } from '../../fixtures/mp3';
 import { mp3Length } from '../../../src/core/media/mp3';
 import { probe } from '../../../src/core/media/probe';
 import { shareAt } from '../../../src/core/media/uneven';
@@ -55,7 +55,12 @@ test('a tag before the sound is no sound', async () => {
 });
 
 test.each(['Xing', 'Info'])('a file that says it itself is asked no further: %s', async (word) => {
-  expect(await mp3Length(readerOf(joined([mp3Frame(64, word), mp3Of([60, 64], [60, 128])])))).toBe('told');
+  expect(await mp3Length(readerOf(joined([headFrame(64, word), mp3Of([60, 64], [60, 128])])))).toBe('told');
+});
+
+test('one that says only half of it is measured', async () => {
+  const length = await mp3Length(readerOf(joined([headFrame(64, 'Xing', 1), mp3Of([60, 64], [60, 128])])));
+  expect(isAbout((length as { durationMs: number }).durationMs, 120_000)).toBe(true);
 });
 
 test('what is no MP3 has no length', async () => {

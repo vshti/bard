@@ -669,7 +669,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (toLook && isReady(book) && !controller.isSwitching) return standing(book.id);
       const raw = books.rawBook(book.id);
       if (!raw) throw new Error(`${book.id} is not in the library`);
-      const entry = await index.ensure(raw);
+      const found = await index.ensure(raw);
+      const entry = controller.currentBookId === book.id ? found : index.opening(found);
       books.addEntry(entry);
       if (ticket !== openTicket) return { kind: 'superseded' as const };
       let visit: number | undefined;
@@ -694,7 +695,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
           ? controller.openHere(...shown, at).then(async (isThere) => (isThere ? standing(book.id) : { kind: 'superseded' as const }))
           : controller.open(...shown);
         // Plan 1.6.1: a guess is read again behind it, for the next opening. So is an MP3 whose length was never doubted.
-        if (tries === 1 && (needsReading(entry) || needsMeasuring(entry, raw))) void readAgain(book.id);
+        if (tries === 1 && !entry.next && (needsReading(entry) || needsMeasuring(entry, raw))) void readAgain(book.id);
         // Plan 3.1: without another tap, the place was taken away meanwhile. See above, once it is back.
         const result = await opened;
         // Another book was tapped, which may not have come to the controller yet: this one must not play.
@@ -734,7 +735,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Plan 1.6.1: then the guesses, so that no cover waits for them.
         runPool(ids, 2, async (bookId) => {
           const entry = index.all()[bookId];
-          if (!entry || !needsReading(entry)) return;
+          if (!entry || entry.next || !needsReading(entry)) return;
           await openings.over();
           await readAgain(bookId);
         }),

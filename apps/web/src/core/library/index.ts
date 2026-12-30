@@ -30,7 +30,8 @@ export interface IndexEntry {
   bookId: string;
   partsKey: string;
   meta: BookMeta;
-  parts: Array<{ fileId: string; durationMs: number; uneven?: Uneven }>;
+  /** `since`: when Bard first went by what it measured. A place saved earlier is one of the player's guessed times. */
+  parts: Array<{ fileId: string; durationMs: number; uneven?: Uneven; since?: string }>;
   chapters: BookChapter[];
   coverFileId?: string;
   embeddedCover?: boolean;
@@ -38,6 +39,8 @@ export interface IndexEntry {
   durationEstimated?: boolean;
   /** Its MP3s were asked whether they say how long they are (`mp3.ts`). An older Bard believed their first bit rate. */
   measured?: true;
+  /** What was measured, for the next opening: where the book plays now, places still go by the player's guess. */
+  next?: IndexEntry;
   /** A8: embedded cover art uploaded to appDataFolder, as `covers/<id>.<ext>`. */
   coverAppDataName?: string;
   /**
@@ -124,6 +127,13 @@ function capped(text: string | undefined, most: number): string | undefined {
   return text?.slice(0, most).replace(/[\uD800-\uDBFF]$/, ''); // no half of a character
 }
 
+/** Its uneven files go by what was measured from now on, or since they first did. */
+function sinceNow(entry: IndexEntry, before: IndexEntry | undefined): IndexEntry {
+  const now = new Date().toISOString();
+  const sinceOf = (fileId: string): string => before?.parts.find((p) => p.fileId === fileId)?.since ?? now;
+  return entry.parts.some((p) => p.uneven) ? { ...entry, parts: entry.parts.map((p) => (p.uneven ? { ...p, since: sinceOf(p.fileId) } : p)) } : entry;
+}
+
 export class LibraryIndex {
   private entries: Record<string, IndexEntry> = {};
   private readonly covers: CoverCache;
@@ -181,7 +191,9 @@ export class LibraryIndex {
       const their = theirs[id];
       // A book Drive doesn't have at all may be another account's: sent only if it was still to be.
       const better = !needsReading(entry) && !entry.unlisted && !!their && needsReading(their);
-      if (better) this.unsent.add(id);
+      // An older Bard read it anew, and knows nothing of what was measured.
+      const measuredHere = !!their && their.partsKey === entry.partsKey && !their.measured && entry.parts.some((p) => p.since);
+      if (better || measuredHere) this.unsent.add(id);
       const readHere = entry.unlisted && hasOwnNames(entry);
       if (!their || better || readHere || this.unsent.has(id)) this.entries[id] = entry;
     }
@@ -260,7 +272,7 @@ export class LibraryIndex {
   async ensureRead(book: Book): Promise<IndexEntry> {
     const before = this.entries[book.id];
     const entry = await this.ensure(book);
-    if (entry !== before || !(needsReading(entry) || needsMeasuring(entry, book))) return entry;
+    if (entry !== before || entry.next || !(needsReading(entry) || needsMeasuring(entry, book))) return entry;
     const running = this.rereading.get(book.id);
     if (running) return running;
     const run = (needsReading(entry) ? this.reread(book, entry) : this.measure(book, entry)).finally(() => this.rereading.delete(book.id));
@@ -274,8 +286,7 @@ export class LibraryIndex {
     const now = this.entries[book.id];
     if (now && (!needsReading(now) || now.partsKey !== guess.partsKey)) return now;
     if (read.unread && !read.namesRead) return now ?? guess;
-    this.put(read);
-    return read;
+    return this.replace(guess, read);
   }
 
   /** Asks the MP3s of a book for their length. All of the book is read only if one of them is of another. */
@@ -296,8 +307,21 @@ export class LibraryIndex {
     const read: IndexEntry = isOther ? await this.readEntry(book, entry.partsKey) : { ...entry, measured: true };
     const now = this.entries[book.id];
     if (now !== entry || read.unread) return now ?? entry;
-    this.put(read);
-    return read;
+    return this.replace(entry, read);
+  }
+
+  private replace(entry: IndexEntry, read: IndexEntry): IndexEntry {
+    const isNews = read.parts.some((p) => p.uneven && !entry.parts.some((q) => q.fileId === p.fileId && q.uneven));
+    const now = isNews ? { ...entry, measured: true as const, next: read } : read;
+    this.put(now);
+    return now;
+  }
+
+  /** The entry to open a book with: from here on places go by what was measured. */
+  opening(entry: IndexEntry): IndexEntry {
+    if (!entry.next || this.entries[entry.bookId] !== entry) return entry;
+    this.put(sinceNow(entry.next, entry));
+    return this.entries[entry.bookId]!;
   }
 
   /** Plan 4.2: how long an ebook's text is, for the share that was read. Counted when it is opened. Whether that was news. */
@@ -358,7 +382,7 @@ export class LibraryIndex {
   }
 
   private async buildEntry(book: Book, partsKey: string): Promise<IndexEntry> {
-    const entry = await this.readEntry(book, partsKey);
+    const entry = sinceNow(await this.readEntry(book, partsKey), this.entries[book.id]);
     // Drive's index may have come meanwhile: no guess over what it has.
     const now = this.entries[book.id];
     if (entry.unread && now?.partsKey === partsKey && !needsReading(now)) return now;

@@ -12,7 +12,7 @@ import type { KeyValueStore } from '../../../src/platform/types';
 import type { AppDataStore } from '../../../src/core/sync/syncEngine';
 import { probe, type ProbeResult } from '../../../src/core/media/probe';
 import { CoverCache } from '../../../src/core/library/covers';
-import { joined, mp3Frame, mp3Of } from '../../fixtures/mp3';
+import { headFrame, joined, mp3Of } from '../../fixtures/mp3';
 import { LibraryIndex, needsMeasuring, partsKeyOf, type IndexEntry } from '../../../src/core/library/index';
 
 vi.mock('../../../src/core/media/probe', () => ({
@@ -300,11 +300,11 @@ describe('MP3s that an older Bard believed', () => {
     const next = new LibraryIndex(remote, new MemoryKeyValueStore(), drive);
     await next.load();
     probeMock.mockClear();
-    return { book, drive, index: next, old: next.entry(book)! };
+    return { book, drive, remote, index: next, old: next.entry(book)! };
   }
 
   test('one that is right is only marked, and not asked again', async () => {
-    const { book, drive, index, old } = await setup(mp3Of([60, 64]), joined([mp3Frame(64, 'Xing'), mp3Of([60, 64])]));
+    const { book, drive, index, old } = await setup(mp3Of([60, 64]), joined([headFrame(64, 'Xing'), mp3Of([60, 64])]));
     expect(needsMeasuring(old, book)).toBe(true);
     const entry = await index.ensureRead(book);
     expect(entry).toEqual({ ...old, measured: true });
@@ -315,12 +315,33 @@ describe('MP3s that an older Bard believed', () => {
   });
 
   test('one of another length has the book read again', async () => {
-    const { book, index } = await setup(mp3Of([60, 32], [60, 128]));
+    const { book, index, old } = await setup(mp3Of([60, 32], [60, 128]));
     const uneven = { durationMs: 120_000, guessMs: 300_000, at: [0.1] };
     probeMock.mockImplementation(async () => ({ durationMs: 120_000, chapters: [], tags: {}, uneven }));
     const entry = await index.ensureRead(book);
-    expect(entry).toMatchObject({ measured: true, parts: [{ fileId: 'm0', durationMs: 120_000, uneven }] });
-    expect(index.entry(book)).toBe(entry);
+    // Where it plays now, places go by the guess: what was measured counts from the next opening on.
+    expect(entry).toMatchObject({ measured: true, parts: old.parts, next: { parts: [{ fileId: 'm0', durationMs: 120_000, uneven }] } });
+    expect(await index.ensureRead(book)).toBe(entry);
+    const opened = index.opening(entry);
+    expect(opened).toMatchObject({ measured: true, parts: [{ fileId: 'm0', durationMs: 120_000, uneven, since: expect.any(String) }] });
+    expect(opened.next).toBeUndefined();
+    expect(index.entry(book)).toBe(opened);
+    expect(index.opening(opened)).toBe(opened);
+  });
+
+  test('what was measured, and since when, stays with other files beside it and with an older Bard', async () => {
+    const { book, drive, remote, index } = await setup(mp3Of([60, 32], [60, 128]));
+    const uneven = { durationMs: 120_000, guessMs: 300_000, at: [0.1] };
+    probeMock.mockImplementation(async () => ({ durationMs: 120_000, chapters: [], tags: {}, uneven }));
+    const { since } = index.opening(await index.ensureRead(book)).parts[0]!;
+    const old = { ...index.entry(book)!, measured: undefined, parts: [{ fileId: 'm0', durationMs: 300_000 }] };
+    await index.save();
+    remote.files.set('library-index.json', { version: 'w', text: JSON.stringify({ schemaVersion: 1, entries: { [book.id]: old } }) });
+    await index.load();
+    expect(index.entry(book)!.parts[0]).toMatchObject({ uneven, since });
+    drive.ranges.set('m1', mp3Of([60, 64]));
+    const more = { ...book, parts: [...book.parts, mp3('m1', 1000)] };
+    expect((await index.ensure(more)).parts[0]).toMatchObject({ uneven, since });
   });
 
   test('without a connection the entry stays, to be asked another time', async () => {

@@ -309,8 +309,10 @@ export class WebPlayer implements PlatformPlayer {
   /** Of the file that plays, if its times are guesses to this player. */
   private uneven(): Uneven | null {
     const { uneven } = this.sources[this.partIndex] ?? {};
-    const isRight = !!uneven && Math.abs(this.audio.duration * 1000 - uneven.durationMs) <= uneven.durationMs * SAME_LENGTH;
-    return uneven && !isRight ? uneven : null;
+    if (!uneven) return null;
+    // A browser that has read the whole file knows it all. The guess may be near by chance, and then the nearer one tells.
+    const [offMs, offGuessMs] = [uneven.durationMs, uneven.guessMs].map((ms) => Math.abs(this.audio.duration * 1000 - ms)) as [number, number];
+    return offMs <= uneven.durationMs * SAME_LENGTH && offMs < offGuessMs ? null : uneven;
   }
 
   private lengthMs(): number {

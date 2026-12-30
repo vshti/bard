@@ -589,7 +589,10 @@ export class SyncEngine {
    */
   private async markUnderQuestion(record: ProgressRecord): Promise<void> {
     const queueKey = `syncq/progress/${record.bookId}.json`;
-    if ((await this.local.get<QueueItem>(queueKey)) !== undefined) return;
+    const queued = await this.local.get<QueueItem>(queueKey);
+    if (markOf(queued)) return;
+    // A place that is still to be sent takes the mark along; an earlier mark gives way.
+    if (await this.flagQueued(record.bookId, true)) return;
     await this.local.set<QueueItem>(queueKey, { text: JSON.stringify(record), baseVersion: null, mode: 'finished', finished: true });
   }
 
@@ -1699,7 +1702,7 @@ export class SyncEngine {
       const at = this.later(bookId, tappedMs);
       this.knowTime(bookId, at);
       const record = await this.resolvedRecord(bookId, chosen, { ...opts, at }, null, mark);
-      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve', ...(opts?.over ? { over: record.listenedAt } : {}) };
+      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve', ...(mark ? { mark } : {}), ...(opts?.over ? { over: record.listenedAt } : {}) };
       await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
       await this.local.set(`syncq/${fileName}`, item);
       await this.local.set(`progress/${bookId}`, record);
@@ -1768,6 +1771,7 @@ export class SyncEngine {
         text: JSON.stringify(resolved),
         baseVersion: landed ?? baseVersion,
         mode: 'resolve',
+        ...(mark ? { mark } : {}),
         ...(opts?.over ? { over: resolved.listenedAt } : {}),
       };
       await this.markChosen(fileName, opts);
@@ -1897,7 +1901,7 @@ export class SyncEngine {
       this.coverUpload(uploading, { seen: seenVersion, read: reachable, automatic: true });
       return this.adoptLocally(record, seenVersion, uploading !== null);
     });
-    this.emit({ kind: 'progress', record });
+    this.emit({ kind: 'progress', record: { ...record, finished: adopted.finished } });
     stored?.(adopted);
     if (uploading) {
       release();
@@ -1942,6 +1946,7 @@ export class SyncEngine {
         text: JSON.stringify(adopted),
         baseVersion: seenVersion,
         mode: 'resolve',
+        ...(mark ? { mark } : {}),
       });
     } else {
       await this.local.del(queueKey);

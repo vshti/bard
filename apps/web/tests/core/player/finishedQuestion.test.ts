@@ -74,3 +74,23 @@ for (const conflict of [false, true]) {
     }
   });
 }
+
+test('a mark that was sent long ago does not go over a newer one from the other device', async () => {
+  at(0);
+  const d = device(drive, 'pc', { follow: false });
+  await d.open(real(THREE));
+  await d.hear(0, 10);
+  await d.controller.markFinished(true);
+  await d.controller.markFinished(false);
+  await d.sync.flush();
+  await settle();
+  const mine = drive.record();
+  expect(mine.finished).toBe(false);
+  const theirs: ProgressRecord = { ...mine, partFileId: 'f3', partOffsetMs: 30 * MIN, bookPositionMs: 150 * MIN, finished: true, listenedAt: iso(50), updatedAt: iso(50), deviceId: 'ipad', deviceName: 'ipad' };
+  drive.files.set(PROGRESS, { text: JSON.stringify(theirs), version: 'theirs' });
+  at(61);
+  await d.controller.recheck();
+  await settle();
+  await choose(d, 'f3');
+  await goesOn(d, 'f3@30');
+});

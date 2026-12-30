@@ -340,6 +340,8 @@ export class PlayerController {
   private lookedAtMs = NEVER;
   /** R13: the finished flag was changed here, and Drive was not yet seen to agree. */
   private finishedHere = false;
+  /** So too, while the question that is up was there. */
+  private markedAsAsked = false;
 
   private readonly player: PlatformPlayer;
   private readonly sync: SyncEngine;
@@ -1804,7 +1806,8 @@ export class PlayerController {
     const wasOpen = this.positionKnown;
     if (wasOpen) this.closeGate();
     if (choice.partFileId) this.headFor(choice);
-    if (choice.finished !== undefined && !this.finishedHere) this.finished = choice.finished;
+    // A mark from before the question that is still to be sent comes back with the stored answer.
+    if (choice.finished !== undefined && !this.markedAsAsked) this.finished = choice.finished;
     if (choice.speed !== undefined) this.useSpeed(choice.speed);
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
     this.pausedAtMs = Number.isNaN(t) ? null : t;
@@ -1944,6 +1947,7 @@ export class PlayerController {
 
   private setDecision(d: PendingOpenResult | null): void {
     if (this.pendingDecision === d) return;
+    if (!this.pendingDecision) this.markedAsAsked = false;
     this.pendingDecision = d;
     for (const run of [...this.decisionSubs]) run(d);
   }
@@ -2358,6 +2362,7 @@ export class PlayerController {
     }
     this.finished = finished;
     this.finishedHere = true;
+    this.markedAsAsked = !!this.pendingDecision;
     // While a question is up no place is saved, but the mark must not wait for its answer.
     if (!this.positionKnown && this.pendingDecision) await this.sync.setFinished(bookId, finished, firstPart);
     else await this.saveNow();

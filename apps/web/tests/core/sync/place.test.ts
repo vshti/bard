@@ -122,3 +122,28 @@ describe('review of task 1', () => {
     expect(equalPlace(place('', 0, 0), place('f1', 5, 5))).toBe(false);
   });
 });
+
+describe('an uneven MP3 that was measured since', () => {
+  // The player took it for 200 min; it is 100 min long, and half of that is over after a tenth of its bytes.
+  const since = '2026-12-30T12:00:00.000Z';
+  const parts = [{ fileId: 'f1', durationMs: 100 * MIN, uneven: { durationMs: 100 * MIN, guessMs: 200 * MIN, at: [0.1] }, since }];
+  const [before, after] = ['2026-12-30T11:00:00.000Z', '2026-12-30T13:00:00.000Z'];
+  const offsetOf = (p: Place): number => findPlace(p, parts).offsetMs / MIN;
+
+  test('a place from before leads where it always led', () => {
+    expect(offsetOf({ ...at('f1', 20), listenedAt: before } as Place)).toBe(50);
+    expect(offsetOf({ ...at('f1', 110), updatedAt: before } as Place)).toBe(75);
+    expect(offsetOf({ ...at('f1', 20), createdAt: before } as Place)).toBe(50);
+  });
+  test('one from after is a time of the sound, as is one of no date', () => {
+    expect(offsetOf({ ...at('f1', 20), listenedAt: after, updatedAt: before } as Place)).toBe(20);
+    expect(offsetOf(at('f1', 20))).toBe(20);
+    expect(offsetOf({ ...at('f1', 101), listenedAt: after } as Place)).toBe(101);
+  });
+  test('one far past its end can only be a guess', () => {
+    expect(offsetOf({ ...at('f1', 190), listenedAt: after } as Place)).toBeCloseTo(97.2, 1);
+  });
+  test('the two are compared by the sound', () => {
+    expect(samePlace({ ...at('f1', 20), listenedAt: before } as Place, { ...at('f1', 50), listenedAt: after } as Place, { parts, read: true })).toBe(true);
+  });
+});

@@ -2,6 +2,13 @@
 const KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 export const FRAME_MS = (1152 / 44_100) * 1000;
 
+/** The first frame of a file that says how long it is. `flags`: 3 as usual, with the number of its frames and of its bytes. */
+export function headFrame(kbps: number, word: string, flags = 3): Uint8Array {
+  const frame = mp3Frame(kbps, word);
+  frame[36 + 7] = flags;
+  return frame;
+}
+
 /** `padded`: a byte longer, as some are to come to the bit rate. */
 export function mp3Frame(kbps: number, text = '', padded = false): Uint8Array {
   const frame = new Uint8Array(Math.floor((144 * kbps * 1000) / 44_100) + Number(padded));

@@ -65,10 +65,11 @@ async function soundStart(reader: RangeReader): Promise<number | null> {
   return 10 + size + (d[5]! & 0x10 ? 10 : 0);
 }
 
-/** Whether the first frame is one that says how many there are. */
+/** Whether the first frame is one that says how many there are, and of how many bytes: the parser needs both. */
 function saysLength(d: Uint8Array): boolean {
   const text = String.fromCharCode(...d.subarray(0, 200));
-  return /Xing|Info|VBRI/.test(text);
+  const at = text.search(/Xing|Info/);
+  return at >= 0 ? (d[at + 7]! & 3) === 3 : text.includes('VBRI');
 }
 
 /** Null when it isn't an MP3 that can be read. `'told'`: the file says it itself. */

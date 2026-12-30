@@ -160,6 +160,14 @@ describe('WebPlayer', () => {
       expect(player.where()!.offsetMs).toBe(300_000);
     });
 
+    it('a guess that is near by chance is still a guess', async () => {
+      const near = { durationMs: 600_000, guessMs: 603_000, at: [0.1] };
+      await player.load([{ ...sources[0]!, uneven: near }], 0, 300_000);
+      stub.duration = 603;
+      stub.emit('loadedmetadata');
+      expect(stub.currentTime).toBeCloseTo(60.3);
+    });
+
     it('the next file has its own times', async () => {
       await open(300_000);
       stub.currentTime = 0;

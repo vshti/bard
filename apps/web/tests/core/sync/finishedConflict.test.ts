@@ -174,6 +174,47 @@ describe('marked finished while two places are apart', () => {
     expect(drive.record().pendingConflict).toBeUndefined();
   });
 
+  it('keeps it through an answer, when Drive changed again before that was sent', async () => {
+    const { drive, pc, ipad } = await apart();
+    await pc.engine.flush();
+    await pc.engine.open(BOOK);
+    drive.offline = true;
+    await pc.engine.setFinished(BOOK, true, 'p');
+    await pc.engine.resolve(BOOK, { partFileId: 'p', partOffsetMs: 10 * MIN, bookPositionMs: 10 * MIN, deviceId: 'pc' });
+    drive.offline = false;
+    await ipad.save(90);
+    await ipad.engine.flush();
+    await pc.engine.flush();
+    expect(drive.record().finished).toBe(true);
+    expect(pc.local().finished).toBe(true);
+  });
+
+  it('counts after an earlier "not finished" that was not sent yet', async () => {
+    const { drive, pc } = await apart(true);
+    await pc.engine.flush();
+    drive.offline = true;
+    await pc.engine.setFinished(BOOK, false, 'p');
+    await pc.save(60, true);
+    drive.offline = false;
+    await pc.engine.flush();
+    expect(drive.record().finished).toBe(true);
+    expect(pc.local().finished).toBe(true);
+  });
+
+  it('is told to the screens when the other place is followed', async () => {
+    const { drive, pc } = await apart();
+    drive.offline = true;
+    await pc.engine.setFinished(BOOK, true, 'p');
+    drive.offline = false;
+    const opened = await pc.engine.open(BOOK);
+    if (opened.kind !== 'other-device') throw new Error(opened.kind);
+    const told: boolean[] = [];
+    pc.engine.onChange((c) => c.kind === 'progress' && told.push(c.record.finished));
+    await pc.engine.adopt(opened.remote);
+    expect(told.at(-1)).toBe(true);
+    expect(told).not.toContain(false);
+  });
+
   describe('by the native part, which then followed the iPad', () => {
     const back = (known: ProgressRecord, finished: boolean) => ({
       bookId: BOOK,

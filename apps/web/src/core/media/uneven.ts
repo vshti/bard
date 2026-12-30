@@ -20,6 +20,15 @@ export function shareAt(u: Uneven, placeMs: number): number {
   return marks[i]! + (marks[i + 1]! - marks[i]!) * (step - i);
 }
 
+/** The place where this share of the file's bytes is over: `shareAt` the other way round. */
+export function placeAt(u: Uneven, share: number): number {
+  const marks = [0, ...u.at, 1];
+  const to = Math.min(Math.max(0, share), 1);
+  const i = Math.max(0, marks.findIndex((m, k) => k > 0 && m >= to) - 1);
+  const width = marks[i + 1]! - marks[i]!;
+  return ((i + (width > 0 ? (to - marks[i]!) / width : 0)) / (marks.length - 1)) * u.durationMs;
+}
+
 /** What another device or an older Bard stored may be anything. */
 export function isUneven(u: unknown): u is Uneven {
   const { durationMs, guessMs, at } = (u ?? {}) as Partial<Uneven>;
