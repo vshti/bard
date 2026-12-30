@@ -1,0 +1,77 @@
+/** Plan 2.4: the lines that are read aloud, for the small player at the tray. A book of sound alone has none. */
+import { readable, type Readable } from 'svelte/store';
+import type { Narration, Sentence } from '../core/reading/narration';
+import type { TrayLines } from '../platform/types';
+import { controllerState, type AppContext } from './stores/app';
+
+/** So many sentences are fetched at a time, and kept. */
+const AHEAD = 12;
+const KEPT = 60;
+/** After words couldn't be had. */
+const AGAIN_MS = 30_000;
+
+type Ctx = Pick<AppContext, 'controller' | 'reading'>;
+
+/** It only looks for words while somebody listens. Null: none to show. */
+export function trayLines({ controller, reading }: Ctx, now: () => number = () => performance.now()): Readable<TrayLines | null> {
+  return readable<TrayLines | null>(null, (set) => {
+    let bookId: string | null = null;
+    let words = new Map<number, string>();
+    let fetching = false;
+    let notBefore = -Infinity;
+    let stopped = false;
+
+    function show(narration: Narration): void {
+      const { partIndex, offsetMs } = controller.exactly();
+      const s = narration.at(partIndex, offsetMs);
+      const said = s && words.get(s.index);
+      if (s) void fetchFrom(narration, s.index);
+      if (!s || !said) return void (s && set(null));
+      const part = (offsetMs - s.beginMs) / Math.max(1, s.endMs - s.beginMs);
+      set({ index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
+    }
+
+    async function fetchFrom(narration: Narration, index: number): Promise<void> {
+      const id = bookId;
+      // Enough for the present line and the next: the rest comes with those after them.
+      if (!id || fetching || now() < notBefore || [index, index + 1].every((i) => words.has(i) || !narration.sentence(i))) return;
+      const wanted: Sentence[] = [];
+      for (let i = Math.max(0, index - 1); i < index + AHEAD; i++) {
+        const s = narration.sentence(i);
+        if (s && !words.has(i)) wanted.push(s);
+      }
+      fetching = true;
+      try {
+        const found = await reading.wordsOf(id, wanted);
+        if (id !== bookId || stopped) return;
+        wanted.forEach((s, i) => words.set(s.index, found[i]!));
+        words = new Map([...words].slice(-KEPT));
+      } catch {
+        notBefore = now() + AGAIN_MS;
+      } finally {
+        fetching = false;
+      }
+      look();
+    }
+
+    function look(): void {
+      const narration = bookId === null ? undefined : reading.heard(bookId);
+      if (stopped) return;
+      if (narration) show(narration);
+      else set(null);
+    }
+
+    const stop = controllerState.subscribe((st) => {
+      if ((st?.bookId ?? null) !== bookId) {
+        bookId = st?.bookId ?? null;
+        words = new Map();
+        notBefore = -Infinity;
+      }
+      look();
+    });
+    return () => {
+      stopped = true;
+      stop();
+    };
+  });
+}

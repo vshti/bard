@@ -5,7 +5,10 @@ use crate::{
     shell::{self, Event, Shell, SleepTimer},
 };
 use std::{
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tauri::{
@@ -19,6 +22,8 @@ const ID: &str = "bard";
 pub const PLAYER: &str = "tray";
 /// Its size, before Windows' scaling.
 const SIZE: (f64, f64) = (340.0, 214.0);
+/// What the lines of a narrated ebook add to its height.
+const LINES: f64 = 110.0;
 /// Between it and the icon, and the edges of the screen.
 const GAP: i32 = 8;
 /// A click on the icon takes the focus away from the player first, which closes it: the same click doesn't open it again.
@@ -28,6 +33,10 @@ const TIMERS: [(&str, &str); 6] = [("sleep:15", "15 min"), ("sleep:30", "30 min"
 /// When the small player was closed.
 #[derive(Default)]
 struct Closed(Mutex<Option<Instant>>);
+
+/// Whether the open book has lines to show.
+#[derive(Default)]
+pub struct Lines(pub AtomicBool);
 
 /// What is only there with a book.
 struct ForBook {
@@ -52,6 +61,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     app.manage(book);
     app.manage(Closed::default());
+    app.manage(Lines::default());
     TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().expect("Bard's icon").clone())
         .tooltip("Bard")
@@ -135,7 +145,8 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
     let monitor = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?);
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
-        let own = ((SIZE.0 * monitor.scale_factor()) as i32, (SIZE.1 * monitor.scale_factor()) as i32);
+        let height = SIZE.1 + if app.state::<Lines>().0.load(Ordering::Relaxed) { LINES } else { 0.0 };
+        let own = ((SIZE.0 * monitor.scale_factor()) as i32, (height * monitor.scale_factor()) as i32);
         let (x, y) = beside((at.x, at.y, size.width, size.height), (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32), own);
         window.set_position(PhysicalPosition::new(x, y))?;
         window.set_size(PhysicalSize::new(own.0, own.1))?;

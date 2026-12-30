@@ -270,6 +270,29 @@ const checks = {
     await small.getByRole('button', { name: 'Open Bard' }).click();
     await until('it goes', async () => !(await isOpen()));
   },
+  async 'a narrated ebook shows its lines in the small player'() {
+    await tray('toggle');
+    await stops();
+    await page.evaluate(() => (location.hash = '#/folders'));
+    await page.getByRole('button', { name: 'Add a folder' }).click();
+    await page.getByRole('button', { name: 'Ebooks', exact: true }).click();
+    await page.getByRole('button', { name: 'Use “Ebooks”' }).click();
+    await page.evaluate(() => (location.hash = '#/library'));
+    await page.getByRole('button', { name: /^Tidewater,/ }).first().click();
+    await page.locator('.app-shell.player-open, .reader').first().waitFor();
+    await page.screenshot({ path: join(LOGS, 'narrated.png') });
+    await plays();
+    await tray('icon');
+    const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
+    const line = async () => (await small.locator('.lines mark').textContent()).trim();
+    const first = await line();
+    expect(first.length > 10, `it shows "${first}"`);
+    await until('the next line', async () => (await line()) !== first, 30_000);
+    await small.screenshot({ path: join(LOGS, 'lines.png') });
+    await small.getByRole('button', { name: 'Open Bard' }).click();
+    await openLantern();
+    await plays();
+  },
   async 'quitting keeps the place, and the next start is still signed in'() {
     await tray('toggle');
     await stops();

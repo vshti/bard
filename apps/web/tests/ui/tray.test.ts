@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
-import { doForTray, trayNow } from '../../src/ui/tray';
+import { doForTray, trayNow as nowOf } from '../../src/ui/tray';
 import { serveTray } from '../../src/platform/tauri/tray/line';
 import TrayPlayer from '../../src/platform/tauri/tray/TrayPlayer.svelte';
 import { controllerState, DEFAULT_SETTINGS, indexEntries, library, settings } from '../../src/ui/stores/app';
@@ -24,19 +24,26 @@ class FakeLine {
   }
 }
 
-const controller = { togglePlay: vi.fn(async () => {}), skip: vi.fn(async () => {}), seekBook: vi.fn(async () => {}), setSleepTimer: vi.fn() };
+const controller = { togglePlay: vi.fn(async () => {}), skip: vi.fn(async () => {}), seekBook: vi.fn(async () => {}), setSleepTimer: vi.fn(), exactly: () => ({ partIndex: 0, offsetMs: (get(controllerState)?.bookMs ?? 0) }) };
 const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}) };
 const play = (over: object = {}) =>
   controllerState.set({ bookId: 'b', bookMs: 130_000, totalMs: 300_000, chapterIndex: 1, playing: true, speed: 1, sleep: null, sleepRemainingMs: null, awaitingDecision: false, ...over } as never);
 let stop: () => void;
+let trayNow: ReturnType<typeof nowOf>;
+/** Sentence n is second n of the only file. */
+const sentence = (i: number) => (i < 0 || i > 99 ? undefined : { index: i, place: { chapter: 0, unit: 0 }, units: 1, file: 0, beginMs: i * 1_000, endMs: (i + 1) * 1_000 });
+const narration = { sentence, at: (_: number, ms: number) => sentence(Math.floor(ms / 1_000)) };
+const reading = { heard: vi.fn((_: string): unknown => undefined), wordsOf: vi.fn(async (_: string, all: Array<{ index: number }>) => all.map((s) => `Line ${s.index}.`)) };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  reading.heard.mockReturnValue(undefined);
   vi.stubGlobal('BroadcastChannel', FakeLine);
   library.set({ books: { b: { id: 'b', title: 'Emma', seriesIds: [], files: [], pdfs: [] } }, series: {} } as never);
   indexEntries.set({ b: { chapters: [{ title: 'One', startMs: 0 }, { title: 'Two', startMs: 100_000 }] } } as never);
   settings.set({ ...DEFAULT_SETTINGS, skipBackMs: 10_000, skipForwardMs: 30_000 });
   controllerState.set(null);
+  trayNow = nowOf({ controller, reading } as never);
   stop = serveTray(trayNow, (ask) => doForTray({ controller } as never, ask));
 });
 afterEach(() => {
@@ -136,4 +143,39 @@ it('a thumb put back where it was, or held when a question comes, lets the line 
   play({ bookMs: 51_000, chapterIndex: 0, awaitingDecision: true });
   await vi.waitFor(() => expect(line.value).toBe('51000'));
   expect(controller.seekBook).not.toHaveBeenCalled();
+});
+
+it('shows the line that is read, between those around it, and fetches a dozen at a time', async () => {
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  render(TrayPlayer, { shell });
+  const line = await screen.findByText('Line 5.', { selector: 'mark' });
+  expect(line.parentElement!.textContent).toMatch(/Line 4\. +Line 5\. +Line 6\./);
+  play({ bookMs: 6_100 });
+  await screen.findByText('Line 6.', { selector: 'mark' });
+  expect(reading.wordsOf).toHaveBeenCalledOnce();
+  play({ bookMs: 90_000 });
+  await screen.findByText('Line 90.', { selector: 'mark' });
+  expect(reading.wordsOf).toHaveBeenCalledTimes(2);
+});
+
+it('without the words the player is there all the same, and it does not ask on and on', async () => {
+  reading.heard.mockReturnValue(narration);
+  reading.wordsOf.mockRejectedValueOnce(new Error('offline'));
+  play({ bookMs: 5_500 });
+  const { container } = render(TrayPlayer, { shell });
+  await screen.findByRole('button', { name: 'Pause' });
+  play({ bookMs: 6_500 });
+  play({ bookMs: 7_500 });
+  await tick();
+  expect(reading.wordsOf).toHaveBeenCalledOnce();
+  expect(container.querySelector('mark')).toBeNull();
+});
+
+it('looks for no words while nobody looks', async () => {
+  reading.heard.mockReturnValue(narration);
+  play();
+  play({ bookMs: 131_000 });
+  await tick();
+  expect(reading.wordsOf).not.toHaveBeenCalled();
 });
