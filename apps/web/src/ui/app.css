@@ -1073,7 +1073,8 @@ select {
 }
 
 .series-row .row-cover,
-.stat-book .row-cover {
+.stat-book .row-cover,
+.stats-books .row-cover {
   width: 44px;
   height: 44px;
   flex: none;
@@ -1082,7 +1083,8 @@ select {
 
 /* In the middle of its place, so that the text of all rows begins in one line. */
 .series-row .row-cover.own,
-.stat-book .row-cover.own {
+.stat-book .row-cover.own,
+.stats-books .row-cover.own {
   width: calc(44px * var(--shape));
   margin-inline: calc(22px * (1 - var(--shape)));
 }
@@ -3601,6 +3603,357 @@ i.rest {
 }
 .stat-days + .stat-all {
   margin-top: 12px;
+}
+
+/* The page of all books. */
+
+.stats-screen {
+  max-width: 1120px;
+}
+.stats-screen h2 {
+  margin: 0 0 12px;
+  font-size: 17px;
+}
+.stats-screen section {
+  margin-bottom: 34px;
+}
+.stats-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.stats-head h1 {
+  flex: 1;
+}
+.stats-head button,
+.stats-when button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  background: none;
+}
+.stats-head button:hover,
+.stats-when button:not(:disabled):hover {
+  background: var(--glass);
+}
+.stats-when button:disabled {
+  opacity: 0.25;
+}
+.stats-kinds {
+  display: flex;
+  max-width: 440px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--glass);
+}
+.stats-kinds button {
+  flex: 1;
+  min-height: 40px;
+  padding: 0;
+  background: none;
+  font-size: 14px;
+}
+.stats-kinds button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--accent-on);
+  font-weight: 600;
+}
+.stats-when {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 440px;
+  margin: 8px 0;
+}
+.stats-when p {
+  margin: 0;
+  font-weight: 600;
+}
+.stats-total {
+  margin: 0;
+  font-size: 44px;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.stats-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.stats-two p {
+  margin: 0;
+}
+.stats-two span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stats-two b,
+.stats-facts b {
+  display: block;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.stats-screen small {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.stats-only {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 4px 4px 4px 14px;
+  border-radius: 12px;
+  background: var(--glass);
+  font-size: 14px;
+}
+.stats-only button {
+  flex: none;
+  min-height: 40px;
+}
+.stats-screen .stat-note {
+  margin-top: 10px;
+}
+
+.stats-plot {
+  position: relative;
+  height: 170px;
+  margin-top: 26px;
+  padding-right: 44px;
+  border-bottom: 1px solid var(--glass-border);
+}
+.stats-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--glass-border);
+}
+.stats-line span {
+  position: absolute;
+  right: 0;
+  top: -9px;
+  width: 40px;
+  padding-left: 6px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.stats-bars {
+  position: relative;
+  display: flex;
+  height: 100%;
+}
+.stats-bars button {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: none;
+  opacity: 1;
+}
+.stats-bars button[aria-pressed='true'] {
+  background: var(--glass-strong);
+}
+.stats-bars i {
+  flex: none;
+  width: min(24px, 62%);
+  min-height: 2px;
+}
+.stats-bars i:first-child {
+  border-radius: 4px 4px 0 0;
+}
+.stats-bar-names {
+  display: flex;
+  margin-top: 6px;
+  padding-right: 44px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.stats-bar-names span {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.stats-month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 20px;
+}
+.stats-month > span {
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: center;
+}
+.stats-month button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 92px;
+  padding: 3px 3px 5px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  overflow: hidden;
+}
+.stats-month button:disabled {
+  background: none;
+  color: var(--text-dim);
+  opacity: 1;
+}
+.stats-month button.today {
+  font-weight: 700;
+}
+.stats-month button[aria-pressed='true'] {
+  outline: 2px solid var(--accent);
+}
+.stats-day-cover {
+  height: 50px;
+  width: calc(50px * var(--shape, 1));
+  max-width: 100%;
+  margin: auto 0;
+  border-radius: 4px;
+}
+.stats-month .stat-split {
+  gap: 1px;
+  width: 100%;
+  height: 5px;
+  margin: 0;
+}
+.stats-month .stat-split i {
+  border-radius: 2px;
+}
+.stats-hidden {
+  display: grid;
+  place-items: center;
+  background: var(--glass-strong);
+  color: var(--text-dim);
+}
+
+.stats-books,
+.stats-facts,
+.stats-finished ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stats-books li {
+  border-bottom: 1px solid var(--glass-border);
+}
+.stats-books li > :is(button, div) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  text-align: start;
+}
+.stats-book {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.stats-book .stat-split {
+  height: 7px;
+  margin: 7px 0 0;
+}
+.stats-book .stat-split i {
+  border-radius: 2px;
+}
+.stats-books + .stat-all {
+  margin-top: 12px;
+}
+.stats-screen .stats-nothing {
+  display: block;
+  padding: 9px 0;
+  color: var(--text-dim);
+}
+.stats-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 14px;
+}
+
+.stats-finished ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 18px 14px;
+}
+.stats-finished li > :is(button, div) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: start;
+}
+.stats-cover {
+  width: 104px;
+  height: 104px;
+  margin: 0 0 8px;
+  border-radius: 8px;
+}
+.stats-cover.own {
+  width: calc(104px * var(--shape));
+}
+.stats-finished b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.stats-rules {
+  margin: 0;
+}
+.stats-rules dt {
+  font-weight: 600;
+}
+.stats-rules dd {
+  margin: 2px 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--glass-border);
+  color: var(--text-dim);
+}
+
+@media (min-width: 1000px) {
+  .stats-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+    gap: 0 56px;
+  }
+  .stats-finished {
+    grid-column: 1 / -1;
+  }
 }
 
 /* ---------------------------------------------------------------- ebook sheet (Plan 4.1 Task 6) */

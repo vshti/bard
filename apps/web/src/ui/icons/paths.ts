@@ -9,6 +9,7 @@ export type IconName =
   | 'home'
   | 'library'
   | 'series'
+  | 'statistics'
   | 'downloads'
   | 'finished'
   | 'settings'
@@ -73,6 +74,7 @@ export const ICON_NAMES = [
   'home',
   'library',
   'series',
+  'statistics',
   'downloads',
   'finished',
   'settings',
@@ -155,6 +157,8 @@ export const ICON_PATHS: Record<IconName, string[]> = {
     'M7.5 10.7 V12.3',
     'M10.5 15.2 V16.8',
   ],
+  // Three bars on a line.
+  statistics: ['M4 20 H20', 'M7 20 V13', 'M12 20 V5', 'M17 20 V9'],
   // A satchel: rounded body, strap, flap, and a down arrow on the flap.
   downloads: [
     'M5 9 C5 7.9 5.9 7 7 7 H17 C18.1 7 19 7.9 19 9 V18 C19 19.1 18.1 20 17 20 H7 C5.9 20 5 19.1 5 18 Z',

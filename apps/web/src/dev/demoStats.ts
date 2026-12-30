@@ -1,4 +1,4 @@
-/** Plan 8: half a year of invented listening and reading, for the demo with `?demo=statistics`. The same at every start. */
+/** Plan 8: three months of invented listening and reading, for the demo with `?demo=statistics`. The same at every start. */
 import { logText, monthOf, type BookFacts, type MonthLog, type Stretch } from '../core/stats/stretch';
 import { countUnits, toFilePlace, type Chapter } from '../core/reading/units';
 import type { FilePlace } from '../core/sync/place';
@@ -36,7 +36,7 @@ export function demoStats(now: Date): { files: Record<string, string>; tidewater
   const add = (s: Stretch): void => void (s.at + s.secs < late && (s.way === 'R' ? reader : phone).push(s));
 
   // One audiobook after another, in the morning and at night.
-  let day = 175;
+  let day = 95;
   for (const book of ['demo-ember-1', 'demo-ember-2', DEMO_IDS.unavailable, 'demo-frost', DEMO_IDS.finished, DEMO_IDS.partial]) {
     const { length } = BOOKS[book]!;
     const end = book === DEMO_IDS.partial ? length * 0.4 : length;
@@ -52,7 +52,7 @@ export function demoStats(now: Date): { files: Record<string, string>; tidewater
   }
   // An ebook that is only read.
   for (let i = 0, from = 0; from < COMPASS_UNITS * 0.6; i++, from += 2800) {
-    add({ book: DEMO_IDS.ebook, way: 'R', from, to: from + 2800, at: at(40 - i * 3, 7, 30 + (i % 3) * 5), secs: 1100 + (i % 4) * 130, speed: 0 });
+    add({ book: DEMO_IDS.ebook, way: 'R', from, to: from + 2800, at: at(40 - i * 3, 7, 30 + (i % 3) * 5), secs: 170 + (i % 4) * 20, speed: 0 });
   }
   // And one both ways: a part is missing, and some pages were read again after they were heard.
   const page = TIDEWATER_UNITS / 14;

@@ -281,3 +281,13 @@ html.e-ink .stat-hours button[aria-pressed='true'] {
 html.e-ink :is(.stat-all, .stat-delete) {
   border: 1px solid var(--e-ink);
 }
+html.e-ink :is(.stats-kinds, .stats-only, .stats-month button:not(:disabled), .stats-hidden) {
+  border: 1px solid var(--e-ink);
+}
+html.e-ink :is(.stats-bars i, .stats-two i) {
+  border: 1px solid var(--e-ink);
+}
+html.e-ink .stats-bars button[aria-pressed='true'],
+html.e-ink .stats-month button[aria-pressed='true'] {
+  outline: 2px solid var(--e-ink);
+}

@@ -7,6 +7,7 @@ import PlayerScreen from './ui/screens/Player.svelte';
 import SeriesScreen from './ui/screens/Series.svelte';
 import SetupScreen from './ui/screens/Setup.svelte';
 import DownloadsScreen from './ui/screens/Downloads.svelte';
+import StatisticsScreen from './ui/screens/Statistics.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
 import HiddenScreen from './ui/screens/Hidden.svelte';
@@ -61,6 +62,7 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
   { href: '#/', name: 'home', label: 'Home', icon: 'home' },
   { href: '#/library', name: 'library', label: 'Library', icon: 'library' },
   { href: '#/series', name: 'series', label: 'Series', icon: 'series' },
+  { href: '#/statistics', name: 'statistics', label: 'Statistics', icon: 'statistics' },
   { href: '#/downloads', name: 'downloads', label: 'Downloads', icon: 'downloads' },
   { href: '#/finished', name: 'finished', label: 'Finished', icon: 'finished' },
   { href: '#/settings', name: 'settings', label: 'Settings', icon: 'settings' },
@@ -324,6 +326,8 @@ $effect(() => {
         <LibraryScreen mode="finished" />
       {:else if under.name === 'series'}
         <SeriesScreen seriesId={under.seriesId} />
+      {:else if under.name === 'statistics'}
+        <StatisticsScreen />
       {:else if under.name === 'downloads'}
         <DownloadsScreen />
       {:else if under.name === 'folders'}
