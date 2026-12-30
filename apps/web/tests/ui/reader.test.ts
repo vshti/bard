@@ -9,7 +9,8 @@ import type { PlaceState } from '../../src/core/reading/readingPlace';
 import { PAGE_UNITS, toFilePlace, type Chapter, type TextPlace } from '../../src/core/reading/units';
 import type { FilePlace } from '../../src/core/sync/place';
 import Reader from '../../src/ui/reader/Reader.svelte';
-import type { BookView, createBookView, Shown, Why } from '../../src/ui/reader/bookView';
+import { brightness, setSlidesBrightness } from '../../src/ui/reader/brightness';
+import type { BookView, createBookView, Shown, Slide, Why } from '../../src/ui/reader/bookView';
 import { closeTopLayer } from '../../src/ui/openLayers';
 import type { VoiceState } from '../../src/app/voice';
 import { authState, indexEntries, library, type Bookmark } from '../../src/ui/stores/app';
@@ -62,7 +63,7 @@ let view: FakeView;
 const createView = (() => {
   view = new FakeView();
   const on = (name: string) => (cb: never) => void (view.listeners[name] = cb);
-  return Object.assign(view, Object.fromEntries(['onShown', 'onTap', 'onLink', 'onPicture', 'onKey', 'onMissing', 'onWord', 'onZoom'].map((n) => [n, on(n)]))) as unknown as BookView;
+  return Object.assign(view, Object.fromEntries(['onShown', 'onTap', 'onLink', 'onPicture', 'onKey', 'onMissing', 'onWord', 'onZoom', 'onSlide'].map((n) => [n, on(n)]))) as unknown as BookView;
 }) as unknown as typeof createBookView;
 
 const toc: TocItem[] = ['One', 'Two', 'Three'].map((title, chapter) => ({ title, level: 0, href: `${title}.xhtml`, place: at(chapter) }));
@@ -806,4 +807,45 @@ it('a second try to get to a chapter has a way back too', async () => {
   await press('Try again');
   await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(2)));
   await vi.waitFor(() => screen.getByRole('button', { name: /^Back to page/ }));
+});
+
+describe('a finger that slides on the left', () => {
+  const slide = (): Slide => view.listeners.onSlide as unknown as Slide;
+  const veil = (): number => Number(document.querySelector<HTMLElement>('.reader-veil')?.style.opacity ?? 0);
+  afterEach(() => brightness.set(null));
+
+  it('on the web makes the page darker, and at the top it is as it was', async () => {
+    await read();
+    expect(slide().start()).toBe(true);
+    slide().by(-0.4);
+    await vi.waitFor(() => expect(veil()).toBeCloseTo(0.34));
+    slide().by(0.1);
+    await vi.waitFor(() => expect(document.querySelector('.reader-veil')).toBeNull());
+    slide().end();
+  });
+
+  it('in the app sets the screen, from how bright it is now, and gives it back with the book', async () => {
+    const light = { now: vi.fn(async () => 0.25), set: vi.fn() };
+    (h.ctx as Record<string, unknown>).screenLight = light;
+    await read();
+    slide().start();
+    slide().by(0.2);
+    await vi.waitFor(() => expect(light.set.mock.lastCall![0]).toBeCloseTo((0.25 ** (1 / 2.2) + 0.2) ** 2.2));
+    slide().end();
+    expect(document.querySelector('.reader-veil')).toBeNull();
+    cleanup();
+    expect(light.set).toHaveBeenLastCalledWith(null);
+  });
+
+  it('does nothing while a sheet is open, or when it is turned off', async () => {
+    await read();
+    view.tell(at(0), 'jump');
+    setSlidesBrightness(false);
+    expect(slide().start()).toBe(false);
+    setSlidesBrightness(true);
+    expect(slide().start()).toBe(true);
+    slide().end();
+    (view.listeners.onLink as unknown as (l: unknown) => void)({ outside: 'https://example.com/' });
+    expect(slide().start()).toBe(false);
+  });
 });

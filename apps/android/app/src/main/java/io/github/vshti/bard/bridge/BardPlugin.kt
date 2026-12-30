@@ -3,6 +3,8 @@ package io.github.vshti.bard.bridge
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
+import android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -196,6 +198,18 @@ class BardPlugin : Plugin() {
     @PluginMethod fun device(call: PluginCall) = answer(call) { JSONObject().put("maker", Build.MANUFACTURER) }
     @PluginMethod fun openPanel(call: PluginCall) = carryOut(call) {
         webPanel.launch(panelFor(activity, it.getString("url"), it.getBoolean("dark")))
+    }
+    @PluginMethod fun screenLight(call: PluginCall) = answer(call) {
+        val own = activity.window.attributes.screenBrightness
+        val system = Settings.System.getInt(activity.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+        JSONObject().put("light", if (own >= 0) own.toDouble() else (system / 255.0).coerceIn(0.0, 1.0))
+    }
+    /** Of Bard's window alone: Android's own setting stays, and shows again wherever Bard isn't. */
+    @PluginMethod fun setScreenLight(call: PluginCall) = carryOut(call) {
+        val light = it.getDouble("light").toFloat()
+        activity.window.attributes = activity.window.attributes.apply {
+            screenBrightness = if (light < 0) BRIGHTNESS_OVERRIDE_NONE else light.coerceIn(0.01f, 1f)
+        }
     }
     @PluginMethod fun setPageKeys(call: PluginCall) = carryOut(call) { pageKeys.on = it.getBoolean("on") }
 

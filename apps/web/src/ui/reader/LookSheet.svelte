@@ -10,6 +10,7 @@
   import FontPicker from './look/FontPicker.svelte';
   import Stepper from './look/Stepper.svelte';
   import Switch from './look/Switch.svelte';
+  import { brightness, setSlidesBrightness, slidesBrightness } from './brightness';
   import ThemeEditor from './look/ThemeEditor.svelte';
   import ThemePicker from './look/ThemePicker.svelte';
   import { MOST_THEMES, TEMPLATES, type Theme } from './themes';
@@ -27,6 +28,7 @@
     height,
     isNarrated = false,
     canKeepAwake = false,
+    hasSlide = false,
     hasBattery = false,
     onChange,
     onThemes,
@@ -46,6 +48,8 @@
     height: number;
     isNarrated?: boolean;
     canKeepAwake?: boolean;
+    /** The device has a touchscreen. */
+    hasSlide?: boolean;
     hasBattery?: boolean;
     onChange: (look: Look, own: boolean) => void;
     onThemes: (themes: Theme[]) => void;
@@ -192,6 +196,10 @@
           {@render toggle('Tap the sides to turn', 'tapTurns')}
           {@render toggle('Both sides go forward', 'bothForward', !look.tapTurns)}
           {@render toggle('Swap the sides', 'swapSides', !look.tapTurns || look.bothForward)}
+          {#if hasSlide && !$eInk}
+            <Switch name="Slide on the left for brightness" on={$slidesBrightness} disabled={!isPaged} onChange={setSlidesBrightness} />
+            {#if $brightness !== null}<button class="look-wide" onclick={() => brightness.set(null)}>Back to the screen's own brightness</button>{/if}
+          {/if}
           {#if canKeepAwake}{@render toggle('Keep the screen on', 'awake')}{/if}
           <h3 class="look-kind">Above and below the text</h3>
           {@render toggle('Title and chapter above', 'head')}

@@ -36,6 +36,14 @@ export interface HeldWord {
   language: string;
 }
 
+export interface Slide {
+  /** False: not wanted, and the touch stays what it was. */
+  start(): boolean;
+  /** How far up from its start, in parts of a whole way (`SLIDE_WAY`). */
+  by(share: number): void;
+  end(): void;
+}
+
 export interface BookView {
   /** False when the chapter can't be shown, which `onMissing` then says. */
   show(p: TextPlace): Promise<boolean>;
@@ -63,6 +71,8 @@ export interface BookView {
   onMissing(cb: (chapter: number, error: unknown) => void): void;
   /** Two fingers or Ctrl and the wheel, on a quiet view only: how much larger, times what it was. */
   onZoom(cb: (factor: number) => void): void;
+  /** A finger slides up or down on the left side of a page. */
+  onSlide(slide: Slide): void;
   destroy(): void;
 }
 
@@ -77,6 +87,14 @@ const HOLD_MOUSE_MS = 500;
 /** After the finger has lifted. */
 const CLICK_COMES_MS = 400;
 const HOLD_PX = 10;
+/** Where a finger slides for the brightness: at the left, and not where the system has gestures of its own. */
+const SLIDE_SIDE = 0.2;
+const SLIDE_SIDE_MOST_PX = 160;
+const SLIDE_ENDS = 0.12;
+/** The part of the page's height that goes from the darkest to the brightest. */
+const SLIDE_WAY = 0.6;
+/** More than a held word may move, so that one of the two is over before the other begins. */
+const SLIDE_PX = HOLD_PX + 4;
 /** Pulled so far past the end of a chapter, the next one opens. */
 const PULL_PX = 90;
 
@@ -89,6 +107,10 @@ export function zoneOf(x: number, width: number): Zone {
   if (x < width * SIDE) return 'left';
   return x > width * (1 - SIDE) ? 'right' : 'middle';
 }
+
+/** Whether a touch there can become a slide, measured from the page's corner. */
+export const canSlideFrom = (x: number, y: number, width: number, height: number): boolean =>
+  x >= 0 && x < Math.min(width * SLIDE_SIDE, SLIDE_SIDE_MOST_PX) && y > height * SLIDE_ENDS && y < height * (1 - SLIDE_ENDS);
 
 /**
  * `quiet`: a second view beside the first (a pinned page). It scrolls, whatever
@@ -111,6 +133,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   const missingListeners: Array<(chapter: number, error: unknown) => void> = [];
   const wordListeners: Array<(w: HeldWord) => void> = [];
   const zoomListeners: Array<(factor: number) => void> = [];
+  let slide: Slide | null = null;
 
   // ---- the page's own size --------------------------------------------------
 
@@ -374,6 +397,58 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     doc.addEventListener('click', swallow, true);
   }
 
+  /** Up or down at the left, on pages only: a text that scrolls needs that movement itself. `left` and `top`: where `on` lies in the window. */
+  function listenToSlides(on: Document | HTMLElement, corner: () => { left: number; top: number }): void {
+    let from: { x: number; y: number } | null = null;
+    let slides = false;
+    const end = (): void => {
+      from = null;
+      if (!slides) return;
+      slides = false;
+      slide?.end();
+    };
+    const take = (e: Event): void => {
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    on.addEventListener('touchstart', (ev) => {
+      const e = ev as TouchEvent;
+      const [touch] = e.touches;
+      if (slides) return take(e); // a second finger changes nothing
+      from = null;
+      if (!slide || !touch || e.touches.length > 1 || pager.scrolled) return;
+      const box = host.getBoundingClientRect();
+      const { left, top } = corner();
+      if (!canSlideFrom(left + touch.clientX - box.left, top + touch.clientY - box.top, box.width, box.height)) return;
+      from = { x: touch.screenX, y: touch.screenY };
+    }, { capture: true, passive: false });
+    on.addEventListener('touchmove', (ev) => {
+      const e = ev as TouchEvent;
+      const [touch] = e.touches;
+      if (!from || !touch) return;
+      const [right, up] = [touch.screenX - from.x, from.y - touch.screenY];
+      if (!slides) {
+        if (e.touches.length > 1) return void (from = null);
+        if (Math.hypot(right, up) < SLIDE_PX) return;
+        // A text written from top to bottom turns its pages this way.
+        const body = pager.getContents()[0]?.doc?.body;
+        const isDown = body && getComputedStyle(body).writingMode.startsWith('vertical');
+        if (Math.abs(up) < 2 * Math.abs(right) || isDown || !slide?.start()) return void (from = null);
+        // What the page has moved under the finger, it goes back. This is heard here too, so it comes first.
+        pager.dispatchEvent(new Event('touchcancel'));
+        slides = true;
+        from = { x: touch.screenX, y: touch.screenY }; // from here, without a jump
+        return take(e);
+      }
+      take(e);
+      slide?.by(up / (host.clientHeight * SLIDE_WAY));
+    }, { capture: true, passive: false });
+    for (const name of ['touchend', 'touchcancel']) on.addEventListener(name, (ev) => {
+      if (slides) take(ev);
+      if (!(ev as TouchEvent).touches?.length) end();
+    }, { capture: true, passive: false });
+  }
+
   function listenToZoom(doc: Document): void {
     let apart = 0;
     const tellZoom = (factor: number): void => zoomListeners.forEach((cb) => cb(factor));
@@ -411,6 +486,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     else {
       listenToHolds(doc, index);
       listenToPulls(doc);
+      listenToSlides(doc, () => doc.defaultView?.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 });
     }
     if (spoken?.place.chapter === index) paintSpoken();
   };
@@ -460,6 +536,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
   pager.addEventListener('load', onLoad);
   pager.addEventListener('missing', onMissing);
   host.addEventListener('click', onHostClick);
+  if (!opts.quiet) listenToSlides(host, () => ({ left: 0, top: 0 })); // the edge beside the text
   document.addEventListener('visibilitychange', onHidden, true);
   const observer = new ResizeObserver(fit);
   observer.observe(host);
@@ -536,6 +613,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     onKey: (cb) => void keyListeners.push(cb),
     onMissing: (cb) => void missingListeners.push(cb),
     onZoom: (cb) => void zoomListeners.push(cb),
+    onSlide: (s) => void (slide = s),
     destroy() {
       if (destroyed) return;
       settle();
