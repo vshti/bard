@@ -437,7 +437,7 @@ try {
   const button = page.locator('.title-bar').getByRole('button', { name: 'Close' });
   const box = await button.boundingBox();
   const ratio = await page.evaluate(() => devicePixelRatio);
-  const ends = Date.now() + 10 * 60_000;
+  const ends = Date.now() + 9 * 60_000;
   let round = 0, stuckAt = 0;
   while (Date.now() < ends) {
     round++;
@@ -446,6 +446,7 @@ try {
     if (HOW === 'cdp') how = await within(button.click({ timeout: 6_000 }), 8_000);
     if (HOW === 'script') how = await within(page.evaluate(() => document.querySelector('.title-bar button[aria-label=Close]').click()));
     if (HOW === 'mouse') how = await powershell('-File', at('click.ps1'), '-X', String(Math.round((box.x + box.width / 2) * ratio)), '-Y', String(Math.round((box.y + box.height / 2) * ratio)), '-Handle', String(main));
+    if (process.env.BARD_TRY === 'later') await sleep(400);
     const answer = await alive();
     if (HOW === 'mouse' && round === 1) { await sleep(500); console.log(`first real click at ${how}: shown ${await isShown()}`); }
     if (answer === 'NO ANSWER') {

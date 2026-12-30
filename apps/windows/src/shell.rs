@@ -193,6 +193,13 @@ pub fn act_on_window(window: WebviewWindow, act: Act) -> tauri::Result<()> {
         Act::Minimize => window.minimize(),
         Act::Maximize if window.is_maximized()? => window.unmaximize(),
         Act::Maximize => window.maximize(),
+        Act::Close if std::env::var("BARD_TRY").is_ok_and(|t| t == "later") => {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                let _ = window.close();
+            });
+            Ok(())
+        }
         Act::Close => window.close(),
     }
 }

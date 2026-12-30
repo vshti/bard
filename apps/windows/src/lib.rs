@@ -41,6 +41,9 @@ fn browser_args() -> String {
     if cfg!(feature = "demo") {
         args += ",LocalNetworkAccessChecks";
     }
+    if std::env::var("BARD_TRY").is_ok_and(|t| t == "nodefer") {
+        args += ",DeferRendererTasksAfterInput";
+    }
     args += " --autoplay-policy=no-user-gesture-required";
     #[cfg(feature = "demo")]
     if let Ok(port) = std::env::var("BARD_DEBUG_PORT") {
@@ -229,8 +232,13 @@ pub fn run() {
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     if this.state::<Shell>().habits.keep_in_tray() {
-                        let _ = this.hide();
-                        shell::set_seen(&this, false);
+                        if std::env::var("BARD_TRY").is_ok_and(|t| t == "order") {
+                            shell::set_seen(&this, false);
+                            let _ = this.hide();
+                        } else {
+                            let _ = this.hide();
+                            shell::set_seen(&this, false);
+                        }
                     } else {
                         shell::quit(this.app_handle());
                     }
