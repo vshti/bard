@@ -149,6 +149,7 @@ body {
 
 .app-shell {
   display: flex;
+  overflow-x: clip; /* the light behind Home's book is as wide as the window, its scrollbar too */
   min-height: 100vh;
   padding-right: var(--gutter, 0px);
 }
@@ -583,19 +584,29 @@ select {
   position: absolute;
   inset: -40px calc(-16px - env(safe-area-inset-right, 0px)) -30px calc(-16px - env(safe-area-inset-left, 0px));
   z-index: -1;
-  overflow: hidden;
   pointer-events: none;
+  /* The colour that leads fills it; the others shine in from the right and from below. */
+  background:
+    radial-gradient(70% 90% at 100% 0%, var(--glow-2), transparent),
+    radial-gradient(60% 70% at 0% 75%, var(--glow-3), transparent),
+    var(--glow-1);
+  opacity: 0.75;
+  animation: glow-in 500ms ease-out;
   /* Under Android's clock the page is black: it begins softly there. */
   -webkit-mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 3), #000 30%, transparent 96%);
   mask-image: linear-gradient(transparent, #000 calc(env(safe-area-inset-top, 0px) * 3), #000 30%, transparent 96%);
 }
 
-.hero-glow > span {
-  position: absolute;
-  inset: -60px;
-  background: center / cover;
-  filter: blur(60px) saturate(1.2);
-  opacity: 0.5;
+@keyframes glow-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-glow {
+    animation: none;
+  }
 }
 
 .hero-cover {
@@ -632,7 +643,7 @@ select {
 
 .hero-label {
   font-size: 15px;
-  color: var(--text-dim);
+  color: color-mix(in srgb, var(--text) 80%, transparent); /* it stands on the cover's colour */
 }
 
 .hero-title {
@@ -647,7 +658,7 @@ select {
 }
 
 .hero-sub {
-  color: var(--text-dim);
+  color: color-mix(in srgb, var(--text) 80%, transparent);
   font-size: 14px;
 }
 
@@ -1599,13 +1610,16 @@ input.search {
     margin: 34px 0 44px;
   }
 
-  /* Also behind the menu; at the right it ends softly, as a very wide window goes on after the page. */
+  /* From one side of the window to the other, also behind the menu, and where a very wide window goes on after the page. */
   .hero-glow {
-    inset: -56px calc(-36px - env(safe-area-inset-right, 0px)) -44px calc(-20px - var(--rail));
-    -webkit-mask: linear-gradient(#000 30%, transparent 96%), linear-gradient(to left, transparent, #000 30%);
-    -webkit-mask-composite: source-in;
-    mask: linear-gradient(#000 30%, transparent 96%), linear-gradient(to left, transparent, #000 30%);
-    mask-composite: intersect;
+    inset: -56px auto -44px calc(-20px - var(--rail));
+    width: 100vw;
+    background:
+      radial-gradient(46% 120% at 92% 0%, var(--glow-2), transparent),
+      radial-gradient(34% 90% at 52% 60%, var(--glow-3), transparent),
+      var(--glow-1);
+    -webkit-mask-image: linear-gradient(#000 25%, transparent 96%);
+    mask-image: linear-gradient(#000 25%, transparent 96%);
   }
 
   .hero-cover {

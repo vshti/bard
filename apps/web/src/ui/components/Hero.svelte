@@ -5,6 +5,7 @@ import { isEbook } from '../../core/types';
 import { progressOf, readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
 import { growFrom } from '../playerLayer';
+import { glowOf } from '../theme/coverGlow';
 import CoverArt from './CoverArt.svelte';
 import HardcoverMark from './hardcover/HardcoverMark.svelte';
 
@@ -55,6 +56,19 @@ function remainingLabel(ms: number): string {
   return `${Math.max(1, m)}m left`;
 }
 
+/** The light behind it, once the cover's colours are known. The last one stays until then. */
+let glow = $state.raw<string[] | null>(null);
+const coverUrl = $derived($coverUrls[book.id]);
+$effect(() => {
+  const url = coverUrl;
+  if (!url) return void (glow = null);
+  let isOld = false;
+  void glowOf(url).then((colours) => {
+    if (!isOld) glow = colours;
+  });
+  return () => (isOld = true);
+});
+
 let coverEl = $state<HTMLElement | null>(null);
 
 function resume(): Promise<void> {
@@ -74,7 +88,9 @@ function listen(): Promise<void> {
 
 <section class="hero" aria-label={ebook ? 'Continue reading' : 'Continue listening'}>
   <!-- Plan 10: the colours of its cover, behind it. The one place for them outside the player (the owner's wish). -->
-  {#if $coverUrls[book.id]}<span class="hero-glow" aria-hidden="true"><span style:background-image={`url("${$coverUrls[book.id]}")`}></span></span>{/if}
+  {#if glow}
+    <span class="hero-glow" aria-hidden="true" style:--glow-1={glow[0]} style:--glow-2={glow[1] ?? glow[0]} style:--glow-3={glow[2] ?? glow[0]}></span>
+  {/if}
   <button bind:this={coverEl} class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
     <CoverArt bookId={book.id} title={book.title} {ebook} class="hero-art" />
   </button>
