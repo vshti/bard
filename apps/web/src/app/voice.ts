@@ -452,8 +452,8 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   }
 
   /** Paused: Play goes on from there, and it is the place in the book. */
-  async function standOn(at: Attached, n: Narration, to: Sentence, ms: number): Promise<Sentence> {
-    stand({ sentence: to, ms });
+  async function standOn(at: Attached, n: Narration, to: Sentence): Promise<Sentence> {
+    stand(startOf(to));
     await at.opened.place.turned({ place: toFilePlace(to.place, n.epubId, n.table.chapters), atEnd: false }).catch(() => {});
     return to;
   }
@@ -491,7 +491,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         set({ status: by > 0 ? 'over' : 'ready' });
         return null;
       }
-      return await standOn(at, n, to, to.beginMs);
+      return await standOn(at, n, to);
     } catch (err) {
       if (attached === at) set({ status: err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'sound' });
       return null;

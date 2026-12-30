@@ -11,7 +11,7 @@ export interface Panels {
   wide: number;
 }
 /** Its four tabs side by side. */
-export const LEAST_PX = 300;
+export const LEAST_PX = 312;
 export const MOST_PX = 720;
 export const NO_PANELS: Panels = { left: false, tab: 'contents', wide: 320 };
 

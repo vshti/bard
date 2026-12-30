@@ -62,7 +62,7 @@
   }
 </script>
 
-<aside class="reader-side" aria-label="Side panel" style:--dragged={dragged === null ? null : `${dragged}px`}>
+<aside class={['reader-side', dragged === null ? '' : 'dragged']} aria-label="Side panel" style:--dragged={dragged === null ? null : `${dragged}px`}>
   <div class="reader-side-head">
     <div class="reader-side-tabs" role="tablist" tabindex="-1" aria-label="Side panel" onkeydown={onKey}>
       {#each PANEL_TABS as id (id)}
@@ -84,6 +84,7 @@
     aria-valuenow={dragged ?? width}
     aria-valuemin={LEAST_PX}
     aria-valuemax={most}
+    onmousedown={(e) => e.preventDefault() /* the keys stay with the page */}
     onpointerdown={onGrab}
     onpointermove={onDrag}
     onpointerup={onLetGo}

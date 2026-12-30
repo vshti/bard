@@ -87,7 +87,7 @@ test('nothing moves from tab to tab, and the edge is dragged to another width th
   const edge = page.getByRole('separator', { name: 'Width of the side panel' });
   const drag = async (to: number): Promise<void> => {
     const at = (await edge.boundingBox())!;
-    await page.mouse.move(at.x + 12, 300);
+    await page.mouse.move(at.x + 8, 300);
     await page.mouse.down();
     await page.mouse.move(to - 60, 300);
     await page.mouse.move(to, 300);
@@ -101,13 +101,19 @@ test('nothing moves from tab to tab, and the edge is dragged to another width th
   await expect.poll(text).toBe(held);
   await drag(50);
   await page.mouse.up();
-  await expect.poll(text).toBe(300);
+  await expect.poll(text).toBe(312);
   await left(page).getByRole('tab', { name: 'Pinned' }).click();
   await shot(page, 'left-narrow');
+  const last = (await left(page).getByRole('tab', { name: 'Search' }).boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual((await button(page, 'Close side panel').boundingBox())!.x + 0.5);
+  const pinned = async () => (await page.locator('.reader-docked').boundingBox())!.width;
+  const before = await pinned();
   await drag(560);
+  expect(await pinned()).toBeCloseTo(before, 0);
   await page.mouse.up();
   const kept = await wide();
   await expect.poll(text).toBe(kept);
+  await expect(edge).not.toBeFocused(); // the arrow keys still turn the page
   await still(page);
   await shot(page, 'left-wide');
   expect(await keptUnits(page, 'demo-tidewater')).toBe(place);

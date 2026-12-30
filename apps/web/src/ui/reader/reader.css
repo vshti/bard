@@ -1105,13 +1105,23 @@ html.reader-open {
 /* Mostly beside the panel, so that a list's scrollbar can be reached. The page is laid out anew when it is let go. */
 .reader-side-edge {
   position: absolute;
-  top: 0;
+  top: calc(60px + max(var(--bars-top, 0px), env(safe-area-inset-top)));
   bottom: 0;
-  right: -20px;
-  width: 24px;
+  right: -12px;
+  width: 16px;
   cursor: col-resize;
   touch-action: none;
   outline: none;
+}
+
+/* A finger needs more, where the grip is. */
+.reader-side-edge::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 56px);
+  left: 0;
+  width: 32px;
+  height: 112px;
 }
 
 .reader-side-edge::after {
@@ -1173,6 +1183,11 @@ html.reader-open {
 .reader-side-body.whole:has(.reader-docked) {
   padding: 0;
   overflow: hidden;
+}
+
+/* The pinned page too waits for its new width. */
+.reader-side.dragged .reader-docked {
+  width: calc(var(--left) - 1px - env(safe-area-inset-left));
 }
 
 .reader-docked {
