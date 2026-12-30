@@ -555,7 +555,7 @@ describe('a narrated book', () => {
   it('marks what is spoken, and turns when a sentence begins on another page', async () => {
     await read();
     await press('Play narration');
-    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500));
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, false));
     expect(screen.getByRole('button', { name: 'Pause narration' })).toBeInTheDocument();
     const shows = view.shown.length;
     await say({ sentence: sentence(0, 1000, 900) }); // to the next page
@@ -672,7 +672,7 @@ describe('a narrated book', () => {
     });
     await press('Next sentence');
     await vi.waitFor(() => expect(lastShown()).toEqual({ chapter: 0, unit: 2000 }));
-    expect(view.speak).toHaveBeenLastCalledWith({ chapter: 0, unit: 2000 }, 500);
+    expect(view.speak).toHaveBeenLastCalledWith({ chapter: 0, unit: 2000 }, 500, false);
   });
 
   it('goes to the player once the voice speaks, and stays when it can’t', async () => {
@@ -703,11 +703,26 @@ describe('a narrated book', () => {
     await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
   });
 
+  it('dims the rest of the page while it speaks, not when paused or on a page looked at', async () => {
+    await local.set('reading-look', { voiceDim: true });
+    await read();
+    await press('Play narration');
+    expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, true);
+    await turn(at(2, 1));
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, false));
+    view.listeners.onTap!('middle' as never);
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Back to narrator' })).toBeInTheDocument());
+    await press('Back to narrator');
+    await vi.waitFor(() => expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, true));
+    await press('Pause narration');
+    expect(view.speak).toHaveBeenLastCalledWith(at(0), 500, false);
+  });
+
   it('without the mark none is made; the speed goes round', async () => {
     await local.set('reading-look', { voiceMark: false });
     await read();
     await press('Play narration');
-    expect(view.speak).toHaveBeenLastCalledWith(null, 500);
+    expect(view.speak).toHaveBeenLastCalledWith(null, 500, false);
     await press('Speed 1×');
     expect(voice.setSpeed).toHaveBeenLastCalledWith(1.25);
     await say({ speed: 1.3 });
