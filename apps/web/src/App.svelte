@@ -14,6 +14,8 @@ import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
 import ConflictHost from './ui/components/ConflictHost.svelte';
 import EditHost from './ui/components/edit/EditHost.svelte';
+import StatusHost from './ui/components/hardcover/StatusHost.svelte';
+import HardcoverQuestion from './ui/components/hardcover/Question.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
 import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
@@ -282,6 +284,7 @@ $effect(() => {
 
       <PhoneNotices />
       <ListenNotice />
+      {#if !booting && !alone && getAppContext()?.hardcover}<HardcoverQuestion hardcover={getAppContext()!.hardcover!} />{/if}
 
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
@@ -339,7 +342,7 @@ $effect(() => {
       </div>
     {/await}
   {/if}
-  {#if !booting}<EbookSheet /><AskHow /><EditHost /><ConflictHost /><TintHost />{/if}
+  {#if !booting}<EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>

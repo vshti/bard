@@ -59,6 +59,7 @@ import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
+import type { Hardcover, Status } from '../../app/hardcover';
 import type { Dictionary } from '../../app/dictionary';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
@@ -146,6 +147,8 @@ export const bookmarksRev: Writable<number> = writable(0);
 export const volumeRev: Writable<number> = writable(0);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
+/** Plan 5: the book whose status is shown, and the status that is proposed. */
+export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);
 /** Plan 4.3: the narrated ebook that was tapped for the first time (`AskHow`), or null. */
@@ -285,6 +288,8 @@ export interface AppContext {
   fonts?: OwnFonts;
   /** Plan 4.4: what words mean. */
   dictionary?: Dictionary;
+  /** Plan 5: the books at hardcover.app. */
+  hardcover?: Hardcover;
   /** Plan 4.3: the narration of the ebook that is open for reading. */
   voice: Voice;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */

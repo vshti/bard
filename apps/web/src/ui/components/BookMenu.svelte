@@ -17,6 +17,7 @@
     openAndShow,
     platformHas,
     progressByBook,
+    statusOf,
     type Book,
     type DriveNode,
     type Series,
@@ -130,6 +131,13 @@
     editingBookId.set(id);
   }
 
+  /** Plan 5. The menu goes first, as in `edit`. */
+  async function showStatus(id: string): Promise<void> {
+    onClose?.();
+    await tick();
+    statusOf.set({ bookId: id });
+  }
+
   // Plan 1.1 Task 9: saveOverrides rethrows when Drive can't be read; say so
   // and change nothing rather than rebuilding from a guess.
   let overrideError = $state('');
@@ -210,6 +218,9 @@
 {/snippet}
 
 {#snippet editItem(id: string)}
+  {#if getAppContext()?.hardcover}
+    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="bookmark" size={18} /></span>Reading status</button>
+  {/if}
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
 

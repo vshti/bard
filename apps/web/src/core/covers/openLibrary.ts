@@ -3,7 +3,7 @@
  * is not told which page asks. What it answers was written by anyone: text is only ever shown as text, and an id is a
  * number before it gets into an address.
  */
-import { limited, request } from './ask';
+import { limited, request, textOf } from './ask';
 
 export interface FoundCover {
   id: number;
@@ -27,21 +27,10 @@ export class NoPictureError extends Error {
 /** Some results have no cover, or one that came before. */
 const ASKED = 24;
 const KEPT = 12;
-const LONGEST_TEXT = 200;
 const MOST_BYTES = 10 * 1024 * 1024;
 /** Its search can take long. */
 const SEARCH_MS = 20_000;
 const PICTURE_MS = 30_000;
-
-/** On one line, and without the characters that turn the direction of what follows. */
-function textOf(value: unknown): string {
-  if (typeof value !== 'string') return '';
-  return value
-    .slice(0, 10 * LONGEST_TEXT)
-    .replace(/[\p{Cc}\s\u202a-\u202e\u2066-\u2069]+/gu, ' ')
-    .trim()
-    .slice(0, LONGEST_TEXT);
-}
 
 function coverOf(doc: unknown): FoundCover | null {
   const { cover_i: id, title, author_name: authors, first_publish_year: year } = (doc ?? {}) as Record<string, unknown>;
