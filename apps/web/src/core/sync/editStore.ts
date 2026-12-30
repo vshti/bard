@@ -41,6 +41,12 @@ export interface CoverImage {
   data: Uint8Array;
 }
 
+/** What a chosen image is made into, when other than a cover. */
+export interface PictureSize {
+  longSide: number;
+  quality: number;
+}
+
 interface Saved {
   edits: BookEdits;
   /** The version in Drive whose content `edits` includes; null = none yet. */

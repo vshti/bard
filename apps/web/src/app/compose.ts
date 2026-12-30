@@ -29,7 +29,7 @@ import { rootIdsOf, withRoots } from '../core/library/roots';
 import { LibraryScanner, NothingReadError, type ScanResult } from '../core/library/scan';
 import { AuthExpiredError, DriveClient } from '../core/drive/driveClient';
 import { PlaceNotSavedError, PlayerController, type ControllerOpenResult, type FreshParts } from '../core/player/controller';
-import { EditStore, type CoverImage } from '../core/sync/editStore';
+import { EditStore, type CoverImage, type PictureSize } from '../core/sync/editStore';
 import type { AudioFile } from '../core/reading/narration';
 import { partsOfEntry } from '../core/sync/place';
 import { SyncEngine, driveAppDataStore } from '../core/sync/syncEngine';
@@ -65,6 +65,7 @@ import {
   folderProblems,
   folderScans,
   getAppContext,
+  bookBackgrounds,
   hiddenBooks,
   indexEntries,
   justHidden,
@@ -87,7 +88,7 @@ import {
   sleepExtended,
   type AppContext,
 } from '../ui/stores/app';
-import { audioCoverId, coverOwner } from '../core/library/edits';
+import { audioCoverId, backgroundsOf, coverOwner } from '../core/library/edits';
 import { coverLook, squareCover } from '../ui/coverLook';
 import { describeSignInError } from '../ui/signInErrors';
 import { loadDeviceIdentity } from './device';
@@ -128,7 +129,7 @@ export interface PlatformImpl {
   /** Plan 1.5 Task 4: keeps the screen on; without it the player has no such button. */
   createScreenLock?(opts: { onRefused: () => void }): ScreenLock;
   /** Plan 1.6 Task 4: makes a cover of a chosen image. Rejects when it can't be opened. */
-  prepareCover(file: Blob): Promise<CoverImage>;
+  prepareCover(file: Blob, size?: PictureSize): Promise<CoverImage>;
   /** Play sources for a book (default: `/stream/…` or `/local/…` through the service worker). */
   sourcesFor?(book: Book, downloaded: boolean): PlaySource[];
   /** Plan 4.3: the same for the sound inside an ebook. */
@@ -317,10 +318,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
   const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onCover: tellPlayer });
+  const showBackgrounds = (): void => bookBackgrounds.set(backgroundsOf(edits.all()));
+  bookBackgrounds.set({});
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {
       books.editsChanged(bookIds);
+      showBackgrounds();
       new Set(bookIds.map(coverOwner)).forEach(tellPlayer);
     }),
   );
@@ -417,6 +421,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     await edits.loadLocal();
     if (editsLoaded) return;
     editsLoaded = true;
+    showBackgrounds();
     books.editsChanged(Object.keys(edits.all())); // when a first try failed, the books show already
   };
 
@@ -566,6 +571,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       await loadEdits().catch(() => {});
       await Promise.all([edits.sync(), hidden.sync(), stats.sync()]);
       books.retryCovers();
+      showBackgrounds();
     },
     createScreenLock: platform.createScreenLock,
     backButton: platform.backButton,

@@ -9,6 +9,7 @@
   import type { BookForEdit } from '../../../app/services';
   import type { Details } from '../../../app/hardcover';
   import type { FoundCover } from '../../../core/covers/openLibrary';
+  import type { BackgroundSide } from '../../../core/library/edits';
   import type { CoverImage } from '../../../core/sync/editStore';
   import {
     acceptChoices,
@@ -31,10 +32,11 @@
   import Icon from '../../icons/Icon.svelte';
   import { pictureIn, readPicture } from '../../pastedPicture';
   import { bookTotalMs } from '../../libraryView';
-  import { getAppContext, indexEntries, library } from '../../stores/app';
+  import { bookBackgrounds, getAppContext, indexEntries, library } from '../../stores/app';
   import CoverArt from '../CoverArt.svelte';
   import Sheet from '../Sheet.svelte';
   import { CANT_OPEN, CoverDraft, isNoPicture, NO_PICTURE, type CoverTrouble } from './coverDraft.svelte';
+  import BackgroundRow from './BackgroundRow.svelte';
   import ChapterNames from './ChapterNames.svelte';
   import CoverPicker from './CoverPicker.svelte';
   import FromHardcover from './FromHardcover.svelte';
@@ -115,6 +117,37 @@
   const own = new CoverDraft({ isEdited: () => !!book?.coverEdited, original: () => ctx!.services.originalCover(bookId), prepare });
   /** Plan 4.3 Task 8: of a narrated ebook, for the player. Without one of its own it is the book's. */
   const audio = new CoverDraft({ isEdited: () => !!book?.audioCover?.edited, original: async () => null, prepare });
+  /** What Home shows them at: a wide window on a sharp screen, a phone. */
+  const background = (side: BackgroundSide, longSide: number): CoverDraft =>
+    new CoverDraft({
+      isEdited: () => !!$bookBackgrounds[bookId]?.[side],
+      original: async () => null,
+      prepare: (picture) => ctx!.prepareCover(picture, { longSide, quality: 0.8 }),
+    });
+  const backgrounds = { wide: background('wide', 2560), tall: background('tall', 1920) };
+  const SIDES: BackgroundSide[] = ['wide', 'tall'];
+  const drafts = [own, audio, backgrounds.wide, backgrounds.tall];
+  let storedBackgrounds = $state.raw<Partial<Record<BackgroundSide, string>>>({});
+  $effect(() => {
+    const names = $bookBackgrounds[bookId] ?? {};
+    let isOld = false;
+    const urls: Partial<Record<BackgroundSide, string>> = {};
+    void Promise.all(
+      SIDES.map(async (side) => {
+        const image = names[side] && (await ctx!.services.background(names[side]));
+        if (image && !isOld) urls[side] = URL.createObjectURL(image);
+      }),
+    ).then(() => {
+      if (!isOld) storedBackgrounds = urls;
+    });
+    return () => {
+      isOld = true;
+      for (const url of Object.values(urls)) URL.revokeObjectURL(url);
+    };
+  });
+  /** The one that the file being chosen is for. */
+  let filing: CoverDraft | null = null;
+
   /** The one whose view with the ways to another cover is open. */
   let choosing = $state.raw<CoverDraft | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -124,15 +157,15 @@
   const NOTHING_TO_PASTE: CoverTrouble = { text: `No picture to paste. ${canPaste ? 'Copy one first, or choose' : 'Choose'} From device.` };
 
   onDestroy(() => {
-    own.drop();
-    audio.drop();
+    for (const d of drafts) d.drop();
   });
 
   function chooseFile(input: HTMLInputElement): void {
     const file = input.files?.[0];
     if (!file) return;
     input.value = ''; // so that the same file can be chosen again
-    void (choosing ?? own).take(async () => file, () => CANT_OPEN);
+    void (filing ?? choosing ?? own).take(async () => file, () => CANT_OPEN);
+    filing = null;
   }
 
   function chooseFound(c: FoundCover): void {
@@ -219,7 +252,7 @@
   const errors = $derived(tried && read ? read.errors : {});
   const changed = $derived(
     (naming && namesTouched) ||
-      [own, audio].some((d) => d.cover !== 'kept' || d.preparing) ||
+      drafts.some((d) => d.cover !== 'kept' || d.preparing) ||
       (!!read && Object.keys(read.change).length + Object.keys(read.errors).length > 0),
   );
 
@@ -233,7 +266,7 @@
 
   async function save(e?: SubmitEvent): Promise<void> {
     e?.preventDefault();
-    if (!read || saving || own.preparing || audio.preparing) return;
+    if (!read || saving || drafts.some((d) => d.preparing)) return;
     tried = true;
     saveFailed = false;
     if (Object.keys(read.errors).length > 0) {
@@ -254,6 +287,10 @@
       if (typeof cover === 'object') await ctx!.services.saveBookEdit(bookId, change, cover);
       else await ctx!.services.saveBookEdit(bookId, cover === 'original' ? { ...change, cover: null } : change);
       if (audio.cover !== 'kept') await ctx!.services.saveAudioCover(bookId, audio.cover === 'original' ? null : audio.cover);
+      for (const side of SIDES) {
+        const picture = backgrounds[side].cover;
+        if (picture !== 'kept') await ctx!.services.saveBackground(bookId, side, picture === 'original' ? null : picture);
+      }
       onClose();
     } catch {
       saveFailed = true;
@@ -388,7 +425,10 @@
           chosen={choosing.wantedId ?? choosing.pickedId}
           onPick={chooseFound}
           onPaste={canPaste ? () => pasteCover(readPicture) : undefined}
-          onDevice={() => fileInput?.click()}
+          onDevice={() => {
+            filing = null; // a chooser that was closed left it
+            fileInput?.click();
+          }}
           notice={coverNotice}
         />
         {#if saveFailed}<p class="notice error" role="alert">Couldn't save. Try again.</p>{/if}
@@ -420,6 +460,17 @@
               {@render noticeOf(audio)}
             </div>
           {/if}
+
+          <BackgroundRow
+            drafts={backgrounds}
+            stored={storedBackgrounds}
+            onDevice={(draft) => {
+              filing = draft;
+              fileInput?.click();
+            }}
+          />
+          {@render noticeOf(backgrounds.wide)}
+          {@render noticeOf(backgrounds.tall)}
 
           {#if hardcover}
             <button type="button" class="edit-chapters edit-hardcover" onclick={() => (asking = true)}>
@@ -564,7 +615,7 @@
           {#if saveFailed}<p class="notice error" role="alert">Couldn't save. Try again.</p>{/if}
           <div class="edit-actions">
             <button type="button" onclick={requestClose}>Cancel</button>
-            <button type="submit" class="edit-save" disabled={own.preparing || audio.preparing}>Save</button>
+            <button type="submit" class="edit-save" disabled={drafts.some((d) => d.preparing)}>Save</button>
           </div>
         </fieldset>
       </form>
