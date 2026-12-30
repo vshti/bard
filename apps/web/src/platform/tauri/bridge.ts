@@ -1,0 +1,47 @@
+/** The Rust part of the Windows app, as the screens see it. The only import of Tauri. `apps/windows/src/shell.rs` has the same names. */
+import { Channel, invoke } from '@tauri-apps/api/core';
+import type { AuthState } from '../types';
+
+/** A media key, or a press on what Windows shows of Bard. */
+export type Press = { action: Exclude<MediaSessionAction, 'seekto'> } | { action: 'seekto'; seekTime: number };
+export type ShellEvent = ({ type: 'media' } & Press) | { type: 'quit' };
+export type Playback = 'none' | 'paused' | 'playing';
+
+export interface Shell {
+  /** One page at a time hears of what happens: the one that asked last. */
+  listen(cb: (e: ShellEvent) => void): Promise<void>;
+  /** `key`: the end of the Client ID. */
+  account(): Promise<{ state: AuthState; key: string | null }>;
+  setKey(id: string, secret: string): Promise<void>;
+  /** Resolves once Google has given access, in the user's own browser. Rejects with a text. */
+  signIn(): Promise<void>;
+  openSignInAgain(): Promise<void>;
+  giveUpSignIn(): Promise<void>;
+  signOut(): Promise<void>;
+  /** `refused`: a token that Drive didn't take. Rejects with `needs-ui` or `network`. */
+  token(refused: string | null): Promise<string>;
+  mediaNames(names: { title: string; artist: string; album: string }): Promise<void>;
+  /** An empty one takes it away. */
+  mediaCover(picture: Uint8Array): Promise<void>;
+  mediaPlaying(playing: Playback): Promise<void>;
+  /** In seconds, of the file that plays. */
+  mediaPlace(place: { position: number; duration: number; rate: number }): Promise<void>;
+  /** After `quit`: the place is on its way. */
+  quitReady(): Promise<void>;
+}
+
+export const shell: Shell = {
+  listen: (cb) => invoke('listen', { events: new Channel<ShellEvent>(cb) }),
+  account: () => invoke('account'),
+  setKey: (id, secret) => invoke('set_key', { id, secret }),
+  signIn: () => invoke('sign_in'),
+  openSignInAgain: () => invoke('open_sign_in_again'),
+  giveUpSignIn: () => invoke('give_up_sign_in'),
+  signOut: () => invoke('sign_out'),
+  token: (refused) => invoke('token', { refused }),
+  mediaNames: (names) => invoke('media_names', { names }),
+  mediaCover: (picture) => invoke('media_cover', picture),
+  mediaPlaying: (playing) => invoke('media_playing', { playing }),
+  mediaPlace: (place) => invoke('media_place', { place }),
+  quitReady: () => invoke('quit_ready'),
+};

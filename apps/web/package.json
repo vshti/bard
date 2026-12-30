@@ -10,6 +10,8 @@
     "build": "vite build",
     "build:android": "vite build --mode android --outDir ../android/dist --emptyOutDir",
     "build:android-demo": "vite build --mode android-demo --outDir ../android/dist-demo --emptyOutDir",
+    "build:windows": "vite build --mode windows --outDir ../windows/dist --emptyOutDir",
+    "build:windows-demo": "vite build --mode windows-demo --outDir ../windows/dist-demo --emptyOutDir",
     "fake-drive": "vite --mode fake-drive",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
@@ -35,6 +37,7 @@
   },
   "dependencies": {
     "@capacitor/core": "9.2.1",
+    "@tauri-apps/api": "2.13.0",
     "fast-xml-parser": "^5.12.1",
     "idb": "^8.0.4",
     "music-metadata": "^13.6.3",

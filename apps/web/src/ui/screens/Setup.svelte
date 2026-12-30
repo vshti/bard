@@ -92,17 +92,25 @@ async function saveCredentials(): Promise<void> {
   }
 }
 
+/** Plan 2.1: the listener stopped the sign-in, so its end is no news. */
+let gaveUp = false;
+function giveUp(): void {
+  gaveUp = true;
+  getAppContext()?.desktop?.giveUpSignIn();
+}
+
 async function signIn(): Promise<void> {
   const ctx = getAppContext();
   if (!ctx) return;
   error = '';
   signInError.set(null);
   busy = true;
+  gaveUp = false;
   try {
     await ctx.auth.signIn(); // navigates to Google, or starts the page anew; nothing after runs.
   } catch (e) {
-    if (ctx.auth.needsCredentials) fail(e);
-    else signInError.set(describeSignInError(e instanceof Error ? e.message : String(e)));
+    if (ctx.auth.needsCredentials && !ctx.desktop) fail(e);
+    else if (!gaveUp) signInError.set(describeSignInError(e instanceof Error ? e.message : String(e)));
     busy = false;
   }
 }
@@ -162,7 +170,7 @@ onMount(() => {
 
 <main class="setup-screen">
   <div class="setup-top">
-    {#if step > first && !scanning}
+    {#if step > first && !scanning && !(busy && $platformHas.desktop)}
       <button class="link" onclick={back}><Icon name="chevron-left" size={16} /> Back</button>
     {:else}
       <span></span>
@@ -187,6 +195,9 @@ onMount(() => {
         {APP_NAME} uses your own free Google Cloud key, so only you can reach your Drive.
         <a href="#/guide">How to create one (10 min)</a>
       </p>
+      {#if $platformHas.desktop}
+        <p class="dim small">On Windows it takes a key of the type <b>Desktop app</b> (step 4a of the guide). The one of the website doesn't work here.</p>
+      {:else}
       <p class="dim small">
         Authorized JavaScript origin: <code>{origin}</code>
         <button class="copy" aria-label="Copy origin" onclick={() => void copy('origin', origin)}>{copied === 'origin' ? 'Copied' : 'Copy'}</button>
@@ -195,6 +206,7 @@ onMount(() => {
         Authorized redirect URI: <code>{redirectUri}</code>
         <button class="copy" aria-label="Copy redirect URI" onclick={() => void copy('redirect', redirectUri)}>{copied === 'redirect' ? 'Copied' : 'Copy'}</button>
       </p>
+      {/if}
       <label>
         Client ID
         <input type="text" bind:value={clientId} autocomplete="off" />
@@ -206,6 +218,15 @@ onMount(() => {
       <button class="primary" disabled={busy || !clientId.trim() || !clientSecret.trim()} onclick={saveCredentials}>
         {busy ? 'Saving…' : 'Continue'}
       </button>
+    </section>
+  {:else if step === 2 && busy && $platformHas.desktop}
+    <section class="card" role="status">
+      <h1>Finish signing in in your browser</h1>
+      <p class="dim">Bard opened Google's sign-in there. When you have allowed access, come back here.</p>
+      <div class="actions">
+        <button onclick={() => getAppContext()?.desktop?.openSignInAgain()}>Open the browser again</button>
+        <button onclick={giveUp}>Cancel</button>
+      </div>
     </section>
   {:else if step === 2}
     <section class="card">

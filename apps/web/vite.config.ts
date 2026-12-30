@@ -4,7 +4,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { svelteTesting } from '@testing-library/svelte/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { markdownHtml } from './build/markdown';
-import { contentPolicy } from './build/contentPolicy';
+import { contentPolicy, POLICY, windowsPolicy } from './build/contentPolicy';
 import { ownParts } from './build/ownParts';
 import { FAKE_DRIVE_SERVER, fakeDriveServer } from './build/fakeDriveServer';
 
@@ -27,6 +27,9 @@ function m4bType(): Plugin {
 /** The Android app's screens: normal, and the demo app's. */
 const isAndroid = (mode: string): boolean => mode === 'android' || mode === 'android-demo';
 
+/** The Windows app's screens: normal, and the demo app's (plan 2.1). */
+const isWindows = (mode: string): boolean => mode === 'windows' || mode === 'windows-demo';
+
 /** The Android app's page lies under Android's own bars, so its colours reach the edges of the screen. */
 const underBars = (): Plugin => ({
   name: 'bard-under-bars',
@@ -34,7 +37,7 @@ const underBars = (): Plugin => ({
 });
 
 export default defineConfig(({ mode }) => ({
-  base: process.env.GITHUB_PAGES && !isAndroid(mode) ? '/bard/' : '/',
+  base: process.env.GITHUB_PAGES && !isAndroid(mode) && !isWindows(mode) ? '/bard/' : '/',
   // `--mode fake-drive` is only the fake Drive for the emulator, on this PC only.
   // The e2e suite runs both kinds side by side, and each prepares other dependencies. The Android platform is loaded
   // late, and a dependency that is found then reloads the page.
@@ -46,15 +49,15 @@ export default defineConfig(({ mode }) => ({
     markdownHtml(),
     m4bType(),
     isAndroid(mode) && underBars(),
-    ownParts(isAndroid(mode)),
-    contentPolicy(!isAndroid(mode)),
+    ownParts(isAndroid(mode) ? 'android' : isWindows(mode) ? 'windows' : 'web'),
+    contentPolicy(isAndroid(mode) ? null : isWindows(mode) ? windowsPolicy(mode === 'windows-demo') : POLICY),
     svelte(),
     svelteTesting(),
     // Plan Task 11 / Addendum A10: hand-written service worker at src/sw/sw.ts.
     // Plan Task 17: PWA manifest — immersive dark colors, standalone display.
     VitePWA({
-      // The Android app carries its own files and reads Drive natively: no service worker.
-      disable: isAndroid(mode) || mode === 'fake-drive',
+      // The Android and Windows apps carry their own files and read Drive natively: no service worker.
+      disable: isAndroid(mode) || isWindows(mode) || mode === 'fake-drive',
       strategies: 'injectManifest',
       srcDir: 'src/sw',
       filename: 'sw.ts',

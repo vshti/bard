@@ -107,6 +107,7 @@ export class WebPlayer implements PlatformPlayer {
       const at = this.withinAudio(offsetMs);
       // Forward past the end from its last seconds: that must not go back.
       this.audio.currentTime = (at < offsetMs ? Math.max(at, Math.min(this.where()?.offsetMs ?? at, offsetMs)) : at) / 1000;
+      this.updatePositionState();
       return;
     }
     const wasPlaying = this.state === 'playing';
@@ -123,6 +124,7 @@ export class WebPlayer implements PlatformPlayer {
     this.rate = rate;
     this.audio.playbackRate = rate;
     this.rig?.setUserRate(rate);
+    if (this.metadataReady) this.updatePositionState();
   }
 
   /**
@@ -332,6 +334,7 @@ export class WebPlayer implements PlatformPlayer {
         // Seek before metadata is a no-op in some UAs; drop it.
       }
     }
+    this.updatePositionState(); // it may stay paused, and then no tick comes
     if (this.autoResume) {
       this.autoResume = false;
       void this.play().catch(() => this.setState('error'));
@@ -418,15 +421,15 @@ export class WebPlayer implements PlatformPlayer {
   }
 
   private updatePositionState(): void {
-    const session = this.mediaSession();
     const duration = this.audio.duration;
-    if (!session || !Number.isFinite(duration) || duration <= 0) return;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    this.showPlace({ duration, position: this.audio.currentTime, playbackRate: this.rate });
+  }
+
+  /** Where the system shows it. The Windows app has its own way. */
+  protected showPlace(place: { duration: number; position: number; playbackRate: number }): void {
     try {
-      session.setPositionState({
-        duration,
-        position: this.audio.currentTime,
-        playbackRate: this.rate,
-      });
+      this.mediaSession()?.setPositionState(place);
     } catch {
       // Invalid position state (e.g. duration 0 race); skip this tick.
     }

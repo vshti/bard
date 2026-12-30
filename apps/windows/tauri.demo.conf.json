@@ -1,0 +1,5 @@
+{
+  "productName": "Bard demo",
+  "identifier": "io.github.vshti.bard.demo",
+  "build": { "frontendDist": "dist-demo", "beforeBuildCommand": "pnpm -C ../web build:windows-demo" }
+}

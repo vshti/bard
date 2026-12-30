@@ -1,0 +1,264 @@
+/**
+ * `node apps/windows/scripts/check.mjs <bard.exe>`: drives the demo app (`pnpm -C apps/windows demo`) the way a listener
+ * would, against the fake Drive and its fake Google sign-in on this PC. Windows only. It needs no key and no account.
+ *
+ * It starts its own fake Drive and its own Bard, and stops only those. The demo app keeps to itself: its books, its
+ * places and its key are not those of a Bard that is installed. What it leaves is under `.superpowers/logs/windows/`.
+ */
+import { execFile, spawn } from 'node:child_process';
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const run = promisify(execFile);
+const at = (path) => fileURLToPath(new URL(path, import.meta.url));
+const { chromium } = createRequire(at('../../web/package.json'))('@playwright/test');
+
+const EXE = resolve(process.argv[2] ?? at('../target/debug/bard.exe'));
+const PORT = 9333;
+const DRIVE = 'http://127.0.0.1:5190';
+const ID = 'io.github.vshti.bard.demo';
+const LOGS = at('../../../.superpowers/logs/windows/');
+mkdirSync(LOGS, { recursive: true });
+const log = (name, text) => appendFileSync(join(LOGS, name), text);
+
+function expect(good, what) {
+  if (!good) throw new Error(what);
+}
+async function until(what, ask, ms = 15_000) {
+  const end = Date.now() + ms;
+  let last;
+  for (;;) {
+    try {
+      const answer = await ask();
+      if (answer) return answer;
+      last = undefined;
+    } catch (e) {
+      last = e;
+    }
+    if (Date.now() > end) throw new Error(`${what}: not within ${ms / 1000} s${last ? ` (${last.message.split('\n')[0]})` : ''}`);
+    await sleep(250);
+  }
+}
+const powershell = async (...args) => (await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args])).stdout.trim();
+const media = async (...args) => JSON.parse(await powershell('-File', at('media.ps1'), ...args));
+
+// ---- Bard
+
+let bard, browser, page;
+/** What the page complains about. */
+const complaints = [];
+
+function launch() {
+  const child = spawn(EXE, [], { env: { ...process.env, BARD_DEBUG_PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.ended = new Promise((done) => child.on('exit', (code) => done(code)));
+  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => log('bard.log', d));
+  return child;
+}
+async function start() {
+  bard = launch();
+  await attach();
+}
+async function attach() {
+  browser = await until('Bard starts', () => chromium.connectOverCDP(`http://127.0.0.1:${PORT}`), 60_000);
+  page = await until('its page', () => browser.contexts()[0]?.pages()[0]);
+  page.setDefaultTimeout(15_000);
+  page.on('console', (m) => {
+    log('page.log', `${m.type()}: ${m.text()}\n`);
+    if (/Content Security Policy|Refused to/i.test(m.text())) complaints.push(m.text());
+  });
+  await page.waitForLoadState();
+  await page.locator('.app-shell, .setup-screen').first().waitFor();
+  page.on('pageerror', (e) => complaints.push(String(e)));
+}
+/** By the menu of the icon beside the clock. */
+const tray = (item) => page.evaluate((item) => window.__TAURI_INTERNALS__.invoke('press_tray', { item }), item);
+async function quit() {
+  await tray('quit').catch(() => {});
+  const code = await Promise.race([bard.ended, sleep(10_000, 'still there', { ref: false })]);
+  expect(code === 0, `Bard ended with ${code}`);
+}
+const windows = async (...args) => {
+  const all = JSON.parse(await powershell('-File', at('windows.ps1'), '-Id', String(bard.pid), ...args));
+  log('windows.log', `${JSON.stringify(all)}\n`);
+  return all;
+};
+const isShown = async () => (await windows()).some((w) => w.title === 'Bard' && w.visible);
+/**
+ * What the page says of `document.visibilityState`. Playwright makes a page it holds believe that it is always seen,
+ * so its connection is closed; `attach` afterwards.
+ */
+async function seen() {
+  await browser.close(); // only the connection
+  const [target] = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter((t) => t.type === 'page');
+  const line = new WebSocket(target.webSocketDebuggerUrl);
+  try {
+    return await new Promise((done, fail) => {
+      setTimeout(() => fail(new Error('the page says nothing')), 5_000);
+      line.onerror = () => fail(new Error('no connection to the page'));
+      line.onopen = () => line.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: 'document.visibilityState' } }));
+      line.onmessage = (m) => done(JSON.parse(m.data).result.result.value);
+    });
+  } finally {
+    line.close();
+  }
+}
+/** Seconds into the chapter. */
+const place = async () => {
+  const [, m, s] = /(\d+):(\d\d)$/.exec(await page.locator('.cp-elapsed').first().textContent());
+  return Number(m) * 60 + Number(s);
+};
+const playButton = () => page.locator('.player .ctl-play').getAttribute('aria-label');
+const plays = () => until('it plays', async () => (await playButton()) === 'Pause');
+const stops = () => until('it stops', async () => (await playButton()) === 'Play');
+
+async function openLantern() {
+  await page.evaluate(() => (location.hash = '#/library'));
+  await page.getByRole('button', { name: /^The Lantern Road,/ }).first().click();
+  await page.locator('.app-shell.player-open').waitFor();
+}
+
+// ---- what is checked, each on what the one before left
+
+const checks = {
+  async 'the first start asks for a key of the type Desktop app'() {
+    await start();
+    await page.getByText('Desktop app').waitFor();
+    await until('the window', isShown);
+    await page.getByLabel('Client ID').fill('1234-demo.apps.googleusercontent.com');
+    await page.getByLabel('Client secret').fill('demo-secret');
+    await page.getByRole('button', { name: 'Continue' }).click();
+  },
+  async 'signing in, and choosing the folder'() {
+    await page.getByRole('button', { name: 'Sign in with Google' }).click();
+    await page.getByRole('button', { name: 'Audiobooks', exact: true }).click();
+    await page.getByRole('button', { name: 'Use “Audiobooks”' }).click();
+    await page.getByRole('button', { name: 'Go to library' }).click();
+    await page.getByRole('button', { name: /^The Lantern Road,/ }).first().waitFor();
+  },
+  async 'a book plays, and goes on in time'() {
+    await openLantern();
+    await plays();
+    const [from, began] = [await place(), Date.now()];
+    await sleep(6_000);
+    const [heard, passed] = [(await place()) - from, (Date.now() - began) / 1000];
+    expect(Math.abs(heard - passed) < 2.5, `${heard} s heard in ${passed.toFixed(1)} s`);
+  },
+  async 'Windows shows the book by its name, with its cover and place'() {
+    const shown = await until('the media controls', async () => {
+      const m = await media();
+      log('media.log', `${JSON.stringify(m)}\n`);
+      return m.found && m.status === 'Playing' && m.end > 0 && m.cover && m;
+    });
+    expect(`${shown.title} ${shown.album}`.includes('Lantern'), `it shows ${JSON.stringify(shown)}`);
+    expect(Math.abs(shown.end - 180) < 2, `it says the file ends at ${shown.end} s`);
+  },
+  async 'the media keys pause, play, skip and jump'() {
+    await media('-Press', 'pause');
+    await stops();
+    await until('Windows says paused', async () => (await media()).status === 'Paused');
+    const before = await place();
+    await media('-Press', 'forward');
+    await until('it skipped', async () => (await place()) >= before + 5);
+    await media('-Press', 'play');
+    await plays();
+    await media('-Press', 'seek', '-To', '125');
+    await until('it jumped into the third chapter', async () => (await place()) >= 5 && (await place()) < 20);
+  },
+  async 'closing the window leaves the book playing, unseen'() {
+    await windows('-Close');
+    await until('the window goes', async () => !(await isShown()));
+    try {
+      await until('the page knows that nobody looks', async () => (await seen()) === 'hidden');
+    } finally {
+      await attach();
+    }
+    const from = (await media()).position;
+    await sleep(6_000);
+    const heard = (await media()).position - from;
+    expect(heard > 3 && heard < 10, `${heard} s heard in 6 s behind the closed window`);
+  },
+  async 'starting Bard again brings the window back, and no second Bard'() {
+    const second = launch();
+    const code = await Promise.race([second.ended, sleep(15_000, 'still there', { ref: false })]);
+    if (code === 'still there') second.kill();
+    expect(code !== 'still there', 'a second Bard runs');
+    await until('the window', isShown);
+    try {
+      await until('the page is seen', async () => (await seen()) === 'visible');
+    } finally {
+      await attach();
+    }
+    await plays();
+  },
+  async 'the icon beside the clock pauses and plays'() {
+    await tray('toggle');
+    await stops();
+    await tray('toggle');
+    await plays();
+  },
+  async 'a page of the web never opens inside Bard'() {
+    const was = page.url();
+    await page.evaluate(() => void (location.href = 'https://example.com/'));
+    await sleep(1_500);
+    expect(page.url() === was && browser.contexts()[0].pages().length === 1, `Bard shows ${page.url()}`);
+    expect(await page.evaluate(() => window.open('https://example.com/') === null), 'a second window came');
+  },
+  async 'quitting keeps the place, and the next start is still signed in'() {
+    await tray('toggle');
+    await stops();
+    await tray('forward'); // moved just before the end
+    await sleep(300);
+    const left = await place();
+    await quit();
+    await start();
+    await openLantern();
+    await until('the book is open', async () => (await place()) > 0);
+    const now = await place();
+    expect(now >= left - 3 && now <= left + 6, `left at ${left} s, now at ${now} s`);
+  },
+  async 'signing out asks for the sign-in again, and keeps the key'() {
+    await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('sign_out'));
+    await page.reload();
+    await page.getByRole('button', { name: 'Sign in with Google' }).waitFor();
+    await quit();
+  },
+  async 'the page complained of nothing'() {
+    expect(complaints.length === 0, complaints.join('\n'));
+  },
+};
+
+// ----
+
+/** A demo of an earlier run would be signed in already. Only the demo's own folder and key. */
+async function clean() {
+  rmSync(join(process.env.LOCALAPPDATA, ID), { recursive: true, force: true });
+  await run('cmdkey', [`/delete:${ID}`]).catch(() => {});
+}
+
+let failed = false;
+const drive = spawn(process.execPath, [at('../../web/node_modules/vite/bin/vite.js'), '--mode', 'fake-drive'], { cwd: at('../../web'), stdio: ['ignore', 'pipe', 'pipe'] });
+for (const out of [drive.stdout, drive.stderr]) out.on('data', (d) => log('fake-drive.log', d));
+try {
+  await clean();
+  await until('the fake Drive', async () => (await fetch(`${DRIVE}/drive/v3/files`)).status === 401, 60_000);
+  for (const [name, check] of Object.entries(checks)) {
+    const began = Date.now();
+    try {
+      await check();
+      console.log(`PASS  ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
+    } catch (e) {
+      failed = true;
+      console.log(`FAIL  ${name}\n      ${e.message}`);
+      if (page) await page.screenshot({ path: join(LOGS, `${name.replace(/[^a-z]+/gi, '-').slice(0, 60)}.png`), timeout: 5_000 }).catch(() => {});
+      if (!page) break; // it never started
+    }
+  }
+} finally {
+  if (bard && bard.exitCode === null) bard.kill();
+  drive.kill();
+}
+process.exit(failed ? 1 : 0);

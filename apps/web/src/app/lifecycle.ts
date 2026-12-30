@@ -129,12 +129,12 @@ function watchReading(ctx: AppContext): () => void {
  */
 export function installLifecycle(ctx: AppContext): () => void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
-  const saveAndFlush = (): void => {
-    void ctx.controller
+  const save = (): Promise<void> =>
+    ctx.controller
       .saveIfChanged()
       .catch(() => {})
       .then(() => ctx.requestFlush());
-  };
+  const saveAndFlush = (): void => void save();
   /** The re-check under way, so events that come together look once. */
   let looking: Promise<void> | null = null;
   let disposed = false;
@@ -184,11 +184,13 @@ export function installLifecycle(ctx: AppContext): () => void {
     window.addEventListener('pagehide', saveAndFlush);
   }
   window.addEventListener('online', onOnline);
+  const stopQuit = ctx.desktop?.beforeQuit(save);
   const stopReading = watchReading(ctx);
   window.addEventListener('focus', lookAgain);
   const timer = setInterval(lookAgain, LOOK_INTERVAL_MS);
   return () => {
     disposed = true;
+    stopQuit?.();
     stopReading();
     clearInterval(timer);
     window.removeEventListener('focus', lookAgain);

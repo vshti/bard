@@ -20,7 +20,9 @@ function redact(raw: string): string {
 export function describeSignInError(raw: string): SignInError {
   const text = raw.toLowerCase();
   let message = 'Sign-in failed.';
-  if (text.includes('access_denied')) message = "Sign-in was cancelled. Try again when you're ready.";
+  if (text.includes('missing_permission')) message = 'Bard needs both permissions. Sign in again, and tick both boxes on Google\'s page.';
+  else if (text.includes('timed_out')) message = "Sign-in didn't finish. Try again.";
+  else if (text.includes('access_denied') || text.includes('given_up')) message = "Sign-in was cancelled. Try again when you're ready.";
   else if (text.includes('state mismatch') || text.includes('not started in this tab'))
     message = "Sign-in didn't finish in this tab. Start again from here.";
   else if (text.includes('redirect_uri_mismatch'))
