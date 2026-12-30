@@ -20,11 +20,19 @@ const ANSWER_MS = 35_000;
 const RENEW_BEFORE_MS = 24 * 60 * 60_000;
 /** In the key-value store. It never leaves the device. */
 export const SESSION_KEY = 'bard-hardcover-sign-in';
+/** A code that the reader may be saying yes to: Hardcover's page can open in place of Bard, or Android end Bard meanwhile. */
+export const WAITING_KEY = 'bard-hardcover-waiting';
 
 interface Session {
   accessToken: string;
   refreshToken: string;
   expiresAt: number;
+}
+
+interface Waiting extends SignInCode {
+  device: string;
+  endsAt: number;
+  every: number;
 }
 
 export interface SignInCode {
@@ -48,6 +56,10 @@ export interface HardcoverSignIn extends HardcoverAccess {
   isSignedIn(): Promise<boolean>;
   /** Resolves once the reader has let Bard in. Rejects with a `SignInError`, or when `signal` ends it. */
   signIn(onCode: (c: SignInCode) => void, signal: AbortSignal): Promise<void>;
+  /** Goes on with a sign-in that an earlier page began. False: there is none. It stays one until `settled`, or until it fails. */
+  resume(onCode: (c: SignInCode) => void, signal: AbortSignal): Promise<boolean>;
+  /** Nothing is to be gone on with: the sign-in was used, or called off. */
+  settled(): Promise<void>;
   /** Forgets the sign-in here, and tells Hardcover if it can be reached, which isn't waited for. */
   signOut(): Promise<void>;
 }
@@ -130,6 +142,46 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
       throw new HardcoverError('signin', 'Hardcover ended the sign-in');
     }).finally(() => (renewing = null)));
 
+  const waiting = async (): Promise<Waiting | null> => {
+    const w = await local.get<Partial<Waiting>>(WAITING_KEY);
+    return typeof w?.device === 'string' && typeof w.code === 'string' && typeof w.url === 'string' && typeof w.endsAt === 'number' && typeof w.every === 'number' ? (w as Waiting) : null;
+  };
+
+  /** Asks until the reader has answered. */
+  const untilAnswered = async (w: Waiting, first: number, signal: AbortSignal): Promise<void> => {
+    let { every } = w;
+    // Asked once also when it is late: they may have said yes while Bard was away.
+    for (let next = first; ; next = every) {
+      await wait(next, signal);
+      // In one tab at a time: the yes counts once, and is for all of them.
+      const said = await alone(async () => {
+        if (await stored()) return 'in' as const;
+        if ((await waiting())?.device !== w.device) return 'gone' as const;
+        // Without an answer it is asked again: a phone may have no connection while the reader is at the other page.
+        const reply = await post('token', { grant_type: DEVICE_GRANT, device_code: w.device }, signal).catch(() => null);
+        return reply?.ok && (await take(reply.answer)) ? ('in' as const) : reply;
+      });
+      signal.throwIfAborted();
+      if (said === 'in') return;
+      if (said === 'gone') throw new SignInError('late', 'called off in another tab');
+      const error = said && !said.ok ? said.answer.error : undefined;
+      if (error === 'slow_down') every += 5000;
+      else if (error === 'access_denied') throw new SignInError('denied');
+      else if (error === 'expired_token') throw new SignInError('late');
+      else if (typeof error === 'string' && error !== 'authorization_pending') throw new SignInError('refused', error);
+      if (now() >= w.endsAt) throw new SignInError('late');
+    }
+  };
+  const settled = (): Promise<void> => local.del(WAITING_KEY);
+  const orFail = async (run: Promise<void>, signal: AbortSignal): Promise<void> => {
+    try {
+      await run;
+    } catch (e) {
+      if (!signal.aborted) await settled();
+      throw e;
+    }
+  };
+
   return {
     isSignedIn: async () => (await stored()) !== null,
 
@@ -160,29 +212,35 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
       });
       const { device_code, user_code } = start.answer;
       if (!start.ok || typeof device_code !== 'string' || typeof user_code !== 'string') throw new SignInError('refused', String(start.answer.error));
-      const endsAt = now() + (numberOf(start.answer.expires_in) ?? 900) * 1000;
-      let every = (numberOf(start.answer.interval) ?? 5) * 1000;
-      onCode({ code: user_code, url: pageOf(start.answer.verification_uri_complete, start.answer.verification_uri) });
-      while (now() < endsAt) {
-        await wait(every, signal);
-        // Without an answer it is asked again: a phone may have no connection while the reader is at the other page.
-        const said = await post('token', { grant_type: DEVICE_GRANT, device_code }, signal).catch(() => null);
-        signal.throwIfAborted();
-        if (!said || (!said.ok && typeof said.answer.error !== 'string')) continue;
-        if (said.ok && (await take(said.answer))) return;
-        const { error } = said.answer;
-        if (error === 'slow_down') every += 5000;
-        else if (error === 'access_denied') throw new SignInError('denied');
-        else if (error === 'expired_token') break;
-        else if (error !== 'authorization_pending') throw new SignInError('refused', String(error));
-      }
-      throw new SignInError('late');
+      const w: Waiting = {
+        code: user_code,
+        url: pageOf(start.answer.verification_uri_complete, start.answer.verification_uri),
+        device: device_code,
+        endsAt: now() + (numberOf(start.answer.expires_in) ?? 900) * 1000,
+        every: (numberOf(start.answer.interval) ?? 5) * 1000,
+      };
+      await local.set(WAITING_KEY, w);
+      onCode({ code: w.code, url: w.url });
+      await orFail(untilAnswered(w, w.every, signal), signal);
     },
+
+    async resume(onCode, signal) {
+      const w = await waiting();
+      if (!w) return false;
+      if (!(await stored())) {
+        onCode({ code: w.code, url: pageOf(w.url) });
+        await orFail(untilAnswered(w, Math.min(w.every, 1000), signal), signal);
+      }
+      return true;
+    },
+
+    settled,
 
     async signOut() {
       const session = await alone(async () => {
         const s = await stored();
         await local.del(SESSION_KEY);
+        await settled();
         return s;
       });
       if (session) void post('revoke', { token: session.refreshToken }).catch(() => {});

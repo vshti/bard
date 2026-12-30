@@ -1,14 +1,14 @@
 <script lang="ts">
   /** Plan 5: lets Bard into the reader's Hardcover account. They say yes at Hardcover, with a code that shows here. */
-  import { onDestroy, tick } from 'svelte';
-  import { SignInError, type Hardcover, type SignInCode } from '../../../app/hardcover';
+  import { tick } from 'svelte';
+  import { SignInError, type Hardcover } from '../../../app/hardcover';
   import { whyOf } from '../../hardcoverText';
 
   let { hardcover }: { hardcover: Hardcover } = $props();
 
-  let code = $state.raw<SignInCode | null>(null);
-  let running = $state.raw<AbortController | null>(null);
-  let problem = $state('');
+  // It may have begun on another screen, or before Hardcover's page took the place of this one.
+  const { connecting } = $derived(hardcover);
+  const code = $derived($connecting.isOn ? $connecting.code : null);
 
   const TEXT = {
     offline: "Hardcover didn't answer. Try again with a connection.",
@@ -17,8 +17,6 @@
     refused: "Hardcover didn't accept this. Try again later.",
   };
 
-  onDestroy(() => running?.abort());
-
   let here = $state<HTMLElement | null>(null);
   /** What was tapped is gone, and the focus with it. */
   async function focusOn(what: string): Promise<void> {
@@ -26,19 +24,17 @@
     if (document.activeElement === document.body) here?.querySelector<HTMLElement>(what)?.focus();
   }
 
-  async function connect(): Promise<void> {
-    const mine = (running = new AbortController());
-    problem = '';
-    try {
-      await hardcover.connect((c) => ((code = c), void focusOn('a')), mine.signal);
-    } catch (e) {
-      if (!mine.signal.aborted) problem = e instanceof SignInError ? TEXT[e.why] : whyOf(e);
-    } finally {
-      code = null;
-      running = null;
-      void focusOn('button');
-    }
-  }
+  const problem = $derived.by(() => {
+    if ($connecting.isOn || $connecting.problem === undefined) return '';
+    const e = $connecting.problem;
+    return e instanceof SignInError ? TEXT[e.why] : whyOf(e);
+  });
+
+  let had = false;
+  $effect(() => {
+    if (!!code !== had) void focusOn(code ? 'a' : 'button');
+    had = !!code;
+  });
 </script>
 
 <div bind:this={here}>
@@ -48,10 +44,10 @@
     <p class="hc-code-text" aria-label="Code">{code.code}</p>
     <a class="button hc-main" href={code.url} target="_blank" rel="noopener noreferrer">Open Hardcover</a>
     <p class="set-note" role="status">Waiting for your yes. Bard goes on by itself.</p>
-    <button onclick={() => running?.abort()}>Cancel</button>
+    <button onclick={() => void hardcover.cancelConnect()}>Cancel</button>
   </div>
 {:else}
-  <button class="hc-main" disabled={!!running} onclick={() => void connect()}>{running ? 'Connecting…' : 'Connect to Hardcover'}</button>
+  <button class="hc-main" disabled={$connecting.isOn} onclick={() => void hardcover.connect()}>{$connecting.isOn ? 'Connecting…' : 'Connect to Hardcover'}</button>
 {/if}
 {#if problem}<p class="notice error" role="alert">{problem}</p>{/if}
 </div>
