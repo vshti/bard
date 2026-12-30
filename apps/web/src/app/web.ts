@@ -6,6 +6,7 @@ import { WebDownloads } from '../platform/web/downloads';
 import { WebPkceAuth } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
 import { IdbStore } from '../platform/web/storage';
+import { WebClips } from '../platform/web/clips';
 import { WebPlayer } from '../platform/web/player';
 import { prepareCover } from '../platform/web/coverImage';
 import { createScreenLock } from '../platform/web/wakeLock';
@@ -18,6 +19,7 @@ export const webPlatform: PlatformImpl = {
   createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(new TokenStore(), redirectUri, fetchFn, navigate),
   createDownloads: (drive, fileSinks) => new WebDownloads(drive, fileSinks),
   createPlayer: () => new WebPlayer(),
+  createClips: () => new WebClips(),
   usesServiceWorker: true,
   createScreenLock,
   prepareCover,

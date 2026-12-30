@@ -351,6 +351,15 @@ export class FakeBard implements BardPlugin {
     return { maker: this.maker };
   }
   /** Plan 6.2: what the sleep timer left while native had the place. */
+  /** Plan 6.3: the clip that plays; the test says when it is over. */
+  clip: (Parameters<BardPlugin['playClip']>[0] & { over(): void }) | null = null;
+  playClip(clip: Parameters<BardPlugin['playClip']>[0]): Promise<void> {
+    void this.stopClip();
+    return new Promise((resolve) => (this.clip = { ...copy(clip), over: () => ((this.clip = null), resolve()) }));
+  }
+  async stopClip(): Promise<void> {
+    this.clip?.over();
+  }
   nap: NativeNap | null = null;
   async takeNap(): Promise<{ nap: NativeNap | null }> {
     const nap = this.nap;

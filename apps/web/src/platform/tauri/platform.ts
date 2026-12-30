@@ -9,6 +9,7 @@ import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { DesktopAuth } from './auth';
 import { shell as rust, type Shell, type ShellEvent } from './bridge';
+import { WebClips } from '../web/clips';
 import { DesktopPlayer } from './player';
 import { serveTray } from './tray/line';
 
@@ -82,6 +83,7 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     createAuth: () => new DesktopAuth(shell, restart),
     createDownloads: () => new DesktopDownloads(shell, (cb) => (loads = cb)),
     createPlayer: () => (player = new DesktopPlayer(shell)),
+    createClips: () => new WebClips(),
     usesServiceWorker: false,
     createScreenLock,
     prepareCover,

@@ -24,7 +24,7 @@
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
-  import { authState, coverLooks, coverUrls, detailsOf, editingBookId, getAppContext, heardCover, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
+  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
@@ -34,17 +34,16 @@
   import type { OwnFamily } from './fonts';
   import { defaultLook, draw, dropOwnLook, loadLook, saveLook, type Look } from './look';
   import PageLines from './PageLines.svelte';
-  import { cardOf, isNight, loadThemes, saveThemes, type Theme } from './themes';
+  import { isNight, loadThemes, saveThemes, type Theme } from './themes';
   import LookSheet from './LookSheet.svelte';
   import MarksSheet from './MarksSheet.svelte';
   import NavPanel from './NavPanel.svelte';
-  import { canDock, loadPanels, NO_PANELS, panelWidths, savePanels, type Panels, type PanelTab } from './panels';
+  import { canDock, loadPanels, mostPanel, NO_PANELS, panelWidth, savePanels, type Panels, type PanelTab } from './panels';
   import PictureView from './PictureView.svelte';
   import PinnedPane from './PinnedPane.svelte';
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
   import VoiceControls from './VoiceControls.svelte';
-  import VoicePanel from './VoicePanel.svelte';
   import NoteSheet from './NoteSheet.svelte';
   import { isTyping } from '../keyboard';
   import { googleFor } from '../../core/dictionary/words';
@@ -141,7 +140,7 @@
   let height = $state(window.innerHeight);
   const isBeside = $derived(width >= 900 || width > height * 1.3);
 
-  /** Plan 6.1: on a large screen, what stays left and right of the page. Pinned pages lie in the left one there. */
+  /** Plan 6.1: on a large screen, what stays left of the page. Pinned pages lie there too. */
   let panels = $state.raw<Panels>(NO_PANELS);
   /** Android's keyboard makes the page lower: the panel that is typed in stays all the same. */
   let across = window.innerWidth;
@@ -151,7 +150,7 @@
     across = window.innerWidth;
   }
   const docks = $derived(canDock(width, tall));
-  const sides = $derived(opened ? panelWidths(panels, width, tall, isNarrated) : { left: 0, right: 0 });
+  const side = $derived(opened ? panelWidth(panels, width, tall) : 0);
   const paneShows = $derived(pane && !docks);
 
   // ---- opening and closing ------------------------------------------------------
@@ -338,7 +337,7 @@
   /** The page that counts: turned to, or where Bard went. Not one that was looked up. */
   let counted: TextPlace | null = null;
   /** Where the way back leads, from the first jump on. */
-  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean; isStored: boolean } | null>(null);
+  let backTo = $state.raw<{ place: TextPlace; page: number; isMark: boolean } | null>(null);
   let turnsSince = 0;
   let isJump = false;
   let wanted: TextPlace | null = null;
@@ -405,11 +404,10 @@
 
   /**
    * To the page before the first of several jumps; pages turned in between make a new one.
-   * `isStored`: where it went is the place in the book now.
    */
-  function leadBack(from: TextPlace | null | undefined, isMark: boolean, isStored = false): void {
-    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark, isStored: isStored || backTo.isStored };
-    else if (from) backTo = { place: from, page: pageAt(from), isMark, isStored };
+  function leadBack(from: TextPlace | null | undefined, isMark: boolean): void {
+    if (backTo && turnsSince === 0) backTo = { ...backTo, isMark };
+    else if (from) backTo = { place: from, page: pageAt(from), isMark };
     turnsSince = 0;
   }
 
@@ -417,8 +415,8 @@
     swallowTap();
     const to = backTo;
     if (!to || !opened) return;
-    // Pages were turned there, or the audio went there: the old place has to be stored again.
-    const wasRead = turnsSince > 0 || to.isStored;
+    // Pages were turned there: the old place has to be stored again.
+    const wasRead = turnsSince > 0;
     if (!(await show(to.place))) return;
     backTo = null;
     if (wasRead) await opened.place.turned({ place: filed(to.place), atEnd: false }).catch(() => {});
@@ -589,21 +587,6 @@
   }
   const isHere = (place: TextPlace): boolean => !!shown && isUpTo(shown.place, place) && !isUpTo(shown.end, place);
 
-  /** From the audio panel. It can be far: there is a way back to the page that counted. */
-  async function seek(file: number, ms: number): Promise<void> {
-    view?.settle();
-    quiet = false;
-    const wasPlaying = said.playing;
-    const from = counted ?? shown?.place;
-    let hasMoved = false;
-    const to = await ctx.voice.seek(file, ms, async (place) => isHere(place) || (hasMoved = await show(place)));
-    if (!to || gone) return;
-    isAway = false;
-    mark();
-    if (wasPlaying) return void (isHere(to.place) || (await show(to.place)));
-    if (hasMoved) leadBack(from, false, true);
-  }
-
   /** The player comes as the voice is, speaking or paused. The page stays when there is nothing to listen to from here. */
   async function listen(): Promise<void> {
     if (!said.playing) {
@@ -730,8 +713,7 @@
     if (layer || hasOver || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
-    const isBar = at?.matches('[type="range"]') && [' ', 'p', 'Escape'].includes(e.key);
-    if (at && at.ownerDocument === document && !isBar && (e.key === ' ' || at.matches('input'))) return;
+    if (at && at.ownerDocument === document && (e.key === ' ' || at.matches('input'))) return;
     // These scroll a list that has the focus.
     if (SCROLLS.includes(e.key) && (e.target as Element | null)?.closest?.('.reader-side-body')) return;
     const act = keyAction(e);
@@ -778,29 +760,29 @@
     panels = { ...panels, ...change };
     void savePanels(ctx.local, panels).catch(() => {});
   }
-  function closePanel(change: Partial<Panels>): void {
-    setPanels(change);
+  function closePanel(): void {
+    setPanels({ left: false });
     host.focus({ preventScroll: true }); // the button with the focus is gone
   }
-  const TAB = '.reader-side.left [aria-selected="true"]';
+  const TAB = '.reader-side [aria-selected="true"]';
   /** What had the focus is gone, or something new has come. */
   async function focusOn(selector: string): Promise<void> {
     await tick();
     host.parentElement?.querySelector<HTMLElement>(selector)?.focus();
   }
-  function openPanel(side: 'left' | 'right'): void {
-    setPanels({ [side]: true, last: side });
-    void focusOn(side === 'left' ? TAB : '.reader-side.right .reader-play');
+  function openPanel(): void {
+    setPanels({ left: true });
+    void focusOn(TAB);
   }
   /** In the panel while that is open, else over the page. */
   function openPart(tab: Exclude<PanelTab, 'pinned'>): void {
-    if (!sides.left) return void (layer = tab);
+    if (!side) return void (layer = tab);
     setPanels({ tab });
-    void focusOn(tab === 'search' ? '.reader-side.left .reader-search' : TAB);
+    void focusOn(tab === 'search' ? '.reader-side .reader-search' : TAB);
   }
   // The window has grown, and what lay over the page stands beside it now.
   $effect(() => {
-    if (!sides.left || (layer !== 'contents' && layer !== 'marks' && layer !== 'search')) return;
+    if (!side || (layer !== 'contents' && layer !== 'marks' && layer !== 'search')) return;
     const tab = layer;
     untrack(() => {
       layer = null;
@@ -811,7 +793,7 @@
   /** Something was picked in a sheet: it closes first, so that the page is there when it moves. */
   function pick(go: () => unknown): void {
     layer = null;
-    if (sides.left) host.focus({ preventScroll: true }); // the next key turns the page
+    if (side) host.focus({ preventScroll: true }); // the next key turns the page
     void go();
   }
 
@@ -995,23 +977,16 @@
   });
   const leftText = $derived(note || pagesLeft);
   const c = $derived(drawn.colours);
-  const card = $derived.by(() => {
-    if ($eInk) return ''; // the page's own
-    const tone = $coverLooks[heardCover($coverUrls, bookId)]?.sides[0];
-    const k = cardOf(c, tone?.startsWith('#') ? tone : c.acc);
-    return `--head: ${k.head}; --foot: ${k.foot}; --ink: ${k.ink}; --ink-dim: ${k.dim}; --acc: ${k.acc}; --on-acc: ${k.on}`;
-  });
 </script>
 
 <svelte:document onvisibilitychange={() => follow()} />
 <svelte:window onresize={onResize} onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
-  class={['reader', paneShows ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light', bars ? 'full' : '', sides.left || sides.right ? 'docked' : '']}
+  class={['reader', paneShows ? (isBeside ? 'pane-beside' : 'pane-below') : '', drawn.dark ? '' : 'light', bars ? 'full' : '', side ? 'docked' : '']}
   role="region"
   aria-label={title ? `Reading ${title}` : 'Reading'}
-  style:--left={sides.left ? `${sides.left}px` : null}
-  style:--right={sides.right ? `${sides.right}px` : null}
+  style:--left={side ? `${side}px` : null}
   style:--page={c.bg}
   style:--ink={c.ink}
   style:--ink-dim={c.dim}
@@ -1055,7 +1030,7 @@
       <div class="reader-head-start">
         <button class="reader-icon" aria-label="Close book" onclick={close}><Icon name="chevron-down" size={22} /></button>
         {#if opened && !docks}{@render pinned('reader-head-pin')}
-        {:else if opened && !sides.left}<button class="reader-icon" aria-label="Show side panel" onclick={() => openPanel('left')}><Icon name="panel-left" size={22} /></button>{/if}
+        {:else if opened && !side}<button class="reader-icon" aria-label="Show side panel" onclick={() => openPanel()}><Icon name="panel-left" size={22} /></button>{/if}
       </div>
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
@@ -1063,9 +1038,8 @@
         {@render about()}
       {/if}
       <div class="reader-head-end">
-        {#if opened && isNarrated && !sides.left}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
+        {#if opened && isNarrated && !side}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
         {#if opened}<button class="reader-icon" aria-label="How the page looks" aria-haspopup="dialog" onclick={() => (layer = 'look')}><Icon name="letters" size={24} /></button>{/if}
-        {#if opened && isNarrated && docks && !sides.right}<button class="reader-icon" aria-label="Show audio panel" onclick={() => openPanel('right')}><Icon name="panel-right" size={22} /></button>{/if}
       </div>
     </header>
   {/if}
@@ -1116,13 +1090,13 @@
             <div style:width={`${position.exact}%`}></div>
           </div>
           <div class="reader-tools">
-            <button class="reader-icon" aria-label="Contents" aria-haspopup={sides.left ? undefined : 'dialog'} onclick={() => openPart('contents')}><Icon name="list" size={22} /></button>
+            <button class="reader-icon" aria-label="Contents" aria-haspopup={side ? undefined : 'dialog'} onclick={() => openPart('contents')}><Icon name="list" size={22} /></button>
             {#if isNarrated}
-              {#if !sides.right}<VoiceControls {...voiceButtons} />{/if}
+              <VoiceControls {...voiceButtons} />
             {:else}
-              <button class="reader-icon" aria-label="Search" aria-haspopup={sides.left ? undefined : 'dialog'} onclick={() => openPart('search')}><Icon name="search" size={22} /></button>
+              <button class="reader-icon" aria-label="Search" aria-haspopup={side ? undefined : 'dialog'} onclick={() => openPart('search')}><Icon name="search" size={22} /></button>
             {/if}
-            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup={sides.left ? undefined : 'dialog'} onclick={() => openPart('marks')}><Icon name="bookmark" size={22} /></button>
+            <button class={['reader-icon', marked ? 'on' : '']} aria-label="Bookmarks" aria-haspopup={side ? undefined : 'dialog'} onclick={() => openPart('marks')}><Icon name="bookmark" size={22} /></button>
             {#if !docks}{@render pinned('reader-foot-pin')}{/if}
             <!-- Where the menu has its own, on an e-ink screen. -->
             <button class="reader-icon reader-light" aria-label={drawn.dark ? 'Light page' : 'Dark page'} onclick={swapLight}><Icon name={drawn.dark ? 'moon' : 'sun'} size={22} /></button>
@@ -1174,7 +1148,7 @@
       {themes}
       {families}
       fonts={ctx.fonts}
-      width={width - sides.left - sides.right}
+      width={width - side}
       {height}
       canKeepAwake={screenLock?.supported ?? false}
       hasSlide={navigator.maxTouchPoints > 0}
@@ -1216,8 +1190,8 @@
         onClose={() => (layer = null)}
       />
     {/snippet}
-    {#if sides.left}
-      <NavPanel style={card} tab={panels.tab} onTab={(tab) => setPanels({ tab })} onClose={() => closePanel({ left: false })}>
+    {#if side}
+      <NavPanel tab={panels.tab} onTab={(tab) => setPanels({ tab })} onClose={closePanel} width={side} most={mostPanel(width)} onWidth={(wide) => setPanels({ wide })}>
         {#if panels.tab === 'contents'}{@render contents(true)}
         {:else if panels.tab === 'marks'}{@render bookmarks(true)}
         {:else if panels.tab === 'search'}{@render searching(true)}
@@ -1226,10 +1200,7 @@
           <button class="reader-outlined" onclick={() => void markPin()}>Pin this page</button>{/if}
       </NavPanel>
     {/if}
-    {#if sides.right}
-      <VoicePanel style={card} {bookId} {title} {shown} {...voiceButtons} getNarration={() => ctx.reading.narrationOf(bookId)} onSeek={(file, ms) => void seek(file, ms)} onClose={() => closePanel({ right: false })} />
-    {/if}
-    {#if !sides.left}{@render contents(false)}{@render searching(false)}{@render bookmarks(false)}{/if}
+    {#if !side}{@render contents(false)}{@render searching(false)}{@render bookmarks(false)}{/if}
     <Sheet open={layer === 'link'} title="Outside link" onClose={() => (layer = null)}>
       <p class="reader-leaving">This link leaves Bard: {leavingName}</p>
       <a class="reader-strong reader-leave" href={leaving} target="_blank" rel="noopener noreferrer" onclick={() => (layer = null)}>Open</a>

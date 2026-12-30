@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Plan 6.3, "What did they just say?": the last sentences of a narrated ebook. It goes along with the voice, and a tap
-  // on one says it again.
-  import { tick, untrack } from 'svelte';
+  // Plan 6.3, "What did they just say?": the last sentences of a narrated ebook. It goes along with the voice. A tap
+  // on one says it again, and the book waits where it is.
+  import { onDestroy, tick, untrack } from 'svelte';
+  import { readable } from 'svelte/store';
   import type { Narration, Sentence } from '../../../core/reading/narration';
   import { UnreadableError } from '../../../app/reading';
   import { controllerState, getAppContext } from '../../stores/app';
@@ -19,6 +20,8 @@
   let now = $state(-1);
   let words = $state.raw<Record<number, string>>({});
   let problem = $state('');
+  /** The one that was tapped can't be played. */
+  let mute = $state(false);
   let list = $state<HTMLElement | null>(null);
   /** Not while the listener reads further up. */
   let follows = true;
@@ -101,11 +104,14 @@
     if (list) list.scrollTop = 0;
   }
 
-  function sayAgain(s: Sentence): void {
-    follows = true;
-    if (ctx && narration) void ctx.controller.seekPlace(narration.placeOf(s));
-  }
+  const again = ctx?.sayAgain;
+  const saying = again?.saying ?? readable(null);
+  onDestroy(() => again?.stop());
 
+  function sayAgain(s: Sentence): void {
+    mute = false;
+    again?.say(s).catch(() => (mute = true));
+  }
 </script>
 
 <div class="just-said" bind:this={list} onscroll={onScroll}>
@@ -117,10 +123,12 @@
     {/if}
     {#each shown as s (s.index)}
       {#if words[s.index]}
-        <button class="said" aria-current={s.index === now} onclick={() => sayAgain(s)}>{words[s.index]}</button>
+        <button class={["said", { saying: s.index === $saying }]} aria-current={s.index === now} onclick={() => sayAgain(s)}>{words[s.index]}</button>
       {/if}
     {/each}
     {#if !hasWords}<p class="sheet-note">Getting the text…</p>{/if}
   {/if}
 </div>
-{#if !problem && hasWords}<p class="sheet-note">Tap a sentence to hear it again</p>{/if}
+{#if !problem && hasWords}
+  <p class="sheet-note" role="status">{mute ? "This sentence can't be played right now" : 'Tap a sentence to hear it again. The book waits where it is.'}</p>
+{/if}

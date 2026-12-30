@@ -95,6 +95,13 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     },
     nativePicture,
     readPdf: pdfReader(plugin),
+    createClips: () => ({
+      async play({ source: { fileId, inside }, ...clip }) {
+        if (!inside) throw new Error('only a sound inside an ebook');
+        await plugin.playClip({ fileId, inside, ...clip });
+      },
+      stop: () => void plugin.stopClip().catch(() => {}),
+    }),
     outsideTaps: {
       handle(on) {
         onTap = on;

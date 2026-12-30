@@ -24,6 +24,8 @@ export function fakePlugin() {
     leaveScreen: done(),
     actOnBack: vi.fn(async (_options: { id: number }) => ({ act: true })),
     setPhone: done(),
+    playClip: done(),
+    stopClip: done(),
     takeNap: vi.fn(async (): Promise<{ nap: NativeNap | null }> => ({ nap: null })),
     takeBack: vi.fn(async () => ({ id: 1, place: null })),
     returned: vi.fn(async (): Promise<{ back: { id: number; place: null } | null }> => ({ back: null })),

@@ -122,6 +122,22 @@ export interface PlayerActionHandlers {
   extendSleep?(): void;
 }
 
+/** Plan 6.3: a piece of one sound. */
+export interface Clip {
+  source: PlaySource;
+  beginMs: number;
+  endMs: number;
+  rate: number;
+  volume: number;
+}
+
+/** Plan 6.3: plays a sentence beside the player, which stays where it is. */
+export interface ClipPlayer {
+  /** Resolves once it is over, or was stopped, also by the next one. Rejects when it can't be played. */
+  play(clip: Clip): Promise<void>;
+  stop(): void;
+}
+
 /** Platform audio player (Task 12). Implemented by `WebPlayer` on web. */
 export interface PlatformPlayer {
   load(sources: PlaySource[], partIndex: number, offsetMs: number): Promise<void>;

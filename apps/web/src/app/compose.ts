@@ -14,6 +14,7 @@ import { createExplain } from './explain';
 import { createHardcover } from './hardcover';
 import { createExtras } from './extras';
 import { createNaps, type NapElsewhere } from './naps';
+import { createSayAgain } from './sayAgain';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -49,6 +50,7 @@ import type {
   OutsideTaps,
   PdfPages,
   SecretStore,
+  ClipPlayer,
 } from '../platform/types';
 import { continueBook, narrationSources, progressOf, sourcesFor } from '../ui/libraryView';
 import {
@@ -118,6 +120,8 @@ export interface PlatformImpl {
   geminiKey(): SecretStore;
   createDownloads(drive: DriveClient, fileSinks?: FileSinkFactory): Downloads;
   createPlayer(): AppPlayer;
+  /** Plan 6.3: for one sentence at a time, beside the player. */
+  createClips(): ClipPlayer;
   /** True where audio URLs are served by a service worker, which a book then waits for. */
   usesServiceWorker: boolean;
   /** Plan 1.5 Task 4: keeps the screen on; without it the player has no such button. */
@@ -324,6 +328,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const naps = createNaps({ controller, state: controller.state, local, elsewhere: platform.naps });
   const stopOffer = naps.offer.subscribe((o) => napOffer.set(o));
   replaceDisposer('naps', () => [stopOffer, naps.stop].forEach((stop) => stop()));
+  const sayAgain = createSayAgain({ controller, state: controller.state, clips: platform.createClips() });
+  replaceDisposer('sayAgain', sayAgain.dispose);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -522,6 +528,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       markFinished: (bookId, finished) => ctx.services.markFinished(bookId, finished),
     }),
     naps,
+    sayAgain,
     extras: createExtras({ local, drive }),
     readPdf: platform.readPdf,
     // Below: it opens books.

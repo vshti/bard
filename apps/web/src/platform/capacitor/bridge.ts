@@ -400,6 +400,9 @@ export interface BardPlugin {
   pause(): Promise<void>;
   seek(options: { partIndex: number; offsetMs: number }): Promise<void>;
   setRate(options: { rate: number }): Promise<void>;
+  /** Plan 6.3: a sentence, by a player of its own. Resolves once it is over, or was stopped, also by the next one. */
+  playClip(options: { fileId: string; inside: Inside; beginMs: number; endMs: number; rate: number; volume: number }): Promise<void>;
+  stopClip(): Promise<void>;
   /** Gives it once. */
   takeNap(): Promise<{ nap: NativeNap | null }>;
   setVolume(options: { volume: number }): Promise<void>;

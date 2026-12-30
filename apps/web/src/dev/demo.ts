@@ -20,6 +20,7 @@ import type { KeyValueStore, PlaySource } from '../platform/types';
 import { WebDownloads } from '../platform/web/downloads';
 import { WebPkceAuth } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
+import { WebClips } from '../platform/web/clips';
 import { WebPlayer } from '../platform/web/player';
 import { prepareCover } from '../platform/web/coverImage';
 import { createScreenLock } from '../platform/web/wakeLock';
@@ -303,6 +304,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
     createDownloads: (d) => new WebDownloads(d, fileSinks),
     createPlayer: () => opts.player ?? new WebPlayer(),
+    createClips: () => new WebClips(),
     usesServiceWorker: true,
     createScreenLock,
     prepareCover,
