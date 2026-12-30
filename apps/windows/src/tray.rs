@@ -166,14 +166,18 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
 /// It goes when anything else is clicked. Asked of Windows: what the window hears of its focus also comes when only the
 /// page in it takes that over, and then the player would vanish as it opens.
 fn close_when_left(player: &tauri::WebviewWindow) {
-    std::thread::sleep(OPENING);
-    // Should Windows not have let it to the front, it stays until something else comes there.
-    let first = in_front();
     let own = own_handle(player);
+    let opened = Instant::now();
+    let mut was_in_front = false;
+    // Should Windows not let it to the front, it stays until something else than this comes there.
+    let mut first = 0;
     while player.is_visible().unwrap_or(false) {
         let now = in_front();
-        // For a moment there may be none.
-        if now != 0 && now != own && now != first {
+        was_in_front |= now == own;
+        if opened.elapsed() < OPENING {
+            first = now;
+        } else if now != 0 && now != own && (was_in_front || now != first) {
+            // For a moment there may be none.
             return close_player(player);
         }
         std::thread::sleep(LOOK_EVERY);

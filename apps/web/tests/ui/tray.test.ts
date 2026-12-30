@@ -169,7 +169,24 @@ it('without the words the player is there all the same, and it does not ask on a
   play({ bookMs: 7_500 });
   await tick();
   expect(reading.wordsOf).toHaveBeenCalledOnce();
-  expect(container.querySelector('mark')).toBeNull();
+  expect(container.querySelector('mark')!.textContent).toBe('');
+});
+
+it('the last line stays while the next words come', async () => {
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  render(TrayPlayer, { shell });
+  await screen.findByText('Line 5.', { selector: 'mark' });
+  let come = (): void => {};
+  reading.wordsOf.mockImplementationOnce(async (_: string, asked: { index: number }[]) => {
+    await new Promise<void>((r) => (come = r));
+    return asked.map((s) => `Line ${s.index}.`);
+  });
+  play({ bookMs: 90_000 });
+  await tick();
+  expect(screen.getByText('Line 5.', { selector: 'mark' })).toBeTruthy();
+  come();
+  await screen.findByText('Line 90.', { selector: 'mark' });
 });
 
 it('looks for no words while nobody looks', async () => {

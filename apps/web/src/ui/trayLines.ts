@@ -6,17 +6,24 @@ import { controllerState, type AppContext } from './stores/app';
 
 /** So many sentences are fetched at a time, and kept on either side. */
 const AHEAD = 12;
+/** A skip back lands among these. */
+const BEHIND = 6;
 const KEPT = 30;
 /** After words couldn't be had. */
 const AGAIN_MS = 30_000;
 
+/** The words are on their way: the lines keep their room. */
+const COMING: TrayLines = { index: -1, before: '', now: '', after: '', part: 0 };
+
 type Ctx = Pick<AppContext, 'controller' | 'reading'>;
 
-/** It only looks for words while somebody listens. Null: none to show. */
+/** It only looks for words while somebody listens. Null: a book without lines. */
 export function trayLines({ controller, reading }: Ctx, now: () => number = () => performance.now()): Readable<TrayLines | null> {
+  // Kept while nobody looks: opened again, it shows its lines at once.
+  let bookId: string | null = null;
+  let words = new Map<number, string>();
   return readable<TrayLines | null>(null, (set) => {
-    let bookId: string | null = null;
-    let words = new Map<number, string>();
+    let shown = false;
     let fetching = false;
     let notBefore = -Infinity;
     let stopped = false;
@@ -26,7 +33,13 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       const s = narration.at(partIndex, offsetMs);
       const said = s && words.get(s.index);
       if (s) void fetchFrom(narration, s.index);
-      if (!s || !said) return void (s && set(null));
+      if (!s) return;
+      if (!said) {
+        // The last lines stay for the moment it takes, unless there is trouble.
+        if (!shown || now() < notBefore) set(COMING);
+        return;
+      }
+      shown = true;
       const part = (offsetMs - s.beginMs) / Math.max(1, s.endMs - s.beginMs);
       set({ index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
     }
@@ -36,7 +49,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       // Enough for the present line and the next: the rest comes with those after them.
       if (!id || fetching || now() < notBefore || [index, index + 1].every((i) => words.has(i) || !narration.sentence(i))) return;
       const wanted: Sentence[] = [];
-      for (let i = Math.max(0, index - 1); i < index + AHEAD; i++) {
+      for (let i = Math.max(0, index - BEHIND); i < index + AHEAD; i++) {
         const s = narration.sentence(i);
         if (s && !words.has(i)) wanted.push(s);
       }
@@ -66,6 +79,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       if ((st?.bookId ?? null) !== bookId) {
         bookId = st?.bookId ?? null;
         words = new Map();
+        shown = false;
         notBefore = -Infinity;
       }
       look();

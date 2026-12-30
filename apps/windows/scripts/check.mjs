@@ -293,8 +293,7 @@ const checks = {
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
     const line = async () => (await small.locator('.lines mark').textContent()).trim();
-    const first = await line();
-    expect(first.length > 10, `it shows "${first}"`);
+    const first = await until('a line', line);
     await until('the next line', async () => (await line()) !== first, 30_000);
     await small.screenshot({ path: join(LOGS, 'lines.png') });
     await small.getByRole('button', { name: 'Open Bard' }).click();

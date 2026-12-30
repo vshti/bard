@@ -24,6 +24,7 @@
   let main = $state<HTMLElement | null>(null);
   let box = $state<HTMLElement | null>(null);
   let said = $state<HTMLElement | null>(null);
+  let lineAt = -1;
   let ask: (a: TrayAsk) => void = () => {};
 
   onMount(() => {
@@ -52,7 +53,10 @@
     if (!lines || !box || !said) return;
     const { offsetTop, offsetHeight } = said;
     const at = offsetHeight > box.clientHeight / 2 ? offsetTop + offsetHeight * lines.part : offsetTop + offsetHeight / 2;
+    // Another line comes with other text around it: from there the old place means nothing.
+    box.style.scrollBehavior = lines.index === lineAt ? 'smooth' : 'auto';
     box.scrollTop = at - box.clientHeight / 2;
+    lineAt = lines.index;
   });
 
   function drag(value: number): void {
@@ -210,7 +214,6 @@
     height: 100px;
     margin-top: 10px;
     overflow: hidden;
-    scroll-behavior: smooth;
     color: var(--text-dim);
     font-size: 14px;
     line-height: 20px;
