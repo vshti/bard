@@ -117,6 +117,9 @@ class TestDisk(val dir: File) : Phones {
     /** How many times reading fails from now on. */
     var unreadable = 0
     var killAt: String? = null
+
+    /** What `NapStore` has there. */
+    var nap: String? = null
     val steps = mutableListOf<String>()
 
     /** What happens elsewhere while a step is taken. */

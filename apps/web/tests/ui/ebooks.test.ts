@@ -28,7 +28,8 @@ import {
   type IndexEntry,
   type LibraryFilter,
 } from '../../src/ui/stores/app';
-import { bookStatusText, recentBooks, seriesCountText, seriesSummary, type LibraryState } from '../../src/ui/libraryView';
+import { homeShelves } from '../../src/ui/homeShelves';
+import { bookStatusText, seriesCountText, seriesSummary, type LibraryState } from '../../src/ui/libraryView';
 import { closeTopLayer } from '../../src/ui/openLayers';
 import EbookSheet from '../../src/ui/components/EbookSheet.svelte';
 import ChapterDrawer from '../../src/ui/components/player/ChapterDrawer.svelte';
@@ -261,7 +262,7 @@ describe('where ebooks can be read', () => {
     withLength();
     progressByBook.set({ plain: read('plain', 42, false, '2026-12-05T00:00:00Z'), lantern: rec('lantern', 5, false, '2026-12-01T00:00:00Z') });
     expect(continueBook(state())!.id).toBe('plain');
-    expect(recentBooks(state(), 'plain')).toEqual([LANTERN]);
+    expect(homeShelves(state(), 'plain', 'today')[0]!.books.map((b) => b.book)).toEqual([LANTERN]);
     render(LibraryScreen, { mode: 'home' });
     const hero = screen.getByRole('region', { name: 'Continue reading' });
     expect(hero).toHaveTextContent('42% read');

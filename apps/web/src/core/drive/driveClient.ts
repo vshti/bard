@@ -85,7 +85,7 @@ const UPLOAD_URL = 'https://www.googleapis.com/upload/drive/v3/files';
 const CHANGES_URL = 'https://www.googleapis.com/drive/v3/changes';
 /** A3: every file request includes `trashed` in its fields. */
 const FILE_FIELDS =
-  'id,name,mimeType,size,md5Checksum,modifiedTime,parents,trashed,ownedByMe,shortcutDetails(targetId,targetMimeType)';
+  'id,name,mimeType,size,md5Checksum,modifiedTime,createdTime,parents,trashed,ownedByMe,shortcutDetails(targetId,targetMimeType)';
 const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 /** Plan 1.2 Task 7 (m9): server errors back off like rate limits. */
 const RETRY_5XX = new Set([500, 502, 503, 504]);
@@ -102,6 +102,7 @@ interface RawFile {
   size?: string;
   md5Checksum?: string;
   modifiedTime: string;
+  createdTime?: string;
   parents?: string[];
   trashed?: boolean;
   ownedByMe?: boolean;
@@ -156,6 +157,7 @@ function toNode(raw: RawFile): DriveNode {
       mimeType: target.targetMimeType,
       isFolder: target.targetMimeType === FOLDER_MIME,
       modifiedTime: raw.modifiedTime,
+      ...(raw.createdTime ? { createdTime: raw.createdTime } : {}),
       parentId: raw.parents?.[0] ?? null,
       trashed: raw.trashed,
     };
@@ -168,6 +170,7 @@ function toNode(raw: RawFile): DriveNode {
     size: raw.size,
     md5: raw.md5Checksum,
     modifiedTime: raw.modifiedTime,
+    ...(raw.createdTime ? { createdTime: raw.createdTime } : {}),
     parentId: raw.parents?.[0] ?? null,
     trashed: raw.trashed,
     ...(raw.ownedByMe === false ? { ownedByMe: false as const } : {}),

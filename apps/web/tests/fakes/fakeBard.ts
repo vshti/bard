@@ -7,7 +7,7 @@
  *
  * One for each page, on the one `FakeNative` of the phone.
  */
-import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
+import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
 import type { PlayerState } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
@@ -342,6 +342,13 @@ export class FakeBard implements BardPlugin {
   takesPageKeys = false;
   async device(): Promise<{ maker: string }> {
     return { maker: this.maker };
+  }
+  /** Plan 6.2: what the sleep timer left while native had the place. */
+  nap: NativeNap | null = null;
+  async takeNap(): Promise<{ nap: NativeNap | null }> {
+    const nap = this.nap;
+    this.nap = null;
+    return { nap };
   }
   readonly panels: string[] = [];
   async openPanel({ url }: { url: string; dark: boolean }): Promise<void> {
