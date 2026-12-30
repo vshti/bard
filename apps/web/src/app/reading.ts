@@ -227,7 +227,7 @@ export function createReading(deps: ReadingDeps): Reading {
     const contents = tocOf(engine, sections.length);
     /** Whether the contents have their names; without any, the chapters go by their first headings. */
     let named = contents.length > 0;
-    const toc = writable(
+    const toc = writable<TocItem[]>(
       named ? contents : sections.flatMap(({ path, aside }, chapter) => (aside ? [] : [{ title: '', level: 0, href: path, place: { chapter, unit: 0 } }])).map((item, i) => ({ ...item, title: `Chapter ${i + 1}` })),
     );
     let fetching = false;
