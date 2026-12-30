@@ -57,6 +57,8 @@ import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
+import { withoutHidden } from '../../core/library/hidden';
+import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
@@ -135,7 +137,14 @@ export { startApp } from '../../app/web';
 
 const EMPTY_LIBRARY: Library = { rootId: '', books: {}, series: {}, top: [] };
 
+/** All books, the hidden ones too: what plays, downloads or keeps a place needs them. */
 export const library: Writable<Library> = writable(EMPTY_LIBRARY);
+/** The ids of the books that the listener hid. */
+export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
+/** The library without them: whatever lists, finds or suggests books takes this one. */
+export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], ([$library, $hidden]) => withoutHidden($library, $hidden));
+/** What was hidden a moment ago, for the bar with Undo. */
+export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
@@ -378,11 +387,12 @@ export interface AppContext {
   requestFlush(): Promise<void>;
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
+  hidden: HiddenStore;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits and the hidden books with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;
