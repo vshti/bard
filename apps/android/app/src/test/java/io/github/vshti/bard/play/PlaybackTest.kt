@@ -2177,6 +2177,46 @@ class PlaybackTest {
         }
     }
 
+    /** At its start, which names no file. */
+    private fun reset(at: String = isoOf(NOON - MIN)) = record(listenedAt = at).copy(partFileId = "", partOffsetMs = 0, bookPositionMs = 0)
+
+    @Test fun aBookThatWasResetIsNotTheLastOneUntilItPlays() = bard {
+        handOver(handoff(reset(), drive.put(reset())))
+        assertNull(playback.lastBook)
+        session.play()
+        pass(engine.opensInMs)
+        assertEquals("b1", playback.lastBook?.first?.id)
+        pass(20 * SECOND)
+        session.pause()
+        pass(SECOND)
+        assertEquals("b1", playback.lastBook?.first?.id)
+    }
+
+    /** Opened, marked unfinished again, and never heard: as before. */
+    @Test fun aBookThatWasNeverHeardIsStillTheLastOne() = bard {
+        val never = reset(isoOf(0))
+        handOver(handoff(never, drive.put(never)))
+        assertEquals("b1", playback.lastBook?.first?.id)
+    }
+
+    /** The player went to the start for the screens, and that is no listening. */
+    @Test fun aResetOfTheOpenBookStaysOneAsBardLeaves() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        pass(30 * SECOND)
+        playback.pause()
+        playback.seek(0, 0)
+        now()
+        playback.putHandoff(handoff(reset(isoOf(clock.nowMs())))).await()
+        assertNull(playback.lastBook)
+        leaves()
+        pass(MIN)
+        assertNull(kept)
+        assertNull(playback.lastBook)
+    }
+
     // ---- who owns the place
 
     @Test fun offScreenTheScreensCommandNothing() = bard {

@@ -106,6 +106,11 @@ export function listenedAtOf(r: ProgressRecord): string {
   return r.listenedAt ?? r.updatedAt;
 }
 
+/** Whether the listener has reset the book and nothing was heard or read since: it counts as never begun. */
+export function isReset(r: ProgressRecord | undefined): boolean {
+  return !!r && !r.finished && !r.partFileId && r.bookPositionMs <= 0 && listenedAtOf(r) !== NEVER_LISTENED;
+}
+
 /** The earliest time a Date can hold; finite, so subtracting it is never NaN. */
 const OLDEST_MS = -8.64e15;
 

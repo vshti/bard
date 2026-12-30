@@ -566,6 +566,8 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
         return;
       }
       if (get(news)[bookId] === READ) news.update(({ [bookId]: _, ...rest }) => rest);
+      // Reset, or back at its start: that it was begun is no news any more.
+      if (record.bookPositionMs <= 0 && get(news)[bookId] === READING) news.update(({ [bookId]: _, ...rest }) => rest);
       const first = begun.get(bookId);
       if (!first || record.bookPositionMs < first.ms) begun.set(bookId, { at: time(), ms: record.bookPositionMs });
       else if (time() - first.at >= READING_AFTER_MS && record.bookPositionMs > first.ms && get(news)[bookId] !== READING) {

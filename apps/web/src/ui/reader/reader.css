@@ -45,7 +45,7 @@ html.reader-open {
 
 .reader-page {
   position: absolute;
-  inset: 0 var(--beside, var(--right, 0px)) var(--below, 0px) var(--left, 0px);
+  inset: 0 var(--beside, 0px) var(--below, 0px) var(--left, 0px);
   padding: calc(var(--page-top, 64px) + env(safe-area-inset-top)) env(safe-area-inset-right) calc(var(--page-bottom, 44px) + env(safe-area-inset-bottom)) env(safe-area-inset-left);
   box-sizing: border-box;
   overflow: hidden;
@@ -80,7 +80,7 @@ html.reader-open {
 
 .reader-head {
   position: absolute;
-  inset: 0 var(--beside, var(--right, 0px)) auto var(--left, 0px);
+  inset: 0 var(--beside, 0px) auto var(--left, 0px);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -173,7 +173,7 @@ html.reader-open {
 
 .reader-bottom {
   position: absolute;
-  inset: auto var(--beside, var(--right, 0px)) var(--below, 0px) var(--left, 0px);
+  inset: auto var(--beside, 0px) var(--below, 0px) var(--left, 0px);
   padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   pointer-events: none;
 }
@@ -209,7 +209,7 @@ html.reader-open {
 
 .reader-line.resting.head {
   position: absolute;
-  inset: 0 var(--beside, var(--right, 0px)) auto var(--left, 0px);
+  inset: 0 var(--beside, 0px) auto var(--left, 0px);
   padding: env(safe-area-inset-top) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
 }
 
@@ -1075,40 +1075,23 @@ html.reader-open {
   overflow-wrap: anywhere;
 }
 
-/* ---- panels beside the page (plan 6.1): cards that float over the page's own colour, in a little of the cover's */
+/* ---- panels beside the page (plan 6.1) */
 .reader-side {
-  --edge: 12px;
   position: absolute;
-  top: calc(var(--edge) + env(safe-area-inset-top));
-  bottom: calc(var(--edge) + env(safe-area-inset-bottom));
-  left: calc(var(--edge) + env(safe-area-inset-left));
+  inset: 0 auto 0 0;
   z-index: 1;
   box-sizing: border-box;
-  width: calc(var(--left) - 2 * var(--edge) - env(safe-area-inset-left));
+  width: var(--dragged, var(--left));
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 24px;
-  background: linear-gradient(var(--head, var(--page)), var(--foot, var(--page)));
-  color: var(--ink);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.1), 0 10px 28px rgb(0 0 0 / 0.18);
-}
-
-.reader-side.right {
-  right: calc(var(--edge) + env(safe-area-inset-right));
-  left: auto;
-  width: calc(var(--right) - 2 * var(--edge) - env(safe-area-inset-right));
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--bar);
+  border-right: 1px solid var(--line);
 }
 
 .reader.full .reader-side {
-  top: calc(var(--edge) + max(var(--bars-top), env(safe-area-inset-top)));
-  bottom: calc(var(--edge) + var(--bars-bottom));
-}
-
-html.e-ink .reader-side {
-  border-color: var(--ink);
-  box-shadow: none;
+  padding-top: max(var(--bars-top), env(safe-area-inset-top));
+  padding-bottom: var(--bars-bottom);
 }
 
 .reader-side-head {
@@ -1119,6 +1102,43 @@ html.e-ink .reader-side {
   padding: 0 6px 0 10px;
 }
 
+/* Mostly beside the panel, so that a list's scrollbar can be reached. The page is laid out anew when it is let go. */
+.reader-side-edge {
+  position: absolute;
+  top: calc(60px + max(var(--bars-top, 0px), env(safe-area-inset-top)));
+  bottom: 0;
+  right: -12px;
+  width: 16px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+/* A finger needs more, where the grip is. */
+.reader-side-edge::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 56px);
+  left: 0;
+  width: 32px;
+  height: 112px;
+}
+
+.reader-side-edge::after {
+  content: '';
+  position: absolute;
+  top: calc(50% - 22px);
+  left: 7px;
+  width: 4px;
+  height: 44px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.reader-side-edge:is(:hover, :focus-visible, .held)::after {
+  background: var(--acc);
+}
+
 .reader-side-tabs {
   display: flex;
   flex: 1;
@@ -1127,13 +1147,23 @@ html.e-ink .reader-side {
 
 .reader .reader-side-tabs button {
   flex: 1 1 auto;
-  padding: 0 2px;
+  padding: 0 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: none;
   color: var(--ink-dim);
   font-size: 13px;
+}
+
+/* As wide as when it is chosen: then its letters are bolder, and the others would move. */
+.reader-side-tabs button::after {
+  content: attr(data-name);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 600;
 }
 
 .reader .reader-side-tabs button[aria-selected='true'] {
@@ -1155,6 +1185,11 @@ html.e-ink .reader-side {
   overflow: hidden;
 }
 
+/* The pinned page too waits for its new width. */
+.reader-side.dragged .reader-docked {
+  width: calc(var(--left) - 1px - env(safe-area-inset-left));
+}
+
 .reader-docked {
   display: flex;
   flex-direction: column;
@@ -1167,108 +1202,6 @@ html.e-ink .reader-side {
   border: 1px solid var(--line);
   border-radius: 12px;
   color: var(--ink);
-}
-
-.reader .reader-side-close {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  color: var(--ink-dim);
-}
-
-.reader-voice {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  margin-top: 48px;
-  padding: 4px clamp(14px, 5%, 22px) 20px;
-  scrollbar-width: none;
-  overflow-y: auto;
-  text-align: center;
-}
-
-.reader-voice-cover {
-  --high: min(340px, 60vh - 160px);
-  flex: none;
-  width: min(84%, var(--high) * var(--shape));
-  aspect-ratio: var(--shape);
-  border-radius: 12px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25), 0 10px 26px rgb(0 0 0 / 0.3);
-}
-
-html.e-ink .reader-voice-cover {
-  box-shadow: none;
-}
-
-.reader-voice p {
-  margin: 0;
-}
-
-.reader-side .reader-pane-foot button:focus-visible {
-  outline-offset: -4px;
-}
-
-.reader-voice-title {
-  padding: 22px 0 6px;
-  font: 600 25px/1.2 Georgia, 'Times New Roman', serif;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-
-.reader-voice-chapter {
-  padding-bottom: 24px;
-  font-size: 14px;
-  color: var(--ink-dim);
-}
-
-.reader .reader-voice .chapter-progress {
-  --rest: color-mix(in srgb, var(--ink) 20%, transparent);
-  --fill: var(--acc);
-  --knob: var(--acc);
-}
-
-.reader-voice .pl-labels {
-  color: var(--ink-dim);
-}
-
-.reader-voice-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 2px;
-  width: 100%;
-  margin-top: 16px;
-}
-
-.reader .reader-voice-tools .reader-play {
-  width: clamp(54px, 22%, 64px);
-  height: auto;
-  aspect-ratio: 1;
-}
-
-/* Below the others. */
-.reader .reader-voice-tools .reader-speed {
-  order: 1;
-  flex: 1 0 100%;
-}
-
-.reader .reader-voice-tools :disabled {
-  opacity: 0.35;
-}
-
-.reader .reader-voice-book {
-  display: flex;
-  justify-content: space-between;
-  width: 100%;
-  margin-top: auto;
-  padding-top: 20px;
-  font-size: 13px;
-  color: var(--ink-dim);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Over all of Bard while a book is open, its sheets too. */

@@ -313,9 +313,9 @@ class DownloadsTest {
     /** With Bard closed nobody saw it fail. */
     @Test fun aFailureIsStillThereInTheNextProcess() = runBlocking {
         drive.signedIn = false
+        downloads.add(one) // first: what no book wants is cleared away at the start
         shelf.put("b1", one.parts)
         shelf.loading("b1", "f1").writeBytes(drive.files["f1"]!!.copyOf(400))
-        downloads.add(one)
         downloads.add(two)
         downloads.run()
         val again = make()

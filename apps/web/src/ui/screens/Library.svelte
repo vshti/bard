@@ -10,6 +10,7 @@ import {
   folderProblems,
   hasLibraryFolder,
   indexEntries,
+  isReset,
   hiddenBooks,
   library,
   shownLibrary,
@@ -123,7 +124,7 @@ const visible = $derived(chosenBooks(libState, choice, query, $librarySort));
 const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library }).filter((id) => !$hiddenBooks.has(id)) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
-const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id]));
+const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id])));
 const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library) : []);
 const seriesIds = $derived(choice.series ? chosenSeries(libState, choice, query) : undefined);
 const counted = (n: number, what: string): string => `${n} ${what}`;

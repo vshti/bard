@@ -28,8 +28,6 @@ export interface VoiceState {
   playing: boolean;
   /** The one that is spoken, or was last: Play goes on with it while the page shows it. */
   sentence: Sentence | null;
-  /** Paused: where in its file Play goes on with that sentence, when that isn't its start. */
-  ms?: number | null;
   status: VoiceStatus;
   speed: number;
 }
@@ -50,11 +48,6 @@ export interface Voice {
   pause(): void;
   /** To the next sentence, or back: in a sentence that has gone on for a moment, to its start. Gives where it went, if anywhere. */
   skip(by: 1 | -1): Promise<Sentence | null>;
-  /**
-   * To this moment of the sound, whether it speaks or not. Paused, that is the place in the book once `show` has its
-   * page on the screen. Null: it went nowhere, and nothing was stored.
-   */
-  seek(file: number, ms: number, show: (place: TextPlace) => Promise<boolean>): Promise<Sentence | null>;
   /** For this book. While it isn't in the player, it counts from the next Play on. */
   setSpeed(rate: number): void;
   /** Plan 4.5: the place has come back from the native part. The page has it again, or goes along with what plays. */
@@ -80,8 +73,6 @@ const LOOK_MS = 2000;
 const SAVE_AGAIN_MS = [0, 200, 1000];
 /** So far into a sentence, "previous" says it again. */
 const AGAIN_MS = 1500;
-/** The bar goes by half seconds: its end can be so far from that of the book. */
-const NEAR_END_MS = 1000;
 /** The sound's clock and the timer's differ a little. */
 const LEAST_WAIT_MS = 15;
 
@@ -112,11 +103,11 @@ export function isOn(s: Sentence, page: { place: TextPlace; end: TextPlace }): b
 
 export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   const { controller, reading, sync, local } = deps;
-  let now: VoiceState = { bookId: null, playing: false, sentence: null, ms: null, status: 'ready', speed: 1 };
+  let now: VoiceState = { bookId: null, playing: false, sentence: null, status: 'ready', speed: 1 };
   const store = writable(now);
   const set = (change: Partial<VoiceState>): void => {
     const next = { ...now, ...change };
-    if (next.bookId === now.bookId && next.playing === now.playing && next.sentence?.index === now.sentence?.index && next.ms === now.ms && next.status === now.status && next.speed === now.speed) return;
+    if (next.bookId === now.bookId && next.playing === now.playing && next.sentence?.index === now.sentence?.index && next.status === now.status && next.speed === now.speed) return;
     store.set((now = next));
   };
 
@@ -158,7 +149,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     const n = narration();
     if (!attached || !n || !plays(attached.bookId)) return;
     const { partIndex, offsetMs } = controller.exactly();
-    set({ sentence: n.at(partIndex, offsetMs), ms: null });
+    set({ sentence: n.at(partIndex, offsetMs) });
     const next = n.nextIn(partIndex, offsetMs);
     if (next !== null) timer = setTimeout(follow, Math.max(LEAST_WAIT_MS, (next - offsetMs) / speed));
   }
@@ -280,7 +271,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
 
   function stand(at: typeof cursor): void {
     cursor = at;
-    set({ sentence: at?.sentence ?? null, ms: at?.ms ?? null });
+    set({ sentence: at?.sentence ?? null });
   }
 
   function remember(at: Attached): void {
@@ -298,7 +289,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     const at: Attached = (attached = { bookId, opened, page, stoppedAt: null, wasAway: false, toPlayer: false });
     calls++;
     cursor = null;
-    set({ bookId, playing: plays(bookId), sentence: null, ms: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
+    set({ bookId, playing: plays(bookId), sentence: null, status: 'ready', speed: controller.currentBookId === bookId ? speed : opened.place.speed });
     if (plays(bookId)) {
       void opened.place.spoken();
       follow();
@@ -325,7 +316,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       attached = null;
       calls++;
       clearTimeout(timer);
-      set({ bookId: null, playing: false, sentence: null, ms: null, status: 'ready' });
+      set({ bookId: null, playing: false, sentence: null, status: 'ready' });
       void inTurn(() => leave(at, stood));
     };
   }
@@ -461,39 +452,10 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   }
 
   /** Paused: Play goes on from there, and it is the place in the book. */
-  async function standOn(at: Attached, n: Narration, to: Sentence, ms: number): Promise<Sentence> {
-    stand({ sentence: to, ms });
+  async function standOn(at: Attached, n: Narration, to: Sentence): Promise<Sentence> {
+    stand(startOf(to));
     await at.opened.place.turned({ place: toFilePlace(to.place, n.epubId, n.table.chapters), atEnd: false }).catch(() => {});
     return to;
-  }
-
-  async function seek(file: number, ms: number, show: (place: TextPlace) => Promise<boolean>): Promise<Sentence | null> {
-    const at = attached;
-    if (!at || isGetting()) return null;
-    if (plays(at.bookId)) {
-      const n = reading.heard(at.bookId);
-      if (!n) return set({ status: 'changed' }), null;
-      const to = n.at(file, ms);
-      if (!to) return null;
-      await controller.seekPlace(n.placeAt(file, ms));
-      follow();
-      return to;
-    }
-    const call = ++calls;
-    try {
-      const n = await reading.narrationOf(at.bookId);
-      const isOff = (): boolean => call !== calls || attached !== at || plays(at.bookId);
-      if (isOff()) return null;
-      if (isOlder(at)) return set({ status: 'changed' }), null;
-      const to = n.at(file, ms);
-      if (!to || !(await show(to.place)) || isOff()) return null;
-      // At the very end there is nothing after it to go on with.
-      const isOver = ms >= to.endMs - NEAR_END_MS && !n.sentence(to.index + 1);
-      return await standOn(at, n, to, isOver ? to.beginMs : Math.max(ms, to.beginMs));
-    } catch (err) {
-      if (attached === at) set({ status: err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'sound' });
-      return null;
-    }
   }
 
   async function skip(by: 1 | -1): Promise<Sentence | null> {
@@ -529,7 +491,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         set({ status: by > 0 ? 'over' : 'ready' });
         return null;
       }
-      return await standOn(at, n, to, to.beginMs);
+      return await standOn(at, n, to);
     } catch (err) {
       if (attached === at) set({ status: err instanceof Error && 'why' in err ? (err.why as Unreadable) : 'sound' });
       return null;
@@ -546,7 +508,6 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     ready,
     pause,
     skip,
-    seek,
     back,
     setSpeed(rate) {
       if (!attached) return;

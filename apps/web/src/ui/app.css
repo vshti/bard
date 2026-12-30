@@ -1489,7 +1489,11 @@ select {
   color: var(--text);
 }
 
-.said:hover,
+.said.saying {
+  color: var(--accent);
+}
+
+.said:hover:not(.saying),
 .said-earlier:hover {
   color: var(--text);
 }

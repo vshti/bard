@@ -28,6 +28,7 @@ import type { IndexEntry } from '../library';
 import { pickLatest, withOwn, withReturned } from '../sync/latest';
 import {
   entryOf,
+  isReset,
   listenedAtOf,
   NEVER_LISTENED,
   sortEntries,
@@ -2026,6 +2027,11 @@ export class PlayerController {
     return this.incoming !== null;
   }
 
+  /** Play was pressed, and is still on its way to a sound. */
+  get isStarting(): boolean {
+    return this.starting !== null;
+  }
+
   private get shownPlaying(): boolean {
     return this.hold?.wants.play ?? this.playing;
   }
@@ -2391,7 +2397,7 @@ export class PlayerController {
   private currentPlace(): SavedPosition | null {
     if (this.bookId === null || !this.timeline) return null;
     const place = this.place();
-    if (!place.partFileId) return null;
+    if (!place.partFileId && !isReset(this.lastRecord ?? undefined)) return null;
     // C1: the time belongs to this player's place, whatever heads the local record by now.
     const recordedAt = this.lastRecord ? listenedAtOf(this.lastRecord) : NEVER_LISTENED;
     // Plan 3.1: the save may be late by minutes, and must not pass for newer than what was heard natively since.
@@ -2409,6 +2415,8 @@ export class PlayerController {
 
   /** The place to save and compare: the player's, but an auto-rewind counts only once it plays. */
   private place(): FilePlace {
+    // So does the start of a book that was reset, which names no file: saved with one it would pass for begun.
+    if (this.lastRecord && isReset(this.lastRecord) && this.atRecordedPlace()) return filePlaceOf(this.lastRecord);
     // Plan 4.3: a page stays the place until something else is heard: the player only stands at the sentence nearest to it.
     if (this.book.translate && this.lastRecord?.partFileId && this.atRecordedPlace()) return filePlaceOf(this.lastRecord);
     return this.lost ?? this.placeOf(this.rewoundFrom ?? this.at);

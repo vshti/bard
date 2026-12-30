@@ -82,6 +82,8 @@ interface QueueItem {
   finished?: boolean;
   /** Plan 3.1: `handOver` gave this mark to the native part. */
   handed?: true;
+  /** When the user reset the book: places from before that don't count beside this one. */
+  over?: string;
 }
 
 /** Plan 3.1: the last native return that was stored, as it can come again. */
@@ -272,6 +274,10 @@ export interface ResolveOptions {
   asked?: Weighed;
   /** When the user made their choice; now, when not said. */
   at?: string;
+  /** For the user's own choice: with this finished mark, whatever it was. */
+  mark?: boolean;
+  /** For the user's own choice: over every older place on other devices, also one that wasn't seen here. */
+  over?: boolean;
 }
 
 /** Plan 1.1 Task 4: what changed locally (drives flushing and the UI's progress map). */
@@ -498,9 +504,12 @@ export class SyncEngine {
       const baseVersion = native
         ? native.base
         : ((await this.local.get<string | null>(`syncbase/${fileName}`)) ?? null);
+      // Begun anew after a reset that is not in Drive yet: that still counts for what is older than it.
+      const over = (await this.local.get<QueueItem>(`syncq/${fileName}`))?.over;
       await this.local.set<QueueItem>(`syncq/${fileName}`, {
         text: JSON.stringify(record),
         baseVersion,
+        ...(over && timeOf(listenedAt) >= timeOf(over) ? { over } : {}),
       });
       // What Drive got after that version was not weighed against this place, so it is asked about.
       if (native) await this.local.set(`syncbase/${fileName}`, baseVersion);
@@ -1112,6 +1121,10 @@ export class SyncEngine {
       await this.leaveLater(fileName, queueKey, item, ourRecord, remoteRecord, turn);
       return;
     }
+    if (item.over && this.isOverAll(item.over, remoteRecord)) {
+      await this.putAndTrack(fileName, queueKey, item.text, turn, item);
+      return;
+    }
     if (remoteRecord.deviceId === this.device.id) {
       // Our own record heads the remote. Plan 1.2 Task 3: if it heads a
       // conflict, ours replaces the head but the other entries stay pending.
@@ -1156,6 +1169,12 @@ export class SyncEngine {
     // can't silently clear it; then tell the app.
     await this.putMerged(fileName, queueKey, item, merged, turn);
     for (const cb of [...this.conflictListeners]) cb(merged.bookId);
+  }
+
+  /** Whether nothing in Drive is later than a reset at `at`: no listening, and no finished mark. */
+  private isOverAll(at: string, drive: ProgressRecord): boolean {
+    if (drive.finished && timeOf(drive.updatedAt) > timeOf(at)) return false;
+    return [entryOf(drive), ...(drive.pendingConflict ?? [])].every((e) => timeOf(e.listenedAt) <= timeOf(at));
   }
 
   /**
@@ -1622,13 +1641,13 @@ export class SyncEngine {
       this.nothingCameBack(fileName, returns);
       const baseVersion = await this.seenVersion(bookId, opts);
       const queued = await this.local.get<QueueItem>(`syncq/${fileName}`);
-      const mark = queued?.mode === 'finished' ? queued.finished : undefined;
+      const mark = opts?.mark ?? (queued?.mode === 'finished' ? queued.finished : undefined);
       await this.localRecord(bookId);
       this.knowTime(bookId, chosen.listenedAt);
       const at = this.later(bookId, tappedMs);
       this.knowTime(bookId, at);
       const record = await this.resolvedRecord(bookId, chosen, { ...opts, at }, null, mark);
-      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve' };
+      const item: QueueItem = { text: JSON.stringify(record), baseVersion, mode: 'resolve', ...(opts?.over ? { over: record.listenedAt } : {}) };
       await this.markChosen(fileName, opts); // first: a kill in between must not leave the answer without it
       await this.local.set(`syncq/${fileName}`, item);
       await this.local.set(`progress/${bookId}`, record);
@@ -1693,7 +1712,12 @@ export class SyncEngine {
       const landed = this.coverUpload(uploading, { seen: baseVersion, read: reachable, automatic });
       // Queued before the upload, and the base last: if the app is closed
       // anywhere in between, flush or the next open finishes the answer.
-      const item: QueueItem = { text: JSON.stringify(resolved), baseVersion: landed ?? baseVersion, mode: 'resolve' };
+      const item: QueueItem = {
+        text: JSON.stringify(resolved),
+        baseVersion: landed ?? baseVersion,
+        mode: 'resolve',
+        ...(opts?.over ? { over: resolved.listenedAt } : {}),
+      };
       await this.markChosen(fileName, opts);
       await this.local.set(`syncq/${fileName}`, item); // supersedes any queued write
       await this.local.set(`progress/${bookId}`, resolved);

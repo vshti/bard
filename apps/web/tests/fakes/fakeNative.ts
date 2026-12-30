@@ -173,7 +173,8 @@ export class FakeNative implements BardNative {
     const { forgottenAt, record } = this.handoff ?? {};
     if (!left || (forgottenAt && left.under !== forgottenAt)) return;
     const there = this.kept ?? this.followed ?? this.known?.record ?? record;
-    const same = there?.partFileId === left.partFileId && Math.abs(there.partOffsetMs! - left.partOffsetMs) <= 2_000;
+    const first = this.handoff?.book.parts[0]?.fileId; // the start of a book that was reset names no file
+    const same = !!there && (there.partFileId || first) === left.partFileId && Math.abs(there.partOffsetMs! - left.partOffsetMs) <= 2_000;
     if (!same) this.save();
   }
 

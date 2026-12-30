@@ -1,5 +1,5 @@
 <script lang="ts">
-import { getAppContext, indexEntries, hiddenBooks, library, silenceText } from '../stores/app';
+import { getAppContext, hiddenBooks, indexEntries, isReset, library, progressByBook, silenceText } from '../stores/app';
 import { drawnState } from '../stores/drawnState';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
@@ -12,8 +12,13 @@ import { playerLayer, sceneOpacity } from '../playerLayer';
 // until a book is open; tapping it, or dragging it up, opens the full player (Task 16).
 const { progress } = playerLayer;
 const st = $derived($drawnState);
-/** A hidden one only while it plays, as from Android's widget: it must have a way to stop. */
-const book = $derived(st?.bookId && (st.playing || !$hiddenBooks.has(st.bookId)) ? $library.books[st.bookId] : undefined);
+/**
+ * Not one that was reset, as it counts as never begun, nor a hidden one. While either plays, as from Android's widget,
+ * it must have a way to stop.
+ */
+const book = $derived(
+  st?.bookId && (st.playing || !(isReset($progressByBook[st.bookId]) || $hiddenBooks.has(st.bookId))) ? $library.books[st.bookId] : undefined,
+);
 const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
 const pct = $derived(st && st.totalMs > 0 ? Math.min(1, st.bookMs / st.totalMs) : 0);
 const chapterTitle = $derived(
