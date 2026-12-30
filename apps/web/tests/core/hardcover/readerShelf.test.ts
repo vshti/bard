@@ -74,6 +74,18 @@ describe('a status', () => {
     expect(reads()).toMatchObject([{ finished_at: '2025-01-01' }, { started_at: '2026-12-20', finished_at: null }]);
   });
 
+  test('a guessed day fills a gap, and never replaces one that is there', async () => {
+    await putShelf(ask, 7, match, { status: READING, startedOn: '2026-12-01' });
+    await putShelf(ask, 7, match, { status: READING, startedOn: '2026-12-30', guessed: ['startedOn'] });
+    expect(reads()).toMatchObject([{ started_at: '2026-12-01' }]);
+    await putShelf(ask, 7, match, { status: READ, finishedOn: '2026-12-30', guessed: ['finishedOn'] });
+    expect(reads()).toMatchObject([{ started_at: '2026-12-01', finished_at: '2026-12-30' }]);
+    await putShelf(ask, 7, match, { status: READ, finishedOn: '2026-12-31', guessed: ['finishedOn'] });
+    expect(reads()).toMatchObject([{ finished_at: '2026-12-30' }]);
+    await putShelf(ask, 7, match, { status: READ, finishedOn: '2026-12-29' });
+    expect(reads()).toMatchObject([{ finished_at: '2026-12-29' }]);
+  });
+
   test('a refusal is an error', async () => {
     site.answers.set('BardAdd', () => new Response(JSON.stringify({ data: { insert_user_book: { error: 'no such book' } } })));
     await expect(putShelf(ask, 7, match, { status: WANT })).rejects.toMatchObject({ why: 'refused' });
@@ -105,6 +117,23 @@ describe('progress', () => {
     expect(reads()[0]!.progress_seconds).toBe(18_000);
     expect((await putProgress(ask, 7, match, { fraction: 0.2 }, true)).result).toBe('sent');
     expect(reads()[0]!.progress_seconds).toBe(7200);
+  });
+
+  test('compares parts of the whole when the version is another one', async () => {
+    const paper: Match = { ...match, edition: { id: 1011, format: 'physical', pages: 320 } };
+    await putShelf(ask, 7, paper, { status: READING });
+    await putProgress(ask, 7, paper, { fraction: 0.8 });
+    expect((await putProgress(ask, 7, match, { fraction: 0.05 })).result).toBe('behind');
+    expect(reads()[0]).toMatchObject({ edition_id: 1011, progress_pages: 256 });
+    expect((await putProgress(ask, 7, match, { fraction: 0.9 })).result).toBe('sent');
+    expect(reads()[0]).toMatchObject({ edition_id: 1012, progress_seconds: 32_400 });
+  });
+
+  test('goes to a book that is read there without a reading', async () => {
+    await putShelf(ask, 7, match, { status: READING });
+    site.entries[0]!.user_book_reads = [];
+    expect((await putProgress(ask, 7, match, { fraction: 0.5 })).result).toBe('sent');
+    expect(reads()).toMatchObject([{ progress_seconds: 18_000 }]);
   });
 
   test('starts no reading and touches no finished one', async () => {

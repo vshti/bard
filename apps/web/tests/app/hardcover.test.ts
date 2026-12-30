@@ -3,7 +3,7 @@ import { get, writable } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createHardcover, type Hardcover } from '../../src/app/hardcover';
 import { SESSION_KEY } from '../../src/core/hardcover/signIn';
-import { PAUSED, READ, READING, WANT, type Match } from '../../src/core/hardcover/types';
+import { PAUSED, READ, READING, STOPPED, WANT, type Match } from '../../src/core/hardcover/types';
 import type { ProgressRecord } from '../../src/core/sync/records';
 import type { AppDataStore } from '../../src/core/sync/syncEngine';
 import { FakeHardcover } from '../../src/dev/fakeHardcover';
@@ -18,7 +18,17 @@ let hc: Hardcover;
 const records = writable<Record<string, ProgressRecord>>({});
 const library = writable<{ books: Record<string, unknown> }>({ books: { b: {}, c: {} } });
 const marked = vi.fn();
-const remote: AppDataStore = { get: async () => null, put: async () => ({ version: '1' }), del: async () => {}, list: async () => [] };
+let hasDrive = true;
+let driveFails = false;
+const remote: AppDataStore = {
+  get: async () => null,
+  put: async () => ({ version: '1' }),
+  del: async () => {},
+  list: async () => {
+    if (driveFails) throw new Error('Drive is away');
+    return [];
+  },
+};
 
 const make = (): Hardcover =>
   createHardcover({
@@ -28,7 +38,7 @@ const make = (): Hardcover =>
     remote,
     now: () => new Date(),
     deviceId: 'here',
-    hasDrive: () => false,
+    hasDrive: () => hasDrive,
     records,
     library,
     reached: (r) => ({ fraction: r.bookPositionMs / (10 * HOUR), seconds: r.bookPositionMs / 1000 }),
@@ -54,6 +64,8 @@ beforeEach(async () => {
   site = new FakeHardcover();
   local = new Kv();
   records.set({});
+  hasDrive = true;
+  driveFails = false;
   marked.mockClear();
   site.grant();
   await local.set(SESSION_KEY, { accessToken: site.access, refreshToken: site.refresh, expiresAt: Date.now() + 9e8 });
@@ -152,6 +164,7 @@ describe('the question', () => {
   test('comes when a matched book is finished here, once', async () => {
     await hc.choose('b', match);
     move(HOUR, { finished: true });
+    await wait(0);
     expect(get(hc.question)).toEqual({ bookId: 'b', status: READ });
     await hc.dismiss();
     expect(get(hc.question)).toBeNull();
@@ -168,6 +181,7 @@ describe('the question', () => {
     expect(get(hc.question)).toBeNull();
     await wait(31_000);
     move(62_000);
+    await wait(0);
     expect(get(hc.question)).toEqual({ bookId: 'b', status: READING });
     await hc.setStatus('b', { status: READING }, true);
     expect(get(hc.question)).toBeNull();
@@ -188,6 +202,7 @@ describe('the question', () => {
   test('comes again after a restart when Hardcover still has the book as being read', async () => {
     await hc.choose('b', match);
     await hc.setStatus('b', { status: READING }, true);
+    await wait(1000);
     move(HOUR, { finished: true });
     hc = make();
     await hc.load();
@@ -269,6 +284,98 @@ describe('progress', () => {
     await wait(61_000);
     expect(state().there).toBe(READ);
     expect(asked('BardProgress')).toBe(0);
+  });
+});
+
+describe('what the reader said stands', () => {
+  beforeEach(() => hc.choose('b', match));
+
+  test('no question right after another answer', async () => {
+    await hc.setStatus('b', { status: READING }, true);
+    move(1000);
+    await wait(61_000);
+    move(62_000);
+    await hc.setStatus('b', { status: PAUSED }, true);
+    move(63_000);
+    await wait(0);
+    expect(get(hc.question)).toBeNull();
+  });
+
+  test('a finished book may be one that was given up', async () => {
+    move(HOUR, { finished: true });
+    await wait(1000);
+    await hc.setStatus('b', { status: STOPPED }, false);
+    expect(get(hc.question)).toBeNull();
+    expect(state().shelf).toEqual({ status: STOPPED });
+  });
+
+  test('no question about what Hardcover knows already', async () => {
+    await hc.setStatus('b', { status: READING }, true);
+    site.entries[0]!.status_id = READ;
+    site.entries[0]!.user_book_reads[0]!.finished_at = '2026-12-29';
+    move(HOUR, { finished: true });
+    await wait(0);
+    expect(get(hc.question)).toBeNull();
+  });
+
+  test('reading set on the site is noticed when the book goes on', async () => {
+    await hc.setStatus('b', { status: WANT }, true);
+    site.entries[0]!.status_id = READING;
+    move(HOUR);
+    await wait(0);
+    move(HOUR + 1000);
+    await wait(61_000);
+    expect(seconds()).toBe(3601);
+  });
+
+  test('a book begun again is asked about, though it was at its end first', async () => {
+    await hc.setStatus('b', { status: READ }, true);
+    move(10 * HOUR, { finished: true });
+    await wait(1000);
+    move(1000, { finished: false });
+    await wait(61_000);
+    move(62_000);
+    await wait(0);
+    expect(get(hc.question)).toEqual({ bookId: 'b', status: READING });
+  });
+});
+
+describe('a status that waits', () => {
+  beforeEach(async () => {
+    await hc.choose('b', match);
+    site.offline = true;
+    await hc.setStatus('b', { status: READING }, true);
+    site.offline = false;
+  });
+
+  test('is not sent again by a second tab, after a later one', async () => {
+    const tab = make();
+    await tab.load();
+    await hc.sync();
+    await wait(1000);
+    await hc.setStatus('b', { status: READ, finishedOn: '2026-12-30' }, true);
+    await tab.sync();
+    expect(site.entries[0]).toMatchObject({ status_id: READ });
+    expect(site.entries[0]!.user_book_reads).toHaveLength(1);
+  });
+
+  test("goes to nobody else's shelf, and not after disconnecting", async () => {
+    await hc.disconnect();
+    const done = hc.connect(() => {}, new AbortController().signal);
+    await wait(6000);
+    await done;
+    await wait(0);
+    expect(site.entries).toEqual([]);
+  });
+
+  test('stays while Drive can not say whether another device chose later', async () => {
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    driveFails = true;
+    await hc.sync();
+    expect(site.entries).toEqual([]);
+    driveFails = false;
+    await hc.sync();
+    expect(site.entries).toHaveLength(1);
   });
 });
 

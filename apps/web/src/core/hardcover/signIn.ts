@@ -16,8 +16,8 @@ const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 /** To read and change the reader's own books, and to look books up. */
 const SCOPE = 'read:me:content read:library write:library read:catalog';
 const ANSWER_MS = 35_000;
-/** It lasts a week. */
-const RENEW_BEFORE_MS = 60 * 60_000;
+/** It lasts a week. Early, so that there is time when a renewal fails. */
+const RENEW_BEFORE_MS = 24 * 60 * 60_000;
 /** In the key-value store. It never leaves the device. */
 export const SESSION_KEY = 'bard-hardcover-sign-in';
 
@@ -48,7 +48,7 @@ export interface HardcoverSignIn extends HardcoverAccess {
   isSignedIn(): Promise<boolean>;
   /** Resolves once the reader has let Bard in. Rejects with a `SignInError`, or when `signal` ends it. */
   signIn(onCode: (c: SignInCode) => void, signal: AbortSignal): Promise<void>;
-  /** Forgets the sign-in here, and tells Hardcover if it can be reached. */
+  /** Forgets the sign-in here, and tells Hardcover if it can be reached, which isn't waited for. */
   signOut(): Promise<void>;
 }
 
@@ -81,6 +81,8 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
   const { clientId, local, fetchFn } = deps;
   const now = deps.now ?? Date.now;
   let renewing: Promise<Session> | null = null;
+  /** A renewal of this one brought no answer. It may have counted, so it isn't tried again before it must be. */
+  let unsure = '';
 
   const post = (path: string, fields: Record<string, string>, signal?: AbortSignal): Promise<{ ok: boolean; answer: Record<string, unknown> }> =>
     limited(ANSWER_MS, signal, async (ends) => {
@@ -90,6 +92,7 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
         body: new URLSearchParams({ client_id: clientId, ...fields }),
         credentials: 'omit',
         referrerPolicy: 'no-referrer',
+        keepalive: path === 'revoke',
         signal: ends,
       });
       if (res.status >= 500) throw new Error(`Hardcover answered ${res.status}`);
@@ -133,11 +136,17 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
     async token() {
       const session = await stored();
       if (!session) throw new HardcoverError('signin');
-      if (session.expiresAt - now() > RENEW_BEFORE_MS) return session.accessToken;
+      const left = session.expiresAt - now();
+      if (left > RENEW_BEFORE_MS) return session.accessToken;
+      // A page that leaves the screen may be stopped before the answer comes.
+      const isLeaving = globalThis.document?.visibilityState === 'hidden';
+      if (left > 0 && (isLeaving || unsure === session.accessToken)) return session.accessToken;
       try {
         return (await renew(session.accessToken)).accessToken;
       } catch (e) {
-        if (e instanceof HardcoverError && e.why === 'offline' && session.expiresAt > now()) return session.accessToken;
+        if (!(e instanceof HardcoverError) || e.why !== 'offline') throw e;
+        unsure = session.accessToken;
+        if (session.expiresAt > now()) return session.accessToken;
         throw e;
       }
     },
@@ -159,7 +168,7 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
         // Without an answer it is asked again: a phone may have no connection while the reader is at the other page.
         const said = await post('token', { grant_type: DEVICE_GRANT, device_code }, signal).catch(() => null);
         signal.throwIfAborted();
-        if (!said) continue;
+        if (!said || (!said.ok && typeof said.answer.error !== 'string')) continue;
         if (said.ok && (await take(said.answer))) return;
         const { error } = said.answer;
         if (error === 'slow_down') every += 5000;
@@ -176,7 +185,7 @@ export function createSignIn(deps: { clientId: string; local: KeyValueStore; fet
         await local.del(SESSION_KEY);
         return s;
       });
-      if (session) await post('revoke', { token: session.refreshToken }).catch(() => {});
+      if (session) void post('revoke', { token: session.refreshToken }).catch(() => {});
     },
   };
 }

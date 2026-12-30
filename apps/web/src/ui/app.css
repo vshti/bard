@@ -3329,6 +3329,11 @@ a.button.hc-main {
   padding: 12px 14px;
 }
 
+.hc-lead:focus {
+  outline: none; /* only for a screen reader to go on from */
+  box-shadow: none;
+}
+
 .hc-code {
   display: grid;
   gap: 12px;

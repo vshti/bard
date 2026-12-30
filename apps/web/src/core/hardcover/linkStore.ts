@@ -34,8 +34,8 @@ export class LinkStore {
   private readonly listeners = new Set<() => void>();
   private readonly writing = new Map<string, Promise<unknown>>();
   private loading: Promise<void> | null = null;
-  private running: Promise<void> | null = null;
-  private queued: Promise<void> | null = null;
+  private running: Promise<boolean> | null = null;
+  private queued: Promise<boolean> | null = null;
 
   constructor(private readonly deps: { remote: AppDataStore; local: KeyValueStore; now: () => Date }) {}
 
@@ -105,8 +105,14 @@ export class LinkStore {
     this.tell();
   }
 
-  /** Exchanges with Drive. Never rejects: what fails is tried again the next time. */
-  sync(): Promise<void> {
+  /** Takes in what another tab stored. */
+  async refresh(bookId: string): Promise<void> {
+    await this.locally(bookId, () => this.current(bookId));
+    this.tell();
+  }
+
+  /** Exchanges with Drive. False when Drive could not be read. Never rejects: what fails is tried again the next time. */
+  sync(): Promise<boolean> {
     if (this.queued) return this.queued;
     if (!this.running) return this.begin();
     this.queued = this.running.then(() => {
@@ -115,10 +121,16 @@ export class LinkStore {
     });
     return this.queued;
   }
-  private begin(): Promise<void> {
+  private begin(): Promise<boolean> {
     this.running = this.run()
-      .catch((e: unknown) => console.warn('bard hardcover: could not exchange with Drive:', e))
-      .then(() => void (this.running = null));
+      .then(
+        () => true,
+        (e: unknown) => {
+          console.warn('bard hardcover: could not exchange with Drive:', e);
+          return false;
+        },
+      )
+      .finally(() => (this.running = null));
     return this.running;
   }
 

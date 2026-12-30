@@ -123,6 +123,21 @@ describe('the sign-in is renewed', () => {
     expect(await signIn.isSignedIn()).toBe(false);
   });
 
+  test('once only, when no answer came: it may have counted', async () => {
+    const { ask, signIn } = await connected();
+    time += 6.5 * 86_400_000;
+    const lost = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).endsWith('token')) throw new TypeError('lost');
+      return site.fetch(url, init);
+    });
+    const other = createSignIn({ clientId: 'bard', local, fetchFn: lost, now });
+    expect(await other.token()).toBe(site.access);
+    expect(await other.token()).toBe(site.access);
+    expect(lost).toHaveBeenCalledTimes(1);
+    await expect(ask(ME)).resolves.toBeTruthy();
+    expect(await signIn.isSignedIn()).toBe(true);
+  });
+
   test('without an answer it stays', async () => {
     const { ask, signIn } = await connected();
     time += 8 * 86_400_000;
@@ -138,7 +153,8 @@ describe('what can go wrong', () => {
     [answer({ error: 'insufficient_scope' }, 403), 'scope'],
     [answer({ error: 'nope' }, 400), 'refused'],
     [answer({}, 502), 'offline'],
-    [answer({ errors: [{ message: 'bad query' }] }), 'refused'],
+    [answer({ errors: [{ message: 'bad query', extensions: { code: 'validation-failed' } }] }), 'refused'],
+    [answer({ errors: [{ message: 'database query error', extensions: { code: 'unexpected' } }] }), 'offline'],
     [answer({ data: { x: { error: 'not allowed' } } }), 'refused'],
     [answer('text'), 'offline'],
   ])('case %#', async (said, expected) => {

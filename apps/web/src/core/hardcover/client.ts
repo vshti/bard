@@ -44,6 +44,9 @@ function problemOf(status: number, body: Json | null): HardcoverError {
   return new HardcoverError('refused', text);
 }
 
+/** Hasura's names for what will never be accepted. Without one it may be a fault of the moment. */
+const FINAL = /validation|parse|permission|access-denied|constraint|not-exists|not-supported|bad-request/;
+
 /** A mutation says in its own answer that it did nothing. */
 function refusalIn(data: Json): string | null {
   for (const part of Object.values(data)) if (isObject(part) && typeof part.error === 'string' && part.error) return part.error;
@@ -76,8 +79,9 @@ export function createAsk(deps: { fetchFn: typeof fetch; access: HardcoverAccess
     }
     if (status < 200 || status >= 300) throw problemOf(status, json);
     if (Array.isArray(json?.errors) && json.errors.length > 0) {
-      const first: unknown = json.errors[0];
-      throw new HardcoverError('refused', isObject(first) && typeof first.message === 'string' ? first.message : 'Hardcover refused this');
+      const first: Json = isObject(json.errors[0]) ? json.errors[0] : {};
+      const code = isObject(first.extensions) ? String(first.extensions.code) : '';
+      throw new HardcoverError(FINAL.test(code) ? 'refused' : 'offline', typeof first.message === 'string' ? first.message : 'Hardcover answered with an error');
     }
     if (!isObject(json?.data)) throw new HardcoverError('offline', 'Hardcover answered without data');
     const refusal = refusalIn(json.data);

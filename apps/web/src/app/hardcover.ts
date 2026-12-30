@@ -10,7 +10,7 @@ import { editionsOf, searchBooks } from '../core/hardcover/catalog';
 import { createAsk, HardcoverError, mayWorkLater, type HardcoverProblem } from '../core/hardcover/client';
 import { LinkStore } from '../core/hardcover/linkStore';
 import { findEntry, putProgress, putShelf, shelfOf, whoAmI, type Account, type Sent } from '../core/hardcover/readerShelf';
-import { changedAt, fieldOf, type Link } from '../core/hardcover/records';
+import { changedAt, fieldOf, type Fields, type Link } from '../core/hardcover/records';
 import { createSignIn, SignInError, type SignInCode } from '../core/hardcover/signIn';
 import { READ, READING, WANT, type Edition, type FoundBook, type Match, type Shelf, type Status } from '../core/hardcover/types';
 
@@ -20,6 +20,9 @@ export { PAUSED, READ, READING, STOPPED, WANT } from '../core/hardcover/types';
 export type { Account, Edition, FoundBook, HardcoverProblem, Link, Match, Shelf, SignInCode, Status };
 
 const ACCOUNT_KEY = 'bard-hardcover-account';
+/** Whose shelf the records speak of. */
+const LAST_USER_KEY = 'bard-hardcover-last-user';
+const LOCK = 'bard-hardcover-send';
 /** Progress goes when the place has rested for so long, and while it doesn't, so often. */
 const REST_MS = 60_000;
 const EVERY_MS = 15 * 60_000;
@@ -75,7 +78,7 @@ export interface Hardcover {
   /** Not now: Hardcover stays as it is, and the question doesn't come again. */
   dismiss(): Promise<void>;
   /** Also when Hardcover is further on. Rejects when it can't be sent. */
-  sendNow(bookId: string): Promise<Sent['result']>;
+  sendNow(bookId: string): Promise<Sent['result'] | 'nothing'>;
   setSending(bookId: string, on: boolean): Promise<void>;
   /** A place was stored, here or by another device. */
   moved(record: ProgressRecord): void;
@@ -123,10 +126,10 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     const match = fieldOf(link, 'match') ?? null;
     const said = fieldOf(link, 'shelf') ?? null;
     let shelf = said;
-    if (record?.finished) {
-      if (said?.status !== READ) shelf = { status: READ };
-    } else if (record && record.bookPositionMs > 0 && (!said || said.status === READ || (said.status === WANT && record.updatedAt > (changedAt(link, 'shelf') ?? '')))) {
-      shelf = { status: READING };
+    // What was read or finished after the status was chosen.
+    if (record && record.updatedAt > (changedAt(link, 'shelf') ?? '')) {
+      if (record.finished) shelf = said?.status === READ ? said : { status: READ };
+      else if (record.bookPositionMs > 0 && (!said || said.status === READ || said.status === WANT)) shelf = { status: READING };
     }
     return {
       match,
@@ -150,7 +153,9 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     }
     // Finished, and Bard was closed before the answer.
     for (const [bookId, link] of Object.entries($links)) {
-      if (fieldOf(link, 'there')?.status === READING && openQuestion(link, READ) && $records[bookId]?.finished && $library.books[bookId]) return { bookId, status: READ };
+      const record = $records[bookId];
+      if (!record?.finished || !$library.books[bookId] || record.updatedAt < (changedAt(link, 'asked') ?? '')) continue;
+      if (fieldOf(link, 'there')?.status === READING && openQuestion(link, READ)) return { bookId, status: READ };
     }
     return null;
   });
@@ -160,19 +165,22 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     signedOut.set(true);
     await local.del(ACCOUNT_KEY).catch(() => {});
   };
-  /** One request after the other, so that two for one book never cross. */
+  /** One request after the other, in all tabs, so that two for one book never cross. */
+  const alone = <T>(fn: () => Promise<T>): Promise<T> =>
+    globalThis.navigator?.locks ? (navigator.locks.request(LOCK, fn) as Promise<T>) : fn();
   let line: Promise<unknown> = Promise.resolve();
-  const inLine = <T>(fn: (user: Account) => Promise<T>): Promise<T> => {
-    const run = line.then(async () => {
+  const inLine = <T>(bookId: string, fn: (user: Account) => Promise<T>): Promise<T> => {
+    const run = line.then(() => alone(async () => {
       const user = get(account);
       if (!user) throw new HardcoverError('signin');
       try {
+        await store.refresh(bookId);
         return await fn(user);
       } catch (e) {
         if (e instanceof HardcoverError && e.why === 'signin') await lost();
         throw e;
       }
-    });
+    }));
     line = run.catch(() => {});
     return run;
   };
@@ -181,16 +189,19 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     problems.update(({ [bookId]: _, ...rest }) => (e === null ? rest : { ...rest, [bookId]: e instanceof HardcoverError ? e.why : 'offline' }));
   };
 
+  const isMatch = (link: Link | undefined, id: number): boolean => fieldOf(link, 'match')?.id === id;
+
   /** Sends the status that waits. */
   const pushStatus = (bookId: string): Promise<void> =>
-    inLine(async (user) => {
+    inLine(bookId, async (user) => {
       const link = store.get(bookId);
       const [match, todo] = [fieldOf(link, 'match'), fieldOf(link, 'todo')];
       if (!match || !todo) return;
       const at = changedAt(link, 'todo');
-      const done = (more: Parameters<LinkStore['change']>[1]): Promise<void> =>
+      const done = (more: Partial<Fields>): Promise<void> =>
         // Not when something else was chosen meanwhile.
-        store.change(bookId, (l) => ({ ...(typeof more === 'function' ? more(l) : more), ...(changedAt(l, 'todo') === at ? { todo: null } : {}) }));
+        store.change(bookId, (l) => ({ ...(isMatch(l, match.id) ? more : {}), ...(changedAt(l, 'todo') === at ? { todo: null } : {}) }));
+      if (todo.user !== user.id) return done({}); // it was for another shelf
       try {
         const entry = await putShelf(ask, user.id, match, todo);
         const before = fieldOf(link, 'there')?.status;
@@ -203,6 +214,8 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       }
     });
 
+  /** So far it was sent in vain: Hardcover is further on, or doesn't know the length. */
+  const vain = new Map<string, number>();
   /** How far the book is, if Hardcover should hear it without being asked. */
   const dueProgress = (bookId: string): Reached | null => {
     const link = store.get(bookId);
@@ -210,17 +223,19 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     const { match, there, sending, sent } = stateOf(link, record);
     if (!get(account) || !match || !sending || there !== READING || fieldOf(link, 'todo') || !record || record.finished) return null;
     const reached = deps.reached(record);
-    return reached && reached.fraction - (sent ?? 0) >= STEP ? reached : null;
+    return reached && reached.fraction - Math.max(sent ?? 0, vain.get(bookId) ?? 0) >= STEP ? reached : null;
   };
   const pushProgress = (bookId: string, byHand: boolean): Promise<Sent['result'] | null> =>
-    inLine(async (user) => {
+    inLine(bookId, async (user) => {
       const record = recordOf(bookId);
       const match = fieldOf(store.get(bookId), 'match');
       const reached = byHand ? record && deps.reached(record) : dueProgress(bookId);
       if (!match || !reached) return null;
       try {
         const { result, entry } = await putProgress(ask, user.id, match, reached, byHand);
-        await store.change(bookId, { there: { status: entry?.status ?? null }, ...(result === 'elsewhere' ? {} : { sent: { fraction: reached.fraction } }) });
+        if (result === 'sent') vain.delete(bookId);
+        else vain.set(bookId, reached.fraction);
+        await store.change(bookId, (l) => (isMatch(l, match.id) ? { there: { status: entry?.status ?? null }, ...(result === 'sent' ? { sent: { fraction: reached.fraction } } : {}) } : null));
         problem(bookId, null);
         return result;
       } catch (e) {
@@ -253,23 +268,28 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
   };
 
   let sending: Promise<void> | null = null;
-  const sendAll = (): Promise<void> =>
+  /** `statuses`: also those, once it is known that no other device sent a later one. */
+  const sendAll = (statuses: boolean): Promise<void> =>
     (sending ??= (async () => {
       if (!get(account)) return;
       const all = Object.keys(store.all());
       const jobs = [
-        ...all.filter((id) => stateOf(store.get(id), undefined).waits).map((id) => () => pushStatus(id)),
+        ...all.filter((id) => statuses && stateOf(store.get(id), undefined).waits).map((id) => () => pushStatus(id)),
         ...all.filter((id) => dueProgress(id)).map((id) => () => pushProgress(id, false)),
       ].slice(0, AT_ONCE);
       for (const job of jobs) {
         try {
           await job();
         } catch (e) {
-          if (mayWorkLater(e)) return; // the others would fail in the same way
+          if (mayWorkLater(e)) break; // the others would fail in the same way
         }
       }
       if (jobs.length > 0) saveSoon();
     })().finally(() => (sending = null)));
+
+  const canAsk = (bookId: string): boolean => !!get(account) && !!fieldOf(store.get(bookId), 'match');
+  /** Books whose status there was asked since Bard started. */
+  const seen = new Set<string>();
 
   let loaded: Promise<void> | null = null;
   const load = (): Promise<void> =>
@@ -282,7 +302,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     }));
 
   const look: Hardcover['look'] = (bookId) =>
-    inLine(async (user) => {
+    inLine(bookId, async (user) => {
       const match = fieldOf(store.get(bookId), 'match');
       if (!match) return null;
       const entry = await findEntry(ask, user.id, match.id);
@@ -290,6 +310,29 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       await store.change(bookId, (l) => (fieldOf(l, 'match')?.id !== match.id || (fieldOf(l, 'there') && fieldOf(l, 'there')!.status === status) ? null : { there: { status } }));
       return entry && shelfOf(entry);
     });
+
+  /** Something happened here. Hardcover may know it already, so it is asked first. */
+  const telling = new Set<string>();
+  const tell = async (bookId: string, status: Status): Promise<void> => {
+    const link = store.get(bookId);
+    if (telling.has(bookId) || (fieldOf(link, 'match') && !openQuestion(link, status))) return;
+    if (canAsk(bookId)) {
+      telling.add(bookId);
+      await look(bookId).catch(() => {});
+      telling.delete(bookId);
+    }
+    if ((recordOf(bookId)?.finished ?? false) === (status === READ)) news.update((n) => ({ ...n, [bookId]: status }));
+  };
+  /** The reader said what they want. Only what happens from now on is asked about. */
+  const answered = (bookId: string): void => {
+    begun.delete(bookId);
+    news.update(({ [bookId]: _, ...rest }) => rest);
+  };
+
+  const sync = async (): Promise<void> => {
+    await load().catch(() => {});
+    await sendAll(deps.hasDrive() && (await store.sync()));
+  };
 
   return {
     account,
@@ -305,11 +348,17 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
         await signIn.signOut();
         throw e;
       });
+      const before = await local.get<number>(LAST_USER_KEY);
+      if (before !== undefined && before !== user.id) {
+        for (const id of Object.keys(store.all())) await store.change(id, { there: { status: null }, todo: null, sent: null, asked: null });
+      }
+      await local.set(LAST_USER_KEY, user.id);
       await local.set(ACCOUNT_KEY, user);
       account.set(user);
       signedOut.set(false);
       problems.set({});
-      void sendAll();
+      vain.clear();
+      void sync();
     },
 
     async disconnect() {
@@ -317,6 +366,8 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       signedOut.set(false);
       await local.del(ACCOUNT_KEY);
       await signIn.signOut();
+      // What still waited is not to come weeks later.
+      for (const [id, link] of Object.entries(store.all())) if (fieldOf(link, 'todo')) await store.change(id, { todo: null });
     },
 
     search: (words, signal) => searchBooks(ask, words, signal).catch(async (e: unknown) => {
@@ -328,6 +379,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
     async choose(bookId, match) {
       const isOther = fieldOf(store.get(bookId), 'match')?.id !== match.id;
       await store.change(bookId, { match, ...(isOther ? { there: { status: null }, todo: null, asked: null, sent: null } : { sent: null }) });
+      vain.delete(bookId);
       problem(bookId, null);
       saveSoon();
     },
@@ -342,10 +394,11 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
 
     async setStatus(bookId, shelf, alsoThere) {
       const finished = recordOf(bookId)?.finished ?? false;
-      const answered = { asked: shelf.status, shelf, todo: alsoThere ? shelf : null };
-      await store.change(bookId, answered);
+      const user = alsoThere ? get(account) : null;
       if (shelf.status === READ ? !finished : shelf.status === READING && finished) await deps.markFinished(bookId, !finished);
-      if (!alsoThere) {
+      await store.change(bookId, { asked: shelf.status, shelf, todo: user && { ...shelf, user: user.id } });
+      answered(bookId);
+      if (!user) {
         saveSoon();
         return 'here';
       }
@@ -364,13 +417,14 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       const asked = get(question);
       if (!asked) return;
       await store.change(asked.bookId, { asked: asked.status });
+      answered(asked.bookId);
       saveSoon();
     },
 
     async sendNow(bookId) {
       const result = await pushProgress(bookId, true);
       saveSoon();
-      return result ?? 'no-length';
+      return result ?? 'nothing';
     },
 
     async setSending(bookId, on) {
@@ -386,25 +440,25 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       if (record.deviceId !== deps.deviceId && record.markedBy !== deps.deviceId) return;
       if (record.finished) {
         begun.delete(bookId);
-        if (wasFinished !== true) news.update((n) => ({ ...n, [bookId]: READ }));
+        if (wasFinished !== true) void tell(bookId, READ);
         return;
       }
       if (get(news)[bookId] === READ) news.update(({ [bookId]: _, ...rest }) => rest);
       const first = begun.get(bookId);
-      if (!first) begun.set(bookId, { at: time(), ms: record.bookPositionMs });
+      if (!first || record.bookPositionMs < first.ms) begun.set(bookId, { at: time(), ms: record.bookPositionMs });
       else if (time() - first.at >= READING_AFTER_MS && record.bookPositionMs > first.ms && get(news)[bookId] !== READING) {
-        news.update((n) => ({ ...n, [bookId]: READING }));
+        void tell(bookId, READING);
+      }
+      if (!seen.has(bookId) && canAsk(bookId)) {
+        seen.add(bookId);
+        void look(bookId).catch(() => seen.delete(bookId)); // it may be read there since
       }
       if (dueProgress(bookId)) rest(bookId);
     },
 
     load,
 
-    async sync() {
-      await load().catch(() => {});
-      if (deps.hasDrive()) await store.sync();
-      await sendAll();
-    },
+    sync,
 
     leave() {
       for (const bookId of [...resting.keys()]) sendRested(bookId);

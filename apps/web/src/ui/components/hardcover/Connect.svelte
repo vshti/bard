@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Plan 5: lets Bard into the reader's Hardcover account. They say yes at Hardcover, with a code that shows here. */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { SignInError, type Hardcover, type SignInCode } from '../../../app/hardcover';
   import { whyOf } from '../../hardcoverText';
 
@@ -19,20 +19,29 @@
 
   onDestroy(() => running?.abort());
 
+  let here = $state<HTMLElement | null>(null);
+  /** What was tapped is gone, and the focus with it. */
+  async function focusOn(what: string): Promise<void> {
+    await tick();
+    if (document.activeElement === document.body) here?.querySelector<HTMLElement>(what)?.focus();
+  }
+
   async function connect(): Promise<void> {
     const mine = (running = new AbortController());
     problem = '';
     try {
-      await hardcover.connect((c) => (code = c), mine.signal);
+      await hardcover.connect((c) => ((code = c), void focusOn('a')), mine.signal);
     } catch (e) {
       if (!mine.signal.aborted) problem = e instanceof SignInError ? TEXT[e.why] : whyOf(e);
     } finally {
       code = null;
       running = null;
+      void focusOn('button');
     }
   }
 </script>
 
+<div bind:this={here}>
 {#if code}
   <div class="hc-code">
     <p>Open Hardcover, check that it shows this code, and let Bard in.</p>
@@ -45,3 +54,4 @@
   <button class="hc-main" disabled={!!running} onclick={() => void connect()}>{running ? 'Connecting…' : 'Connect to Hardcover'}</button>
 {/if}
 {#if problem}<p class="notice error" role="alert">{problem}</p>{/if}
+</div>

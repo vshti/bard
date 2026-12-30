@@ -3,7 +3,7 @@
  * of its last change, and of two records the newer change of each field counts. A field this Bard doesn't know stays.
  */
 import { timeOf } from '../sync/records';
-import { known, numberOf, objectOf, slugOf } from './catalog';
+import { known, listOf, numberOf, objectOf, slugOf } from './catalog';
 import { dayOf } from './readerShelf';
 import { isStatus, type Edition, type Match, type Shelf, type Status } from './types';
 
@@ -15,7 +15,7 @@ export interface Fields {
   /** What Hardcover had when it was last asked. Null: not there. */
   there: { status: Status | null };
   /** What it still has to be told. */
-  todo: Shelf | null;
+  todo: Todo | null;
   /** The question that was last asked about this book, also when the answer was no. */
   asked: Status | null;
   /** How far progress was sent: 0 to 1. */
@@ -24,6 +24,8 @@ export interface Fields {
   sending: boolean;
 }
 type Name = keyof Fields;
+/** `user`: whose shelf it is for. */
+export type Todo = Shelf & { user: number };
 
 interface Stamped {
   at: string;
@@ -70,7 +72,13 @@ function readMatch(v: unknown): Match | null {
 function readShelf(v: unknown): Shelf | null {
   const s = objectOf(v);
   if (!isStatus(s.status)) return null;
-  return known<Shelf>({ status: s.status, startedOn: dayOf(s.startedOn) ?? undefined, finishedOn: dayOf(s.finishedOn) ?? undefined });
+  const guessed = (['startedOn', 'finishedOn'] as const).filter((day) => listOf(s.guessed).includes(day));
+  return known<Shelf>({
+    status: s.status,
+    startedOn: dayOf(s.startedOn) ?? undefined,
+    finishedOn: dayOf(s.finishedOn) ?? undefined,
+    guessed: guessed.length > 0 ? guessed : undefined,
+  });
 }
 
 const READERS: { [K in Name]: (v: unknown) => Fields[K] } = {
@@ -80,7 +88,10 @@ const READERS: { [K in Name]: (v: unknown) => Fields[K] } = {
     const { status } = objectOf(v);
     return { status: isStatus(status) ? status : null };
   },
-  todo: readShelf,
+  todo: (v) => {
+    const [shelf, user] = [readShelf(v), numberOf(objectOf(v).user)];
+    return shelf && user !== undefined ? { ...shelf, user } : null;
+  },
   asked: (v) => (isStatus(v) ? v : null),
   sent: (v) => {
     const { fraction } = objectOf(v);

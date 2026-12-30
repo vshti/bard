@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Plan 5: which book on Hardcover this is, and which version of it. */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { likelyEdition, type Edition, type FoundBook, type Hardcover, type Match } from '../../../app/hardcover';
   import { editionText, whyOf } from '../../hardcoverText';
   import Icon from '../../icons/Icon.svelte';
@@ -32,6 +32,8 @@
   let book = $state.raw<FoundBook | null>(null);
   let editions = $state.raw<Edition[]>([]);
   let running: AbortController | null = null;
+  let lead = $state<HTMLElement | null>(null);
+  let list = $state<HTMLElement | null>(null);
   const likely = $derived(likelyEdition(editions, { isAudio, seconds }));
   /** The proposed one first. */
   const offered = $derived(likely ? [likely, ...editions.filter((e) => e !== likely)] : editions);
@@ -64,12 +66,21 @@
       if (signal.aborted) return;
       editions = all;
       book = b;
+      await tick();
+      lead?.focus();
     });
 
   function choose(edition: Edition | null): void {
     const { id, title, author, slug, imageUrl } = book!;
     const picture = edition?.imageUrl ?? imageUrl;
     onChoose({ id, title, ...(author ? { author } : {}), ...(slug ? { slug } : {}), ...(picture ? { imageUrl: picture } : {}), edition });
+  }
+
+  async function leave(): Promise<void> {
+    const id = book?.id;
+    book = null;
+    await tick();
+    list?.querySelector<HTMLElement>(`[data-id="${id}"]`)?.focus();
   }
 
   onMount(() => void search());
@@ -81,7 +92,7 @@
 {/snippet}
 
 {#if book}
-  <p class="hc-lead">Which version of <strong>{book.title}</strong> do you have?</p>
+  <p class="hc-lead" tabindex="-1" bind:this={lead}>Which version of <strong>{book.title}</strong> do you have?</p>
   <ul class="hc-list">
     {#each offered as e (e.id)}
       <li>
@@ -96,7 +107,7 @@
     {/each}
     <li><button onclick={() => choose(null)}>{@render picture(undefined)}<span class="hc-text">Not sure<small>No version. Hardcover keeps its own choice.</small></span></button></li>
   </ul>
-  <div class="hc-actions"><button onclick={() => (book = null)}>Back</button></div>
+  <div class="hc-actions"><button onclick={() => void leave()}>Back</button></div>
 {:else}
   <form role="search" class="hc-search" autocomplete="off" onsubmit={(e) => (e.preventDefault(), void search())}>
     <input type="search" aria-label="Search Hardcover" enterkeyhint="search" maxlength="200" bind:value={words} />
@@ -105,10 +116,10 @@
   <p class="visually-hidden" role="status">{busy ? 'Searching…' : found ? (found.length === 1 ? '1 book found' : `${found.length} books found`) : ''}</p>
   {#if found}
     {#if found.length === 0}<p class="notice">No books found. Try fewer words.</p>{/if}
-    <ul class="hc-list">
+    <ul class="hc-list" bind:this={list}>
       {#each found as b (b.id)}
         <li>
-          <button disabled={busy} aria-pressed={matched?.id === b.id} onclick={() => void open(b)}>
+          <button data-id={b.id} aria-pressed={matched?.id === b.id} onclick={() => void open(b)}>
             {@render picture(b.imageUrl)}
             <span class="hc-text">{b.title}<small>{[b.author, b.year, b.hasAudio && 'audiobook', b.hasEbook && 'ebook'].filter(Boolean).join(', ')}</small></span>
           </button>

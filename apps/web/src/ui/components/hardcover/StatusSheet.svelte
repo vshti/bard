@@ -1,6 +1,6 @@
 <script lang="ts">
   /** Plan 5: a book's reading status, here and on Hardcover, once at the app root like the edit sheet. */
-  import { onMount } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import { READ, READING, type Hardcover, type Match, type Shelf, type Status } from '../../../app/hardcover';
   import { isEbook } from '../../../core/types';
@@ -28,35 +28,51 @@
   let busy = $state(false);
   let said = $state('');
   let failed = $state('');
-  /** The reader chose something here: what Hardcover answers later doesn't replace it. */
-  let touched = false;
+  /** What the reader chose here: what Hardcover answers later doesn't replace it. */
+  let typed = { status: false, startedOn: false, finishedOn: false };
+  /** What Hardcover has. Null: nothing, or it isn't known. */
+  let there: Shelf | null = null;
+  let guessed: NonNullable<Shelf['guessed']> = [];
 
-  function fill(shelf: Shelf | null): void {
-    status = proposed ?? now.shelf?.status ?? shelf?.status ?? null;
-    startedOn = shelf?.startedOn ?? now.shelf?.startedOn ?? '';
-    finishedOn = shelf?.finishedOn ?? now.shelf?.finishedOn ?? '';
+  function fill(): void {
+    if (!typed.status) status = proposed ?? now.shelf?.status ?? there?.status ?? null;
     setDays();
   }
-  /** The day it happened is mostly today. */
+  /** The days that are known of this reading. For the others the day it happened is mostly today. */
   function setDays(): void {
-    if (status === READING && !startedOn) startedOn = dayText();
-    if (status === READ && !finishedOn) finishedOn = dayText();
+    const known = there ?? now.shelf;
+    // A book that is read again was not begun when it was read before.
+    const fits = known && (status === READ || known.status !== READ) ? known : null;
+    guessed = [];
+    if (!typed.startedOn) startedOn = fits?.startedOn ?? (status === READING ? guess('startedOn') : '');
+    if (!typed.finishedOn) finishedOn = fits?.finishedOn ?? (status === READ ? guess('finishedOn') : '');
+  }
+  function guess(day: 'startedOn' | 'finishedOn'): string {
+    guessed.push(day);
+    return dayText();
   }
 
   async function look(): Promise<void> {
-    fill(null);
+    typed = { status: false, startedOn: false, finishedOn: false };
+    there = null;
+    fill();
     if (!now.match || !get(account)) return;
     try {
-      const shelf = await hardcover.look(bookId);
-      if (!touched) fill(shelf);
+      there = await hardcover.look(bookId);
+      fill();
     } catch {
       // What was known of it shows. Saving says what is wrong.
     }
   }
 
   onMount(() => {
-    void look();
     return historyStep('statusSheet', close);
+  });
+
+  // Also after connecting here.
+  $effect(() => {
+    void $account;
+    untrack(() => void look());
   });
 
   $effect(() => {
@@ -68,7 +84,20 @@
     void returnFocus();
   }
 
+  function noteDay(day: 'startedOn' | 'finishedOn'): void {
+    typed[day] = true;
+    guessed = guessed.filter((g) => g !== day);
+  }
+
+  let body = $state<HTMLElement | null>(null);
+  /** What was tapped is gone, and the focus with it. */
+  async function focusOn(selector: string): Promise<void> {
+    await tick();
+    if (!document.activeElement || document.activeElement === document.body) body?.querySelector<HTMLElement>(selector)?.focus();
+  }
+
   async function act(job: () => Promise<string>): Promise<void> {
+    const had = document.activeElement;
     busy = true;
     said = failed = '';
     try {
@@ -77,6 +106,9 @@
       failed = whyOf(e);
     } finally {
       busy = false;
+      // Being disabled took the focus from it.
+      await tick();
+      if (document.activeElement === document.body && had instanceof HTMLElement && had.isConnected) had.focus();
     }
   }
 
@@ -84,8 +116,8 @@
     act(async () => {
       await hardcover.choose(bookId, match);
       changing = false;
-      touched = false;
       void look();
+      void focusOn('.hc-match button');
       return '';
     });
 
@@ -101,10 +133,11 @@
       status: chosen,
       ...((chosen === READING || chosen === READ) && startedOn ? { startedOn } : {}),
       ...(chosen === READ && finishedOn ? { finishedOn } : {}),
+      ...(guessed.length > 0 ? { guessed: [...guessed] } : {}),
     };
     void act(async () => {
       const result = await hardcover.setStatus(bookId, shelf, alsoThere && !!$account);
-      touched = false;
+      if (result !== 'later') void look();
       if (result === 'here') return 'Saved in Bard.';
       return result === 'sent' ? 'Saved in Bard and on Hardcover.' : 'Saved in Bard. Hardcover gets it as soon as it answers.';
     });
@@ -113,18 +146,23 @@
   const send = (): Promise<void> =>
     act(async () => {
       const result = await hardcover.sendNow(bookId);
-      if (result === 'elsewhere') throw new Error('elsewhere');
-      return result === 'no-length' ? "Hardcover doesn't know how long this version is. Choose another version." : 'Your progress is on Hardcover.';
-    }).then(() => {
-      if (failed && now.there !== READING) failed = 'You are not reading this book on Hardcover. Save the status Reading there first.';
+      return SENT[result];
     });
+
+  const SENT = {
+    sent: 'Your progress is on Hardcover.',
+    behind: 'Hardcover is further on already.',
+    elsewhere: "This book isn't marked as Reading on Hardcover. Save that status there first.",
+    'no-length': "Hardcover doesn't know how long this version is. Choose another version.",
+    nothing: "Bard doesn't know yet how far you are. Open the book first.",
+  };
 
   const title = $derived(changing || (book && $account && !now.match) ? 'Find on Hardcover' : 'Reading status');
 </script>
 
 <Sheet open {title} onClose={close}>
   {#if book}
-    <div class="hc">
+    <div class="hc" bind:this={body}>
       {#if !$account}
         <p class="hc-lead">{$signedOut ? 'Hardcover ended the connection. Connect again to go on.' : 'Connect your Hardcover account to keep its reading status and progress up to date from Bard.'}</p>
         <Connect {hardcover} />
@@ -137,7 +175,7 @@
           seconds={isEbook(book) ? undefined : bookTotalMs({ index: $indexEntries }, bookId) / 1000 || undefined}
           matched={now.match}
           onChoose={(m) => void choose(m)}
-          onBack={now.match ? () => (changing = false) : undefined}
+          onBack={now.match ? () => ((changing = false), void focusOn('.hc-match button')) : undefined}
         />
       {:else if now.match}
         <div class="hc-match">
@@ -146,24 +184,24 @@
             {#if now.match.slug}<a href={`https://hardcover.app/books/${now.match.slug}`} target="_blank" rel="noopener noreferrer">{now.match.title}</a>{:else}{now.match.title}{/if}
             <small>{editionText(now.match.edition)}</small>
           </span>
-          <button aria-label="Change match" disabled={!$account} onclick={() => (changing = true)}>Change</button>
+          <button aria-label="Change match" disabled={!$account} onclick={() => ((changing = true), void focusOn('input[type=search]'))}>Change</button>
         </div>
 
-        <form onsubmit={save} oninput={() => ((touched = true), (said = failed = ''))} autocomplete="off">
+        <form onsubmit={save} oninput={() => (said = failed = '')} autocomplete="off">
           <fieldset disabled={busy}>
             <legend class="visually-hidden">Status</legend>
             <div class="hc-statuses">
               {#each STATUSES as s (s.status)}
                 <label class="hc-status">
-                  <input type="radio" name="hc-status" value={s.status} checked={status === s.status} onchange={() => ((status = s.status), setDays())} />
+                  <input type="radio" name="hc-status" value={s.status} checked={status === s.status} onchange={() => ((status = s.status), (typed.status = true), setDays())} />
                   <span>{s.name}</span>
                 </label>
               {/each}
             </div>
             {#if status === READING || status === READ}
               <div class="hc-days">
-                <label>Started<input type="date" max={dayText()} bind:value={startedOn} /></label>
-                {#if status === READ}<label>Finished<input type="date" max={dayText()} bind:value={finishedOn} /></label>{/if}
+                <label>Started<input type="date" max={dayText()} bind:value={startedOn} oninput={() => noteDay('startedOn')} /></label>
+                {#if status === READ}<label>Finished<input type="date" max={dayText()} bind:value={finishedOn} oninput={() => noteDay('finishedOn')} /></label>{/if}
               </div>
             {/if}
             {#if $account}

@@ -40,6 +40,8 @@ export interface Shelf {
   status: Status;
   startedOn?: string;
   finishedOn?: string;
+  /** These days are Bard's guess: Hardcover's own win over them. */
+  guessed?: Array<'startedOn' | 'finishedOn'>;
 }
 
 /** The Hardcover book, and the version of it that is read. Null: any. */

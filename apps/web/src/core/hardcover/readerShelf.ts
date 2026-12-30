@@ -35,7 +35,7 @@ export interface Entry {
   reads: Read[];
 }
 
-const FIELDS = `id status_id edition_id user_book_reads(order_by: { id: desc }) {
+const FIELDS = `id status_id edition_id user_book_reads {
   id started_at finished_at edition_id progress_pages progress_seconds edition { pages audio_seconds reading_format_id } }`;
 const FORMATS: Record<number, Format> = { 1: 'physical', 2: 'audio', 4: 'ebook' };
 
@@ -95,9 +95,10 @@ export function shelfOf(e: Entry): Shelf | null {
  * was lost: a status starts or ends a reading there only when it is another one than before.
  */
 export async function putShelf(ask: Ask, userId: number, match: Match, shelf: Shelf): Promise<Entry> {
-  const { status, startedOn, finishedOn } = shelf;
+  const { status, startedOn, finishedOn, guessed = [] } = shelf;
   const editionId = match.edition?.id;
   let entry = await findEntry(ask, userId, match.id);
+  const openId = entry && openRead(entry)?.id;
   // Reading again after Read is a new reading; reading on is not.
   const isThere = entry?.status === status && (status === READING ? !!openRead(entry) : status === READ ? !!lastRead(entry) : true);
   if (!isThere || (editionId && entry?.editionId !== editionId)) {
@@ -122,10 +123,13 @@ export async function putShelf(ask: Ask, userId: number, match: Match, shelf: Sh
   if (!entry) throw new HardcoverError('refused', 'Hardcover did not keep the book');
   if (status !== READING && status !== READ) return entry;
 
-  const read = status === READING ? openRead(entry) : lastRead(entry);
+  // The one that went on, also when the answer came too early to show that it has ended.
+  const read = status === READING ? openRead(entry) : ((!isThere && entry.reads.find((r) => r.id === openId)) || lastRead(entry));
+  /** A guess fills a gap, and never takes the place of a day that is there. */
+  const counts = (name: 'startedOn' | 'finishedOn'): boolean => !read?.[name] || !guessed.includes(name);
   const dates = {
-    ...(startedOn && read?.startedOn !== startedOn ? { started_at: startedOn } : {}),
-    ...(status === READ && finishedOn && read?.finishedOn !== finishedOn ? { finished_at: finishedOn } : {}),
+    ...(startedOn && read?.startedOn !== startedOn && counts('startedOn') ? { started_at: startedOn } : {}),
+    ...(status === READ && finishedOn && read?.finishedOn !== finishedOn && counts('finishedOn') ? { finished_at: finishedOn } : {}),
   };
   const edition = editionId && read?.editionId !== editionId ? { edition_id: editionId } : {};
   if (read) {
@@ -167,18 +171,33 @@ export function measured(reached: Reached, edition: Pick<Edition, 'format' | 'pa
   return pages ? { progress_pages: part(pages) } : null;
 }
 
+/** How far a reading is there. Null: that can't be told. */
+function fractionOf({ pages, seconds, edition }: Read): number | null {
+  if (!pages && !seconds) return 0;
+  if (seconds && edition?.seconds) return seconds / edition.seconds;
+  return pages && edition?.pages ? pages / edition.pages : null;
+}
+
 /** `back`: also when Hardcover is further on. */
 export async function putProgress(ask: Ask, userId: number, match: Match, reached: Reached, back = false): Promise<Sent> {
   const entry = await findEntry(ask, userId, match.id);
   const read = entry && openRead(entry);
-  if (!entry || entry.status !== READING || !read) return { result: 'elsewhere', entry };
-  const object = measured(reached, match.edition ?? read.edition);
+  if (!entry || entry.status !== READING) return { result: 'elsewhere', entry };
+  const object = measured(reached, match.edition ?? read?.edition ?? null);
   if (!object) return { result: 'no-length', entry };
+  if (!read) {
+    await ask(
+      `mutation BardAddRead($entry: Int!, $object: DatesReadInput!) { insert_user_book_read(user_book_id: $entry, user_book_read: $object) { error user_book_read { id } } }`,
+      { entry: entry.id, object: { ...object, ...(match.edition ? { edition_id: match.edition.id } : {}) } },
+    );
+    return { result: 'sent', entry };
+  }
   const change = match.edition && read.editionId !== match.edition.id ? { edition_id: match.edition.id } : {};
   const before = 'progress_pages' in object ? read.pages : read.seconds;
   const now = 'progress_pages' in object ? object.progress_pages : object.progress_seconds;
-  // In another version the numbers can't be compared.
-  if (!back && !('edition_id' in change) && now < before) return { result: 'behind', entry };
+  const there = fractionOf(read);
+  // In another version the numbers say something else, so the parts of the whole are compared.
+  if (!back && ('edition_id' in change ? there === null || reached.fraction < there : now < before)) return { result: 'behind', entry };
   if (now !== before || 'edition_id' in change) {
     await ask(
       `mutation BardProgress($id: Int!, $object: DatesReadInput!) { update_user_book_read(id: $id, object: $object) { error user_book_read { id } } }`,

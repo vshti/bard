@@ -18,7 +18,7 @@ export const WHY: Record<HardcoverProblem, string> = {
   scope: "Bard isn't allowed to do this on Hardcover. Disconnect in Settings, then connect again.",
   refused: "Hardcover didn't accept this.",
 };
-export const whyOf = (e: unknown): string => WHY[e instanceof HardcoverError ? e.why : 'offline'];
+export const whyOf = (e: unknown): string => (e instanceof HardcoverError ? WHY[e.why] : "Bard couldn't store this on your device. Try again.");
 
 const FORMATS = { physical: 'Printed book', audio: 'Audiobook', ebook: 'Ebook' };
 /** "Audiobook, 10h 0m, Demo Audio, 2023". */
