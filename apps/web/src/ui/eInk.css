@@ -122,7 +122,7 @@ html.e-ink :is(button.primary, .hero-play, .conflict-primary, .reader-strong) {
 }
 
 /* A button that is there has an edge. In rows of signs it is the sign alone. */
-html.e-ink :is(.card, .library-sheet-end, .details-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .welcome) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row) {
+html.e-ink :is(.card, .library-sheet-end, .details-acts, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .welcome) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row) {
   border-color: var(--e-ink);
 }
 html.e-ink :is(input[type='text'], input[type='number'], input[type='password'], input[type='search'], select) {
@@ -245,4 +245,39 @@ html.e-ink :is(.reader-progress, .reader-thin) {
 html.e-ink :is(.reader .reader-icon.on, .pbar-right .active, .edit-book button[aria-pressed='true']) {
   background: var(--e-ink);
   color: var(--e-paper);
+}
+
+/* ---- statistics (Plan 8): black for listening, stripes for reading, dots for what was skipped */
+
+html.e-ink {
+  --stat-heard: var(--e-ink);
+  --stat-read: repeating-linear-gradient(45deg, var(--e-ink) 0 2px, var(--e-paper) 2px 5px);
+  --stat-skipped: radial-gradient(var(--e-ink) 1px, var(--e-paper) 1.4px) 0 0 / 5px 5px;
+  --stat-unseen: repeating-linear-gradient(90deg, var(--e-ink) 0 1px, var(--e-paper) 1px 5px);
+  --stat-rest: var(--e-paper);
+}
+html.e-ink :is(.stat-key, .stat-split i, .stat-hours i) {
+  border: 1px solid var(--e-ink);
+}
+html.e-ink .stat-line {
+  clip-path: none;
+  height: 24px;
+  margin: 4px 0;
+  border: 1px solid var(--e-ink);
+}
+html.e-ink .stat-line > * {
+  top: 0;
+  bottom: 0;
+}
+html.e-ink .stat-line i {
+  border-right: 1px solid var(--e-ink);
+}
+html.e-ink .stat-gap {
+  border: 1px solid var(--e-ink);
+}
+html.e-ink .stat-hours button[aria-pressed='true'] {
+  outline: 2px solid var(--e-ink);
+}
+html.e-ink :is(.stat-all, .stat-delete) {
+  border: 1px solid var(--e-ink);
 }
