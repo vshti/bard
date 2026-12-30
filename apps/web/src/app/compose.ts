@@ -282,7 +282,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
-  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onEditedCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onCover: tellPlayer });
   replaceDisposer(
     'edits',
     edits.onChange((bookIds) => {

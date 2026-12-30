@@ -50,8 +50,8 @@ export function createShownBooks(deps: {
   square?: (image: Blob) => Promise<Blob | null>;
   /** Resolves when nothing more important than the covers is under way. */
   ready: () => Promise<void>;
-  /** An edited cover came or went. */
-  onEditedCover: (bookId: string) => void;
+  /** A cover came or went, other than those this device had all along. */
+  onCover: (bookId: string) => void;
 }) {
   const { edits, covers, ready } = deps;
   const looks = createKeptLooks(deps);
@@ -228,7 +228,7 @@ export function createShownBooks(deps: {
       coverUrls.update(({ [bookId]: _, ...rest }) => rest);
     }
     if (!coverShown.has(bookId)) looks.drop(bookId);
-    if (from || before) deps.onEditedCover(coverOwner(bookId));
+    if (from || before || (image && before === undefined)) deps.onCover(coverOwner(bookId));
   }
 
   /** Shows the cover that counts now. `reload`: also when the original shows already. Never rejects. */
