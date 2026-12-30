@@ -1,19 +1,22 @@
 //! What the page may ask of the app, and what it hears from it. `apps/web/src/platform/tauri/bridge.ts` has the same names.
 use crate::{
+    downloads::{All, Downloads, Report, Wanted},
     google::Google,
     media::{Controls, Names, Place, Playback, Press},
     signin::{PATIENCE, SignIn},
     tokens::{Key, State, Tokens},
 };
+use reqwest::header::CONTENT_TYPE;
 use serde::Serialize;
 use std::{
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
 use tauri::{
-    AppHandle, Manager, State as Kept, WebviewWindow,
-    ipc::{Channel, InvokeBody, Request},
+    AppHandle, Manager, State as Kept, Url, WebviewWindow,
+    ipc::{Channel, InvokeBody, Request, Response},
 };
+use tauri_plugin_dialog::DialogExt;
 use tokio::{
     sync::{Notify, oneshot},
     time::timeout,
@@ -28,6 +31,10 @@ pub enum Event {
     Media {
         #[serde(flatten)]
         press: Press,
+    },
+    Download {
+        #[serde(flatten)]
+        report: Report,
     },
     /// Bard is about to end: the page saves, and then says `quit_ready`.
     Quit,
@@ -52,6 +59,7 @@ struct Waiting {
 pub struct Shell {
     pub google: Google,
     pub tokens: Arc<Tokens>,
+    pub downloads: Arc<Downloads>,
     pub page: Page,
     /// Once the window is there.
     pub controls: OnceLock<Box<dyn Controls>>,
@@ -61,8 +69,8 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(google: Google, tokens: Arc<Tokens>) -> Self {
-        Self { google, tokens, page: Page::default(), controls: OnceLock::new(), playing: Mutex::new(Playback::None), waiting: Mutex::default(), saved: Notify::new() }
+    pub fn new(google: Google, tokens: Arc<Tokens>, downloads: Arc<Downloads>) -> Self {
+        Self { google, tokens, downloads, page: Page::default(), controls: OnceLock::new(), playing: Mutex::new(Playback::None), waiting: Mutex::default(), saved: Notify::new() }
     }
 
     pub fn press(&self, press: Press) {
@@ -172,7 +180,9 @@ pub async fn sign_in(app: AppHandle, shell: Kept<'_, Shell>) -> Result<(), Strin
     };
     *shell.waiting.lock().unwrap() = None;
     show(&app);
-    shell.tokens.signed_in(key, answer?).await.map_err(|e| format!("sign-in failed: {e}"))
+    shell.tokens.signed_in(key, answer?).await.map_err(|e| format!("sign-in failed: {e}"))?;
+    shell.downloads.signed_in();
+    Ok(())
 }
 
 #[tauri::command]
@@ -190,7 +200,9 @@ pub fn give_up_sign_in(shell: Kept<'_, Shell>) {
 #[tauri::command]
 pub async fn sign_out(shell: Kept<'_, Shell>) -> Result<(), String> {
     give_up_sign_in(shell.clone());
-    shell.tokens.sign_out().await.map_err(|e| e.to_string())
+    shell.tokens.sign_out().await.map_err(|e| e.to_string())?;
+    shell.downloads.forget_queue();
+    Ok(())
 }
 
 #[tauri::command]
@@ -211,6 +223,37 @@ fn on_main(app: &AppHandle, act: impl FnOnce(&dyn Controls) + Send + 'static) {
 pub fn media_names(app: AppHandle, names: Names) {
     crate::tray::show_names(&app, &names);
     on_main(&app, move |c| c.names(names));
+}
+
+/// The one site that lets no page of another site have its pictures as data.
+fn has_pictures(url: &Url) -> bool {
+    url.scheme() == "https" && url.host_str() == Some("assets.hardcover.app") && url.port().is_none()
+}
+
+/// A book's cover at Hardcover. Rejects with the status, or with 0.
+#[tauri::command]
+pub async fn picture(url: Url) -> Result<Response, u16> {
+    const LIMIT: usize = 20 << 20;
+    if !has_pictures(&url) {
+        return Err(0);
+    }
+    let http = crate::google::client().redirect(reqwest::redirect::Policy::none()).build().map_err(|_| 0u16)?;
+    let mut res = http.get(url).send().await.map_err(|_| 0u16)?;
+    if !res.status().is_success() {
+        return Err(res.status().as_u16());
+    }
+    let is_picture = res.headers().get(CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"image/"));
+    if !is_picture {
+        return Err(404);
+    }
+    let mut all = Vec::new();
+    while let Some(piece) = res.chunk().await.map_err(|_| 0u16)? {
+        all.extend_from_slice(&piece);
+        if all.len() > LIMIT {
+            return Err(0);
+        }
+    }
+    Ok(Response::new(all))
 }
 
 /// The picture is the whole body.
@@ -239,6 +282,64 @@ pub fn media_place(app: AppHandle, place: Place) {
 #[tauri::command]
 pub fn quit_ready(shell: Kept<'_, Shell>) {
     shell.saved.notify_one();
+}
+
+// They touch the disk, so none of these on the main thread.
+
+#[tauri::command]
+pub async fn download(shell: Kept<'_, Shell>, book: Wanted) -> Result<(), String> {
+    shell.downloads.ready().await;
+    shell.downloads.add(book).map_err(|e| e.to_string())
+}
+
+/// Also one that is still on its way.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn remove_download(shell: Kept<'_, Shell>, book_id: String) -> Result<(), String> {
+    shell.downloads.ready().await;
+    shell.downloads.remove(&book_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn downloads(shell: Kept<'_, Shell>) -> Result<All, ()> {
+    shell.downloads.ready().await;
+    Ok(shell.downloads.all())
+}
+
+#[tauri::command]
+pub fn online(shell: Kept<'_, Shell>) {
+    shell.downloads.wake();
+}
+
+#[derive(Serialize)]
+pub struct Folder {
+    path: String,
+    /// Books that couldn't move there.
+    left: usize,
+}
+
+fn folder(shell: &Shell) -> Folder {
+    Folder { path: shell.downloads.folder().display().to_string(), left: shell.downloads.left_behind() }
+}
+
+#[tauri::command]
+pub async fn downloads_folder(shell: Kept<'_, Shell>) -> Result<Folder, ()> {
+    Ok(folder(&shell))
+}
+
+/// Where they lie then, also when the listener chose nothing.
+#[tauri::command]
+pub async fn choose_downloads_folder(app: AppHandle, shell: Kept<'_, Shell>) -> Result<Folder, String> {
+    let (answer, chosen) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_title("Folder for downloads").set_directory(shell.downloads.folder());
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.pick_folder(move |folder| drop(answer.send(folder)));
+    if let Some(folder) = chosen.await.ok().flatten() {
+        let folder = folder.into_path().map_err(|e| e.to_string())?;
+        shell.downloads.choose(&folder).map_err(|e| e.to_string())?;
+    }
+    Ok(folder(&shell))
 }
 
 /// The checks can't reach the tray's menu.

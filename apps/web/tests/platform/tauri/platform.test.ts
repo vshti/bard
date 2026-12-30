@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { fetchCover } from '../../../src/core/covers/openLibrary';
 import { createDesktopPlatform } from '../../../src/platform/tauri/platform';
 import { DesktopPlayer } from '../../../src/platform/tauri/player';
 import type { PlayerActionHandlers } from '../../../src/platform/types';
@@ -121,4 +122,42 @@ test('the sound of books comes from the Rust part, and may be read by the sound 
   expect(made[0]!.crossOrigin).toBe('anonymous');
   const book = { id: 'b', parts: [{ fileId: 'f1', name: 'a.m4b', ext: 'm4b', size: 9 }] };
   expect(platform.sourcesFor!(book as never, false)[0]!.url).toMatch(/^https:\/\/bard\.localhost\/stream\/f1\?/);
+});
+
+test('downloads are made by the Rust part, which tells how they go', async () => {
+  const platform = createDesktopPlatform(fake.shell);
+  const downloads = platform.createDownloads(null as never);
+  const book = { id: 'b', title: 'Lantern', parts: [{ fileId: 'f1', name: 'a.m4b', ext: 'm4b', size: 9 }] } as never;
+  await downloads.download(book);
+  expect(fake.shell.download).toHaveBeenCalledWith({ bookId: 'b', parts: [{ fileId: 'f1', size: 9, md5: null, modified: null }] });
+  fake.say({ type: 'download', bookId: 'b', state: 'downloading', done: 3, total: 9, waits: 'connection' });
+  expect(downloads.status('b')).toEqual({ state: 'downloading', bytesDone: 3, bytesTotal: 9, waits: 'connection' });
+  fake.say({ type: 'download', bookId: 'b', state: 'done', total: 9 });
+  expect([downloads.isDownloaded('b'), downloads.hasPart('b', 'f1')]).toEqual([true, true]);
+  downloads.cancel('b');
+  downloads.online!();
+  expect(fake.shell.removeDownload).toHaveBeenCalledWith('b');
+  expect(fake.shell.online).toHaveBeenCalledOnce();
+});
+
+test("a cover from Hardcover's site comes through the Rust part", async () => {
+  const get = createDesktopPlatform(fake.shell).nativePicture!;
+  const cover = { id: -1, title: 'T', thumbUrl: '', imageUrl: 'https://assets.hardcover.app/a.png' };
+  expect((await fetchCover(cover, get)).size).toBe(2);
+  expect(fake.shell.picture).toHaveBeenCalledWith(cover.imageUrl);
+  fake.shell.picture.mockRejectedValueOnce(404);
+  await expect(fetchCover(cover, get)).rejects.toMatchObject({ name: 'NoPictureError' });
+  fake.shell.picture.mockRejectedValueOnce(0);
+  await expect(fetchCover(cover, get)).rejects.toBeInstanceOf(TypeError);
+});
+
+test('what was told while the answer was on its way is newer than the answer', async () => {
+  const downloads = createDesktopPlatform(fake.shell).createDownloads(null as never);
+  let answer!: (all: Awaited<ReturnType<typeof fake.shell.downloads>>) => void;
+  fake.shell.downloads.mockReturnValueOnce(new Promise((done) => (answer = done)));
+  const asked = downloads.hydrate();
+  fake.say({ type: 'download', bookId: 'b', state: 'none' });
+  answer({ whole: [], loading: [{ bookId: 'b', state: 'downloading', done: 3, total: 9 }], freeBytes: 0 });
+  await asked;
+  expect(downloads.status('b').state).toBe('none');
 });

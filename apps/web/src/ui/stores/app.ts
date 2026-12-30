@@ -244,7 +244,7 @@ export interface PlatformFeatures {
 }
 export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, ownKey: true, wave: true, phoneSettings: false };
 const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
-const WINDOWS_FEATURES: PlatformFeatures = { ...WEB_FEATURES, downloads: false, desktop: true };
+const WINDOWS_FEATURES: PlatformFeatures = { ...WEB_FEATURES, ebookSound: true, desktop: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(
   import.meta.env.MODE.startsWith('android') ? ANDROID_FEATURES : import.meta.env.MODE.startsWith('windows') ? WINDOWS_FEATURES : WEB_FEATURES,

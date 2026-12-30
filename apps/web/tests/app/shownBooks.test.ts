@@ -51,7 +51,7 @@ function setup(ms: { edited: number; original: number }) {
     cover: () => after(ms.edited, edited),
   } as unknown as EditStore;
   const covers = { getCover: () => after(ms.original, original) } as unknown as CoverCache;
-  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, ready: async () => {}, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, ready: async () => {}, onCover: () => {} });
   books.setLibrary({ rootId: 'r', books: { b: BOOK }, series: {}, top: [{ type: 'book', id: 'b' }] });
   coverUrls.set({});
   stop = coverUrls.subscribe((m) => m.b && seen.push(m.b));
@@ -129,7 +129,7 @@ function keptSetup(ids: string[], kept: Record<string, string>, getCover: (id: s
     kept: async (id: string) => (kept[id] === undefined ? null : new Blob([kept[id]!])),
     getCover: (e: IndexEntry) => getCover(e.bookId),
   } as unknown as CoverCache;
-  const books = createShownBooks({ edits, covers, local, look, ready: async () => {}, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local, look, ready: async () => {}, onCover: () => {} });
   books.setLibrary({ rootId: 'r', books: Object.fromEntries(ids.map((id) => [id, { ...BOOK, id }])), series: {}, top: [] });
   return { books, local, edited, textOf: (id: string) => shown[get(coverUrls)[id] ?? ''] };
 }
@@ -341,7 +341,7 @@ describe("an ebook's own title", () => {
 
   function shelf(all: ReturnType<EditStore['all']> = {}) {
     const edits = { all: () => all, cover: async () => null } as unknown as EditStore;
-    const books = createShownBooks({ edits, covers: {} as CoverCache, local: store(), look: async () => null, ready: async () => {}, onEditedCover: () => {} });
+    const books = createShownBooks({ edits, covers: {} as CoverCache, local: store(), look: async () => null, ready: async () => {}, onCover: () => {} });
     const list = [ebook('e1', 'a_file'), ebook('e2', 'b_file'), { ...BOOK, id: 'm', title: 'Middlemarch' }];
     books.setLibrary({ rootId: 'r', books: Object.fromEntries(list.map((b) => [b.id, b])), series: {}, top: list.map((b) => ({ type: 'book', id: b.id })) });
     return books;
@@ -455,7 +455,7 @@ it("asked twice at once, an ebook's square cover for the lock screen is made onc
   const edits = { all: () => ({}), cover: async () => null } as unknown as EditStore;
   const covers = { getCover: async () => new Blob(['tall']) } as unknown as CoverCache;
   const square = vi.fn(() => after(100, new Blob(['square'])));
-  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, square, ready: async () => {}, onEditedCover: () => {} });
+  const books = createShownBooks({ edits, covers, local: store(), look: async () => null, square, ready: async () => {}, onCover: () => {} });
   const epub = { fileId: 'b', name: 'b.epub' } as unknown as Book['epub'];
   books.setLibrary({ rootId: 'r', books: { b: { ...BOOK, epub } }, series: {}, top: [{ type: 'book', id: 'b' }] });
   books.addEntry(entry());
@@ -467,4 +467,28 @@ it("asked twice at once, an ebook's square cover for the lock screen is made onc
   expect(one).toBe(two);
   expect(square).toHaveBeenCalledTimes(1);
   expect(revoked).not.toHaveBeenCalledWith(one);
+});
+
+it('a first cover that comes after its book was opened reaches the lock screen', async () => {
+  const image = new Blob(['late']);
+  Object.assign(URL, { createObjectURL: () => 'late' });
+  const heard: Array<Promise<string | null>> = [];
+  const covers = { getCover: () => after(2_000, image), getCoverUrl: async () => null } as unknown as CoverCache;
+  const books: ReturnType<typeof createShownBooks> = createShownBooks({
+    edits: { all: () => ({}) } as unknown as EditStore,
+    covers,
+    local: store(),
+    look: async () => null,
+    ready: async () => {},
+    onCover: (id) => void heard.push(books.coverUrl(id)),
+  });
+  books.setLibrary({ rootId: 'r', books: { b: BOOK }, series: {}, top: [{ type: 'book', id: 'b' }] });
+  books.addEntry(entry());
+  void books.showCover('b');
+  expect(await books.coverUrl('b')).toBeNull(); // the player opens it now
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(await Promise.all(heard)).toEqual(['late']);
+  void books.showCover('b', true);
+  await vi.advanceTimersByTimeAsync(2_000); // the same one again is no news
+  expect(heard).toHaveLength(1);
 });

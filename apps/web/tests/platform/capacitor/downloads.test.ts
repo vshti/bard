@@ -5,7 +5,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import type { Book } from '../../../src/core/types';
 import type { DownloadStatus } from '../../../src/platform/types';
 import type { DownloadedPart } from '../../../src/platform/capacitor/bridge';
-import { NativeDownloads } from '../../../src/platform/capacitor/downloads';
+import { NativeDownloads } from '../../../src/platform/nativeDownloads';
 import { NativeLink } from '../../../src/platform/capacitor/nativeLink';
 import { library } from '../../../src/ui/stores/app';
 import { downloadOnWifiOnly } from '../../../src/ui/stores/playerPrefs';

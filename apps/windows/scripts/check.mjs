@@ -6,7 +6,7 @@
  * places and its key are not those of a Bard that is installed. What it leaves is under `.superpowers/logs/windows/`.
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -46,6 +46,11 @@ async function until(what, ask, ms = 15_000) {
 const powershell = async (...args) => (await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', ...args])).stdout.trim();
 const media = async (...args) => JSON.parse(await powershell('-File', at('media.ps1'), ...args));
 
+const fakeDrive = async (route, body) => {
+  const res = await fetch(`${DRIVE}/__test/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  expect(res.ok, `the fake Drive said ${res.status} to ${route}`);
+};
+
 // ---- Bard
 
 let bard, browser, page;
@@ -73,6 +78,24 @@ async function attach() {
   await page.waitForLoadState();
   await page.locator('.app-shell, .setup-screen').first().waitFor();
   page.on('pageerror', (e) => complaints.push(String(e)));
+  // For the log: what becomes of each call to play.
+  await page.evaluate(() => {
+    const media = HTMLMediaElement.prototype;
+    if (media.told) return;
+    media.told = true;
+    const { play, pause } = media;
+    const say = (el, what) => console.debug(`${performance.now().toFixed()} ${what} ready=${el.readyState} network=${el.networkState} at=${el.currentTime} ${document.visibilityState} ${el.src.slice(0, 60)}`);
+    media.play = function () {
+      say(this, 'play');
+      const done = play.call(this);
+      done.then(() => say(this, 'plays'), (e) => say(this, `no play: ${e}`));
+      return done;
+    };
+    media.pause = function () {
+      say(this, 'pause');
+      pause.call(this);
+    };
+  });
 }
 /** By the menu of the icon beside the clock. */
 const tray = (item) => page.evaluate((item) => window.__TAURI_INTERNALS__.invoke('press_tray', { item }), item);
@@ -219,6 +242,40 @@ const checks = {
     await until('the book is open', async () => (await place()) > 0);
     const now = await place();
     expect(now >= left - 3 && now <= left + 6, `left at ${left} s, now at ${now} s`);
+  },
+  async 'a book downloads into the folder of downloads'() {
+    await page.evaluate(() => (location.hash = '#/library'));
+    await page.getByRole('button', { name: /^Salt and Starlight,/ }).first().click();
+    await page.locator('.app-shell.player-open').waitFor();
+    await plays();
+    await tray('toggle');
+    await stops();
+    await page.getByRole('button', { name: 'Book menu' }).click();
+    await page.getByRole('button', { name: /^Download \(/ }).click();
+    await page.evaluate(() => (location.hash = '#/downloads'));
+    await page.getByRole('button', { name: 'Remove Salt and Starlight' }).waitFor();
+    const { path: folder } = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
+    await page.getByText(folder).waitFor();
+    const [book] = readdirSync(folder);
+    expect(readdirSync(join(folder, book)).some((f) => f.endsWith('-audio')), `in ${folder}: ${readdirSync(join(folder, book))}`);
+  },
+  async 'without a connection the downloaded book plays, also after a new start'() {
+    await fakeDrive('offline', { offline: true });
+    await quit();
+    await start();
+    await page.evaluate(() => (location.hash = '#/library'));
+    await page.getByRole('button', { name: /^Salt and Starlight,/ }).first().click();
+    await page.locator('.app-shell.player-open').waitFor();
+    await plays();
+    const from = await place();
+    await until('it goes on', async () => (await place()) >= from + 3);
+    await fakeDrive('offline', { offline: false });
+  },
+  async 'a removed download leaves nothing behind'() {
+    await page.evaluate(() => (location.hash = '#/downloads'));
+    await page.getByRole('button', { name: 'Remove Salt and Starlight' }).click();
+    const { path: folder } = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
+    await until('the folder is empty', () => readdirSync(folder).length === 0);
   },
   async 'signing out asks for the sign-in again, and keeps the key'() {
     await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('sign_out'));

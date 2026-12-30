@@ -1385,6 +1385,48 @@ select {
   color: var(--text-dim);
 }
 
+/* Plan 6.3: the last sentences, the newest at the end. */
+.just-said {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+}
+
+.popover .just-said {
+  width: 300px;
+}
+
+.said,
+.said-earlier {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-dim);
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: start;
+  cursor: pointer;
+}
+
+.said-earlier {
+  align-self: flex-start;
+  min-height: 44px;
+  font-size: 13px;
+}
+
+.said[aria-current='true'] {
+  background: var(--glass-strong);
+  color: var(--text);
+}
+
+.said:hover,
+.said-earlier:hover {
+  color: var(--text);
+}
+
 .sheet-actions button.active {
   background: var(--glass-strong);
   color: var(--accent);

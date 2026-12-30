@@ -80,7 +80,7 @@ it('so do the covers this device keeps', async () => {
     local: new Kv(),
     look: async () => null,
     ready: openings.over,
-    onEditedCover: () => {},
+    onCover: () => {},
   });
   books.setLibrary({ rootId: 'r', books: { a: { id: 'a', title: 'A', parts: [] } as never }, series: {}, top: [] });
   await openings.during(async () => {});
