@@ -9,6 +9,7 @@
   import VolumePanel from './player/VolumePanel.svelte';
   import BookmarkList from './player/BookmarkList.svelte';
   import ChapterList from './player/ChapterList.svelte';
+  import JustSaid from './player/JustSaid.svelte';
   import { getAppContext } from '../stores/app';
   import { clockText, drawnState } from '../stores/drawnState';
   import { isWide, playerSheet, sheetAnchor } from '../stores/layout';
@@ -127,6 +128,10 @@
 
   <PlayerMenu open={$playerSheet === 'volume'} anchor={anchor} title="Volume" onClose={closeSheet}>
     <VolumePanel />
+  </PlayerMenu>
+
+  <PlayerMenu open={$playerSheet === 'said'} anchor={anchor} title="Just said" onClose={closeSheet}>
+    <JustSaid />
   </PlayerMenu>
 
   <PlayerMenu open={$playerSheet === 'bookmarks'} anchor={anchor} title="Bookmarks" onClose={closeSheet}>

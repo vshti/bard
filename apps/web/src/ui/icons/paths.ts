@@ -52,6 +52,7 @@ export type IconName =
   | 'search'
   | 'paste'
   | 'picture'
+  | 'said'
   | 'sentence-back'
   | 'sentence-next'
   | 'panel-left'
@@ -267,6 +268,7 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   // Lines of text, and the way through them.
   'panel-left': ['M5 5 H19 C19.6 5 20 5.4 20 6 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 V6 C4 5.4 4.4 5 5 5 Z', 'M9.5 5 V19'],
   'panel-right': ['M5 5 H19 C19.6 5 20 5.4 20 6 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 V6 C4 5.4 4.4 5 5 5 Z', 'M14.5 5 V19'],
+  said: ['M4.5 5.5 H19.5 V15.5 H11.5 L7.5 19 V15.5 H4.5 Z', 'M8 9 H16', 'M8 12 H13'],
   'sentence-back': ['M4 6 H20', 'M4 11 H15', 'M20 17 H5', 'M8.5 13.5 L5 17 L8.5 20.5'],
   'sentence-next': ['M4 6 H20', 'M9 11 H20', 'M4 17 H19', 'M15.5 13.5 L19 17 L15.5 20.5'],
 };

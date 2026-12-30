@@ -193,6 +193,16 @@ describe('the narration', () => {
     expect(opened.book.id).toBe('b');
   });
 
+  it('gives the words of its sentences, of a book that is closed or open (plan 6.3)', async () => {
+    await set(TOLD);
+    const n = await bench.reading.narrationOf('b');
+    const all = [0, 1, 2].map((i) => n.sentence(i)!);
+    expect(await bench.reading.wordsOf('b', all)).toEqual(['First words.', 'More words.', 'Last words.']);
+    await open();
+    expect(await bench.reading.wordsOf('b', all.slice(1, 2))).toEqual(['More words.']);
+    expect(await why(bench.reading.wordsOf('other', all))).toBe('gone');
+  });
+
   it('of a book without one: silent', async () => {
     await set();
     expect(await why(bench.reading.narrationOf('b'))).toBe('silent');

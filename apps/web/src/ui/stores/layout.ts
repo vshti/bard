@@ -20,7 +20,7 @@ function readableMq(query: string): Readable<boolean> {
 
 export const isWide: Readable<boolean> = readableMq(WIDE_QUERY);
 
-export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'menu';
+export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'said' | 'menu';
 
 /** Which player sheet is open — shared by the full player and the desktop bar. */
 export const playerSheet: Writable<PlayerSheet> = writable('');

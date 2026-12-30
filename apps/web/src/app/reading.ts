@@ -7,9 +7,9 @@ import { get, writable, type Readable } from 'svelte/store';
 import { chapterBody, countChapters, guessChapters } from '../core/reading/bookText';
 import { bookSource } from '../core/reading/bookSource';
 import { dropEbook, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts, type EbookFiles } from '../core/reading/ebookFiles';
-import { buildNarration, Narration, type NarrationTable } from '../core/reading/narration';
+import { buildNarration, Narration, type NarrationTable, type Sentence } from '../core/reading/narration';
 import { heldIn, ReadingPlace } from '../core/reading/readingPlace';
-import { partsOf, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
+import { partsOf, textIn, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { noteFrom, type Note } from '../core/reading/notes';
 import { driveRangeReader, type RangeReader } from '../core/media/rangeReader';
 import type { DriveClient } from '../core/drive/driveClient';
@@ -73,6 +73,8 @@ export interface Reading {
   narrationOf(bookId: string): Promise<Narration>;
   /** The same if it is at hand already. */
   heard(bookId: string): Narration | undefined;
+  /** Plan 6.3: what these sentences say. Rejects with `UnreadableError`. */
+  wordsOf(bookId: string, sentences: Sentence[]): Promise<string[]>;
   /**
    * Plan 4.5: keeps the texts, fonts and pictures of a book on this device; `narration`: the table of its narration too.
    * Resolves with which version it was, and its size. Rejects with `UnreadableError`, `NoRoomError`, and the signal's reason.
@@ -390,6 +392,25 @@ export function createReading(deps: ReadingDeps): Reading {
     return mine.coming;
   }
 
+  async function wordsOf(bookId: string, sentences: Sentence[]): Promise<string[]> {
+    const narration = await narrationOf(bookId);
+    const book = deps.rawBook(bookId);
+    if (!book?.epub) throw new UnreadableError('gone');
+    try {
+      const mine = open?.bookId === bookId && partsKeyOf(open.found.book) === keyOf(bookId) ? open.found.files : null;
+      const files = mine ?? (await openEbookFiles({ local: deps.local, reader: readerOf(book.epub.fileId), now: deps.now }, { id: bookId, key: partsKeyOf(book) }));
+      const bodies = new Map<number, Promise<Element>>();
+      const bodyOf = (chapter: number): Promise<Element> => {
+        const body = bodies.get(chapter) ?? chapterBody(files, narration.table.chapters[chapter]!.path);
+        bodies.set(chapter, body);
+        return body;
+      };
+      return await Promise.all(sentences.map(async ({ place, units }) => textIn(await bodyOf(place.chapter), place.unit, place.unit + units)));
+    } catch (err) {
+      throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
+    }
+  }
+
   /** The book may have changed in the library since it was opened: then this isn't its length. */
   function tellLength(book: Book, chapters: Chapter[]): void {
     const textMs = chapters.reduce((sum, c) => sum + c.units, 0) * UNIT_MS;
@@ -400,6 +421,7 @@ export function createReading(deps: ReadingDeps): Reading {
     open: openBook,
     narrationOf,
     heard,
+    wordsOf,
     keep,
     async sizeOf(bookId) {
       const book = deps.rawBook(bookId);
