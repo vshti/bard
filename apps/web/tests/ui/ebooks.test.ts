@@ -307,13 +307,13 @@ describe('where ebooks can be read', () => {
     render(LibraryScreen, { mode: 'library' });
     await fireEvent.contextMenu(tile(NAMES.plain));
     const menu = screen.getByRole('navigation', { name: 'Actions for Paper Compass' });
-    expect(within(menu).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Download', 'Mark finished', 'Details', 'Edit book']);
+    expect(within(menu).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Download', 'Mark finished', 'Details', 'Edit book', 'Hide from Bard']);
     await fireEvent.click(within(menu).getByRole('button', { name: 'Mark finished' }));
     expect(markFinished).toHaveBeenCalledWith('plain', true);
     cleanup();
     render(LibraryScreen, { mode: 'library' });
     await fireEvent.contextMenu(tile(NAMES.locked));
-    expect(within(screen.getByRole('navigation', { name: 'Actions for Glass Orchard' })).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Details', 'Edit book']);
+    expect(within(screen.getByRole('navigation', { name: 'Actions for Glass Orchard' })).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Details', 'Edit book', 'Hide from Bard']);
   });
 });
 

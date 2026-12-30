@@ -6,7 +6,7 @@
    * the document in `settings.json` (last-write-wins across devices).
    */
   import { onMount } from 'svelte';
-  import { desktop, getAppContext, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
+  import { desktop, getAppContext, hiddenBooks, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import type { Habits } from '../../platform/types';
@@ -238,6 +238,7 @@
     <h2>Advanced</h2>
     <div class="set-advanced-actions">
       <button class="set-link-row" onclick={() => (location.hash = '#/settings/folders')}>Library folders: {$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')} <Icon name="chevron-right" size={14} /></button>
+      <button class="set-link-row" onclick={() => (location.hash = '#/settings/hidden')}>Hidden books: {$hiddenBooks.size || 'none'} <Icon name="chevron-right" size={14} /></button>
       {#if $platformHas.ownKey}
         <button class="set-link-row" onclick={() => void signOutToSetup('#/setup/key')}>Google key: {keySuffix ? `…${keySuffix}` : 'set'} <Icon name="chevron-right" size={14} /></button>
       {/if}

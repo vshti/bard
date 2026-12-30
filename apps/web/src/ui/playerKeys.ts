@@ -5,7 +5,7 @@
 import { get } from 'svelte/store';
 import { playerLayer } from './playerLayer';
 import { showFlash, skipStep } from './skip';
-import { controllerState, volumeRev, type AppContext } from './stores/app';
+import { controllerState, hiddenBooks, volumeRev, type AppContext } from './stores/app';
 
 /** A key that is held skips no faster than this: the place would be gone in a second. */
 const REPEAT_MS = 400;
@@ -53,7 +53,9 @@ export function installPlayerKeys(ctx: Pick<AppContext, 'controller'>, isElsewhe
   function onKey(e: KeyboardEvent): void {
     if (e.key === 'Tab') tabs = true;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-    if (!get(controllerState)?.bookId || isElsewhere()) return;
+    const st = get(controllerState);
+    if (!st?.bookId || isElsewhere()) return;
+    if (!st.playing && get(hiddenBooks).has(st.bookId)) return; // no player shows it
     const phase = get(playerLayer.phase);
     if ((phase !== 'closed' && phase !== 'open') || document.querySelector(OVER)) return;
     const at = e.target instanceof HTMLElement ? e.target : null;

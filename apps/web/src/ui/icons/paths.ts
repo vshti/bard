@@ -58,10 +58,14 @@ export type IconName =
   | 'sentence-back'
   | 'sentence-next'
   | 'panel-left'
-  | 'panel-right';
+  | 'panel-right'
+  | 'eye'
+  | 'eye-off';
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
+  'eye',
+  'eye-off',
   'panel-left',
   'panel-right',
   'letters',
@@ -255,6 +259,9 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   merge: ['M6 20 L12 13.5 L18 20', 'M12 13.5 V4.5', 'M8 8.5 L12 4.5 L16 8.5'],
   info: ['M12 4 A8 8 0 1 1 12 20 A8 8 0 1 1 12 4 Z', 'M12 11.2 V16', 'M12 8 V8.2'],
   folder: ['M4 7 C4 6.4 4.4 6 5 6 H9.5 L11.5 8.5 H19 C19.6 8.5 20 8.9 20 9.5 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 Z'],
+  // An eye, open and struck out.
+  eye: ['M3.5 12 C6 7.8 9 6 12 6 C15 6 18 7.8 20.5 12 C18 16.2 15 18 12 18 C9 18 6 16.2 3.5 12 Z', 'M12 9.5 A2.5 2.5 0 1 1 12 14.5 A2.5 2.5 0 1 1 12 9.5 Z'],
+  'eye-off': ['M3.5 12 C6 7.8 9 6 12 6 C15 6 18 7.8 20.5 12 C18 16.2 15 18 12 18 C9 18 6 16.2 3.5 12 Z', 'M12 9.5 A2.5 2.5 0 1 1 12 14.5 A2.5 2.5 0 1 1 12 9.5 Z', 'M5 19 L19 5'],
   // A pencil.
   edit: ['M5 19 L6 15 L15.6 5.4 C16.4 4.6 17.7 4.6 18.5 5.4 C19.4 6.3 19.4 7.6 18.5 8.4 L9 18 Z', 'M13.6 7.4 L16.6 10.4'],
   // An open book: two pages and the fold.

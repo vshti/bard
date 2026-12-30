@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import { playerLayer } from '../../src/ui/playerLayer';
 import { installPlayerKeys } from '../../src/ui/playerKeys';
 import { flash } from '../../src/ui/skip';
-import { controllerState, DEFAULT_SETTINGS, settings, type AppContext } from '../../src/ui/stores/app';
+import { controllerState, DEFAULT_SETTINGS, hiddenBooks, settings, type AppContext } from '../../src/ui/stores/app';
 
 let volume = 1;
 const controller = {
@@ -137,4 +137,15 @@ it('a slider that was clicked: that of the volume keeps the arrows, that of the 
   expect(press('ArrowRight', {}, place).defaultPrevented).toBe(true);
   await tick();
   expect(controller.skip).toHaveBeenCalledTimes(1);
+});
+
+it('a hidden book that is still open has no keys, unless it plays', () => {
+  hiddenBooks.set(new Set(['b']));
+  press(' ');
+  press('ArrowLeft');
+  expect([controller.togglePlay, controller.skip].map((f) => f.mock.calls.length)).toEqual([0, 0]);
+  state({ playing: true });
+  press(' ');
+  expect(controller.togglePlay).toHaveBeenCalledOnce();
+  hiddenBooks.set(new Set());
 });
