@@ -46,6 +46,7 @@
   import PlaceBar from './PlaceBar.svelte';
   import SearchSheet from './SearchSheet.svelte';
   import VoiceControls from './VoiceControls.svelte';
+  import NextBar from '../components/NextBar.svelte';
   import NoteSheet from './NoteSheet.svelte';
   import { isTyping } from '../keyboard';
   import { googleFor } from '../../core/dictionary/words';
@@ -1090,6 +1091,7 @@
         onStayHere={() => answer(() => void opened?.place.stayHere())}
         onDone={() => host.focus({ preventScroll: true })}
       />
+      <NextBar reading={bookId} onDone={() => host.focus({ preventScroll: true })} />
       {#snippet back()}
         {#if isAway}
           <button class="reader-back" onclick={() => void toNarrator()}><Icon name="undo" size={20} />Back to narrator</button>
@@ -1119,6 +1121,7 @@
         </footer>
       {:else}
         <PageLines
+          {bookId}
           look={drawn}
           {note}
           {pagesLeft}
