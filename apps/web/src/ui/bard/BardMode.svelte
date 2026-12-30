@@ -480,10 +480,10 @@
         </span>
       {/each}
     </div>
-    {#if tab && !still}<span class={['bird', playing && 'sings']} style:transform={`translate(${tab.x}px, ${tab.y}px)`}>{@render bird()}</span>{/if}
   </div>
 
   <div class={['bard-live over', away && 'bard-still']} aria-hidden="true">
+    {#if tab && !still && !inPlayer}<span class={['bird', playing && 'sings']} style:transform={`translate(${tab.x}px, ${tab.y}px)`}>{@render bird()}</span>{/if}
     {#if runner && st?.bookId}<span class={['runner', playing && 'runs']} style:transform={`translate(${runner.x}px, ${runner.y}px)`}><span class="body"><Critter kind={(world.folk.find((f) => 'kind' in f && f.kind !== 'ghost' && f.kind !== 'bat') as { kind: 'cat' }).kind} walking={playing} size={$isWide ? 21 : 17} /></span></span>{/if}
     {#each sparks as s (s.id)}<span class="spark" style:left={`${s.x}px`} style:top={`${s.y}px`} style:--dx={`${s.dx}px`} style:--dy={`${s.dy}px`} style:--turn={`${s.turn}deg`}>{#if s.what === 'note'}{@render note()}{:else if s.what === 'star'}<svg viewBox="-10 -10 20 20" width="13" height="13"><path d="M0 -9 L2.6 -3 L9 -2.6 L4 1.6 L5.8 8 L0 4.4 L-5.8 8 L-4 1.6 L-9 -2.6 L-2.6 -3Z" fill="currentColor" /></svg>{:else}{s.what}{/if}</span>{/each}
     {#if news}{#key news.id}<div class="crier"><span class="herald"><Critter kind="mouse" hat="feather" size={42} talking /></span><span class="scroll"><span>{news.text}</span></span></div>{/key}{/if}
