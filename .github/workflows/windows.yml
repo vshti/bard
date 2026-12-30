@@ -36,7 +36,7 @@ env:
 
 jobs:
   check:
-    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4] } }
+    strategy: { fail-fast: false, matrix: { how: [cdp, script, mouse], n: [1, 2, 3] } }
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -59,6 +59,7 @@ jobs:
         run: pnpm -C apps/windows demo
       - run: ls '/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe' || true
       - name: Drive the demo app
+        env: { HOW: '${{ matrix.how }}' }
         run: node apps/windows/scripts/check.mjs apps/windows/target/debug/bard.exe
       # Artifacts can't be fetched by every script, so it is in the log as well.
       - name: What it left

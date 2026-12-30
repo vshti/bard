@@ -427,50 +427,52 @@ for (const out of [drive.stdout, drive.stderr]) out.on('data', (d) => log('fake-
 try {
   await clean();
   await until('the fake Drive', async () => (await fetch(`${DRIVE}/drive/v3/files`)).status === 401, 60_000);
-  const all = Object.entries(checks);
-  const BAR = 'the title bar finds a book, and works the window';
-  const list = [...all.slice(0, 3), ...Array.from({ length: 200 }, () => [BAR, checks[BAR]])];
-  const stuck = async (name) => {
-    const say = (k, v) => console.log(`STUCK ${k}: ${v}`);
-    const within = (p, ms = 8_000) => Promise.race([Promise.resolve(p).catch((e) => `error ${e.message}`), sleep(ms, 'NO ANSWER', { ref: false })]);
-    say('step', name);
-    say('windows', await within(powershell('-File', at('windows.ps1'), '-Id', String(bard.pid)), 30_000));
-    say('responding', await within(powershell('-Command', `(Get-Process -Id ${bard.pid}).Responding`), 30_000));
-    const targets = await within(fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()));
-    say('targets', JSON.stringify(targets).slice(0, 1500));
-    if (Array.isArray(targets)) for (const t of targets.filter((t) => t.type === 'page')) {
-      const ask = (expression) => within(new Promise((done) => {
-        const line = new WebSocket(t.webSocketDebuggerUrl);
-        line.onopen = () => line.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
-        line.onmessage = (m) => (done(m.data), line.close());
-        line.onerror = () => done('no line');
-      }));
-      say(`page ${t.url}`, await ask('document.visibilityState'));
-      say('its shell', await ask("window.__TAURI_INTERNALS__.invoke('habits')"));
-    }
-    const cdb = 'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe';
-    const { stdout } = await within(run(cdb, ['-pv', '-p', String(bard.pid), '-y', resolve(EXE, '..'), '-c', '.lines; ~*k 60; qd'], { maxBuffer: 1e8, timeout: 120_000 }), 130_000).then((r) => (r.stdout ? r : { stdout: String(r) }));
-    console.log('STACKS\n' + stdout.slice(0, 200_000));
-    process.exit(1);
-  };
-  let round = 0;
-  for (const [name, check] of list) {
+  for (const check of Object.values(checks).slice(0, 3)) await check();
+  const HOW = process.env.HOW;
+  const within = (p, ms = 8_000) => Promise.race([Promise.resolve(p).catch((e) => `error ${e.message}`), sleep(ms, 'NO ANSWER', { ref: false })]);
+  const say = (k, v) => console.log(`STUCK ${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
+  const alive = (ms = 5_000) => within(page.evaluate(() => `yes ${document.visibilityState}`), ms);
+  const cpu = () => within(powershell('-Command', "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | ForEach-Object { $t = if ($_.CommandLine -match '--type=([a-z-]+)') { $Matches[1] } else { 'browser' }; \"$($_.ProcessId) $t $(($_.KernelModeTime + $_.UserModeTime) / 10000)ms\" }"), 30_000);
+  const main = (await windows()).find((w) => w.title === 'Bard').handle;
+  const button = page.locator('.title-bar').getByRole('button', { name: 'Close' });
+  const box = await button.boundingBox();
+  const ratio = await page.evaluate(() => devicePixelRatio);
+  const ends = Date.now() + 10 * 60_000;
+  let round = 0, stuckAt = 0;
+  while (Date.now() < ends) {
     round++;
-    const guard = setTimeout(() => void stuck(name), 60_000);
-    const began = Date.now();
-    try {
-      await Promise.race([check(), new Promise((_, no) => setTimeout(() => no(new Error('SLOW')), 40_000))]);
-      clearTimeout(guard);
-      console.log(`PASS  ${name} (${((Date.now() - began) / 1000).toFixed(1)} s)`);
-    } catch (e) {
-      failed = true;
-      console.log(`round ${round}: ${e.message}`);
-      if (round > 3) await stuck(name);
-      console.log(`FAIL  ${name}\n      ${e.message}`);
-      if (page) await page.screenshot({ path: join(LOGS, `${name.replace(/[^a-z]+/gi, '-').slice(0, 60)}.png`), timeout: 5_000 }).catch(() => {});
-      if (!page) break; // it never started
+    if (round % 40 === 0) { await media('-Press', 'seek', '-To', '5'); await sleep(300); await plays(); }
+    let how;
+    if (HOW === 'cdp') how = await within(button.click({ timeout: 6_000 }), 8_000);
+    if (HOW === 'script') how = await within(page.evaluate(() => document.querySelector('.title-bar button[aria-label=Close]').click()));
+    if (HOW === 'mouse') how = await powershell('-File', at('click.ps1'), '-X', String(Math.round((box.x + box.width / 2) * ratio)), '-Y', String(Math.round((box.y + box.height / 2) * ratio)), '-Handle', String(main));
+    const answer = await alive();
+    if (HOW === 'mouse' && round === 1) { await sleep(500); console.log(`first real click at ${how}: shown ${await isShown()}`); }
+    if (answer === 'NO ANSWER') {
+      stuckAt = round;
+      console.log(`round ${round}: frozen after the click (${how})`);
+      const [m1, c1] = [await within(media(), 30_000), await cpu()];
+      await sleep(8_000);
+      const [m2, c2] = [await within(media(), 30_000), await cpu()];
+      say('media', `${m1.status} ${m1.position} then ${m2.status} ${m2.position}`);
+      say('cpu', `\n${c1}\n--\n${c2}`);
+      const cdb = 'C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe';
+      for (const line of c2.split(/\r?\n/).filter((l) => / renderer /.test(l))) {
+        const r = await within(run(cdb, ['-pv', '-p', line.split(' ')[0], '-c', '~*k 30; qd'], { maxBuffer: 1e8, timeout: 90_000 }), 100_000);
+        console.log(`STACKS of ${line}\n` + String(r.stdout ?? r).slice(0, 60_000));
+      }
+      const second = launch();
+      await within(second.ended, 15_000);
+      await sleep(3_000);
+      say('shown again', `${await isShown()}, the page: ${await alive(10_000)}`);
+      const m3 = await within(media(), 30_000);
+      say('media', `${m3.status} ${m3.position}`);
+      break;
     }
+    await tray('show');
+    await sleep(100);
   }
+  console.log(`DONE ${HOW}: ${round} rounds, ${stuckAt ? 'FROZE' : 'never froze'}`);
 } finally {
   if (bard && bard.exitCode === null) bard.kill();
   drive.kill();
