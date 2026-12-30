@@ -95,6 +95,14 @@ async function story(seed: number, follow: boolean): Promise<void> {
         mine = heardNow(d);
         reached.add(mine);
         d.voice.pause();
+      } else if (pick(3) === 0) {
+        // Listen, with nothing spoken: the player stands there, and nobody reached anything.
+        const ready = d.voice.ready();
+        await pass(2500);
+        log.push('ready');
+        if (await ready) d.close();
+        await pass(0);
+        expect(d.playing(), tale()).toBeFalsy();
       } else {
         const played = d.voice.play();
         await pass(2500);

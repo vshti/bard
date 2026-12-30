@@ -467,7 +467,7 @@ describe('bookmarks', () => {
 describe('a narrated book', () => {
   const sentence = (chapter: number, unit: number, units = 500) => ({ index: chapter * 1000 + unit / 500, place: { chapter, unit }, units, file: 0, beginMs: 0, endMs: 0 });
   let said: Writable<VoiceState>;
-  let voice: Record<'attach' | 'play' | 'pause' | 'skip' | 'setSpeed' | 'spokenNow', ReturnType<typeof vi.fn>>;
+  let voice: Record<'attach' | 'play' | 'ready' | 'pause' | 'skip' | 'setSpeed' | 'spokenNow', ReturnType<typeof vi.fn>>;
   const leave = vi.fn();
   const say = async (change: Partial<VoiceState>): Promise<void> => {
     said.update((s) => ({ ...s, ...change }));
@@ -481,6 +481,7 @@ describe('a narrated book', () => {
     voice = {
       attach: vi.fn(() => leave),
       play: vi.fn(async () => say({ playing: true, sentence: sentence(0, 0) })),
+      ready: vi.fn(async () => true),
       pause: vi.fn(() => void say({ playing: false })),
       skip: vi.fn(async () => null),
       setSpeed: vi.fn(),
@@ -533,10 +534,10 @@ describe('a narrated book', () => {
     await fireEvent(window, new Event('online'));
     await vi.waitFor(() => expect(view?.shown.length).toBe(1));
     await new Promise((r) => setTimeout(r, 50));
-    expect(voice.play).not.toHaveBeenCalled();
+    expect(voice.ready).not.toHaveBeenCalled();
     expect(onListen).not.toHaveBeenCalled();
     await press('Listen');
-    await vi.waitFor(() => expect(voice.play).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(voice.ready).toHaveBeenCalledTimes(1));
   });
 
   it('Listen tapped while it opens shows that it waits, and an open that fails ends that', async () => {
@@ -550,7 +551,7 @@ describe('a narrated book', () => {
     expect(screen.getByRole('button', { name: 'Listen' })).toHaveAttribute('aria-busy', 'false');
     await fireEvent(window, new Event('online'));
     await vi.waitFor(() => expect(view?.shown.length).toBe(1));
-    expect(voice.play).not.toHaveBeenCalled();
+    expect(voice.ready).not.toHaveBeenCalled();
   });
 
   it('marks what is spoken, and turns when a sentence begins on another page', async () => {
@@ -676,11 +677,11 @@ describe('a narrated book', () => {
     expect(view.speak).toHaveBeenLastCalledWith({ chapter: 0, unit: 2000 }, 500, false);
   });
 
-  it('goes to the player once the voice speaks, and stays when it can’t', async () => {
+  it('goes to the player with nothing spoken, and stays when nothing can be', async () => {
     const onListen = vi.fn();
     render(Reader, { bookId: 'b', onClose, createView, onListen });
     await vi.waitFor(() => expect(screen.getByText(/chapter$/)).toBeInTheDocument());
-    voice.play.mockImplementationOnce(async () => say({ status: 'over' }));
+    voice.ready.mockImplementationOnce(async () => (await say({ status: 'over' }), false));
     await press('Listen');
     await vi.waitFor(() => expect(screen.getByText('Nothing more is read aloud from here on.')).toBeInTheDocument());
     await say({});
@@ -689,6 +690,18 @@ describe('a narrated book', () => {
     expect(screen.queryByText(/Nothing more/)).toBeNull();
     await press('Listen');
     await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
+    expect(voice.play).not.toHaveBeenCalled();
+  });
+
+  it('goes to the player at once while it speaks, and touches nothing', async () => {
+    const onListen = vi.fn();
+    render(Reader, { bookId: 'b', onClose, createView, onListen });
+    await vi.waitFor(() => expect(screen.getByText(/chapter$/)).toBeInTheDocument());
+    await press('Play narration');
+    await press('Listen');
+    await vi.waitFor(() => expect(onListen).toHaveBeenCalledOnce());
+    expect(voice.ready).not.toHaveBeenCalled();
+    expect(voice.pause).not.toHaveBeenCalled();
   });
 
   it('goes to the player when Play was tapped just before, with no sheet’s step left behind', async () => {
