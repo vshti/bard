@@ -19,8 +19,10 @@ class HandoffTest {
         val json = handoffJson(JSONObject(record().toJson()), "v1") {
             put("goTo", goTo(7)).put("latestAt", isoOf(NOON)).put("forgottenAt", NOON).put("unsent", true).put("question", true)
             put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON))
+            put("awake", JSONObject().put("set", FileSpot("f1", 5).toJson()).put("touched", FileSpot("f2", 7).toJson()))
         }
         val handoff = handoffOf(json)
+        assertEquals(Awake(FileSpot("f1", 5), FileSpot("f2", 7)), handoff.awake)
         assertTrue(sameJson(json, handoff.toJson()))
         assertEquals(handoff, handoffOf(handoff.toJson()))
         assertEquals("progress/b1.json", handoff.book.fileName)

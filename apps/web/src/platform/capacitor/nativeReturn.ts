@@ -52,6 +52,9 @@ const isMoved = (v: unknown): v is NonNullable<NativeReturn['moved']> =>
 const isSleep = (v: unknown): boolean =>
   isFields(v) && (v.kind === 'endOfChapter' || (v.kind === 'minutes' && isMs(v.endsAtMs)));
 
+const isSpot = (v: unknown): boolean => isFields(v) && isId(v.fileId) && isMs(v.offsetMs);
+const isAwake = (v: unknown): boolean => isFields(v) && isSpot(v.set) && isSpot(v.touched);
+
 const isLive = (v: unknown): v is NonNullable<NativeReturn['live']> =>
   isFields(v) &&
   Array.isArray(v.fileIds) &&
@@ -65,7 +68,8 @@ const isLive = (v: unknown): v is NonNullable<NativeReturn['live']> =>
   typeof v.finished === 'boolean' &&
   orNull(v.sleep, isSleep) &&
   orNull(v.pausedAtMs, isMs) &&
-  orNull(v.lookedAtMs, isMs);
+  orNull(v.lookedAtMs, isMs) &&
+  orNull(v.awake ?? null, isAwake); // an older app gives none
 
 /** The parts that can be read, and those that can't, or null when there are none. */
 export function readReturn(raw: unknown): { place: NativeReturn | null; unreadable: unknown } {

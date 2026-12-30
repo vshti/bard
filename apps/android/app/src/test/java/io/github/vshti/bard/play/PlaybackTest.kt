@@ -1844,7 +1844,21 @@ class PlaybackTest {
         assertNap(START + 5 * SECOND, START + 5 * MIN + 5 * SECOND, START + 15 * MIN + 5 * SECOND)
     }
 
-    @Test fun aTimerOfTheScreensCountsFromWhereNativeTookOver() = bard {
+    @Test fun aTimerOfTheScreensCountsFromWhereItWasSetThere() = bard {
+        fun spot(ms: Long) = JSONObject().put("fileId", "f1").put("offsetMs", ms)
+        plays {
+            put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 3 * MIN))
+            put("awake", JSONObject().put("set", spot(4 * MIN)).put("touched", spot(6 * MIN)))
+        }
+        val live = playback.live()!!.awake!!
+        assertEquals(4 * MIN, live.set.offsetMs)
+        assertTrue("$live", live.touched.offsetMs == 10 * MIN) // Play was pressed there
+        pass(4 * MIN)
+        assertEquals(4 * MIN, playback.takeNap()!!.set.offsetMs)
+    }
+
+    /** An older Bard's hand-off doesn't say. */
+    @Test fun withoutThatItCountsFromWhereNativeTookOver() = bard {
         plays { put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 3 * MIN)) }
         pass(4 * MIN)
         playback.takeNap()!!.run {
@@ -2215,11 +2229,26 @@ class PlaybackTest {
         assertEquals(PlayState.Playing, state)
     }
 
+    /** Plan 6.1: a finger was held on the screen, and Bard left it. */
+    @Test fun aPassingSpeedOfTheScreensIsNotTheBooks() = bard {
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        playback.setRate(2.0)
+        pass(5 * SECOND)
+        playback.left(clock.elapsedMs())
+        pass(20 * SECOND)
+        assertEquals(1.0, playback.live()!!.speed, 0.0)
+        assertEquals(1.0, keep.state!!.kept?.speed ?: drive.record!!.speed, 0.0)
+    }
+
     @Test fun takingOverItGoesOnWithoutAGap() = bard {
         opens()
         playback.putHandoff(handoff(record())).await()
         playback.load(PARTS, 0, 10 * MIN)
         playback.setRate(1.5)
+        playback.putHandoff(handoff(record()) { put("speed", 1.5) }).await()
         playback.play()
         pass(5 * SECOND)
         playback.left(clock.elapsedMs())

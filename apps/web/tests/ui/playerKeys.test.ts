@@ -122,3 +122,19 @@ it('a button that was only clicked does not take the spacebar; one reached by th
   expect(controller.togglePlay).toHaveBeenCalledTimes(1);
   expect(document.activeElement).not.toBe(b);
 });
+
+it('a slider that was clicked: that of the volume keeps the arrows, that of the place gives them up', async () => {
+  document.body.innerHTML = '<input type="range" id="v" data-own-arrows><input type="range" id="p">';
+  const [volume, place] = [...document.querySelectorAll('input')] as [HTMLInputElement, HTMLInputElement];
+  window.dispatchEvent(new Event('pointerdown'));
+  volume.focus();
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) expect(press(key, {}, volume).defaultPrevented).toBe(false);
+  expect(controller.skip).not.toHaveBeenCalled();
+  expect(controller.setVolume).not.toHaveBeenCalled();
+  expect(press(' ', {}, volume).defaultPrevented).toBe(true);
+  expect(controller.togglePlay).toHaveBeenCalledTimes(1);
+  place.focus();
+  expect(press('ArrowRight', {}, place).defaultPrevented).toBe(true);
+  await tick();
+  expect(controller.skip).toHaveBeenCalledTimes(1);
+});

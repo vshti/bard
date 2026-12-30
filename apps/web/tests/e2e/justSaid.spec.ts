@@ -34,6 +34,13 @@ test('shows what was spoken up to now, goes along, and says a sentence again', a
   await expect(now).toHaveText(first);
   await page.getByRole('button', { name: 'Earlier' }).click();
   await expect(said.first()).not.toHaveText(first);
+  await expect(said.first()).toBeInViewport();
+  // The voice goes on, and leaves the listener there.
+  const older = await said.first().innerText();
+  const last = await now.innerText();
+  await expect(now).not.toHaveText(last, { timeout: 15_000 });
+  await expect(said.first()).toHaveText(older);
+  await expect(said.first()).toBeInViewport();
 });
 
 test('a book of sound alone has no such button', async ({ page }) => {

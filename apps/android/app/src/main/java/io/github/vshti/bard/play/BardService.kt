@@ -2,6 +2,7 @@ package io.github.vshti.bard.play
 
 import android.annotation.SuppressLint
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -148,9 +149,18 @@ class BardService : MediaLibraryService(), PlaybackListener {
             sharedPainter(context).changed()
         }
     }
-    /** The screen goes off soon after the last touch, by itself or by its button. */
+    /** Whether somebody has unlocked the phone since the screen was last off. */
+    private var unlocked = true
+    /**
+     * The screen goes off soon after the last touch, by itself or by its button. A message lights it too, and
+     * nobody is there: then the phone stays locked.
+     */
     private val touch = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = playback.touched()
+        override fun onReceive(context: Context, intent: Intent) {
+            val isOff = intent.action == Intent.ACTION_SCREEN_OFF
+            if (!isOff || unlocked || !getSystemService(KeyguardManager::class.java).isKeyguardLocked) playback.touched()
+            unlocked = !isOff
+        }
     }
     private val lyre by lazy { jpegOf(BitmapFactory.decodeResource(resources, R.drawable.launcher_art)) }
 

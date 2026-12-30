@@ -41,6 +41,8 @@ export function createNaps(deps: {
   const nap = writable<Nap | null>(null);
   const went = writable<{ bookId: string; to: number; from: FilePlace } | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** On the way to a place. */
+  let going = false;
 
   function keep(next: Nap | null): void {
     nap.set(next);
@@ -54,6 +56,22 @@ export function createNaps(deps: {
   function noLongerWent(): void {
     clearTimeout(timer);
     went.set(null);
+  }
+
+  function showForAWhile(): void {
+    clearTimeout(timer);
+    timer = setTimeout(noLongerWent, UNDO_MS);
+  }
+
+  /** False when it could not go there: then what was offered stays. */
+  async function go(place: FilePlace): Promise<boolean> {
+    if (going) return false;
+    going = true;
+    try {
+      return await controller.seekPlace(place);
+    } finally {
+      going = false;
+    }
   }
 
   const offer = derived([nap, went, state], ([$nap, $went, $state]): NapOffer | null => {
@@ -86,17 +104,17 @@ export function createNaps(deps: {
     ranOut: keep,
     async goBack(way) {
       const from = get(nap);
-      if (!from) return;
-      keep(null);
-      await controller.seekPlace(way.place);
+      if (!from || !(await go(way.place))) return;
       went.set({ bookId: from.bookId, to: way.ms, from: from.stopped });
-      clearTimeout(timer);
-      timer = setTimeout(noLongerWent, UNDO_MS);
+      if (get(nap) === from) keep(null);
+      showForAWhile();
     },
     async undo() {
       const back = get(went);
-      noLongerWent();
-      if (back) await controller.seekPlace(back.from);
+      if (!back) return;
+      clearTimeout(timer);
+      if (await go(back.from)) noLongerWent();
+      else showForAWhile();
     },
     dismiss() {
       if (get(went)) noLongerWent();

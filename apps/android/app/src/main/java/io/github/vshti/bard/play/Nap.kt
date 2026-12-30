@@ -1,18 +1,14 @@
 package io.github.vshti.bard.play
 
 import android.content.Context
+import io.github.vshti.bard.keep.FileSpot
 import org.json.JSONException
 import org.json.JSONObject
-
-/** A time in one of a book's files. */
-data class FileSpot(val fileId: String, val offsetMs: Long) {
-    fun toJson(): JSONObject = JSONObject().put("fileId", fileId).put("offsetMs", offsetMs)
-}
 
 /** Plan 6.2: where the listener may have fallen asleep. See `NativeNap` in `bridge.ts`. */
 data class Nap(
     val bookId: String,
-    /** Where the timer was set, or where native took over with it. */
+    /** Where the timer was set. */
     val set: FileSpot,
     /** Where somebody last did something with the phone. */
     val touched: FileSpot,

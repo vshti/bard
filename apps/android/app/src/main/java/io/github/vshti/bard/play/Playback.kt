@@ -1,6 +1,8 @@
 package io.github.vshti.bard.play
 
+import io.github.vshti.bard.keep.Awake
 import io.github.vshti.bard.keep.Clock
+import io.github.vshti.bard.keep.FileSpot
 import io.github.vshti.bard.keep.GivenBack
 import io.github.vshti.bard.keep.HandedBook
 import io.github.vshti.bard.keep.HandedSettings
@@ -295,7 +297,7 @@ class Playback(
     suspend fun live(): Live? = withContext(scope.coroutineContext[ContinuationInterceptor]!!) {
         if (fileIds.isEmpty()) return@withContext null
         val spot = placeNow()
-        Live(fileIds, spot.partIndex, spot.offsetMs, wants, speed, atEnd, sleep, pausedAtMs, lookedAtMs)
+        Live(fileIds, spot.partIndex, spot.offsetMs, wants, speed, atEnd, sleep, pausedAtMs, lookedAtMs, awake)
     }
 
     /** The notification reads the cover again. */
@@ -599,8 +601,11 @@ class Playback(
     }
 
     private fun takeOver(handoff: Handoff, chosen: Boolean, last: Place?) {
-        val left = unsaved.also { unsaved = null }
+        var left = unsaved.also { unsaved = null }
         if (isLoaded(handoff.book)) {
+            // The screens may have played faster for as long as a finger was held: that is not the book's speed.
+            speed = usableRate(handoff.speed)
+            left = left?.copy(speed = speed)
             applySettings()
             takeSleep(handoff)
         }
@@ -1171,6 +1176,10 @@ class Playback(
         }
         if (sleep != sleepTimer.sleep) forgetTouches()
         sleepTimer.set(sleep, chapterEndMs)
+        handoff.awake?.takeIf { sleep != null }?.let {
+            timerSetAt = it.set
+            touchedAt = it.touched
+        }
         touched()
         val fade = loudness()
         if (fade < 1f) userVolume = if (fade > 0.05f) minOf(1f, userVolume / fade) else 1f
@@ -1204,6 +1213,11 @@ class Playback(
         timerSetAt = timerSetAt ?: here
         touchedAt = here
     }
+
+    private val awake: Awake?
+        get() {
+            return Awake(timerSetAt ?: return null, touchedAt ?: return null)
+        }
 
     private fun forgetTouches() {
         timerSetAt = null

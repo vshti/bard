@@ -101,6 +101,7 @@ export interface Session {
   chapters: BookChapter[];
   speed: number;
   sleep: Live['sleep'];
+  awake: Pick<Nap, 'set' | 'touched'> | null;
   /** No place is known yet, or a question is up. */
   undecided: boolean;
   /** Counts how often the player was sent to a place. */
@@ -122,6 +123,9 @@ interface Hold {
   /** What the user asked for meanwhile. */
   wants: { play?: boolean; speed?: number; sleep?: { timer: SleepTimer } };
 }
+
+/** A place without its time in the book, which its file tells. */
+const placeIn = ({ fileId, offsetMs }: NonNullable<Live['awake']>['set']): FilePlace => ({ partFileId: fileId, partOffsetMs: offsetMs, bookPositionMs: 0 });
 
 function untilEnd(): Pick<Hold, 'over' | 'end'> {
   let end!: () => void;
@@ -565,6 +569,7 @@ export class PlayerController {
       this.pushState();
     } else {
       const { fadingVolume } = this;
+      this.hurry(null); // or the native part has that as the speed
       const last = this.saveIfChanged().catch(() => {});
       this.letGo();
       if (fadingVolume && this.canFade) this.player.setVolume(this.userVolume);
@@ -581,6 +586,7 @@ export class PlayerController {
     this.overtake();
     this.positionKnown = false;
     this.fadingVolume = false;
+    this.hurried = false;
     this.stopSaveTicker();
     this.stopSleepTicker();
     this.notice.setPlaying(false);
@@ -718,7 +724,7 @@ export class PlayerController {
     const at = found && !found.gone ? { partIndex: found.partIndex, offsetMs: found.offsetMs } : spot;
     const chapter = this.timeline!.chapterAt(this.bookMsOfSpot(at));
     this.chapterIndex = chapter.index; // not a change of chapter
-    this.takeSleep(live.sleep, chapter.endMs);
+    this.takeSleep(live, chapter.endMs);
     this.publishMetadata();
     if (!waits) {
       this.setDecision(null);
@@ -795,12 +801,14 @@ export class PlayerController {
   }
 
   /** The sleep timer as it runs natively. */
-  private takeSleep(sleep: Live['sleep'], chapterEndMs: number): void {
+  private takeSleep({ sleep, awake }: Live, chapterEndMs: number): void {
     this.stopSleepTicker();
     const before = this.sleep;
     this.sleep = null;
     this.sleepEndsAtMs = null;
     this.sleepEndMs = null;
+    if (awake) this.awake = { set: placeIn(awake.set), touched: placeIn(awake.touched) };
+    if (!sleep) this.awake = null;
     if (!sleep) return;
     if (sleep.kind === 'minutes') {
       const minutes = Math.max(1, Math.ceil((sleep.endsAtMs - this.now()) / 60_000));
@@ -836,7 +844,7 @@ export class PlayerController {
     if (this.sleep?.kind === 'endOfChapter') sleep = { kind: 'endOfChapter' };
     else if (this.sleep && sleepEndsAtMs !== null) sleep = { kind: 'minutes', endsAtMs: sleepEndsAtMs };
     const undecided = !(this.hold?.known ?? this.positionKnown);
-    return { bookId, title, author, book, sources: this.sources, chapters, speed, sleep, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
+    return { bookId, title, author, book, sources: this.sources, chapters, speed, sleep, awake: this.awake, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
   }
 
   private goToOfPage(): FilePlace | null {
@@ -2113,17 +2121,19 @@ export class PlayerController {
    * Plan 1.6.1: seeks to a bookmark. When its file isn't in the open book, to
    * about the same time, and says so. The folder isn't looked at again, so the
    * file can't be called gone: opening the book again finds one that is new.
+   * True once it is there.
    */
-  async seekPlace(place: Place): Promise<void> {
+  async seekPlace(place: Place): Promise<boolean> {
     const { bookId } = this;
-    if (bookId === null || !this.positionKnown) return;
+    if (bookId === null || !this.positionKnown) return false;
     const { gone, partIndex, offsetMs } = findIn(place, this.book);
-    if (!gone) return void (await this.moveTo({ partIndex, offsetMs }, null));
+    if (!gone) return this.moveTo({ partIndex, offsetMs }, null);
     const spot = { partIndex, offsetMs: this.beforeEnd(partIndex, offsetMs) };
     const arrived = await this.moveTo(spot, null);
     // A bookmark from an older Bard has only a time: no file is missing.
-    if (!arrived || !place.partFileId || this.bookId !== bookId) return;
+    if (!arrived || !place.partFileId || this.bookId !== bookId) return arrived;
     this.notice.set({ bookId, toMs: this.bookMsOfSpot(spot), deviceName: '', previous: null, missing: 'unknown' });
+    return true;
   }
 
   /** An offset, but never at the very end, where the book would count as finished without being heard. */

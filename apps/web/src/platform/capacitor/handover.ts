@@ -20,7 +20,7 @@ import { isEbook } from '../../core/types';
 import { controllerState, indexEntries, library, openResult, placeAway, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
-import type { BardNative, GivenBack, Handoff, NativeReturn } from './bridge';
+import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot } from './bridge';
 import { codeOf } from './nativeLink';
 import { readReturn } from './nativeReturn';
 import { packNarration } from './packNarration';
@@ -100,6 +100,13 @@ const sameMove = ({ cut: _a, ...a }: PositionMove, { cut: _b, ...b }: PositionMo
 type Phase = 'taking' | 'stored' | 'here' | 'leaving' | 'away';
 
 /** The storage of the phone fails: the native part's, or the page's own, which throws nothing but these. */
+/** Plan 6.2: null when one of the places has no file, as in a record of an older Bard. */
+function awakeOf(awake: Session['awake']): NativeAwake | null {
+  const spotOf = (p?: FilePlace): NativeSpot | null => (p?.partFileId ? { fileId: p.partFileId, offsetMs: p.partOffsetMs ?? 0 } : null);
+  const [set, touched] = [spotOf(awake?.set), spotOf(awake?.touched)];
+  return set && touched && { set, touched };
+}
+
 const isDisk = (e: unknown): boolean => codeOf(e) === 'disk' || e instanceof DOMException;
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -345,7 +352,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     // Where the voice was last, there is nothing to go to.
     const isThere = !!place && !!record && isHeard(record) && equalPlace(place, filePlaceOf(record as FilePlace));
     const goTo = place && !isThere ? { ...place, n: await numberOf(place) } : null;
-    const { bookId: id, title, author, book, sources, speed, sleep, undecided } = session;
+    const { bookId: id, title, author, book, sources, speed, sleep, awake, undecided } = session;
     const narration = await narrationKey(book, id, sources.some((s) => s.inside));
     const { skipBackMs, skipForwardMs, skipSilence, volumeBoost, followLastPosition } = get(settings);
     const totalMs = book.parts.reduce((sum, p) => sum + p.durationMs, 0);
@@ -378,6 +385,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       forgottenAt,
       speed,
       sleep,
+      awake: sleep && awakeOf(awake),
       settings: {
         skipBackMs,
         skipForwardMs,

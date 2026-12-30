@@ -27,6 +27,7 @@
       <input
         type="range"
         aria-label="Volume"
+        data-own-arrows
         min="0"
         max="1"
         step="0.05"
