@@ -4,11 +4,11 @@ import { fetchCover } from '../../src/core/covers/openLibrary';
 import { nativePicture } from '../../src/platform/capacitor/pictures';
 
 const get = vi.hoisted(() => vi.fn());
-vi.mock('@capacitor/core', () => ({ CapacitorHttp: { get } }));
+vi.mock('../../src/platform/capacitor/bridge', () => ({ getPicture: get }));
 
 const cover = { id: -1, title: 'T', thumbUrl: '', imageUrl: 'https://assets.hardcover.app/a.png' };
 const answer = (status: number, type: string, data: unknown): void =>
-  void get.mockResolvedValue({ status, headers: { 'Content-Type': type }, data, url: '' });
+  void get.mockResolvedValue({ status, headers: { 'Content-Type': type }, data });
 
 test('is what the site sent', async () => {
   answer(200, 'image/png', 'AQID\nBA==');
