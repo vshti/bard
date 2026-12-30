@@ -23,6 +23,9 @@ const SIZE: (f64, f64) = (340.0, 214.0);
 const GAP: i32 = 8;
 /// A click on the icon takes the focus away from the player first, which closes it: the same click doesn't open it again.
 const SAME_CLICK: Duration = Duration::from_millis(400);
+/// While it opens, the focus wanders between the windows and what is in them.
+const OPENING: Duration = Duration::from_millis(600);
+const LOOK_EVERY: Duration = Duration::from_millis(150);
 const TIMERS: [(&str, &str); 6] = [("sleep:15", "15 min"), ("sleep:30", "30 min"), ("sleep:45", "45 min"), ("sleep:60", "60 min"), ("sleep:chapter", "End of chapter"), ("sleep:off", "Off")];
 
 /// When the small player was closed.
@@ -98,6 +101,10 @@ fn clicked(app: &AppHandle, icon: Rect) {
     if !app.state::<Shell>().has_book() {
         return shell::show(app);
     }
+    // The click came before the player saw that it was left.
+    if let Some(player) = app.get_webview_window(PLAYER).filter(|w| w.is_visible().unwrap_or(false)) {
+        return close_player(&player);
+    }
     if app.state::<Closed>().0.lock().unwrap().is_some_and(|at| at.elapsed() < SAME_CLICK) {
         return;
     }
@@ -120,13 +127,11 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
         None => {
             let window = crate::window(app, PLAYER, "index.html?tray").title("Bard, small player").inner_size(SIZE.0, SIZE.1).resizable(false).skip_taskbar(true).always_on_top(true).visible(false).build()?;
             let this = window.clone();
-            window.on_window_event(move |e| match e {
-                WindowEvent::CloseRequested { api, .. } => {
+            window.on_window_event(move |e| {
+                if let WindowEvent::CloseRequested { api, .. } = e {
                     api.prevent_close();
                     close_player(&this);
                 }
-                WindowEvent::Focused(false) => close_player(&this),
-                _ => {}
             });
             window
         }
@@ -142,7 +147,47 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
     }
     window.show()?;
     shell::set_seen(&window, true);
-    window.set_focus()
+    window.set_focus()?;
+    std::thread::spawn(move || close_when_left(&window));
+    Ok(())
+}
+
+/// It goes when anything else is clicked. Asked of Windows: what the window hears of its focus also comes when only the
+/// page in it takes that over, and then the player would vanish as it opens.
+fn close_when_left(player: &tauri::WebviewWindow) {
+    std::thread::sleep(OPENING);
+    // Should Windows not have let it to the front, it stays until something else comes there.
+    let first = in_front();
+    let own = own_handle(player);
+    while player.is_visible().unwrap_or(false) {
+        let now = in_front();
+        // For a moment there may be none.
+        if now != 0 && now != own && now != first {
+            return close_player(player);
+        }
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
+
+#[cfg(windows)]
+fn in_front() -> isize {
+    // SAFETY: asks only which one it is.
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize
+}
+
+#[cfg(windows)]
+fn own_handle(window: &tauri::WebviewWindow) -> isize {
+    window.hwnd().map_or(0, |h| h.0 as isize)
+}
+
+#[cfg(not(windows))]
+fn in_front() -> isize {
+    0
+}
+
+#[cfg(not(windows))]
+fn own_handle(_: &tauri::WebviewWindow) -> isize {
+    0
 }
 
 pub fn close_player(window: &tauri::WebviewWindow) {
