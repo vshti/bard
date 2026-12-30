@@ -66,7 +66,7 @@ const AROUND = 40;
 const BORDER = '\n';
 
 /** The text as it reads, with the unit of each of its characters. */
-function plainText(body: Element): { text: string; units: number[] } {
+export function plainText(body: Element): { text: string; units: number[] } {
   const parts: string[] = [];
   const units: number[] = [];
   let unit = 0;
