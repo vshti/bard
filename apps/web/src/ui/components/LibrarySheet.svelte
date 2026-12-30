@@ -41,7 +41,8 @@
   const FEW = 10;
   let all = $state<Record<TagGroup, boolean>>({ genres: false, moods: false, authors: false });
 
-  const ways = $derived(SORTS.find((s) => s.by === sort.by)?.ways);
+  const order = $derived(SORTS.find((s) => s.by === sort.by));
+  const ways = $derived(order?.ways);
   const groups = $derived(
     GROUPS.map((g) => {
       const options = open ? tagOptions(libState, choice, g.id) : [];
@@ -49,7 +50,12 @@
       return { ...g, options, shown: all[g.id] ? options : options.filter((o, i) => i < FEW || isChosen(choice, g.id, o.tag)) };
     }).filter((g) => g.options.length > 0),
   );
-  const hasTags = $derived(groups.some((g) => g.id !== 'authors'));
+  const hasTags = $derived(Object.values(libState.tags).some((t) => t.genres?.length || t.moods?.length));
+  function pickTag(group: TagGroup, tag: string): void {
+    // Or a button beyond the first few would go from under the finger.
+    if (isChosen(choice, group, tag)) all[group] = true;
+    onChoice(toggleTag(choice, group, tag));
+  }
 </script>
 
 {#snippet pick(label: string, on: boolean, act: () => void, count?: number)}
@@ -60,6 +66,7 @@
 
 <Sheet {open} clear title="Sort and filter" aside={result} {onClose}>
   <div class="library-sheet">
+    <p class="visually-hidden" role="status">{result}</p>
     {#if !choice.series}
       <h3 id="sort-by">Sort by</h3>
       <div class="picks" role="group" aria-labelledby="sort-by">
@@ -69,6 +76,7 @@
         <div class="picks" role="group" aria-label="Direction">
           {#each ways as way, i (way)}{@render pick(way, sort.turned === (i === 1), () => onSort({ by: sort.by, turned: i === 1 }))}{/each}
         </div>
+        {#if order?.note}<p class="library-note">{order.note}</p>{/if}
       {/if}
     {/if}
 
@@ -88,7 +96,7 @@
     {#each groups as g (g.id)}
       <h3 id={`filter-${g.id}`}>{g.name}</h3>
       <div class="picks" role="group" aria-labelledby={`filter-${g.id}`}>
-        {#each g.shown as o (o.tag.trim().toLowerCase())}{@render pick(o.tag, isChosen(choice, g.id, o.tag), () => onChoice(toggleTag(choice, g.id, o.tag)), o.count)}{/each}
+        {#each g.shown as o (o.tag.trim().toLowerCase())}{@render pick(o.tag, isChosen(choice, g.id, o.tag), () => pickTag(g.id, o.tag), o.count)}{/each}
       </div>
       {#if g.options.length > FEW}
         <button class="link" aria-expanded={all[g.id]} onclick={() => (all[g.id] = !all[g.id])}>
@@ -96,7 +104,7 @@
         </button>
       {/if}
     {/each}
-    {#if !hasTags}<p class="notice">Genres and moods show here for books that are matched to Hardcover.</p>{/if}
+    {#if !hasTags}<p class="library-note">Genres and moods show here for books that are matched to Hardcover.</p>{/if}
 
     <div class="library-sheet-end">
       <button onclick={onReset}>Reset</button>

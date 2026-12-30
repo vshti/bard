@@ -720,7 +720,13 @@ select {
   font-size: 14px;
 }
 
-.library-sheet h3:first-child {
+.library-note {
+  margin: 0 0 8px;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.library-sheet h3:first-of-type {
   margin-top: 0;
 }
 

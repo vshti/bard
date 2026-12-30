@@ -53,9 +53,11 @@ describe('filters', () => {
   it('by the status chosen in Bard, offered only where a book has it', () => {
     const s = state({ tags: TAGS });
     expect(filtered(s, { status: 'want' })).toEqual(['lantern']);
-    expect(offered(s).statuses).toEqual(['notStarted', 'inProgress', 'finished', 'want']);
-    expect(offered(state({ tags: { ash: { shelf: PAUSED } } })).statuses).toContain('paused');
-    expect(offered(s).kinds).toEqual([]);
+    expect(offered(s, EVERYTHING).statuses).toEqual(['notStarted', 'inProgress', 'finished', 'want']);
+    expect(offered(state({ tags: { ash: { shelf: PAUSED } } }), EVERYTHING).statuses).toContain('paused');
+    // Chosen, it stays when the last such book is gone.
+    expect(offered(s, { ...EVERYTHING, status: 'paused' }).statuses).toContain('paused');
+    expect(offered(s, EVERYTHING).kinds).toEqual([]);
   });
 
   it('series show when one of their books fits', () => {
@@ -135,6 +137,9 @@ describe('order', () => {
     const s = state({ progress });
     expect(sorted(s, 'opened').slice(0, 3)).toEqual(['thaw', 'kindling', 'frost']);
     expect(sorted(s, 'progress').slice(0, 3)).toEqual(['kindling', 'thaw', 'frost']);
+    expect(sorted(s, 'progress', true).slice(-3)).toEqual(['frost', 'thaw', 'kindling']); // those not begun are first
+    const marked = { ...progress, lantern: { ...rec('lantern', 0, true, '2026-12-09T00:00:00Z'), listenedAt: '1970-01-01T00:00:00.000Z' } };
+    expect(sorted(state({ progress: marked }), 'opened').slice(0, 3)).toEqual(['thaw', 'kindling', 'frost']);
   });
 
   it('is kept as text, and what cannot be read is no order', () => {

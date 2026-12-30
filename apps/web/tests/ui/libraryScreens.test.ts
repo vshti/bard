@@ -25,8 +25,9 @@ import {
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SeriesScreen from '../../src/ui/screens/Series.svelte';
 import { nestedIndex, nestedLibrary, rec } from './nestedFixture';
-import { libraryChoice } from '../../src/ui/stores/libraryChoice';
-import { EVERYTHING } from '../../src/ui/libraryChoice';
+import { get } from 'svelte/store';
+import { libraryChoice, librarySort } from '../../src/ui/stores/libraryChoice';
+import { EVERYTHING, LIBRARY_ORDER } from '../../src/ui/libraryChoice';
 beforeEach(() => libraryChoice.set(EVERYTHING));
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -492,5 +493,37 @@ describe('pull to refresh', () => {
     scrolledTo(300);
     await swipe(area(), [200, 300, 400]);
     expect(refreshes()).not.toHaveBeenCalled();
+  });
+});
+
+describe('the sheet to sort and filter', () => {
+  const openSheet = () => fireEvent.click(screen.getByRole('button', { name: 'Sort and filter' }));
+  const sheet = () => screen.queryByRole('dialog', { name: 'Sort and filter' });
+  afterEach(() => librarySort.set(LIBRARY_ORDER));
+
+  it('is closed when Home was shown in between', async () => {
+    progressByBook.set({ lantern: rec('lantern', 60_000) });
+    const { rerender } = render(LibraryScreen, { mode: 'library' });
+    await openSheet();
+    expect(sheet()).toBeInTheDocument();
+    await rerender({ mode: 'home' });
+    await rerender({ mode: 'library' });
+    expect(sheet()).toBeNull();
+  });
+
+  it("a link's page keeps the Library's own filters and order, and Reset there brings its own books back", async () => {
+    progressByBook.set({ lantern: rec('lantern', 60_000, true) });
+    libraryChoice.set({ ...EVERYTHING, authors: ['R. Ember'] });
+    librarySort.set({ by: 'author', turned: false });
+    render(LibraryScreen, { mode: 'finished' });
+    expect(screen.getByRole('button', { name: /^The Lantern Road,/ })).toBeInTheDocument();
+    await openSheet();
+    await fireEvent.click(within(sheet()!).getByRole('button', { name: 'In progress' }));
+    expect(screen.queryByRole('button', { name: /^The Lantern Road,/ })).toBeNull();
+    await fireEvent.click(within(sheet()!).getByRole('button', { name: 'Reset' }));
+    expect(screen.getByRole('button', { name: /^The Lantern Road,/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Book 1 - Frost,/ })).toBeNull();
+    expect(get(libraryChoice).authors).toEqual(['R. Ember']);
+    expect(get(librarySort).by).toBe('author');
   });
 });

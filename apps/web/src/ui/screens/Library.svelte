@@ -63,12 +63,21 @@ let query = $state('');
 let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 let refreshing = $state(false);
 
+let sheetOpen = $state(false);
+/** Takes the focus from a button that goes when it is pressed. */
+let filterButton = $state<HTMLElement | null>(null);
+const linked = $derived(mode === 'finished' ? 'finished' : asked);
 /** Null: the Library's own choice, which stays. A link that asks for some books begins anew each time. */
 let ofLink = $state<LibraryChoice | null>(null);
 $effect.pre(() => {
-  const status = mode === 'finished' ? 'finished' : asked;
+  const status = linked;
   ofLink = status ? { ...EVERYTHING, status } : null;
   if (status) query = '';
+});
+// Home and Library are one component that stays: what was open there isn't here.
+$effect.pre(() => {
+  void mode;
+  sheetOpen = false;
 });
 const chosen = $derived(ofLink ?? $libraryChoice);
 function choose(c: LibraryChoice): void {
@@ -94,12 +103,11 @@ const libState = $derived({
   downloaded: $downloadedIds,
   tags,
 } satisfies ChoiceState);
-const offers = $derived(offered(libState));
+const offers = $derived(offered(libState, chosen));
 /** What there is no button for doesn't count: with one kind of book there is nothing to choose. */
 const choice = $derived<LibraryChoice>({
   ...chosen,
   kind: chosen.kind && offers.kinds.includes(chosen.kind) ? chosen.kind : null,
-  status: chosen.status && offers.statuses.includes(chosen.status) ? chosen.status : null,
   downloaded: chosen.downloaded && $platformHas.downloads,
 });
 const filtered = $derived(isFiltered(choice));
@@ -129,7 +137,6 @@ const picked = $derived.by(() => {
   for (const group of TAG_GROUPS) for (const tag of choice[group]) out.push({ key: `${group} ${tag}`, label: tag, without: toggleTag(choice, group, tag) });
   return out;
 });
-let sheetOpen = $state(false);
 const isOffline = $derived(offline || $libraryStatus === 'offline');
 const busy = $derived(refreshing || $libraryStatus === 'refreshing');
 const hasBooks = $derived(Object.keys($library.books).length > 0);
@@ -259,7 +266,7 @@ async function forget(id: string): Promise<void> {
       <div class="search-row">
         <label class="visually-hidden" for="library-search">Search books</label>
         <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
-        <button class="chip" onclick={() => (sheetOpen = true)} aria-haspopup="dialog" aria-label="Sort and filter"><Icon name="sliders" size={18} /></button>
+        <button class="chip" bind:this={filterButton} onclick={() => (sheetOpen = true)} aria-haspopup="dialog" aria-label="Sort and filter"><Icon name="sliders" size={18} /></button>
         <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
       </div>
       <div class="chips">
@@ -277,7 +284,7 @@ async function forget(id: string): Promise<void> {
         <div class="library-chosen">
           <span role="status">{[result, sortName].filter(Boolean).join(' · ')}</span>
           {#each picked as p (p.key)}
-            <button class="pick" aria-label={`Remove ${p.label}`} onclick={() => choose(p.without)}>{p.label} <Icon name="close" size={12} /></button>
+            <button class="pick" aria-label={`Remove ${p.label}`} onclick={() => (choose(p.without), filterButton?.focus())}>{p.label} <Icon name="close" size={12} /></button>
           {/each}
         </div>
       {/if}
@@ -293,8 +300,9 @@ async function forget(id: string): Promise<void> {
         onChoice={choose}
         onSort={(s) => librarySort.set(s)}
         onReset={() => {
-          choose(EVERYTHING);
-          librarySort.set(LIBRARY_ORDER);
+          // A link's page begins with what it asks for, and the order is the Library's.
+          choose(linked ? { ...EVERYTHING, status: linked } : EVERYTHING);
+          if (!linked) librarySort.set(LIBRARY_ORDER);
         }}
         onClose={() => (sheetOpen = false)}
       />

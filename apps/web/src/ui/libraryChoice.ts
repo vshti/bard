@@ -100,14 +100,14 @@ export function tagOptions(state: ChoiceState, choice: LibraryChoice, group: Tag
   return [...found.values()].sort((a, b) => (group === 'authors' ? 0 : b.count - a.count) || byName(a, b));
 }
 
-/** The kinds and statuses that some book of the library has. */
-export function offered(state: ChoiceState): { kinds: Kind[]; statuses: ReadingStatus[] } {
+/** The kinds and statuses that some book of the library has. The status that is chosen stays, as a tag does. */
+export function offered(state: ChoiceState, choice: LibraryChoice): { kinds: Kind[]; statuses: ReadingStatus[] } {
   const books = Object.values(state.library.books);
   const some = (test: (b: Book) => boolean): boolean => books.some(test);
   const both = some(isEbook) && some((b) => !isEbook(b));
   const kinds: Kind[] = both ? ['audiobooks', 'ebooks'] : [];
   if (some((b) => hasKind(state, b, 'narrated')) && some((b) => !hasKind(state, b, 'narrated'))) kinds.push('narrated');
-  const more = (['want', 'paused', 'stopped'] as const).filter((s) => some((b) => hasStatus(state, b, s)));
+  const more = (['want', 'paused', 'stopped'] as const).filter((s) => choice.status === s || some((b) => hasStatus(state, b, s)));
   return { kinds, statuses: ['notStarted', 'inProgress', 'finished', ...more] };
 }
 
@@ -121,17 +121,17 @@ export interface LibrarySort {
 }
 export const LIBRARY_ORDER: LibrarySort = { by: 'library', turned: false };
 
-/** `ways`: what its order is called, and the other way round. */
-export const SORTS: Array<{ by: SortBy; name: string; ways?: [string, string] }> = [
+/** `ways`: what its order is called, and the other way round. `note`: which books it can't place. */
+export const SORTS: Array<{ by: SortBy; name: string; ways?: [string, string]; note?: string }> = [
   { by: 'library', name: 'Series together' },
   { by: 'title', name: 'Title', ways: ['A to Z', 'Z to A'] },
   { by: 'author', name: 'Author', ways: ['A to Z', 'Z to A'] },
   { by: 'added', name: 'Added', ways: ['Newest first', 'Oldest first'] },
   { by: 'opened', name: 'Last opened', ways: ['Latest first', 'Longest ago first'] },
   { by: 'progress', name: 'Progress', ways: ['Furthest first', 'Least first'] },
-  { by: 'length', name: 'Length', ways: ['Shortest first', 'Longest first'] },
-  { by: 'rating', name: 'Rating', ways: ['Highest first', 'Lowest first'] },
-  { by: 'year', name: 'Published', ways: ['Newest first', 'Oldest first'] },
+  { by: 'length', name: 'Length', ways: ['Shortest first', 'Longest first'], note: "Ebooks you haven't opened yet are at the end: Bard doesn't know their length." },
+  { by: 'rating', name: 'Rating', ways: ['Highest first', 'Lowest first'], note: 'Ratings come from Hardcover. Books without one are at the end.' },
+  { by: 'year', name: 'Published', ways: ['Newest first', 'Oldest first'], note: 'Books whose year is not known are at the end.' },
 ];
 
 export function parseSort(raw: string): LibrarySort | null {
@@ -159,11 +159,11 @@ const compareTitles = (a: Book, b: Book): number => naturalCompare(plainTitle(a.
 export function sortBooks(state: ChoiceState, books: Book[], { by, turned }: LibrarySort): Book[] {
   if (by === 'library') return books;
   const way = turned ? -1 : 1;
-  /** Falsy: not known. `up`: the least comes first. */
+  /** `up`: the least comes first. */
   const byValue = (up: boolean, valueOf: (b: Book) => number | undefined): Book[] => {
-    const values = new Map(books.map((b) => [b.id, valueOf(b) || null]));
+    const values = new Map(books.map((b) => [b.id, valueOf(b) ?? null]));
     return [...books].sort((a, b) => {
-      const [x, y] = [values.get(a.id)!, values.get(b.id)!];
+      const [x, y] = [values.get(a.id) ?? null, values.get(b.id) ?? null];
       if (x === null || y === null) return (x === null ? 1 : 0) - (y === null ? 1 : 0);
       return (up ? x - y : y - x) * way;
     });
@@ -181,13 +181,14 @@ export function sortBooks(state: ChoiceState, books: Book[], { by, turned }: Lib
       });
     }
     case 'added':
-      return byValue(false, addedAt);
+      return byValue(false, (b) => addedAt(b) || undefined);
     case 'opened':
-      return byValue(false, (b) => Date.parse(state.progress[b.id]?.updatedAt ?? '') || undefined);
+      // Marked as finished is not opened: `listenedAt` is 1970 then.
+      return byValue(false, (b) => Date.parse(state.progress[b.id]?.listenedAt ?? state.progress[b.id]?.updatedAt ?? '') || undefined);
     case 'progress':
       return byValue(false, (b) => partOf(state, b));
     case 'length':
-      return byValue(true, (b) => bookTotalMs(state, b.id));
+      return byValue(true, (b) => bookTotalMs(state, b.id) || state.index[b.id]?.ebook?.narrationMs);
     case 'rating':
       return byValue(false, (b) => state.tags[b.id]?.rating);
     case 'year':
@@ -198,7 +199,7 @@ export function sortBooks(state: ChoiceState, books: Book[], { by, turned }: Lib
 /** 0 to 1. */
 function partOf(state: LibraryState, book: Book): number | undefined {
   const rec = state.progress[book.id];
-  if (!rec) return undefined;
+  if (!rec || (!rec.finished && rec.bookPositionMs <= 0)) return 0;
   if (rec.finished) return 1;
   const { ms, totalMs } = progressOf(state.index[book.id], rec);
   return totalMs > 0 ? Math.min(1, ms / totalMs) : undefined;
