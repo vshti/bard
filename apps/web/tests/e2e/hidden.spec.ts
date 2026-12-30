@@ -23,7 +23,7 @@ test('a book hidden from its menu is gone from Home and the library, and Undo br
   await expect(page.locator('.moved-bar')).toHaveCount(0);
 });
 
-test('Hidden books in Settings: details, and the way back; it is kept over a reload', async ({ page }) => {
+test('Hidden books in Settings: details, and the way back', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
   await menuOf(page, /^Tidewater,/, 'Details');
   const sheet = page.getByRole('dialog', { name: 'Details' });
@@ -34,9 +34,9 @@ test('Hidden books in Settings: details, and the way back; it is kept over a rel
   await page.evaluate(() => (location.hash = '#/settings'));
   await page.getByRole('button', { name: 'Hidden books: 1' }).click();
   await page.getByRole('button', { name: 'Details of Tidewater' }).click();
-  await expect(sheet.getByRole('button', { name: 'Play' })).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Read', exact: true })).toHaveCount(0);
   await sheet.getByRole('button', { name: 'Bring back to Bard' }).click();
-  await expect(sheet.getByRole('button', { name: 'Play' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Read', exact: true })).toBeVisible();
   await page.goBack();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByText('No books are hidden.')).toBeVisible();
@@ -74,14 +74,14 @@ test('a series hides as a whole, and its tile goes', async ({ page }) => {
   await expect(page.locator('.moved-bar')).toContainText('3 books are hidden');
 });
 
-test('the player lets go of a hidden book, and its own menu does not offer it', async ({ page }, { project }) => {
+test('the small player lets go of a hidden book', async ({ page }, { project }) => {
   await gotoDemo(page);
-  await openBook(page, 'Tidewater', { plays: false });
+  await openBook(page, 'Salt and Starlight', { plays: false });
   await hush(page);
   await page.goBack();
   const bar = page.locator(project.name === 'phone' ? '.mini' : '.pbar');
   await expect(bar).toBeVisible();
-  await menuOf(page, /^Tidewater,/, 'Hide from Bard');
+  await menuOf(page, /^Salt and Starlight,/, 'Hide from Bard');
   await expect(bar).toHaveCount(0);
 });
 

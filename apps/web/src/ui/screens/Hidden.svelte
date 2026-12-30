@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Settings › Hidden books: what was put away, the way back, and a list to put several away at once. */
   import { onMount, tick } from 'svelte';
-  import { detailsOf, downloadedIds, getAppContext, hiddenBooks, indexEntries, knownTitles, library, progressByBook, shownLibrary } from '../stores/app';
+  import { detailsOf, downloadedIds, getAppContext, hiddenBooks, indexEntries, justHidden, knownTitles, library, progressByBook, shownLibrary } from '../stores/app';
   import { isEbook, type Book } from '../../core/types';
   import { naturalCompare } from '../../core/library/naturalSort';
   import { dropLeftStep, historyStep } from '../historyStep';
@@ -19,6 +19,12 @@
   let said = $state('');
   let heading = $state<HTMLElement>();
 
+  /** Author and series: "Book 1" alone doesn't say which. */
+  const about = (id: string): string => {
+    const seriesId = $library.books[id]?.seriesId;
+    const author = $indexEntries[id]?.meta.author ?? $knownTitles[id]?.author;
+    return [author, seriesId ? $library.series[seriesId]?.title : undefined].filter(Boolean).join(' · ');
+  };
   /** Also one that is in no library folder now, if it has a place: else nothing could be done about it. */
   const rows = $derived(
     [...$hiddenBooks]
@@ -27,7 +33,7 @@
         id,
         book: $library.books[id] as Book | undefined,
         title: $library.books[id]?.title ?? $knownTitles[id]?.title ?? 'Unknown book',
-        author: $indexEntries[id]?.meta.author ?? $knownTitles[id]?.author ?? '',
+        about: about(id),
       }))
       .sort((a, b) => naturalCompare(a.title, b.title)),
   );
@@ -39,6 +45,7 @@
 
   async function show(on: boolean): Promise<void> {
     choosing = on;
+    if (on) justHidden.set(null); // its bar would lie on the button here
     query = '';
     chosen = [];
     error = '';
@@ -97,9 +104,14 @@
       {#each toChoose as book (book.id)}
         <li>
           <label class="series-row">
-            <input type="checkbox" value={book.id} bind:group={chosen} />
+            <!-- Not `bind:group`: that forgets what a search has taken off the screen. -->
+            <input
+              type="checkbox"
+              checked={chosen.includes(book.id)}
+              onchange={(e) => (chosen = e.currentTarget.checked ? [...chosen, book.id] : chosen.filter((id) => id !== book.id))}
+            />
             <CoverArt bookId={book.id} title={book.title} ebook={isEbook(book)} class="row-cover" />
-            <span class="row-text">{book.title}{#if $indexEntries[book.id]?.meta.author}<small>{$indexEntries[book.id]!.meta.author}</small>{/if}</span>
+            <span class="row-text">{book.title}{#if about(book.id)}<small>{about(book.id)}</small>{/if}</span>
           </label>
         </li>
       {:else}
@@ -115,12 +127,12 @@
     <p class="dim">Hidden books don't show in Home, Library, Series, search or suggestions, on any of your devices. Their files stay in Google Drive, and Bard keeps your place, bookmarks and edits.</p>
     {#if rows.length === 0}<p class="notice">No books are hidden.</p>{/if}
     <ul class="series-rows">
-      {#each rows as { id, book, title, author } (id)}
+      {#each rows as { id, book, title, about } (id)}
         <li class="series-row">
           {#if book}
             <button class="to-details" aria-label={`Details of ${title}`} onclick={() => detailsOf.set(id)}>
               <CoverArt bookId={id} {title} ebook={isEbook(book)} class="row-cover" />
-              <span class="row-text">{title}{#if author}<small>{author}</small>{/if}</span>
+              <span class="row-text">{title}{#if about}<small>{about}</small>{/if}</span>
             </button>
           {:else}
             <span class="row-text">{title}<small>Not in your library folders now</small></span>
