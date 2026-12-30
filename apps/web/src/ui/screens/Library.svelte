@@ -51,6 +51,13 @@ let query = $state('');
 let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 let refreshing = $state(false);
 
+// Home and Library are one component that stays: what was chosen before is not what the address asks for now.
+$effect.pre(() => {
+  if (!asked) return;
+  filterOverride = null;
+  query = '';
+});
+
 /** Plan 4.1 Task 6: with one kind of book there is nothing to choose, and a choice made before counts as All. */
 const bothKinds = $derived.by(() => {
   const books = Object.values($library.books);

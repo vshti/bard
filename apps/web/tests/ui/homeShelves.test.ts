@@ -38,6 +38,19 @@ describe('home shelves', () => {
     expect(shelvesOf(state([rec('frost', 9, true), rec('thaw', 9, true)])).next).toBeUndefined();
   });
 
+  it('books without a number are no series to go on with, and hundreds of them take no time', () => {
+    expect(shelvesOf(state([rec('ash', 9, true)])).next).toBeUndefined();
+    const s = state([], ({ library: l }) => {
+      for (let i = 0; i < 1500; i++) {
+        l.books[`f${i}`] = { ...l.books.ash!, id: `f${i}`, title: `Tale ${i}`, seriesId: 'ember' };
+        l.series.ember!.bookIds.push(`f${i}`);
+      }
+    });
+    const before = performance.now();
+    homeShelves(s, undefined, 'today');
+    expect(performance.now() - before).toBeLessThan(500);
+  });
+
   it('next is of the kind that was finished, and can be opened', () => {
     const withEbooks = (s: LibraryState): void => {
       for (const b of [ebook('e1', 1), ebook('e2', 2), ebook('e3', 3)]) {
@@ -78,7 +91,8 @@ describe('home shelves', () => {
     expect(fresh).not.toEqual(shelvesOf(s, undefined, 'tomorrow').fresh);
     const days = Array.from({ length: 40 }, (_, i) => shelvesOf(s, undefined, `day ${i}`).fresh!).flat();
     expect(days).toContain('frost');
-    for (const later of ['thaw', 'flame', 'ash']) expect(days).not.toContain(later);
+    expect(days).toContain('ash'); // it has no number, so it may only share the folder
+    for (const later of ['thaw', 'flame']) expect(days).not.toContain(later);
   });
 
   it('finished: the last first; a shelf without books is not there', () => {

@@ -41,6 +41,9 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
   const isUnderWay = (b: Book): boolean => !isFinished(b) && (progress[b.id]?.bookPositionMs ?? 0) > 0;
   const isNew = (b: Book): boolean => !isFinished(b) && !isUnderWay(b);
   const usedAt = (b: Book): string => progress[b.id]?.updatedAt ?? '';
+  /** The numbered books of each series in their order, sorted once: a folder may hold hundreds. The rest may only share a folder. */
+  const numbered = new Map<string, Book[]>();
+  for (const id of Object.keys(library.series)) numbered.set(id, orderedSeriesBooks(library, id).filter((b) => b.seriesIndex !== null));
   const lastFirst = (a: Book, b: Book): number => (usedAt(a) < usedAt(b) ? 1 : usedAt(a) > usedAt(b) ? -1 : 0);
 
   const placed = new Set<string>(hero === undefined ? [] : [hero]);
@@ -55,8 +58,7 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
 
   /** After the book of a series that was finished last, the next of its kind, unless another of them is under way. */
   const next: Array<{ book: Book; after: Book }> = [];
-  for (const id of Object.keys(library.series)) {
-    const books = orderedSeriesBooks(library, id);
+  for (const books of numbered.values()) {
     const last = books.filter(isFinished).sort(lastFirst)[0];
     if (!last) continue;
     const kind = books.filter((b) => isEbook(b) === isEbook(last));
@@ -66,18 +68,19 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
   }
   const nextBooks = take(next.sort((a, b) => lastFirst(a.after, b.after)).map((n) => n.book));
 
-  const added = take(all.filter((b) => isNew(b) && canOpen(b)).sort((a, b) => addedAt(b) - addedAt(a)));
+  const open = all.filter((b) => isNew(b) && canOpen(b)).map((book) => ({ book, at: addedAt(book) }));
+  const added = take(open.sort((a, b) => b.at - a.at).map(({ book }) => book));
 
-  /** Of a series only its first book, and none where one was begun. */
-  const isEntry = (b: Book): boolean => {
-    if (b.seriesId === null) return true;
-    const kind = orderedSeriesBooks(library, b.seriesId).filter((o) => isEbook(o) === isEbook(b));
-    return kind[0]?.id === b.id && kind.every(isNew);
-  };
+  /** Of a numbered series only the first book, and none where one was begun. */
+  const entries = new Set<string>();
+  for (const books of numbered.values()) {
+    for (const kind of [books.filter(isEbook), books.filter((b) => !isEbook(b))]) if (kind[0] && kind.every(isNew)) entries.add(kind[0].id);
+  }
+  const isEntry = (b: Book): boolean => b.seriesId === null || b.seriesIndex === null || entries.has(b.id);
   const fresh = take(
-    all
-      .filter((b) => !placed.has(b.id) && isNew(b) && canOpen(b) && isEntry(b))
-      .map((book) => ({ book, lot: lotOf(book.id, today) }))
+    open
+      .filter(({ book }) => !placed.has(book.id) && isEntry(book))
+      .map(({ book }) => ({ book, lot: lotOf(book.id, today) }))
       .sort((a, b) => a.lot - b.lot)
       .map(({ book }) => book),
   );

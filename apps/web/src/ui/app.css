@@ -745,7 +745,7 @@ select {
   color: var(--text);
 }
 
-.shelf-turn button:disabled {
+.shelf-turn button[aria-disabled='true'] {
   opacity: 0.3;
 }
 
@@ -762,6 +762,15 @@ select {
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+}
+
+.shelf-row .tile-sub {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 
 .shelf-row > .tile {

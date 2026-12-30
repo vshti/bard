@@ -237,7 +237,7 @@ describe('Home and Library', () => {
     const reading = screen.getByRole('region', { name: 'Also in progress' });
     expect(within(reading).getByRole('button', { name: /^The Lantern Road,/ })).toHaveTextContent('59m left');
     const added = screen.getByRole('region', { name: 'Recently added' });
-    expect(within(added).getByRole('button', { name: /^Book 1 - Kindling, Not started/ })).toHaveTextContent('R. Ember');
+    expect(within(added).getByRole('button', { name: /^Book 1 - Kindling, R. Ember, Not started/ })).toHaveTextContent('R. Ember');
     expect(screen.queryByRole('button', { name: /^Book 1 - Frost,/ })).toBeNull(); // it is the hero
     expect(screen.queryByRole('button', { name: /Open series The Ember Trilogy/ })).toBeNull();
     home.unmount();
@@ -259,7 +259,12 @@ it('the address can ask for the books that were not begun, and another filter ca
   expect(screen.queryByRole('button', { name: /^The Lantern Road,/ })).toBeNull();
   await rerender({ mode: 'library', asked: undefined }); // the menu's Library
   expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  await fireEvent.click(screen.getByRole('button', { name: 'Finished' }));
+  await search('frost');
+  await rerender({ mode: 'home', asked: undefined });
   await rerender({ mode: 'library', asked: 'notStarted' });
+  expect(screen.getByRole('button', { name: 'Not started' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('searchbox')).toHaveValue('');
   await fireEvent.click(screen.getByRole('button', { name: 'Finished' }));
   expect(screen.getByRole('button', { name: 'Finished' })).toHaveAttribute('aria-pressed', 'true');
 });

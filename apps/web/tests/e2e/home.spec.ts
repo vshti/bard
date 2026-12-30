@@ -32,9 +32,9 @@ test('with a mouse, arrows bring the rest of a shelf', async ({ page }, info) =>
     await expect(more).toBeHidden(); // a finger does it
     return;
   }
-  await expect(added.getByRole('button', { name: 'Back: Recently added' })).toBeDisabled();
+  await expect(added.getByRole('button', { name: 'Back: Recently added' })).toHaveAttribute('aria-disabled', 'true');
   await more.click();
-  await expect(more).toBeDisabled();
+  await expect(more).toHaveAttribute('aria-disabled', 'true');
   await expect(added.locator('.tile').last()).toBeInViewport({ ratio: 1 });
   await added.getByRole('button', { name: 'Back: Recently added' }).click();
   await expect(added.locator('.tile').first()).toBeInViewport({ ratio: 1 });

@@ -18,9 +18,11 @@
     after = row.scrollLeft + row.clientWidth < row.scrollWidth - 1;
   }
 
+  /** The shelf is made anew with every place that is saved, mostly with the same books. */
+  const ids = $derived(shelf.books.map((b) => b.book.id).join());
   $effect(() => {
     if (!row) return;
-    void shelf.books.length;
+    void ids;
     look();
     if (typeof ResizeObserver === 'undefined') return;
     // Covers change the width of what is in the row.
@@ -34,7 +36,8 @@
     if (!row) return;
     const tiles = [...row.children] as HTMLElement[];
     const start = tiles[0]?.offsetLeft ?? 0;
-    const { scrollLeft, clientWidth } = row;
+    const { scrollLeft } = row;
+    const clientWidth = row.clientWidth - start; // the first tile stands that far in
     const lefts = tiles.map((t) => t.offsetLeft - start);
     const to =
       way === 1
@@ -52,8 +55,8 @@
     {#if shelf.all}<a class="shelf-all" href={shelf.all} aria-label={`See all: ${shelf.title}`}>See all</a>{/if}
     {#if before || after}
       <span class={['shelf-turn', $eInk && 'always']}>
-        <button aria-label={`Back: ${shelf.title}`} disabled={!before} onclick={() => turn(-1)}><Icon name="chevron-left" size={18} /></button>
-        <button aria-label={`More: ${shelf.title}`} disabled={!after} onclick={() => turn(1)}><Icon name="chevron-right" size={18} /></button>
+        <button aria-label={`Back: ${shelf.title}`} aria-disabled={!before} onclick={() => turn(-1)}><Icon name="chevron-left" size={18} /></button>
+        <button aria-label={`More: ${shelf.title}`} aria-disabled={!after} onclick={() => turn(1)}><Icon name="chevron-right" size={18} /></button>
       </span>
     {/if}
   </header>
