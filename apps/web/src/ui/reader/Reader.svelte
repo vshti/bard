@@ -14,14 +14,16 @@
   import { pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
   import type { FilePlace } from '../../core/sync/place';
   import ReadListen from '../components/ReadListen.svelte';
+  import HardcoverMark from '../components/hardcover/HardcoverMark.svelte';
   import Sheet from '../components/Sheet.svelte';
   import { dropLeftStep, historyStep } from '../historyStep';
+  import { syncSigns } from '../stores/syncSigns';
   import { clearDue, clearEvery, appDark, eInk, isEInk } from '../stores/eInk';
   import { readerTakesKeys } from '../pageKeys';
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition } from './position';
-  import { authState, getAppContext, indexEntries, library, libraryStatus, noteUse, type Bookmark } from '../stores/app';
+  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, createBookView, Shown, Why } from './bookView';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import ScreenClearer from './ScreenClearer.svelte';
@@ -306,8 +308,10 @@
 
   // One step for all of them: from a word's sheet to its picture and back is no way of its own.
   const isCovered = $derived(layer !== null);
+  /** Sheets of the app's own, opened from here: the page keeps still under them too. */
+  const hasOver = $derived($detailsOf !== null || $editingBookId !== null || $statusOf !== null);
   $effect(() => {
-    readerTakesKeys.set(!isCovered);
+    readerTakesKeys.set(!isCovered && !hasOver);
     return () => readerTakesKeys.set(false);
   });
   $effect(() => (isCovered ? historyStep(STEP, () => (layer = null)) : undefined));
@@ -642,7 +646,7 @@
    */
   let deafUntil = 0;
   const swallowTap = (): void => void (deafUntil = performance.now() + 400);
-  $effect(() => (layer ? swallowTap : undefined));
+  $effect(() => (layer || hasOver ? swallowTap : undefined));
 
   function onTap(zone: 'left' | 'middle' | 'right'): void {
     if (zone === 'middle') controls = !controls;
@@ -667,7 +671,7 @@
       return closePicture();
     } // the sheets do it themselves
     // A question over the reader, such as the one about two places.
-    if (layer || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (layer || hasOver || document.querySelector('.conflict') || (e.target as Element | null)?.closest?.('[aria-modal="true"]') || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     // Around the page, some keys have a use of their own.
     const at = (e.target as Element | null)?.closest?.('button, a, input');
     const isBar = at?.matches('[type="range"]') && [' ', 'p', 'Escape'].includes(e.key);
@@ -990,6 +994,11 @@
   {#snippet pinned(place: string)}
     <button class={['reader-icon', place, pane ? 'on' : '']} aria-label="Pinned pages" aria-pressed={pane} onclick={togglePane}><Icon name="pin" size={22} /></button>
   {/snippet}
+  <!-- Where the title stands: in the head, or at the foot when Read and Listen are in the head. -->
+  {#snippet about()}
+    {#if book}<button class="reader-title" aria-label={`Details of ${title}${$syncSigns[bookId] ? `, ${$syncSigns[bookId]!.text}` : ''}`} aria-haspopup="dialog" onclick={() => detailsOf.set(bookId)}><span class="reader-name">{title}</span><HardcoverMark {bookId} silent /><Icon name="info" size={18} /></button>
+    {:else}<span class="reader-title"><span class="reader-name">{title}</span></span>{/if}
+  {/snippet}
   {#if controls}
     <header class={['reader-head', isNarrated ? 'narrated' : '']}>
       <div class="reader-head-start">
@@ -1000,7 +1009,7 @@
       {#if isNarrated}
         <ReadListen mode="read" busy={waits || said.status === 'getting'} onListen={() => void listen()} />
       {:else}
-        <span class="reader-title">{title}</span>
+        {@render about()}
       {/if}
       <div class="reader-head-end">
         {#if opened && isNarrated && !sides.left}<button class="reader-icon" aria-label="Search" aria-haspopup="dialog" onclick={() => (layer = 'search')}><Icon name="search" size={22} /></button>{/if}
@@ -1050,7 +1059,7 @@
       {/snippet}
       {#if controls}
         <footer class="reader-foot">
-          {#if isNarrated}<span class="reader-title wide">{title}</span>{:else}{@render back()}{/if}
+          {#if isNarrated}{@render about()}{:else}{@render back()}{/if}
           <div class="reader-line">{#if isNarrated && (isAway || backTo)}{@render back()}{:else}<span>{leftText}</span>{/if}<span>{position.percent}% of book</span></div>
           <div class="reader-progress" role="progressbar" aria-label="Read" aria-valuenow={position.percent} aria-valuemin="0" aria-valuemax="100">
             <div style:width={`${position.exact}%`}></div>

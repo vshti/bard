@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { openAndShow, placeMs } from '../stores/app';
+import { detailsOf, openAndShow, placeMs } from '../stores/app';
 import { isEbook } from '../../core/types';
 import { progressOf, readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
@@ -59,6 +59,10 @@ function resume(): Promise<void> {
 }
 </script>
 
+{#snippet more()}
+  <button class="hero-more" onclick={() => detailsOf.set(book.id)}><Icon name="info" size={16} /> Details</button>
+{/snippet}
+
 <section class="hero" aria-label={ebook ? 'Continue reading' : 'Continue listening'}>
   <button class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
     <CoverArt bookId={book.id} title={book.title} {ebook} class="hero-art" />
@@ -75,9 +79,13 @@ function resume(): Promise<void> {
       <div class="hero-both">
         <button class="hero-play" onclick={() => openAndShow(book, { as: 'read' })}><Icon name="book" size={16} /> Read</button>
         <button class="hero-play" onclick={() => openAndShow(book, { as: 'listen' })}><Icon name="headphones" size={16} /> Listen</button>
+        {@render more()}
       </div>
     {:else}
-      <button class="hero-play" onclick={resume}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : 'Resume'}</button>
+      <div class="hero-both">
+        <button class="hero-play" onclick={resume}><Icon name={ebook ? 'book' : 'play'} size={16} /> {ebook ? 'Read' : 'Resume'}</button>
+        {@render more()}
+      </div>
     {/if}
   </div>
 </section>

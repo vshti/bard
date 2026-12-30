@@ -14,6 +14,7 @@
   import { tick } from 'svelte';
   import { holdBackKey, panelDrag } from '../gestures/panelDrag';
   import { openLayer } from '../openLayers';
+  import { isWide } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
 
   let {
@@ -21,6 +22,7 @@
     title = '',
     aside = '',
     clear = false,
+    side = false,
     onClose = undefined,
     children,
   }: {
@@ -30,6 +32,8 @@
     aside?: string;
     /** What is behind it can be seen: it changes with what is chosen here. */
     clear?: boolean;
+    /** Plan 7: on a wide window it stands at the right side, as high as the window. */
+    side?: boolean;
     onClose?: () => void;
     children?: import('svelte').Snippet;
   } = $props();
@@ -37,7 +41,8 @@
   let panel = $state<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
 
-  const drag = panelDrag('down', () => onClose);
+  const atSide = $derived(side && $isWide);
+  const drag = $derived(panelDrag(atSide ? 'right' : 'down', () => onClose));
   /** Every other way to close it. */
   function close(): void {
     if (!drag.closing()) onClose?.();
@@ -82,6 +87,7 @@
     if (e.key === 'Escape') {
       // It only drops the character being composed. Safari marks that by 229 alone.
       if (e.isComposing || e.keyCode === 229) return;
+      e.preventDefault(); // or the reader, which hears it after this, closes too
       close();
       return;
     }
@@ -105,7 +111,7 @@
 
 {#if open}
   <div class={['sheet-backdrop', clear ? 'clear' : '']} onclick={close} aria-hidden="true" {@attach drag.backdrop}></div>
-  <div class={['sheet', clear ? 'clear' : '']} role="dialog" aria-modal="true" aria-label={title} bind:this={panel} {@attach drag.panel}>
+  <div class={['sheet', clear ? 'clear' : '', atSide && 'side']} role="dialog" aria-modal="true" aria-label={title} bind:this={panel} {@attach drag.panel}>
     <header class="sheet-head" {@attach drag.handle}>
       <h2 class="sheet-title">{title}</h2>
       {#if aside}<span class="sheet-aside">{aside}</span>{/if}

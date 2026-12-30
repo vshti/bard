@@ -34,6 +34,13 @@
   }
 
   $effect(() => (open ? openLayer(() => onClose?.()) : undefined));
+  // A line that comes late, such as a download's size, must not push the last ones out of the window.
+  $effect(() => {
+    if (!panel || typeof ResizeObserver === 'undefined') return;
+    const sized = new ResizeObserver(measure);
+    sized.observe(panel);
+    return () => sized.disconnect();
+  });
 
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;

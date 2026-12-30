@@ -9,6 +9,7 @@
     controllerState,
     downloadStates,
     downloadedIds,
+    detailsOf,
     editingBookId,
     formatBytes,
     getAppContext,
@@ -19,7 +20,6 @@
     progressByBook,
     statusOf,
     type Book,
-    type DriveNode,
     type Series,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
@@ -44,7 +44,6 @@
     onClose?: () => void;
   } = $props();
 
-  let drivePath = $state('—');
   /** Of an ebook, until Drive has said it: null. */
   let textBytes = $state<number | null>(null);
 
@@ -54,35 +53,10 @@
     $library && series !== undefined && (getAppContext()?.services.canMerge(series.id, book?.id) ?? false),
   );
 
-  function findPath(root: DriveNode, id: string): string[] | null {
-    if (root.id === id) return [root.name];
-    for (const child of root.children ?? []) {
-      const sub = findPath(child, id);
-      if (sub) return [root.name, ...sub];
-    }
-    return null;
-  }
-
   onMount(async () => {
     const ctx = getAppContext();
     if (!ctx || book === undefined) return;
-    if (isEbook(book)) {
-      if (!downloaded && $platformHas.downloads) textBytes = (await ctx.reading?.sizeOf(book.id).catch(() => null)) ?? null;
-      return;
-    }
-    try {
-      const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
-      const isOld = (tree: DriveNode): boolean => old.includes(tree.id);
-      // Of a folder that is gone, only where nothing else has the book.
-      for (const tree of [...trees.filter((t) => !isOld(t)), ...trees.filter(isOld)]) {
-        const path = findPath(tree, book.id);
-        if (!path) continue;
-        drivePath = path.join(' / ');
-        break;
-      }
-    } catch {
-      // The cached trees are best-effort; the path stays "—".
-    }
+    if (isEbook(book) && !downloaded && $platformHas.downloads) textBytes = (await ctx.reading?.sizeOf(book.id).catch(() => null)) ?? null;
   });
 
   /**
@@ -132,6 +106,13 @@
     editingBookId.set(id);
   }
 
+  /** Plan 7. The menu goes first, as in `edit`. */
+  async function showDetails(id: string): Promise<void> {
+    onClose?.();
+    await tick();
+    detailsOf.set(id);
+  }
+
   /** Plan 5. The menu goes first, as in `edit`. */
   async function showStatus(id: string): Promise<void> {
     onClose?.();
@@ -170,17 +151,6 @@
   }
 
   // ---- derived detail lines -------------------------------------------------
-  const totalSize = $derived(book ? book.parts.reduce((sum, p) => sum + p.size, 0) : 0);
-  const fileCountText = $derived(
-    book ? `${book.parts.length} ${book.parts.length === 1 ? 'file' : 'files'}` : '',
-  );
-  const metadataSource = $derived(
-    book?.sidecars.metadataJson !== undefined
-      ? 'metadata.json'
-      : book?.sidecars.opf !== undefined
-        ? 'metadata.opf'
-        : 'filename',
-  );
   const seriesCountText = $derived(
     series ? `${series.bookIds.length} ${series.bookIds.length === 1 ? 'book' : 'books'}` : '',
   );
@@ -219,6 +189,7 @@
 {/snippet}
 
 {#snippet editItem(id: string)}
+  <button class="bm-item" onclick={() => void showDetails(id)}><span class="bm-icon"><Icon name="info" size={18} /></span>Details</button>
   {#if getAppContext()?.hardcover}
     <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="bookmark" size={18} /></span>Reading status <HardcoverMark bookId={id} words class="bm-mark" /></button>
   {/if}
@@ -289,17 +260,6 @@
     </button>
     {#if overrideError}
       <p class="notice error" role="alert">{overrideError}</p>
-    {/if}
-    {#if book}
-      <details class="bm-more">
-        <summary><Icon name="info" size={16} /> Details</summary>
-        <dl class="bm-details">
-          <div class="bm-row"><dt>Drive path</dt><dd>{drivePath}</dd></div>
-          <div class="bm-row"><dt>Files</dt><dd>{fileCountText}</dd></div>
-          <div class="bm-row"><dt>Size</dt><dd>{formatBytes(totalSize)}</dd></div>
-          <div class="bm-row"><dt>Metadata</dt><dd>{metadataSource}</dd></div>
-        </dl>
-      </details>
     {/if}
   {/if}
 </nav>

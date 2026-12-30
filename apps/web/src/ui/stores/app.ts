@@ -148,6 +148,8 @@ export const bookmarksRev: Writable<number> = writable(0);
 export const volumeRev: Writable<number> = writable(0);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
+/** Plan 7: the book whose details are open. */
+export const detailsOf: Writable<string | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
