@@ -465,7 +465,15 @@
     }
   }
 
-  const mark = (): void => view?.speak(look.voiceMark ? (said.sentence?.place ?? null) : null, said.sentence?.units);
+  function mark(): void {
+    // Not on a page that is only looked at: all of it would be faint.
+    const dim = drawn.voiceDim && said.playing && !isAway;
+    view?.speak(look.voiceMark || dim ? (said.sentence?.place ?? null) : null, said.sentence?.units, dim);
+  }
+  $effect(() => {
+    void isAway;
+    untrack(mark);
+  });
 
   /** To the page that is spoken, unless the reader looks at another one, or nobody looks. */
   function follow(wentOn = false): void {

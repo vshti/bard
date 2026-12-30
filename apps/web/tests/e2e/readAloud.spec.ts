@@ -110,3 +110,29 @@ test('Play on headphones starts on the page that is open', async ({ page }) => {
   await expect.poll(async () => (await marked(page)).length).toBeGreaterThan(5);
   expect(shown).toContain((await marked(page)).replace(/\s+/g, ' ').trim().slice(0, 12));
 });
+
+test('dims the rest of the page around the spoken sentence, in its own colours', async ({ page }) => {
+  /** What the words around the sentence are drawn with. */
+  const heading = (): Promise<string> =>
+    page.evaluate(() => {
+      const pager = document.querySelector('.reader-page foliate-paginator') as unknown as { getContents(): Array<{ doc: Document }> };
+      const el = pager.getContents()[0]?.doc?.querySelector('h1,h2');
+      return el ? el.ownerDocument.defaultView!.getComputedStyle(el).color : '';
+    });
+  const bright = await heading();
+  await showBars(page);
+  await button(page, 'How the page looks').click();
+  await page.getByRole('tab', { name: 'Colours' }).click();
+  await page.getByRole('switch', { name: 'Dim the rest of the page' }).click();
+    await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await button(page, 'Play narration').click();
+  // The map before the first chapter has no voice.
+  await expect.poll(() => marked(page)).not.toBe('');
+  await expect.poll(heading).toMatch(/^color\(/);
+  expect(await heading()).not.toBe(bright);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/dim-${page.viewportSize()!.width}.png` });
+  await button(page, 'Pause narration').click();
+  await expect.poll(heading).toBe(bright);
+  expect(await marked(page)).not.toBe('');
+});

@@ -14,6 +14,10 @@ export interface Look {
   invert: boolean;
   /** The sentence that is spoken shows (plan 4.3). */
   voiceMark: boolean;
+  /** By a shade behind it, or by the colour of its words (plan 6.2). */
+  voiceColour: 'shade' | 'text';
+  /** While it speaks, the rest of the page is faint. */
+  voiceDim: boolean;
 
   /** Pixels. */
   size: number;
@@ -116,9 +120,13 @@ export interface Drawn extends Look {
 }
 export function draw(look: Look, { prefersDark = true, themes = [] as Theme[], own = [] as OwnFamily[], eInk = false } = {}): Drawn {
   // What was chosen for another screen stays stored.
-  if (eInk) return { ...look, animate: false, bookColours: false, invert: false, lineOpacity: 1, eInk, own, ...inkPalette(look.inkNight) };
+  if (eInk) return { ...look, animate: false, bookColours: false, invert: false, lineOpacity: 1, voiceColour: 'shade', voiceDim: false, eInk, own, ...inkPalette(look.inkNight) };
   return { ...look, eInk, own, ...paletteNow(themeOf(look.theme, themes), isNight(look.mode, prefersDark)) };
 }
+
+/** So much of its colour a faint word keeps: it can be read by who looks for it. */
+const DIM_PERCENT = 40;
+const words = (colour: string): string => `color:${colour};-webkit-text-fill-color:${colour}`;
 
 /** Drawings and formulas keep what they are drawn with. */
 const NOT_TEXT = 'svg,svg *,math,math *';
@@ -143,6 +151,16 @@ ${HEADINGS},caption,figcaption,th{text-align:start}
 img{max-width:100%}
 small,sup,sub{font-size:max(var(--bard-least,0px),.83em)}
 `;
+  // The sentence in the page's own colours, on its ground: in a book that keeps its colours there may be boxes of others.
+  // Not by a mark on the rest: a browser leaves the hyphens it makes out of that.
+  const faint = `color-mix(in srgb,${c.fg} ${DIM_PERCENT}%,${c.bg})`;
+  const isText = l.voiceMark && l.voiceColour === 'text';
+  const spoken = l.eInk
+    ? 'text-decoration:underline 2px'
+    : [
+        isText && words(c.acc),
+        l.voiceMark && !isText && `background-color:color-mix(in srgb,${c.acc} 30%,${c.bg})`,
+      ].filter(Boolean).join(';');
   const colours = l.bookColours
     ? ''
     : `body *:not(${NOT_TEXT}){color:inherit !important;background:none !important;text-shadow:none !important;-webkit-text-fill-color:currentcolor !important;border-color:currentcolor !important}
@@ -177,7 +195,9 @@ ${changed.join('\n')}
 a[href],a[data-bard-outside]{color:${c.acc} !important;-webkit-text-fill-color:${c.acc} !important;cursor:pointer}
 *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
 ${l.eInk ? 'a[href],a[data-bard-outside]{text-decoration:underline !important}' : ''}
-::highlight(bard-spoken){${l.eInk ? 'text-decoration:underline 2px' : `background-color:color-mix(in srgb,${c.acc} 30%,${c.bg})`}}
+${l.voiceMark ? `::highlight(bard-spoken){${spoken}}` : ''}
+${l.voiceDim && !isText ? `html[data-bard-dim]::highlight(bard-spoken),html[data-bard-dim] *::highlight(bard-spoken){${words(c.fg)}${l.voiceMark ? '' : `;background-color:${c.bg}`}}` : ''}
+${l.voiceDim ? `html[data-bard-dim],html[data-bard-dim] ${l.bookColours ? `body *:not(${NOT_TEXT})` : 'body a'}{color:${faint} !important;-webkit-text-fill-color:${faint} !important}` : ''}
 ::highlight(bard-found){background-color:${c.acc};color:${c.on}}
 `;
   return [before, after];
@@ -232,7 +252,7 @@ const reducedMotion = (): boolean => globalThis.matchMedia?.('(prefers-reduced-m
 
 export function defaultLook(): Look {
   return {
-    mode: 'dark', theme: 'bard', bookColours: false, inkNight: false, invert: false, voiceMark: true,
+    mode: 'dark', theme: 'bard', bookColours: false, inkNight: false, invert: false, voiceMark: true, voiceColour: 'shade', voiceDim: false,
     size: 18, least: 8, weight: 400, font: 'book', code: 'device',
     lines: 1.6, paragraph: null, indent: null, words: 0, letters: 0, align: 'even', hyphens: true,
     top: 64, bottom: 44, left: 26, right: 26, columns: 2, gap: 52, columnWidth: null, columnHeight: 3000,
@@ -246,7 +266,7 @@ export function defaultLook(): Look {
 export const TABS = {
   font: ['size', 'least', 'weight', 'font', 'code'],
   layout: ['lines', 'paragraph', 'indent', 'words', 'letters', 'align', 'hyphens', 'top', 'bottom', 'left', 'right', 'columns', 'gap', 'columnWidth', 'columnHeight'],
-  colours: ['mode', 'theme', 'bookColours', 'inkNight', 'invert', 'voiceMark'],
+  colours: ['mode', 'theme', 'bookColours', 'inkNight', 'invert', 'voiceMark', 'voiceColour', 'voiceDim'],
   page: ['flow', 'animate', 'hideScrollbar', 'tapTurns', 'swipeTurns', 'bothForward', 'swapSides', 'head', 'progress', 'pagesLeft', 'timeLeft', 'clock', 'battery', 'bar', 'lineSize', 'lineOpacity', 'awake'],
 } satisfies Record<string, Array<keyof Look>>;
 export type Tab = keyof typeof TABS;
@@ -257,6 +277,7 @@ export function resetTab(look: Look, tab: Tab): Look {
 
 const CHOICES: { [K in keyof Look]?: ReadonlyArray<Look[K]> } = {
   mode: ['light', 'dark', 'auto'],
+  voiceColour: ['shade', 'text'],
   align: ['even', 'left'],
   flow: ['pages', 'scrolling'],
   progress: ['off', 'page', 'percent'],

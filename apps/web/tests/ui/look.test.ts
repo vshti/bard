@@ -167,6 +167,27 @@ describe("the book's own style sheets follow it", () => {
   it.each(['p{font-size:1.2em}', 'h1{text-align:center}', 'p.first-letter{color:red}', 'p{margin:14px}', 'p{font-size:120%}', 'p{font-size:0%}', 'p{font-size:.0em}'])('%s stays', (css) => expect(seen(css)).toBe(css.replace(/\s+/g, '')));
 });
 
+describe('the spoken sentence (plan 6.2)', () => {
+  const css = (change: Partial<ReturnType<typeof look>>, eInk = false): string => chapterStyles(draw(look(change), { eInk }), '')[1];
+  it('shaded, coloured or plain, and the rest faint only when asked for', () => {
+    expect(css({})).toMatch(/bard-spoken\)\{background-color/);
+    expect(css({ voiceColour: 'text' })).toMatch(/bard-spoken\)\{color:#/);
+    expect(css({ voiceMark: false })).not.toContain('bard-spoken');
+    expect(css({})).not.toContain('bard-dim');
+    // Paused, the marked sentence stays as it is without dimming.
+    expect(css({ voiceDim: true })).toMatch(/\n::highlight\(bard-spoken\)\{background-color:[^}]*\}\nhtml\[data-bard-dim\]::highlight/);
+    expect(css({ voiceDim: true, voiceMark: false })).toMatch(/data-bard-dim\] \*::highlight\(bard-spoken\)\{color:#\w+;[^}]*;background-color:#/);
+    expect(css({ voiceDim: true })).toMatch(/html\[data-bard-dim\] body a\{color:color-mix/);
+    // The book's own colours stand on every element.
+    expect(css({ voiceDim: true, bookColours: true })).toMatch(/html\[data-bard-dim\] body \*/);
+  });
+  it('an e-ink screen has a line, and no faint words', () => {
+    const ink = css({ voiceColour: 'text', voiceDim: true }, true);
+    expect(ink).toContain('::highlight(bard-spoken){text-decoration:underline 2px}');
+    expect(ink).not.toContain('bard-dim');
+  });
+});
+
 describe('on an e-ink screen (plan 4b)', () => {
   it('black on white whatever was chosen, or the other way round, and that choice stays', () => {
     const mine = look({ theme: 'sepia', animate: true, bookColours: true, lineOpacity: 0.4 });

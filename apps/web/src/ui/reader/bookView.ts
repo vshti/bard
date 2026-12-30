@@ -51,8 +51,8 @@ export interface BookView {
   mark(p: TextPlace | null, length?: number): void;
   /** A word was held. */
   onWord(cb: (w: HeldWord) => void): void;
-  /** Marks what is spoken, on whatever page it is, until told otherwise. */
-  speak(p: TextPlace | null, length?: number): void;
+  /** Marks what is spoken, on whatever page it is, until told otherwise. `dim`: the rest of its chapter is faint. */
+  speak(p: TextPlace | null, length?: number, dim?: boolean): void;
   /** Tells now of a turn that still moves, and of a scroll that has only just ended. */
   settle(): void;
   onShown(cb: (s: Shown, why: Why) => void): void;
@@ -412,7 +412,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       listenToHolds(doc, index);
       listenToPulls(doc);
     }
-    if (spoken?.place.chapter === index) paint('bard-spoken', spoken.place, spoken.length);
+    if (spoken?.place.chapter === index) paintSpoken();
   };
 
   // ---- marks --------------------------------------------------------------------
@@ -423,20 +423,27 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     marked?.highlights?.delete('bard-found');
     marked = null;
   }
-  let spoken: { place: TextPlace; length: number } | null = null;
+  let spoken: { place: TextPlace; length: number; dim: boolean } | null = null;
   let spokenOn: Highlights | null = null;
 
   /** Null where the chapter isn't shown, or the browser knows no marks. */
   function paint(name: 'bard-found' | 'bard-spoken', p: TextPlace, length: number): Highlights | null {
     const doc = pager.getContents().find((c) => c.index === p.chapter)?.doc;
-    const view = doc?.defaultView as (Window & { CSS?: Highlights; Highlight?: new (r: Range) => unknown }) | null | undefined;
+    const view = doc?.defaultView as (Window & { CSS?: Highlights; Highlight?: new (r: Range) => { priority: number } }) | null | undefined;
     if (!doc?.body || !view?.CSS?.highlights || !view.Highlight) return null;
     const range = rangeAt(doc.body, p.unit);
     const end = rangeAt(doc.body, p.unit + length);
     range.setEnd(end.startContainer, end.startOffset);
-    view.CSS.highlights.set(name, new view.Highlight(range));
-    if (name === 'bard-spoken') spokenOn = view.CSS;
+    const mark = new view.Highlight(range);
+    if (name === 'bard-found') mark.priority = 1; // a word looked up in what is spoken shows
+    view.CSS.highlights.set(name, mark);
     return view.CSS;
+  }
+  function paintSpoken(): void {
+    spokenOn?.highlights?.delete('bard-spoken');
+    spokenOn = spoken && paint('bard-spoken', spoken.place, spoken.length);
+    // Only a chapter that shows which sentence it is.
+    for (const { doc, index } of pager.getContents()) doc?.documentElement?.toggleAttribute('data-bard-dim', !!spokenOn && !!spoken?.dim && index === spoken.place.chapter);
   }
 
   const onMissing = (e: Event): void => {
@@ -515,12 +522,10 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
       clearMark();
       if (p) marked = paint('bard-found', p, length);
     },
-    speak(p, length = 0) {
-      if (spoken && p && spoken.place.chapter === p.chapter && spoken.place.unit === p.unit && spoken.length === length) return;
-      spokenOn?.highlights?.delete('bard-spoken');
-      spokenOn = null;
-      spoken = p && { place: p, length };
-      if (p) paint('bard-spoken', p, length);
+    speak(p, length = 0, dim = false) {
+      if (spoken && p && spoken.place.chapter === p.chapter && spoken.place.unit === p.unit && spoken.length === length && spoken.dim === dim) return;
+      spoken = p && { place: p, length, dim };
+      paintSpoken();
     },
     settle,
     onShown: (cb) => void shownListeners.push(cb),
