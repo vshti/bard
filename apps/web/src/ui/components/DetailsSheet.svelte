@@ -15,6 +15,7 @@
   import { bookStatusText, progressOf } from '../libraryView';
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
+  import { similarBooks, type SimilarBook } from '../similarBooks';
   import { controllerState, coverLooks, detailsOf, editingBookId, getAppContext, indexEntries, library, openAndShow, progressByBook, statusOf } from '../stores/app';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
@@ -57,6 +58,11 @@
     if (!there?.details) return own ? { description: own } : null;
     return own ? { ...there.details, description: own } : there.details;
   });
+  const similar = $derived(
+    hardcover && book
+      ? similarBooks({ library: $library, index: $indexEntries }, book, (bookId) => hardcover.stateOf($links[bookId], undefined).details, (bookId) => $progressByBook[bookId]?.finished ?? false)
+      : null,
+  );
   const isMatched = $derived(!!there?.match);
   $effect(() => {
     if (id !== null && isMatched) void hardcover?.learn(id).catch(() => {}); // what is known of it shows
@@ -136,15 +142,16 @@
   });
 </script>
 
-{#snippet row(name: string, books: Book[])}
+{#snippet row(name: string, books: Array<Pick<SimilarBook, 'book'> & Partial<SimilarBook>>)}
   {#if books.length > 0}
     <section class="details-part" aria-label={name}>
       <h3>{name}</h3>
       <div class="shelf-row">
-        {#each books as b (b.id)}
-          <button class="tile" style:--shape={ownShape($coverLooks[b.id], isEbook(b)).toFixed(4)} onclick={() => void show(b.id)} aria-label={`Details of ${b.title}`}>
+        {#each books as { book: b, shared } (b.id)}
+          <button class="tile" style:--shape={ownShape($coverLooks[b.id], isEbook(b)).toFixed(4)} onclick={() => void show(b.id)} aria-label={`Details of ${b.title}${shared ? `, ${shared.join(', ')}` : ''}`}>
             <CoverArt bookId={b.id} title={b.title} ebook={isEbook(b)} class="cover" />
             <span class="tile-title">{b.title}</span>
+            {#if shared}<span class="tile-shared">{#each shared as word (word)}<span>{word}</span>{/each}</span>{/if}
           </button>
         {/each}
       </div>
@@ -196,8 +203,9 @@
         {#key book.id}<div data-no-drag><BookDetails {details} /></div>{/key}
       {/if}
 
-      {@render row(`More in ${series?.title ?? 'its series'}`, related.series)}
-      {@render row(`More by ${entry?.meta.author ?? ''}`, related.author)}
+      {#if similar}{@render row(similar.by === 'moods' ? 'Similar in mood' : 'Similar genres', similar.books)}{/if}
+      {@render row(`More in ${series?.title ?? 'its series'}`, related.series.map((b) => ({ book: b })))}
+      {@render row(`More by ${entry?.meta.author ?? ''}`, related.author.map((b) => ({ book: b })))}
 
       <section class="details-part" aria-label="About the files">
         <h3>About the files</h3>
