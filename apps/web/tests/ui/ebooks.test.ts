@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/svelte';
 import { get } from 'svelte/store';
 import '@testing-library/jest-dom/vitest';
+import { chosenBooks, EVERYTHING, LIBRARY_ORDER, type LibraryChoice } from '../../src/ui/libraryChoice';
 import {
   DEFAULT_SETTINGS,
   askedHow,
@@ -12,7 +13,6 @@ import {
   coverUrls,
   downloadStates,
   downloadedIds,
-  filterBooks,
   indexEntries,
   library,
   libraryStatus,
@@ -26,7 +26,6 @@ import {
   type Book,
   type ControllerState,
   type IndexEntry,
-  type LibraryFilter,
 } from '../../src/ui/stores/app';
 import { homeShelves } from '../../src/ui/homeShelves';
 import { bookStatusText, seriesCountText, seriesSummary, type LibraryState } from '../../src/ui/libraryView';
@@ -36,6 +35,8 @@ import ChapterDrawer from '../../src/ui/components/player/ChapterDrawer.svelte';
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SeriesScreen from '../../src/ui/screens/Series.svelte';
 import { FLAME, KINDLING, LANTERN, nestedIndex, nestedLibrary, rec } from './nestedFixture';
+import { libraryChoice } from '../../src/ui/stores/libraryChoice';
+beforeEach(() => libraryChoice.set(EVERYTHING));
 
 const NAMES = { plain: 'Paper Compass', narrated: 'Tidewater', locked: 'Glass Orchard', broken: 'Torn Page' } as const;
 
@@ -143,18 +144,18 @@ describe('tiles', () => {
 });
 
 describe('the filter', () => {
-  const titles = (filter: LibraryFilter, query = '') => filterBooks(state(), filter, query).map((b) => b.id);
+  const titles = (choice: Partial<LibraryChoice>, query = '') => chosenBooks({ ...state(), tags: {} }, { ...EVERYTHING, ...choice }, query, LIBRARY_ORDER).map((b) => b.id);
   const EBOOKS = ['plain', 'narrated', 'locked', 'broken'];
 
   it('Audiobooks and Ebooks take the library apart, and All has both', () => {
-    expect(titles('ebooks')).toEqual(EBOOKS);
-    expect(titles('all')).toHaveLength(titles('audiobooks').length + EBOOKS.length);
-    expect(titles('audiobooks').some((id) => EBOOKS.includes(id))).toBe(false);
+    expect(titles({ kind: 'ebooks' })).toEqual(EBOOKS);
+    expect(titles({})).toHaveLength(titles({ kind: 'audiobooks' }).length + EBOOKS.length);
+    expect(titles({ kind: 'audiobooks' }).some((id) => EBOOKS.includes(id))).toBe(false);
   });
 
   it('search finds an ebook by its author', () => {
-    expect(titles('all', 'jonas')).toEqual(['narrated']);
-    expect(titles('ebooks', 'MARLOW')).toEqual(['plain']);
+    expect(titles({}, 'jonas')).toEqual(['narrated']);
+    expect(titles({ kind: 'ebooks' }, 'MARLOW')).toEqual(['plain']);
   });
 
   it('Ebooks shows tall covers, every other list each in its own shape', async () => {
@@ -293,11 +294,11 @@ describe('where ebooks can be read', () => {
   it('Not started, Finished and Downloaded take them in', () => {
     progressByBook.set({ plain: read('plain', 5, true) });
     downloadedIds.set(new Set(['plain']));
-    const ids = (f: LibraryFilter) => filterBooks(state(), f, '').map((b) => b.id);
-    expect(ids('finished')).toEqual(['plain']);
-    expect(ids('notStarted')).toContain('narrated');
-    expect(ids('notStarted')).not.toContain('plain');
-    expect(ids('downloaded')).toEqual(['plain']);
+    const ids = (choice: Partial<LibraryChoice>) => chosenBooks({ ...state(), tags: {} }, { ...EVERYTHING, ...choice }, '', LIBRARY_ORDER).map((b) => b.id);
+    expect(ids({ status: 'finished' })).toEqual(['plain']);
+    expect(ids({ status: 'notStarted' })).toContain('narrated');
+    expect(ids({ status: 'notStarted' })).not.toContain('plain');
+    expect(ids({ downloaded: true })).toEqual(['plain']);
   });
 
   it('its menu marks it finished; one that is locked has no such row', async () => {

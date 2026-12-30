@@ -4,7 +4,7 @@
  * They take an explicit `LibraryState` snapshot so they are unit-testable
  * without DOM or stores (A15).
  */
-import { isEbook, type Book, type EpubFile, type Library } from '../core/types';
+import { isEbook, type Book, type EpubFile, type Library, type Series } from '../core/types';
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { Place } from '../core/sync/place';
@@ -48,8 +48,6 @@ export interface LibraryState {
   progress: Record<string, ProgressRecord>;
   downloaded: Set<string>;
 }
-
-export type LibraryFilter = 'all' | 'audiobooks' | 'ebooks' | 'notStarted' | 'downloaded' | 'finished' | 'series';
 
 /** A series' own books: by series index (unnumbered last), then natural name. */
 export function orderedSeriesBooks(lib: Library, seriesId: string): Book[] {
@@ -199,26 +197,16 @@ export function bookStatusText(state: Pick<LibraryState, 'index' | 'progress'>, 
 }
 
 /**
- * Books visible under a filter + search query. In the unfiltered "all" view
- * the caller renders `library.top` (series stack into one tile); this helper
- * always returns a flat list in library order, at any depth (plan 1.2
- * Task 10), series books ordered by index then natural name. The `series`
- * filter is rendered as series tiles by the caller; here it matches as `all`.
+ * Books that a search finds, all of them without one. Always a flat list in library order, at any depth (plan 1.2
+ * Task 10), series books ordered by index then natural name.
  */
-export function filterBooks(state: LibraryState, filter: LibraryFilter, query: string): Book[] {
+export function filterBooks(state: LibraryState, query: string): Book[] {
   const q = query.trim().toLowerCase();
   const out: Book[] = [];
   const seen = new Set<string>();
-  const isOfBoth = filter === 'all' || filter === 'series' || filter === 'notStarted' || filter === 'finished' || filter === 'downloaded';
-  const kinds = isOfBoth ? 'both' : filter === 'ebooks' ? 'ebooks' : 'audiobooks';
   const consider = (book: Book | undefined): void => {
     if (!book || seen.has(book.id)) return;
     seen.add(book.id);
-    if (kinds !== 'both' && isEbook(book) !== (kinds === 'ebooks')) return;
-    const rec = state.progress[book.id];
-    if (filter === 'finished' && !rec?.finished) return;
-    if (filter === 'notStarted' && rec && (rec.finished || rec.bookPositionMs > 0)) return;
-    if (filter === 'downloaded' && !state.downloaded.has(book.id)) return;
     if (q && !haystack(state, book).includes(q)) return;
     out.push(book);
   };
@@ -231,11 +219,17 @@ export function filterBooks(state: LibraryState, filter: LibraryFilter, query: s
   return out;
 }
 
-/** Series matching a search: by their own title or any book beneath them (the Series chip). */
-export function filterSeries(state: LibraryState, query: string): string[] {
+/** Series matching a search: by their own title or any book beneath them that `counts`. Without such a book none shows. */
+export function filterSeries(state: LibraryState, query: string, counts?: (book: Book) => boolean): string[] {
   const q = query.trim().toLowerCase();
+  const isFound = (s: Series): boolean => {
+    if (!counts && (!q || s.title.toLowerCase().includes(q))) return true;
+    const books = allSeriesBooks(state.library, s.id).filter((b) => !counts || counts(b));
+    if (!q || s.title.toLowerCase().includes(q)) return books.length > 0;
+    return books.some((b) => haystack(state, b).includes(q));
+  };
   return Object.values(state.library.series)
-    .filter((s) => !q || s.title.toLowerCase().includes(q) || allSeriesBooks(state.library, s.id).some((b) => haystack(state, b).includes(q)))
+    .filter(isFound)
     .sort((a, b) => naturalCompare(a.title, b.title))
     .map((s) => s.id);
 }
@@ -257,7 +251,7 @@ export function quickSearch(state: LibraryState, query: string): { series: strin
     series: filterSeries(state, q)
       .filter((id) => byName(state.library.series[id]!.title) < 2)
       .slice(0, 4),
-    books: filterBooks(state, 'all', q)
+    books: filterBooks(state, q)
       .sort((a, b) => byName(a.title) - byName(b.title))
       .slice(0, 8),
   };

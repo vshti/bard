@@ -175,7 +175,7 @@ it('goes by its own title in the library, in search and in the edit sheet, befor
   const first = await ctx.services.bookForEdit(EBOOK);
   expect(first.title).toEqual({ original: 'Emma', current: 'Emma' });
   const search = (query: string) =>
-    filterBooks({ library: get(library), index: get(indexEntries), progress: {}, downloaded: new Set() }, 'all', query).map((b) => b.id);
+    filterBooks({ library: get(library), index: get(indexEntries), progress: {}, downloaded: new Set() }, query).map((b) => b.id);
   expect(search('emma')).toEqual([EBOOK]);
   expect(search('emma_v2')).toEqual([]);
   await ctx.services.saveBookEdit(EBOOK, { title: { value: 'Emma, read aloud' } });

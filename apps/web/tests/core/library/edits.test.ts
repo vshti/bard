@@ -429,7 +429,7 @@ describe('applyToLibrary', () => {
       progress: {},
       downloaded: new Set<string>(),
     };
-    const finds = (q: string): boolean => filterBooks(state, 'all', q).some((b) => b.id === 'frost');
+    const finds = (q: string): boolean => filterBooks(state, q).some((b) => b.id === 'frost');
     expect(['rime', 'someone', 'ember trilogy'].map(finds)).toEqual([true, true, true]);
     expect(['frost', 'ingrid', 'winter', 'north'].map(finds)).toEqual([false, false, false, false]);
   });

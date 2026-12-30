@@ -57,3 +57,5 @@ export const E_INK_KEY = 'bard-e-ink';
 export const INK_NIGHT_KEY = 'bard-ink-night';
 export const VOLUME_TURNS_KEY = 'bard-volume-turns';
 export const CLEAR_EVERY_KEY = 'bard-clear-every';
+/** The order of the Library page on this device. */
+export const LIBRARY_SORT_KEY = 'bard-library-sort';

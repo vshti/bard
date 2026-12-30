@@ -42,11 +42,11 @@ function writeStorage(key: string, value: string): void {
   }
 }
 
-function persistedStore<T>(key: string, defaultValue: T, parse: (raw: string) => T | null): Writable<T> {
+export function persistedStore<T>(key: string, defaultValue: T, parse: (raw: string) => T | null, text: (v: T) => string = String): Writable<T> {
   const raw = readStorage(key);
   const initial = raw !== null ? (parse(raw) ?? defaultValue) : defaultValue;
   const store = writable<T>(initial);
-  store.subscribe((v) => writeStorage(key, String(v)));
+  store.subscribe((v) => writeStorage(key, text(v)));
   return store;
 }
 

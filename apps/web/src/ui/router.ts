@@ -3,7 +3,6 @@
  * Pure functions so the rules are unit-testable without a DOM.
  */
 import type { AuthState } from '../platform/types';
-import type { LibraryFilter } from './libraryView';
 
 export type SetupStepName = 'key' | 'signin' | 'folder';
 
@@ -11,7 +10,7 @@ export type Route =
   | { name: 'setup'; step?: SetupStepName }
   | { name: 'guide' }
   | { name: 'home' }
-  | { name: 'library'; filter?: LibraryFilter }
+  | { name: 'library'; filter?: 'notStarted' }
   | { name: 'finished' }
   | { name: 'series'; seriesId?: string }
   | { name: 'downloads' }

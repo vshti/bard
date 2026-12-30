@@ -18,6 +18,7 @@ export type IconName =
   | 'next'
   | 'back'
   | 'forward'
+  | 'sliders'
   | 'chevron-down'
   | 'letters'
   | 'pin'
@@ -187,6 +188,8 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   // seconds inside the ring (its centre is 12, 12.5).
   back: ['M12 4.5 A8 8 0 1 1 4 12.5', 'M14.6 1.9 L12 4.5 L14.6 7.1'],
   forward: ['M12 4.5 A8 8 0 1 0 20 12.5', 'M9.4 1.9 L12 4.5 L9.4 7.1'],
+  // Two sliders: sort and filter.
+  sliders: ['M4 8 H13', 'M18 8 H20', 'M15.5 5.5 A2.5 2.5 0 1 0 15.5 10.5 A2.5 2.5 0 1 0 15.5 5.5', 'M4 16 H6', 'M11 16 H20', 'M8.5 13.5 A2.5 2.5 0 1 0 8.5 18.5 A2.5 2.5 0 1 0 8.5 13.5'],
   'chevron-down': ['M6 9.5 L12 15 L18 9.5'],
   list: ['M8 6.5 H19', 'M8 12 H19', 'M8 17.5 H19', 'M4.5 6.5 H5', 'M4.5 12 H5', 'M4.5 17.5 H5'],
   // Three dots, stacked.

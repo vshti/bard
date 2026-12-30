@@ -25,6 +25,9 @@ import {
 import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SeriesScreen from '../../src/ui/screens/Series.svelte';
 import { nestedIndex, nestedLibrary, rec } from './nestedFixture';
+import { libraryChoice } from '../../src/ui/stores/libraryChoice';
+import { EVERYTHING } from '../../src/ui/libraryChoice';
+beforeEach(() => libraryChoice.set(EVERYTHING));
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {

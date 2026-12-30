@@ -6,11 +6,11 @@
  * after saves, on pause, on page hide, and at startup. Coming back to the
  * foreground re-checks the open book, and the UI's progress map stays live.
  */
+import { chosenBooks, EVERYTHING, LIBRARY_ORDER } from '../../src/ui/libraryChoice';
 import { get } from 'svelte/store';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
   controllerState,
-  filterBooks,
   indexEntries,
   library,
   openResult,
@@ -110,15 +110,17 @@ it('marking finished moves the book to the Finished filter immediately', async (
   await openPlain(app);
   await app.ctx.controller.markFinished(true);
   await vi.waitFor(() => expect(get(progressByBook)[BOOK]?.finished).toBe(true));
-  const finished = filterBooks(
+  const finished = chosenBooks(
     {
+      tags: {},
       library: get(library),
       index: get(indexEntries),
       progress: get(progressByBook),
       downloaded: get(downloadedIds),
     },
-    'finished',
+    { ...EVERYTHING, status: 'finished' },
     '',
+    LIBRARY_ORDER,
   ).map((b) => b.id);
   expect(finished).toContain(BOOK);
   await vi.waitFor(() => expect(remoteRecord(drive)?.finished).toBe(true));
