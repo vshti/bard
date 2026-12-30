@@ -1957,6 +1957,36 @@ const CHECKS = {
     },
   },
 
+  maps: {
+    title: "The pictures and the PDF in an audiobook's folder, over the player while it plays",
+    async run(note) {
+      const book = { id: 'demo-quiet', title: 'The Quiet Engine' };
+      await open(book);
+      // A tap on a book plays it.
+      await untilPlaying();
+      await press('Maps and PDFs');
+      const width = () => page(`document.querySelector('.maps-area img')?.naturalWidth ?? 0`);
+      const shown = () => page(`document.querySelector('.maps-area img')?.src ?? ''`);
+      await press('Map of the Works');
+      await until('the map', 20 * SECOND, width);
+      const map = await shown();
+      await press('Booklet');
+      await until('the booklet', 20 * SECOND, async () => (await text()).includes('Page 1 of 2') && (await shown()) !== map && (await width()));
+      expect((await width()) === 2000, `a page is ${await width()} px wide`);
+      const first = await shown();
+      await shot('maps-page-1');
+      await press('Next page');
+      await until('page 2', 10 * SECOND, async () => (await text()).includes('Page 2 of 2') && (await shown()) !== first && (await width()));
+      await shot('maps-page-2');
+      expect(isPlaying(await session()), 'the sound stopped');
+      await key('BACK');
+      await until('the player again', 5 * SECOND, () => page(`!document.querySelector('.maps-panel') && !!document.querySelector('.app-shell.player-open')`));
+      note('a map and both pages of a PDF, drawn by Android, and the book played on');
+      await press('Pause');
+      await untilPaused();
+    },
+  },
+
   'ebook-download': {
     folder: 'Ebooks',
     title: 'An ebook kept with its narration, then read and heard in airplane mode',

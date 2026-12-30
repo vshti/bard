@@ -65,6 +65,17 @@ export interface EpubFile {
   createdTime?: string;
 }
 
+/** Plan 6.4: a map, a picture or a booklet that lies beside a book's sound in Drive. */
+export interface Extra {
+  fileId: string;
+  name: string;
+  kind: 'picture' | 'pdf';
+  /** Bytes; null when Drive hasn't said it. */
+  size: number | null;
+  /** Changes with the file. */
+  version: string;
+}
+
 export interface Book {
   id: string;
   kind: 'file' | 'folder';
@@ -76,6 +87,8 @@ export interface Book {
   sidecars: { metadataJson?: string; opf?: string; cover?: string };
   /** Set on an ebook: `parts` is empty, `kind` is 'file' and `id` is this file's id. */
   epub?: EpubFile;
+  /** Plan 6.4: only of an audiobook, and only where there are any. */
+  extras?: Extra[];
 }
 
 export function isEbook(book: Pick<Book, 'epub'>): boolean {

@@ -350,6 +350,22 @@ export class FakeBard implements BardPlugin {
     this.nap = null;
     return { nap };
   }
+  /** Plan 6.4: two pages of any PDF, each this small picture. */
+  readonly pdf = { bytes: 0, open: false };
+  async putPdf({ first, base64 }: { doc: number; first: boolean; base64: string }): Promise<void> {
+    this.pdf.bytes = (first ? 0 : this.pdf.bytes) + atob(base64).length;
+  }
+  async openPdf(_options: { doc: number }): Promise<{ pages: number }> {
+    this.pdf.open = true;
+    return { pages: 2 };
+  }
+  async pdfPage({ page }: { doc: number; page: number; width: number }): Promise<{ base64: string }> {
+    const fill = page ? '#2a6' : '#a62';
+    return { base64: btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="400"><rect width="300" height="400" fill="${fill}"/></svg>`) };
+  }
+  async closePdf(_options: { doc: number }): Promise<void> {
+    this.pdf.open = false;
+  }
   readonly panels: string[] = [];
   async openPanel({ url }: { url: string; dark: boolean }): Promise<void> {
     this.panels.push(url);
