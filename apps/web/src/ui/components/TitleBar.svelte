@@ -6,6 +6,7 @@
   import { APP_NAME } from '../constants';
   import Icon from '../icons/Icon.svelte';
   import { bookStatusText, quickSearch, seriesCountText, seriesSummary } from '../libraryView';
+  import { bookKeys } from '../bookKeys';
   import BardMark from './BardMark.svelte';
   import CoverArt from './CoverArt.svelte';
 
@@ -32,6 +33,10 @@
   let before: HTMLElement | null = null;
 
   $effect(() => desktop.onMaximized((is) => (maximized = is)));
+  $effect(() => {
+    bookKeys.add(onKey);
+    return () => void bookKeys.delete(onKey);
+  });
 
   const found = $derived(
     open ? quickSearch({ library: $library, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query) : { series: [], books: [] },
@@ -51,8 +56,8 @@
     desktop.actOnWindow(e.detail === 2 ? 'maximize' : 'drag');
   }
 
-  function start(): void {
-    if (!open) before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  function start(from: EventTarget | null): void {
+    if (!open) before = from instanceof HTMLElement && from !== field ? from : null;
     open = true;
     at = 0;
   }
@@ -90,7 +95,7 @@
     e.preventDefault();
     // A question or a sheet waits for its answer first.
     if (!canSearch || document.querySelector('[aria-modal="true"]')) return;
-    start();
+    start(document.activeElement);
     // Over the player the field is only now drawn.
     queueMicrotask(() => {
       field?.focus();
@@ -124,7 +129,7 @@
           placeholder="Search"
           autocomplete="off"
           spellcheck="false"
-          onfocus={start}
+          onfocus={(e) => start(e.relatedTarget)}
           onblur={end}
           oninput={() => (at = 0)}
           onkeydown={onFieldKey}
@@ -206,7 +211,7 @@
   }
 
   /* The same lyre, right above it. */
-  :global(.app-shell .sidebar .logo) {
+  :global(.app-shell:has(> .title-bar) .sidebar .logo) {
     display: none;
   }
 

@@ -243,7 +243,11 @@ export function filterSeries(state: LibraryState, query: string): string[] {
 /** Plan 2.3: what the search of the title bar offers: names that hold the words first. Without words, what was played last. */
 export function quickSearch(state: LibraryState, query: string): { series: string[]; books: Book[] } {
   const q = query.trim().toLowerCase();
-  if (!q) return { series: [], books: recentBooks(state, undefined, 6) };
+  if (!q) {
+    const played = Object.values(state.progress).filter((r) => isInUse(state, r));
+    played.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+    return { series: [], books: played.slice(0, 6).map((r) => state.library.books[r.bookId]!) };
+  }
   const byName = (name: string): number => {
     const at = name.toLowerCase().indexOf(q);
     return at === 0 ? 0 : at > 0 ? 1 : 2;

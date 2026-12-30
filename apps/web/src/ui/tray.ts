@@ -11,6 +11,7 @@ export const trayNow: Readable<TrayNow | null> = derived([controllerState, libra
   const chapters = entries[book.id]?.chapters ?? [];
   const { startMs, endMs } = chapterBounds(chapters, st.chapterIndex, st.totalMs);
   return {
+    bookId: book.id,
     title: book.title,
     chapter: chapters[st.chapterIndex]?.title ?? '',
     cover: covers[heardCover(covers, book.id)] ?? null,
@@ -34,7 +35,7 @@ export function doForTray({ controller }: Pick<AppContext, 'controller'>, ask: T
     case 'toggle': return void controller.togglePlay();
     case 'back': return void controller.skip(-skipBackMs);
     case 'forward': return void controller.skip(skipForwardMs);
-    case 'seek': return void controller.seekBook(ask.bookMs);
+    case 'seek': return void (ask.bookId === st.bookId && controller.seekBook(ask.bookMs));
     case 'sleep': return controller.setSleepTimer(ask.timer);
   }
 }

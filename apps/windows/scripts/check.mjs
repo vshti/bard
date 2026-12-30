@@ -262,9 +262,9 @@ const checks = {
     await plays();
     await small.getByRole('button', { name: 'Sleep timer' }).click();
     await small.getByRole('button', { name: '30 min' }).click();
-    await small.getByRole('button', { name: 'Sleep timer' }).filter({ hasText: /30:00|29:/ }).waitFor();
+    await small.getByRole('button', { name: /^Sleep timer, (30:00|29:)/ }).waitFor();
     await tray('sleep:off');
-    await small.getByRole('button', { name: 'Sleep timer' }).filter({ hasNotText: ':' }).waitFor();
+    await small.getByRole('button', { name: 'Sleep timer', exact: true }).waitFor();
     await small.screenshot({ path: join(LOGS, 'small-player.png') });
     await page.screenshot({ path: join(LOGS, 'bard.png') });
     await small.getByRole('button', { name: 'Open Bard' }).click();
@@ -327,8 +327,18 @@ const checks = {
     await start('--hidden');
     await sleep(2_000);
     expect(!(await isShown()), 'its window shows');
+    try {
+      expect((await seen()) === 'hidden', 'the page believes that somebody looks');
+    } finally {
+      await attach();
+    }
     await tray('show');
     await until('the window', isShown);
+    try {
+      await until('the page is seen', async () => (await seen()) === 'visible');
+    } finally {
+      await attach();
+    }
     await page.evaluate(() => (location.hash = '#/settings'));
     await page.getByLabel('Start with Windows').uncheck();
     await until('Windows forgets it', async () => !(await list()).toLowerCase().includes(mine));

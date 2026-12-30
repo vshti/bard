@@ -1,7 +1,7 @@
 <script lang="ts">
   // Plan 2.3: the small player that a click on Bard's icon beside the clock opens. Mockup: platforms.html, Windows 2.
   // Plain, in one size (`tray.rs`). It goes when anything else is clicked.
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from '../../../ui/icons/Icon.svelte';
   import { formatClock } from '../../../ui/libraryView';
   import type { SleepTimer } from '../../../core/player/rules';
@@ -19,8 +19,9 @@
 
   let now = $state<TrayNow | null>(null);
   let picksSleep = $state(false);
-  /** While the thumb is held. */
-  let dragged = $state<number | null>(null);
+  /** While the thumb is held: where in the chapter that played when it was taken. */
+  let dragged = $state<{ bookId: string; startMs: number; at: number } | null>(null);
+  let main = $state<HTMLElement | null>(null);
   let ask: (a: TrayAsk) => void = () => {};
 
   onMount(() => {
@@ -35,32 +36,57 @@
   });
 
   const length = $derived(now ? Math.max(1, now.endMs - now.startMs) : 1);
-  const at = $derived(dragged ?? (now ? Math.min(length, Math.max(0, now.bookMs - now.startMs)) : 0));
+  const at = $derived(dragged?.at ?? (now ? Math.min(length, Math.max(0, now.bookMs - now.startMs)) : 0));
   const sleepText = $derived(now?.sleepRemainingMs != null ? formatClock(now.sleepRemainingMs) : now?.sleep ? 'Chapter' : '');
   const same = (a: SleepTimer, b: SleepTimer): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+  $effect(() => {
+    if (now?.locked) dragged = null;
+  });
+
+  function drag(value: number): void {
+    if (now) dragged = { bookId: dragged?.bookId ?? now.bookId, startMs: dragged?.startMs ?? now.startMs, at: value };
+  }
+
+  /** The thumb is let go. Without a `change` when it is back where it was; else that comes first. */
+  function letGo(): void {
+    setTimeout(() => (dragged = null));
+  }
+
+  function drop(): void {
+    if (dragged) ask({ do: 'seek', bookId: dragged.bookId, bookMs: dragged.startMs + dragged.at });
+    dragged = null;
+  }
+
+  /** The button with the focus goes with what it was in: the focus stays with the timer. */
+  async function show(timers: boolean): Promise<void> {
+    picksSleep = timers;
+    await tick();
+    main?.querySelector<HTMLElement>(timers ? '.chosen' : '.sleep')?.focus();
+  }
+
   function pick(timer: SleepTimer): void {
     ask({ do: 'sleep', timer });
-    picksSleep = false;
+    void show(false);
   }
 
   function onKey(e: KeyboardEvent): void {
     if (e.key !== 'Escape') return;
-    if (picksSleep) picksSleep = false;
+    if (picksSleep) void show(false);
     else void shell.actOnWindow('close');
   }
 </script>
 
 <svelte:window onkeydown={onKey} />
 
-<main>
+<main bind:this={main}>
   {#if !now}
     <p class="none">No book is open.</p>
   {:else if picksSleep}
     <h1>Sleep timer</h1>
     <div class="timers">
       {#each TIMERS as { label, timer } (label)}
-        <button class={{ chosen: same(timer, now.sleep) }} aria-pressed={same(timer, now.sleep)} onclick={() => pick(timer)}>{label}</button>
+        <button class={{ chosen: same(timer, now.sleep) }} aria-pressed={same(timer, now.sleep)} disabled={now.locked} onclick={() => pick(timer)}>{label}</button>
       {/each}
     </div>
   {:else}
@@ -81,11 +107,11 @@
       value={at}
       disabled={now.locked}
       style:--f={at / length}
-      oninput={(e) => (dragged = Number(e.currentTarget.value))}
-      onchange={(e) => {
-        if (now) ask({ do: 'seek', bookMs: now.startMs + Number(e.currentTarget.value) });
-        dragged = null;
-      }}
+      oninput={(e) => drag(Number(e.currentTarget.value))}
+      onchange={drop}
+      onpointerup={letGo}
+      onpointercancel={letGo}
+      onblur={letGo}
     />
     <div class="times"><span>{formatClock(at)}</span><span>−{formatClock(length - at)}</span></div>
     <div class="keys">
@@ -93,7 +119,7 @@
       <button aria-label={`Skip back ${now.skipBackMs / 1000} seconds`} disabled={now.locked} onclick={() => ask({ do: 'back' })}><Icon name="back" size={26} seconds={Math.round(now.skipBackMs / 1000)} /></button>
       <button class="play" aria-label={now.playing ? 'Pause' : 'Play'} disabled={now.locked} onclick={() => ask({ do: 'toggle' })}><Icon name={now.playing ? 'pause' : 'play'} size={22} /></button>
       <button aria-label={`Skip forward ${now.skipForwardMs / 1000} seconds`} disabled={now.locked} onclick={() => ask({ do: 'forward' })}><Icon name="forward" size={26} seconds={Math.round(now.skipForwardMs / 1000)} /></button>
-      <button class="side sleep" aria-label="Sleep timer" onclick={() => (picksSleep = true)}><Icon name="moon" size={18} />{sleepText}</button>
+      <button class="side sleep" aria-label={sleepText ? `Sleep timer, ${sleepText}` : 'Sleep timer'} disabled={now.locked} onclick={() => void show(true)}><Icon name="moon" size={18} />{sleepText}</button>
     </div>
   {/if}
   <button class="open" onclick={() => void shell.showBard()}>Open Bard</button>

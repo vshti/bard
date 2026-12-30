@@ -144,7 +144,12 @@ pub fn run() {
 
     tauri::Builder::default()
         // First, so that a second start ends before it does anything.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| shell::show(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            // Windows may start it once more, unseen, when it runs already.
+            if !args.iter().any(|a| a == habits::HIDDEN) {
+                shell::show(app);
+            }
+        }))
         // Not whether it was visible: Bard would start hidden after it was quit from the tray.
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).with_denylist(&[tray::PLAYER]).build())
         .plugin(tauri_plugin_dialog::init())
@@ -225,7 +230,8 @@ pub fn run() {
                     }
                 }
                 WindowEvent::Resized(_) => {
-                    shell::set_seen(&this, !this.is_minimized().unwrap_or(false));
+                    // Also told behind a window that isn't shown.
+                    shell::set_seen(&this, this.is_visible().unwrap_or(true) && !this.is_minimized().unwrap_or(false));
                     shell::tell_shape(&this);
                 }
                 _ => {}

@@ -2,6 +2,7 @@
 /** Plan 2.3: the small player at the tray: what it hears of the open book, and what it can ask for. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { doForTray, trayNow } from '../../src/ui/tray';
 import { serveTray } from '../../src/platform/tauri/tray/line';
@@ -72,17 +73,17 @@ it('sets the sleep timer, and shows which one runs', async () => {
   await fireEvent.click(screen.getByRole('button', { name: '30 min' }));
   expect(controller.setSleepTimer).toHaveBeenCalledExactlyOnceWith({ kind: 'minutes', minutes: 30 });
   play({ sleep: { kind: 'minutes', minutes: 30 }, sleepRemainingMs: 1_800_000 });
-  const sleep = await screen.findByRole('button', { name: 'Sleep timer' });
-  await vi.waitFor(() => expect(sleep.textContent).toContain('30:00'));
-  await fireEvent.click(sleep);
-  expect(screen.getByRole('button', { name: '30 min', pressed: true })).toBeTruthy();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Sleep timer, 30:00' }));
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: '30 min', pressed: true })));
+  await fireEvent.keyDown(window, { key: 'Escape' });
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sleep timer, 30:00' })));
 });
 
 it('while Bard asks which place is right, nothing here moves the book', async () => {
   play({ awaitingDecision: true });
   render(TrayPlayer, { shell });
   expect((await screen.findByRole<HTMLButtonElement>('button', { name: 'Pause' })).disabled).toBe(true);
-  doForTray({ controller } as never, { do: 'seek', bookMs: 5 });
+  doForTray({ controller } as never, { do: 'seek', bookId: 'b', bookMs: 5 });
   doForTray({ controller } as never, { do: 'toggle' });
   expect(controller.seekBook).not.toHaveBeenCalled();
   expect(controller.togglePlay).not.toHaveBeenCalled();
@@ -108,4 +109,31 @@ it('Bard says nothing while nobody looks', () => {
   expect(heard).toHaveBeenCalledExactlyOnceWith({ data: get(trayNow) });
   play({ bookMs: 132_000 });
   expect(heard).toHaveBeenCalledTimes(2);
+});
+
+it('a drag goes where it was meant, also when the next chapter begins meanwhile; never into another book', async () => {
+  play({ bookMs: 90_000, chapterIndex: 0 });
+  render(TrayPlayer, { shell });
+  const line = await screen.findByRole<HTMLInputElement>('slider');
+  await fireEvent.input(line, { target: { value: '20000' } });
+  play({ bookMs: 101_000, chapterIndex: 1 });
+  await tick();
+  await fireEvent.change(line);
+  expect(controller.seekBook).toHaveBeenCalledExactlyOnceWith(20_000);
+  doForTray({ controller } as never, { do: 'seek', bookId: 'other', bookMs: 5 });
+  expect(controller.seekBook).toHaveBeenCalledOnce();
+});
+
+it('a thumb put back where it was, or held when a question comes, lets the line go on', async () => {
+  play({ bookMs: 10_000, chapterIndex: 0 });
+  render(TrayPlayer, { shell });
+  const line = await screen.findByRole<HTMLInputElement>('slider');
+  await fireEvent.input(line, { target: { value: '10000' } });
+  await fireEvent.pointerUp(line);
+  play({ bookMs: 50_000, chapterIndex: 0 });
+  await vi.waitFor(() => expect(line.value).toBe('50000'));
+  await fireEvent.input(line, { target: { value: '20000' } });
+  play({ bookMs: 51_000, chapterIndex: 0, awaitingDecision: true });
+  await vi.waitFor(() => expect(line.value).toBe('51000'));
+  expect(controller.seekBook).not.toHaveBeenCalled();
 });

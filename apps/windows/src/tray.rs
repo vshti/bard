@@ -101,14 +101,20 @@ fn clicked(app: &AppHandle, icon: Rect) {
     if app.state::<Closed>().0.lock().unwrap().is_some_and(|at| at.elapsed() < SAME_CLICK) {
         return;
     }
-    if let Err(e) = open_player(app, icon) {
-        eprintln!("no small player: {e}");
-        shell::show(app);
-    }
+    // Not from here: Tauri warns that making a window in an event handler can hang on Windows.
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = open_player(&app, icon) {
+            eprintln!("no small player: {e}");
+            shell::show(&app);
+        }
+    });
 }
 
 /// Made at the first click, and only hidden after that.
 fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _one = ONE_AT_A_TIME.lock().unwrap();
     let window = match app.get_webview_window(PLAYER) {
         Some(window) => window,
         None => {

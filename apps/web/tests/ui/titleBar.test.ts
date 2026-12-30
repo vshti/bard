@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 /** Plan 2.3: the title bar of the Windows app: its buttons, moving the window, and the search. */
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import TitleBar from '../../src/ui/components/TitleBar.svelte';
+import { bookKeys } from '../../src/ui/bookKeys';
 import { indexEntries, library, progressByBook } from '../../src/ui/stores/app';
 
 const opened = vi.hoisted(() => vi.fn(async () => {}));
@@ -112,4 +114,29 @@ it('over the player it only comes when asked for; in setup, or under a question,
   await vi.waitFor(() => expect(document.activeElement).toBe(field()));
   await rerender({ canSearch: false });
   expect(screen.queryByRole('combobox')).toBeNull();
+});
+
+it('Escape closes the search also when a click or Tab began it', async () => {
+  show();
+  field().focus();
+  await tick();
+  expect(field().getAttribute('aria-expanded')).toBe('true');
+  await fireEvent.keyDown(field(), { key: 'Escape' });
+  expect(field().getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).not.toBe(field());
+});
+
+it('hears Ctrl+K from a page of a book', async () => {
+  show({ quiet: true });
+  const e = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true });
+  bookKeys.forEach((wants) => wants(e));
+  expect(e.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(document.activeElement).toBe(field()));
+  cleanup();
+  expect(bookKeys.size).toBe(0);
+});
+
+/** Its styles are in every build, also where there is no title bar. */
+it("hides the menu's lyre only under the bar itself", () => {
+  expect(readFileSync('src/ui/components/TitleBar.svelte', 'utf8')).not.toMatch(/:global\(\.app-shell \.sidebar/);
 });

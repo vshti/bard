@@ -214,6 +214,7 @@ export interface OutsideTaps {
 export type WindowAct = 'drag' | 'minimize' | 'maximize' | 'close';
 /** Plan 2.3: the open book, for a small player outside the page. The place is in the book, as are the chapter's ends. */
 export interface TrayNow {
+  bookId: string;
   title: string;
   chapter: string;
   cover: string | null;
@@ -228,7 +229,7 @@ export interface TrayNow {
   sleep: SleepTimer;
   sleepRemainingMs: number | null;
 }
-export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookMs: number } | { do: 'sleep'; timer: SleepTimer };
+export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer };
 
 export interface Habits {
   /** Closing the window leaves Bard beside the clock. */
