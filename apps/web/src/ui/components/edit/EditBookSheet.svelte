@@ -322,6 +322,7 @@
           title={form.title}
           author={form.author}
           ebook={book.ebook && choosing === own}
+          {bookId}
           chosen={choosing.wantedId ?? choosing.pickedId}
           onPick={chooseFound}
           onPaste={canPaste ? () => pasteCover(readPicture) : undefined}

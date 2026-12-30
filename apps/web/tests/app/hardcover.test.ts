@@ -387,3 +387,91 @@ test('another match starts anew', async () => {
   await hc.removeMatch('b');
   expect(state().match).toBeNull();
 });
+
+describe('what Hardcover says of a book', () => {
+  beforeEach(() => hc.choose('b', match));
+
+  test('is asked once, again when it is old or wanted, and stays without a connection', async () => {
+    await hc.learn('b');
+    expect(state().details).toMatchObject({ genres: ['Fantasy', 'Adventure'], moods: ['hopeful', 'dark'], narrators: ['Nia Voice'] });
+    await hc.learn('b');
+    expect(asked('BardDetails')).toBe(1);
+    await hc.learn('b', true);
+    await wait(31 * 86_400_000);
+    site.offline = true;
+    await expect(hc.learn('b')).rejects.toMatchObject({ why: 'offline' });
+    expect(state().details?.genres).toHaveLength(2);
+    expect(asked('BardDetails')).toBe(2);
+  });
+
+  test('goes with the match', async () => {
+    await hc.learn('b');
+    await hc.removeMatch('b');
+    expect(state().details).toBeNull();
+  });
+
+  test('has the covers of its versions, those of the wanted kind first', async () => {
+    expect((await hc.covers('b', 'ebook')).map((c) => c.id)).toEqual([-1013, -1012]);
+    expect((await hc.covers('b', 'audio')).map((c) => c.id)).toEqual([-1012, -1013]);
+    expect(await hc.covers('c', 'audio')).toEqual([]);
+  });
+});
+
+describe('what a review of plan 5 found', () => {
+  beforeEach(() => hc.choose('b', match));
+
+  test('a reading that began again on the site gets its progress', async () => {
+    await hc.setStatus('b', { status: READING }, true);
+    move(9.7 * HOUR);
+    await wait(61_000);
+    expect(state().sent).toBeCloseTo(0.97);
+    const entry = site.entries[0]!;
+    entry.status_id = READ;
+    entry.user_book_reads[0]!.finished_at = '2026-12-30';
+    await hc.look('b');
+    entry.status_id = READING;
+    entry.user_book_reads.push({ id: 9999, started_at: '2026-12-30', finished_at: null, edition_id: 1012, progress_pages: null, progress_seconds: null });
+    await hc.look('b');
+    move(2 * HOUR);
+    await wait(61_000);
+    expect(seconds()).toBe(7200);
+  });
+
+  test('a guessed start leaves the start of an open reading alone', async () => {
+    await hc.setStatus('b', { status: READING, startedOn: '2026-11-01' }, true);
+    await hc.setStatus('b', { status: PAUSED }, true);
+    await hc.setStatus('b', { status: READING, startedOn: '2026-12-30', guessed: ['startedOn'] }, true);
+    expect(site.entries[0]!.user_book_reads.map((r) => r.started_at)).toEqual(['2026-11-01']);
+  });
+
+  test("an account that another tab connected doesn't get what was meant for the one before", async () => {
+    await local.set('bard-hardcover-account', { id: 8, name: 'other' });
+    expect(await hc.setStatus('b', { status: WANT }, true)).toBe('later');
+    expect(get(hc.account)?.id).toBe(8);
+    await hc.sync();
+    expect(site.entries).toEqual([]);
+    expect(state().waits).toBe(false);
+  });
+
+  test('one book that Hardcover fails on keeps no other waiting', async () => {
+    await hc.choose('c', { ...match, id: 102, edition: null });
+    site.offline = true;
+    await hc.setStatus('b', { status: WANT }, true);
+    await hc.setStatus('c', { status: WANT }, true);
+    site.offline = false;
+    site.answers.set('BardAdd', () => {
+      site.answers.delete('BardAdd');
+      return new Response('{}', { status: 500 });
+    });
+    await hc.sync();
+    expect([state('b').waits, state('c').waits]).toEqual([true, false]);
+  });
+
+  test('details of another book or version are not shown', async () => {
+    await hc.learn('b');
+    const link = get(hc.links).b!;
+    const other = { ...link, fields: { ...link.fields, match: { at: link.fields.match!.at, value: { ...match, id: 102 } } } };
+    expect(hc.stateOf(link, undefined).details).not.toBeNull();
+    expect(hc.stateOf(other, undefined).details).toBeNull();
+  });
+});

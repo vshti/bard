@@ -10,6 +10,7 @@
   import { returnFocus } from '../../returnFocus';
   import { indexEntries, library, progressByBook, statusOf } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
+  import BookDetails from './BookDetails.svelte';
   import Connect from './Connect.svelte';
   import MatchBook from './MatchBook.svelte';
 
@@ -33,9 +34,11 @@
   /** What Hardcover has. Null: nothing, or it isn't known. */
   let there: Shelf | null = null;
   let guessed: NonNullable<Shelf['guessed']> = [];
+  /** The status the question was about, until something is saved. */
+  let suggested = untrack(() => proposed);
 
   function fill(): void {
-    if (!typed.status) status = proposed ?? now.shelf?.status ?? there?.status ?? null;
+    if (!typed.status) status = suggested ?? now.shelf?.status ?? there?.status ?? null;
     setDays();
   }
   /** The days that are known of this reading. For the others the day it happened is mostly today. */
@@ -43,12 +46,13 @@
     const known = there ?? now.shelf;
     // A book that is read again was not begun when it was read before.
     const fits = known && (status === READ || known.status !== READ) ? known : null;
-    guessed = [];
+    // Bard may have guessed them before, and a stored guess is still a guess.
+    guessed = (fits?.guessed ?? []).filter((day) => !typed[day]);
     if (!typed.startedOn) startedOn = fits?.startedOn ?? (status === READING ? guess('startedOn') : '');
     if (!typed.finishedOn) finishedOn = fits?.finishedOn ?? (status === READ ? guess('finishedOn') : '');
   }
   function guess(day: 'startedOn' | 'finishedOn'): string {
-    guessed.push(day);
+    if (!guessed.includes(day)) guessed.push(day);
     return dayText();
   }
 
@@ -57,6 +61,7 @@
     there = null;
     fill();
     if (!now.match || !get(account)) return;
+    void hardcover.learn(bookId).catch(() => {}); // the button says what is wrong
     try {
       there = await hardcover.look(bookId);
       fill();
@@ -137,6 +142,7 @@
     };
     void act(async () => {
       const result = await hardcover.setStatus(bookId, shelf, alsoThere && !!$account);
+      suggested = undefined;
       if (result !== 'later') void look();
       if (result === 'here') return 'Saved in Bard.';
       return result === 'sent' ? 'Saved in Bard and on Hardcover.' : 'Saved in Bard. Hardcover gets it as soon as it answers.';
@@ -227,6 +233,12 @@
             </div>
           </section>
         {/if}
+      {/if}
+      {#if now.match && !changing && (now.details || $account)}
+        <section class="hc-progress" aria-label="From Hardcover">
+          {#if now.details}<BookDetails details={now.details} />{/if}
+          {#if $account}<button disabled={busy} onclick={() => void act(async () => (await hardcover.learn(bookId, true), 'The details are up to date.'))}>Update details</button>{/if}
+        </section>
       {/if}
       <p class="notice" role="status">{said}</p>
       {#if failed || $problems[bookId]}<p class="notice error" role="alert">{failed || WHY[$problems[bookId]!]}</p>{/if}
