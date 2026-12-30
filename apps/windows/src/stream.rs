@@ -104,11 +104,15 @@ impl Streams {
     }
 
     pub async fn answer(&self, req: Request<Vec<u8>>) -> Answer {
+        #[cfg(feature = "demo")]
+        let began = std::time::Instant::now();
         let mut res = self.find(&req).await.unwrap_or_else(|No(status)| {
             let mut res = Response::new(Vec::new());
             *res.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
             res
         });
+        #[cfg(feature = "demo")]
+        eprintln!("{} {:?}: {} after {:?}", req.uri().path(), req.headers().get("range"), res.status(), began.elapsed());
         // The sound goes through Web Audio for the wave and skipped silence, which needs leave to read it.
         for (name, value) in [("Access-Control-Allow-Origin", self.page), ("Access-Control-Expose-Headers", "Content-Range, Content-Length"), ("Accept-Ranges", "bytes")] {
             res.headers_mut().insert(name, value.parse().expect("a header"));

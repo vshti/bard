@@ -78,6 +78,24 @@ async function attach() {
   await page.waitForLoadState();
   await page.locator('.app-shell, .setup-screen').first().waitFor();
   page.on('pageerror', (e) => complaints.push(String(e)));
+  // For the log: what becomes of each call to play.
+  await page.evaluate(() => {
+    const media = HTMLMediaElement.prototype;
+    if (media.told) return;
+    media.told = true;
+    const { play, pause } = media;
+    const say = (el, what) => console.debug(`${performance.now().toFixed()} ${what} ready=${el.readyState} network=${el.networkState} at=${el.currentTime} ${document.visibilityState} ${el.src.slice(0, 60)}`);
+    media.play = function () {
+      say(this, 'play');
+      const done = play.call(this);
+      done.then(() => say(this, 'plays'), (e) => say(this, `no play: ${e}`));
+      return done;
+    };
+    media.pause = function () {
+      say(this, 'pause');
+      pause.call(this);
+    };
+  });
 }
 /** By the menu of the icon beside the clock. */
 const tray = (item) => page.evaluate((item) => window.__TAURI_INTERNALS__.invoke('press_tray', { item }), item);
@@ -236,7 +254,7 @@ const checks = {
     await page.getByRole('button', { name: /^Download \(/ }).click();
     await page.evaluate(() => (location.hash = '#/downloads'));
     await page.getByRole('button', { name: 'Remove Salt and Starlight' }).waitFor();
-    const folder = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
+    const { path: folder } = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
     await page.getByText(folder).waitFor();
     const [book] = readdirSync(folder);
     expect(readdirSync(join(folder, book)).some((f) => f.endsWith('-audio')), `in ${folder}: ${readdirSync(join(folder, book))}`);
@@ -256,7 +274,7 @@ const checks = {
   async 'a removed download leaves nothing behind'() {
     await page.evaluate(() => (location.hash = '#/downloads'));
     await page.getByRole('button', { name: 'Remove Salt and Starlight' }).click();
-    const folder = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
+    const { path: folder } = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('downloads_folder'));
     await until('the folder is empty', () => readdirSync(folder).length === 0);
   },
   async 'signing out asks for the sign-in again, and keeps the key'() {
