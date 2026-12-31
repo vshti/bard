@@ -13,6 +13,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import type { Book, IndexEntry, Library } from '../../src/ui/stores/app';
 import {
   DEFAULT_SETTINGS,
+  bookSounds,
   controllerState,
   coverUrls,
   downloadedIds,
@@ -172,6 +173,7 @@ beforeEach(() => {
   });
   openResult.set(null);
   h.ctx = makeFakeCtx();
+  bookSounds.set({});
 });
 
 afterEach(() => {
@@ -198,12 +200,15 @@ describe('ToolRow', () => {
     expect(await screen.findByText('Bookmark added')).toBeInTheDocument();
   });
 
-  it('Skip silence toggles the synced setting', async () => {
+  it('Skip silence is for this book, and leaves the setting alone', async () => {
     render(ToolRow);
     await fireEvent.click(screen.getByRole('button', { name: 'Skip silence' }));
-    expect(fakeCtx().persistSettings).toHaveBeenCalledWith(expect.objectContaining({ skipSilence: true }));
+    expect(get(bookSounds)).toEqual({ wok: { skipSilence: true } });
+    expect(await screen.findByText('Skips silence in this book')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Skip silence' })).toHaveClass('on');
     await fireEvent.click(screen.getByRole('button', { name: 'Skip silence' }));
-    expect(fakeCtx().persistSettings).toHaveBeenLastCalledWith(expect.objectContaining({ skipSilence: false }));
+    expect(get(bookSounds)).toEqual({ wok: { skipSilence: false } });
+    expect(fakeCtx().persistSettings).not.toHaveBeenCalled();
   });
 
   it('compact mode labels the silence tool "Silence"', () => {
@@ -296,10 +301,11 @@ describe('VolumePanel', () => {
     expect(fakeCtx().controller.setVolume).toHaveBeenCalledWith(0.5);
   });
 
-  it('the boost switch persists the synced setting', async () => {
+  it('the boost switch is for this book, and leaves the setting alone', async () => {
     render(VolumePanel);
     const boost = screen.getByRole('checkbox', { name: 'Boost quiet narration' }) as HTMLInputElement;
     await fireEvent.change(boost, { target: { checked: true } });
-    expect(fakeCtx().persistSettings).toHaveBeenCalledWith(expect.objectContaining({ volumeBoost: true }));
+    expect(get(bookSounds)).toEqual({ wok: { volumeBoost: true } });
+    expect(fakeCtx().persistSettings).not.toHaveBeenCalled();
   });
 });
