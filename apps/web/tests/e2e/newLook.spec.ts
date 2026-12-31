@@ -20,7 +20,7 @@ test('every tile has its ⋮, and Details has the same actions in the same words
   const inMenu = await words();
   await page.getByRole('button', { name: 'Details' }).click();
   await expect(page.getByRole('dialog', { name: 'Details' })).toBeVisible();
-  expect(await words()).toEqual(inMenu.filter((w) => w !== 'Details'));
+  expect(await words()).toEqual(inMenu.filter((w) => w !== 'Details' && w !== 'Select'));
   // What it does shows there, and it stays open.
   await page.getByRole('dialog').getByRole('button', { name: 'Mark finished' }).click();
   await expect(page.getByRole('dialog').getByRole('button', { name: 'Mark unfinished' })).toBeVisible();

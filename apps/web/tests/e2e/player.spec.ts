@@ -303,8 +303,9 @@ test('the book menu opens next to its anchor', async ({ page }, info) => {
   await expect(popover).toBeVisible();
   const popBox = (await popover.boundingBox())!;
   const tileBox = (await tile.boundingBox())!;
-  // The popover's top is within 24 px of the anchor's bottom.
-  expect(popBox.y).toBeGreaterThanOrEqual(tileBox.y + tileBox.height - 24);
+  // The popover's top is within 24 px of the anchor's bottom, or a little higher, so that its last row is in the window.
+  const room = page.viewportSize()!.height - popBox.height - 24;
+  expect(popBox.y).toBeGreaterThanOrEqual(Math.min(tileBox.y + tileBox.height - 24, room));
   expect(popBox.y).toBeLessThanOrEqual(tileBox.y + tileBox.height + 24);
   // Horizontally overlapping the anchor.
   expect(popBox.x).toBeLessThan(tileBox.x + tileBox.width);

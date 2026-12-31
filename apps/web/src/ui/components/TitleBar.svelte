@@ -2,13 +2,12 @@
   // Plan 2.3: the title bar of the Windows app, which the page draws itself: back and forward, the search (Ctrl+K,
   // or Ctrl+F), and the buttons of the window. It lies over everything. Mockup: platforms.html, Windows 1.
   import type { Desktop } from '../../platform/types';
-  import { downloadedIds, indexEntries, shownLibrary, openAndShow, progressByBook, type Book } from '../stores/app';
   import { APP_NAME } from '../constants';
   import Icon from '../icons/Icon.svelte';
-  import { bookStatusText, quickSearch, seriesCountText, seriesSummary } from '../libraryView';
   import { bookKeys } from '../bookKeys';
+  import { Finder, type Hit } from '../finder.svelte';
   import BardMark from './BardMark.svelte';
-  import CoverArt from './CoverArt.svelte';
+  import FoundList from './FoundList.svelte';
 
   let {
     desktop,
@@ -22,11 +21,7 @@
     quiet: boolean;
   } = $props();
 
-  type Hit = { key: string; kind: 'series'; id: string } | { key: string; kind: 'book'; book: Book };
-
-  let query = $state('');
-  let open = $state(false);
-  let at = $state(0);
+  const finder = new Finder();
   let maximized = $state(false);
   let field = $state<HTMLInputElement | null>(null);
   /** What had the focus before: it gets it back. */
@@ -38,15 +33,7 @@
     return () => void bookKeys.delete(onKey);
   });
 
-  const found = $derived(
-    open ? quickSearch({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query) : { series: [], books: [] },
-  );
-  const hits = $derived<Hit[]>([
-    ...found.series.map((id) => ({ key: `series:${id}`, kind: 'series' as const, id })),
-    ...found.books.map((book) => ({ key: book.id, kind: 'book' as const, book })),
-  ]);
-  const active = $derived(hits[Math.min(at, hits.length - 1)]);
-  const searches = $derived(canSearch && (!quiet || open));
+  const searches = $derived(canSearch && (!quiet || finder.open));
 
   /** The bar moves the window, as Windows' own does; twice makes it fill the screen. Its buttons and the search don't. */
   function onDown(e: MouseEvent): void {
@@ -57,21 +44,15 @@
   }
 
   function start(from: EventTarget | null): void {
-    if (!open) before = from instanceof HTMLElement && from !== field ? from : null;
-    open = true;
-    at = 0;
-  }
-
-  function end(): void {
-    open = false;
-    query = '';
+    if (!finder.open) before = from instanceof HTMLElement && from !== field ? from : null;
+    finder.start();
   }
 
   function choose(hit: Hit): void {
     before = null;
+    const { query } = finder;
     field?.blur();
-    if (hit.kind === 'series') location.hash = `#/series/${encodeURIComponent(hit.id)}`;
-    else void openAndShow(hit.book);
+    finder.choose(hit, query);
   }
 
   function onFieldKey(e: KeyboardEvent): void {
@@ -81,10 +62,9 @@
       field?.blur();
       back?.focus({ preventScroll: true });
     } else if (e.key === 'Enter') {
-      if (active) choose(active);
+      if (finder.active) choose(finder.active);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const by = e.key === 'ArrowDown' ? 1 : -1;
-      if (hits.length) at = (Math.min(at, hits.length - 1) + by + hits.length) % hits.length;
+      finder.step(e.key === 'ArrowDown' ? 1 : -1);
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -118,47 +98,26 @@
         <Icon name="search" size={15} />
         <input
           bind:this={field}
-          bind:value={query}
+          bind:value={finder.query}
           type="text"
           role="combobox"
           aria-label="Search your library"
-          aria-expanded={open}
+          aria-expanded={finder.open}
           aria-controls="title-found"
           aria-autocomplete="list"
-          aria-activedescendant={open && active ? `found-${active.key}` : undefined}
+          aria-activedescendant={finder.active ? `title-found-${finder.active.key}` : undefined}
           placeholder="Search"
           autocomplete="off"
           spellcheck="false"
           onfocus={(e) => start(e.relatedTarget)}
-          onblur={end}
-          oninput={() => (at = 0)}
+          onblur={() => finder.end()}
+          oninput={() => finder.typed()}
           onkeydown={onFieldKey}
         />
-        {#if !open}<kbd>Ctrl K</kbd>{/if}
+        {#if !finder.open}<kbd>Ctrl K</kbd>{/if}
       </div>
-      {#if open}
-        <!-- The field keeps the focus while something here is pressed. -->
-        <div class="found" id="title-found" role="listbox" aria-label="Found" tabindex="-1" onmousedown={(e) => e.preventDefault()}>
-          {#each hits as hit, i (hit.key)}
-            {#if i === 0 || hits[i - 1]!.kind !== hit.kind}
-              <p class="group" role="presentation">{hit.kind === 'series' ? 'Series' : query.trim() ? 'Books' : 'Recently played'}</p>
-            {/if}
-            <!-- svelte-ignore a11y_click_events_have_key_events -->
-            <div class={['hit', hit === active && 'active']} id={`found-${hit.key}`} role="option" tabindex="-1" aria-selected={hit === active} onmousemove={() => (at = i)} onclick={() => choose(hit)}>
-              {#if hit.kind === 'series'}
-                <span class="hit-icon"><Icon name="series" size={20} /></span>
-                <span class="hit-name">{$shownLibrary.series[hit.id]?.title}</span>
-                <span class="hit-more">{seriesCountText(seriesSummary($shownLibrary, hit.id))}</span>
-              {:else}
-                <CoverArt bookId={hit.book.id} title={hit.book.title} class="hit-cover" />
-                <span class="hit-name">{hit.book.title}{#if $indexEntries[hit.book.id]?.meta?.author}<small>{$indexEntries[hit.book.id]!.meta!.author}</small>{/if}</span>
-                <span class="hit-more">{bookStatusText({ index: $indexEntries, progress: $progressByBook }, hit.book)}</span>
-              {/if}
-            </div>
-          {:else}
-            <p class="none">{query.trim() ? 'Nothing found' : 'Type a title, an author, a narrator or a series'}</p>
-          {/each}
-        </div>
+      {#if finder.open}
+        <div class="found"><FoundList {finder} id="title-found" onChoose={choose} /></div>
       {/if}
     {/if}
   </div>
@@ -306,69 +265,6 @@
     background: var(--surface-solid);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
     color: var(--text);
-  }
-
-  .group,
-  .none {
-    margin: 0;
-    padding: 8px 8px 4px;
-    color: var(--text-dim);
-    font-size: 12px;
-  }
-
-  .none {
-    padding: 14px 8px;
-    font-size: 13px;
-  }
-
-  .hit {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 4px 8px;
-    border-radius: 8px;
-  }
-
-  .hit.active {
-    background: var(--glass-strong);
-  }
-
-  .hit :global(.hit-cover),
-  .hit-icon {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-  }
-
-  .hit :global(.hit-cover) {
-    width: calc(36px * var(--shape));
-    border-radius: 4px;
-    overflow: hidden;
-  }
-
-  .hit-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .hit-name small {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    color: var(--text-dim);
-    font-size: 12px;
-  }
-
-  .hit-more {
-    flex: none;
-    color: var(--text-dim);
-    font-size: 12px;
   }
 
   .window {

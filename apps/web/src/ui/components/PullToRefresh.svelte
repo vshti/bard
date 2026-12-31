@@ -6,6 +6,7 @@
   import { DRAG_SLOP_PX, draggable, type DragOptions } from '../gestures/drag';
   import { playerLayer, reducedMotion, settleMs } from '../playerLayer';
   import { eInk } from '../stores/eInk';
+  import { isSelecting } from '../stores/selection';
   import Icon from '../icons/Icon.svelte';
 
   let { onRefresh, busy, children }: { onRefresh: () => Promise<void>; busy: boolean; children: Snippet } = $props();
@@ -19,7 +20,7 @@
   let back = $state(0);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /**
-   * It is refreshing, or a menu came up under a still finger (long-press): this
+   * It is refreshing, or a still finger chose a book (long press), or a menu lies over: this
    * drag pulls nothing. But it is one, so that its release clicks nothing.
    */
   let blocked = false;
@@ -44,7 +45,7 @@
     onStart: () => {
       clearTimeout(timer);
       back = 0;
-      blocked = busy || overlaid();
+      blocked = busy || overlaid() || isSelecting();
     },
     onMove: (distance) => {
       if (!blocked) travel = distance > 0 ? distance + DRAG_SLOP_PX : 0;

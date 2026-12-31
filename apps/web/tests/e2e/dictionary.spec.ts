@@ -109,7 +109,7 @@ test('a slow swipe that begins on a word turns the page, and looks nothing up', 
 test('a word that is typed, by the keyboard alone', async ({ page }) => {
   await openEbook(page, 'The Paper Compass');
   await showBars(page);
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('.reader').getByRole('button', { name: 'Search' }).click();
   await page.getByRole('searchbox').fill('bell');
   await page.getByRole('button', { name: 'Look up “bell”' }).press('Enter');
   await expect(page.getByRole('dialog', { name: 'bell' })).toContainText('A bell, as Wiktionary says.');

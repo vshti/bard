@@ -39,7 +39,7 @@ test('contents, and back: the place is the old one until a page is turned', asyn
 test('search: accents, the word marked on its page, words kept', async ({ page }) => {
   await gotoDemo(page);
   await openEbook(page, 'The Paper Compass');
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('.reader').getByRole('button', { name: 'Search' }).click();
   const box = page.getByRole('searchbox', { name: 'Search in this book' });
   await box.fill('senora alv');
   const hit = page.locator('.reader-hit').first();
@@ -53,7 +53,7 @@ test('search: accents, the word marked on its page, words kept', async ({ page }
     return [...(highlights.get('bard-found') ?? [])].map(String);
   });
   expect(marked).toEqual(['Señora Álv']);
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('.reader').getByRole('button', { name: 'Search' }).click();
   await expect(box).toHaveValue('senora alv');
   await expect(page.locator('.reader-hit').first()).toBeVisible();
   await box.fill('zzzz');
