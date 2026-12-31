@@ -62,7 +62,8 @@ type Place = Pick<ProgressRecord, 'bookPositionMs' | 'finished' | 'speed' | 'upd
 export function daysToFinish(counted: Statistics | null, book: Book, entry: IndexEntry | undefined, record: Place | undefined, now: number): number | null {
   if (!counted || !record || record.finished || record.bookPositionMs <= 0) return null;
   const { ms, totalMs } = progressOf(entry, record as ProgressRecord);
-  const left = (totalMs - ms) / (isEbook(book) ? UNIT_MS : 1000);
+  const unit = isEbook(book) ? UNIT_MS : 1000;
+  const left = (totalMs > 0 ? totalMs / unit : (counted.lists.books[book.id]?.length ?? 0)) - ms / unit;
   const today = dayOf(now / 1000);
   const since = today - dayOf(Date.parse(listenedAtOf(record as ProgressRecord)) / 1000);
   if (left <= 0 || !(since < LAST_DAYS)) return null;

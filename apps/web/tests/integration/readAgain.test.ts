@@ -2,6 +2,7 @@
 /** A finished book is read again: from its start, with the dates of the first time kept, on every device. */
 import { get } from 'svelte/store';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { listsOf } from '../../src/core/stats/sums';
 import { roundOf } from '../../src/core/stats/marks';
 import { isBegun } from '../../src/ui/libraryView';
 import { controllerState, isReset, library, progressByBook, readingsBefore, resetDone } from '../../src/ui/stores/app';
@@ -53,7 +54,11 @@ it('Undo brings the finished book back, also once it was begun', async () => {
   await app.ctx.services.readAgain(BOOK);
   await app.ctx.controller.seekBook(MIN);
   await app.ctx.controller.saveNow();
+  const finished = async () => listsOf((await app.ctx.stats.store.all()).logs).finished.length;
+  expect(await finished()).toBe(1);
   await app.ctx.services.undoReset();
+  await app.ctx.stats.settle();
+  expect(await finished()).toBe(1);
   expect(shown()).toMatchObject({ bookPositionMs: 40 * MIN, finished: true });
   expect(past()).toEqual([]);
   expect(roundOf(await app.ctx.stats.store.marks(), BOOK)).toBe(0);

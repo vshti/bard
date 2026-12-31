@@ -48,6 +48,9 @@ test('nothing where there is nothing to say', () => {
   expect(text(evenings, placed(0))).toBe('');
   expect(finishText(null, audio, entry, placed(4), now)).toBe('');
   expect(finishText(all(evenings), audio, undefined, placed(4), now)).toBe('');
+  // Its length is only known from what was counted.
+  const known = { lists: listsOf([{ device: 'D', books: { b: { kind: 'a', length: 10 * HOUR, title: 'B' } }, rows: evenings }]), marks: NO_MARKS };
+  expect(finishText(known, audio, undefined, placed(4), now)).toBe('Done around Tuesday');
   // It lay there for two weeks.
   expect(finishText(all(evenings), audio, entry, placed(4), now + 20 * 86_400_000)).toBe('');
   // Before the present round.

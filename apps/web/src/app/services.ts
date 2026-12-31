@@ -291,6 +291,7 @@ export function createServices(ctx: AppContext): AppServices {
 
   /** What Bard knows of the reading that ends now. */
   const readingBefore = async (bookId: string, until: number): Promise<PastReading> => {
+    await atMost(3000, ctx.stats.settle()).catch(() => {}); // what was just heard belongs to it
     const { logs, marks } = await ctx.stats.store.all().catch(() => ({ logs: [], marks: NO_MARKS }));
     const { all, finished } = listsOf(logs);
     const record = get(progressByBook)[bookId];

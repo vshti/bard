@@ -77,6 +77,7 @@ import {
   hiddenBooks,
   upNext as upNextList,
   readingsBefore,
+  resetDone,
   bookSounds,
   effectsNow,
   indexEntries,
@@ -482,7 +483,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Another device lists its own.
         const isOurs = (c.record.markedBy ?? c.record.deviceId) === device.id;
         const isNewlyFinished = c.record.finished && !get(progressByBook)[c.record.bookId]?.finished;
-        if (isNewlyFinished && isOurs) stats.finished(c.record.bookId);
+        // Undo of a reset only brings back when it was finished.
+        const undone = get(resetDone);
+        const isBack = undone?.bookId === c.record.bookId && undone.finished && undone.place.bookPositionMs === c.record.bookPositionMs;
+        if (isNewlyFinished && isOurs && !isBack) stats.finished(c.record.bookId);
         // It shows there no more; gone for good, it doesn't come back when it is begun anew.
         if (isNewlyFinished && get(upNextList).books[c.record.bookId]) void upNext.change((all, now) => dropUpNext(all, [c.record.bookId], now)).catch(() => {});
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
