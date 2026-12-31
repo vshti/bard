@@ -5797,6 +5797,31 @@ i.rest {
   font-size: 13px;
 }
 
+.backup-found {
+  padding: 14px 0;
+}
+
+.backup-found :is(p, ul) {
+  margin: 0 0 8px;
+}
+
+.backup-found ul {
+  padding-left: 20px;
+}
+
+.backup-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.backup-again,
+.backup-choice > button {
+  min-height: 44px;
+  border-radius: 999px;
+}
+
 /* The switch comes first in the page, for its label, and stands at the end. */
 .set-check {
   flex-direction: row-reverse;

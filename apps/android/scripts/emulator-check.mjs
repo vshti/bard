@@ -2206,6 +2206,35 @@ const CHECKS = {
     },
   },
 
+  backup: {
+    title: "A backup is saved where Android's file screen is told, and Back there saves nothing",
+    async run(note) {
+      const found = async () => (await ask('ls /sdcard/Download')).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('Bard backup'));
+      const clear = () => shell("rm -f '/sdcard/Download/Bard backup'*");
+      await clear();
+      undoCheck.push(clear);
+      const saveButton = (n) => n.app.endsWith('documentsui') && /^save$/i.test(n.text);
+      await go('#/settings');
+      await press('Save a backup');
+      await until("Android's file screen", 30 * SECOND, async () => (await onScreen()).some(saveButton));
+      while (!(await isInFront())) {
+        await key('BACK'); // the first one may only put the keyboard away
+        await sleep(2 * SECOND);
+      }
+      await until('the page after Back', 10 * SECOND, async () => (await text()).includes('Not saved on this device yet'));
+      expect((await found()).length === 0, 'Back has saved a file');
+      await press('Save the file again');
+      await tapWhere('Save', saveButton);
+      await until('the page says so', 20 * SECOND, async () => (await text()).includes('is saved.'));
+      const [name, ...more] = await until('the file', 10 * SECOND, async () => { const all = await found(); return all.length ? all : null; });
+      expect(more.length === 0, `there are more: ${more.join(', ')}`);
+      const backup = JSON.parse(await ask(`cat '/sdcard/Download/${name}'`));
+      expect(backup.app === 'bard' && Object.keys(backup.files).length > 0, 'the file is no backup');
+      expect(!(await ask(`run-as ${APP} ls cache/save 2>/dev/null`)).trim(), "a copy is left in Bard's own folder");
+      note(`"${name}" holds ${Object.keys(backup.files).length} files`);
+    },
+  },
+
   'download-cancel': {
     title: 'Cancel in the notification of a download',
     async run(note) {
