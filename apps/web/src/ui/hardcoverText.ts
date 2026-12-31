@@ -1,5 +1,6 @@
 /** Plan 5: how Bard speaks of Hardcover. */
 import { HardcoverError, PAUSED, READ, READING, STOPPED, WANT, type BookState, type Edition, type HardcoverProblem, type Status } from '../app/hardcover';
+import { isWholeYear } from '../core/library/checkup';
 import { formatLength } from './libraryView';
 
 export const STATUSES: Array<{ status: Status; name: string }> = [
@@ -51,4 +52,12 @@ export const percent = (fraction: number): string => `${Math.floor(fraction * 10
 export function dayText(d: Date = new Date()): string {
   const two = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+const releaseDay = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** When a book that is announced comes out. */
+export function comesText({ date, year }: { date?: string; year?: number }): string {
+  if (date && !isWholeYear(date)) return `Comes ${releaseDay.format(Date.parse(date))}`;
+  const some = date?.slice(0, 4) ?? year;
+  return some ? `Comes in ${some}` : 'Announced, no date yet';
 }

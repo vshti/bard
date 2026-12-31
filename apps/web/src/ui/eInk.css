@@ -128,7 +128,7 @@ html.e-ink :is(button.primary, .hero-play, .conflict-primary, .reader-strong) {
 }
 
 /* A button that is there has an edge. In rows of signs it is the sign alone. */
-html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row) {
+html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome, .checkup-screen) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row, .look, .back) {
   border-color: var(--e-ink);
 }
 html.e-ink :is(input[type='text'], input[type='number'], input[type='time'], input[type='password'], input[type='search'], select) {
