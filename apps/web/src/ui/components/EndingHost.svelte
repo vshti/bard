@@ -20,8 +20,13 @@
   $effect(() => {
     if (book) playerSheet.set('');
   });
+  /** The page it came on: it goes with that one. The way out of the reader brings it, and is told of only afterwards. */
+  let page = '';
+  $effect(() => {
+    if ($ending) page = location.hash;
+  });
 </script>
 
-<svelte:window onhashchange={() => ending.set(null)} />
+<svelte:window onhashchange={() => location.hash !== page && ending.set(null)} />
 
 {#if book}{#key book.id}<Ending {book} onClose={() => ending.set(null)} />{/key}{/if}

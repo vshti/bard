@@ -60,10 +60,14 @@ test('the last page of an ebook offers the next one, which opens for reading', a
   const box = (await bar.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reader-${test.info().project.name}.png` });
-  await bar.getByRole('button', { name: "What's next" }).click();
+  await page.keyboard.press('Escape');
+  if (await bar.isVisible()) await page.goBack();
+  await expect(end).toBeVisible(); // the book is closed, and its ending is there
+  await page.waitForTimeout(300);
   await makeSeries();
   await expect(end).toContainText('Tidewater');
   await end.getByRole('button', { name: 'Read' }).click();
   await expect(end).toHaveCount(0);
+  await page.getByRole('dialog', { name: 'Tidewater' }).getByRole('button', { name: 'Read' }).click(); // it has a narration too: Bard asks once
   await expect.poll(() => page.evaluate(() => location.hash)).toContain('read');
 });
