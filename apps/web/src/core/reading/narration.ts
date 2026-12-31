@@ -225,6 +225,10 @@ export class Narration {
         const start = this.at(this.parts.parts.findIndex((p) => p.fileId === fileId), ms)?.beginMs ?? 0;
         return start <= ms ? start : 0;
       },
+      nextSentence: (fileId, ms) => {
+        const next = this.inFile[this.parts.parts.findIndex((p) => p.fileId === fileId)]?.find((i) => table.begin[i]! > ms);
+        return next === undefined ? null : table.begin[next]!;
+      },
       skipTo: (fileId, toMs, after) => this.skipTo(this.parts.parts.findIndex((p) => p.fileId === fileId), toMs, after),
       finer: { ...finer, translate: (p) => this.toText(p) },
     };

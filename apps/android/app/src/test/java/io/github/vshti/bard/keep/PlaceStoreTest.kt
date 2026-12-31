@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -505,6 +506,13 @@ class PlaceStoreTest {
         assertTrue(store.update("b1", handoffJson(JSONObject(later.toJson()), "v2"), loaded = false))
         assertEquals("f2", store.state.place!!.partFileId)
         assertEquals("v2", store().state.base)
+    }
+
+    @Test fun theNightOfThePhoneIsStored() {
+        val stored = Stored(phone = PhoneSettings(true, true, bedtime = Bedtime(22 * 60, 6 * 60, 30, NOON)))
+        assertEquals(stored, Stored.of(stored.toText()))
+        val odd = JSONObject(stored.toText()).apply { getJSONObject("thisDevice").getJSONObject("bedtime").put("from", 1_440) }
+        assertThrows(Unusable::class.java) { Stored.of(odd.toString()) }
     }
 
     /** Stored before there was a shake to choose. */

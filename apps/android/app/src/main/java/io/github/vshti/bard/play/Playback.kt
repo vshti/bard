@@ -30,6 +30,7 @@ import io.github.vshti.bard.place.bookMsAt
 import io.github.vshti.bard.place.findIn
 import io.github.vshti.bard.place.timeOf
 import java.io.IOException
+import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -207,6 +208,10 @@ class Playback(
     /** With a timer: where it was set, and where somebody last did something. For [Nap]. */
     private var timerSetAt: FileSpot? = null
     private var touchedAt: FileSpot? = null
+    /** The timer of minutes that ends with a sentence already. */
+    private var lastWords: Sleep? = null
+    /** Somebody wants no timer tonight. */
+    private var noNightUntilMs = 0L
     /** The hand-off came in this process, and not from the disk. */
     private var handedHere = false
 
@@ -314,7 +319,7 @@ class Playback(
     suspend fun live(): Live? = withContext(scope.coroutineContext[ContinuationInterceptor]!!) {
         if (fileIds.isEmpty()) return@withContext null
         val spot = placeNow()
-        Live(fileIds, spot.partIndex, spot.offsetMs, wants, speed, atEnd, sleep, pausedAtMs, lookedAtMs, awake)
+        Live(fileIds, spot.partIndex, spot.offsetMs, wants, speed, atEnd, sleep, pausedAtMs, lookedAtMs, awake, nightOff = clock.nowMs() < noNightUntilMs)
     }
 
     /** The notification reads the cover again. */
@@ -404,7 +409,7 @@ class Playback(
             }
         }
 
-        fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { startSleep(it) } }
+        fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { chooseSleep(it) } }
 
         /** The phone was shaken. False when that means nothing now. */
         fun extendSleep(): Boolean {
@@ -527,6 +532,7 @@ class Playback(
 
     /** Whoever owns the place, and with no book open too. Throws IOException when it is not on disk; it counts all the same. */
     fun setPhone(phone: PhoneSettings): Deferred<Unit> = scope.async {
+        if (phone.bedtime != keep.state?.phone?.bedtime) noNightUntilMs = 0
         val onDisk = keep.setPhone(phone).await()
         applySettings()
         changed()
@@ -746,7 +752,7 @@ class Playback(
         newsAtMs = clock.elapsedMs()
         if (engine.loaded) engine.seek(at)
         touched()
-        sleepTimer.aim(chapterEndMs)
+        sleepTimer.aim(endOf(sleepTimer.sleep))
         setLoudness()
         save(sought = true)
         // On the way to the sound: this is where to start now, without a look or a step back.
@@ -1058,7 +1064,7 @@ class Playback(
         atEnd = false
         fromRest = true
         newsAtMs = clock.elapsedMs()
-        sleepTimer.aim(chapterEndMs)
+        sleepTimer.aim(endOf(sleepTimer.sleep))
         setLoudness()
         if (engine.loaded) {
             engine.play()
@@ -1154,7 +1160,7 @@ class Playback(
     /** Sooner when the sleep timer ends sooner: nothing of the next chapter should be heard. */
     private fun untilNext(): Long {
         val left = sleepTimer.leftMs(clock.nowMs(), bookMs) ?: return POSITION_EVERY_MS
-        val wait = if (sleepTimer.sleep == Sleep.EndOfChapter) (left / speed).toLong() + 1 else left
+        val wait = if (sleepTimer.sleep !is Sleep.Minutes) (left / speed).toLong() + 1 else left
         return wait.coerceIn(20, POSITION_EVERY_MS)
     }
 
@@ -1164,6 +1170,7 @@ class Playback(
         if (sounding) tellPosition()
         if (interruptions.becomesPause(audioMode(), keep.state?.onPhone?.resumeAfterCall ?: true)) return halt()
         if (sleepEnds()) return
+        startAtNight()
         if (sounding && clock.elapsedMs() - savedAtMs >= SAVE_EVERY_MS) {
             save()
             if (isNative) keep.onPlayingTick()
@@ -1186,12 +1193,43 @@ class Playback(
     /** As long as it takes to hear it; null when a length is only a guess. */
     private fun leftInChapterMs(): Long? {
         follow()
-        val left = chapterEndMs.takeIf { files.read && it != Long.MAX_VALUE }?.minus(bookMs) ?: return null
+        val left = endOf(sleepTimer.sleep).takeIf { files.read && it != Long.MAX_VALUE }?.minus(bookMs) ?: return null
         return (maxOf(0, left) / speed).toLong()
     }
 
+    /** Where in the book a timer of chapters ends when it plays from here. */
+    private fun endOf(sleep: Sleep?): Long {
+        val end = chapterEndMs
+        val later = (sleep as? Sleep.EndOfLater)?.let { keep.state?.handoff?.book?.takeIf(::isLoaded)?.chapters?.getOrNull(it.chapter) }
+        return if (later != null && later.endMs > end) later.endMs else end
+    }
+
+    private fun chooseSleep(sleep: Sleep?) {
+        if (sleep == null) keep.state?.onPhone?.bedtime?.let { night ->
+            if (night.due(clock.nowMs(), ZoneId.systemDefault()) != null) noNightUntilMs = night.endOfNight(clock.nowMs(), ZoneId.systemDefault())
+        }
+        startSleep(sleep)
+    }
+
+    private fun startAtNight() {
+        if (!isNative || !wants || !sounding || sleepTimer.sleep != null || clock.nowMs() < noNightUntilMs) return
+        keep.state?.onPhone?.bedtime?.due(clock.nowMs(), ZoneId.systemDefault())?.let(::startSleep)
+    }
+
+    /** In a narrated ebook a timer of minutes ends a little later, with the sentence that is spoken then. */
+    private fun endWithSentence() {
+        val timer = sleepTimer.sleep as? Sleep.Minutes ?: return
+        val leftMs = timer.endsAtMs - clock.nowMs()
+        if (!sounding || timer === lastWords || leftMs > SLEEP_FADE_MS) return
+        val narration = files.narration ?: return
+        val file = fileIds.getOrNull(at.partIndex) ?: return
+        val offsetMs = at.offsetMs + (leftMs * speed).toLong()
+        val more = untilSentenceEnd(offsetMs, narration.sentenceStart(file, offsetMs), narration.nextSentence(file, offsetMs))
+        lastWords = Sleep.Minutes(timer.endsAtMs + (more / speed).toLong()).also { sleepTimer.set(it, 0) }
+    }
+
     private fun startSleep(sleep: Sleep?) {
-        sleepTimer.set(sleep, chapterEndMs)
+        sleepTimer.set(sleep, endOf(sleep))
         forgetTouches()
         touched()
         setLoudness()
@@ -1211,7 +1249,7 @@ class Playback(
             else -> s.takeIf { handedHere }
         }
         if (sleep != sleepTimer.sleep) forgetTouches()
-        sleepTimer.set(sleep, chapterEndMs)
+        sleepTimer.set(sleep, endOf(sleep))
         handoff.awake?.takeIf { sleep != null }?.let {
             timerSetAt = it.set
             touchedAt = it.touched
@@ -1235,6 +1273,7 @@ class Playback(
     private fun sleepEnds(): Boolean {
         // On the way to the sound there is nothing to end yet: [makeSound] drops one that runs out meanwhile.
         if (!isNative || (starting != null && !sounding)) return false
+        endWithSentence()
         setLoudness()
         if (!sleepTimer.isOver(clock.nowMs(), bookMs)) return false
         slept()
@@ -1356,7 +1395,7 @@ class Playback(
         }
         follow()
         listeners.toList().forEach { it.partEnded(at.partIndex) }
-        if (sleepTimer.sleep == Sleep.EndOfChapter && isNative) slept()
+        if (sleepTimer.sleep.let { it != null && it !is Sleep.Minutes } && isNative) slept()
         wantNoSound()
         engine.pause()
         atEnd = true

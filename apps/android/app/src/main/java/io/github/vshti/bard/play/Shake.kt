@@ -50,13 +50,13 @@ class Shakes {
 }
 
 /**
- * The timer after a shake. That of the end of the chapter becomes one of minutes, as the listener wants to hear more than
+ * The timer after a shake. That of the end of a chapter becomes one of minutes, as the listener wants to hear more than
  * the chapter; [leftInChapterMs] is null when nobody knows how long it is.
  */
 fun extended(sleep: Sleep?, nowMs: Long, leftInChapterMs: Long?): Sleep? = when (sleep) {
     null -> null
     is Sleep.Minutes -> Sleep.Minutes(maxOf(sleep.endsAtMs, nowMs) + MORE_MS)
-    Sleep.EndOfChapter -> Sleep.Minutes(nowMs + (leftInChapterMs ?: 0) + MORE_MS)
+    Sleep.EndOfChapter, is Sleep.EndOfLater -> Sleep.Minutes(nowMs + (leftInChapterMs ?: 0) + MORE_MS)
 }
 
 /** Listens to the phone only as long as a shake would do something, also with the screen off, and answers with a short buzz. */

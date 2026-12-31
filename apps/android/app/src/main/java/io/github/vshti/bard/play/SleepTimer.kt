@@ -1,6 +1,9 @@
 package io.github.vshti.bard.play
 
+import io.github.vshti.bard.keep.Bedtime
 import io.github.vshti.bard.keep.Sleep
+import java.time.Instant
+import java.time.ZoneId
 
 /** The sound gets quieter over this long before the timer ends. */
 const val SLEEP_FADE_MS = 10_000L
@@ -10,35 +13,41 @@ private const val PAST_LENGTH_MS = 1_000L
 
 private const val MINUTE_MS = 60_000L
 
+/** So late a timer of minutes may end, for the sentence that is spoken then. */
+private const val MOST_TO_LAST_WORDS_MS = 20_000L
+
+/** A sentence that has only just begun when the timer ends isn't worth waiting for. */
+private const val JUST_BEGUN_MS = 700L
+
 /** The sleep timer, by the rules of `controller.ts`. It only says what is due; [Playback] does it. */
 class SleepTimer {
     var sleep: Sleep? = null
         private set
-    private var chapterEndMs = 0L
+    private var endMs = 0L
 
-    /** [chapterEndMs] is where the chapter that plays ends, as time in the book. */
-    fun set(sleep: Sleep?, chapterEndMs: Long) {
+    /** [endMs] is where its chapter ends, as time in the book. */
+    fun set(sleep: Sleep?, endMs: Long) {
         this.sleep = sleep
-        this.chapterEndMs = chapterEndMs
+        this.endMs = endMs
     }
 
     /** After a seek: "the end of the chapter" is that of the one it went to. */
-    fun aim(chapterEndMs: Long) {
-        this.chapterEndMs = chapterEndMs
+    fun aim(endMs: Long) {
+        this.endMs = endMs
     }
 
     /** What is left, as the clock or the book runs; null without a timer. */
     fun leftMs(nowMs: Long, bookMs: Long): Long? = when (val s = sleep) {
         null -> null
         is Sleep.Minutes -> s.endsAtMs - nowMs
-        Sleep.EndOfChapter -> chapterEndMs - bookMs
+        Sleep.EndOfChapter, is Sleep.EndOfLater -> endMs - bookMs
     }
 
     fun isOver(nowMs: Long, bookMs: Long): Boolean = leftMs(nowMs, bookMs)?.let { it <= 0 } == true
 
     /** What the volume is multiplied with. [overMs]: how far the place is past the length its file was given. */
     fun loudness(nowMs: Long, bookMs: Long, overMs: Long): Float {
-        if (sleep == Sleep.EndOfChapter && overMs > PAST_LENGTH_MS) return 1f
+        if (sleep !is Sleep.Minutes && overMs > PAST_LENGTH_MS) return 1f
         val left = leftMs(nowMs, bookMs) ?: return 1f
         return left.coerceIn(0, SLEEP_FADE_MS).toFloat() / SLEEP_FADE_MS
     }
@@ -66,6 +75,24 @@ fun nextSleep(now: Sleep?, nowMs: Long): Sleep? {
                 else -> Sleep.EndOfChapter
             }
         }
-        Sleep.EndOfChapter -> null
+        Sleep.EndOfChapter, is Sleep.EndOfLater -> null
     }
+}
+
+/** As `untilSentenceEnd` in `rules.ts`: how much more of the sound a timer lets through that would end at [offsetMs], in the middle of a sentence. */
+fun untilSentenceEnd(offsetMs: Long, startMs: Long, nextMs: Long?): Long =
+    if (nextMs == null || offsetMs - startMs < JUST_BEGUN_MS || nextMs - offsetMs > MOST_TO_LAST_WORDS_MS) 0 else nextMs - offsetMs
+
+/** The timer that starts by itself now. As `dueBedtime` in the web app. */
+fun Bedtime.due(nowMs: Long, zone: ZoneId): Sleep.Minutes? {
+    val minute = Instant.ofEpochMilli(nowMs).atZone(zone).run { hour * 60 + minute }
+    val isNight = if (from <= to) minute in from until to else minute >= from || minute < to
+    return if (isNight && nowMs >= notBeforeMs) Sleep.Minutes(nowMs + minutes * MINUTE_MS) else null
+}
+
+/** When the night that it is now ends. */
+fun Bedtime.endOfNight(nowMs: Long, zone: ZoneId): Long {
+    val now = Instant.ofEpochMilli(nowMs).atZone(zone)
+    val end = now.toLocalDate().atTime(to / 60, to % 60).atZone(zone)
+    return (if (end > now) end else end.plusDays(1)).toInstant().toEpochMilli()
 }

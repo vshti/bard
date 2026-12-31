@@ -81,6 +81,23 @@ class NarratedPlaybackTest {
         assertEquals(listOf("seek $A 155000"), engine.log)
     }
 
+    @Test fun aTimerOfMinutesEndsWithTheSentence() = bard {
+        opens()
+        playback.putNarration(TABLE.toString()).await()
+        val timer = JSONObject().put("kind", "minutes").put("endsAtMs", clock.nowMs() + 80_000)
+        playback.putHandoff(handoff { narrated(); put("goTo", page(ONE, 18_000)); put("sleep", timer) }).await()
+        leaves()
+        session.play()
+        pass(82_000) // it plays from 60 s, and would stop at 140 s, but the next sentence begins at 155 s
+        assertEquals(PlayState.Playing, state)
+        assertEquals(1f, engine.volume)
+        pass(8_000)
+        assertTrue(engine.volume < 1f)
+        pass(10_000)
+        assertEquals(PlayState.Paused, state)
+        assertEquals(155L, kept!!.second!! / 1_000)
+    }
+
     /** The reader has closed, so the player was sent to the first words after the page. */
     @Test fun whereThePlayerWasSentToForAPageIsNoPlaceOfAListener() = bard {
         opens()

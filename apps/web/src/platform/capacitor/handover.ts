@@ -8,6 +8,7 @@
  * 15 s after Bard left the screen.
  */
 import { get } from 'svelte/store';
+import type { Bedtime } from '../../app/bedtime';
 import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
@@ -18,9 +19,9 @@ import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type
 import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
 import { controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
-import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
-import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot } from './bridge';
+import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot, PhoneSettings } from './bridge';
 import { codeOf } from './nativeLink';
 import { readReturn } from './nativeReturn';
 import { packNarration } from './packNarration';
@@ -109,6 +110,8 @@ function awakeOf(awake: Session['awake']): NativeAwake | null {
 
 /** So many tries in a row that the listener hears of it: a few seconds of them are no news. */
 const HELD_AFTER = 4;
+
+const nightOf = ({ isOn, from, to, minutes }: Bedtime, notBeforeMs: number): PhoneSettings['bedtime'] => (isOn ? { from, to, minutes, notBeforeMs } : null);
 
 const isDisk = (e: unknown): boolean => codeOf(e) === 'disk' || e instanceof DOMException;
 
@@ -413,7 +416,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     let failed = false;
     // Off screen another try can wait: `tellPhone` runs again when Bard is back.
     while (!disposed && (shown || !failed)) {
-      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend) };
+      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend), bedtime: nightOf(get(bedtime), get(bedtimeOffUntil)) };
       const text = JSON.stringify(phone);
       if (text === toldPhone) break;
       try {
@@ -934,6 +937,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
     shakeToExtend.subscribe(() => void tellPhone()),
+    bedtime.subscribe(() => void tellPhone()),
+    bedtimeOffUntil.subscribe(() => void tellPhone()),
     sync.onDriveSeen(() => {
       refresh();
       dropDone(); // one that had to ask until now

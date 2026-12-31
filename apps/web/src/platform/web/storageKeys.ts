@@ -54,6 +54,10 @@ export const RESUME_AFTER_CALL_KEY = 'bard-resume-after-call';
 export const DOWNLOAD_ON_WIFI_ONLY_KEY = 'bard-download-on-wifi-only';
 /** Plan 3.2 Task 6: whether a shake adds to the sleep timer. */
 export const SHAKE_TO_EXTEND_KEY = 'bard-shake-to-extend';
+/** The last lengths of the sleep timer on this device, when it starts by itself, and until when it doesn't. */
+export const SLEEP_LENGTHS_KEY = 'bard-sleep-lengths';
+export const BEDTIME_KEY = 'bard-bedtime';
+export const BEDTIME_OFF_KEY = 'bard-bedtime-off-until';
 /** Plan 4b: whether this device has an e-ink screen, whether Bard is white on black there, whether volume keys turn pages, and how often the screen is cleared. */
 export const E_INK_KEY = 'bard-e-ink';
 export const INK_NIGHT_KEY = 'bard-ink-night';

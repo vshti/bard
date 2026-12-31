@@ -10,18 +10,17 @@
   import BookmarkList from './player/BookmarkList.svelte';
   import ChapterList from './player/ChapterList.svelte';
   import HistoryList from './player/HistoryList.svelte';
+  import SleepPanel from './player/SleepPanel.svelte';
   import JustSaid from './player/JustSaid.svelte';
   import { getAppContext } from '../stores/app';
-  import { clockText, drawnState } from '../stores/drawnState';
+  import { drawnState } from '../stores/drawnState';
   import { isWide, playerSheet, sheetAnchor } from '../stores/layout';
-  import Icon from '../icons/Icon.svelte';
 
   /** Plan 1.4 Task 4: the desktop player shows chapters in its drawer instead. */
   let { chapterSheet = true }: { chapterSheet?: boolean } = $props();
   const chaptersOpen = $derived(chapterSheet && $playerSheet === 'chapters');
 
   const SPEED_PRESETS = [1, 1.25, 1.5, 2];
-  const SLEEP_MINUTES = [15, 30, 45, 60];
 
   const ctx = getAppContext();
   const st = $derived($drawnState);
@@ -45,15 +44,6 @@
     const r = Math.round(Math.min(3, Math.max(0.5, rate)) * 100) / 100;
     ctx?.controller.setSpeed(r);
   }
-
-  function setSleep(timer: { kind: 'minutes'; minutes: number } | { kind: 'endOfChapter' } | null): void {
-    ctx?.controller.setSleepTimer(timer);
-    closeSheet();
-  }
-
-  const sleepKey = $derived(
-    st?.sleep?.kind === 'minutes' ? `m${st.sleep.minutes}` : st?.sleep?.kind === 'endOfChapter' ? 'eoc' : 'off',
-  );
 
   // The chapter list opens scrolled to the current chapter.
   $effect(() => {
@@ -89,24 +79,7 @@
   </PlayerMenu>
 
   <PlayerMenu open={$playerSheet === 'sleep'} anchor={anchor} title="Sleep timer" onClose={closeSheet}>
-    {#if st.sleepRemainingMs !== null}
-      <p class="sleep-now">{$clockText(st.sleepRemainingMs)} remaining</p>
-    {:else if st.sleep?.kind === 'endOfChapter'}
-      <p class="sleep-now">Stops at the end of this chapter</p>
-    {/if}
-    <div class="sheet-actions">
-      {#each SLEEP_MINUTES as m (m)}
-        <button class={sleepKey === `m${m}` ? 'active' : ''} aria-pressed={sleepKey === `m${m}`} onclick={() => setSleep({ kind: 'minutes', minutes: m })}>
-          {#if sleepKey === `m${m}`}<Icon name="check" size={14} /> {/if}{m} min
-        </button>
-      {/each}
-      <button class={sleepKey === 'eoc' ? 'active' : ''} aria-pressed={sleepKey === 'eoc'} onclick={() => setSleep({ kind: 'endOfChapter' })}>
-        {#if sleepKey === 'eoc'}<Icon name="check" size={14} /> {/if}End of chapter
-      </button>
-      <button class={sleepKey === 'off' ? 'active' : ''} aria-pressed={sleepKey === 'off'} onclick={() => setSleep(null)}>
-        {#if sleepKey === 'off'}<Icon name="check" size={14} /> {/if}Off
-      </button>
-    </div>
+    <SleepPanel onDone={closeSheet} />
   </PlayerMenu>
 
   <PlayerMenu open={chaptersOpen} anchor={anchor} title="Chapters" onClose={closeSheet}>
