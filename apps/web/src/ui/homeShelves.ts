@@ -25,7 +25,7 @@ export function addedAt(book: Book): number {
 }
 
 /** The same all day, another the next. */
-function lotOf(id: string, day: string): number {
+export function lotOf(id: string, day: string): number {
   let h = 2166136261;
   for (const c of `${day}:${id}`) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   h = Math.imul(h ^ (h >>> 15), 2246822507); // or ids that end alike stay together

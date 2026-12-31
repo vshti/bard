@@ -80,7 +80,7 @@ export function fileFacts(book: Book, entry: IndexEntry | undefined, path: strin
   return facts.filter(([, value]) => value !== '');
 }
 
-const nameOf = (author: string | undefined): string => author?.trim().toLowerCase() ?? '';
+export const nameOf = (author: string | undefined): string => author?.trim().toLowerCase() ?? '';
 
 /** So many covers in one row; a series has a page with all of them. */
 const ROW = 30;

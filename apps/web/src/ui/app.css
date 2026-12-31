@@ -4067,7 +4067,15 @@ html.sheet-open {
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
 }
 
-.pictured .book-start {
+.book-story {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 10px;
+}
+
+.pictured :is(.book-start, .book-story) {
   text-shadow: none;
 }
 

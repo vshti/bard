@@ -18,6 +18,7 @@
   import { similarBooks, type SimilarBook } from '../../similarBooks';
   import { coverLooks, getAppContext, hiddenBooks, indexEntries, progressByBook, readingsBefore, shownLibrary } from '../../stores/app';
   import { statistics } from '../../stores/statistics';
+  import { hasStory } from '../../stores/storySoFar';
   import CoverArt from '../CoverArt.svelte';
   import BookDetails from '../hardcover/BookDetails.svelte';
   import HardcoverMark from '../hardcover/HardcoverMark.svelte';
@@ -35,6 +36,7 @@
     onStats,
     onStatus,
     onMenu,
+    onStory,
   }: {
     book: Book;
     isPage?: boolean;
@@ -46,6 +48,7 @@
     onStats: () => void;
     onStatus: () => void;
     onMenu: (kind: MenuKind, from: HTMLElement) => void;
+    onStory: () => void;
   } = $props();
 
   const back = bookBackdrop(() => (isPage ? book.id : undefined));
@@ -66,6 +69,7 @@
   const place = $derived(placeText(book, entry, record, finishedAt));
   const finish = $derived(finishText($statistics, book, entry, record));
   const before = $derived(pastText($readingsBefore.books[book.id]?.past));
+  const story = $derived(hasStory(book.id));
   const series = $derived(book.seriesId ? $shownLibrary.series[book.seriesId] : undefined);
   const related = $derived(relatedBooks({ library: $shownLibrary, index: $indexEntries }, book));
 
@@ -210,6 +214,7 @@
       {#if place.text}<p class="book-place">{isUnder && place.left ? `${place.left}, ${place.text}` : place.text}</p>{/if}
       {#if finish}<p class="book-place">{finish} at your usual pace</p>{/if}
       {#if before}<p class="book-place">{before}</p>{/if}
+      {#if $story && !isHidden && !isLocked}<button class="book-story" aria-haspopup="dialog" onclick={onStory}><Icon name="list" size={18} /> The story so far</button>{/if}
       <HardcoverMark bookId={book.id} words class="book-sync" />
       <BookActs {book} status={there?.shelf ? statusName(there.shelf.status) : ''} {onStatus} onDownloads={(from) => onMenu('download', from)}>
         <button class="book-more" aria-label={`Actions for ${book.title}`} aria-haspopup="dialog" onclick={(e) => onMenu('more', e.currentTarget)}><Icon name="more" size={22} /><span>More</span></button>

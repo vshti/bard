@@ -201,6 +201,8 @@
     </ol>
   {/if}
 
+  <p class="dim"><a href="#/what-next">Help me pick a book</a></p>
+
   {#if wanted.length > 0}
     <section aria-labelledby="want-to-read">
       <header>

@@ -9,6 +9,7 @@
   import { bookHash } from '../router';
   import { hiddenBooks, library, libraryStatus, openAndShow, statusOf } from '../stores/app';
   import { goBack } from '../stores/layout';
+  import { storyOf } from '../stores/storySoFar';
 
   let { bookId, page = undefined }: { bookId: string; page?: 'reading' } = $props();
 
@@ -44,6 +45,7 @@
       onShow={(id) => (location.hash = bookHash(id))}
       onStats={() => (location.hash = bookHash(bookId, 'reading'))}
       onStatus={() => statusOf.set({ bookId })}
+      onStory={() => storyOf.set(bookId)}
       onMenu={(kind, from) => ([menu, anchor] = [kind, from])}
     />
   {/if}

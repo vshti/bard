@@ -10,6 +10,7 @@
   import { openLayer } from '../openLayers';
   import { getAppContext, indexEntries, library, openAndShow, progressByBook, shownLibrary, upNextBooks } from '../stores/app';
   import { statistics } from '../stores/statistics';
+  import { hasStory, storyOf } from '../stores/storySoFar';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
   import EndingStars from './hardcover/EndingStars.svelte';
@@ -70,6 +71,20 @@
     }
   }
 
+  /** Nothing follows by itself: Bard helps to pick. */
+  function choose(): void {
+    onClose();
+    location.hash = '#/what-next';
+  }
+
+  const story = $derived(hasStory(sequel?.id ?? ''));
+  /** From there the next book can be begun too. */
+  function tell(): void {
+    const { id } = sequel!;
+    onClose();
+    storyOf.set(id);
+  }
+
   function goOn(): void {
     const book = next!;
     onClose();
@@ -102,9 +117,11 @@
         </span>
         <button class="primary" onclick={goOn}><Icon name={isEbook(next) ? 'book' : 'play'} size={16} /> {isEbook(next) ? 'Read' : 'Play'}</button>
       </section>
+      {#if $story}<button class="ending-story" onclick={tell}>The story so far</button>{/if}
       <button class="ending-done" onclick={onClose}>Not now</button>
     {:else}
-      <button class="primary ending-done" onclick={onClose}>Done</button>
+      <button class="primary ending-done" onclick={choose}>What next?</button>
+      <button class="ending-done" onclick={onClose}>Done</button>
     {/if}
   </div>
 </div>
@@ -265,6 +282,12 @@
     flex: none;
     align-items: center;
     gap: 8px;
+  }
+
+  .ending-story {
+    min-height: 44px;
+    margin-top: 14px;
+    padding: 8px 20px;
   }
 
   .ending-done {

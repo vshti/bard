@@ -12,6 +12,7 @@ import StatisticsScreen from './ui/screens/Statistics.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
 import UpNextScreen from './ui/screens/UpNext.svelte';
+import WhatNextScreen from './ui/screens/WhatNext.svelte';
 import HiddenScreen from './ui/screens/Hidden.svelte';
 import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
@@ -34,6 +35,7 @@ import SeveralBar from './ui/components/SeveralBar.svelte';
 import SelectionBar from './ui/components/SelectionBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
 import EndingHost from './ui/components/EndingHost.svelte';
+import StoryHost from './ui/components/StoryHost.svelte';
 import { ending } from './ui/bookEnd.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -86,7 +88,7 @@ const SEARCH_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 /** The entry of the menu that a screen belongs to. */
 const menuName = (r: Route): Route['name'] =>
-  r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name === 'upNext' ? 'home' : r.name === 'book' ? 'library' : r.name;
+  r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name === 'upNext' || r.name === 'whatNext' ? 'home' : r.name === 'book' ? 'library' : r.name;
 
 /** The phone has no entry for these; they are the Library's. */
 const OF_LIBRARY: ReadonlyArray<Route['name']> = ['finished', 'series', 'downloads'];
@@ -359,6 +361,8 @@ $effect(() => {
         <SeriesScreen seriesId={under.seriesId} />
       {:else if under.name === 'upNext'}
         <UpNextScreen />
+      {:else if under.name === 'whatNext'}
+        <WhatNextScreen />
       {:else if under.name === 'statistics'}
         <StatisticsScreen />
       {:else if under.name === 'downloads'}
@@ -400,7 +404,7 @@ $effect(() => {
   {/if}
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />
+  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />
   {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}{/if}
   <!-- The page's own new version, or that of the app around it, which Settings has a row for. -->
   {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading && route.name !== 'settings'}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
