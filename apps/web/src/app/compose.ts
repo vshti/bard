@@ -13,6 +13,7 @@ import { createDictionary } from './dictionary';
 import { createExplain } from './explain';
 import { createHardcover } from './hardcover';
 import { createExtras } from './extras';
+import { createBackups } from './backup';
 import { createNaps, type NapElsewhere } from './naps';
 import { createJumps } from './jumps';
 import { createStats, type HeardElsewhere } from './stats';
@@ -96,7 +97,7 @@ import { audioCoverId, backgroundsOf, coverOwner } from '../core/library/edits';
 import { coverLook, squareCover } from '../ui/coverLook';
 import { describeSignInError } from '../ui/signInErrors';
 import { loadDeviceIdentity } from './device';
-import { installLifecycle, startAutoRefresh } from './lifecycle';
+import { installLifecycle, recheckOpenBook, startAutoRefresh } from './lifecycle';
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
 import { createOpenings } from './openings';
@@ -104,11 +105,15 @@ import { HiddenStore } from '../core/sync/hiddenStore';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
 import { createVoice, heldPage, takeHeldPage } from './voice';
+import { download } from '../platform/web/download';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
 
 /** So long a page waits for the place that was heard with Bard off the screen. */
 const PLACE_BACK_MS = 3000;
+
+/** So long a restored backup may take to show. The rest comes by itself. */
+const SHOW_MS = 30_000;
 
 /** Player surface `bootstrap()` needs: platform player + effect toggles. */
 export type AppPlayer = PlatformPlayer & {
@@ -167,6 +172,8 @@ export interface PlatformImpl {
   outsideTaps?: OutsideTaps;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
+  /** Gives the listener a file to keep, where they choose. False: they chose nothing. Default: the browser's download. */
+  saveFile?: (name: string, file: Blob) => Promise<boolean>;
 }
 
 /**
@@ -571,6 +578,33 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     sayAgain,
     extras: createExtras({ local, drive }),
     readPdf: platform.readPdf,
+    backups: createBackups({
+      remote,
+      local,
+      deviceName: () => device.name,
+      now: deps.now ?? (() => new Date()),
+      hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+      settings: () => get(settings),
+      changeSettings: async (next) => {
+        await ctx.persistSettings(next);
+        await ctx.setRootIds(ctx.getRootIds());
+      },
+      send: async () => {
+        await ctx.handover?.ready();
+        await controller.saveIfChanged().catch(() => {});
+        await stats.settle().catch(() => {});
+        await Promise.all([requestFlush(), ctx.syncEdits(), ctx.hardcover?.sync(), ctx.syncSettings().catch(() => {})]);
+      },
+      show: async () => {
+        await ctx.loadProgress().catch(() => {});
+        // Uploads may be among it, which take as long as they take.
+        await inTime(() => Promise.all([ctx.syncEdits(), ctx.fonts?.load(), ctx.hardcover?.sync()]), SHOW_MS).catch(() => {});
+        await ctx.loadCachedLibrary().catch(() => false);
+        await recheckOpenBook(ctx).catch(() => {});
+        void ctx.refreshLibrary().catch(() => {});
+      },
+      saveFile: (name, file) => (platform.saveFile ?? download)(name, file),
+    }),
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,

@@ -6,7 +6,7 @@
  * places and its key are not those of a Bard that is installed. What it leaves is under `.superpowers/logs/windows/`.
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -452,6 +452,17 @@ const checks = {
     await page.locator('.set-dict', { hasText: 'Your Gemini key' }).getByRole('button', { name: 'Remove' }).click();
     await page.getByLabel('Your Gemini key').waitFor();
     expect((await invoke('gemini_key')) === null, 'it is still there');
+  },
+  async 'a backup is saved as a file, and read again'() {
+    await page.evaluate(() => (location.hash = '#/settings'));
+    await page.getByRole('button', { name: 'Save a backup' }).click();
+    await page.getByText(/is saved\.$/).waitFor({ timeout: 40_000 });
+    const folder = join(process.env.LOCALAPPDATA, ID);
+    const [name] = readdirSync(folder).filter((n) => /^Bard backup .*\.json$/.test(n));
+    const { app, files } = JSON.parse(readFileSync(join(folder, name), 'utf8'));
+    expect(app === 'bard' && Object.keys(files).some((n) => n.startsWith('progress/')), `it holds ${Object.keys(files ?? {})}`);
+    await page.getByLabel('Backup file').setInputFiles(join(folder, name));
+    await page.getByText(/^This backup is from/).waitFor({ timeout: 40_000 });
   },
   async 'started by Windows it waits beside the clock'() {
     const list = () => powershell('-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value -join '|'");

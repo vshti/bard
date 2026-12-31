@@ -10,6 +10,7 @@
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import type { Habits } from '../../platform/types';
   import Icon from '../icons/Icon.svelte';
+  import BackupSettings from './BackupSettings.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
@@ -227,6 +228,8 @@
     </div>
     {#if ctx?.hardcover}<HardcoverSettings hardcover={ctx.hardcover} />{/if}
   </section>
+
+  {#if ctx?.backups}<BackupSettings backups={ctx.backups} />{/if}
 
   <section class="card">
     <h2>This device</h2>

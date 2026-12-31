@@ -445,6 +445,10 @@ export interface BardPlugin {
   pdfPage(options: { doc: number; page: number; width: number }): Promise<{ base64: string }>;
   closePdf(options: { doc: number }): Promise<void>;
 
+  /** A file in pieces, in their order, and then the listener chooses where it goes. `saved`: false when they didn't. */
+  putFile(options: { first: boolean; base64: string }): Promise<void>;
+  saveFile(options: { name: string; type: string }): Promise<{ saved: boolean }>;
+
   /** Queues the book, or tries it again. The rest comes as events. */
   download(options: {
     bookId: string;
