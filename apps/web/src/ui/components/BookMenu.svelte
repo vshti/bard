@@ -41,6 +41,8 @@
     playerControls = false,
     /** From the player: chooses what is behind it. */
     onBackground = undefined,
+    /** From the player: sets how long the opening and the credits are. */
+    onEdges = undefined,
     /** Of a book's own page, which has the most used ones in sight: the rest of them, or its downloads. */
     only = undefined,
     canReset = true,
@@ -55,6 +57,7 @@
     finished?: boolean;
     playerControls?: boolean;
     onBackground?: () => void;
+    onEdges?: () => void;
     only?: 'more' | 'download';
     canReset?: boolean;
     canHide?: boolean;
@@ -327,6 +330,9 @@
 {/snippet}
 
 {#snippet controlsItems()}
+  {#if onEdges}
+    <button class="bm-item" onclick={onEdges}><span class="bm-icon"><Icon name="next" size={18} /></span>Skip opening and credits</button>
+  {/if}
   {#if onBackground}
     <button class="bm-item" onclick={onBackground}><span class="bm-icon"><Icon name="picture" size={18} /></span>Player background</button>
   {/if}

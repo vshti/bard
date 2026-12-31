@@ -99,7 +99,7 @@ test.each(['refused', 'failed', 'disk', 'bad-call'])('only a load or seek that w
   await player.pause();
   await player.setRate(1);
   await player.setVolume(1);
-  player.setEffects({ skipSilence: true, volumeBoost: false });
+  player.setEffects({ skipSilence: true, volumeBoost: false, calmLoud: false });
   await turn();
   expect(heard).toEqual([]);
 });
@@ -118,7 +118,7 @@ test('no command waits for ever', async () => {
 
 test('the effects go again once the place is the screens’', async () => {
   plugin.setEffects.mockImplementationOnce(failing('refused'));
-  player.setEffects({ skipSilence: true, volumeBoost: true });
+  player.setEffects({ skipSilence: true, volumeBoost: true, calmLoud: false });
   await turn();
   await link.returned(1);
   expect(plugin.setEffects).toHaveBeenCalledTimes(2);

@@ -22,6 +22,7 @@
   import PlayerSheets from '../components/PlayerSheets.svelte';
   import CoverArt from '../components/CoverArt.svelte';
   import { bookBackdrop } from '../bookBackdrop.svelte';
+  import EdgesPanel from '../components/player/EdgesPanel.svelte';
   import BackgroundPanel from '../components/player/BackgroundPanel.svelte';
   import PlayerBackdrop from '../components/player/PlayerBackdrop.svelte';
   import AudioWave from '../components/player/AudioWave.svelte';
@@ -605,6 +606,7 @@
           downloaded={$downloadedIds.has(book.id)}
           finished={$progressByBook[book.id]?.finished ?? false}
           playerControls
+          onEdges={isEbook(book) ? undefined : () => playerSheet.set('edges')}
           onBackground={$eInk ? undefined : () => playerSheet.set('background')}
           onClose={closeSheet}
         />
@@ -613,6 +615,10 @@
 
     <PlayerMenu open={sheet === 'background'} anchor={moreBtnEl} title="Player background" clear onClose={closeSheet}>
       <BackgroundPanel hasPicture={backdrop.picture !== null} />
+    </PlayerMenu>
+
+    <PlayerMenu open={sheet === 'edges'} anchor={moreBtnEl} title="Opening and credits" onClose={closeSheet}>
+      <EdgesPanel />
     </PlayerMenu>
   {/if}
 </main>

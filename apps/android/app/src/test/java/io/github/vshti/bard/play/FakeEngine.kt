@@ -31,7 +31,7 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
     override var uneven = emptyMap<String, Uneven>()
     override var volume = 1f
     override var rate = 1.0
-    var effects = false to false
+    var effects = Triple(false, false, false)
     override var pauseOnUnplug = false
     /** What was asked for and what happened, in order. */
     val log = mutableListOf<String>()
@@ -220,5 +220,7 @@ class FakeEngine(private val scope: CoroutineScope, private val clock: Clock) : 
         listener?.failed(trouble)
     }
 
-    override fun setEffects(skipSilence: Boolean, volumeBoost: Boolean) { effects = skipSilence to volumeBoost }
+    override fun setEffects(skipSilence: Boolean, volumeBoost: Boolean, calmLoud: Boolean) {
+        effects = Triple(skipSilence, volumeBoost, calmLoud)
+    }
 }

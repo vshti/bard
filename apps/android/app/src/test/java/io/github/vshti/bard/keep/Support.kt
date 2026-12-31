@@ -60,9 +60,9 @@ fun handoffJson(record: JSONObject? = null, base: String? = null, change: JSONOb
     """{"v":1,"device":{"id":"phone","name":"Phone"},
     "book":{"id":"b1","title":"A title","author":"Somebody","read":true,"whole":true,"narration":null,
       "parts":[{"fileId":"f1","durationMs":3600000},{"fileId":"f2","durationMs":3600000},{"fileId":"f3","durationMs":3600000}],
-      "chapters":[{"title":"One","startMs":0,"endMs":10800000}]},
+      "chapters":[{"title":"One","startMs":0,"endMs":10800000}],"fromMs":null,"toMs":null},
     "record":null,"base":null,"unsent":false,"question":false,"goTo":null,"latestAt":null,"forgottenAt":null,"speed":1,"sleep":null,
-    "settings":{"skipBackMs":10000,"skipForwardMs":30000,"skipSilence":false,"volumeBoost":false,
+    "settings":{"skipBackMs":10000,"skipForwardMs":30000,"skipSilence":false,"volumeBoost":false,"calmLoud":false,
       "followLastPosition":true,"resumeAfterCall":true,"pauseOnUnplug":true}}""",
 ).put("record", record.orNull()).put("base", base.orNull()).apply(change)
 

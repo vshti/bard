@@ -298,7 +298,7 @@ export class FakeBard implements BardPlugin {
   setVolume({ volume }: { volume: number }): Promise<void> {
     return this.command('setVolume', () => this.native.player.setVolume(volume));
   }
-  setEffects(e: { skipSilence: boolean; volumeBoost: boolean }): Promise<void> {
+  setEffects(e: { skipSilence: boolean; volumeBoost: boolean; calmLoud: boolean }): Promise<void> {
     return this.command('setEffects', () => this.native.player.setEffects(copy(e)));
   }
   setSleep({ sleep }: { sleep: Handoff['sleep'] }): Promise<void> {
