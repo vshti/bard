@@ -7,7 +7,7 @@ export interface EarlierBook {
   title: string;
   /** Its number in the series. */
   index: number;
-  /** The ebook that has its text. Null: there is none here. */
+  /** The ebook that has its text, or the audiobook that is written down. Null: there is none here. */
   textId: string | null;
   /** Gone through to its end, read or heard. What wasn't is never told. */
   isDone: boolean;
@@ -18,13 +18,15 @@ export interface StoryState extends Pick<LibraryState, 'index' | 'progress'> {
   library: LibraryState['library'];
   /** Was gone through before, whatever its place is now. */
   isKnown: (bookId: string) => boolean;
+  /** Whether an audiobook is written down. */
+  hasText?: (bookId: string) => boolean;
 }
 
 /** Without the number that a file's name may have before it. */
 const plainTitle = (b: Book): string => nameOf(b.title.replace(/^(?:(?:book|volume|vol\.?)\s*)?\d+(?:\.\d+)?\s*[-–:.]\s*/i, '') || b.title);
 
 /** The earlier books, the latest first; none when nothing can be told of any. */
-export function storyBefore({ library, index, progress, isKnown }: StoryState, book: Book): EarlierBook[] {
+export function storyBefore({ library, index, progress, isKnown, hasText = () => false }: StoryState, book: Book): EarlierBook[] {
   if (!book.seriesId || book.seriesIndex === null) return [];
   const earlier = new Map<number, Book[]>();
   for (const b of orderedSeriesBooks(library, book.seriesId)) {
@@ -41,7 +43,7 @@ export function storyBefore({ library, index, progress, isKnown }: StoryState, b
     return {
       title: own[0]!.title,
       index: number,
-      textId: same.find(canRead)?.id ?? null,
+      textId: (same.find(canRead) ?? same.find((b) => !isEbook(b) && hasText(b.id)))?.id ?? null,
       isDone: same.some((b) => progress[b.id]?.finished || isKnown(b.id)),
     };
   });
@@ -56,6 +58,6 @@ export function leftOut(books: EarlierBook[]): string[] {
   const silent = books.filter((b) => b.isDone && !b.textId).map((b) => b.title).reverse();
   return [
     ...(unread.length ? [`${listed(unread)} ${unread.length > 1 ? 'aren’t' : 'isn’t'} marked as finished, so Bard doesn’t tell what happens there.`] : []),
-    ...(silent.length ? [`Bard has no text of ${listed(silent)}: it needs the ebook in your library.`] : []),
+    ...(silent.length ? [`Bard has no text of ${listed(silent)}: it needs the ebook in your library, or the audiobook written down by the Windows app.`] : []),
   ];
 }

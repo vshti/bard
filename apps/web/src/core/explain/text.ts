@@ -126,10 +126,28 @@ export class Words {
   has(plain: string): boolean {
     return this.all.has(plain);
   }
+  /** Or one that sounds about like it: whoever writes by ear spells a name in more than one way. */
+  hasLike(plain: string): boolean {
+    const most = plain.length > 5 ? 2 : 1;
+    return this.has(plain) || (plain.length > 3 && [...this.all.keys()].some((word) => isNear(word, plain, most)));
+  }
   isName(plain: string): boolean {
     const word = this.all.get(plain);
     return !!word && word.inside > 0 && word.small === 0 && !/^i(?:$|')/.test(plain);
   }
+}
+
+/** Whether so many letters changed, added or left out make one of the other. */
+function isNear(a: string, b: string, most: number): boolean {
+  if (Math.abs(a.length - b.length) > most) return false;
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)));
+    if (Math.min(...next) > most) return false;
+    row = next;
+  }
+  return row[b.length]! <= most;
 }
 
 /** Words with a capital in an answer that the reader hasn't met. They can be names, or just words. */

@@ -6,11 +6,13 @@ import { getAppContext, indexEntries, library, progressByBook, readingsBefore } 
 /** The book that is about to be begun. Null: it is closed. */
 export const storyOf: Writable<string | null> = writable(null);
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** The earlier books of a book's series. Empty without a key. */
 export function earlierBooks(bookId: string): Readable<EarlierBook[]> {
-  return derived([getAppContext()?.explain?.hasKey ?? readable(false), library, indexEntries, progressByBook, readingsBefore], ([hasKey, library, index, progress, before]) => {
+  return derived([getAppContext()?.explain?.hasKey ?? readable(false), library, indexEntries, progressByBook, readingsBefore, getAppContext()?.spoken?.books ?? readable(NONE)], ([hasKey, library, index, progress, before, written]) => {
     const book = library.books[bookId];
-    return hasKey && book ? storyBefore({ library, index, progress, isKnown: (id) => (before.books[id]?.past.length ?? 0) > 0 }, book) : [];
+    return hasKey && book ? storyBefore({ library, index, progress, isKnown: (id) => (before.books[id]?.past.length ?? 0) > 0, hasText: (id) => written.has(id) }, book) : [];
   });
 }
 

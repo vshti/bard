@@ -2,7 +2,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { SleepTimer } from '../../core/player/rules';
 import type { DownloadedPart, NativeDownload, NativeDownloads } from '../capacitor/bridge';
-import type { AuthState, DownloadsFolder, Habits, WindowAct } from '../types';
+import type { AuthState, DownloadsFolder, Habits, Scribe, WindowAct } from '../types';
 
 /** A media key, or a press on what Windows shows of Bard. */
 export type Press = { action: Exclude<MediaSessionAction, 'seekto'> } | { action: 'seekto'; seekTime: number };
@@ -66,6 +66,8 @@ export interface Shell {
   setGeminiKey(key: string | null): Promise<void>;
 }
 
+type Heard = Parameters<Parameters<Scribe['writeDown']>[1]>[0];
+
 export const shell: Shell = {
   listen: (cb) => invoke('listen', { events: new Channel<ShellEvent>(cb) }),
   account: () => invoke('account'),
@@ -102,4 +104,20 @@ export const shell: Shell = {
   setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),
   geminiKey: () => invoke('gemini_key'),
   setGeminiKey: (key) => invoke('set_gemini_key', { key }),
+};
+
+/** `scribe.rs`: the text of an audiobook. */
+export const scribe: Scribe = {
+  state: () => invoke('scribe'),
+  loadModel: (came) => invoke('load_model', { came: new Channel<number>(came) }),
+  removeModel: () => invoke('remove_model'),
+  async writeDown(task, heard) {
+    // The answer can be here before the last words are: null ends them.
+    let over = (): void => {};
+    const last = new Promise<void>((done) => (over = done));
+    await invoke('write_down', { task, heard: new Channel<Heard | null>((piece) => (piece ? heard(piece) : over())) });
+    await last;
+  },
+  stop: () => void invoke('stop_writing').catch(() => {}),
+  rest: () => void invoke('rest_scribe').catch(() => {}),
 };

@@ -81,13 +81,14 @@ import type { NapOffer, Naps } from '../../app/naps';
 import type { JumpOffer, Jumps } from '../../app/jumps';
 import type { Stats } from '../../app/stats';
 import type { SayAgain } from '../../app/sayAgain';
+import type { Spoken } from '../../app/spoken';
 import type { Extras } from '../../app/extras';
 import type { Backups } from '../../app/backup';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
 import type { Dictionary } from '../../app/dictionary';
-import type { Explain } from '../../app/explain';
+import type { Explain, Explaining } from '../../app/explain';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
 import { bookHash, parseRoute, readerHash } from '../router';
@@ -209,6 +210,10 @@ export function showDetails(bookId: string): void {
 }
 /** The book that was reset last, and its place before that, for the bar with Undo. `again`: it is read again, and that reading was kept with this `until`. */
 export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean; again?: number } | null> = writable(null);
+/** The audiobook whose text is asked about: whether it is written down, and how far. */
+export const spokenOf: Writable<string | null> = writable(null);
+/** A line of an audiobook that is explained, or where the story was. Null inside: on its way. */
+export const spokenExplained: Writable<{ explaining: Explaining | null; isRecap: boolean; isMissing: boolean } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
@@ -391,6 +396,8 @@ export interface AppContext {
   stats: Stats;
   /** Plan 6.3: a sentence of a narrated ebook, once more. */
   sayAgain: SayAgain;
+  /** The text of audiobooks. */
+  spoken: Spoken;
   /** Plan 6.4: maps and booklets beside an audiobook. */
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */

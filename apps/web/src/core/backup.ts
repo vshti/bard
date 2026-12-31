@@ -14,6 +14,7 @@ import { rootIdsOf, withRoots } from './library/roots';
 import { isGone, joinMarks, NO_MARKS, parseMarks, type Marks } from './stats/marks';
 import { joinLogs, logText, NO_LOG, parseLog } from './stats/stretch';
 import { listenedAtOf, mergeBookmarks, timeOf, type Bookmark, type ProgressRecord } from './sync/records';
+import { SPOKEN_FOLDER } from './spoken/record';
 import { DEFAULT_SETTINGS, type Settings } from './sync/settingsStore';
 import type { Overrides } from './types';
 
@@ -37,9 +38,9 @@ const SOUND_FILE = 'sound.json';
 const EDGES_FILE = 'edges.json';
 const EDIT_COVERS = 'edit-covers/';
 
-/** Not what Bard makes anew from the books, nor the notes that a font was removed. */
+/** Not what Bard makes anew from the books, nor the notes that a font was removed. The text of audiobooks would make it many times as large. */
 export const isKept = (name: string): boolean =>
-  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.endsWith('.gone');
+  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.startsWith(SPOKEN_FOLDER) && !name.endsWith('.gone');
 
 export const writeBackup = ({ madeAt, device, files }: Backup): string => JSON.stringify({ app: 'bard', kind: 'backup', v: 1, madeAt, device, files });
 
