@@ -12,16 +12,16 @@ test('each book plays with its own, and Settings with the rest', async () => {
   const app = await bootDevice(new FakeDrive(), newDevice('A'));
   await openPlain(app);
   app.ctx.services.setEffects(BOOK, { skipSilence: true });
-  expect(app.player.effects).toEqual({ skipSilence: true, volumeBoost: false });
+  expect(app.player.effects).toEqual({ skipSilence: true, volumeBoost: false, calmLoud: false });
   expect(get(settings).skipSilence).toBe(false);
   await app.ctx.openBook(other());
-  expect(app.player.effects).toEqual({ skipSilence: false, volumeBoost: false });
+  expect(app.player.effects).toEqual({ skipSilence: false, volumeBoost: false, calmLoud: false });
   await app.ctx.persistSettings({ ...get(settings), volumeBoost: true });
-  expect(app.player.effects).toEqual({ skipSilence: false, volumeBoost: true });
+  expect(app.player.effects).toEqual({ skipSilence: false, volumeBoost: true, calmLoud: false });
   app.ctx.services.setEffects(other().id, { volumeBoost: false });
-  expect(app.player.effects).toEqual({ skipSilence: false, volumeBoost: false });
+  expect(app.player.effects).toEqual({ skipSilence: false, volumeBoost: false, calmLoud: false });
   await openPlain(app);
-  expect(app.player.effects).toEqual({ skipSilence: true, volumeBoost: true });
+  expect(app.player.effects).toEqual({ skipSilence: true, volumeBoost: true, calmLoud: false });
 });
 
 test('it is the same on another device, and still there without a connection', async () => {

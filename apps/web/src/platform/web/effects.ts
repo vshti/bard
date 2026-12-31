@@ -1,6 +1,6 @@
 /**
- * Web Audio effects glue (plan Task 18, addendum A16): skip-silence and
- * volume-boost for the web player.
+ * Web Audio effects glue (plan Task 18, addendum A16): skip-silence,
+ * volume-boost and calmer loud scenes for the web player.
  *
  * `createMediaElementSource` permanently routes an element through Web Audio,
  * and iOS suspends Web Audio in the background — which would stop playback on
@@ -15,6 +15,8 @@
  * lasted long enough the routed element runs at `userRate × 2.5` until sound
  * returns.
  */
+
+import calmScript from './calm.worklet?worker&url';
 
 /** Playback multiplier applied while a silence pause is being skipped. */
 export const FAST_FACTOR = 2.5;
@@ -61,11 +63,13 @@ export class SilenceSkipper {
 export interface EffectsSettings {
   skipSilence: boolean;
   volumeBoost: boolean;
+  calmLoud: boolean;
 }
 
 export interface RigDeps {
   createAudioContext?: () => AudioContext;
   createRoutedElement?: () => HTMLAudioElement;
+  createCalm?: (ctx: AudioContext) => Promise<AudioWorkletNode>;
   /** Override the iOS detection (tests); default is the plan's UA + touch rule. */
   iosHandover?: boolean;
   /**
@@ -74,6 +78,11 @@ export interface RigDeps {
    * play state (`wasPlaying`) and the position once the target has loaded.
    */
   onSwap?: (active: HTMLAudioElement, wasPlaying: boolean, atSec: number) => void;
+}
+
+async function createCalm(ctx: AudioContext): Promise<AudioWorkletNode> {
+  await ctx.audioWorklet.addModule(calmScript);
+  return new AudioWorkletNode(ctx, 'bard-calm');
 }
 
 /** iOS web detection per the plan: iOS-ish UA *and* touch points present. */
@@ -86,6 +95,11 @@ export class EffectsRig {
   private routed: HTMLAudioElement | null = null;
   private ctx: AudioContext | null = null;
   private gain: GainNode | null = null;
+  private source: MediaElementAudioSourceNode | null = null;
+  private calm: AudioWorkletNode | null = null;
+  /** The context whose calm part is on its way, or is there. */
+  private calmAsked: AudioContext | null = null;
+  private calmLoud = false;
   private analyser: AnalyserNode | null = null;
   private loop: ReturnType<typeof setInterval> | null = null;
   private readonly skipper = new SilenceSkipper();
@@ -119,7 +133,8 @@ export class EffectsRig {
    * itself was the gesture.
    */
   setEffects(e: EffectsSettings): void {
-    const on = e.skipSilence || e.volumeBoost;
+    const on = e.skipSilence || e.volumeBoost || e.calmLoud;
+    this.calmLoud = e.calmLoud;
     this.boost = e.volumeBoost;
     this.skipSilence = e.skipSilence;
     if (on && !this.enabled) {
@@ -142,6 +157,7 @@ export class EffectsRig {
     // re-sync the gain whenever effects are on and the graph exists.
     if (on && this.gain) this.gain.gain.value = this.boost ? 2 : 1;
     this.updateLoop(e.skipSilence);
+    this.updateCalm();
   }
 
   /**
@@ -240,7 +256,7 @@ export class EffectsRig {
       const createRouted =
         this.deps.createRoutedElement ?? ((): HTMLAudioElement => document.createElement('audio'));
       this.routed = createRouted();
-      const source = this.ctx.createMediaElementSource(this.routed);
+      const source = (this.source = this.ctx.createMediaElementSource(this.routed));
       this.gain = this.ctx.createGain();
       const compressor = this.ctx.createDynamicsCompressor();
       this.analyser = this.ctx.createAnalyser();
@@ -251,7 +267,30 @@ export class EffectsRig {
       this.gain.gain.value = this.boost ? 2 : 1;
       this.gain.connect(compressor);
       compressor.connect(this.ctx.destination);
+      this.updateCalm();
     }
+  }
+
+  /** Before the boost, which is for the quiet parts. Its script is loaded with the first book that wants it. */
+  private updateCalm(): void {
+    this.calm?.port.postMessage(this.calmLoud);
+    const { ctx } = this;
+    if (!ctx || !this.calmLoud || this.calmAsked === ctx) return;
+    this.calmAsked = ctx;
+    void (this.deps.createCalm ?? createCalm)(ctx).then(
+      (calm) => {
+        if (this.ctx !== ctx || !this.source || !this.gain) return;
+        this.calm = calm;
+        calm.port.postMessage(this.calmLoud);
+        calm.connect(this.gain);
+        this.source.connect(calm);
+        this.source.disconnect(this.gain);
+      },
+      (err: unknown) => {
+        if (this.calmAsked === ctx) this.calmAsked = null; // the next change tries again
+        console.warn('bard: loud scenes stay as they are:', err);
+      },
+    );
   }
 
   private disableGraph(): void {
@@ -259,6 +298,8 @@ export class EffectsRig {
     if (this.activeEl === this.routed && this.routed) this.swapTo(this.plain);
     this.analyser?.disconnect();
     this.gain?.disconnect();
+    this.calm?.disconnect();
+    this.calm = this.source = this.calmAsked = null;
     this.routed = null;
     this.analyser = null;
     this.gain = null;

@@ -122,7 +122,7 @@ class CallsTest {
             "seek" to { page.calls.seek(JSONObject().put("partIndex", 0).put("offsetMs", 5)) },
             "rate" to { page.calls.setRate(json("rate", 1.5)) },
             "volume" to { page.calls.setVolume(json("volume", 0.5)) },
-            "effects" to { page.calls.setEffects(JSONObject().put("skipSilence", true).put("volumeBoost", false)) },
+            "effects" to { page.calls.setEffects(JSONObject().put("skipSilence", true).put("volumeBoost", false).put("calmLoud", false)) },
             "sleep" to { page.calls.setSleep(json("sleep", null)) },
         )
         for ((name, command) in commands) assertEquals(name, "refused", code { command() })
@@ -169,13 +169,13 @@ class CallsTest {
         page.opens()
         page.takes()
         page.hands()
-        page.calls.setEffects(JSONObject().put("skipSilence", true).put("volumeBoost", true))
+        page.calls.setEffects(JSONObject().put("skipSilence", true).put("volumeBoost", true).put("calmLoud", true))
         page.calls.load(JSONObject().put("fileIds", JSONArray(PARTS)).put("partIndex", 1).put("offsetMs", 60_000.4))
         page.calls.setRate(json("rate", 1.5))
         page.calls.setVolume(json("volume", 0.5))
         page.calls.play()
         pass(SECOND)
-        assertEquals(true to true, engine.effects)
+        assertEquals(Triple(true, true, true), engine.effects)
         assertEquals("load f2 60000", engine.log.single())
         assertEquals(1.5 to 0.5f, engine.rate to engine.volume)
         page.calls.seek(JSONObject().put("partIndex", 0).put("offsetMs", 5_000))

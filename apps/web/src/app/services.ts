@@ -5,6 +5,7 @@
  */
 import { setDeviceName, type DeviceIdentity } from './device';
 import { get } from 'svelte/store';
+import { edgesIdOf, type Edges } from '../core/library/edges';
 import type { Effects } from '../core/library/bookSound';
 import type { EditChange } from '../core/library/edits';
 import { needsReading, type IndexEntry } from '../core/library/index';
@@ -158,8 +159,13 @@ export interface AppServices {
   setUpNext(bookIds: string[], on: boolean): Promise<void>;
   /** To this place among the books of "Up next" that show, from 0 on. Rejects as `setUpNext` does. */
   moveUpNext(bookId: string, to: number): Promise<void>;
-  /** Skip silence and the boost of one book, whatever Settings says. Counts at once. */
+  /** Skip silence, the boost and calmer loud scenes of one book, whatever Settings says. Counts at once. */
   setEffects(bookId: string, effects: Partial<Effects>): void;
+  /**
+   * How long the opening or the credits are that this audiobook's series leaves out, or the book when it is in none. 0:
+   * they play. Rejects, with nothing changed, when this device can't store it.
+   */
+  setEdges(bookId: string, edges: Partial<Edges>): Promise<void>;
   /** Of the open book. Where it has a speed for reading along too, this is the one for listening. */
   setSpeed(rate: number): void;
 }
@@ -520,6 +526,13 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     setEffects: (bookId, effects) => ctx.sound.choose(bookId, effects),
+
+    async setEdges(bookId, edges) {
+      const id = edgesIdOf(get(library), bookId);
+      if (id === null) return;
+      await ctx.edges.change(id, edges);
+      void ctx.syncEdits();
+    },
 
     setSpeed(rate) {
       const { currentBookId: bookId } = ctx.controller;

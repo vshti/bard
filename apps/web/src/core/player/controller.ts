@@ -25,6 +25,7 @@
 import type { Readable } from 'svelte/store';
 import { isHeard } from '../reading/units';
 import type { IndexEntry } from '../library';
+import { playedPart, PLAYS_ALL, type Edges, type PlayedPart } from '../library/edges';
 import { pickLatest, withOwn, withReturned } from '../sync/latest';
 import {
   entryOf,
@@ -107,6 +108,8 @@ export interface Session {
   speed: number;
   sleep: Live['sleep'];
   awake: Pick<Nap, 'set' | 'touched'> | null;
+  /** Without the opening and the credits. */
+  played: PlayedPart;
   /** No place is known yet, or a question is up. */
   undecided: boolean;
   /** Counts how often the player was sent to a place. */
@@ -143,6 +146,12 @@ const NOTICE_STEP_MS = 1_000;
 
 /** A time longer ago than any other. */
 const NEVER = -Infinity;
+/** Play this close to the start of a book begins it. */
+const AT_START_MS = 1_000;
+/** Longer than from one report of the player to the next it is a jump, and no listening. */
+const MOST_BETWEEN_MS = 5_000;
+/** Of the last file, played after the credits are left out: at its very end some browsers would start it anew. */
+const LAST_MOMENT_MS = 300;
 /** So close to its end a book counts as heard to the end. */
 const AT_END_MS = 1_000;
 
@@ -285,6 +294,8 @@ export interface ControllerDeps {
   heldPage?: (bookId: string) => Promise<ConflictEntry | null>;
   /** The speed of a book that has one of its own, whatever a place says: a narrated ebook's place has that of listening or of reading along. */
   speedOf?: (bookId: string) => number | null;
+  /** How long the opening and the credits are that are left out. */
+  edgesOf?: (bookId: string) => Edges;
 }
 
 /** Waits for `p`, which never rejects, but no longer than `ms`. */
@@ -371,6 +382,7 @@ export class PlayerController {
   private readonly heldPage?: (bookId: string) => Promise<ConflictEntry | null>;
   private readonly mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
   private readonly speedOf?: (bookId: string) => number | null;
+  private readonly edgesOf?: (bookId: string) => Edges;
   /** Plan 3.1: `Session.goTo`. */
   private goTo: FilePlace | null = null;
   /** An Undo that has yet to be applied, and found the place known. */
@@ -496,6 +508,7 @@ export class PlayerController {
     this.ownsPlace = deps.ownsPlace;
     this.mustAsk = deps.mustAsk?.bind(deps);
     this.speedOf = deps.speedOf;
+    this.edgesOf = deps.edgesOf;
     this.heldPage = deps.heldPage?.bind(deps);
     if (deps.mayCommand) {
       this.mayCommand = async () => {
@@ -875,7 +888,7 @@ export class PlayerController {
     if (this.sleep?.kind === 'endOfChapter') sleep = this.sleep;
     else if (this.sleep && sleepEndsAtMs !== null) sleep = { kind: 'minutes', endsAtMs: sleepEndsAtMs };
     const undecided = !(this.hold?.known ?? this.positionKnown);
-    return { bookId, title, author, book, sources: this.sources, chapters, speed, sleep, awake: this.awake, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
+    return { bookId, title, author, book, sources: this.sources, chapters, speed, sleep, awake: this.awake, played: this.played, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
   }
 
   private goToOfPage(): FilePlace | null {
@@ -2085,12 +2098,14 @@ export class PlayerController {
       this.starting = null;
       if (!this.positionKnown || this.playing) return;
     }
+    const from = this.currentBookMs;
     if (this.pausedAtMs !== null) {
       const pausedMs = this.now() - this.pausedAtMs;
       this.pausedAtMs = null;
       const rewind = rewindAmountMs(pausedMs);
       if (rewind > 0) await this.moveTo(this.rewound(rewind), this.rewoundFrom ?? this.at);
     }
+    await this.passOpening(from);
     if (callsOff !== this.callsOff) return;
     if (this.hold) return this.want({ play: true });
     if (this.incoming || bookId !== this.bookId) return; // another one was tapped
@@ -2102,6 +2117,34 @@ export class PlayerController {
       if ((err as { name?: unknown } | null)?.name === 'NotAllowedError') this.refusedAtMs = this.now();
       throw err;
     }
+  }
+
+  private get played(): PlayedPart {
+    return playedPart((this.bookId !== null && this.edgesOf?.(this.bookId)) || PLAYS_ALL, this.book);
+  }
+
+  /** Play at the start of the book begins after its opening, and a rewind from later on ends there. Who goes into it while it plays hears it. */
+  private async passOpening(cameFromMs: number): Promise<void> {
+    const { fromMs } = this.played;
+    if (fromMs === null || !this.timeline || this.currentBookMs >= fromMs) return;
+    if (this.currentBookMs >= AT_START_MS && cameFromMs < fromMs) return;
+    await this.moveTo(this.timeline.locate(fromMs), this.rewoundFrom ?? this.at, true);
+  }
+
+  /** The sound has just come to the credits. */
+  private entersCredits(spot: Spot): boolean {
+    const { toMs } = this.played;
+    if (toMs === null || !this.playing || !this.positionKnown) return false;
+    const nowMs = this.bookMsOfSpot(spot);
+    return this.currentBookMs < toMs && nowMs >= toMs && nowMs - this.currentBookMs <= MOST_BETWEEN_MS;
+  }
+
+  /** On to the end of the book, which ends as if it was heard: its last file does, or an end-of-chapter timer. */
+  private async passCredits(): Promise<void> {
+    const partIndex = this.book.parts.length - 1;
+    const { awake } = this; // nobody did this
+    await this.moveTo({ partIndex, offsetMs: Math.max(0, this.book.parts[partIndex]!.durationMs - LAST_MOMENT_MS) }, null, true);
+    if (this.awake) this.awake = awake;
   }
 
   /**
@@ -2589,7 +2632,16 @@ export class PlayerController {
   private onPosition(spot: Spot, atMs: number): void {
     if (!this.timeline) return;
     if (!this.rewoundFrom && !sameSpot(spot, this.at)) this.lost = null;
+    const ends = this.entersCredits(spot);
+    if (ends && this.sleep?.kind === 'endOfChapter') {
+      // The book must end by itself, or it would not count as finished.
+      this.sleep = null;
+      this.sleepEndMs = null;
+      this.slept();
+      this.restoreVolume();
+    }
     this.noteSpot(spot, atMs);
+    if (ends) return void this.passCredits();
     // Not while the sound still stops for the last timer.
     if (this.sleep || !this.playing || !this.positionKnown || this.now() - this.sleptAtMs < STOPPING_MS) return;
     const minutes = this.bedtime?.();
