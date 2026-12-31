@@ -3,7 +3,7 @@
  * Drive, in known states, with no Google account.
  *
  * Run with `pnpm -C apps/web dev:demo` and pick a scenario with
- * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away` (default `library`).
+ * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away|checkup` (default `library`).
  * Drive calls take 300 ms unless `?latency=0` (or another number of ms).
  *
  * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
@@ -39,6 +39,8 @@ import {
   buildDemoEbooks,
   buildDemoTree,
   chapterBook,
+  checkupBooks,
+  DEMO_SERIES,
   DEMO_AUDIO,
   DEMO_IDS,
   emptyDemoTree,
@@ -48,8 +50,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -213,14 +215,22 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
-    const ebooks = await buildDemoEbooks(bytes, makeCover);
-    for (const { id } of ebooks.children ?? []) demoEbooks.set(id, bytes.get(id)!);
+    const ebooks = await buildDemoEbooks(bytes, makeCover, opts.scenario === 'sequel');
+    walk(ebooks, ({ id, isFolder }) => void (!isFolder && demoEbooks.set(id, bytes.get(id)!)));
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
       const book = chapterBook(audio.get('vbr-xing.mp3')!, cover.length);
       tree.children!.push(book.node);
       bytes.set(book.audioId, book.bytes).set(book.coverId, cover);
       demoAudioByFile.set(book.audioId, 'vbr-xing.mp3');
+    }
+    if (opts.scenario === 'checkup') {
+      for (const { node, audioId, bytes: sound } of checkupBooks(audio.get('cbr-no-xing.mp3')!)) {
+        tree.children!.push(node);
+        bytes.set(audioId, sound);
+        demoAudioByFile.set(audioId, 'cbr-no-xing.mp3');
+      }
+      tree.children!.find((c) => c.id === 'demo-ember')!.children!.splice(1, 1); // book 2
     }
     walk(tree, (n) => {
       const b = bytes.get(n.id);
@@ -272,6 +282,15 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
         const { files, tidewater } = demoStats(new Date());
         for (const [name, text] of Object.entries(files)) putAppData(drive, name, JSON.parse(text));
         putAppData(drive, `progress/${DEMO_IDS.narrated}.json`, progress(DEMO_IDS.narrated, '', 0, tidewater));
+      }
+
+      // Two books of a series are read, and the third isn't begun.
+      if (opts.scenario === 'sequel') {
+        for (const id of DEMO_SERIES.slice(0, 2)) {
+          const record = progress(id, '', 0, { finished: true });
+          putAppData(drive, `progress/${id}.json`, record);
+          await seedView(kv, record);
+        }
       }
 
       // Five weeks since the narrated ebook was read, in its third chapter.

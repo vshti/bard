@@ -7,7 +7,7 @@ import type { ProgressRecord } from '../core/sync/records';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import type { KeyValueStore } from '../platform/types';
 import { editionsOf, searchBooks } from '../core/hardcover/catalog';
-import { createAsk, HardcoverError, mayWorkLater, type HardcoverProblem } from '../core/hardcover/client';
+import { createAsk, HardcoverError, mayWorkLater, type Ask, type HardcoverProblem } from '../core/hardcover/client';
 import type { FoundCover } from '../core/covers/openLibrary';
 import { detailsOf, type Details } from '../core/hardcover/details';
 import { LinkStore } from '../core/hardcover/linkStore';
@@ -80,6 +80,8 @@ export interface Hardcover {
   connect(): Promise<void>;
   cancelConnect(): Promise<void>;
   disconnect(): Promise<void>;
+  /** For what only reads. Rejects when nobody is connected. */
+  ask: Ask;
   search(words: string, signal?: AbortSignal): Promise<FoundBook[]>;
   editions(hardcoverId: number, signal?: AbortSignal): Promise<Edition[]>;
   /** Resolves once the match is stored. What Hardcover has of the book comes after it, if it can be asked. */
@@ -466,6 +468,7 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       for (const [id, link] of Object.entries(store.all())) if (fieldOf(link, 'todo')) await store.change(id, { todo: null });
     },
 
+    ask: (query, variables, signal) => reading(() => ask(query, variables, signal)),
     search: (words, signal) => reading(() => searchBooks(ask, words, signal)),
     editions: (id, signal) => reading(() => editionsOf(ask, id, signal)),
 

@@ -4067,7 +4067,15 @@ html.sheet-open {
   text-shadow: 0 1px 8px rgb(0 0 0 / 0.6);
 }
 
-.pictured .book-start {
+.book-story {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 10px;
+}
+
+.pictured :is(.book-start, .book-story) {
   text-shadow: none;
 }
 
@@ -4247,6 +4255,34 @@ html.sheet-open {
   border: 0;
   background: none;
   color: var(--text-dim);
+}
+
+.series-more-books {
+  margin-top: 28px;
+}
+
+.series-more-books h2 {
+  margin: 0 0 10px;
+}
+
+.series-more-books p,
+.series-hint {
+  margin: 14px 0 0;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.series-more-books p a {
+  color: inherit;
+}
+
+.not-owned .stop-number {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--glass-border);
+}
+
+.show-all {
+  min-height: 44px;
 }
 
 @media (max-width: 899px) {

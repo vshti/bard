@@ -13,6 +13,7 @@ export type Route =
   | { name: 'library'; filter?: 'notStarted' }
   | { name: 'finished' }
   | { name: 'upNext' }
+  | { name: 'whatNext' }
   | { name: 'series'; seriesId?: string }
   | { name: 'book'; bookId: string; page?: 'reading' }
   | { name: 'statistics' }
@@ -20,6 +21,7 @@ export type Route =
   | { name: 'settings' }
   | { name: 'folders' }
   | { name: 'hidden' }
+  | { name: 'checkup' }
   | { name: 'player' }
   | { name: 'read'; bookId: string };
 
@@ -40,12 +42,14 @@ export function parseRoute(hash: string): Route {
       return { name: 'finished' };
     case 'up-next':
       return { name: 'upNext' };
+    case 'what-next':
+      return { name: 'whatNext' };
     case 'statistics':
       return { name: 'statistics' };
     case 'downloads':
       return { name: 'downloads' };
     case 'settings':
-      return { name: parts[1] === 'folders' || parts[1] === 'hidden' ? parts[1] : 'settings' };
+      return { name: parts[1] === 'folders' || parts[1] === 'hidden' || parts[1] === 'checkup' ? parts[1] : 'settings' };
     case 'player':
       return { name: 'player' };
     case 'read': {

@@ -129,20 +129,30 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
   return { tree, audioFor, coverHues, others: new Map([['demo-booklet', booklet]]) };
 }
 
-/** The folder with the three ebooks; puts their files into `bytes`. */
+/** The ebooks of the `sequel` scenario, in their order. */
+export const DEMO_SERIES = ['demo-harbour-1', 'demo-harbour-2', 'demo-harbour-3'];
+
+/** The folder with the three ebooks, and with `series` a series of three more; puts their files into `bytes`. */
 export async function buildDemoEbooks(
   bytes: Map<string, Uint8Array>,
   makeCover: (hue: number, shape: 'tall') => Promise<Uint8Array>,
+  series = false,
 ): Promise<DriveNode> {
   const add = async (id: string, hue: number, epub: EpubOptions): Promise<DriveNode> => {
     const data = await makeEpub({ ...epub, cover: { mime: 'image/png', bytes: await makeCover(hue, 'tall') } });
     bytes.set(id, data);
     return file(id, `${epub.title}.epub`, 'application/epub+zip', DEMO_EBOOKS_ROOT, data.length);
   };
+  const books: DriveNode[] = [];
+  for (const [i, title] of (series ? ['Harbour Lights', 'The Night Boats', 'A Lamp for Winter'] : []).entries()) {
+    const node = await add(DEMO_SERIES[i]!, 20 + i * 110, { title, author: 'Ines Calder', ...HARBOUR_LIGHTS });
+    books.push({ ...node, name: `Book ${i + 1} - ${title}.epub`, parentId: 'demo-harbour' });
+  }
   return folder(DEMO_EBOOKS_ROOT, 'Ebooks', null, [
     await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow', ...PAPER_COMPASS }),
     await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000, ...TIDEWATER() }),
     await add(DEMO_IDS.locked, 50, { title: 'The Glass Orchard', author: 'Mira Holt', drm: true }),
+    ...(series ? [folder('demo-harbour', 'The Harbour Books', DEMO_EBOOKS_ROOT, books)] : []),
   ]);
 }
 
@@ -214,6 +224,19 @@ export function chapterBook(mp3: Uint8Array, coverSize: number): { node: DriveNo
     file(coverId, 'cover.png', 'image/png', id, coverSize),
   ]);
   return { node, audioId, coverId, bytes };
+}
+
+/** The `checkup` scenario's books: one without a cover, one that is there already, and one whose file is no sound. */
+export function checkupBooks(mp3: Uint8Array): Array<{ node: DriveNode; audioId: string; bytes: Uint8Array }> {
+  return [
+    ['Lost Harbour', mp3],
+    ['Salt and Starlight', mp3],
+    ['The Night Train', new Uint8Array(40_000)],
+  ].map(([name, bytes], i) => {
+    const id = `demo-checkup-${i + 1}`;
+    const sound = bytes as Uint8Array;
+    return { audioId: `${id}-audio`, bytes: sound, node: folder(id, name as string, DEMO_ROOT, [file(`${id}-audio`, `${name as string}.mp3`, 'audio/mpeg', id, sound.length)]) };
+  });
 }
 
 /** A root folder with nothing playable in it (the `empty` scenario). */

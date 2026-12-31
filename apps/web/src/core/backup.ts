@@ -7,6 +7,7 @@ import { mergeExplained, parseExplained } from './explain/records';
 import { mergeLinks, parseLink, type Link } from './hardcover/records';
 import { COVER_APPDATA_PREFIX } from './library/covers';
 import { editedCover, mergeEdits, parseEdits } from './library/edits';
+import { SETTLED_FILE } from './sync/settledStore';
 import { mergeHidden, NONE_HIDDEN, parseHidden } from './library/hidden';
 import { INDEX_FILE } from './library/index';
 import { rootIdsOf, withRoots } from './library/roots';
@@ -202,7 +203,7 @@ export function joined(name: string, kept: string, there: string | null, { here,
     return changed(JSON.stringify(mergeHidden(now ?? NONE_HIDDEN, old)), JSON.stringify(now ?? NONE_HIDDEN));
   }
 
-  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE) return isNewer(kept) ? null : laterWords(kept, there);
+  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE || name === SETTLED_FILE) return isNewer(kept) ? null : laterWords(kept, there);
 
   if (name === 'overrides.json') {
     const [old, now] = [overrides(kept), overrides(there)];
