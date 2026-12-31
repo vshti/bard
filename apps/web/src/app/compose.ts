@@ -69,6 +69,8 @@ import {
   getAppContext,
   bookBackgrounds,
   hiddenBooks,
+  bookSounds,
+  effectsNow,
   indexEntries,
   justHidden,
   isReady,
@@ -101,6 +103,8 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { HiddenStore } from '../core/sync/hiddenStore';
+import { SoundStore } from '../core/sync/soundStore';
+import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
 import { createVoice, heldPage, takeHeldPage } from './voice';
@@ -268,6 +272,23 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   hiddenBooks.set(new Set());
   justHidden.set(null);
   replaceDisposer('hidden', hidden.onChange((ids) => hiddenBooks.set(ids)));
+  const sounds = new SoundStore({ remote, local, now: deps.now });
+  bookSounds.set({});
+  const sound = createBookSound({
+    store: sounds,
+    onChange: (all) => {
+      bookSounds.set(all);
+      // Chosen on another device. What plays goes on as it is.
+      const { currentBookId: bookId } = controller;
+      const own = bookId === null ? null : sound.speedOf(bookId);
+      const st = get(controllerState);
+      if (own !== null && st?.bookId === bookId && !st.playing && st.speed !== own) controller.setSpeed(own);
+    },
+    send: () => {
+      if (auth.state() === 'signed-in') void sounds.sync();
+    },
+  });
+  replaceDisposer('sound', sound.stop);
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -297,6 +318,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     partsFor: (bookId, entry) => ctx.reading.heard(bookId)?.parts ?? partsOfEntry(entry),
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
+    speedOf: (bookId) => sound.speedOf(bookId),
     heldPage: (bookId) => heldPage(bookId, { local, sync, deviceName: device.name }),
     ...(platform.createHandover
       ? {
@@ -381,11 +403,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         .catch(() => {});
     }),
   );
-  // Task 18: push the effect toggles to the player on every settings change
+  // Task 18: push the effect toggles to the player on every change of them, also by another book
   // (the store is loaded once at bootstrap, so this primes the initial state).
   replaceDisposer(
     'settings',
-    settings.subscribe((s) => player.setEffects?.({ skipSilence: s.skipSilence, volumeBoost: s.volumeBoost })),
+    effectsNow.subscribe((e) => player.setEffects?.(e)),
   );
 
   // Plan 1.2 Task 0: `SyncEngine.flush()` is already serialized; one layer.
@@ -575,12 +597,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     voice: undefined as unknown as AppContext['voice'],
     edits,
     hidden,
+    sound,
     books,
     loadEdits,
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), stats.sync()]);
       books.retryCovers();
       showBackgrounds();
     },
@@ -766,6 +789,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     local,
     openBook: (book, opts) => ctx.openBook(book, opts),
     book: (bookId) => get(library).books[bookId],
+    speeds: ctx.sound,
     ...(ctx.handover ? { away: { isAway: () => !ctx.handover!.isReady(), back: () => ctx.handover!.ready() } } : {}),
   }));
   replaceDisposer('voice', voice.stop);
@@ -1002,6 +1026,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
+  await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   void ctx.explain?.load();
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));
   if (ctx.getRootId()) {

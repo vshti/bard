@@ -276,6 +276,8 @@ export interface ControllerDeps {
   mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
   /** Plan 4.3: a page of this device that waits for its reader's word on another device's place. */
   heldPage?: (bookId: string) => Promise<ConflictEntry | null>;
+  /** The speed of a book that has one of its own, whatever a place says: a narrated ebook's place has that of listening or of reading along. */
+  speedOf?: (bookId: string) => number | null;
 }
 
 /** Waits for `p`, which never rejects, but no longer than `ms`. */
@@ -359,6 +361,7 @@ export class PlayerController {
   private readonly mayCommand?: () => Promise<boolean>;
   private readonly heldPage?: (bookId: string) => Promise<ConflictEntry | null>;
   private readonly mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
+  private readonly speedOf?: (bookId: string) => number | null;
   /** Plan 3.1: `Session.goTo`. */
   private goTo: FilePlace | null = null;
   /** An Undo that has yet to be applied, and found the place known. */
@@ -478,6 +481,7 @@ export class PlayerController {
     this.lookAgain = deps.lookAgain?.bind(deps);
     this.ownsPlace = deps.ownsPlace;
     this.mustAsk = deps.mustAsk?.bind(deps);
+    this.speedOf = deps.speedOf;
     this.heldPage = deps.heldPage?.bind(deps);
     if (deps.mayCommand) {
       this.mayCommand = async () => {
@@ -755,6 +759,7 @@ export class PlayerController {
     if (heard?.spot) this.onPosition(heard.spot, heard.atMs ?? this.now());
     if (heard?.state && heard.state !== this.lastPlayerState) this.onPlayerState(heard.state);
     this.grant(hold.wants);
+    this.speedAgain(hold);
     await this.saveIfChanged();
     return null;
   }
@@ -776,6 +781,7 @@ export class PlayerController {
     this.pushState();
     hold.end();
     this.grant(hold.wants);
+    this.speedAgain(hold);
     return null;
   }
 
@@ -1145,7 +1151,7 @@ export class PlayerController {
     if (here) {
       const { record } = await this.sync.standing(book.id);
       if (gen !== this.openGen) return { kind: 'superseded' };
-      this.useSpeed(record?.speed ?? 1);
+      this.useSpeed(this.speedFor(record?.speed ?? 1));
       this.finished = record?.finished ?? false;
       if (!(await this.loadPosition(here, gen))) return { kind: 'superseded' };
       this.lastRecord = record;
@@ -1162,11 +1168,11 @@ export class PlayerController {
     const result = await this.look(book.id, gen);
     if (gen !== this.openGen) return { kind: 'superseded' };
     if (result.kind === 'none') {
-      this.useSpeed(1);
+      this.useSpeed(this.speedFor(1));
       if (!(await this.loadPosition(START, gen))) return { kind: 'superseded' };
     } else if (result.kind === 'ok') {
       this.finished = result.record.finished;
-      this.useSpeed(result.record.speed);
+      this.useSpeed(this.speedFor(result.record.speed));
       // A13: a fresh open measures the pause from the record's updatedAt,
       // so resuming a stale position rewinds immediately.
       const t = Date.parse(result.record.updatedAt);
@@ -1423,7 +1429,7 @@ export class PlayerController {
             // 'none': a new book, or one just forgotten elsewhere.
             if (placed) this.reopenGate();
             else if (!this.positionKnown) {
-              this.useSpeed(1);
+              this.useSpeed(this.speedFor(1));
               if (!(await this.loadPosition(START, gen))) return overtaken;
               this.lastSavedKey = this.saveKey();
             }
@@ -1435,7 +1441,8 @@ export class PlayerController {
           if (this.isAt(record)) {
             this.takeFinished(record);
             if (!unsaved) {
-              if (record.speed !== this.speed) this.useSpeed(record.speed);
+              const speed = this.speedFor(record.speed);
+              if (speed !== this.speed) this.useSpeed(speed);
               // What sync holds now: nothing to save, unless a mark made here differs.
               if (this.finished === record.finished) this.lastSavedKey = this.saveKey();
             }
@@ -1565,7 +1572,7 @@ export class PlayerController {
   private async arrive(record: ProgressRecord, pausedAt: string, placed: boolean, gen: number): Promise<boolean> {
     const { finished, speed, pausedAtMs } = this;
     this.finished = record.finished;
-    this.useSpeed(record.speed);
+    this.useSpeed(this.speedFor(record.speed));
     if (placed && placeDistance(record, this.place(), this.book) === 0) {
       this.reopenGate(); // already there
     } else {
@@ -1808,7 +1815,7 @@ export class PlayerController {
     if (choice.partFileId) this.headFor(choice);
     // A mark from before the question that is still to be sent comes back with the stored answer.
     if (choice.finished !== undefined && !this.markedAsAsked) this.finished = choice.finished;
-    if (choice.speed !== undefined) this.useSpeed(choice.speed);
+    if (choice.speed !== undefined) this.useSpeed(this.speedFor(choice.speed));
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
     this.pausedAtMs = Number.isNaN(t) ? null : t;
     /** The question stays up: the answer was not stored. */
@@ -2246,6 +2253,17 @@ export class PlayerController {
     this.hurried = rate !== null;
     this.player.setRate(rate ?? this.speed);
     return true;
+  }
+
+  /** What the open book plays at, when its place says `recorded`. */
+  private speedFor(recorded: number): number {
+    return (this.bookId === null ? null : this.speedOf?.(this.bookId)) ?? recorded;
+  }
+
+  /** The native part may have gone on at the speed of another device's place. */
+  private speedAgain({ wants }: Hold): void {
+    const speed = this.speedFor(this.speed);
+    if (!this.hold && wants.speed === undefined && speed !== this.speed) this.useSpeed(speed);
   }
 
   /** The speed of a place, or the user's. Resolves once the player was told, or could not be. */
