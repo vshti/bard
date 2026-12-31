@@ -1776,6 +1776,10 @@ const CHECKS = {
   'download-itself': {
     title: 'The book under way downloads by itself, only over Wi-Fi, also where others may use mobile data',
     async run(note) {
+      await open(LONG);
+      await playsFor(25 * SECOND); // more than a hundredth of it: less counts as only tried
+      await press('Pause');
+      await untilPaused();
       await setSwitch('Download on Wi-Fi only', false);
       undoCheck.push(() => wifi(true));
       await wifi(false);
@@ -1788,7 +1792,7 @@ const CHECKS = {
       note('Wi-Fi off, mobile data allowed for downloads: it waits for Wi-Fi');
       await wifi(true);
       const { bytes } = await untilOnPhone('the book over Wi-Fi', 3 * MINUTE, ({ isWhole }) => isWhole);
-      await until('the book on the Downloads screen', 15 * SECOND, async () => /The Lantern Road\s+Added by Bard/.test(await text()));
+      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} Added by Bard`));
       note(`Wi-Fi back: all ${mb(bytes)} are there, and it says that Bard added it`);
     },
   },
