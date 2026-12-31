@@ -120,7 +120,7 @@ class BardPlugin : Plugin() {
         gemini = LockedText(File(app.noBackupFilesDir, "gemini-key"), KeystoreLock("bard-gemini"))
         clips = ExoClips(app)
         clipCalls = ClipCalls({ screen.isFront }, { isSignedOut(app) }, clips)
-        pageKeys.turn = { screen.pageKey(it) }
+        pageKeys.turn = { by, hold -> screen.pageKey(by, hold) }
         activity.onBackPressedDispatcher.addCallback(activity) { screen.back(::toBackground) }
         val listener = object : WebViewListener() {
             override fun onPageStarted(webView: WebView) {

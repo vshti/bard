@@ -1933,7 +1933,7 @@ const CHECKS = {
 
   'e-ink-keys': {
     folder: 'Ebooks',
-    title: 'The e-ink mode: volume keys turn pages, once for each press, and set the volume in the player',
+    title: 'The e-ink mode: volume keys turn pages, one for each press and more while held, and set the volume in the player',
     async run(note) {
       const volume = async () => Number((await shell('cmd media_session volume --stream 3 --get')).match(/volume is (\d+)/)[1]);
       expect(!(await page(`document.documentElement.classList.contains('e-ink')`)), 'the mode is on, on a device that is no e-reader');
@@ -1966,7 +1966,27 @@ const CHECKS = {
         const back = await turnPages('VOLUME_UP');
         expect(back === start, `a page back from ${clock(on)} is ${clock(back)}, not ${clock(start)}`);
         const held = await turnPages('VOLUME_DOWN', 1, true);
-        expect(held === on, `a held key goes to ${clock(held)}, not one page on to ${clock(on)}`);
+        expect(held === on, `a slow press goes to ${clock(held)}, not one page on to ${clock(on)}`);
+        // Only a key of the machine itself repeats while it is down, as a button of a reader does.
+        const inputs = (await shell('su 0 getevent -pl')).split(/add device \d+: /).filter((of) => of.includes('KEY_VOLUMEDOWN'));
+        const [KEY, VOLUME_DOWN] = [1, 114];
+        const keyboard = inputs[0]?.split('\n')[0].trim();
+        expect(keyboard, 'no keyboard to hold a key of');
+        note(`keyboards: ${inputs.map((of) => of.split('\n').slice(0, 2).join(' ').trim()).join('; ')}`);
+        const keyIs = (value) => shell(`su 0 sh -c 'sendevent ${keyboard} ${KEY} ${VOLUME_DOWN} ${value}; sendevent ${keyboard} 0 0 0'`);
+        await keyIs(1);
+        await sleep(4 * SECOND);
+        await keyIs(0);
+        await until('the way back after a held key', 10 * SECOND, () => page(`[...document.querySelectorAll('button')].some((b) => /^Back to page/.test(b.textContent.trim()))`));
+        const percent = () => page(`document.querySelector('.reader')?.textContent.match(/\\d+%/)?.[0]`);
+        const flipped = await percent();
+        await sleep(2 * SECOND);
+        expect((await percent()) === flipped, 'pages went on after the key was let go');
+        expect((await tidePlace()) === on, `a held key moved the place from ${clock(on)} to ${clock(await tidePlace())}`);
+        await shot('e-ink-held');
+        await page(`[...document.querySelectorAll('button')].find((b) => /^Back to page/.test(b.textContent.trim())).click()`);
+        await until('the way back gone', 10 * SECOND, () => page(`![...document.querySelectorAll('button')].some((b) => /^Back to page/.test(b.textContent.trim()))`));
+        expect((await tidePlace()) === on, `the way back leads to ${clock(await tidePlace())}, not ${clock(on)}`);
         expect((await volume()) === loud, `the volume went from ${loud} to ${await volume()}`);
         note(`pages at ${clock(start)} and ${clock(on)}; the volume stays at ${loud}`);
         await shot('e-ink-page');

@@ -13,6 +13,28 @@ export const readerTakesKeys = writable(false);
 /** So much of the window that a line or a row of covers is seen again. */
 const STEP = 0.85;
 
+/** A press this long is meant to go on. */
+export const HOLD_MS = 600;
+/** Then a page stays for so long: an e-ink screen has drawn it, and the eye has met it. */
+export const FLIP_EVERY_MS = 400;
+
+/** The pace of a page button that is held. Its repeats come faster than an e-ink screen can follow. */
+export class Pace {
+  private since = Infinity;
+  private last = 0;
+  press(now = performance.now()): void {
+    this.since = this.last = now;
+  }
+  /** Whether this repeat is one to turn at. */
+  isDue(now = performance.now()): boolean {
+    return now - this.since >= HOLD_MS && now - this.last >= FLIP_EVERY_MS;
+  }
+  turned(now = performance.now()): void {
+    this.last = now;
+  }
+}
+const pace = new Pace();
+
 /** A question, or a picture of a book: it is over everything, and no page moves under it. */
 const isAsked = (): boolean => document.querySelector('[aria-modal="true"]:not(.sheet)') !== null;
 /** These have a use of their own for the keys. */
@@ -32,6 +54,9 @@ function onKey(e: KeyboardEvent): void {
   const el = scroller();
   if (!el) return;
   e.preventDefault();
+  if (!e.repeat) pace.press();
+  else if (!pace.isDue()) return;
+  pace.turned();
   el.scrollTop += (e.key === 'PageDown' ? 1 : -1) * STEP * el.clientHeight;
 }
 
@@ -43,7 +68,12 @@ export function installPageKeys(ctx: Pick<AppContext, 'pageKeys'>): () => void {
   const { pageKeys } = ctx;
   const stops = pageKeys
     ? [
-        pageKeys.handle((by) => !isAsked() && window.dispatchEvent(new KeyboardEvent('keydown', { key: by > 0 ? 'PageDown' : 'PageUp', cancelable: true }))),
+        pageKeys.handle((by, hold) => {
+          const key = by > 0 ? 'PageDown' : 'PageUp';
+          if (hold === 'over') window.dispatchEvent(new KeyboardEvent('keyup', { key }));
+          // On a phone a long press stays one page: there the slider is quicker.
+          else if (!isAsked() && !(hold && !isEInk())) window.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: !!hold, cancelable: true }));
+        }),
         taken.subscribe((on) => pageKeys.take(on)),
       ]
     : [];
