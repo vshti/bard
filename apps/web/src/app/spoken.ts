@@ -12,7 +12,7 @@ import { SpokenText } from '../core/spoken/text';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import { isEbook, type Book, type Library } from '../core/types';
 import type { KeyValueStore, Scribe, ScribeTrouble } from '../platform/types';
-import type { TextBook } from './explain';
+import type { BookToTell } from './explain';
 
 export type { SpokenHit, SpokenText } from '../core/spoken/text';
 
@@ -97,7 +97,7 @@ export interface Spoken {
   /** From this device or from Drive. Null: there is none. Rejects without a connection. */
   textOf(bookId: string): Promise<Written | null>;
   /** For Explain. The same one for the same text. */
-  asBook(bookId: string, text: SpokenText): TextBook;
+  asBook(bookId: string, text: SpokenText): BookToTell;
   sync(): Promise<void>;
   /** Only in the Windows app. */
   writer?: Writer;
@@ -462,7 +462,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
   };
 
   let stopped = false;
-  const asBooks = new WeakMap<SpokenText, TextBook>();
+  const asBooks = new WeakMap<SpokenText, BookToTell>();
   return {
     now,
     before: readonly(before),

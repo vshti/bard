@@ -33,6 +33,12 @@ const RECAP_RULES = `You help someone who comes back to a book after weeks away 
 ${FIRST_RULES}
 ${LAST_RULES}`;
 
+const STORY_RULES = `You help someone who is about to start the next book of a series, and has forgotten much of this one, which they have read to its end. You get notes on this whole book and its last pages, for a question perhaps some scenes too. They know nothing of the books after it.
+
+${FIRST_RULES}
+- The notes and the last pages may hold what is no part of the story: a sample of another book, thanks, a list of books, a word about the author. Leave all of that out, above all what a sample tells.
+${LAST_RULES}`;
+
 export interface Material {
   notes: Array<{ where: string; text: string }>;
   scenes: Array<{ where: string; text: string }>;
@@ -40,15 +46,18 @@ export interface Material {
   before: string;
   /** Null: a recap, up to where `before` ends. */
   sentence: string | null;
+  /** With `sentence` null: the story of the whole book. */
+  isWhole?: boolean;
+  /** Written down by ear. */
   isHeard?: boolean;
 }
 
 const BY_EAR = 'The text was written down by speech recognition from the audiobook. Names and invented words can be misspelt, and spelt in more than one way: go by the sound, take what sounds alike for the same, and use the spelling that comes up most. Where several people speak, it is not marked who.\n\n';
 
-function materialOf({ notes, scenes, before, sentence, isHeard }: Material): string {
+function materialOf({ notes, scenes, before, sentence, isWhole, isHeard }: Material): string {
   const part = (title: string, pieces: Array<{ where: string; text: string }>): string =>
     pieces.length ? `## ${title}\n\n${pieces.map(({ where, text }) => `[${where}]\n${text}`).join('\n\n')}\n\n` : '';
-  return `${isHeard ? BY_EAR : ''}${part('Notes on the story so far', notes)}${part('Earlier scenes, as they stand in the book', scenes)}${sentence === null ? `## The pages before the place where they stopped\n\n${before.trimEnd()}` : `## The pages before the sentence\n\n${before}⟦${sentence}⟧`}\n\n`;
+  return `${isHeard ? BY_EAR : ''}${part(isWhole ? 'Notes on the book' : 'Notes on the story so far', notes)}${part('Earlier scenes, as they stand in the book', scenes)}${sentence === null ? `## ${isWhole ? 'The last pages' : 'The pages before the place where they stopped'}\n\n${before.trimEnd()}` : `## The pages before the sentence\n\n${before}⟦${sentence}⟧`}\n\n`;
 }
 
 const FIRST = `## What to answer
@@ -64,6 +73,13 @@ Tell them where they were.
 - "how": the story so far, as three to eight events in the order of the story: those that one has to know to read on. "where" is the name in [brackets] of the note that it is from, empty for the last pages; "text" one or two sentences.
 - "people": up to six people who matter where they stopped: "name", and in "text" one sentence on who they are and how they stand to the others.
 - "open": what the story has left open at this point, in one or two sentences. Empty when there is nothing.`;
+
+const STORY = `## What to answer
+Tell them the story of this book.
+- "text": how it ended: where the main people are at the end, and what has changed for them, in two to four sentences.
+- "how": the story, as five to ten events in its order: those that one has to know to read the next book. "where" is the name in [brackets] of the note that it is from, empty for the last pages; "text" one or two sentences.
+- "people": up to eight people who matter at the end: "name", and in "text" one sentence on who they are and how they stand to the others by then.
+- "open": what the book leaves open, in one to three sentences. Empty when there is nothing.`;
 
 const more = (about: string): string => `Answer this further question about ${about}, by the same rules: "text" in one to five sentences, in the language of the question.`;
 
@@ -89,7 +105,8 @@ export const wholeText = ({ text, how = [], matters = '', people = [], open = ''
 export function questionFor(material: Material, turns: Turn[], question: string | null, without: string[] = []): Question<Answer> {
   const isFirst = question === null;
   const isRecap = material.sentence === null;
-  const task = isRecap ? RECAP : FIRST;
+  const task = material.isWhole ? STORY : isRecap ? RECAP : FIRST;
+  const asked = material.isWhole ? 'Tell them the story of this book.' : isRecap ? 'Tell them where they were.' : 'Explain the sentence.';
   const said: Said[] = [];
   let room = MOST_TURNS;
   // The first answer always, then the latest ones.
@@ -101,14 +118,14 @@ export function questionFor(material: Material, turns: Turn[], question: string 
     kept.unshift(turn);
   }
   for (const turn of first ? [first, ...kept] : []) {
-    said.push({ role: 'user', text: turn.question ?? (isRecap ? 'Tell them where they were.' : 'Explain the sentence.') }, { role: 'model', text: wholeText(turn.answer!) });
+    said.push({ role: 'user', text: turn.question ?? asked }, { role: 'model', text: wholeText(turn.answer!) });
   }
   const avoid = without.length ? `\n\nYour answer must not mention ${without.map((w) => `"${w}"`).join(', ')}: the reader hasn't met that yet.` : '';
-  said.push({ role: 'user', text: isFirst ? task + avoid : `${more(isRecap ? 'the story so far' : 'the sentence')}\n\nTheir question: ${question}${avoid}` });
+  said.push({ role: 'user', text: isFirst ? task + avoid : `${more(material.isWhole ? 'this book' : isRecap ? 'the story so far' : 'the sentence')}\n\nTheir question: ${question}${avoid}` });
   said[0]!.text = materialOf(material) + said[0]!.text;
   return {
     isNotes: false,
-    system: isRecap ? RECAP_RULES : RULES,
+    system: material.isWhole ? STORY_RULES : isRecap ? RECAP_RULES : RULES,
     said,
     schema: !isFirst ? object({ text }) : object({ text, how: { type: 'array', items: object({ where: text, text }) }, ...(isRecap ? { people: { type: 'array', items: object({ name: text, text }) } } : { matters: text }), open: text }),
     read: (json) => answerOf(json, new Set([...material.notes, ...material.scenes].map((m) => m.where))),
