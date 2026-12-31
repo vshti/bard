@@ -78,7 +78,7 @@ test('an ebook is read, searched and dressed under the policy, without one repor
   await page.getByRole('button', { name: 'Pin this page' }).click();
   await expect(page.getByRole('region', { name: 'Pinned pages' })).toBeVisible();
   await page.getByRole('button', { name: 'Close side panel' }).click();
-  await page.getByRole('button', { name: 'Search' }).click();
+  await page.locator('.reader').getByRole('button', { name: 'Search' }).click();
   await page.getByRole('searchbox').fill('Marit untied');
   await page.locator('.reader-hit').first().click();
   await expect.poll(() => pageText(page)).toContain('Marit untied');
