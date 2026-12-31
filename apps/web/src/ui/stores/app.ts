@@ -58,11 +58,13 @@ import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
+import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
 import { withoutHidden } from '../../core/library/hidden';
 import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
 import { upNextBooks as upNextOf } from '../upNext';
 import type { KeepCurrent } from '../../app/keepCurrent';
 import type { UpNextStore } from '../../core/sync/upNextStore';
+import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
@@ -150,6 +152,8 @@ export const library: Writable<Library> = writable(EMPTY_LIBRARY);
 export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** The library without them: whatever lists, finds or suggests books takes this one. */
 export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], ([$library, $hidden]) => withoutHidden($library, $hidden));
+/** What was chosen for single books: skip silence, the boost, and the two speeds of narrated ebooks. */
+export const bookSounds: Writable<Record<string, OwnSound>> = writable({});
 /** What was hidden a moment ago, for the bar with Undo. */
 export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
@@ -192,6 +196,13 @@ export const listenNotice: Writable<{ book: Book; what: 'getting' | Unreadable }
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
+/** As one number, which is told only when it changes: the player's state changes all the time. */
+const effectsBits = derived([settings, bookSounds, controllerState], ([$settings, $sounds, $st]) => {
+  const { skipSilence, volumeBoost } = effectsOf($sounds[$st?.bookId ?? ''], $settings);
+  return (skipSilence ? 1 : 0) + (volumeBoost ? 2 : 0);
+});
+/** Skip silence and the boost, as the open book has them; without one, as Settings has them. */
+export const effectsNow: Readable<Effects> = derived(effectsBits, (bits) => ({ skipSilence: (bits & 1) > 0, volumeBoost: (bits & 2) > 0 }));
 export const coverUrls: Writable<Record<string, string>> = writable({});
 /** Plan 4.3 Task 8: the id of the cover that shows while the book is heard. */
 export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
@@ -426,11 +437,12 @@ export interface AppContext {
   hidden: HiddenStore;
   upNext: UpNextStore;
   keepCurrent: KeepCurrent;
+  sound: BookSound;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits, the hidden books and the "Up next" list with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden books, what books sound like and the "Up next" list with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;
