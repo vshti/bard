@@ -21,6 +21,8 @@
   import BookMenu from '../components/BookMenu.svelte';
   import PlayerSheets from '../components/PlayerSheets.svelte';
   import CoverArt from '../components/CoverArt.svelte';
+  import { bookBackdrop } from '../bookBackdrop.svelte';
+  import BackgroundPanel from '../components/player/BackgroundPanel.svelte';
   import PlayerBackdrop from '../components/player/PlayerBackdrop.svelte';
   import AudioWave from '../components/player/AudioWave.svelte';
   import BookProgress from '../components/player/BookProgress.svelte';
@@ -72,6 +74,7 @@
   const ctx = getAppContext();
   // Plan 1.1 Task 8: sheets are shared with the desktop player bar.
   const sheet = $derived($playerSheet);
+  const backdrop = bookBackdrop(() => st?.bookId ?? undefined, { wideWhen: '(min-aspect-ratio: 1/1)', hasGlow: false });
   // Plan 1.3 Task 2: anchor element for the book menu popover.
   let moreBtnEl = $state<HTMLElement | null>(null);
 
@@ -503,7 +506,7 @@
       </div>
     {:else}
       <!-- Plan 1.3 Task 5: live cover background -->
-      {#if !$eInk}<PlayerBackdrop coverUrl={coverUrl} seed={st.bookId} animated={$animatedPlayer} paused={!opened} background={$playerBackground} />{/if}
+      {#if !$eInk}<PlayerBackdrop coverUrl={coverUrl} seed={st.bookId} animated={$animatedPlayer} paused={!opened} background={$playerBackground} picture={backdrop.picture} />{/if}
 
       <div class="player-body">
         <!-- Plan 1.3 Task 8: the phone scene fades to the cover at rest -->
@@ -602,9 +605,14 @@
           downloaded={$downloadedIds.has(book.id)}
           finished={$progressByBook[book.id]?.finished ?? false}
           playerControls
+          onBackground={$eInk ? undefined : () => playerSheet.set('background')}
           onClose={closeSheet}
         />
       {/if}
+    </PlayerMenu>
+
+    <PlayerMenu open={sheet === 'background'} anchor={moreBtnEl} title="Player background" clear onClose={closeSheet}>
+      <BackgroundPanel hasPicture={backdrop.picture !== null} />
     </PlayerMenu>
   {/if}
 </main>

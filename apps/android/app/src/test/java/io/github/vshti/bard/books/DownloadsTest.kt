@@ -389,6 +389,55 @@ class DownloadsTest {
         run.cancelAndJoin()
     }
 
+    @Test fun oneThatNobodyAskedForWaitsForWifiAndForTheOthers() = runBlocking {
+        downloads.wifiOnly = false
+        downloads.add(two.copy(byItself = true))
+        assertEquals(listOf(true), runner.starts.map { it.first })
+        // One that was asked for goes first, over any network.
+        downloads.add(one)
+        assertEquals(false, runner.starts.last().first)
+        assertEquals("b1", downloads.current!!.first.bookId)
+        assertEquals(Waits.Turn, downloads.states()["b2"].going().waits)
+        // After it the network is another matter: the next start is for Wi-Fi.
+        assertTrue(downloads.run())
+        assertTrue(shelf.isWhole("b1"))
+        assertFalse(shelf.isWhole("b2"))
+        assertEquals(true, runner.starts.last().first)
+        assertFalse(downloads.run())
+        assertTrue(shelf.isWhole("b2"))
+    }
+
+    @Test fun oneAskedForWhileTheOtherLoadsNeedsNoWifi() = runBlocking {
+        downloads.wifiOnly = false
+        hang("g1")
+        downloads.add(two.copy(byItself = true))
+        val run = launch(Dispatchers.Default) { downloads.run() }
+        until { drive.asked().isNotEmpty() }
+        downloads.add(one)
+        assertEquals(Waits.Turn, downloads.states()["b1"].going().waits)
+        run.cancelAndJoin() // Wi-Fi is gone
+        assertEquals(false, runner.starts.last().first)
+        assertEquals("b1", downloads.current!!.first.bookId)
+    }
+
+    @Test fun askedForAfterAllItStaysAskedFor() = runBlocking {
+        downloads.wifiOnly = false
+        downloads.add(two.copy(byItself = true))
+        downloads.add(two)
+        assertEquals(false, runner.starts.last().first)
+        downloads.add(two.copy(byItself = true))
+        assertEquals(false, runner.starts.last().first)
+        // Kept over a restart, as is the other way.
+        downloads.add(one.copy(byItself = true))
+        val again = make()
+        again.resume()
+        assertEquals(false, runner.starts.last().first)
+        again.cancel("b2")
+        until { !shelf.has("b2", two.parts[0]) }
+        again.resume()
+        assertEquals(true, runner.starts.last().first)
+    }
+
     @Test fun wifiOnlyIsKeptAndStartsAnew() = runBlocking {
         assertTrue(downloads.wifiOnly)
         downloads.wifiOnly = false

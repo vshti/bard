@@ -5,7 +5,7 @@
 import { timeOf } from '../sync/records';
 import { known, listOf, numberOf, objectOf, slugOf } from './catalog';
 import { readDetails, type Details } from './details';
-import { dayOf } from './readerShelf';
+import { dayOf, starsOf } from './readerShelf';
 import { isStatus, type Edition, type Match, type Shelf, type Status } from './types';
 
 export interface Fields {
@@ -81,6 +81,7 @@ function readShelf(v: unknown): Shelf | null {
     startedOn: dayOf(s.startedOn) ?? undefined,
     finishedOn: dayOf(s.finishedOn) ?? undefined,
     guessed: guessed.length > 0 ? guessed : undefined,
+    rating: starsOf(s.rating),
   });
 }
 

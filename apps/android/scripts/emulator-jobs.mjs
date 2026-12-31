@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** About how long the checks take that take longer than the others. */
-const MINUTES = { 'play-later': 17, 'kill-later': 17, sleep: 17, lock: 12, offline: 7, 'widget-look': 5, 'widget-restart': 4, restart: 5, forget: 3.5, speed: 3, 'widget-empty': 2.7, 'from-drive': 2.8, doze: 3, download: 4, 'download-killed': 4, 'download-wifi': 4, 'find-cover': 3, 'ebook-listen': 5, 'ebook-page': 3, 'ebook-download': 4, 'e-ink-keys': 3, tile: 3, 'icon-books': 3, update: 6 };
+const MINUTES = { 'play-later': 17, 'kill-later': 17, sleep: 17, lock: 12, offline: 7, 'widget-look': 5, 'widget-restart': 4, restart: 5, forget: 3.5, speed: 3, 'widget-empty': 2.7, 'from-drive': 2.8, doze: 3, download: 4, 'download-killed': 4, 'download-wifi': 4, 'download-itself': 3, 'find-cover': 3, 'ebook-listen': 5, 'ebook-page': 3, 'ebook-download': 4, 'e-ink-keys': 3, tile: 3, 'icon-books': 3, update: 6 };
 const USUAL = 1.8;
 /** From here on, a check is one that `quick` leaves out. */
 const LONG = 10;

@@ -88,6 +88,7 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     createScreenLock,
     prepareCover,
     nativePicture: nativePicture(shell),
+    saveFile: async (name, file) => shell.saveFile(name, new Uint8Array(await file.arrayBuffer())),
     systemBarsOver: (dark) => document.documentElement.classList.toggle('title-on-light', !dark),
     sourcesFor: (book) => sourcesFor(book, false, SOUND),
     narrationSources: (epub, audio) => narrationSources(epub, audio, SOUND),

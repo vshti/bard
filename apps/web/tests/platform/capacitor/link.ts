@@ -36,6 +36,8 @@ export function fakePlugin() {
     openPdf: vi.fn(async () => ({ pages: 1 })),
     pdfPage: vi.fn(async () => ({ base64: '' })),
     closePdf: done(),
+    putFile: done(),
+    saveFile: vi.fn(async () => ({ saved: true })),
     download: done(),
     cancelDownload: done(),
     removeDownload: done(),

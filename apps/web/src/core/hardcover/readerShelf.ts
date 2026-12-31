@@ -31,13 +31,20 @@ export interface Entry {
   id: number;
   status: Status | null;
   editionId: number | null;
+  rating?: number;
   /** The newest first. */
   reads: Read[];
 }
 
-const FIELDS = `id status_id edition_id user_book_reads {
+const FIELDS = `id status_id edition_id rating user_book_reads {
   id started_at finished_at edition_id progress_pages progress_seconds edition { pages audio_seconds reading_format_id } }`;
 const FORMATS: Record<number, Format> = { 1: 'physical', 2: 'audio', 4: 'ebook' };
+
+/** Undefined for what is no number of stars. */
+export function starsOf(v: unknown): number | undefined {
+  const stars = typeof v === 'string' ? Number(v) : v;
+  return typeof stars === 'number' && stars >= 0.5 && stars <= 5 ? stars : undefined;
+}
 
 export const dayOf = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d\d-\d\d/.test(v) ? v.slice(0, 10) : null);
 
@@ -65,7 +72,7 @@ function entryOf(raw: unknown): Entry | null {
     .map(readOf)
     .filter((r) => r !== null)
     .sort((a, b) => b.id - a.id);
-  return { id, status: isStatus(e.status_id) ? e.status_id : null, editionId: numberOf(e.edition_id) ?? null, reads };
+  return { id, status: isStatus(e.status_id) ? e.status_id : null, editionId: numberOf(e.edition_id) ?? null, rating: starsOf(e.rating), reads };
 }
 
 export async function findEntry(ask: Ask, userId: number, bookId: number): Promise<Entry | null> {
@@ -87,6 +94,7 @@ export function shelfOf(e: Entry): Shelf | null {
     status: e.status,
     ...(read?.startedOn ? { startedOn: read.startedOn } : {}),
     ...(e.status === READ && read?.finishedOn ? { finishedOn: read.finishedOn } : {}),
+    ...(e.rating ? { rating: e.rating } : {}),
   };
 }
 
@@ -95,7 +103,7 @@ export function shelfOf(e: Entry): Shelf | null {
  * was lost: a status starts or ends a reading there only when it is another one than before.
  */
 export async function putShelf(ask: Ask, userId: number, match: Match, shelf: Shelf): Promise<Entry> {
-  const { status, startedOn, finishedOn, guessed = [] } = shelf;
+  const { status, startedOn, finishedOn, guessed = [], rating } = shelf;
   const editionId = match.edition?.id;
   let entry = await findEntry(ask, userId, match.id);
   const openId = entry && openRead(entry)?.id;
@@ -103,10 +111,12 @@ export async function putShelf(ask: Ask, userId: number, match: Match, shelf: Sh
   const begun = openId && guessed.includes('startedOn') ? undefined : startedOn;
   // Reading again after Read is a new reading; reading on is not.
   const isThere = entry?.status === status && (status === READING ? !!openRead(entry) : status === READ ? !!lastRead(entry) : true);
-  if (!isThere || (editionId && entry?.editionId !== editionId)) {
+  const isRated = rating === undefined || entry?.rating === rating;
+  if (!isThere || !isRated || (editionId && entry?.editionId !== editionId)) {
     const object = {
       ...(isThere ? {} : { status_id: status }),
       ...(editionId ? { edition_id: editionId } : {}),
+      ...(isRated ? {} : { rating }),
       ...(!isThere && status === READING && begun ? { user_date: begun } : {}),
       ...(!isThere && status === READ && finishedOn ? { user_date: finishedOn } : {}),
       ...(!isThere && status === READ && begun ? { user_start_date: begun } : {}),

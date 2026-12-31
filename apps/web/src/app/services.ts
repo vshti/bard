@@ -8,6 +8,7 @@ import { get } from 'svelte/store';
 import type { Effects } from '../core/library/bookSound';
 import type { EditChange } from '../core/library/edits';
 import { needsReading, type IndexEntry } from '../core/library/index';
+import { addUpNext, dropUpNext, moveUpNext } from '../core/library/upNext';
 import type { CoverImage } from '../core/sync/editStore';
 import { filePlaceOf, type FilePlace } from '../core/sync/place';
 import { pickLatest } from '../core/sync/latest';
@@ -34,6 +35,7 @@ import {
   progressByBook,
   resetDone,
   signOutState,
+  upNextBooks,
   type AppContext,
   type ConflictEntry,
 } from '../ui/stores/app';
@@ -149,6 +151,13 @@ export interface AppServices {
    * with nothing changed, when it can't be. One that plays is paused, as no control is left; `justHidden` offers Undo.
    */
   setHidden(bookIds: string[], hidden: boolean): Promise<void>;
+  /**
+   * Puts books at the end of "Up next", but for those that show there already, or takes them off. Rejects, with nothing
+   * changed, when this device can't store it.
+   */
+  setUpNext(bookIds: string[], on: boolean): Promise<void>;
+  /** To this place among the books of "Up next" that show, from 0 on. Rejects as `setUpNext` does. */
+  moveUpNext(bookId: string, to: number): Promise<void>;
   /** Skip silence and the boost of one book, whatever Settings says. Counts at once. */
   setEffects(bookId: string, effects: Partial<Effects>): void;
   /** Of the open book. Where it has a speed for reading along too, this is the one for listening. */
@@ -497,6 +506,18 @@ export function createServices(ctx: AppContext): AppServices {
     },
 
     background: (name) => ctx.edits.cover(name),
+
+    async setUpNext(bookIds, on) {
+      const shown = new Set(get(upNextBooks).map((b) => b.id));
+      await ctx.upNext.change((all, now) => (on ? addUpNext(all, bookIds.filter((id) => !shown.has(id)), now) : dropUpNext(all, bookIds, now)));
+      void ctx.upNext.sync();
+    },
+
+    async moveUpNext(bookId, to) {
+      const shown = get(upNextBooks).map((b) => b.id);
+      await ctx.upNext.change((all, now) => moveUpNext(all, shown, bookId, to, now));
+      void ctx.upNext.sync();
+    },
 
     setEffects: (bookId, effects) => ctx.sound.choose(bookId, effects),
 

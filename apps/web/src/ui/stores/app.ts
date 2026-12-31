@@ -63,6 +63,10 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
 import { withoutHidden } from '../../core/library/hidden';
+import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
+import { upNextBooks as upNextOf } from '../upNext';
+import type { KeepCurrent } from '../../app/keepCurrent';
+import type { UpNextStore } from '../../core/sync/upNextStore';
 import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
@@ -72,6 +76,7 @@ import type { JumpOffer, Jumps } from '../../app/jumps';
 import type { Stats } from '../../app/stats';
 import type { SayAgain } from '../../app/sayAgain';
 import type { Extras } from '../../app/extras';
+import type { Backups } from '../../app/backup';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
@@ -79,7 +84,7 @@ import type { Dictionary } from '../../app/dictionary';
 import type { Explain } from '../../app/explain';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
-import { readerHash } from '../router';
+import { bookHash, parseRoute, readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
@@ -159,6 +164,14 @@ export const justHidden: Writable<{ ids: string[]; what: string } | null> = writ
 export const severalDone: Writable<{ text: string; undo?: () => Promise<void> } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
+/** The "Up next" list as it is stored. */
+export const upNext: Writable<UpNext> = writable(NOTHING_NEXT);
+/** Its books that show, in the listener's order. */
+export const upNextBooks: Readable<Book[]> = derived([shownLibrary, indexEntries, progressByBook, upNext], ([$library, $index, $progress, $upNext]) =>
+  upNextOf({ library: $library, index: $index, progress: $progress }, $upNext),
+);
+/** The books that Bard downloaded by itself on this device (`app/keepCurrent.ts`). */
+export const keptByItself: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
 export const knownTitles: Writable<Record<string, KnownTitle>> = writable({});
 export const downloadedIds: Writable<Set<string>> = writable(new Set());
@@ -174,8 +187,14 @@ export const volumeRev: Writable<number> = writable(0);
 export const desktop: Writable<Desktop | null> = writable(null);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
-/** Plan 7: the book whose details are open. */
+/** The book whose details lie over the open player or reader. Anywhere else they are a page: `showDetails`. */
 export const detailsOf: Writable<string | null> = writable(null);
+/** Opens a book's page. Over the player and an ebook it is a sheet, so that they stay as they are. */
+export function showDetails(bookId: string): void {
+  const { name } = parseRoute(location.hash);
+  if (name === 'player' || name === 'read') detailsOf.set(bookId);
+  else location.hash = bookHash(bookId);
+}
 /** The book that was reset last, and its place before that, for the bar with Undo. */
 export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
@@ -364,6 +383,8 @@ export interface AppContext {
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */
   readPdf?: (file: Blob) => Promise<PdfPages>;
+  /** Everything of the listener's in one file, and back. */
+  backups?: Backups;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */
@@ -435,12 +456,14 @@ export interface AppContext {
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
   hidden: HiddenStore;
+  upNext: UpNextStore;
+  keepCurrent: KeepCurrent;
   sound: BookSound;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits, the hidden books and what books sound like with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden books, what books sound like and the "Up next" list with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;
@@ -511,7 +534,7 @@ export function noteUse(ctx: Pick<AppContext, 'local'>, bookId: string, as: As):
 }
 
 /** As it was last used here, else as its place was made elsewhere. Null: nobody knows. */
-async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
+export async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
   const used = await ctx.local.get<unknown>(usedKey(bookId)).catch(() => undefined);
   if (used === 'read' || used === 'listen') return used;
   const record = get(progressByBook)[bookId];

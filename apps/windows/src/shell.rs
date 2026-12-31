@@ -12,6 +12,7 @@ use crate::{
 use reqwest::header::CONTENT_TYPE;
 use serde::{Deserialize, Serialize};
 use std::{
+    path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
@@ -445,6 +446,40 @@ pub async fn choose_downloads_folder(app: AppHandle, shell: Kept<'_, Shell>) -> 
         shell.downloads.choose(&folder).map_err(|e| e.to_string())?;
     }
     Ok(folder(&shell))
+}
+
+/// Where the listener wants it; the file is the whole body, and its name a header. False when they chose no place.
+#[tauri::command]
+pub async fn save_file(app: AppHandle, request: Request<'_>) -> Result<bool, String> {
+    let InvokeBody::Raw(file) = request.body() else {
+        return Err("no file".into());
+    };
+    let name = request.headers().get("name").and_then(|n| n.to_str().ok()).ok_or("no name")?;
+    let Some(path) = place_for(&app, name).await? else {
+        return Ok(false);
+    };
+    tokio::fs::write(path, file).await.map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+#[cfg(not(feature = "demo"))]
+async fn place_for(app: &AppHandle, name: &str) -> Result<Option<PathBuf>, String> {
+    let (answer, chosen) = oneshot::channel();
+    let mut dialog = app.dialog().file().set_file_name(name);
+    if let Some((_, ending)) = name.rsplit_once('.') {
+        dialog = dialog.add_filter(ending.to_uppercase(), &[ending]);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.save_file(move |path| drop(answer.send(path)));
+    chosen.await.ok().flatten().map(|path| path.into_path().map_err(|e| e.to_string())).transpose()
+}
+
+/// The checks can't answer a dialog of Windows: there it goes to Bard's own folder.
+#[cfg(feature = "demo")]
+async fn place_for(app: &AppHandle, name: &str) -> Result<Option<PathBuf>, String> {
+    Ok(Some(app.path().app_local_data_dir().map_err(|e| e.to_string())?.join(name)))
 }
 
 /// The checks can't reach the tray's menu.

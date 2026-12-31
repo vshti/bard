@@ -193,6 +193,7 @@ pub fn run() {
             shell::set_start_with_windows,
             shell::downloads_folder,
             shell::choose_downloads_folder,
+            shell::save_file,
             shell::gemini_key,
             shell::set_gemini_key,
             update::version,

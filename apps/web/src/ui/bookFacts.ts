@@ -3,7 +3,9 @@ import type { Details } from '../app/hardcover';
 import { isEbook, type Book, type DriveNode } from '../core/types';
 import type { IndexEntry } from '../core/library/index';
 import { addedAt } from './homeShelves';
-import { bookTotalMs, formatBytes, formatLength, orderedSeriesBooks, type LibraryState } from './libraryView';
+import type { ProgressRecord } from '../core/sync/records';
+import { dayText } from './bookStats';
+import { bookStatusText, bookTotalMs, formatBytes, formatLeft, formatLength, orderedSeriesBooks, progressOf, type LibraryState } from './libraryView';
 
 const dayFormat = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -41,6 +43,21 @@ export function lengthText(entry: IndexEntry | undefined): string {
   if (entry?.ebook) return entry.ebook.narrated && entry.ebook.narrationMs ? `${formatLength(entry.ebook.narrationMs)} of narration` : '';
   const total = entry && !entry.unread ? bookTotalMs({ index: { [entry.bookId]: entry } }, entry.bookId) : 0;
   return total > 0 ? formatLength(total) : '';
+}
+
+/**
+ * Where the reader is in it. `left`: of an audiobook under way, for the button that goes on with it. `finishedAt`: in
+ * seconds, when it was finished as far as that was counted.
+ */
+export function placeText(book: Book, entry: IndexEntry | undefined, record: ProgressRecord | undefined, finishedAt?: number, now = Date.now()): { left: string; text: string } {
+  const status = bookStatusText({ index: entry ? { [book.id]: entry } : {}, progress: record ? { [book.id]: record } : {} }, book);
+  const length = lengthText(entry);
+  if (record && !record.finished && record.bookPositionMs > 0 && !isEbook(book)) {
+    const { ms, totalMs } = progressOf(entry, record);
+    if (totalMs > 0) return { left: formatLeft(totalMs - ms), text: `${Math.min(99, Math.floor((ms / totalMs) * 100))}% of ${formatLength(totalMs)}` };
+  }
+  const day = record?.finished && finishedAt ? ` ${dayText(finishedAt, now)}` : '';
+  return { left: '', text: [`${status}${day}`, length].filter(Boolean).join(' · ') };
 }
 
 /** The names and values of its file or files. `path`: '' while it isn't known. */

@@ -12,6 +12,7 @@ import {
   previousChapterTarget,
   rewindAmountMs,
   toSentence,
+  untilSentenceEnd,
   type Settings,
   type SleepTimer,
 } from '../../../src/core/player/rules';
@@ -23,6 +24,15 @@ describe('toSentence', () => {
     expect(toSentence(10_000, 100_000, 101_000)).toBe(100_000);
     expect(toSentence(10_000, 100_000, 39_999)).toBe(100_000);
     expect(toSentence(2_000, 100_000, 93_000)).toBe(100_000);
+  });
+});
+
+describe('untilSentenceEnd', () => {
+  it('waits for the sentence, but not long, nor for one that has only just begun', () => {
+    expect(untilSentenceEnd(10_000, 6_000, 14_000)).toBe(4_000);
+    expect(untilSentenceEnd(10_000, 9_500, 14_000)).toBe(0);
+    expect(untilSentenceEnd(10_000, 6_000, 30_001)).toBe(0);
+    expect(untilSentenceEnd(10_000, 6_000, null)).toBe(0);
   });
 });
 

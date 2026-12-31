@@ -21,7 +21,7 @@ export interface Account {
   covers: Array<{ bookId: string; base64: string | null }>;
   /** Plan 3.2: the books on the phone, and those on their way in their order. `files`: every file of a wanted book. */
   whole: Map<string, { parts: DownloadedPart[]; bytes: number }>;
-  loading: Map<string, NativeDownload & { files: string[]; parts?: DownloadedPart[]; title: string }>;
+  loading: Map<string, NativeDownload & { files: string[]; parts?: DownloadedPart[]; title: string; byItself?: boolean }>;
   wifiOnly: boolean;
 }
 export const newAccount = (): Account => ({
@@ -191,11 +191,11 @@ export class FakeBard implements BardPlugin {
     this.account.whole.set(bookId, { parts, bytes: total! });
     this.tellDownload({ bookId, state: 'done', total });
   }
-  download({ bookId, title, parts }: Parameters<BardPlugin['download']>[0]): Promise<void> {
+  download({ bookId, title, parts, byItself }: Parameters<BardPlugin['download']>[0]): Promise<void> {
     return this.call('download', () => {
       const total = parts.reduce((n, p) => n + p.size, 0);
       this.account.loading.set(bookId, {
-        bookId, title, state: 'downloading', done: 0, total, waits: null, files: parts.map((p) => p.fileId),
+        bookId, title, ...(byItself ? { byItself } : {}), state: 'downloading', done: 0, total, waits: null, files: parts.map((p) => p.fileId),
         parts: parts.map(({ md5 = null, modified = null, ...p }) => ({ ...p, md5, modified })),
       });
       this.account.whole.delete(bookId);
@@ -219,7 +219,7 @@ export class FakeBard implements BardPlugin {
   downloads(): Promise<NativeDownloads> {
     return this.call('downloads', () => ({
       whole: [...this.account.whole].map(([bookId, w]) => ({ bookId, ...w })),
-      loading: [...this.account.loading.values()].map(({ files: _, parts: ___, title: __, ...d }) => d),
+      loading: [...this.account.loading.values()].map(({ files: _, parts: ___, title: __, byItself: ____, ...d }) => d),
       freeBytes: 5_000_000_000,
     }));
   }
@@ -416,6 +416,16 @@ export class FakeBard implements BardPlugin {
   }
   async installUpdate(): Promise<void> {
     this.update.installed = true;
+  }
+  /** The file that is being saved, and those that were, by name. */
+  private pieces = '';
+  readonly files: Record<string, string> = {};
+  async putFile({ first, base64 }: { first: boolean; base64: string }): Promise<void> {
+    this.pieces = (first ? '' : this.pieces) + atob(base64);
+  }
+  async saveFile({ name }: { name: string; type: string }): Promise<{ saved: boolean }> {
+    this.files[name] = this.pieces;
+    return { saved: true };
   }
   readonly panels: string[] = [];
   async openPanel({ url }: { url: string; dark: boolean }): Promise<void> {

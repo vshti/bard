@@ -32,7 +32,6 @@ import {
 } from '../../src/ui/stores/app';
 import type { AppDataStore } from '../../src/core/sync/syncEngine';
 import SettingsScreen from '../../src/ui/screens/Settings.svelte';
-import { playerBackground } from '../../src/ui/stores/playerPrefs';
 import PlayerScreen from '../../src/ui/screens/Player.svelte';
 import App from '../../src/App.svelte';
 
@@ -309,16 +308,10 @@ describe('Settings screen (plan 1.2 Task 13, M9)', () => {
 });
 
 describe('Settings screen', () => {
-  it('Player background offers three looks and saves on this device (plan 1.4 Task 5)', async () => {
+  it('leaves the background of the player to the player', () => {
     render(SettingsScreen);
-    const select = screen.getByRole('combobox', { name: 'Player background' });
-    expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
-      'Cover colours', 'Darker cover colours', 'Minimal dark',
-    ]);
-    expect(select).toHaveValue('cover');
-    await fireEvent.change(select, { target: { value: 'cover-dark' } });
-    expect(get(playerBackground)).toBe('cover-dark');
-    playerBackground.set('cover');
+    expect(screen.queryByText('Player background')).toBeNull();
+    expect(screen.getByLabelText('Animated player')).toBeInTheDocument();
   });
 
   it('changing skip forward to 45 s persists to settings.json and the player label updates', async () => {

@@ -8,6 +8,7 @@ import { cancelDrag } from './gestures/drag';
 import { closeTopLayer } from './openLayers';
 import { leavePlayer, playerLayer } from './playerLayer';
 import { parseRoute } from './router';
+import { goBack } from './stores/layout';
 import { openResult, type AppContext } from './stores/app';
 
 /** Until the way back is called, Back does this; before and after, it only leads to the background. */
@@ -19,12 +20,14 @@ export function installAndroidBack(ctx: AppContext): () => void {
     // The question can't be put off, only answered; it is still there when Bard comes back.
     if (get(openResult)) return backButton.leaveScreen();
     if (closeTopLayer()) return;
-    const { name } = parseRoute(location.hash);
+    const route = parseRoute(location.hash);
+    const { name } = route;
     if (name === 'player') return leavePlayer();
     if (get(playerLayer.phase) !== 'closed') return playerLayer.cancel(true); // on its way up
     // Without a folder there is no Home yet.
     const hasHome = name !== 'setup' || (ctx.auth.state() === 'signed-in' && ctx.getRootId() !== null);
-    if (name === 'folders' || name === 'hidden') location.hash = '#/settings';
+    if (name === 'book' || (route.name === 'series' && route.seriesId)) goBack('#/library'); // to where it was opened
+    else if (name === 'folders' || name === 'hidden') location.hash = '#/settings';
     else if (name !== 'home' && hasHome) location.hash = '#/';
     else backButton.leaveScreen();
   });

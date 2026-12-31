@@ -64,10 +64,16 @@ export type IconName =
   | 'sentence-next'
   | 'panel-left'
   | 'eye'
-  | 'eye-off';
+  | 'eye-off'
+  | 'up-next'
+  | 'up-next-off'
+  | 'grip';
 
 /** Every name in the union, for tests and iteration. */
 export const ICON_NAMES = [
+  'up-next',
+  'up-next-off',
+  'grip',
   'eye',
   'eye-off',
   'panel-left',
@@ -134,6 +140,10 @@ export const ICON_NAMES = [
  */
 export const ICON_PATHS: Record<IconName, string[]> = {
   // A small inn: gabled roof, body, door, and a pennant on the ridge.
+  // A list, with a plus or a minus at its end.
+  'up-next': ['M4 6h16', 'M4 12h16', 'M4 18h7', 'M18 15v6', 'M15 18h6'],
+  'up-next-off': ['M4 6h16', 'M4 12h16', 'M4 18h7', 'M15 18h6'],
+  grip: ['M5 9h14', 'M5 15h14'],
   home: [
     'M4 11 L12 4 L20 11',
     'M6 10 V20 H18 V10',

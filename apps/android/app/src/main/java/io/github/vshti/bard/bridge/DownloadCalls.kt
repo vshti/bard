@@ -25,7 +25,7 @@ class DownloadCalls(
 ) {
     fun download(data: JSONObject) {
         val book = Reader(data).run {
-            Wanted(bookId(), text("title"), list("parts") { partOf(this) }.ifEmpty { bad("parts") })
+            Wanted(bookId(), text("title"), list("parts") { partOf(this) }.ifEmpty { bad("parts") }, orNull("byItself") { flag(it) } ?: false)
         }
         if (!isSignedOut()) downloads.add(book)
     }

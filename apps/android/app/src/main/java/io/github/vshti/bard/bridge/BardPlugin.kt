@@ -70,9 +70,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 private var shared: Stage? = null
 private var sharedPdf: PdfCalls? = null
+private var sharedSaves: SaveCalls? = null
 
 /**
  * What the screens may ask of the native part; the types are in `bridge.ts`, and what it does in [Calls] and
@@ -101,6 +103,11 @@ class BardPlugin : Plugin() {
     }
     private lateinit var notifications: AskOnce
     private lateinit var pdf: PdfCalls
+    private lateinit var saves: SaveCalls
+    private lateinit var placeForFile: ActivityResultLauncher<Intent>
+
+    /** The file that waits for the listener to say where it goes. */
+    private var saving: PluginCall? = null
     private lateinit var gemini: LockedText
     private lateinit var clips: ExoClips
     private lateinit var clipCalls: ClipCalls
@@ -121,6 +128,8 @@ class BardPlugin : Plugin() {
         updates = sharedUpdates(app)
         installScreen = bridge.registerForActivityResult(StartActivityForResult()) { asked?.complete(Unit) }
         hideUpdated(app)
+        saves = sharedSaves ?: SaveCalls(File(app.cacheDir, "save/file")).also { sharedSaves = it }
+        placeForFile = bridge.registerForActivityResult(StartActivityForResult(), ::onPlaceForFile)
         val playback = sharedPlayback(app)
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
@@ -351,6 +360,46 @@ class BardPlugin : Plugin() {
     @PluginMethod fun openPdf(call: PluginCall) = answerOnDisk(call, pdf::open)
     @PluginMethod fun pdfPage(call: PluginCall) = answerOnDisk(call, pdf::page)
     @PluginMethod fun closePdf(call: PluginCall) = carryOutOnDisk(call, pdf::close)
+
+    // ---- a file to keep
+
+    @PluginMethod fun putFile(call: PluginCall) = carryOutOnDisk(call, saves::put)
+
+    @PluginMethod
+    fun saveFile(call: PluginCall) {
+        scope.launch {
+            try {
+                val wanted = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(call.data.getString("type"))
+                    .putExtra(Intent.EXTRA_TITLE, call.data.getString("name"))
+                placeForFile.launch(wanted)
+                saving?.resolve(JSObject().put("saved", false))
+                saving = call
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                codeOf(e).let { call.reject(it, it) }
+            }
+        }
+    }
+
+    /** Without a call when Android made the activity anew behind its screen: the file is written all the same. */
+    private fun onPlaceForFile(closed: ActivityResult) {
+        val call = saving
+        saving = null
+        val place = closed.data?.data
+        val open = place?.let { { context.contentResolver.openOutputStream(it, "wt") ?: throw IOException("no way to write there") } }
+        // Not in the plugin's own scope: it goes on when the activity ends.
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                val saved = withContext(Dispatchers.IO) { saves.moveTo(open) }
+                call?.resolve(JSObject().put("saved", saved))
+            } catch (e: Exception) {
+                codeOf(e).let { call?.reject(it, it) }
+            }
+        }
+    }
 
     // ---- downloads
 

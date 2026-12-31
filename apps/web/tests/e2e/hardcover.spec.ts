@@ -1,6 +1,6 @@
 /** Plan 5: Hardcover, against the demo's own: connect, match, status, progress, and the question. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo } from './helpers';
+import { gotoDemo, openBook } from './helpers';
 
 const menuOf = async (page: Page, title: string): Promise<void> => {
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click({ button: 'right' });
@@ -206,14 +206,16 @@ test('Edit book takes from Hardcover what is ticked, and Details shows it', asyn
   const book = page.getByRole('button', { name: /^The Lantern Road,/ }).first();
   await book.click({ button: 'right' });
   await page.getByRole('button', { name: 'Details' }).click();
-  await expect(edit.getByRole('button', { name: 'The Lantern Cycle, book 1' })).toBeVisible();
-  await expect(edit.getByText('Cosy')).toBeVisible();
-  await expect(edit.getByText('Adventure')).toHaveCount(0);
-  await expect(edit.getByRole('heading', { name: 'Moods' })).toHaveCount(0);
+  const details = page.locator('.book-screen');
+  await expect(details.getByRole('button', { name: 'The Lantern Cycle, book 1' })).toBeVisible();
+  await expect(details.getByText('Cosy')).toBeVisible();
+  await expect(details.getByText('Adventure')).toHaveCount(0);
+  await expect(details.getByRole('heading', { name: 'Moods' })).toHaveCount(0);
   await page.screenshot({ path: `test-results/hardcover-edited-${project.name}.png` });
-  await edit.getByRole('button', { name: 'Close' }).click();
+  await page.goBack();
 
   // Asked again there is only what was left out or changed, and Back takes nothing.
+  await page.getByRole('searchbox').fill('Lantern Road');
   await book.click({ button: 'right' });
   await page.getByRole('button', { name: 'Edit book' }).click();
   await edit.getByRole('button', { name: 'Get details from Hardcover' }).click();
@@ -221,4 +223,35 @@ test('Edit book takes from Hardcover what is ticked, and Details shows it', asyn
   await edit.getByRole('button', { name: 'Back' }).click();
   await edit.getByRole('button', { name: 'Close' }).click(); // nothing changed, so nothing is asked
   await expect(edit).toHaveCount(0);
+});
+
+test('a matched book that ends takes the stars, once, and is read there', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/library' });
+  await menuOf(page, 'The Lantern Road');
+  await page.getByRole('button', { name: 'Reading status' }).click();
+  await connectInSheet(page);
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /The Lantern Road/ }).click();
+  await sheet.getByRole('button', { name: /Audiobook, 10h 0m/ }).click();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await openBook(page, 'The Lantern Road', { plays: false });
+  await page.evaluate(async () => {
+    const path = '/src/ui/stores/app.ts';
+    const { controllerState, getAppContext } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/ui/stores/app');
+    let end = 0;
+    controllerState.subscribe((s) => (end = s?.totalMs ?? 0))();
+    await getAppContext()!.controller.seekBook(end - 1_000);
+  });
+  const ending = page.getByRole('dialog', { name: 'You finished The Lantern Road' });
+  await expect(ending).toBeVisible();
+  const four = ending.getByRole('radio', { name: '4 stars' });
+  await expect(four).toBeEnabled();
+  await four.click();
+  await ending.getByRole('radio', { name: '4.5 stars' }).click();
+  await expect(ending.getByText('Your stars are on Hardcover.')).toBeVisible();
+  expect(await entries(page)).toMatchObject([{ status_id: 3, rating: 4.5 }]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/stars-${test.info().project.name}.png` });
+  await page.goBack();
+  await expect(ending).toHaveCount(0);
+  await expect(page.locator('.banner', { hasText: 'You finished' })).toHaveCount(0); // the stars were the answer
 });

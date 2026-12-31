@@ -524,6 +524,17 @@ const checks = {
     await page.getByLabel('Your Gemini key').waitFor();
     expect((await invoke('gemini_key')) === null, 'it is still there');
   },
+  async 'a backup is saved as a file, and read again'() {
+    await page.evaluate(() => (location.hash = '#/settings'));
+    await page.getByRole('button', { name: 'Save a backup' }).click();
+    await page.getByText(/is saved\.$/).waitFor({ timeout: 40_000 });
+    const folder = join(process.env.LOCALAPPDATA, ID);
+    const [name] = readdirSync(folder).filter((n) => /^Bard backup .*\.json$/.test(n));
+    const { app, files } = JSON.parse(readFileSync(join(folder, name), 'utf8'));
+    expect(app === 'bard' && Object.keys(files).some((n) => n.startsWith('progress/')), `it holds ${Object.keys(files ?? {})}`);
+    await page.getByLabel('Backup file').setInputFiles(join(folder, name));
+    await page.getByText(/^This backup is from/).waitFor({ timeout: 40_000 });
+  },
   async 'started by Windows it waits beside the clock'() {
     const list = () => powershell('-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value -join '|'");
     const mine = `"${EXE}" --hidden`.toLowerCase();

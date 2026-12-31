@@ -1,6 +1,6 @@
 /** The user's own pictures behind the book on Home. */
 import { expect, test, type Page } from '@playwright/test';
-import { contrast, gotoDemo } from './helpers';
+import { addPicture as add, contrast, gotoDemo } from './helpers';
 
 const isPhone = () => test.info().project.name === 'phone';
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Edit book' });
@@ -8,29 +8,16 @@ const behind = (page: Page) => page.locator('.hero-picture');
 
 async function openSheet(page: Page): Promise<void> {
   await page.getByRole('region', { name: /^Continue/ }).getByRole('button', { name: 'Details' }).click();
-  await page.getByRole('dialog', { name: 'Details' }).getByRole('button', { name: 'Edit book' }).click();
+  await page.locator('.book-more').click();
+  await page.getByRole('button', { name: 'Edit book' }).click();
   await expect(sheet(page).getByLabel('Title', { exact: true })).toBeVisible();
-}
-
-async function add(page: Page, button: string, width: number, height: number, colour: string): Promise<void> {
-  const b64 = await page.evaluate(
-    ([w, h, c]) => {
-      const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
-      const g = canvas.getContext('2d')!;
-      g.fillStyle = c;
-      g.fillRect(0, 0, w, h);
-      return canvas.toDataURL('image/png').split(',')[1]!;
-    },
-    [width, height, colour] as const,
-  );
-  const chooser = page.waitForEvent('filechooser');
-  await sheet(page).getByRole('button', { name: button }).click();
-  await (await chooser).setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
 }
 
 async function save(page: Page): Promise<void> {
   await sheet(page).getByRole('button', { name: 'Save' }).click();
   await expect(sheet(page)).toHaveCount(0);
+  await page.goBack(); // from the page of the book
+  await expect(page.locator('.hero')).toBeVisible();
 }
 
 /** The size of the picture that shows. */
@@ -49,8 +36,10 @@ test('one for each shape of window, one alone for both, and without any the colo
   await expect(sheet(page).getByRole('button', { name: /^Remove .* background/ })).toHaveCount(0);
   await add(page, 'Add computer background', 3000, 1000, '#335577');
   await expect(sheet(page).getByRole('img', { name: 'Computer background' })).toBeVisible();
-  await expect(behind(page)).toHaveCount(0); // not before Save
-  await save(page);
+  await expect(page.locator('.book-picture')).toHaveCount(0); // not before Save
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.book-picture')).toHaveCount(1); // the page of the book has it too
+  await page.goBack();
   await expect(behind(page)).toHaveCount(1);
   expect(await shown(page)).toEqual([2560, 853]);
 

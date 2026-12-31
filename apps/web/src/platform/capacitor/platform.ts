@@ -16,6 +16,7 @@ import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';
 import { pdfReader } from './pdf';
 import { NativePlayer, readImage } from './player';
+import { fileSaver } from './saveFile';
 
 /** Back to the plain address, so that the start decides which screen comes. */
 function startAnew(): void {
@@ -96,6 +97,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     },
     nativePicture,
     readPdf: pdfReader(plugin),
+    saveFile: fileSaver(plugin),
     createClips: () => ({
       async play({ source: { fileId, inside }, ...clip }) {
         if (!inside) throw new Error('only a sound inside an ebook');

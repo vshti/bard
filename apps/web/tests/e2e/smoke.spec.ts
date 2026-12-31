@@ -71,6 +71,7 @@ test('the book menu downloads and marks finished', async ({ page }) => {
   await expect(menu.getByRole('button', { name: /Remove download/ })).toBeVisible({ timeout: 15_000 });
   await menu.getByRole('button', { name: /Mark finished/ }).click();
   await expect(menu).toBeHidden();
+  await page.getByRole('dialog', { name: 'You finished The Lantern Road' }).getByRole('button', { name: 'Done' }).click();
   menu = await openMenu();
   await expect(menu.getByRole('button', { name: /Mark unfinished/ })).toBeVisible();
 });
@@ -123,7 +124,7 @@ test('a player collapsed while the next book loads stays closed', async ({ page 
   test.skip(page.viewportSize()!.width < 900, 'Up next is in the wide drawer');
   await gotoDemo(page, { hash: '#/library', latency: 1000 });
   await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-  await page.getByRole('button', { name: /^Book 1 - Kindling/ }).click();
+  await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click();
   await playerSettled(page, 'open');
   await page.locator('.player').getByRole('button', { name: 'Chapter list' }).click();
   const next = page.locator('.drawer-next button');

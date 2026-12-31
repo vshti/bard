@@ -23,6 +23,7 @@ import { TokenStore } from '../platform/web/tokenStore';
 import { WebClips } from '../platform/web/clips';
 import { WebPlayer } from '../platform/web/player';
 import { prepareCover } from '../platform/web/coverImage';
+import { download } from '../platform/web/download';
 import { createScreenLock } from '../platform/web/wakeLock';
 import { BOOKS_DIR, MANIFEST_NAME } from '../platform/web/opfsPaths';
 import { withRoots } from '../core/library/roots';
@@ -316,6 +317,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, ai, scenario: opts.scenario };
   showBadge(opts.scenario);
   const platform: PlatformImpl = {
+    saveFile: download,
     createStore: () => kv,
     geminiKey: () => tokens.geminiKey(),
     createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
