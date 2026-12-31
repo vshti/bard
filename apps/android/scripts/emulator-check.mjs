@@ -2319,7 +2319,7 @@ const CHECKS = {
   },
 
   update: {
-    title: 'Bard updates itself: Android asks at the first time, and not at the second. The place stays',
+    title: 'Bard updates itself, the second time without any question. The place stays',
     async run(note) {
       if (!existsSync(join(NEWER, 'android.json'))) throw new NotRun('there is no newer demo app: run `pnpm run newer-demo-apk`, and then `pnpm run demo-apk`');
       const newer = JSON.parse(readFileSync(join(NEWER, 'android.json'), 'utf8'));
@@ -2350,36 +2350,51 @@ const CHECKS = {
         await shot('update-there');
         await press('Update');
       };
-      const isNew = () => until('the new version on the phone', MINUTE, async () => (await code()) === newer.code, SECOND);
-      const notice = () => until('the notice', 20 * SECOND, async () => (await shell('dumpsys notification --noredact')).includes('Bard is up to date'), SECOND);
+      /** True when Android asked first, which it need not. */
+      const untilNew = async () => {
+        let hasAsked = false;
+        await until('the new version on the phone', 90 * SECOND, async () => {
+          if ((await code()) === newer.code) return true;
+          const yes = !hasAsked && (await onScreen()).find((n) => /packageinstaller/.test(n.app) && /^(Update|Install)$/i.test(n.text));
+          if (yes) {
+            hasAsked = true;
+            await shot('update-question');
+            await shell(`input tap ${middle(yes.box)}`);
+          }
+          return false;
+        }, SECOND);
+        return hasAsked;
+      };
+      const says = async () => (await shell('dumpsys notification --noredact')).includes('Bard is up to date');
       const holds = async (what) => {
-        await notice();
+        // Android 17 opens it again; an older one leaves that to the notice.
+        await until('Bard again, or its notice', 30 * SECOND, async () => (await isInFront()) || (await says()), SECOND);
+        const how = (await isInFront()) ? 'open again' : 'with its notice';
         const place = await placeOf(LONG);
         watch.expects(LONG.id, place.partOffsetMs);
         await openBard();
+        await sleep(3 * SECOND);
+        expect(!(await says()), 'the notice stays though Bard is open');
         await open(LONG);
-        await until('the place', 20 * SECOND, async () => Math.abs((await session())?.ms - place.partOffsetMs) < MINUTE);
+        const s = await untilPlaying();
+        expect(Math.abs(s.from - place.partOffsetMs) <= NEAR_MS, `it plays from ${clock(s.from)}, not from ${clock(place.partOffsetMs)}`);
+        await sleep(3 * SECOND);
         await key('MEDIA_PAUSE');
-        note(`${what}, signed in, and the book is where it was: ${await inDrive(LONG, (await untilPaused()).ms)}`);
-        expect(!(await shell('dumpsys notification --noredact')).includes('Bard is up to date'), 'the notice stays though Bard is open');
+        note(`${what}, ${how}, signed in, and the book is where it was: ${await inDrive(LONG, (await untilPaused()).ms)}`);
       };
 
       await begin();
       await tapWhere("Android's switch", (n) => n.app === 'com.android.settings' && /^Allow from this source$/i.test(n.text));
       await shot('update-switch');
       await key('BACK');
-      const ok = await until("Android's question", MINUTE, async () => (await onScreen()).find((n) => /packageinstaller/.test(n.app) && /^(Update|Install)$/i.test(n.text)), SECOND);
-      await shot('update-question');
-      await shell(`input tap ${middle(ok.box)}`);
-      await isNew();
-      await holds('updated after Android asked');
+      await holds(`updated, ${(await untilNew()) ? 'after one question' : 'without a question'}`);
 
-      // The older one once more, as if Bard had brought it itself: then Android need not ask again.
+      // The older one once more, as if Bard had brought it itself.
       await adb('install', '-r', '-d', '-g', '-i', APP, APK);
       await openBard();
       await begin();
-      await isNew();
-      await holds('updated without a question');
+      expect(!(await untilNew()), 'Android asks for each update');
+      await holds('updated once more, without a question');
       expect(asked.filter((url) => url.endsWith('.apk')).length === 2, `asked for ${asked.join(', ')}`);
     },
   },

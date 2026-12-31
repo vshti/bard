@@ -126,7 +126,7 @@ class InstallAnswers : BroadcastReceiver() {
     }
 }
 
-/** The new version is there. Bard can't open itself then, so it says so. */
+/** The new version is there. Before Android 17 nothing opens it again, so it says so. */
 class Updated : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
@@ -150,5 +150,8 @@ class Updated : BroadcastReceiver() {
     }
 }
 
-/** Bard is open: there is nothing left to say. */
-fun hideUpdated(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(NOTICE_ID)
+/** Bard is open: there is nothing left to say, also when Android opened it before [Updated] hears of it. */
+fun hideUpdated(context: Context) {
+    notes(context).edit { remove(INSTALLING) }
+    context.getSystemService(NotificationManager::class.java).cancel(NOTICE_ID)
+}
