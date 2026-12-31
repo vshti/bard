@@ -297,6 +297,7 @@ const checks = {
   async 'pinned, the small player stays, goes where it is dragged, and opens there again'() {
     const NAME = 'Bard, small player';
     const window = async () => (await windows()).find((w) => w.title === NAME && w.visible);
+    await sleep(500); // it has only just gone: the same click would not open it again
     await tray('icon');
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
     const from = await until('its window', window);

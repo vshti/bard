@@ -272,7 +272,8 @@ pub fn size_player(player: &tauri::WebviewWindow, tall: bool) -> tauri::Result<(
     let mut y = if *upwards.get_or_insert(more_above) { at.y - more } else { at.y };
     drop(upwards);
     if let Some(area) = area {
-        y = within(y, area.position.y, area.size.height as i32, whole.height as i32 + more, 0);
+        // Of what is seen: the edge for the shadow may be beyond the screen.
+        y = within(y, area.position.y, area.size.height as i32, new.height, 0);
     }
     place(player, (at.x, y), (whole.width as i32, whole.height as i32 + more))?;
     keep_place(player);
