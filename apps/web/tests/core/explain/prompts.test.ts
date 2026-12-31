@@ -35,3 +35,9 @@ it('notes come back by their number, and strange numbers are dropped', () => {
   expect([...read({ notes: [{ part: 2, full: 'B', brief: 'b' }, { part: 3, full: 'C' }, { part: 0 }] })!]).toEqual([[1, { full: 'B', brief: 'b' }]]);
   expect(read({ notes: [] })).toBeNull();
 });
+
+it('of a whole book the story is asked, without what a sample of the next one tells', () => {
+  const q = questionFor({ notes: [{ where: 'One', text: 'They met.' }], scenes: [], before: 'The end.', sentence: null, isWhole: true }, [], null);
+  expect(q.system).toContain('a sample of another book');
+  expect(q.said[0]!.text).toMatch(/## Notes on the book\n[^]*## The last pages\n[^]*how it ended/);
+});

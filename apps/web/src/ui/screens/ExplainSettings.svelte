@@ -92,10 +92,10 @@
     {/if}
   {/if}
   {#if shown === 'claude'}
-    <p class="set-note">Claude costs money, from your API credit: about 5 to 20 US cents for a question or a recap, more the further you are in a book, and a few cents for the notes on a whole book.</p>
+    <p class="set-note">Claude costs money, from your API credit: about 5 to 20 US cents for a question or a recap, more the further you are in a book, and a few cents for the notes on a whole book. The story of an earlier book is one question and, if you didn’t read it here, its notes; it is kept.</p>
   {/if}
   <p class="set-note">
-    The key stays on this device and is sent only to {who.from}. Each chapter that you finish goes to {who.it} once, for notes; a question goes with the pages before it and some earlier scenes, a recap with the pages before your place.
+    The key stays on this device and is sent only to {who.from}. Each chapter that you finish goes to {who.it} once, for notes; a question goes with the pages before it and some earlier scenes, a recap with the pages before your place. “The story so far”, before you start the next book of a series, sends the whole text of an earlier one once, unless its notes are there already.
     {#if shown === 'gemini'}
       On the free plan Google may use these texts to improve its products, and people there may read them.
     {:else}

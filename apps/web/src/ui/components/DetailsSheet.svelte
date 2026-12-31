@@ -11,6 +11,7 @@
   import { returnFocus } from '../returnFocus';
   import { parseRoute } from '../router';
   import { controllerState, detailsOf, hiddenBooks, library, openAndShow, statusOf } from '../stores/app';
+  import { storyOf } from '../stores/storySoFar';
   import Icon from '../icons/Icon.svelte';
   import BookReading from './book/BookReading.svelte';
   import BookView from './book/BookView.svelte';
@@ -81,6 +82,7 @@
   const goBack = (): void => void show(trail.pop()!, true);
   // They get what they need now: once the sheet is closed, it has no book.
   const toSeries = (seriesId: string): void => leave(() => (location.hash = `#/series/${seriesId}`));
+  const toStory = (bookId: string): void => leave(() => storyOf.set(bookId));
   const toStatus = (bookId: string): void => leave(() => statusOf.set({ bookId }));
   function start(as?: 'read' | 'listen'): void {
     const shown = book!;
@@ -119,6 +121,7 @@
         onShow={(bookId) => void show(bookId)}
         onStats={() => void showStats(true)}
         onStatus={() => toStatus(book.id)}
+        onStory={() => toStory(book.id)}
         onMenu={(kind, from) => ([menu, anchor] = [kind, from])}
       />
     </div>

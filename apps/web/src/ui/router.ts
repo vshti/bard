@@ -13,6 +13,7 @@ export type Route =
   | { name: 'library'; filter?: 'notStarted' }
   | { name: 'finished' }
   | { name: 'upNext' }
+  | { name: 'whatNext' }
   | { name: 'series'; seriesId?: string }
   | { name: 'book'; bookId: string; page?: 'reading' }
   | { name: 'statistics' }
@@ -41,6 +42,8 @@ export function parseRoute(hash: string): Route {
       return { name: 'finished' };
     case 'up-next':
       return { name: 'upNext' };
+    case 'what-next':
+      return { name: 'whatNext' };
     case 'statistics':
       return { name: 'statistics' };
     case 'downloads':
