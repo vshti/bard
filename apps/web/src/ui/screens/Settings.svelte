@@ -15,6 +15,7 @@
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
+  import PhoneSettings from './PhoneSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
 
   const ctx = getAppContext();
@@ -171,6 +172,7 @@
         <span>Shake to extend sleep timer</span>
       </label>
     {/if}
+    {#if ctx?.phone}<PhoneSettings link={ctx.phone} />{/if}
   </section>
 
   {#if ctx?.dictionary || ctx?.explain}

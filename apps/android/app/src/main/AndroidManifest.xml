@@ -19,6 +19,12 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- Reading along with a paired phone. Android asks the listener once, when they turn that on. Bard looks for no
+         devices, and so needs neither the permission for that nor the one for the location. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
     <!-- To see which browsers can lie over the page (WebPanel.kt). -->
     <queries>
         <intent>

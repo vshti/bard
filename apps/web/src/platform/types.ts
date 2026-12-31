@@ -422,3 +422,57 @@ export interface PdfPages {
   page(index: number, width: number): Promise<Blob>;
   close(): void;
 }
+
+/**
+ * What the player of the paired phone does, as it says it: at least every second while there is sound, and every few
+ * seconds in any case. Without a book open there it only says that it is there. `Teller.kt` has the same names.
+ */
+export interface PhoneSpeech {
+  v: number;
+  book?: string;
+  /** The sound that plays, as in a place: that of an ebook is one inside it. */
+  file?: string;
+  ms?: number;
+  rate?: number;
+  /** Play was asked for, and no pause since. */
+  plays?: boolean;
+  /** It is heard: false while it loads. */
+  sounds?: boolean;
+  /** The id that its places have in Drive. */
+  device?: string;
+  /** By the phone's clock. */
+  at?: number;
+}
+
+export type PhoneAsk = { do: 'pause' } | { do: 'play'; book: string } | { do: 'seek'; book: string; file: string; ms: number };
+
+export interface PairedDevice {
+  address: string;
+  name: string;
+}
+
+export interface Along {
+  /** `none`: this device has no Bluetooth. `not-allowed`: Bard may not see the paired devices. */
+  state: 'none' | 'not-allowed' | 'off' | 'on';
+  /** This device lets a paired one read along with what it plays. */
+  tells: boolean;
+  /** Only when it is on. */
+  paired: PairedDevice[];
+}
+
+/** Only on Android: the page here goes along with the voice on a paired phone, over Bluetooth and without a network. */
+export interface PhoneLink {
+  look(): Promise<Along>;
+  /** Android asks the listener, unless it is allowed already. */
+  allow(): Promise<boolean>;
+  setTells(on: boolean): Promise<void>;
+  /** From now on, again and again until `leave`: `onSpeech` tells when it is there. */
+  call(address: string): Promise<void>;
+  leave(): Promise<void>;
+  /** False when nobody is there to hear it. */
+  ask(what: PhoneAsk): Promise<boolean>;
+  /** Null: it was there, and is gone. */
+  onSpeech(cb: (said: PhoneSpeech | null) => void): () => void;
+  /** Android's own settings: `app` is what Bard may do. */
+  openSettings(what: 'bluetooth' | 'app'): Promise<void>;
+}

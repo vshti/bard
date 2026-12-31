@@ -41,6 +41,7 @@ import type {
   ScreenLock,
   Silence,
   AddPlayButton,
+  PhoneLink,
   AppUpdates,
   PutLastBooks,
   OutsideTaps,
@@ -413,6 +414,8 @@ export interface AppContext {
   /** Only on Android. */
   putLastBooks?: PutLastBooks;
   addPlayButton?: AddPlayButton;
+  /** Only on Android: reading along with a paired phone. */
+  phone?: PhoneLink;
   /** Only in an app of its own (Android, Windows). */
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */

@@ -16,8 +16,9 @@ import SetupScreen from '../../src/ui/screens/Setup.svelte';
 import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
 import { DEFAULT_SETTINGS, WEB_FEATURES, authState, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
 import { updateReady } from '../../src/app/serviceWorker';
-import type { DownloadStatus } from '../../src/platform/types';
-import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../src/ui/stores/playerPrefs';
+import type { Along, DownloadStatus } from '../../src/platform/types';
+import { setEInk } from '../../src/ui/stores/eInk';
+import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall, shakeToExtend, voicePhone } from '../../src/ui/stores/playerPrefs';
 import { libraryChoice } from '../../src/ui/stores/libraryChoice';
 import { EVERYTHING } from '../../src/ui/libraryChoice';
 beforeEach(() => libraryChoice.set(EVERYTHING));
@@ -234,6 +235,77 @@ describe('Settings on the phone', () => {
     expect(localStorage.getItem('bard-pause-on-unplug')).toBe('false');
     expect(localStorage.getItem('bard-resume-after-call')).toBe('false');
     expect(ctx.persistSettings).not.toHaveBeenCalled();
+  });
+
+  describe('reading along with the phone', () => {
+    let along: Along;
+    let allows: boolean;
+    const phone = {
+      look: vi.fn(async () => ({ ...along })),
+      allow: vi.fn(async () => (allows && along.state === 'not-allowed' && (along.state = 'on'), along.state !== 'not-allowed')),
+      setTells: vi.fn(async (on: boolean) => void (along.tells = on)),
+      openSettings: vi.fn(async () => {}),
+    };
+    beforeEach(() => {
+      vi.clearAllMocks();
+      along = { state: 'on', tells: false, paired: [] };
+      allows = true;
+      voicePhone.set(null);
+      h.ctx = { ...makeCtx('signed-in', 'root'), phone };
+    });
+    afterEach(() => setEInk(false));
+    const tells = () => screen.findByRole<HTMLInputElement>('checkbox', { name: 'Let my e-reader follow along' });
+
+    it('the phone asks for the permission when it is turned on, and not before', async () => {
+      along.state = 'not-allowed';
+      render(SettingsScreen);
+      const box = await tells();
+      expect(box.checked).toBe(false);
+      expect(phone.allow).not.toHaveBeenCalled();
+      await fireEvent.click(box);
+      await vi.waitFor(() => expect(phone.setTells).toHaveBeenCalledWith(true));
+      expect(phone.allow).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(box.checked).toBe(true));
+      await fireEvent.click(box);
+      await vi.waitFor(() => expect(phone.setTells).toHaveBeenLastCalledWith(false));
+    });
+
+    it('refused, it stays off and says where to allow it', async () => {
+      along.state = 'not-allowed';
+      allows = false;
+      render(SettingsScreen);
+      const box = await tells();
+      await fireEvent.click(box);
+      await fireEvent.click(await screen.findByRole('button', { name: 'App settings' }));
+      expect(phone.openSettings).toHaveBeenCalledWith('app');
+      await vi.waitFor(() => expect(box.checked).toBe(false));
+      expect(phone.setTells).not.toHaveBeenCalled();
+    });
+
+    it('the e-reader chooses among its paired devices', async () => {
+      setEInk(true);
+      along.paired = [{ address: '1', name: 'Buds' }, { address: '2', name: 'Galaxy' }];
+      render(SettingsScreen);
+      const choice = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Follow my phone' });
+      expect([...choice.options].map((o) => o.text)).toEqual(['Off', 'Buds', 'Galaxy']);
+      await fireEvent.change(choice, { target: { value: '2' } });
+      expect(JSON.parse(localStorage.getItem('bard-voice-phone')!)).toEqual({ address: '2', name: 'Galaxy' });
+      along.paired = [];
+      await fireEvent(document, new Event('visibilitychange'));
+      expect(await screen.findByText('This phone is no longer paired with this device.')).toBeTruthy();
+      expect(choice.value).toBe('2');
+      await fireEvent.change(choice, { target: { value: '' } });
+      expect(await screen.findByText('Pair your phone with this device first.')).toBeTruthy();
+      await fireEvent.click(screen.getByRole('button', { name: 'Bluetooth settings' }));
+      expect(phone.openSettings).toHaveBeenCalledWith('bluetooth');
+    });
+
+    it('a device without Bluetooth has none of it', async () => {
+      along.state = 'none';
+      render(SettingsScreen);
+      await vi.waitFor(() => expect(phone.look).toHaveBeenCalled());
+      expect(screen.queryByText(/e-reader follow/)).toBeNull();
+    });
   });
 
   it('says nothing of a key, a sound wave or an iPhone', () => {

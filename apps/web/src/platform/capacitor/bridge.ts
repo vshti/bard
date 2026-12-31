@@ -4,7 +4,7 @@ import type { Uneven } from '../../core/media/uneven';
 import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { Inside, PlayerState, PlayerTrouble, Silence } from '../types';
+import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence } from '../types';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
 export interface ChosenPlace extends FilePlace {
@@ -341,6 +341,8 @@ export type NativeEvent =
   /** A volume key, while `setPageKeys` is on: 1 is on, -1 is back. `hold`: it is held, said again and again, or no longer. */
   | { type: 'pageKey'; by: number; hold?: 'on' | 'over' }
   | { type: 'screen'; shown: boolean; atMs: number }
+  /** What the phone says that `callPhone` called. Null: it is gone. */
+  | { type: 'phone'; said: PhoneSpeech | null }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
   | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }
   /** `wants`: Play was asked for, and no pause since; also while it loads. */
@@ -483,6 +485,15 @@ export interface BardPlugin {
   removeDownload(options: { bookId: string }): Promise<void>;
   setDownloads(options: { wifiOnly: boolean }): Promise<void>;
   downloads(): Promise<NativeDownloads>;
+
+  along(): Promise<Along>;
+  setTells(options: { on: boolean }): Promise<void>;
+  /** Again and again, until `leavePhone` or until Bard leaves the screen. */
+  callPhone(options: { address: string }): Promise<void>;
+  leavePhone(): Promise<void>;
+  askPhone(options: PhoneAsk): Promise<{ asked: boolean }>;
+  allowPaired(): Promise<{ allowed: boolean }>;
+  openAndroid(options: { what: 'bluetooth' | 'app' }): Promise<void>;
 
   /** False after a sign-out and before the first sign-in. It asks nobody. */
   /** Who made this device, as Android says it. */

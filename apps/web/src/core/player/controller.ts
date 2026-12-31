@@ -401,6 +401,7 @@ export class PlayerController {
   private callsOff = 0;
   /** Plan 4.3: the place of the open book is the page's now. What to do when Play is pressed elsewhere than there. */
   private parked: (() => void) | null = null;
+  private parkedSeek: ((partIndex: number, offsetMs: number) => void) | null = null;
   /** Plan 4.5: where Play would start then. */
   private startsAt: (() => FilePlace | null) | null = null;
   /** How often the player was sent to a place. */
@@ -539,7 +540,8 @@ export class PlayerController {
       previousTrack: gated(() => void this.skip(-this.getSettings().skipBackMs)),
       nextTrack: gated(() => void this.skip(this.getSettings().skipForwardMs)),
       seekTo: (partMs, partIndex = this.at.partIndex) => {
-        if (!this.timeline || !this.positionKnown || this.parked) return;
+        if (this.parked) return this.parkedSeek?.(partIndex, Math.max(0, partMs));
+        if (!this.timeline || !this.positionKnown) return;
         void this.moveTo({ partIndex, offsetMs: Math.max(0, partMs) }, null);
       },
       setSleep: (t) => this.setSleepTimer(t),
@@ -1040,11 +1042,12 @@ export class PlayerController {
    * until `openHere` or `open`; Play on headphones or the lock screen is `onPlay`. `startsAt`: the place that this
    * would start at, for a native player that does it while Bard is off the screen; null where that isn't known.
    */
-  park(onPlay: () => void, startsAt: (() => FilePlace | null) | null = null): void {
+  park(onPlay: () => void, startsAt: (() => FilePlace | null) | null = null, onSeek: ((partIndex: number, offsetMs: number) => void) | null = null): void {
     // The tap on another book goes on.
     if (this.playing || this.bookId === null || this.incoming) return;
     this.overtake();
     this.parked = onPlay;
+    this.parkedSeek = onSeek;
     this.startsAt = startsAt;
     this.stopSaveTicker();
     this.setDecision(null);
@@ -1057,7 +1060,7 @@ export class PlayerController {
   }
 
   private unpark(): void {
-    this.parked = this.startsAt = this.pageGoTo = null;
+    this.parked = this.parkedSeek = this.startsAt = this.pageGoTo = null;
   }
 
   /** The place that was heard last, if storing it has failed. */
