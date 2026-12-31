@@ -6,6 +6,7 @@
   // and confirms with a toast. The nav keeps the "Player options" name the
   // smoke and layout tests scope by.
   import { bookmarksRev, controllerState, effectsNow, getAppContext, indexEntries, library, volumeRev } from '../../stores/app';
+  import { readable } from 'svelte/store';
   import { clockText, drawnState } from '../../stores/drawnState';
   import { mapsOpen, playerSheet, sheetAnchor } from '../../stores/layout';
   import { keepScreenOn } from '../../stores/playerPrefs';
@@ -20,8 +21,10 @@
 
   const ctx = getAppContext();
   const st = $derived($controllerState);
-  /** Plan 6.3: only the words of a narrated ebook are at hand. */
-  const hasWords = $derived(!!st?.bookId && !!$indexEntries[st.bookId]?.ebook?.narrated);
+  /** The text of the audiobook in the player. */
+  const spoken = ctx?.spoken?.now ?? readable(null);
+  /** Plan 6.3: only where the words are at hand. */
+  const hasWords = $derived(!!st?.bookId && (!!$indexEntries[st.bookId]?.ebook?.narrated || $spoken?.bookId === st.bookId));
 
   /** Plan 6.4: pictures and PDFs in the folder of an audiobook. */
   const hasMaps = $derived(!!st?.bookId && !!$library.books[st.bookId]?.extras);

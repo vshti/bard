@@ -209,8 +209,8 @@ impl Scribe {
 
     // ---- writing
 
-    /// Tells each piece as it is done, to the end of the file.
-    pub async fn write_down(self: Arc<Self>, task: Task, tell: impl Fn(Heard) + Send + 'static) -> Result<(), Trouble> {
+    /// Tells each piece as it is done, to the end of the file, and None after the last.
+    pub async fn write_down(self: Arc<Self>, task: Task, tell: impl Fn(Option<Heard>) + Send + 'static) -> Result<(), Trouble> {
         if !self.state().has_model {
             return Err(Trouble::Model);
         }
@@ -231,7 +231,7 @@ impl Scribe {
         .map_err(|_| Trouble::Failed)?
     }
 
-    fn write(&self, slot: &mut Option<Ear>, mine: u64, task: &Task, size: u64, tell: &impl Fn(Heard)) -> Result<(), Trouble> {
+    fn write(&self, slot: &mut Option<Ear>, mine: u64, task: &Task, size: u64, tell: &impl Fn(Option<Heard>)) -> Result<(), Trouble> {
         let is_wanted = || if self.turn.load(Ordering::SeqCst) == mine { Ok(()) } else { Err(Trouble::Stopped) };
         is_wanted()?;
         let why = Arc::new(AtomicU16::new(0));
@@ -249,8 +249,9 @@ impl Scribe {
             is_wanted()?;
             let words = ear.hear(piece.rate, &piece.samples)?;
             is_wanted()?;
-            tell(Heard { to_ms: piece.to_ms(), words: words.into_iter().map(|(ms, word, sure)| (piece.from_ms + u64::from(ms), word, sure)).collect() });
+            tell(Some(Heard { to_ms: piece.to_ms(), words: words.into_iter().map(|(ms, word, sure)| (piece.from_ms + u64::from(ms), word, sure)).collect() }));
         }
+        tell(None);
         Ok(())
     }
 }

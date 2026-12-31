@@ -346,7 +346,7 @@ pub async fn remove_model(scribe: Kept<'_, Arc<Scribe>>) -> Result<(), Trouble> 
 
 /// Resolves at the end of the file. One at a time: the one before stops.
 #[tauri::command]
-pub async fn write_down(scribe: Kept<'_, Arc<Scribe>>, task: Task, heard: Channel<Heard>) -> Result<(), Trouble> {
+pub async fn write_down(scribe: Kept<'_, Arc<Scribe>>, task: Task, heard: Channel<Option<Heard>>) -> Result<(), Trouble> {
     scribe.inner().clone().write_down(task, move |piece| drop(heard.send(piece))).await
 }
 

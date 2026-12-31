@@ -14,12 +14,12 @@ import { ExplainStore } from '../core/explain/store';
 import { sentenceIn, SHORTEST, stretchesOf, unmet, Words, type Piece } from '../core/explain/text';
 import { BadZipError } from '../core/epub/zip';
 import { bodyOf, idle, plainText } from '../core/reading/bookText';
-import { NotOnDeviceError } from '../core/reading/ebookFiles';
-import type { TextPlace } from '../core/reading/units';
+import { NotOnDeviceError, type EbookFiles } from '../core/reading/ebookFiles';
+import type { Chapter, TextPlace } from '../core/reading/units';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import type { KeyValueStore, SecretStore } from '../platform/types';
 import { runPool } from './pool';
-import type { OpenedBook } from './reading';
+import type { TocItem } from './reading';
 
 export type { Talk, Turn } from '../core/explain/records';
 export type { Provider } from '../core/explain/asking';
@@ -55,6 +55,16 @@ export interface Explaining {
   again(at?: string): Promise<void>;
 }
 
+/** What is explained: an ebook that is open, or the text of an audiobook. */
+export interface TextBook {
+  book: { id: string };
+  chapters: Readable<{ list: Chapter[] }>;
+  toc: Readable<Array<Pick<TocItem, 'title' | 'place' | 'isLoose'>>>;
+  files: Pick<EbookFiles, 'text'>;
+  /** Written down by ear: names in it can be misspelt. */
+  isHeard?: true;
+}
+
 export interface Explain {
   hasKey: Readable<boolean>;
   /** Whose keys are here. */
@@ -71,11 +81,11 @@ export interface Explain {
   /** At the sign-out. */
   forgetKeys(): Promise<void>;
   /** The sentence at this place. What is known of it shows at once; else they are asked. Rejects when the text isn't here. */
-  open(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining>;
+  open(book: TextBook, place: TextPlace, language: string): Promise<Explaining>;
   /** The story up to this place, which is not in it. Otherwise as `open`. */
-  recap(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining>;
+  recap(book: TextBook, place: TextPlace, language: string): Promise<Explaining>;
   /** The reader has turned to this place: a chapter that is finished gets its note. */
-  readTo(book: OpenedBook, place: TextPlace): void;
+  readTo(book: TextBook, place: TextPlace): void;
 }
 
 export interface ExplainDeps {
@@ -130,7 +140,7 @@ interface ChapterText {
 /** The chapters of a book as text, each read once. */
 class BookText {
   private readonly chapters = new Map<number, Promise<ChapterText>>();
-  constructor(private readonly book: OpenedBook) {}
+  constructor(private readonly book: TextBook) {}
 
   /** Rejects with NotOnDeviceError. A damaged one is empty, as it is for the page. */
   chapter(i: number): Promise<ChapterText> {
@@ -232,14 +242,14 @@ export function createExplain(deps: ExplainDeps): Explain {
     changing = run.catch(() => {});
     return run;
   };
-  const texts = new WeakMap<OpenedBook, BookText>();
-  const textOf = (book: OpenedBook): BookText => {
+  const texts = new WeakMap<TextBook, BookText>();
+  const textOf = (book: TextBook): BookText => {
     let text = texts.get(book);
     if (!text) texts.set(book, (text = new BookText(book)));
     return text;
   };
   /** One file can hold several chapters: the title of one that comes later in it says too much. */
-  const whereIs = (book: OpenedBook, { chapter, unit }: TextPlace): string => {
+  const whereIs = (book: TextBook, { chapter, unit }: TextPlace): string => {
     const item = get(book.toc).filter((t) => !t.isLoose && (t.place.chapter < chapter || (t.place.chapter === chapter && t.place.unit <= unit))).at(-1);
     return item?.title ?? BEGINNING;
   };
@@ -266,7 +276,7 @@ export function createExplain(deps: ExplainDeps): Explain {
   };
   /** One at a time per book: a question waits for the note that is being made, and doesn't make it again. */
   const making = new Map<string, Promise<unknown>>();
-  const labelOf = (book: OpenedBook, { starts, numbers, units }: SoFar, { from, to }: Piece): string => {
+  const labelOf = (book: TextBook, { starts, numbers, units }: SoFar, { from, to }: Piece): string => {
     const at = (offset: number): TextPlace => {
       const i = Math.max(0, numbers.filter((_, n) => starts[n]! <= offset).length - 1);
       const its = units[i]!;
@@ -278,7 +288,7 @@ export function createExplain(deps: ExplainDeps): Explain {
   const keyOf = ({ from, to }: Piece): string => `${from}-${to}`;
 
   /** Resolves with whether all are there now. Rejects when asking is of no use: no key, no connection. */
-  function makeNotes(who: Provider, book: OpenedBook, soFar: SoFar, pieces: Piece[], { most = Infinity, onProgress }: { most?: number; onProgress?(done: number, of: number): void } = {}): Promise<boolean> {
+  function makeNotes(who: Provider, book: TextBook, soFar: SoFar, pieces: Piece[], { most = Infinity, onProgress }: { most?: number; onProgress?(done: number, of: number): void } = {}): Promise<boolean> {
     const bookId = book.book.id;
     const run = (making.get(bookId) ?? Promise.resolve()).then(async () => {
       const { notes } = await store.read(bookId);
@@ -322,10 +332,10 @@ export function createExplain(deps: ExplainDeps): Explain {
   }
 
   /** Resolves with how many are missing still. */
-  async function noteBatch(who: Provider, book: OpenedBook, soFar: SoFar, batch: Piece[], splits: { left: number }): Promise<number> {
+  async function noteBatch(who: Provider, book: TextBook, soFar: SoFar, batch: Piece[], splits: { left: number }): Promise<number> {
     const told = batch.map((p) => ({ where: labelOf(book, soFar, p), text: clean(soFar.text.slice(p.from, p.to)) }));
     try {
-      const { answer } = await askers[who].ask({ ...notesFor(told), patienceMs: 65_000 });
+      const { answer } = await askers[who].ask({ ...notesFor(told, book.isHeard), patienceMs: 65_000 });
       await store.change(book.book.id, (all) => ({ ...all, notes: { ...all.notes, ...Object.fromEntries([...answer].map(([i, note]) => [keyOf(batch[i]!), note])) } }));
       return batch.length - answer.size;
     } catch (err) {
@@ -342,8 +352,8 @@ export function createExplain(deps: ExplainDeps): Explain {
     }
   }
 
-  const readAt = new WeakMap<OpenedBook, number>();
-  async function noteFinished(book: OpenedBook, chapter: number): Promise<void> {
+  const readAt = new WeakMap<TextBook, number>();
+  async function noteFinished(book: TextBook, chapter: number): Promise<void> {
     if (!get(hasKey) || navigator.onLine === false || !get(book.chapters).list[chapter]?.units) return;
     // About as many notes as there are chapters. When too many are missing, no text need be read for nothing.
     const expected = get(book.chapters).list.slice(0, chapter).filter((c) => c.units > 2 * SHORTEST).length;
@@ -355,16 +365,16 @@ export function createExplain(deps: ExplainDeps): Explain {
 
   // ---- a sentence
 
-  const talking = new WeakMap<OpenedBook, Map<string, Explaining>>();
-  const synced = new WeakMap<OpenedBook, Promise<void>>();
+  const talking = new WeakMap<TextBook, Map<string, Explaining>>();
+  const synced = new WeakMap<TextBook, Promise<void>>();
   /** Once for each time that a book is opened: what was asked elsewhere, and what couldn't be sent the last time. */
-  const fromDrive = (book: OpenedBook): Promise<void> => {
+  const fromDrive = (book: TextBook): Promise<void> => {
     let exchange = synced.get(book);
     if (!exchange && deps.hasDrive()) synced.set(book, (exchange = send(book.book.id)));
     return exchange ?? Promise.resolve();
   };
 
-  async function open(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining> {
+  async function open(book: TextBook, place: TextPlace, language: string): Promise<Explaining> {
     const { text, units } = await textOf(book).chapter(place.chapter);
     if (!text.trim()) throw new NotOnDeviceError();
     const found = units.findIndex((u) => u >= place.unit);
@@ -374,7 +384,7 @@ export function createExplain(deps: ExplainDeps): Explain {
     return talk(book, `${place.chapter}:${start}:${shortHash(text.slice(piece.from, piece.to))}`, { chapter: place.chapter, unit: start }, piece, { text, units }, language, false);
   }
 
-  async function recap(book: OpenedBook, place: TextPlace, language: string): Promise<Explaining> {
+  async function recap(book: TextBook, place: TextPlace, language: string): Promise<Explaining> {
     const chapter = await textOf(book).chapter(place.chapter); // a picture has no text, and that is fine here
     const found = chapter.units.findIndex((u) => u >= place.unit);
     const at = found < 0 ? chapter.text.length : found;
@@ -382,7 +392,7 @@ export function createExplain(deps: ExplainDeps): Explain {
   }
 
   /** The one that there is, or a new one. */
-  function talk(book: OpenedBook, id: string, place: TextPlace, piece: Piece, chapter: ChapterText, language: string, isRecap: boolean): Explaining {
+  function talk(book: TextBook, id: string, place: TextPlace, piece: Piece, chapter: ChapterText, language: string, isRecap: boolean): Explaining {
     let mine = talking.get(book);
     if (!mine) talking.set(book, (mine = new Map()));
     const known = mine.get(id);
@@ -396,7 +406,7 @@ export function createExplain(deps: ExplainDeps): Explain {
     return mine.get(id)!;
   }
 
-  function talkOf(book: OpenedBook, id: string, place: TextPlace, piece: Piece, { text: chapterText, units }: ChapterText, language: string, isRecap: boolean): { explaining: Omit<Explaining, 'length'>; begin(): Promise<void> } {
+  function talkOf(book: TextBook, id: string, place: TextPlace, piece: Piece, { text: chapterText, units }: ChapterText, language: string, isRecap: boolean): { explaining: Omit<Explaining, 'length'>; begin(): Promise<void> } {
     const bookId = book.book.id;
     const sentence = clean(chapterText.slice(piece.from, piece.to)).trim();
     const turns = writable<Turn[]>([]);
@@ -500,6 +510,7 @@ export function createExplain(deps: ExplainDeps): Explain {
         scenes: scenes.map((s) => ({ where: labelOf(book, soFar, s), text: clean(soFar.text.slice(s.from, s.to)).trim() })),
         before: clean(before.slice(recentFrom)),
         sentence: isRecap ? null : sentence,
+        isHeard: book.isHeard,
       };
 
       let without: string[] = [];
@@ -517,7 +528,7 @@ export function createExplain(deps: ExplainDeps): Explain {
     /** `said`: what they have asked, and been answered, already. */
     async function laterNames(answer: string, said: string[], met: Words): Promise<string[]> {
       const asked = new Words(said.join('\n'));
-      const strange = unmet(answer, met).filter((w) => !asked.has(w));
+      const strange = unmet(answer, met).filter((w) => !asked.has(w) && !(book.isHeard && met.hasLike(w)));
       if (!strange.length) return [];
       const later = await (rest ??= textOf(book).after(place.chapter).then((text) => wordsIn(`${chapterText.slice(piece.to)}\n${text}`, language)));
       return strange.filter((w) => later.isName(w));

@@ -20,6 +20,8 @@ import { bedtime, bedtimeOffUntil } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
+import { listenedAtOf } from '../core/sync/records';
+import { createSpoken } from './spoken';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -42,6 +44,7 @@ import type {
   Auth,
   BackButton,
   Desktop,
+  Scribe,
   PageKeys,
   SystemBarsOver,
   HideSystemBars,
@@ -194,6 +197,8 @@ export interface PlatformImpl {
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
+  /** Only on Windows: writes down what is said in an audiobook. */
+  scribe?: Scribe;
   /** Gives the listener a file to keep, where they choose. False: they chose nothing. */
   saveFile: (name: string, file: Blob) => Promise<boolean>;
 }
@@ -437,6 +442,22 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('jumps', () => [stopJumpOffer, jumps.stop].forEach((stop) => stop()));
   const sayAgain = createSayAgain({ controller, state: controller.state, clips: platform.createClips() });
   replaceDisposer('sayAgain', sayAgain.dispose);
+  const spoken = createSpoken({
+    local,
+    remote,
+    hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+    state: controller.state,
+    library,
+    shown: shownLibrary,
+    entries: indexEntries,
+    lastHeard: (bookId) => {
+      const record = get(progressByBook)[bookId];
+      return record && record.bookPositionMs > 0 ? { at: Date.parse(listenedAtOf(record)) || 0, bookMs: record.bookPositionMs } : null;
+    },
+    now: deps.now ?? (() => new Date()),
+    scribe: platform.scribe,
+  });
+  replaceDisposer('spoken', spoken.stop);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -648,6 +669,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     jumps,
     stats,
     sayAgain,
+    spoken,
     extras: createExtras({ local, drive }),
     readPdf: platform.readPdf,
     backups: createBackups({
@@ -690,7 +712,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync(), spoken.sync()]);
       books.retryCovers();
       showBackgrounds();
     },
@@ -1023,6 +1045,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   await hydrateDownloads(ctx);
   // The places and what is here are known now.
   void ctx.keepCurrent.start();
+  ctx.spoken.start();
   // Plan 5: after the places and the books' lengths, which it sends.
   void ctx.hardcover?.sync();
   // Writes queued while offline or before a relaunch go up now (#1).

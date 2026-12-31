@@ -390,7 +390,7 @@ html.reader-open {
   flex-basis: 0;
 }
 
-.reader .reader-strong {
+:is(.reader, .explain-host) .reader-strong {
   background: var(--acc);
   color: var(--on-acc);
   font-weight: 600;
@@ -1231,7 +1231,7 @@ html.reader-open {
   margin-top: 14px;
 }
 
-.reader .word-again {
+:is(.reader, .explain-host) .word-again {
   min-height: 44px;
 }
 
@@ -1242,6 +1242,17 @@ html.reader-open {
 }
 
 /* ---- a sentence explained (plan 8) */
+/* Of an audiobook: outside of the reader, in the colours of the rest of Bard. */
+.explain-host {
+  --ink: var(--text);
+  --ink-dim: var(--text-dim);
+  --acc: var(--accent);
+  --on-acc: var(--accent-on);
+  --line: var(--glass-border);
+  --page: var(--glass);
+  display: contents;
+}
+
 .explain p,
 .explain li {
   line-height: 1.5;
@@ -1295,7 +1306,7 @@ html.reader-open {
 }
 
 /* It takes the focus only so that a screen reader goes on from here. */
-html .reader .explain:focus,
+html :is(.reader, .explain-host) .explain:focus,
 html .explain h3.explain-asked:focus {
   outline: none !important;
   box-shadow: none;

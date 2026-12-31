@@ -19,6 +19,7 @@
     showDetails,
     platformHas,
     progressByBook,
+    spokenOf,
     statusOf,
     upNextBooks,
     type Book,
@@ -167,6 +168,9 @@
   const selectThese = (ids: string[]): Promise<void> => leave(() => select(ids));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
+  /** Only the Windows app can write one down; elsewhere there is nothing to ask. */
+  const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
+
   let upNextFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
   async function setUpNext(ids: string[], on: boolean): Promise<void> {
@@ -311,6 +315,12 @@
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
 
+{#snippet textItem(id: string)}
+  {#if getAppContext()?.spoken?.writer}
+    <button class="bm-item" onclick={() => void showText(id)}><span class="bm-icon"><Icon name="said" size={18} /></span>Text of this audiobook</button>
+  {/if}
+{/snippet}
+
 {#snippet hideItem(ids: string[], what: string)}
   <!-- Not over the player of the book. -->
   {#if !playerControls && canHide}
@@ -385,6 +395,7 @@
       {#if !only}{@render audioDownloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
+      {@render textItem(book.id)}
       {@render editItem(book.id)}
       {@render selectItem([book.id])}
       {@render hideItem([book.id], 'Hide from Bard')}

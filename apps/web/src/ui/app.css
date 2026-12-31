@@ -2041,6 +2041,61 @@ input.search {
   font-size: 13px;
 }
 
+.said-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* smaller, and an iPhone zooms in */
+}
+
+.said-where {
+  display: block;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
+.said b {
+  color: var(--text);
+}
+
+.said-ways,
+.spoken-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.said-ways {
+  padding: 2px 10px 8px;
+}
+
+.said-ways button,
+.spoken-ways button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+}
+
+.spoken-ways {
+  margin-top: 16px;
+}
+
+.spoken-sheet p {
+  line-height: 1.5;
+}
+
+.spoken-sheet progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
 .said[aria-current='true'] {
   background: var(--glass-strong);
   color: var(--text);
