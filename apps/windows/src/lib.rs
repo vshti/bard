@@ -11,6 +11,7 @@ mod testing;
 mod tokens;
 mod pin;
 mod tray;
+mod update;
 mod vault;
 
 use downloads::Downloads;
@@ -157,6 +158,8 @@ pub fn run() {
         // Not whether it was visible: Bard would start hidden after it was quit from the tray.
         .plugin(tauri_plugin_window_state::Builder::new().with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED).with_denylist(&[tray::PLAYER]).build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default())
         .register_asynchronous_uri_scheme_protocol("bard", move |_, request, responder| {
             let streams = streams.clone();
             tauri::async_runtime::spawn(async move { responder.respond(streams.answer(request).await) });
@@ -193,6 +196,10 @@ pub fn run() {
             shell::save_file,
             shell::gemini_key,
             shell::set_gemini_key,
+            update::version,
+            update::check_update,
+            update::load_update,
+            update::install_update,
             #[cfg(feature = "demo")]
             shell::press_tray,
         ])

@@ -355,6 +355,10 @@ export type NativeEvent =
   | { type: 'back'; id: number }
   /** The widget was tapped: Bard is to show this book in the player. It plays, or rests, as before. */
   | { type: 'openPlayer'; bookId: string }
+  /** How much of the new version is here, 0 to 1. */
+  | { type: 'update'; part: number }
+  /** One of the last books in the menu of Bard's icon was tapped: Bard is to go on with it. */
+  | { type: 'openBook'; bookId: string }
   /** Somebody pressed a button elsewhere, and the player is the screens'. */
   | { type: 'action'; action: 'play'; atMs: number }
   | { type: 'action'; action: 'pause'; atMs: number }
@@ -439,6 +443,19 @@ export interface BardPlugin {
   returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
   /** For the notification. Null: the book has none any more. */
   putCover(options: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void>;
+
+  /** For the menu of Bard's icon, the last one first. They stay until the next ones, or until signing out. */
+  putLastBooks(options: { books: Array<{ bookId: string; title: string; base64: string | null }> }): Promise<void>;
+  /** Android asks the listener whether the button may go into Quick Settings. Null: it can't be asked. */
+  addPlayButton(): Promise<{ added: boolean | null }>;
+
+  version(): Promise<{ version: string }>;
+  /** The newer version there is, or null. What goes wrong with an update has an `UpdateTrouble` as its code. */
+  checkUpdate(): Promise<{ version: string | null }>;
+  /** Asks first whether Bard may install it. Tells `update` on its way. */
+  loadUpdate(): Promise<void>;
+  /** Android ends Bard for it, so it only answers when that went wrong. */
+  installUpdate(): Promise<void>;
 
   /**
    * Plan 6.4: a PDF in pieces, in their order, and then its pages as pictures. Native has one at a time: the first

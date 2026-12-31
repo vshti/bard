@@ -5886,6 +5886,10 @@ i.rest {
   color: var(--text-dim);
 }
 
+.set-dict + .set-note {
+  padding-top: 6px;
+}
+
 /* Two notes in a row are one. */
 .set-note:has(+ .set-note) {
   padding-bottom: 8px;
@@ -6338,8 +6342,10 @@ a.button.hc-main {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
   padding: 6px 6px 6px 16px;
-  border-radius: 999px;
+  border-radius: 28px;
   background: var(--surface-solid);
   border: 1px solid var(--glass-border);
   color: var(--tint-on);

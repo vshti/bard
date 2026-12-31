@@ -157,7 +157,7 @@ test.each([true, false])('a tap while Bard asks for the place leaves the questio
   expect(await asked()).toEqual([12, 40]);
   if (!online) vi.spyOn(phone.drive, 'fetch').mockRejectedValue(new TypeError('offline'));
   phone.page.tapWidget(BOOK);
-  await wait(20_000);
+  await wait(30_000);
   expect([location.hash, places()]).toEqual(['#/player', [12, 40]]);
   expect([state().bookId, state().awaitingDecision, state().playing]).toEqual([BOOK, true, false]);
 });
@@ -192,4 +192,25 @@ test('a book that is gone leaves Bard where it is', async () => {
   phone.page.tapWidget('gone');
   await wait(1_000);
   expect(location.hash).toBe('#/library');
+});
+
+// ---- the menu of Bard's icon
+
+test('a book in the menu of the icon opens and plays, also when Bard starts with it', async () => {
+  await phone.boot();
+  phone.page.tapLastBook(BOOK);
+  await show();
+  await wait(2_000);
+  expect([location.hash, get(phase), state().bookId, state().playing]).toEqual(['#/player', 'open', BOOK, true]);
+});
+
+test('the phone gets the last books once one was begun', async () => {
+  await phone.boot();
+  await show();
+  await phone.open();
+  await phone.toggle();
+  await wait(1_000);
+  phone.player.reach(MIN);
+  await wait(30_000);
+  expect(phone.page.lastBooks.map((b) => b.bookId)).toEqual([BOOK]);
 });

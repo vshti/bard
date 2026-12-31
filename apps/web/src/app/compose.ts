@@ -53,6 +53,9 @@ import type {
   PlatformPlayer,
   PlaySource,
   ScreenLock,
+  AddPlayButton,
+  AppUpdates,
+  PutLastBooks,
   OutsideTaps,
   PdfPages,
   SecretStore,
@@ -180,6 +183,11 @@ export interface PlatformImpl {
   nativePicture?: typeof fetch;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
+  /** Only on Android. */
+  putLastBooks?: PutLastBooks;
+  addPlayButton?: AddPlayButton;
+  /** Only in an app of its own (Android, Windows). */
+  appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
   /** Gives the listener a file to keep, where they choose. False: they chose nothing. */
@@ -685,6 +693,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     screenLight: platform.screenLight,
     nativePicture: platform.nativePicture,
     outsideTaps: platform.outsideTaps,
+    putLastBooks: platform.putLastBooks,
+    addPlayButton: platform.addPlayButton,
+    appUpdates: platform.appUpdates,
     desktop: platform.desktop,
     prepareCover: platform.prepareCover,
     getRootIds: () => {

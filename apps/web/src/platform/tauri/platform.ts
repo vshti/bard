@@ -92,6 +92,7 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     systemBarsOver: (dark) => document.documentElement.classList.toggle('title-on-light', !dark),
     sourcesFor: (book) => sourcesFor(book, false, SOUND),
     narrationSources: (epub, audio) => narrationSources(epub, audio, SOUND),
+    appUpdates: { version: () => shell.version(), check: () => shell.checkUpdate(), load: (came) => shell.loadUpdate(came), install: () => shell.installUpdate() },
     desktop: {
       openSignInAgain: () => void shell.openSignInAgain().catch(() => {}),
       giveUpSignIn: () => void shell.giveUpSignIn().catch(() => {}),

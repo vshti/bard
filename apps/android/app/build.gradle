@@ -1,5 +1,12 @@
 apply plugin: 'com.android.application'
 
+// The version is the time of the last change, so a later one is always higher: the minutes since 1970 for Android, and a
+// name as `.github/release/version.mjs` makes it. `-Pbard.seconds=` sets another time, for the checks.
+def changed = providers.gradleProperty('bard.seconds').orElse(
+    providers.exec { commandLine 'git', 'log', '-1', '--format=%ct' }.standardOutput.asText,
+).get().trim().toLong()
+def changedAt = java.time.Instant.ofEpochSecond(changed).atOffset(java.time.ZoneOffset.UTC)
+
 android {
     namespace = 'io.github.vshti.bard'
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +14,8 @@ android {
         applicationId = 'io.github.vshti.bard'
         minSdk = rootProject.ext.minSdkVersion
         targetSdk = rootProject.ext.targetSdkVersion
-        versionCode = 1
-        versionName = '0.1'
+        versionCode = (int) changed.intdiv(60)
+        versionName = "${changedAt.year % 100}.${changedAt.monthValue * 100 + changedAt.dayOfMonth}.${changedAt.hour * 100 + changedAt.minute}"
     }
     // `demo` installs beside Bard and talks to the fake Drive on the PC, never to Google.
     flavorDimensions += 'drive'

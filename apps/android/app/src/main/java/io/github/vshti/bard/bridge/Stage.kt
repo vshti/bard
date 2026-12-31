@@ -109,6 +109,9 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
         /** The widget was tapped: the page is to show that book in the player, also when it is only on its way. */
         fun openPlayer(bookId: String) = open(JSONObject().put("type", "openPlayer").put("bookId", bookId))
 
+        /** One of the last books on Bard's icon was tapped: the page is to go on with it. */
+        fun openBook(bookId: String) = open(JSONObject().put("type", "openBook").put("bookId", bookId))
+
         /** The notification of a download was tapped. */
         fun openDownloads() = open(JSONObject().put("type", "openDownloads"))
 
@@ -120,6 +123,11 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
         /** Off screen that would only wake the page: it asks how they all stand when it is back. */
         fun download(event: JSONObject) {
             if (isFront && shown) tell(event.put("type", "download"))
+        }
+
+        /** How much of the new version of Bard is here. */
+        fun update(part: Double) {
+            if (isFront && shown) tell(JSONObject().put("type", "update").put("part", part))
         }
 
         /** A page button of an e-reader. */

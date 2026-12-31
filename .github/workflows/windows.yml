@@ -10,6 +10,10 @@ on:
         description: 'Put the installer into the log too'
         type: boolean
         default: false
+      update:
+        description: 'Try a real update of the demo app, and nothing else'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'apps/windows/**'
@@ -17,6 +21,7 @@ on:
       - 'apps/web/build/**'
       - 'apps/web/vite.config.ts'
       - 'pnpm-lock.yaml'
+      - '.github/release/sign.mjs'
       - '.github/workflows/windows.yml'
 
 permissions:
@@ -36,6 +41,7 @@ env:
 
 jobs:
   check:
+    if: ${{ !inputs.update }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -78,7 +84,50 @@ jobs:
           include-hidden-files: true
           retention-days: 14
 
+  update:
+    if: inputs.update
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/windows/target
+          key: windows-check-${{ hashFiles('apps/windows/Cargo.lock') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Two installers of the demo app
+        run: |
+          rm -rf apps/windows/target/debug/bundle
+          for version in 26.101.1 26.1231.525; do
+            pnpm -C apps/windows exec tauri build --debug --bundles nsis --config tauri.demo.conf.json --config "{\"version\":\"$version\"}" --features demo
+          done
+          ls apps/windows/target/debug/bundle/nsis
+      - name: Install the older one, and let it update itself
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $all = 'apps/windows/target/debug/bundle/nsis'
+          Start-Process (Get-ChildItem "$all/*_26.101.1_*-setup.exe").FullName '/S' -Wait
+          node apps/windows/scripts/check.mjs "$env:LOCALAPPDATA\Bard demo\bard.exe" (Get-ChildItem "$all/*_26.1231.525_*-setup.exe").FullName 26.1231.525
+          exit $LASTEXITCODE
+      - name: What it left
+        if: failure()
+        run: |
+          cd .superpowers/logs/windows || exit 0
+          tail -n 60 *.log || true
+          tar -czf ../left.tgz . && { echo '-----BEGIN BARD LOGS-----'; base64 -w 4000 ../left.tgz; echo '-----END BARD LOGS-----'; }
+
   installer:
+    if: ${{ !inputs.update }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:

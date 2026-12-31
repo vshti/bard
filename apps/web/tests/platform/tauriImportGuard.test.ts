@@ -22,5 +22,5 @@ it('every call of the page is a command of the Rust part, by the same name', () 
   const asked = names(readFileSync(join(root, 'src/platform/tauri/bridge.ts'), 'utf8'), /invoke\('(\w+)'/g);
   const lib = readFileSync(join(root, '../windows/src/lib.rs'), 'utf8');
   expect(asked.length).toBeGreaterThan(10);
-  for (const name of asked) expect(lib, name).toMatch(new RegExp(`shell::${name}\\b`));
+  for (const name of asked) expect(lib, name).toMatch(new RegExp(`(shell|update)::${name}\\b`));
 });

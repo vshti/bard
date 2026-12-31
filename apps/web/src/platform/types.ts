@@ -236,11 +236,27 @@ export interface ScreenLight {
 /** They go while a book is read, and come back with its buttons. */
 export type HideSystemBars = (hidden: boolean) => void;
 
-/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), and the notification of a download (plan 3.2). */
+/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), the notification of a download (plan 3.2), and the menu of its icon. */
 export interface OutsideTaps {
   /** `on` hears what to show, also of a tap from before, until what this returns is called. */
-  handle(on: { book: (bookId: string) => void; downloads: () => void }): () => void;
+  handle(on: { book: (bookId: string) => void; goOn: (bookId: string) => void; downloads: () => void }): () => void;
 }
+export type UpdateTrouble = 'offline' | 'full' | 'not-allowed' | 'failed';
+/** An app that brings its own new versions. What goes wrong has an `UpdateTrouble` as its `code`, or is one. */
+export interface AppUpdates {
+  version(): Promise<string>;
+  /** The newer version there is; null for none. */
+  check(): Promise<string | null>;
+  /** Loads the one that `check` found; `came` hears how much of it is here, 0 to 1. */
+  load(came: (part: number) => void): Promise<void>;
+  /** Puts it in the place of this one, which ends. It only comes back when that went wrong. */
+  install(): Promise<void>;
+}
+
+/** The menu of Bard's icon: the last books, the newest first. `cover` is an address of the page. */
+export type PutLastBooks = (books: Array<{ bookId: string; title: string; cover: string | null }>) => Promise<void>;
+/** Puts Play and Pause into Quick Settings, which asks the listener. Null: only they can, in Quick Settings itself. */
+export type AddPlayButton = () => Promise<boolean | null>;
 
 /** Plan 2.3: `drag` moves the window with the pointer that is down; `maximize` also takes it back. */
 export type WindowAct = 'drag' | 'minimize' | 'maximize' | 'close';

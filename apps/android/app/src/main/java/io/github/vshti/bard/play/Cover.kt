@@ -88,7 +88,7 @@ class Cover(
 }
 
 /** A JPEG of at most [LONG_SIDE] pixels; null for what is no picture. */
-private fun shrinkPicture(image: ByteArray): ByteArray? {
+internal fun shrinkPicture(image: ByteArray): ByteArray? {
     val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(image, 0, image.size, size)
     val long = maxOf(size.outWidth, size.outHeight)
@@ -126,7 +126,7 @@ private const val SAME_SHAPE = 0.03f
 fun isTall(width: Int, height: Int) = width < height * (1 - SAME_SHAPE)
 
 /** The whole picture in the middle, with its own colours beside it. Null when it is square already. */
-private fun squarePicture(image: ByteArray): ByteArray? {
+internal fun squarePicture(image: ByteArray): ByteArray? {
     val picture = BitmapFactory.decodeByteArray(image, 0, image.size) ?: return null
     val (width, height) = picture.width to picture.height
     if (!isTall(width, height) && !isTall(height, width)) return null

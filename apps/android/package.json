@@ -10,6 +10,8 @@
     "test": "node scripts/gradle.mjs testNormalDebugUnitTest",
     "apk": "pnpm run sync && node scripts/apk.mjs normal",
     "demo-apk": "pnpm run sync-demo && node scripts/apk.mjs demo",
+    "newer-demo-apk": "node scripts/apk.mjs demo --newer",
+    "release-apk": "pnpm run sync && node scripts/apk.mjs normal --release",
     "phone": "pnpm run sync && node scripts/apk.mjs normal --install",
     "gradle": "node scripts/gradle.mjs",
     "lint": "node scripts/gradle.mjs lintNormalDebug lintNormalRelease",
