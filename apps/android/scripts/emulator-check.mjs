@@ -2290,6 +2290,7 @@ const CHECKS = {
 
   share: {
     title: 'Another app shares an audio file with a Bard that is closed: it asks for the permission, and the book gets to Drive',
+    adds: 'Winter Road.mp3',
     async run(note) {
       const NAME = 'Winter Road.mp3';
       const path = `/sdcard/Music/${NAME}`;
@@ -3029,8 +3030,13 @@ async function runCheck(name, check) {
   }
   const gone = check.removes;
   const kept = (files) => files.filter((f) => !gone || !f.id.startsWith(gone)).map((f) => f.is).join('\n');
-  const isSame = kept(before) === kept(await library().catch(() => []));
+  const after = await library().catch(() => []);
+  // Bard may add files, and only that: every one that was there is still there, as it was.
+  const added = after.filter((f) => !before.some((b) => b.id === f.id));
+  const isSame = kept(before) === kept(after.filter((f) => !added.includes(f)));
   if (!isSame) fail('a library file has changed');
+  const came = added.map((f) => f.name).join(', ');
+  if (result !== 'NOT RUN' && came !== (check.adds ?? '')) fail(`new in the library: ${came || 'nothing'}`);
 
   const log = readFileSync(logFile, 'utf8');
   const secrets = secretsOf(before);
@@ -3046,7 +3052,7 @@ async function runCheck(name, check) {
   lines.push(
     `${watch.places.length} versions of places came to Drive, places right: ${watch.wrong().length ? 'NO' : 'yes'}; `
     + `looks that failed: ${watch.missed.looks} of ${watch.looks.length + watch.missed.looks} at the phone, ${watch.missed.drive} at Drive`,
-    `library ${isSame ? 'unchanged' : 'CHANGED'}; `
+    `library ${isSame ? 'unchanged' : 'CHANGED'}${came && `, new: ${came}`}; `
     + `log of ${log.split('\n').length} lines searched for ${secrets.length} words and email addresses: ${found.length} found`,
   );
   writeFileSync(join(LOGS, `${name}.json`), JSON.stringify({ name, result, reason, lines, places: watch.places, looks: watch.looks }, null, 1));
