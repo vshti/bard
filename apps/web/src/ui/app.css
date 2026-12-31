@@ -3954,6 +3954,7 @@ html.sheet-open {
   gap: 8px;
   min-height: 52px;
   font-size: 17px;
+  white-space: nowrap; /* what doesn't fit goes to the next line whole */
 }
 
 .book-line {

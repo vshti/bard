@@ -77,6 +77,8 @@ import {
   hiddenBooks,
   settledProblems,
   upNext as upNextList,
+  readingsBefore,
+  resetDone,
   bookSounds,
   effectsNow,
   indexEntries,
@@ -115,6 +117,8 @@ import { HiddenStore } from '../core/sync/hiddenStore';
 import { SettledStore } from '../core/sync/settledStore';
 import { createSeriesBooks } from './seriesBooks';
 import { UpNextStore } from '../core/sync/upNextStore';
+import { ReadingsStore } from '../core/sync/readingsStore';
+import { NO_READINGS } from '../core/library/readings';
 import { dropUpNext, NOTHING_NEXT } from '../core/library/upNext';
 import { createKeepCurrent } from './keepCurrent';
 import { SoundStore } from '../core/sync/soundStore';
@@ -310,6 +314,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const upNext = new UpNextStore({ remote, local, now: deps.now });
   replaceDisposer('upNext', upNext.watch((all) => upNextList.set(all)));
   upNextList.set(NOTHING_NEXT);
+  const readings = new ReadingsStore({ remote, local, now: deps.now });
+  replaceDisposer('readings', readings.watch((all) => readingsBefore.set(all)));
+  readingsBefore.set(NO_READINGS);
   hiddenBooks.set(new Set());
   justHidden.set(null);
   const settled = new SettledStore({ remote, local, now: deps.now });
@@ -482,7 +489,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Another device lists its own.
         const isOurs = (c.record.markedBy ?? c.record.deviceId) === device.id;
         const isNewlyFinished = c.record.finished && !get(progressByBook)[c.record.bookId]?.finished;
-        if (isNewlyFinished && isOurs) stats.finished(c.record.bookId);
+        // Undo of a reset only brings back when it was finished.
+        const undone = get(resetDone);
+        const isBack = undone?.bookId === c.record.bookId && undone.finished && undone.place.bookPositionMs === c.record.bookPositionMs;
+        if (isNewlyFinished && isOurs && !isBack) stats.finished(c.record.bookId);
         // It shows there no more; gone for good, it doesn't come back when it is begun anew.
         if (isNewlyFinished && get(upNextList).books[c.record.bookId]) void upNext.change((all, now) => dropUpNext(all, [c.record.bookId], now)).catch(() => {});
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
@@ -679,6 +689,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     hidden,
     settled,
     upNext,
+    readings,
     keepCurrent,
     sound,
     books,
@@ -686,7 +697,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), upNext.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
       books.retryCovers();
       showBackgrounds();
     },
@@ -1118,6 +1129,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   void ctx.settled.load().catch((err: unknown) => console.warn('bard check-up: could not read what is fine:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
+  await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   void ctx.explain?.load();
   void ctx.seriesBooks?.load().catch(() => {}); // asked again

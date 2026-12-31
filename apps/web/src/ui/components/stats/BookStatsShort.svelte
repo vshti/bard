@@ -14,7 +14,7 @@
   {#if stats.share && (stats.list.length > 0 || stats.share.guess)}<ShareView {stats} share={stats.share} {marks} />{/if}
   <p class="stat-text">
     {#if stats.secs > 0}{durationText(stats.secs)} on {times(stats.days, 'day')}{when ? `, mostly between ${when}` : ''}.
-    {:else if stats.secsBefore > 0}Nothing since you reset the book, {durationText(stats.secsBefore)} before that.
+    {:else if stats.secsBefore > 0}Nothing since the book began anew, {durationText(stats.secsBefore)} before that.
     {:else if !stats.share?.guess}Bard hasn’t counted this book yet. You can say roughly how you went through it.{/if}
   </p>
   <button class="stat-all" onclick={onAll}>See all <Icon name="chevron-right" size={16} /></button>

@@ -15,9 +15,9 @@
     const timer = setTimeout(() => resetDone.update((now) => (now === shown ? null : now)), SHOWN_MS);
     return () => clearTimeout(timer);
   });
-  // Begun again, here or elsewhere: Undo would lose that place.
+  // Begun again, here or elsewhere: Undo would lose that place. One that is read again begins with the same tap.
   $effect(() => {
-    if ($resetDone && !isReset($progressByBook[$resetDone.bookId])) resetDone.set(null);
+    if ($resetDone && $resetDone.again === undefined && !isReset($progressByBook[$resetDone.bookId])) resetDone.set(null);
   });
 
   async function undo(e: MouseEvent): Promise<void> {
@@ -42,7 +42,7 @@
 
 <div role="status">{#if $resetDone && !$positionMove && !$justHidden}
   <div class="moved-bar" role="presentation" onmousemove={quiet} onfocusin={quiet} onfocusout={quiet}>
-    <span class="moved-text">{failed ? "Couldn't undo it. Try again." : `${$resetDone.title} is back to not started`}</span>
+    <span class="moved-text">{failed ? "Couldn't undo it. Try again." : $resetDone.again === undefined ? `${$resetDone.title} is back to not started` : `${$resetDone.title} starts again. Its earlier dates are kept.`}</span>
     <button class="moved-undo" onclick={undo}>Undo</button>
     <button class="moved-close" aria-label="Dismiss" onclick={dismiss}><Icon name="close" size={18} /></button>
   </div>
