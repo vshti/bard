@@ -2340,10 +2340,12 @@ const CHECKS = {
       await until('both books on the icon', 20 * SECOND, async () => { const all = await given(); return all.includes(LONG.title) && all.includes(SHORT.title); });
       expect(!(await given()).includes(`id=${LONG.id}`), 'the launcher is told the id of a book');
       await endBard(() => key('HOME'));
+      let opened = 0;
       const entry = await until('the book in the menu of the icon', 90 * SECOND, async () => {
         const icon = (await onScreen()).find((n) => n.app === LAUNCHER && n.text === 'Bard demo');
         // It is among all apps, unless the launcher has it on the home screen by itself.
-        if (!icon) return void (await shell('input swipe 540 1900 540 500 300'));
+        // A slow emulator draws too little of a quick swipe, and the list of apps springs back.
+        if (!icon) return void (await shell(['input keyevent ALL_APPS', 'input swipe 540 1500 540 200 800', 'input swipe 540 1500 540 200 1500'][opened++ % 3]));
         await shell(`input swipe ${middle(icon.box)} ${middle(icon.box)} 1500`);
         await sleep(SECOND);
         return (await onScreen()).find((n) => n.app === LAUNCHER && n.text === LONG.title);
