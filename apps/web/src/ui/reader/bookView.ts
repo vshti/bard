@@ -87,7 +87,7 @@ const HOLD_MOUSE_MS = 500;
 /** After the finger has lifted. */
 const CLICK_COMES_MS = 400;
 const HOLD_PX = 10;
-/** Where a finger slides for the brightness: at the left, and not where the system has gestures of its own. */
+/** Where a finger slides for the brightness: at the left or right, and not where the system has gestures of its own. */
 const SLIDE_SIDE = 0.2;
 const SLIDE_SIDE_MOST_PX = 160;
 const SLIDE_ENDS = 0.12;
@@ -405,7 +405,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     finger = null;
     if (was?.slides) slide?.end();
   }
-  /** Up or down at the left, on pages only: a text that scrolls needs that movement itself. `corner`: where `on` lies in the window. */
+  /** Up or down at either side, on pages only: a text that scrolls needs that movement itself. `corner`: where `on` lies in the window. */
   function listenToSlides(on: Document, corner: () => { left: number; top: number }): void {
     const take = (e: Event): void => {
       if (e.cancelable) e.preventDefault();
