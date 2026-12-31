@@ -14,6 +14,7 @@ import type { BookView, createBookView, Shown, Slide, Why } from '../../src/ui/r
 import { closeTopLayer } from '../../src/ui/openLayers';
 import type { VoiceState } from '../../src/app/voice';
 import { authState, indexEntries, library, progressByBook, type Bookmark } from '../../src/ui/stores/app';
+import { setEInk } from '../../src/ui/stores/eInk';
 import { Kv } from '../fakes/kv';
 
 const h = vi.hoisted(() => ({ ctx: null as unknown }));
@@ -1018,6 +1019,105 @@ describe('“Where was I?”', () => {
     await go();
     await new Promise((r) => setTimeout(r, 20));
     expect(button()).toBeNull();
+  });
+});
+
+describe('a page button that is held, on an e-ink screen', () => {
+  let now = 0;
+  let page = 0;
+  /** Three pages into the first chapter; each turn is one page. */
+  const readInk = async (): Promise<void> => {
+    now = 10_000;
+    page = 1;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    setEInk(true);
+    start = filed(at(0, 1));
+    await read();
+    const turn = (by: number) => async (): Promise<void> => {
+      if (page + by < 0 || page + by > 11) return;
+      page += by;
+      view.tell(at(Math.floor(page / 4), page % 4), 'turn');
+    };
+    view.next.mockImplementation(turn(1));
+    view.prev.mockImplementation(turn(-1));
+  };
+  const down = (key: string, repeat = false): Promise<boolean> => fireEvent.keyDown(window, { key, repeat });
+  const hold = async (key: string, ms: number): Promise<void> => {
+    await down(key);
+    for (let t = 0; t < ms; t += 150) {
+      now += 150;
+      await down(key, true);
+      await Promise.resolve();
+    }
+  };
+  const letGo = (key: string): Promise<boolean> => fireEvent.keyUp(window, { key });
+  const buttons = () => screen.queryByRole('button', { name: 'Stay here' });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setEInk(false);
+  });
+
+  it('a press is one page, also a slow one', async () => {
+    await readInk();
+    await hold('PageDown', 450);
+    await letGo('PageDown');
+    expect(page).toBe(2);
+    expect(place.turned).toHaveBeenCalledTimes(1);
+    expect(place.turned).toHaveBeenCalledWith({ place: filed(at(0, 2)), atEnd: false });
+    expect(buttons()).toBeNull();
+  });
+
+  it('pages go by for as long as it is held, and the place stays where it was', async () => {
+    await readInk();
+    await hold('PageDown', 1500);
+    expect(page).toBe(5);
+    await letGo('PageDown');
+    expect(await screen.findByRole('button', { name: 'Stay here' })).toBeInTheDocument();
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(0, 1)), atEnd: false });
+    await fireEvent.click(screen.getByRole('button', { name: 'Back to page 2' }));
+    await vi.waitFor(() => expect(view.shown.at(-1)).toEqual(at(0, 1)));
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(0, 1)), atEnd: false });
+  });
+
+  it('too far: held the other way it goes back, and the way to the start is still there', async () => {
+    await readInk();
+    await hold('PageDown', 1950);
+    await letGo('PageDown');
+    expect(page).toBe(6);
+    await hold('PageUp', 600);
+    await letGo('PageUp');
+    expect(page).toBe(4);
+    expect(await screen.findByRole('button', { name: 'Back to page 2' })).toBeInTheDocument();
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(0, 1)), atEnd: false });
+    await down('PageDown');
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(1, 1)), atEnd: false });
+  });
+
+  it('the last page never ends the book that way', async () => {
+    await readInk();
+    await hold('PageDown', 9000);
+    await letGo('PageDown');
+    expect(page).toBe(11);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Stay here' }));
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(2, 3)), atEnd: false });
+    expect(place.turned.mock.calls.every(([p]) => !(p as { atEnd: boolean }).atEnd)).toBe(true);
+  });
+
+  it('it ends too when nobody says that the button was let go', async () => {
+    await readInk();
+    await hold('PageDown', 1500);
+    expect(buttons()).toBeNull();
+    await vi.waitFor(() => expect(buttons()).not.toBeNull(), { timeout: 2000 });
+  });
+
+  it('elsewhere a held key turns as before, and every page counts', async () => {
+    await readInk();
+    setEInk(false);
+    await down('PageDown');
+    await down('PageDown', true);
+    await letGo('PageDown');
+    expect(place.turned).toHaveBeenLastCalledWith({ place: filed(at(0, 3)), atEnd: false });
+    expect(buttons()).toBeNull();
   });
 });
 

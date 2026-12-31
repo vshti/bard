@@ -90,3 +90,23 @@ test('on an e-ink screen the page comes where the finger rests', async ({ page }
   await page.waitForTimeout(600);
   await page.screenshot({ path: info.outputPath('ink-let-go.png') });
 });
+
+test('a page button that is held on an e-ink screen flips on, and leads back', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bard-e-ink', 'true'));
+  const before = await open(page);
+  const units = await keptUnits(page, BOOK);
+  const from = await percent(page);
+  // Held down, a key of a real keyboard repeats by itself. Playwright repeats it with every further `down`.
+  for (let i = 0; i < 25; i++) {
+    await page.keyboard.down('PageDown');
+    await page.waitForTimeout(100);
+  }
+  await page.keyboard.up('PageDown');
+  await expect(page.getByRole('button', { name: 'Stay here' })).toBeVisible();
+  expect(await percent(page)).toBeGreaterThan(from);
+  expect(await still(page)).not.toBe(before);
+  expect(await keptUnits(page, BOOK)).toBe(units);
+  await page.getByRole('button', { name: /^Back to page/ }).click();
+  await expect.poll(() => pageText(page)).toBe(before);
+  expect(await keptUnits(page, BOOK)).toBe(units);
+});

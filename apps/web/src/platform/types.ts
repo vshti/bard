@@ -223,8 +223,8 @@ export interface BackButton {
 /** Plan 4b: volume keys, on Android, while the page takes them. */
 export interface PageKeys {
   take(on: boolean): void;
-  /** `by`: 1 on, -1 back. Returns the way to stop. */
-  handle(cb: (by: number) => void): () => void;
+  /** `by`: 1 on, -1 back. `hold`: not a press, but that it is still held, or no longer. Returns the way to stop. */
+  handle(cb: (by: number, hold?: 'on' | 'over') => void): () => void;
 }
 export type SystemBarsOver = (dark: boolean) => void;
 /** The light of the screen, from 0 to 1, for as long as Bard is in front. Only on Android. */

@@ -334,8 +334,8 @@ export type NativeEvent =
   | ({ type: 'download' } & NativeDownload)
   /** The notification of a download was tapped. */
   | { type: 'openDownloads' }
-  /** A volume key, while `setPageKeys` is on: 1 is on, -1 is back. */
-  | { type: 'pageKey'; by: number }
+  /** A volume key, while `setPageKeys` is on: 1 is on, -1 is back. `hold`: it is held, said again and again, or no longer. */
+  | { type: 'pageKey'; by: number; hold?: 'on' | 'over' }
   | { type: 'screen'; shown: boolean; atMs: number }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
   | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }

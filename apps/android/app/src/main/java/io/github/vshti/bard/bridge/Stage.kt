@@ -123,8 +123,8 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
         }
 
         /** A page button of an e-reader. */
-        fun pageKey(by: Int) {
-            if (isFront && shown) tell(JSONObject().put("type", "pageKey").put("by", by))
+        fun pageKey(by: Int, hold: String?) {
+            if (isFront && shown) tell(JSONObject().put("type", "pageKey").put("by", by).putOpt("hold", hold))
         }
 
         /** Android loads a page. */

@@ -84,7 +84,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     systemBarsOver: createBarsOver(setBarStyle, maker),
     pageKeys: {
       take: (on) => void plugin.setPageKeys({ on }).catch(() => {}),
-      handle: (cb) => theLink().on('pageKey', ({ by }) => cb(by)),
+      handle: (cb) => theLink().on('pageKey', ({ by, hold }) => cb(by, hold)),
     },
     maker,
     searchOver: (url, dark) => plugin.openPanel({ url, dark }),

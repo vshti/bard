@@ -22,7 +22,7 @@
   import { dropLeftStep, historyStep } from '../historyStep';
   import { syncSigns } from '../stores/syncSigns';
   import { clearDue, clearEvery, appDark, eInk, isEInk } from '../stores/eInk';
-  import { readerTakesKeys } from '../pageKeys';
+  import { Pace, readerTakesKeys } from '../pageKeys';
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition, bookUnits, placeAt } from './position';
@@ -268,7 +268,7 @@
   let pageCount: PageCount | null = null;
   /** Where a page is in the book is only known once all chapters are counted, which takes a while the first time. */
   function countPage(isStep: boolean): void {
-    if (!shown || !chapters.counted || skim) return;
+    if (!shown || !chapters.counted || skim || flip) return;
     pageCount?.shown(unitsAt(shown.place, chapters.list), unitsAt(shown.end, chapters.list), isStep);
   }
   $effect(() => {
@@ -278,6 +278,7 @@
   const stops: Array<() => void> = [];
   function closeBook(): void {
     clearTimeout(skimSoon);
+    clearTimeout(flipRests);
     if (backTo?.canStay) pageCount?.forget();
     view?.destroy();
     view = null;
@@ -394,6 +395,7 @@
   }
 
   function onShown(s: Shown, why: Why): void {
+    if (flip && why === 'turn') return onFlipped(s);
     if (why !== 'layout' && !skim) clearAfter(s);
     shown = s;
     countPage(why !== 'layout');
@@ -537,6 +539,79 @@
     ctx.explain?.readTo(opened, shown.place);
     await opened.place.turned({ place: filed(shown.place), atEnd: false }).catch(() => {});
   }
+
+  // ---- a page button that is held, on an e-ink screen ----------------------------------
+
+  /** Without a word of the button it was let go: the repeats come much closer, and a device may not say when it is over. */
+  const FLIP_RESTS_MS = 700;
+  const pace = new Pace();
+  /** Where the reader was when the button went down, and the way back that there was. */
+  let pressed: { from: TextPlace; page: number; backTo: typeof backTo } | null = null;
+  /** Pages go by, and none of them counts. `ends`: the button was let go while the next one was on its way. */
+  let flip: { pages: number; isMoving: boolean; ends: boolean } | null = null;
+  let flipRests: ReturnType<typeof setTimeout> | undefined;
+
+  function pressPage(by: 1 | -1): unknown {
+    endFlip();
+    pace.press();
+    const from = counted ?? shown?.place;
+    pressed = from ? { from, page: pageAt(from), backTo } : null;
+    return by > 0 ? view?.next() : view?.prev();
+  }
+
+  /** Again and again while it is held. It pages itself on, so that no page comes after the button was let go. */
+  async function holdPage(by: 1 | -1): Promise<void> {
+    if (!pressed || !view) return;
+    clearTimeout(flipRests);
+    flipRests = setTimeout(endFlip, FLIP_RESTS_MS);
+    if (flip?.isMoving || !pace.isDue()) return;
+    flip = { pages: flip?.pages ?? 0, isMoving: true, ends: false };
+    const mine = flip;
+    try {
+      await (by > 0 ? view.next() : view.prev());
+      view?.settle(); // a page that scrolls tells of it later
+    } finally {
+      pace.turned();
+      mine.isMoving = false;
+      if (mine.ends) endFlip();
+    }
+  }
+
+  function onFlipped(s: Shown): void {
+    if (!flip || !opened || !pressed) return;
+    const isFirst = flip.pages++ === 0;
+    shown = s;
+    missing = null;
+    if (said.playing) return void (isAway = true);
+    if (!isFirst) return;
+    // The page that the press itself turned was the first of them: that isn't where the book is either.
+    opened.place.jumped();
+    counted = pressed.from;
+    void opened.place.turned({ place: filed(pressed.from), atEnd: false }).catch(() => {});
+  }
+
+  /** The same as after skimming: turning a page stays there, and so does "Stay here". */
+  function endFlip(): void {
+    clearTimeout(flipRests);
+    if (flip?.isMoving) return void (flip.ends = true);
+    const was = flip;
+    flip = null;
+    if (!was?.pages || !pressed || gone) return;
+    if (said.playing) isAway = !isSpokenHere();
+    else if (isHere(pressed.from)) backTo = null;
+    else {
+      // Looked further from a page that was only looked at: back leads to where all of it began.
+      const { from, page } = pressed.backTo?.canStay ? { from: pressed.backTo.place, page: pressed.backTo.page } : pressed;
+      backTo = { place: from, page, isMark: false, canStay: true };
+      turnsSince = 0;
+    }
+    countPage(true);
+    if (get(clearEvery) !== 'never') {
+      turnsKept = 0;
+      clearings++;
+    }
+  }
+  const onKeyUp = (e: KeyboardEvent): void => void ((e.key === 'PageDown' || e.key === 'PageUp') && endFlip());
 
   // ---- the voice -------------------------------------------------------------------
 
@@ -868,7 +943,8 @@
     if (at && at.ownerDocument === document && (e.key === ' ' || (at.matches('input') && !(e.key === 'Escape' && at.closest('.reader-side'))))) return;
     // These scroll a list that has the focus.
     if (SCROLLS.includes(e.key) && (e.target as Element | null)?.closest?.('.reader-side-body')) return;
-    const act = keyAction(e);
+    const by = e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : 0;
+    const act = by && isEInk() ? () => (e.repeat ? holdPage(by) : pressPage(by)) : keyAction(e);
     if (!act) return;
     e.preventDefault();
     act();
@@ -1171,7 +1247,7 @@
 </script>
 
 <svelte:document onvisibilitychange={() => follow()} />
-<svelte:window onresize={onResize} onkeydown={onKey} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
+<svelte:window onresize={onResize} onkeydown={onKey} onkeyup={onKeyUp} onpopstate={settle} ononline={onOnline} bind:innerWidth={width} bind:innerHeight={height} />
 
 <div
   class={['reader', paneShows ? (isBeside ? 'pane-beside' : 'pane-below') : '', skim ? 'skims' : '', drawn.dark ? '' : 'light', bars ? 'full' : '', side ? 'docked' : '']}
