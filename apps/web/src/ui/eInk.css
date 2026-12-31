@@ -176,6 +176,7 @@ html.e-ink .set-check input:checked::before {
   background: var(--e-paper);
 }
 html.e-ink .chips .chip:not(.active),
+html.e-ink .said-ways button,
 html.e-ink .set-dict > button {
   border: 1px solid var(--e-ink);
 }

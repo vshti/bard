@@ -14,6 +14,7 @@
   import BackupSettings from './BackupSettings.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
+  import SpokenSettings from './SpokenSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
   import PhoneSettings from './PhoneSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
@@ -173,6 +174,7 @@
       </label>
     {/if}
     {#if ctx?.phone}<PhoneSettings link={ctx.phone} />{/if}
+    {#if ctx?.spoken?.writer}<SpokenSettings writer={ctx.spoken.writer} />{/if}
   </section>
 
   {#if ctx?.dictionary || ctx?.explain}

@@ -60,7 +60,14 @@ function addBookOfTwoFiles(drive: FakeDrive, mp3: Uint8Array): void {
   });
 }
 
-/** The demo library's two folders, with its audio and a book of two files, in the Drive's top folder. Every cover is Bard's icon. */
+/** The only one in which somebody speaks: the beginning of Moby-Dick, read for LibriVox and free of all rights. */
+function addSpokenBook(drive: FakeDrive, mp3: Uint8Array): void {
+  drive.addFile(DEMO_ROOT, { id: 'demo-loomings', name: 'Loomings', mimeType: 'application/vnd.google-apps.folder' });
+  drive.addFile('demo-loomings', { id: 'demo-loomings-1', name: 'Loomings.mp3', mimeType: 'audio/mpeg', bytes: mp3 });
+  drive.getFileRecord('demo-loomings-1')!.md5 = md5Of(mp3);
+}
+
+/** The demo library's two folders, with its audio, a spoken book and a book of two files, in the Drive's top folder. Every cover is Bard's icon. */
 export async function demoDrive(): Promise<FakeDrive> {
   const audio = new Map<DemoAudio, Uint8Array>();
   for (const name of DEMO_AUDIO) audio.set(name, await fileAt(`../demo/audio/${name}`));
@@ -74,6 +81,7 @@ export async function demoDrive(): Promise<FakeDrive> {
   const drive = new FakeDrive({ tree: [tree, ebooks], bytes });
   for (const id of [DEMO_ROOT, DEMO_EBOOKS_ROOT]) drive.getFileRecord(id)!.parents = ['root', MY_DRIVE_ID];
   for (const [fileId, data] of bytes) drive.getFileRecord(fileId)!.md5 = md5Of(data);
+  addSpokenBook(drive, await fileAt('../demo/audio/loomings.mp3'));
   addBookOfTwoFiles(drive, audio.get('cbr-no-xing.mp3')!);
   return drive;
 }
