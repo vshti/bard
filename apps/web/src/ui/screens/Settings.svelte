@@ -123,6 +123,7 @@
     <label class="set-check">
       <input
         type="checkbox"
+        aria-describedby="effects-note"
         checked={$settings.skipSilence}
         onchange={(e) => persist({ skipSilence: e.currentTarget.checked })}
       />
@@ -132,11 +133,13 @@
     <label class="set-check">
       <input
         type="checkbox"
+        aria-describedby="effects-note"
         checked={$settings.volumeBoost}
         onchange={(e) => persist({ volumeBoost: e.currentTarget.checked })}
       />
       <span>Volume boost</span>
     </label>
+    <p class="set-note" id="effects-note">Skip silence and volume boost can also be set for one book, in the player. That book then keeps its own.</p>
 
     <!-- Plan 3.1 Task 11: of this phone, so kept on it -->
     {#if $platformHas.phoneSettings}

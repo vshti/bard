@@ -18,7 +18,8 @@ import { isHeard } from '../../core/reading/units';
 import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type Place } from '../../core/sync/place';
 import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
-import { controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { effectsOf } from '../../core/library/bookSound';
+import { bookSounds, controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot, PhoneSettings } from './bridge';
@@ -360,7 +361,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const goTo = place && !isThere ? { ...place, n: await numberOf(place) } : null;
     const { bookId: id, title, author, book, sources, speed, sleep, awake, undecided } = session;
     const narration = await narrationKey(book, id, sources.some((s) => s.inside));
-    const { skipBackMs, skipForwardMs, skipSilence, volumeBoost, followLastPosition } = get(settings);
+    const { skipBackMs, skipForwardMs, followLastPosition } = get(settings);
+    const { skipSilence, volumeBoost } = effectsOf(get(bookSounds)[id], get(settings));
     const totalMs = book.parts.reduce((sum, p) => sum + p.durationMs, 0);
     return {
       v: 1,
@@ -934,6 +936,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),
     settings.subscribe(refresh),
+    bookSounds.subscribe(refresh),
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
     shakeToExtend.subscribe(() => void tellPhone()),

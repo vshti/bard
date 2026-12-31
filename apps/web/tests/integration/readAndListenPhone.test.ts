@@ -9,7 +9,7 @@ import { toFilePlace, toTextPlace, type TextPlace } from '../../src/core/reading
 import type { FilePlace } from '../../src/core/sync/place';
 import type { ProgressRecord } from '../../src/core/sync/records';
 import { makeEpub, smilOf } from '../../src/dev/makeEpub';
-import { controllerState } from '../../src/ui/stores/app';
+import { controllerState, library } from '../../src/ui/stores/app';
 import { ids } from '../fixtures/library-tree';
 import { Phone, rest, wait } from './androidPhone';
 import { BOOK } from './devices';
@@ -609,3 +609,58 @@ async function story(seed: number): Promise<void> {
 
 const SEEDS = Number(process.env.STORIES ?? 25);
 it.each(Array.from({ length: SEEDS }, (_, i) => i + Number(process.env.FROM ?? 1)))('a random story, %i', (seed) => story(seed), 60_000);
+
+describe('one speed for listening and one for reading along', () => {
+  const speeds = (): unknown[] => [get(controllerState)!.speed, get(phone.ctx.voice.state).speed];
+
+  it('until one is chosen on the page there is one speed; then each comes back with its own place', async () => {
+    let r = await listening();
+    phone.ctx.voice.pause();
+    r.close();
+    await wait(3_000);
+    phone.ctx.services.setSpeed(1.6);
+    await wait(3_000);
+    r = await Reader.open();
+    expect(speeds()).toEqual([1.6, 1.6]);
+    await r.play();
+    phone.ctx.voice.setSpeed(1.2);
+    expect(speeds()).toEqual([1.2, 1.2]);
+    // The page closes while it speaks: from here on it is listening.
+    r.close();
+    expect(get(controllerState)).toMatchObject({ playing: true, speed: 1.6 });
+    phone.ctx.services.setSpeed(1.8);
+    await wait(3_000);
+    r = await Reader.open();
+    expect(speeds()).toEqual([1.2, 1.2]);
+    r.close();
+    expect(get(controllerState)!.speed).toBe(1.8);
+  });
+
+  it('both are there after a restart, whichever one the place was stored with', async () => {
+    let r = await listening();
+    phone.ctx.voice.setSpeed(1.4);
+    phone.ctx.voice.pause();
+    await wait(5_000);
+    expect(inDrive().speed).toBe(1.4);
+    r.close();
+    await wait(3_000);
+    phone.kill();
+    phone.native.restart();
+    await phone.boot();
+    await phone.ctx.openBook(get(library).books[EBOOK]!);
+    await wait(3_000);
+    expect(get(controllerState)).toMatchObject({ bookId: EBOOK, speed: 1 });
+    r = await Reader.open();
+    expect(speeds()).toEqual([1.4, 1.4]);
+  });
+
+  it('with the page open the screen goes off: it speaks on as it did, with the book’s own sound', async () => {
+    await listening();
+    phone.ctx.voice.setSpeed(1.4);
+    phone.ctx.services.setEffects(EBOOK, { volumeBoost: true });
+    await away();
+    expect(phone.native.handoff).toMatchObject({ speed: 1.4, settings: { volumeBoost: true, skipSilence: false } });
+    await back();
+    expect(speeds()).toEqual([1.4, 1.4]);
+  });
+});

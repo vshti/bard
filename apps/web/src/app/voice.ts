@@ -6,6 +6,7 @@
  * place writes nothing and asks Drive nothing.
  */
 import { writable, type Readable } from 'svelte/store';
+import { speedStep } from '../core/library/bookSound';
 import { partsKeyOf } from '../core/library/index';
 import type { Narration, Sentence } from '../core/reading/narration';
 import { heldKey, type ReadPage } from '../core/reading/readingPlace';
@@ -17,6 +18,7 @@ import type { SyncEngine } from '../core/sync/syncEngine';
 import type { Book } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
 import type { AppContext } from '../ui/stores/app';
+import type { BookSound } from './bookSound';
 import type { OpenedBook, Reading, Unreadable } from './reading';
 
 /** `over`: nothing more is spoken from this page on. `sound`: it can't be played. `changed`: the page is an older version of the book. */
@@ -65,6 +67,8 @@ export interface VoiceDeps {
   book(bookId: string): Book | undefined;
   /** Plan 4.5: while the native part has the place, the page doesn't get it. `back` rejects when that takes long. */
   away?: { isAway(): boolean; back(): Promise<unknown> };
+  /** A book can have one speed for listening and one for reading along, which counts while its page is open. */
+  speeds?: Pick<BookSound, 'readAlong' | 'speedOf' | 'chooseSpeed'>;
 }
 
 /** How long Play waits for Drive to say where the book is, as in the player. */
@@ -284,8 +288,19 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     stand(sentence && { sentence, ms: isOver ? sentence.beginMs : offsetMs });
   }
 
+  /** The page of this book has opened, or the last one has closed: the speed of that counts, if the book has two. */
+  function changeSpeed(reading: OpenedBook | null, bookId: string): void {
+    deps.speeds?.readAlong(reading && bookId);
+    const own = deps.speeds?.speedOf(bookId) ?? null;
+    if (own === null) return;
+    if (reading) reading.place.speed = own;
+    if (controller.currentBookId === bookId && own !== speed) controller.setSpeed(own);
+  }
+
   function attach(opened: OpenedBook, page: Attached['page']): () => void {
     const bookId = opened.book.id;
+    if (attached && attached.bookId !== bookId) changeSpeed(null, attached.bookId);
+    changeSpeed(opened, bookId);
     const at: Attached = (attached = { bookId, opened, page, stoppedAt: null, wasAway: false, toPlayer: false });
     calls++;
     cursor = null;
@@ -315,6 +330,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
       const stood = standsAt(at);
       attached = null;
       calls++;
+      changeSpeed(null, at.bookId);
       clearTimeout(timer);
       set({ bookId: null, playing: false, sentence: null, status: 'ready' });
       void inTurn(() => leave(at, stood));
@@ -509,11 +525,15 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     pause,
     skip,
     back,
-    setSpeed(rate) {
+    setSpeed(wanted) {
       if (!attached) return;
-      attached.opened.place.speed = rate;
-      if (controller.currentBookId === attached.bookId) controller.setSpeed(rate);
+      const rate = speedStep(wanted); // as the player will have it
+      const { bookId, opened } = attached;
+      const was = now.speed;
+      opened.place.speed = rate;
+      if (controller.currentBookId === bookId) controller.setSpeed(rate);
       else set({ speed: rate });
+      deps.speeds?.chooseSpeed(bookId, rate, was);
     },
     spokenNow(bookId) {
       if (!plays(bookId)) return null;
