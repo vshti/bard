@@ -68,6 +68,8 @@ import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
 import { upNextBooks as upNextOf } from '../upNext';
 import type { KeepCurrent } from '../../app/keepCurrent';
 import type { UpNextStore } from '../../core/sync/upNextStore';
+import type { ReadingsStore } from '../../core/sync/readingsStore';
+import { NO_READINGS, type Readings } from '../../core/library/readings';
 import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
@@ -172,6 +174,8 @@ export const upNext: Writable<UpNext> = writable(NOTHING_NEXT);
 export const upNextBooks: Readable<Book[]> = derived([shownLibrary, indexEntries, progressByBook, upNext], ([$library, $index, $progress, $upNext]) =>
   upNextOf({ library: $library, index: $index, progress: $progress }, $upNext),
 );
+/** When books were gone through before they were read again. */
+export const readingsBefore: Writable<Readings> = writable(NO_READINGS);
 /** The books that Bard downloaded by itself on this device (`app/keepCurrent.ts`). */
 export const keptByItself: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
@@ -197,8 +201,8 @@ export function showDetails(bookId: string): void {
   if (name === 'player' || name === 'read') detailsOf.set(bookId);
   else location.hash = bookHash(bookId);
 }
-/** The book that was reset last, and its place before that, for the bar with Undo. */
-export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean } | null> = writable(null);
+/** The book that was reset last, and its place before that, for the bar with Undo. `again`: it is read again, and that reading was kept with this `until`. */
+export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean; again?: number } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
@@ -463,13 +467,14 @@ export interface AppContext {
   edits: EditStore;
   hidden: HiddenStore;
   upNext: UpNextStore;
+  readings: ReadingsStore;
   keepCurrent: KeepCurrent;
   sound: BookSound;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits, the hidden books, what books sound like and the "Up next" list with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden books, what books sound like, the "Up next" list and the earlier readings with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;

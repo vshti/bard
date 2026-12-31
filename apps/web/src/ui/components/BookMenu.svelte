@@ -26,6 +26,7 @@
   } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { allSeriesBooks, isBegun } from '../libraryView';
+  import { againName } from '../readAgain';
   import { select } from '../stores/selection';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
@@ -111,6 +112,22 @@
 
   let resetting = $state(false);
   let resetError = $state('');
+  /** The same, but its first time is kept, and it opens. */
+  async function again(): Promise<void> {
+    const ctx = getAppContext();
+    if (!ctx || book === undefined || resetting) return;
+    const shown = book;
+    resetting = true;
+    resetError = '';
+    try {
+      await ctx.services.readAgain(shown.id);
+      await leave(() => void openAndShow(shown));
+    } catch {
+      resetError = "Couldn't start this book again. Try again.";
+    } finally {
+      resetting = false;
+    }
+  }
   /** Without a question first: the bar that follows has an Undo. */
   async function reset(): Promise<void> {
     const ctx = getAppContext();
@@ -225,6 +242,9 @@
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check-off" size={18} /></span>Mark unfinished</button>
   {:else}
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
+  {/if}
+  {#if book && canReset && !only && $progressByBook[book.id]?.finished}
+    <button class="bm-item" disabled={resetting} onclick={() => void again()}><span class="bm-icon"><Icon name="refresh" size={18} /></span>{againName(book, narrated)}</button>
   {/if}
   {#if book && canReset && isBegun($progressByBook[book.id])}
     <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="undo" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>

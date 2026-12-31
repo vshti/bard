@@ -3,4 +3,4 @@
  * this device, so a screen shows the time where the user will land.
  */
 export { bookMsOf as placeMs } from '../../core/sync/place';
-export { isReset } from '../../core/sync/records';
+export { isReset, listenedAtOf } from '../../core/sync/records';
