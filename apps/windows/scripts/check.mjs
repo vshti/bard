@@ -588,6 +588,7 @@ const checks = {
     };
     const sheet = page.getByRole('dialog', { name: 'Add books' });
     await page.evaluate(() => void (location.hash = '#/library'));
+    await page.getByRole('button', { name: 'Add books' }).waitFor(); // while Bard starts, nothing takes a file
     await drop();
     await sheet.getByRole('button', { name: 'Allow adding books' }).click();
     await sheet.getByRole('button', { name: 'Choose files' }).waitFor({ timeout: 60_000 });
