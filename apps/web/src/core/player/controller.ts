@@ -2105,7 +2105,9 @@ export class PlayerController {
       const rewind = rewindAmountMs(pausedMs);
       if (rewind > 0) await this.moveTo(this.rewound(rewind), this.rewoundFrom ?? this.at);
     }
-    await this.passOpening(from);
+    // Without one, no wait: the sound has to start inside the tap.
+    const passes = this.passOpening(from);
+    if (passes) await passes;
     if (callsOff !== this.callsOff) return;
     if (this.hold) return this.want({ play: true });
     if (this.incoming || bookId !== this.bookId) return; // another one was tapped
@@ -2124,11 +2126,11 @@ export class PlayerController {
   }
 
   /** Play at the start of the book begins after its opening, and a rewind from later on ends there. Who goes into it while it plays hears it. */
-  private async passOpening(cameFromMs: number): Promise<void> {
+  private passOpening(cameFromMs: number): Promise<unknown> | null {
     const { fromMs } = this.played;
-    if (fromMs === null || !this.timeline || this.currentBookMs >= fromMs) return;
-    if (this.currentBookMs >= AT_START_MS && cameFromMs < fromMs) return;
-    await this.moveTo(this.timeline.locate(fromMs), this.rewoundFrom ?? this.at, true);
+    if (fromMs === null || !this.timeline || this.currentBookMs >= fromMs) return null;
+    if (this.currentBookMs >= AT_START_MS && cameFromMs < fromMs) return null;
+    return this.moveTo(this.timeline.locate(fromMs), this.rewoundFrom ?? this.at, true);
   }
 
   /** The sound has just come to the credits. */
