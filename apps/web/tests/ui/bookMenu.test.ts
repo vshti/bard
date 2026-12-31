@@ -357,15 +357,17 @@ describe('BookMenu downloads (plan 1.2 Task 12, H3)', () => {
 
 describe('BookMenu layout (plan 1.2 Task 13, L5)', () => {
   it('shows the title once, and Details opens after the menu has gone', async () => {
-    const onClose = vi.fn(() => expect(get(detailsOf)).toBeNull());
+    location.hash = '#/library';
+    const onClose = vi.fn(() => expect(location.hash).toBe('#/library'));
     render(BookMenu, { props: { book: FILE_BOOK, onClose } });
     const nav = screen.getByRole('navigation');
     expect(nav.textContent).not.toContain(FILE_BOOK.title); // the sheet's header has it
     expect(screen.getByRole('button', { name: 'Mark finished' }).querySelector('[aria-hidden="true"]')).not.toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Details' }));
     expect(onClose).toHaveBeenCalled();
-    expect(get(detailsOf)).toBe(FILE_BOOK.id);
-    detailsOf.set(null);
+    expect(location.hash).toBe(`#/book/${FILE_BOOK.id}`);
+    expect(get(detailsOf)).toBeNull(); // the sheet is only for over the player and an open ebook
+    location.hash = '#/library';
   });
 });
 

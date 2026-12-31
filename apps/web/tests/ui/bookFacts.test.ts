@@ -1,11 +1,21 @@
 /** Plan 7: what a book's details say. */
 import { describe, expect, it } from 'vitest';
-import { fileFacts, lengthText, pathIn, relatedBooks } from '../../src/ui/bookFacts';
-import { FROST, LANTERN, nestedIndex, nestedLibrary } from './nestedFixture';
+import { fileFacts, lengthText, pathIn, placeText, relatedBooks } from '../../src/ui/bookFacts';
+import { FROST, LANTERN, nestedIndex, nestedLibrary, rec } from './nestedFixture';
 
 const facts = (...args: Parameters<typeof fileFacts>): Record<string, string> => Object.fromEntries(fileFacts(...args));
 
 describe('book facts', () => {
+  it('where the reader is: what is left for the button, how much of it, and the day it was finished', () => {
+    const { frost } = nestedIndex();
+    expect(placeText(FROST, frost, undefined)).toEqual({ left: '', text: 'Not started · 6h 10m' });
+    expect(placeText(FROST, frost, rec('frost', 11_100_000))).toEqual({ left: '3h 5m left', text: '50% of 6h 10m' });
+    expect(placeText(FROST, undefined, rec('frost', 11_100_000))).toEqual({ left: '', text: 'Started' });
+    const [day, now] = [Date.parse('2026-12-12T12:00:00') / 1000, Date.parse('2026-12-31T12:00:00')];
+    expect(placeText(FROST, frost, rec('frost', 0, true), day, now)).toEqual({ left: '', text: 'Finished December 12 · 6h 10m' });
+    expect(placeText(FROST, frost, rec('frost', 0, true))).toEqual({ left: '', text: 'Finished · 6h 10m' });
+  });
+
   it('names its files, their size and where they are, and leaves out what is not known', () => {
     const book = { ...LANTERN, parts: [{ ...LANTERN.parts[0]!, createdTime: '2026-12-05T12:00:00Z' }, { ...LANTERN.parts[0]!, name: 'b.mp3', createdTime: '2026-12-06T12:00:00Z' }] };
     expect(facts(book, nestedIndex().lantern, 'Audiobooks / The Lantern Road')).toEqual({

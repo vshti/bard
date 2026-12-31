@@ -61,6 +61,9 @@ describe('parseRoute', () => {
   it('parses setup steps and series ids', () => {
     expect(parseRoute('#/setup/folder')).toEqual({ name: 'setup', step: 'folder' });
     expect(parseRoute('#/setup')).toEqual({ name: 'setup' });
+    expect(parseRoute('#/book/a%20b')).toEqual({ name: 'book', bookId: 'a b' });
+    expect(parseRoute('#/book/abc/reading')).toEqual({ name: 'book', bookId: 'abc', page: 'reading' });
+    expect(parseRoute('#/book')).toEqual({ name: 'library' });
     expect(parseRoute('#/series/abc')).toEqual({ name: 'series', seriesId: 'abc' });
     expect(parseRoute('')).toEqual({ name: 'home' });
     expect(parseRoute('#/guide')).toEqual({ name: 'guide' });

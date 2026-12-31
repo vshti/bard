@@ -78,7 +78,7 @@ test.describe('desktop', () => {
   test('a long list scrolls inside, and Up next stays in view', async ({ page }) => {
     await page.evaluate(() => (location.hash = '#/library'));
     await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-    await page.getByRole('button', { name: /^Book 1 - Kindling/ }).click(); // has a next book
+    await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click(); // has a next book
     await expect(page.locator('.player')).toBeVisible();
     await listButton(page).click();
     await settled(page);

@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Book, IndexEntry, ProgressRecord } from '../stores/app';
-import { detailsOf, openAndShow, placeMs } from '../stores/app';
+import { openAndShow, showDetails, placeMs } from '../stores/app';
 import { isEbook } from '../../core/types';
 import { progressOf, readText } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
@@ -73,7 +73,7 @@ function listen(): Promise<void> {
 </script>
 
 {#snippet more()}
-  <button class="hero-more" onclick={() => detailsOf.set(book.id)}><Icon name="info" size={16} /> Details</button>
+  <button class="hero-more" onclick={() => showDetails(book.id)}><Icon name="info" size={16} /> Details</button>
 {/snippet}
 
 <section class={['hero', back.picture && 'pictured']} style:--shade={back.picture?.shade} aria-label={ebook ? 'Continue reading' : 'Continue listening'}>

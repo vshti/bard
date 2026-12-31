@@ -1,16 +1,13 @@
-/** Plan 9: one book's statistics, in its details. */
+/** Plan 9: one book's statistics, in its page and on their own. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
 
-const sheet = (page: Page) => page.getByRole('dialog', { name: /^(Details|Your reading)$/ });
+const sheet = (page: Page) => page.locator('.book-screen');
 async function detailsOf(page: Page, title: string): Promise<void> {
-  if (title === 'Tidewater') await page.locator('.hero').filter({ hasText: title }).getByRole('button', { name: 'Details' }).click();
-  else {
-    await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click({ button: 'right' });
-    await page.getByRole('navigation', { name: `Actions for ${title}` }).getByRole('button', { name: 'Details' }).click();
-  }
+  await page.evaluate(() => (location.hash = '#/library'));
+  await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click({ button: 'right' });
+  await page.getByRole('navigation', { name: `Actions for ${title}` }).getByRole('button', { name: 'Details' }).click();
   await expect(sheet(page)).toBeVisible();
-  await sheet(page).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
 }
 async function percents(page: Page): Promise<number[]> {
   const both = sheet(page).locator('.stat-big b');
@@ -34,19 +31,18 @@ test('a narrated ebook: how much was listened to and read, in short and in full'
 
   await short.getByRole('button', { name: 'See all' }).click();
   await expect(sheet(page).getByRole('heading', { name: 'Tidewater' })).toBeFocused();
-  await expect(sheet(page).getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(sheet(page).getByRole('button', { name: 'Finished' })).toHaveCount(0);
   for (const part of ['Time', 'A chapter takes you', 'Time of day', 'Day by day']) await expect(sheet(page).getByRole('heading', { name: part, exact: true })).toBeVisible();
   await expect(sheet(page).locator('.stat-days li')).toHaveCount(5);
   await sheet(page).getByRole('button', { name: 'Show all 9' }).click();
   await expect(sheet(page).locator('.stat-days li')).toHaveCount(9);
-  expect(await sheet(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await sheet(page).evaluate((el) => { el.style.maxHeight = 'none'; el.style.height = 'auto'; });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await page.setViewportSize({ width: page.viewportSize()!.width, height: 2200 });
   await page.screenshot({ path: `test-results/stats-full-${project.name}.png` });
 
   await page.goBack();
   await expect(short).toBeVisible();
-  await expect(sheet(page).getByRole('button', { name: 'Edit' })).toBeVisible();
+  await expect(sheet(page).getByRole('button', { name: 'Finished' })).toBeVisible();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
 });
@@ -84,14 +80,13 @@ test('an audiobook and an ebook without a voice have their time; a book never op
   await short.getByRole('button', { name: 'See all' }).click();
   await expect(sheet(page).locator('.stat-big')).toContainText('listened');
   await expect(sheet(page).locator('.stat-big b')).toHaveCount(1);
-  await sheet(page).evaluate((el) => el.scrollTo(0, 0));
   await page.screenshot({ path: `test-results/stats-audio-${project.name}.png` });
   await page.goBack();
   await expect(short).toBeVisible();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
-  await detailsOf(page, 'Book 3 - Ash');
-  await expect(sheet(page).getByRole('button', { name: 'Edit' })).toBeVisible();
+  await page.evaluate(() => (location.hash = '#/book/demo-ember-3'));
+  await expect(sheet(page).getByRole('button', { name: 'Finished' })).toBeVisible();
   await expect(short).toHaveCount(0);
 });
 
@@ -101,7 +96,7 @@ test('its statistics can be deleted, and the place in the book stays', async ({ 
   await sheet(page).getByRole('button', { name: 'See all' }).click();
   page.once('dialog', (d) => void d.accept());
   await sheet(page).getByRole('button', { name: 'Delete this book’s statistics' }).click();
-  await expect(sheet(page).getByRole('button', { name: 'Edit' })).toBeVisible();
+  await expect(sheet(page).getByRole('button', { name: 'Finished' })).toBeVisible();
   await expect(sheet(page).getByRole('region', { name: 'Your reading' })).toHaveCount(0);
 });
 

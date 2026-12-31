@@ -1,5 +1,5 @@
 /** Plan 9: what was counted on all devices, for the screens. It is read once somebody looks, and anew after each change. */
-import { readable, writable, type Readable, type Writable } from 'svelte/store';
+import { readable, type Readable } from 'svelte/store';
 import type { Marks } from '../../core/stats/marks';
 import { listsOf, type Lists } from '../../core/stats/sums';
 import { getAppContext } from './app';
@@ -33,6 +33,3 @@ export const statistics: Readable<Statistics | null> = readable<Statistics | nul
     stop();
   };
 });
-
-/** The book's sheet shows its statistics, and not its details. `isInner`: they were opened from there, so Back leads there. */
-export const statsPage: Writable<{ isInner: boolean } | null> = writable(null);
