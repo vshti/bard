@@ -69,6 +69,8 @@ import type { KeepCurrent } from '../../app/keepCurrent';
 import type { UpNextStore } from '../../core/sync/upNextStore';
 import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
+import type { SettledStore } from '../../core/sync/settledStore';
+import type { SeriesBooks } from '../../app/seriesBooks';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
@@ -152,6 +154,8 @@ const EMPTY_LIBRARY: Library = { rootId: '', books: {}, series: {}, top: [] };
 
 /** All books, the hidden ones too: what plays, downloads or keeps a place needs them. */
 export const library: Writable<Library> = writable(EMPTY_LIBRARY);
+/** The keys of what the reader said is fine in the library check-up. */
+export const settledProblems: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** The ids of the books that the listener hid. */
 export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** The library without them: whatever lists, finds or suggests books takes this one. */
@@ -456,6 +460,9 @@ export interface AppContext {
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
   hidden: HiddenStore;
+  /** What is fine in the library check-up, whatever Bard finds. */
+  settled: SettledStore;
+  seriesBooks?: SeriesBooks;
   upNext: UpNextStore;
   keepCurrent: KeepCurrent;
   sound: BookSound;

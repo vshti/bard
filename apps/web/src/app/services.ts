@@ -20,6 +20,7 @@ import { isEbook, type Overrides } from '../core/types';
 import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibrary';
 import { audioCoverId, backgroundId, detailsId, editsOfBook, splitChange, type BackgroundSide } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
+import { SERIES_BOOKS_KEY } from './seriesBooks';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { runPool } from './pool';
 import { dropUnpinned } from '../core/reading/ebookFiles';
@@ -63,7 +64,7 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 }
 
 /** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
-const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY, EXTRAS_KEY];
+const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY, EXTRAS_KEY, SERIES_BOOKS_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EXTRA_PREFIX];
 
 export interface BookMark {

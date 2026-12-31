@@ -13,6 +13,7 @@ import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
 import UpNextScreen from './ui/screens/UpNext.svelte';
 import HiddenScreen from './ui/screens/Hidden.svelte';
+import CheckupScreen from './ui/screens/Checkup.svelte';
 import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
 import GuideScreen from './ui/screens/Guide.svelte';
@@ -86,7 +87,7 @@ const SEARCH_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 /** The entry of the menu that a screen belongs to. */
 const menuName = (r: Route): Route['name'] =>
-  r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name === 'upNext' ? 'home' : r.name === 'book' ? 'library' : r.name;
+  r.name === 'folders' || r.name === 'hidden' || r.name === 'checkup' ? 'settings' : r.name === 'upNext' ? 'home' : r.name === 'book' ? 'library' : r.name;
 
 /** The phone has no entry for these; they are the Library's. */
 const OF_LIBRARY: ReadonlyArray<Route['name']> = ['finished', 'series', 'downloads'];
@@ -367,6 +368,8 @@ $effect(() => {
         <FoldersScreen />
       {:else if under.name === 'hidden'}
         <HiddenScreen />
+      {:else if under.name === 'checkup'}
+        <CheckupScreen />
       {:else}
         <SettingsScreen />
       {/if}

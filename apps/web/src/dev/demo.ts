@@ -3,7 +3,7 @@
  * Drive, in known states, with no Google account.
  *
  * Run with `pnpm -C apps/web dev:demo` and pick a scenario with
- * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away` (default `library`).
+ * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away|checkup` (default `library`).
  * Drive calls take 300 ms unless `?latency=0` (or another number of ms).
  *
  * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
@@ -39,6 +39,7 @@ import {
   buildDemoEbooks,
   buildDemoTree,
   chapterBook,
+  checkupBooks,
   DEMO_AUDIO,
   DEMO_IDS,
   emptyDemoTree,
@@ -48,8 +49,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'checkup';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'checkup'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -221,6 +222,14 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       tree.children!.push(book.node);
       bytes.set(book.audioId, book.bytes).set(book.coverId, cover);
       demoAudioByFile.set(book.audioId, 'vbr-xing.mp3');
+    }
+    if (opts.scenario === 'checkup') {
+      for (const { node, audioId, bytes: sound } of checkupBooks(audio.get('cbr-no-xing.mp3')!)) {
+        tree.children!.push(node);
+        bytes.set(audioId, sound);
+        demoAudioByFile.set(audioId, 'cbr-no-xing.mp3');
+      }
+      tree.children!.find((c) => c.id === 'demo-ember')!.children!.splice(1, 1); // book 2
     }
     walk(tree, (n) => {
       const b = bytes.get(n.id);
