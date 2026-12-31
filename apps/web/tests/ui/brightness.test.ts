@@ -6,12 +6,17 @@ import { brightness, createSlide, levelOf, lightOf, setSlidesBrightness, veilOf 
 
 beforeEach(() => brightness.set(null));
 
-it('begins only at the left, away from the top and the bottom', () => {
+it('begins only at the left or right, away from the top and the bottom', () => {
   expect(canSlideFrom(10, 400, 390, 800)).toBe(true);
+  expect(canSlideFrom(380, 400, 390, 800)).toBe(true);
   expect(canSlideFrom(100, 400, 390, 800)).toBe(false);
+  expect(canSlideFrom(290, 400, 390, 800)).toBe(false);
+  expect(canSlideFrom(-5, 400, 390, 800)).toBe(false);
+  expect(canSlideFrom(395, 400, 390, 800)).toBe(false);
   expect(canSlideFrom(10, 40, 390, 800)).toBe(false);
   expect(canSlideFrom(10, 780, 390, 800)).toBe(false);
   expect(canSlideFrom(170, 400, 1200, 800)).toBe(false);
+  expect(canSlideFrom(1030, 400, 1200, 800)).toBe(false);
 });
 
 it('never turns the screen off, and never makes a page black', () => {

@@ -911,7 +911,7 @@
     by: hand.by,
     end() {
       hand.end();
-      resting = setTimeout(() => (slides = false), 700);
+      resting = setTimeout(() => (slides = false), 150);
     },
   };
   const level = $derived($eInk ? null : $brightness);

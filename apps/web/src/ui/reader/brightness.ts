@@ -1,5 +1,5 @@
 /**
- * How bright the page is, by a finger that slides up or down on its left side. An app sets the screen itself; a web
+ * How bright the page is, by a finger that slides up or down on its left or right side. An app sets the screen itself; a web
  * page can only be drawn darker. It lasts until Bard is closed: a dark page of last night would puzzle in the sun.
  */
 import { get, writable, type Readable, type Writable } from 'svelte/store';

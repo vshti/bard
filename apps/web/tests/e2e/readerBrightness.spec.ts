@@ -1,4 +1,4 @@
-/** A finger that slides up or down on the left of a book's page, with real touches. */
+/** A finger that slides up or down on the left or right of a book's page, with real touches. */
 import { expect, test, type Page } from '@playwright/test';
 import { gotoDemo } from './helpers';
 import { openEbook, pageText, showBars, still } from './readerHelpers';
@@ -25,9 +25,10 @@ async function onAPage(page: Page): Promise<string> {
   return still(page);
 }
 
-for (const [where, x] of [['beside the text', 6], ['on the text', 60]] as const) {
+for (const [where, side] of [['beside the text', 6], ['on the text', 60], ['on the text at the right', -60], ['beside it at the right', -6]] as const) {
   test(`down is darker and up is lighter, and the page stays: ${where}`, async ({ page }) => {
     const before = await onAPage(page);
+    const x = side < 0 ? page.viewportSize()!.width + side : side;
     await slide(page, x, 300, 4, 200, async () => {
       await expect(page.locator('.reader-brightness')).toBeVisible();
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brightness-${x}.png` });
@@ -49,14 +50,14 @@ test('a swipe to the side still turns, and elsewhere or in a text that scrolls n
   const before = await onAPage(page);
   await slide(page, 60, 400, 250, 30);
   await expect.poll(() => still(page)).not.toBe(before);
-  await slide(page, 250, 300, 0, 200);
+  await slide(page, 210, 300, 0, 200);
   expect(await veil(page)).toBe(0);
 
   await showBars(page);
   await page.getByRole('button', { name: 'How the page looks' }).click();
   await page.getByRole('tab', { name: 'Page' }).click();
   await page.getByText('Scrolling', { exact: true }).click();
-  await expect(page.getByRole('switch', { name: 'Slide on the left for brightness' })).toBeDisabled();
+  await expect(page.getByRole('switch', { name: 'Slide at the sides for brightness' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await still(page).catch(() => '');
   const text = await pageText(page);
