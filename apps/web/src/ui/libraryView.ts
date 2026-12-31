@@ -103,7 +103,7 @@ export function seriesCountText(summary: { bookCount: number; childCount: number
 export interface SeriesProgress {
   total: number;
   finished: number;
-  /** The one to go on with: one that was begun, else the first that isn't finished. Missing when all are. */
+  /** The one to go on with: of those under way the one used last, else the first that isn't finished. Missing when all are. */
   current?: Book;
   /** Its number among them, from 1. */
   at: number;
@@ -114,12 +114,30 @@ export interface SeriesProgress {
   leftMs: number | null;
 }
 
+/** The books of a series, each with its other kind: the audiobook and the ebook of one number in one folder are one book. */
+function seriesPlaces(lib: Library, seriesId: string): Book[][] {
+  const places: Book[][] = [];
+  for (const book of allSeriesBooks(lib, seriesId)) {
+    const same = book.seriesIndex === null ? undefined : places.find(([b, other]) => !other && b!.seriesId === book.seriesId && b!.seriesIndex === book.seriesIndex && isEbook(b!) !== isEbook(book));
+    if (same) same.push(book);
+    else places.push([book]);
+  }
+  return places;
+}
+
 /** Where the listener is in a series, with the series inside it. */
 export function seriesProgress(state: Pick<LibraryState, 'library' | 'index' | 'progress'>, seriesId: string): SeriesProgress {
-  const books = allSeriesBooks(state.library, seriesId);
-  const open = books.filter((b) => !state.progress[b.id]?.finished);
-  const current = open.find((b) => isBegun(state.progress[b.id])) ?? open[0];
-  let part = books.length - open.length;
+  const usedAt = (b: Book): number => {
+    const rec = state.progress[b.id];
+    return isBegun(rec) ? Date.parse(rec?.listenedAt ?? rec?.updatedAt ?? '') || 1 : 0;
+  };
+  const lastUsed = (books: Book[]): Book | undefined => books.filter((b) => usedAt(b) > 0).sort((a, b) => usedAt(b) - usedAt(a))[0];
+  const places = seriesPlaces(state.library, seriesId);
+  const isDone = (place: Book[]): boolean => place.some((b) => state.progress[b.id]?.finished);
+  // Of a book in both kinds, the one that is used, else the one to hear.
+  const open = places.filter((place) => !isDone(place)).map((place) => lastUsed(place) ?? place.find((b) => !isEbook(b)) ?? place[0]!);
+  const current = lastUsed(open) ?? open[0];
+  let part = places.length - open.length;
   let leftMs: number | null = 0;
   for (const book of open) {
     const rec = state.progress[book.id];
@@ -128,12 +146,12 @@ export function seriesProgress(state: Pick<LibraryState, 'library' | 'index' | '
     leftMs = leftMs === null || isEbook(book) || totalMs <= 0 ? null : leftMs + Math.max(0, totalMs - ms);
   }
   return {
-    total: books.length,
-    finished: books.length - open.length,
+    total: places.length,
+    finished: places.length - open.length,
     current,
-    at: current ? books.indexOf(current) + 1 : books.length,
-    begun: books.some((b) => isBegun(state.progress[b.id])),
-    part: books.length > 0 ? part / books.length : 0,
+    at: current ? places.findIndex((place) => place.includes(current)) + 1 : places.length,
+    begun: places.some((place) => place.some((b) => isBegun(state.progress[b.id]))),
+    part: places.length > 0 ? part / places.length : 0,
     leftMs,
   };
 }

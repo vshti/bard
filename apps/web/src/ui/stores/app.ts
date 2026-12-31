@@ -148,6 +148,8 @@ export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<strin
 export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], ([$library, $hidden]) => withoutHidden($library, $hidden));
 /** What was hidden a moment ago, for the bar with Undo. */
 export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
+/** What was done to several books a moment ago, for the bar that says so. */
+export const severalDone: Writable<{ text: string; undo?: () => Promise<void> } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */

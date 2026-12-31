@@ -13,8 +13,11 @@
     countText,
     coverBookId = undefined,
     rows = false,
-    /** Task 16: long-press / right-click opens the series book menu. */
+    chosen = null,
+    /** A right click or the ⋮. */
     onMenu = undefined,
+    onHold = undefined,
+    onChoose = undefined,
   }: {
     id: string;
     title: string;
@@ -24,7 +27,13 @@
     coverBookId?: string;
     /** One line of a list, which says how far the listener is. */
     rows?: boolean;
+    /** Whether all its books are among the chosen ones; null while none are being chosen. */
+    chosen?: boolean | null;
     onMenu?: (id: string, el?: HTMLElement) => void;
+    /** A long press. */
+    onHold?: (id: string) => void;
+    /** A tap while books are being chosen. */
+    onChoose?: (id: string) => void;
   } = $props();
 
   const coverBook = $derived(coverBookId ? $library.books[coverBookId] : undefined);
@@ -44,14 +53,15 @@
       suppressClick = false;
       return;
     }
-    location.hash = `#/series/${id}`;
+    if (chosen !== null) onChoose?.(id);
+    else location.hash = `#/series/${id}`;
   }
 
   function pressStart(): void {
     suppressClick = false;
     pressTimer = setTimeout(() => {
       suppressClick = true;
-      onMenu?.(id);
+      onHold?.(id);
     }, 600);
   }
 
@@ -62,9 +72,12 @@
     }
   }
 
-  function menu(): void {
-    suppressClick = true;
-    onMenu?.(id, tileEl ?? undefined);
+  function menu(e: MouseEvent): void {
+    pressEnd();
+    if ('pointerType' in e && e.pointerType === 'touch') {
+      suppressClick = true;
+      onHold?.(id);
+    } else onMenu?.(id, tileEl ?? undefined);
   }
 </script>
 
@@ -81,17 +94,18 @@
     {:else}
       <span class="stack-front"></span>
     {/if}
+    {#if chosen !== null}<span class="tile-check">{#if chosen}<Icon name="check" size={16} />{/if}</span>{/if}
   </span>
 {/snippet}
 
-<div class={rows ? 'series-line' : 'tile-cell'} style:--shape={shape.toFixed(4)}>
+<div class={[rows ? 'series-line' : 'tile-cell', chosen !== null && 'choosing', chosen && 'chosen']} style:--shape={shape.toFixed(4)}>
 <button
   class={rows ? 'series-line-open' : 'tile series-tile'}
   bind:this={tileEl}
   onclick={open}
   oncontextmenu={(e) => {
     e.preventDefault();
-    menu();
+    menu(e);
   }}
   onmousedown={pressStart}
   onmouseup={pressEnd}
@@ -99,7 +113,8 @@
   ontouchstart={pressStart}
   ontouchend={pressEnd}
   ontouchmove={pressEnd}
-  aria-label={`Open series ${title}`}
+  aria-pressed={chosen ?? undefined}
+  aria-label={chosen === null ? `Open series ${title}` : `Series ${title}`}
 >
   {#if progress}
     <span class="series-line-cover">{@render stack()}</span>
@@ -114,6 +129,6 @@
     <span class="tile-sub">{countText}</span>
   {/if}
 </button>
-  <!-- Plan 10: what a long press and a right click open, in sight. -->
+  <!-- Plan 10: what a right click opens, in sight. -->
   {#if rows}{@render more()}{:else}<span class="tile-end">{@render more()}</span>{/if}
 </div>

@@ -11,7 +11,8 @@
   import PlayerMenu from './PlayerMenu.svelte';
   import BookMenu from './BookMenu.svelte';
   import BookTile from './BookTile.svelte';
-  import { seriesCountText, seriesSummary } from '../libraryView';
+  import { isSelecting, select, selection, toggleSelected } from '../stores/selection';
+  import { allSeriesBooks, seriesCountText, seriesSummary } from '../libraryView';
   import { playerLayer } from '../playerLayer';
 
   // A responsive grid of cover tiles (mockup §2). In the grouped "all" view a
@@ -44,7 +45,7 @@
   /** Of square covers, on a very wide window. */
   const MOST_IN_A_ROW = 20;
 
-  // Task 16: long-press (600 ms) or right-click opens the book/series menu.
+  // The ⋮ or a right click opens the book's or series' menu; a long press (600 ms) begins choosing several.
   let menuBook = $state<Book | null>(null);
   let menuSeries = $state<Series | null>(null);
   let anchorEl = $state<HTMLElement | null>(null);
@@ -108,7 +109,7 @@
     suppressClick = false;
     pressTimer = setTimeout(() => {
       suppressClick = true;
-      menuBook = book;
+      select([book.id]);
     }, 600);
   }
 
@@ -124,16 +125,26 @@
       suppressClick = false;
       return;
     }
-    void openBook(book);
+    if (isSelecting()) toggleSelected([book.id]);
+    else void openBook(book);
   }
 
-  function bookMenu(book: Book, el?: HTMLElement): void {
-    suppressClick = true;
+  /** `byTouch`: a long press, of which a phone may tell before the timer does. */
+  function bookMenu(book: Book, el?: HTMLElement, byTouch = false): void {
+    pressEnd();
+    if (byTouch) {
+      suppressClick = true;
+      return select([book.id]);
+    }
+    if (isSelecting()) return;
     menuBook = book;
     anchorEl = el ?? null;
   }
 
+  const idsIn = (id: string): string[] => allSeriesBooks($shownLibrary, id).map((b) => b.id);
+
   function seriesMenu(id: string, el?: HTMLElement): void {
+    if (isSelecting()) return;
     const s = $shownLibrary.series[id];
     if (s) {
       menuSeries = s;
@@ -168,6 +179,9 @@
         coverBookId={tile.coverBookId}
         {rows}
         onMenu={(id, el) => seriesMenu(id, el)}
+        chosen={$selection && idsIn(tile.id).every((id) => $selection.has(id))}
+        onHold={(id) => select(idsIn(id))}
+        onChoose={(id) => toggleSelected(idsIn(id))}
       />
     {:else}
       <BookTile
@@ -175,7 +189,8 @@
         {shape}
         note={notes?.[tile.book.id]}
         onOpen={tileClick}
-        onMenu={(book, el) => bookMenu(book, el)}
+        onMenu={bookMenu}
+        chosen={$selection && $selection.has(tile.book.id)}
         onPressStart={pressStart}
         onPressEnd={pressEnd}
       />

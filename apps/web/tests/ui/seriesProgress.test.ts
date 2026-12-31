@@ -32,4 +32,18 @@ describe('where the listener is in a series', () => {
     const { c: _, ...known } = index;
     expect(seriesProgressText(of({ a: rec('a', 0, true) }, known))).toBe('Book 2 of 3');
   });
+  it('of two under way, the one used last', () => {
+    const at = (r: ProgressRecord, listenedAt: string) => ({ ...r, listenedAt });
+    expect(of({ a: at(rec('a', HOUR), '2026-01-01T00:00:00Z'), c: at(rec('c', HOUR), '2026-02-01T00:00:00Z') }).current?.id).toBe('c');
+    expect(of({ a: at(rec('a', HOUR), '2026-03-01T00:00:00Z'), c: at(rec('c', HOUR), '2026-02-01T00:00:00Z') }).current?.id).toBe('a');
+  });
+  it('counts a book that is there to hear and to read once', () => {
+    const ebook = book('a-text', 1, { parts: [], epub: { fileId: 'a-text', name: 'a.epub', size: 1 } } as Partial<Book>);
+    const both = { ...lib, books: { ...lib.books, 'a-text': ebook }, series: { s: { ...lib.series.s!, bookIds: ['a', 'a-text', 'b', 'c'] } } } as Library;
+    const inBoth = (progress: Record<string, ProgressRecord>) => seriesProgress({ library: both, index, progress }, 's');
+    expect(seriesProgressText(inBoth({}))).toBe('3 books, not started');
+    expect(inBoth({}).current?.id).toBe('a');
+    expect(inBoth({ 'a-text': rec('a-text', HOUR) }).current?.id).toBe('a-text');
+    expect(inBoth({ 'a-text': rec('a-text', 0, true) })).toMatchObject({ total: 3, finished: 1, at: 2, current: { id: 'b' }, leftMs: 20 * HOUR });
+  });
 });

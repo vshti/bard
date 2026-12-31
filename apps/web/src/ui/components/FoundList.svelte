@@ -40,7 +40,7 @@
       {:else if hit.kind === 'mark'}
         {@render line('bookmark', hit.name, hit.where, hit.book.title)}
       {:else}
-        <CoverArt bookId={hit.book.id} title={hit.book.title} class="hit-cover" />
+        <span class="hit-icon"><CoverArt bookId={hit.book.id} title={hit.book.title} class="hit-cover" /></span>
         <span class="hit-name">{hit.book.title}{#if $indexEntries[hit.book.id]?.meta?.author}<small>{$indexEntries[hit.book.id]!.meta!.author}</small>{/if}</span>
         <span class="hit-more">{bookStatusText({ index: $indexEntries, progress: $progressByBook }, hit.book)}</span>
       {/if}
@@ -78,7 +78,6 @@
     background: var(--glass-strong);
   }
 
-  .hit :global(.hit-cover),
   .hit-icon {
     flex: none;
     display: grid;
@@ -88,7 +87,8 @@
   }
 
   .hit :global(.hit-cover) {
-    width: calc(36px * var(--shape));
+    width: calc(36px * min(1, var(--shape)));
+    height: calc(36px * min(1, var(--shape)) / var(--shape));
     border-radius: 4px;
     overflow: hidden;
   }

@@ -26,7 +26,7 @@ it('finds what another device has marked, also without having opened that book h
   expect((await b.ctx.services.everyBookmark()).length).toBe(1); // kept until Bard closes
 });
 
-it('goes to a bookmark, with a way back; the place that was left stays the stored one until then', async () => {
+it('goes to a bookmark, with a way back', async () => {
   const drive = new FakeDrive();
   const app = await bootDevice(drive, newDevice('A'));
   await openPlain(app);
@@ -34,10 +34,12 @@ it('goes to a bookmark, with a way back; the place that was left stays the store
   const at = Math.round(totalMs() * 0.2);
   const [m] = await app.ctx.services.addBookmark(BOOK, mark);
   await app.ctx.controller.seekBook(at);
+  app.player.emitState('playing');
   await openAndShow(get(library).books[BOOK]!, { as: 'listen', at: m });
   expect(get(controllerState)!.bookMs).toBe(mark);
   expect(location.hash).toBe('#/player');
   expect(get(openResult)).toBeNull();
   if (mark - at >= 60_000) expect(get(jumpOffer)).toMatchObject({ toMs: mark, backMs: at });
+  app.player.emitState('paused');
   await vi.waitFor(() => expect(remoteRecord(drive)?.bookPositionMs).toBe(mark));
 });

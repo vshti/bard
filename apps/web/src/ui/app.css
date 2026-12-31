@@ -1037,6 +1037,129 @@ input.search {
   margin-top: 6px;
 }
 
+/* While several books are being chosen. */
+.choosing :is(.tile-more, .tile-end) {
+  visibility: hidden;
+}
+
+.tile-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+}
+
+.chosen .tile-check {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-on);
+}
+
+.chosen .cover {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A long press chooses, and marks no text. */
+.tile,
+.series-line-open {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.select-bar {
+  position: fixed;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  right: calc(12px + var(--gutter, 0px) + env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  z-index: 12;
+  padding: 4px 6px 8px;
+  border: 1px solid var(--glass-border);
+  border-radius: 24px;
+  background: var(--bar);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.select-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.select-bar button {
+  border: none;
+  background: none;
+  color: var(--text);
+}
+
+.select-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.select-acts {
+  display: flex;
+}
+
+.select-acts button {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 52px;
+  padding: 6px 4px;
+  font-size: 12px;
+}
+
+.select-acts button:disabled {
+  opacity: 0.4;
+}
+
+@media (max-width: 899px) {
+  .app-shell:has(.select-bar) :is(.mini, .tabbar) {
+    visibility: hidden;
+  }
+}
+
+@media (min-width: 900px) {
+  .select-bar {
+    left: calc(var(--rail) + (100% - var(--rail)) / 2);
+    right: auto;
+    bottom: calc(108px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 4px 8px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .select-acts button {
+    flex: none;
+    flex-direction: row;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+}
+
 /* Plan 4.1 Task 6: tall covers, three beside each other on a phone. */
 .grid-tall {
   display: grid;

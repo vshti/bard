@@ -26,6 +26,8 @@ import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
 import ResetBar from './ui/components/ResetBar.svelte';
 import HiddenBar from './ui/components/HiddenBar.svelte';
+import SeveralBar from './ui/components/SeveralBar.svelte';
+import SelectionBar from './ui/components/SelectionBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
 import NextBar from './ui/components/NextBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
@@ -38,6 +40,7 @@ import PlayerBar from './ui/components/PlayerBar.svelte';
 import Icon from './ui/icons/Icon.svelte';
 import type { IconName } from './ui/icons/paths';
 import { isWide, playerChromeHidden, searchOpen } from './ui/stores/layout';
+import { selection } from './ui/stores/selection';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
@@ -323,7 +326,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><JumpBar />{#if !reading}<NextBar />{/if}</div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><JumpBar />{#if !reading}<NextBar />{/if}</div>
       {/if}
     </div>
 
@@ -367,6 +370,7 @@ $effect(() => {
       {/if}
     </div>
   {/if}
+  {#if $selection && !alone}<SelectionBar />{/if}
   {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
   {#if !booting && !bootError && route.name === 'read'}
     <!-- Late, as most starts of Bard are for listening. -->
