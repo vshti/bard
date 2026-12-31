@@ -130,6 +130,8 @@
   function sayAgain(s: Sentence): void {
     mute = false;
     chosen = s;
+    // What it can do now is under it, perhaps below the edge.
+    void tick().then(() => list?.querySelector('.said-ways')?.scrollIntoView?.({ block: 'nearest' }));
     again?.say(s).catch(() => (mute = true));
   }
 
