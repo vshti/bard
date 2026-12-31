@@ -168,8 +168,8 @@
     <ul class="dl-list">
       {#each completed as [bookId, bytes] (bookId)}
         <li class="dl-row">
-          <span class="dl-title">{titleOf(bookId)}</span>
-          <span class="dl-size">{formatBytes(bytes)}{isTextOnly(bookId) ? ' · Text only' : ''}{$keptByItself.has(bookId) ? ' · Added by Bard' : ''}</span>
+          <span class="dl-title">{titleOf(bookId)}{#if $keptByItself.has(bookId)}<small class="dl-by">Added by Bard</small>{/if}</span>
+          <span class="dl-size">{formatBytes(bytes)}{isTextOnly(bookId) ? ' · Text only' : ''}</span>
           <button
             class="dl-remove"
             aria-label={`Remove ${titleOf(bookId)}`}
@@ -208,7 +208,7 @@
     Up to five, the last used first{$platformHas.phoneSettings ? ', and only on Wi-Fi' : ''}. Bard removes them again after you finish them. What you download yourself stays.{$platformHas.phoneSettings || $platformHas.desktop ? '' : " A browser may not tell Bard whether you're on Wi-Fi or mobile data."}
   </p>
 
-  <label class="set-check dl-second">
+  <label class="set-check">
     <input
       type="checkbox"
       checked={$settings.autoDeleteFinished}

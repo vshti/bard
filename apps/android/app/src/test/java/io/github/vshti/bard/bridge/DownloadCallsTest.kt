@@ -18,6 +18,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -64,6 +65,14 @@ class DownloadCallsTest {
         shelf.put(id, listOf(part))
         shelf.loading(id, "$id-f").writeBytes(ByteArray(10))
         shelf.finish(id, part)
+    }
+
+    @Test fun oneThatNobodyAskedForSaysSo() {
+        calls.download(wok())
+        assertFalse(downloads.current!!.first.byItself)
+        calls.download(wok("words").put("byItself", true))
+        downloads.cancel("wok")
+        assertTrue(downloads.current!!.first.byItself)
     }
 
     @Test fun aBookIsAskedForWithItsFiles() {

@@ -188,6 +188,7 @@ export function createKeepCurrent(deps: {
   const stops = [
     progressByBook.subscribe(soon),
     library.subscribe(soon),
+    indexEntries.subscribe(soon), // the lengths, which come later for a book that is new here
     downloadStates.subscribe((all) => {
       for (const id of [...fresh]) if ((all[id]?.state ?? 'none') !== 'none') fresh.delete(id);
     }),

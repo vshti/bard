@@ -5468,6 +5468,12 @@ a.button.hc-main {
   font-variant-numeric: tabular-nums;
 }
 
+.dl-by {
+  display: block;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
 .dl-list {
   list-style: none;
   margin: 0 0 16px;

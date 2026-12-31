@@ -283,10 +283,10 @@
     touch-action: none;
     cursor: grab;
   }
-  .dragged {
+  .rows .dragged {
     position: relative;
     z-index: 1;
-    background: var(--glass-strong);
+    background: var(--surface-solid) linear-gradient(var(--glass-strong), var(--glass-strong)); /* the others go under it */
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   }
   .dragged .handle {
