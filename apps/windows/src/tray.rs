@@ -6,7 +6,10 @@ use crate::{
     shell::{self, Event, Shell, SleepTimer},
 };
 use std::{
-    sync::Mutex,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tauri::{
@@ -18,8 +21,10 @@ use tauri::{
 const ID: &str = "bard";
 /// The window of the small player.
 pub const PLAYER: &str = "tray";
-/// Its size, before Windows' scaling: a square, as most covers are.
-const SIZE: (f64, f64) = (340.0, 340.0);
+/// Its size, before Windows' scaling.
+const SIZE: (f64, f64) = (380.0, 184.0);
+/// What text or a choice adds to its height.
+const MORE: f64 = 124.0;
 /// Between it and the icon, and the edges of the screen.
 const GAP: i32 = 8;
 /// A click on the icon takes the focus away from the player first, which closes it: the same click doesn't open it again.
@@ -32,6 +37,25 @@ const TIMERS: [(&str, &str); 6] = [("sleep:15", "15 min"), ("sleep:30", "30 min"
 /// When the small player was closed.
 #[derive(Default)]
 struct Closed(Mutex<Option<Instant>>);
+
+/// The height the small player has now.
+#[derive(Default)]
+struct Shape {
+    tall: AtomicBool,
+    /// It grew upwards, and shrinks the same way. Not known of one that opened tall at the icon.
+    upwards: Mutex<Option<bool>>,
+}
+
+impl Shape {
+    fn kept(&self) -> (bool, Option<bool>) {
+        (self.tall.load(Ordering::Relaxed), *self.upwards.lock().unwrap())
+    }
+
+    fn size(&self, scale: f64) -> PhysicalSize<i32> {
+        let more = if self.tall.load(Ordering::Relaxed) { MORE } else { 0.0 };
+        PhysicalSize::new((SIZE.0 * scale) as i32, ((SIZE.1 + more) * scale) as i32)
+    }
+}
 
 /// What is only there with a book.
 struct ForBook {
@@ -56,6 +80,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     app.manage(book);
     app.manage(Closed::default());
+    let (tall, upwards) = app.state::<Pin>().shape();
+    app.manage(Shape { tall: tall.into(), upwards: upwards.into() });
     TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().expect("Bard's icon").clone())
         .tooltip("Bard")
@@ -142,14 +168,15 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
         window.set_size(own.1)?;
         return present(window);
     }
+    *app.state::<Shape>().upwards.lock().unwrap() = None;
     let (at, size): (PhysicalPosition<i32>, PhysicalSize<i32>) = (icon.position.to_physical(1.0), icon.size.to_physical(1.0));
     let monitor = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?);
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
-        let own = ((SIZE.0 * monitor.scale_factor()) as i32, (SIZE.1 * monitor.scale_factor()) as i32);
-        let (x, y) = beside((at.x, at.y, size.width, size.height), (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32), own);
+        let own = app.state::<Shape>().size(monitor.scale_factor());
+        let (x, y) = beside((at.x, at.y, size.width, size.height), (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32), (own.width, own.height));
         window.set_position(PhysicalPosition::new(x, y))?;
-        window.set_size(PhysicalSize::new(own.0, own.1))?;
+        window.set_size(own)?;
     }
     present(window)
 }
@@ -161,7 +188,7 @@ fn pinned_place(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result
     let middle = (f64::from(at.0) + f64::from(whole.width) / 2.0, f64::from(at.1) + f64::from(whole.height) / 2.0);
     let Some(monitor) = app.monitor_from_point(middle.0, middle.1)? else { return Ok(None) };
     let (area, scale) = (monitor.work_area(), monitor.scale_factor());
-    let own = PhysicalSize::new((SIZE.0 * scale) as i32, (SIZE.1 * scale) as i32);
+    let own = app.state::<Shape>().size(scale);
     // Around what is seen of it, Windows keeps an edge for the shadow: that may be beyond the screen.
     let edge = window.inner_position()?.x - window.outer_position()?.x;
     let (x, y) = (within(at.0 + edge, area.position.x, area.size.width as i32, own.width, 0) - edge, within(at.1, area.position.y, area.size.height as i32, own.height, 0));
@@ -227,13 +254,52 @@ fn own_handle(_: &tauri::WebviewWindow) -> isize {
     0
 }
 
+/// Asked by its page. It grows to where there is more room, so that its controls stay where they are.
+pub fn size_player(player: &tauri::WebviewWindow, tall: bool) -> tauri::Result<()> {
+    let shape = player.state::<Shape>();
+    if shape.tall.swap(tall, Ordering::Relaxed) == tall {
+        return Ok(());
+    }
+    let (at, whole, own) = (player.outer_position()?, player.outer_size()?, player.inner_size()?);
+    let new = shape.size(player.scale_factor()?);
+    let more = new.height - own.height as i32;
+    let area = player.current_monitor()?.map(|m| *m.work_area());
+    let more_above = area.is_none_or(|a| at.y - a.position.y > a.position.y + a.size.height as i32 - at.y - whole.height as i32);
+    let mut upwards = shape.upwards.lock().unwrap();
+    if tall {
+        *upwards = None;
+    }
+    let mut y = if *upwards.get_or_insert(more_above) { at.y - more } else { at.y };
+    drop(upwards);
+    if let Some(area) = area {
+        // Of what is seen: the edge for the shadow may be beyond the screen.
+        y = within(y, area.position.y, area.size.height as i32, new.height, 0);
+    }
+    place(player, (at.x, y), (whole.width as i32, whole.height as i32 + more))?;
+    keep_place(player);
+    Ok(())
+}
+
+/// Both at once: one after the other would be seen. Of the whole window, with its edge.
+#[cfg(windows)]
+fn place(window: &tauri::WebviewWindow, at: (i32, i32), size: (i32, i32)) -> tauri::Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
+    // SAFETY: Bard's own window.
+    unsafe { SetWindowPos(window.hwnd()?, None, at.0, at.1, size.0, size.1, SWP_NOZORDER | SWP_NOACTIVATE) }.map_err(|e| tauri::Error::Io(std::io::Error::other(e)))
+}
+
+#[cfg(not(windows))]
+fn place(_: &tauri::WebviewWindow, _: (i32, i32), _: (i32, i32)) -> tauri::Result<()> {
+    Ok(())
+}
+
 /// Of a pinned one.
 fn keep_place(player: &tauri::WebviewWindow) {
     if player.is_minimized().unwrap_or(true) {
         return;
     }
     if let Ok(at) = player.outer_position()
-        && let Err(e) = player.state::<Pin>().moved_to((at.x, at.y))
+        && let Err(e) = player.state::<Pin>().moved_to((at.x, at.y), player.state::<Shape>().kept())
     {
         eprintln!("the small player's place isn't kept: {e}");
     }

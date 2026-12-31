@@ -1,13 +1,17 @@
 /** Plan 2.3: what a small player outside the page shows of the open book, and what it can ask for. */
-import { derived, get, type Readable } from 'svelte/store';
+import { derived, get, writable, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayLines, TrayNow } from '../platform/types';
-import { trayLines } from './trayLines';
+import { trayLines, type TrayWords } from './trayLines';
 import { chapterBounds } from './progress';
-import { animatedPlayer, playerBackground, trayText } from './stores/playerPrefs';
+import { playerBackground, trayText } from './stores/playerPrefs';
 import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, settings, type AppContext } from './stores/app';
 
+/** The small player shows what was just said. */
+const saidOpen = writable(false);
+const mute = writable(false);
+
 /** Null: no book is open. */
-export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'background' | 'animated'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings, hiddenBooks], ([st, lib, entries, covers, set, hidden]) => {
+export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'said' | 'background'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings, hiddenBooks], ([st, lib, entries, covers, set, hidden]) => {
   const book = st?.bookId && (st.playing || !hidden.has(st.bookId)) ? lib.books[st.bookId] : undefined;
   if (!st || !book) return null;
   const chapters = entries[book.id]?.chapters ?? [];
@@ -15,6 +19,7 @@ export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'background' | 
   return {
     bookId: book.id,
     title: book.title,
+    author: entries[book.id]?.meta?.author ?? '',
     chapter: chapters[st.chapterIndex]?.title ?? '',
     cover: covers[heardCover(covers, book.id)] ?? null,
     startMs,
@@ -29,16 +34,33 @@ export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'background' | 
   };
 });
 
-export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading'>): Readable<TrayNow | null> => {
+export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAgain'>): Readable<TrayNow | null> => {
   const all = trayLines(ctx);
   // No words are fetched for a player that shows none.
-  const lines = derived(trayText, (text, set: (l: TrayLines | null) => void) => (text === 'none' ? set(null) : all.subscribe(set)), null);
-  return derived([trayBook, lines, trayText, playerBackground, animatedPlayer], ([book, lines, text, background, animated]) =>
-    book && { ...book, text: ctx.reading.heard(book.bookId) ? text : null, lines, background, animated });
+  const wanted = derived([trayText, saidOpen], ([text, open]) => open || text !== 'none');
+  const words = derived(wanted, (on, set: (w: TrayWords | null) => void) => (on ? all.subscribe(set) : set(null)), null);
+  return derived([trayBook, words, trayText, saidOpen, ctx.sayAgain.saying, mute, playerBackground], ([book, words, text, open, saying, mute, background]) => {
+    if (!book) return null;
+    const narrated = !!ctx.reading.heard(book.bookId);
+    const { said: sentences = [], failed = false, ...lines } = words ?? {};
+    return {
+      ...book,
+      text: narrated ? text : null,
+      lines: words && text !== 'none' ? (lines as TrayLines) : null,
+      said: narrated && open ? { sentences, saying, mute, failed } : null,
+      background,
+    };
+  });
 };
 
-export function doForTray({ controller, jumps }: Pick<AppContext, 'controller' | 'jumps'>, ask: TrayAsk): void {
+export function doForTray({ controller, jumps, reading, sayAgain }: Pick<AppContext, 'controller' | 'jumps' | 'reading' | 'sayAgain'>, ask: TrayAsk): void {
   if (ask.do === 'text') return trayText.set(ask.show);
+  if (ask.do === 'said') {
+    mute.set(false);
+    saidOpen.set(ask.open);
+    if (!ask.open) sayAgain.stop();
+    return;
+  }
   const st = get(controllerState);
   if (!st?.bookId || st.awaitingDecision) return;
   const { skipBackMs, skipForwardMs } = get(settings);
@@ -47,6 +69,11 @@ export function doForTray({ controller, jumps }: Pick<AppContext, 'controller' |
     case 'back': return void controller.skip(-skipBackMs);
     case 'forward': return void controller.skip(skipForwardMs);
     case 'seek': return void (ask.bookId === st.bookId && jumps.by(() => controller.seekBook(ask.bookMs)));
+    case 'again': {
+      const s = ask.bookId === st.bookId ? reading.heard(ask.bookId)?.sentence(ask.index) : undefined;
+      mute.set(false);
+      return void (s && sayAgain.say(s).catch(() => mute.set(true)));
+    }
     case 'sleep': return controller.setSleepTimer(ask.timer);
   }
 }

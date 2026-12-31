@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { straight } from '../fakes/services';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 import { doForTray, trayNow as nowOf } from '../../src/ui/tray';
 import { serveTray } from '../../src/platform/tauri/tray/line';
 import TrayPlayer from '../../src/platform/tauri/tray/TrayPlayer.svelte';
@@ -27,7 +27,8 @@ class FakeLine {
 }
 
 const controller = { togglePlay: vi.fn(async () => {}), skip: vi.fn(async () => {}), seekBook: vi.fn(async () => {}), setSleepTimer: vi.fn(), exactly: () => ({ partIndex: 0, offsetMs: (get(controllerState)?.bookMs ?? 0) }) };
-const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}), pinned: vi.fn(async () => false), setPinned: vi.fn(async (_: boolean) => {}) };
+const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}), pinned: vi.fn(async () => false), setPinned: vi.fn(async (_: boolean) => {}), sizePlayer: vi.fn(async (_: boolean) => {}) };
+const sayAgain = { saying: writable<number | null>(null), say: vi.fn(async (_: unknown) => {}), stop: vi.fn() };
 const play = (over: object = {}) =>
   controllerState.set({ bookId: 'b', bookMs: 130_000, totalMs: 300_000, chapterIndex: 1, playing: true, speed: 1, sleep: null, sleepRemainingMs: null, awaitingDecision: false, ...over } as never);
 let stop: () => void;
@@ -46,8 +47,8 @@ beforeEach(() => {
   settings.set({ ...DEFAULT_SETTINGS, skipBackMs: 10_000, skipForwardMs: 30_000 });
   controllerState.set(null);
   trayText.set('three');
-  trayNow = nowOf({ controller, reading } as never);
-  stop = serveTray(trayNow, (ask) => doForTray({ controller, jumps: straight } as never, ask));
+  trayNow = nowOf({ controller, reading, sayAgain } as never);
+  stop = serveTray(trayNow, (ask) => doForTray({ controller, jumps: straight, reading, sayAgain } as never, ask));
 });
 afterEach(() => {
   cleanup();
@@ -214,26 +215,27 @@ it('shows the current sentence alone, or no text at all and then fetches none', 
   await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
   await fireEvent.click(screen.getByRole('button', { name: /^Audiobook only/ }));
   await vi.waitFor(() => expect(container.querySelector('.lines')).toBeNull());
-  expect(container.querySelector('.listen')).toBeTruthy();
+  expect(shell.sizePlayer.mock.calls).toEqual([[true], [false]]);
   expect(get(trayText)).toBe('none');
   play({ bookMs: 90_000 });
   await tick();
   expect(reading.wordsOf).toHaveBeenCalledOnce();
 });
 
-it('a book of sound alone looks as the Listen screen does, with nothing to choose', async () => {
+it('a book of sound alone has a low player, with no text to choose or to hear again', async () => {
   play();
-  const { container } = render(TrayPlayer, { shell });
+  render(TrayPlayer, { shell });
   await screen.findByText('Emma');
-  expect(container.querySelector('.listen')).toBeTruthy();
+  expect(shell.sizePlayer.mock.calls).toEqual([[false]]);
   expect(screen.queryByRole('button', { name: 'Text in this player' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'What did they just say?' })).toBeNull();
 });
 
 it('pinned, it can be dragged by the line at its side, and closed', async () => {
   play();
   const { container } = render(TrayPlayer, { shell });
   await screen.findByText('Emma');
-  expect(container.querySelector('.grip')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Pin', pressed: false }));
   expect(shell.setPinned).toHaveBeenCalledExactlyOnceWith(true);
   await screen.findByRole('button', { name: 'Pin', pressed: true });
@@ -262,13 +264,58 @@ it('left open, a choice goes with the book it was for', async () => {
   expect(await screen.findByRole('button', { name: 'Pin' })).toBeTruthy();
 });
 
-it('without text the cover fills the player, and gives way to a choice', async () => {
+it('shows the cover whole beside the title, and dimmed behind; a choice leaves the controls', async () => {
   coverUrls.set({ b: 'blob:cover' });
   play();
   const { container } = render(TrayPlayer, { shell });
   await screen.findByText('Emma');
-  expect(container.querySelector('main.art > img.cover')?.getAttribute('src')).toBe('blob:cover');
-  await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
-  expect(container.querySelector('main.art')).toBeNull();
+  expect([...container.querySelectorAll('img')].map((i) => [i.className.includes('behind'), i.getAttribute('src')])).toEqual([[true, 'blob:cover'], [false, 'blob:cover']]);
+  await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer', expanded: false }));
+  expect(shell.sizePlayer).toHaveBeenLastCalledWith(true);
+  expect(screen.queryByText('Emma')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
+  expect(screen.getByRole('slider')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer', expanded: true }));
+  expect(await screen.findByText('Emma')).toBeTruthy();
   coverUrls.set({});
+});
+
+it('text that is turned on does not make it low first', async () => {
+  trayText.set('none');
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  render(TrayPlayer, { shell });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: /^Three lines/ }));
+  await screen.findByText('Line 5.');
+  expect(shell.sizePlayer.mock.calls).toEqual([[false], [true]]);
+});
+
+it('says again what was just said, also when it shows no text, and is still when that closes', async () => {
+  trayText.set('none');
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 20_500 });
+  const { container } = render(TrayPlayer, { shell });
+  const button = await screen.findByRole('button', { name: 'What did they just say?' });
+  expect(reading.wordsOf).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  expect((await screen.findByRole('button', { name: 'Line 20.' })).getAttribute('aria-current')).toBe('true');
+  expect([...container.querySelectorAll('.sentences button')].map((b) => b.textContent)).toEqual([14, 15, 16, 17, 18, 19, 20].map((n) => `Line ${n}.`));
+  // It goes along, and what is there stays.
+  play({ bookMs: 21_500 });
+  await screen.findByRole('button', { name: 'Line 21.' });
+  expect(screen.getByRole('button', { name: 'Line 14.' })).toBeTruthy();
+  sayAgain.say.mockRejectedValueOnce(new Error('offline'));
+  await fireEvent.click(screen.getByRole('button', { name: 'Line 18.' }));
+  expect(sayAgain.say).toHaveBeenCalledExactlyOnceWith(sentence(18));
+  await screen.findByText("This sentence can't be played right now");
+  await fireEvent.click(screen.getByRole('button', { name: 'Line 19.' }));
+  sayAgain.saying.set(19);
+  await vi.waitFor(() => expect(container.querySelector('.saying')?.textContent).toBe('Line 19.'));
+  expect(screen.queryByText("This sentence can't be played right now")).toBeNull();
+  await fireEvent.keyDown(window, { key: 'Escape' });
+  expect(sayAgain.stop).toHaveBeenCalledOnce();
+  expect(await screen.findByText('Emma')).toBeTruthy();
+  expect(container.querySelector('.lines')).toBeNull();
+  sayAgain.saying.set(null);
 });

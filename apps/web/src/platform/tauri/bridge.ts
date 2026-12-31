@@ -47,6 +47,8 @@ export interface Shell {
   /** The small player stays when something else is clicked, and opens where it was left. */
   pinned(): Promise<boolean>;
   setPinned(on: boolean): Promise<void>;
+  /** The small player has room for text or a choice above its controls. */
+  sizePlayer(tall: boolean): Promise<void>;
   habits(): Promise<Habits>;
   setKeepInTray(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;
@@ -81,6 +83,7 @@ export const shell: Shell = {
   showBard: () => invoke('show_bard'),
   pinned: () => invoke('pinned'),
   setPinned: (on) => invoke('set_pinned', { on }),
+  sizePlayer: (tall) => invoke('size_player', { tall }),
   habits: () => invoke('habits'),
   setKeepInTray: (on) => invoke('set_keep_in_tray', { on }),
   setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),

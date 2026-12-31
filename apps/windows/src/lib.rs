@@ -185,6 +185,7 @@ pub fn run() {
             shell::habits,
             shell::pinned,
             shell::set_pinned,
+            shell::size_player,
             shell::set_keep_in_tray,
             shell::set_start_with_windows,
             shell::downloads_folder,

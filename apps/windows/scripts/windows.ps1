@@ -38,7 +38,7 @@ public class Win {
         var t = new StringBuilder(200); var c = new StringBuilder(200);
         Box b; GetWindowRect(h, out b);
         GetWindowText(h, t, 200); GetClassName(h, c, 200);
-        all.Add(new object[] { h.ToInt64(), t.ToString(), c.ToString(), IsWindowVisible(h), b.Left, b.Top });
+        all.Add(new object[] { h.ToInt64(), t.ToString(), c.ToString(), IsWindowVisible(h), b.Left, b.Top, b.Bottom });
       }
       return true;
     }, IntPtr.Zero);
@@ -46,7 +46,7 @@ public class Win {
   }
 }
 '@
-function Look { @([Win]::Of($Id) | ForEach-Object { [pscustomobject]@{ handle = $_[0]; title = $_[1]; class = $_[2]; visible = $_[3]; x = $_[4]; y = $_[5] } }) }
+function Look { @([Win]::Of($Id) | ForEach-Object { [pscustomobject]@{ handle = $_[0]; title = $_[1]; class = $_[2]; visible = $_[3]; x = $_[4]; y = $_[5]; bottom = $_[6] } }) }
 $all = @(Look)
 if ($Close) { $all | Where-Object { $_.title -eq $Title -and $_.visible } | ForEach-Object { [Win]::Close($_.handle) } }
 if ($Right -or $Down) {
