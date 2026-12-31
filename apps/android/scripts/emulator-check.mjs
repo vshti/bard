@@ -744,13 +744,18 @@ async function pushes(all) {
 /** To and fro for most of a second. */
 const shake = () => pushes(Array.from({ length: 6 }, () => [[35, 60], [0, 60]]).flat());
 
-/** How often the phone felt the start of a hard push lately, as Android's own list of the last events of its sensors has it. */
+/**
+ * How often the phone felt the start of a hard push lately, as Android's own list of the last events of its sensors has
+ * it. A slow emulator passes some on in a bunch: as Bard does, this counts only those that are 80 ms apart, and 800 ms at most in all.
+ */
 async function felt() {
   const lists = (await shell('dumpsys sensorservice')).split(/\n(?=[^\n]*last \d+ events)/);
   writeFileSync(join(LOGS, 'shake.sensors.txt'), lists.slice(1).join('\n'));
   return Math.max(0, ...lists.map((list) => {
-    const hard = [...list.matchAll(/ts=[\d.]+[^)]*\)\s*(-?[\d.]+),/g)].map(([, x]) => Number(x) > 25);
-    return hard.filter((is, n) => is && !hard[n - 1]).length;
+    const all = [...list.matchAll(/ts=([\d.]+)[^)]*\)\s*(-?[\d.]+),/g)].map(([, at, x]) => ({ ms: Number(at) * SECOND, hard: Number(x) > 25 }));
+    const swings = [];
+    for (const [n, { ms, hard }] of all.entries()) if (hard && !all[n - 1]?.hard && !(ms - swings.at(-1) < 80)) swings.push(ms);
+    return Math.max(0, ...swings.map((from) => swings.filter((ms) => ms >= from && ms - from <= 800).length));
   }));
 }
 
@@ -766,7 +771,7 @@ async function shakeWell(note) {
     await sleep(SECOND);
     if ((await sleepEnds()) !== before) return;
     expect(swings < 4, `the phone felt ${swings} swings, and Bard did nothing`);
-    expect(tries < 4, `the emulator passed on no shake in ${tries} tries (shake.sensors.txt)`);
+    expect(tries < 8, `the emulator passed on no shake in ${tries} tries (shake.sensors.txt)`);
     note(`the phone felt only ${swings} swings of a shake: once more`);
     await sleep(2 * SECOND);
   }

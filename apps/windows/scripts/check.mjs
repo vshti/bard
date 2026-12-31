@@ -165,9 +165,9 @@ const playButton = () => page.locator('.player .ctl-play').getAttribute('aria-la
 const plays = () => until('it plays', async () => (await playButton()) === 'Pause');
 const stops = () => until('it stops', async () => (await playButton()) === 'Play');
 
-async function openLantern() {
+async function openBook(book = /^The Lantern Road,/) {
   await page.evaluate(() => (location.hash = '#/library'));
-  await page.getByRole('button', { name: /^The Lantern Road,/ }).first().click();
+  await page.getByRole('button', { name: book }).first().click();
   await page.locator('.app-shell.player-open').waitFor();
 }
 
@@ -214,7 +214,7 @@ const checks = {
     await page.getByRole('button', { name: /^The Lantern Road,/ }).first().waitFor();
   },
   async 'a book plays, and goes on in time'() {
-    await openLantern();
+    await openBook();
     await plays();
     const [from, began] = [await place(), Date.now()];
     await sleep(6_000);
@@ -418,7 +418,7 @@ const checks = {
     await small.getByRole('button', { name: 'Play', exact: true }).click();
     await plays();
     await small.getByRole('button', { name: 'Open Bard' }).click();
-    await openLantern();
+    await openBook();
     await plays();
   },
   async 'quitting keeps the place, and the next start is still signed in'() {
@@ -429,7 +429,7 @@ const checks = {
     const left = await place();
     await quit();
     await start();
-    await openLantern();
+    await openBook();
     await until('the book is open', async () => (await place()) > 0);
     const now = await place();
     expect(now >= left - 3 && now <= left + 6, `left at ${left} s, now at ${now} s`);
@@ -480,16 +480,15 @@ const checks = {
   },
   ...(NEWER && {
     async 'Bard updates itself, starts again, and keeps the sign-in and the place'() {
-      await openLantern();
-      await plays();
-      await sleep(3_000);
+      const SALT = /^Salt and Starlight,/; // the other one has been heard to its end by now
       const file = readFileSync(NEWER);
       offer = { version: NEWER_VERSION, file, signature: signatureOf(demoKey, NEWER_VERSION, 'setup.exe', file) };
       const was = await invoke('version');
       expect(was !== NEWER_VERSION, `it is ${was} already`);
       await page.reload(); // forgets the update that failed
-      await openLantern();
+      await openBook(SALT);
       await plays();
+      await sleep(3_000);
       const from = await place();
       await findUpdate();
       await updateRow().getByRole('button', { name: 'Update', exact: true }).click();
@@ -503,7 +502,7 @@ const checks = {
       await start();
       const is = await invoke('version');
       expect(is === NEWER_VERSION, `it is ${is} now`);
-      await openLantern();
+      await openBook(SALT);
       await plays();
       expect(Math.abs((await place()) - from) < 30, `it goes on at ${await place()} s, after ${from} s`);
       offer = null;

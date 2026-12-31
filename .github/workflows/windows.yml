@@ -11,7 +11,7 @@ on:
         type: boolean
         default: false
       update:
-        description: 'Try a real update of the demo app too'
+        description: 'Try a real update of the demo app, and nothing else'
         type: boolean
         default: false
   pull_request:
@@ -41,6 +41,7 @@ env:
 
 jobs:
   check:
+    if: ${{ !inputs.update }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -126,6 +127,7 @@ jobs:
           tar -czf ../left.tgz . && { echo '-----BEGIN BARD LOGS-----'; base64 -w 4000 ../left.tgz; echo '-----END BARD LOGS-----'; }
 
   installer:
+    if: ${{ !inputs.update }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
