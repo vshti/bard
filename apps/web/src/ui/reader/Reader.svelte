@@ -26,7 +26,7 @@
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition, bookUnits, placeAt } from './position';
-  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, noteUse, progressByBook, statusOf, type Bookmark } from '../stores/app';
+  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, markToShow, noteUse, progressByBook, statusOf, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
@@ -317,6 +317,7 @@
     const uncovered = openLayer(close); // below all that opens in it
     return () => {
       gone = true;
+      if ($markToShow?.bookId === bookId) markToShow.set(null); // not at another time
       uncovered();
       ctx.systemBarsOver?.(get(appDark));
       if (bars) ctx.hideSystemBars?.(false);
@@ -1080,6 +1081,16 @@
 
   const placeOfMark = (m: Bookmark): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
   /** By their place in the text: what they say of the whole book may come from before it was counted. */
+  // Chosen in the search from anywhere: a jump like one from the list, once the first page is there.
+  $effect(() => {
+    const asked = $markToShow;
+    if (!opened || asked?.bookId !== bookId) return;
+    void ready.then(() => {
+      if (gone || !opened || get(markToShow) !== asked) return;
+      markToShow.set(null);
+      void jump(placeOfMark(asked.mark), { isMark: true });
+    });
+  });
   const marks = $derived.by((): Bookmark[] => {
     if (!opened) return [];
     const placed = unsorted.map((m) => ({ m, p: placeOfMark(m) }));

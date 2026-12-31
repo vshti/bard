@@ -36,8 +36,8 @@ import {
   type LibraryChoice,
   type ReadingStatus,
 } from '../libraryChoice';
-import { libraryChoice, librarySort } from '../stores/libraryChoice';
-import { isWide } from '../stores/layout';
+import { libraryChoice, librarySearch, librarySort } from '../stores/libraryChoice';
+import { isWide, searchOpen } from '../stores/layout';
 import { saidOf } from '../bookFacts';
 import { homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
@@ -65,7 +65,6 @@ const STATUSES: Record<ReadingStatus, string> = {
   stopped: 'Did not finish',
 };
 
-let query = $state('');
 let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 let refreshing = $state(false);
 
@@ -78,7 +77,7 @@ let ofLink = $state<LibraryChoice | null>(null);
 $effect.pre(() => {
   const status = linked;
   ofLink = status ? { ...EVERYTHING, status } : null;
-  if (status) query = '';
+  if (status) librarySearch.set('');
 });
 // Home and Library are one component that stays: what was open there isn't here.
 $effect.pre(() => {
@@ -125,13 +124,13 @@ const showHero = $derived(isHome);
 const cont = $derived(showHero ? continueBook(libState) : undefined);
 const contEntry = $derived(cont ? $indexEntries[cont.id] : undefined);
 const contRecord = $derived(cont ? $progressByBook[cont.id] : undefined);
-const visible = $derived(chosenBooks(libState, choice, query, $librarySort));
+const visible = $derived(chosenBooks(libState, choice, $librarySearch, $librarySort));
 const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library }).filter((id) => !$hiddenBooks.has(id)) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
 const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id])));
 const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library) : []);
-const seriesIds = $derived(choice.series ? chosenSeries(libState, choice, query) : undefined);
+const seriesIds = $derived(choice.series ? chosenSeries(libState, choice, $librarySearch) : undefined);
 const counted = (n: number, what: string): string => `${n} ${what}`;
 const result = $derived(seriesIds ? counted(seriesIds.length, 'series') : counted(visible.length, visible.length === 1 ? 'book' : 'books'));
 const sortName = $derived.by(() => {
@@ -170,6 +169,7 @@ onMount(() => {
   return () => {
     window.removeEventListener('online', updateOnline);
     window.removeEventListener('offline', updateOnline);
+    librarySearch.set('');
   };
 });
 
@@ -243,7 +243,12 @@ async function forget(id: string): Promise<void> {
     {/if}
     {#if busy}
       <!-- Plan 1.2 Task 8: out of the flow, so the refresh finishing never shifts the page. -->
-      <p class="refresh-pill" role="status">Refreshing…</p>
+      <p class={['refresh-pill', played && !$isWide && 'beside']} role="status">Refreshing…</p>
+    {/if}
+
+    {#if played && !$isWide}
+      <!-- A wide window has it in the menu, and the rest of the Library its own field. -->
+      <button class="home-search" aria-label="Search" aria-haspopup="dialog" onclick={() => searchOpen.set(true)}><Icon name="search" size={20} /></button>
     {/if}
 
     {#if showHero && cont}
@@ -279,7 +284,7 @@ async function forget(id: string): Promise<void> {
       {#if !isHome}<LibraryHead current="books" title={mode === 'finished' ? 'Finished' : 'Library'} />{/if}
       <div class="search-row">
         <label class="visually-hidden" for="library-search">Search books</label>
-        <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
+        <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={$librarySearch} />
         <button class="chip" bind:this={filterButton} onclick={() => (sheetOpen = true)} aria-haspopup="dialog" aria-label="Sort and filter"><Icon name="sliders" size={18} /></button>
         <button class="chip refresh" onclick={refresh} disabled={refreshing} aria-label="Refresh library"><Icon name="refresh" size={18} /></button>
       </div>
@@ -332,7 +337,7 @@ async function forget(id: string): Promise<void> {
       {#if seriesIds}
         <CoverGrid {seriesIds} />
       {:else}
-        <CoverGrid books={visible} shape={choice.kind === 'ebooks' || choice.kind === 'narrated' ? 'tall' : 'own'} grouped={!filtered && $librarySort.by === 'library' && query.trim() === ''} />
+        <CoverGrid books={visible} shape={choice.kind === 'ebooks' || choice.kind === 'narrated' ? 'tall' : 'own'} grouped={!filtered && $librarySort.by === 'library' && $librarySearch.trim() === ''} />
       {/if}
     {/if}
 

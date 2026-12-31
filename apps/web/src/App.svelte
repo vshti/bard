@@ -33,10 +33,11 @@ import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
 import TabBar from './ui/components/TabBar.svelte';
 import TitleBar from './ui/components/TitleBar.svelte';
+import SearchPanel from './ui/components/SearchPanel.svelte';
 import PlayerBar from './ui/components/PlayerBar.svelte';
 import Icon from './ui/icons/Icon.svelte';
 import type { IconName } from './ui/icons/paths';
-import { isWide, playerChromeHidden } from './ui/stores/layout';
+import { isWide, playerChromeHidden, searchOpen } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
@@ -70,6 +71,8 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
   { href: '#/finished', name: 'finished', label: 'Finished', icon: 'finished' },
   { href: '#/settings', name: 'settings', label: 'Settings', icon: 'settings' },
 ];
+
+const SEARCH_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 /** The entry of the menu that a screen belongs to. */
 const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name);
@@ -266,6 +269,12 @@ $effect(() => {
        hidden. Opacity-only (see .chrome-hidden in app.css) — no layout shift. -->
   <nav inert={reading} class={['sidebar', $phase === 'open' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
     <span class="logo"><BardMark /><span class="nav-label">{APP_NAME}</span></span>
+    <!-- The Windows app has it in its title bar. -->
+    {#if !$desktop}
+      <button class="nav-item" aria-label="Search" aria-haspopup="dialog" onclick={() => searchOpen.set(true)}>
+        <Icon name="search" size={20} /><span class="nav-label">Search <kbd>{SEARCH_KEYS}</kbd></span>
+      </button>
+    {/if}
     {#each NAV_ITEMS.filter((i) => i.name !== 'downloads' || $platformHas.downloads) as item (item.href)}
       <a
         href={item.href}
@@ -371,6 +380,7 @@ $effect(() => {
       </div>
     {/await}
   {/if}
+  {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
   <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
   <!-- A phone brings the new version of an app by itself. -->

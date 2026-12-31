@@ -8,7 +8,7 @@ import { isEbook, type Book, type EpubFile, type Library, type Series } from '..
 import { naturalCompare } from '../core/library/naturalSort';
 import type { IndexEntry } from '../core/library/index';
 import type { Place } from '../core/sync/place';
-import type { ProgressRecord } from '../core/sync/records';
+import type { Bookmark, ProgressRecord } from '../core/sync/records';
 import type { AudioFile } from '../core/reading/narration';
 import { chapterFileId } from '../core/reading/units';
 import type { PlaySource } from '../platform/types';
@@ -282,27 +282,68 @@ export function filterSeries(state: LibraryState, query: string, counts?: (book:
     .map((s) => s.id);
 }
 
-/** Plan 2.3: what the search of the title bar offers: names that hold the words first. Without words, what was played last. */
-export function quickSearch(state: LibraryState, query: string): { series: string[]; books: Book[] } {
+/**
+ * What the search from anywhere offers: names that hold the words first. Without words, what was played last. `more`:
+ * how many books there are in all when these are only some.
+ */
+export function quickSearch(state: LibraryState, query: string): { series: string[]; authors: Array<{ name: string; count: number }>; books: Book[]; more?: number } {
   const q = query.trim().toLowerCase();
   if (!q) {
     const played = Object.values(state.progress).filter((r) => isInUse(state, r) && !isReset(r));
     played.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
-    return { series: [], books: played.slice(0, 6).map((r) => state.library.books[r.bookId]!) };
+    return { series: [], authors: [], books: played.slice(0, 6).map((r) => state.library.books[r.bookId]!) };
   }
   const byName = (name: string): number => {
     const at = name.toLowerCase().indexOf(q);
     return at === 0 ? 0 : at > 0 ? 1 : 2;
   };
+  const books = filterBooks(state, q).sort((a, b) => byName(a.title) - byName(b.title));
+  const written = new Map<string, { name: string; count: number }>();
+  for (const id of Object.keys(state.library.books)) {
+    const name = state.index[id]?.meta?.author?.trim();
+    if (!name || byName(name) === 2) continue;
+    const same = written.get(name.toLowerCase());
+    if (same) same.count++;
+    else written.set(name.toLowerCase(), { name, count: 1 });
+  }
   return {
     // A series by its own name only: its books are listed below.
     series: filterSeries(state, q)
       .filter((id) => byName(state.library.series[id]!.title) < 2)
       .slice(0, 4),
-    books: filterBooks(state, q)
-      .sort((a, b) => byName(a.title) - byName(b.title))
-      .slice(0, 8),
+    authors: [...written.values()].sort((a, b) => byName(a.name) - byName(b.name) || b.count - a.count).slice(0, 3),
+    books: books.slice(0, MOST_BOOKS),
+    ...(books.length > MOST_BOOKS ? { more: books.length } : {}),
   };
+}
+const MOST_BOOKS = 8;
+
+export interface MarkHit {
+  book: Book;
+  mark: Bookmark;
+  name: string;
+  /** Its time in what is listened to; '' for a page. */
+  where: string;
+}
+
+/** Bookmarks by their note or name, or by the chapter they are in. The newest first. */
+export function bookmarkHits(state: Pick<LibraryState, 'library' | 'index'>, marks: Array<{ bookId: string; mark: Bookmark }>, query: string): MarkHit[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const out: MarkHit[] = [];
+  for (const { bookId, mark } of [...marks].sort((a, b) => (a.mark.createdAt < b.mark.createdAt ? 1 : -1))) {
+    const book = state.library.books[bookId];
+    if (!book) continue;
+    const entry = state.index[bookId];
+    const ms = isEbook(book) ? null : placeMs(mark, entry?.parts);
+    const chapter = ms === null ? '' : (entry?.chapters.filter((c) => c.startMs <= ms).at(-1)?.title ?? '');
+    const own = mark.note || mark.name || '';
+    if (![own, chapter].some((t) => t.toLowerCase().includes(q))) continue;
+    const time = ms === null ? '' : formatClock(ms);
+    out.push({ book, mark, name: own || chapter, where: own && chapter ? `${chapter}, ${time}` : time });
+    if (out.length === 6) break;
+  }
+  return out;
 }
 
 /** Whether anything of the book was heard or read, and not reset since. */

@@ -253,6 +253,12 @@ button:is(.nav-item, .tab) {
   color: rgba(242, 240, 250, 0.85);
 }
 
+.nav-label kbd {
+  margin-left: 6px;
+  color: var(--text-dim);
+  font: inherit;
+}
+
 .nav-label {
   position: absolute;
   left: calc(100% + 6px);
@@ -823,6 +829,38 @@ input.search {
   .chips .chip {
     flex: none;
   }
+}
+
+/* The search from anywhere, on a phone. */
+:is(.library-head button, .home-search) {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text);
+}
+
+.library-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.home-search {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  z-index: 2;
+  background: rgb(10 10 12 / 0.35); /* also over a pale picture */
+  color: #fff;
+}
+
+.refresh-pill.beside {
+  right: 56px;
 }
 
 /* The parts of the Library on a phone. */
