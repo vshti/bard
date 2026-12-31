@@ -52,6 +52,16 @@ describe('a status', () => {
     expect(reads()).toMatchObject([{ started_at: '2026-12-20', finished_at: null, edition_id: 1012 }]);
   });
 
+  test('takes the stars, and changes them later without a new reading', async () => {
+    await putShelf(ask, 7, match, { status: READ, finishedOn: '2026-12-30', rating: 4.5 });
+    expect(site.entries).toMatchObject([{ status_id: READ, rating: 4.5 }]);
+    const entry = await putShelf(ask, 7, match, { status: READ, finishedOn: '2026-12-30', rating: 3 });
+    expect(shelfOf(entry)).toEqual({ status: READ, finishedOn: '2026-12-30', rating: 3 });
+    expect(reads()).toHaveLength(1);
+    await putShelf(ask, 7, match, { status: READ, finishedOn: '2026-12-30' });
+    expect(site.entries[0]!.rating).toBe(3); // no word of stars leaves them
+  });
+
   test('sent twice does nothing the second time', async () => {
     for (const shelf of [{ status: WANT }, { status: READING, startedOn: '2026-12-20' }, { status: READ, startedOn: '2026-12-20', finishedOn: '2026-12-29' }, { status: PAUSED }] as const) {
       await putShelf(ask, 7, match, shelf);

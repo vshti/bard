@@ -42,6 +42,8 @@ export interface Shelf {
   finishedOn?: string;
   /** These days are Bard's guess: Hardcover's own win over them. */
   guessed?: Array<'startedOn' | 'finishedOn'>;
+  /** 0.5 to 5 stars, by halves. */
+  rating?: number;
 }
 
 /** The Hardcover book, and the version of it that is read. Null: any. */
