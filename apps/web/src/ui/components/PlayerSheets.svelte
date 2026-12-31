@@ -11,7 +11,7 @@
   import ChapterList from './player/ChapterList.svelte';
   import HistoryList from './player/HistoryList.svelte';
   import JustSaid from './player/JustSaid.svelte';
-  import { getAppContext } from '../stores/app';
+  import { bookSounds, getAppContext } from '../stores/app';
   import { clockText, drawnState } from '../stores/drawnState';
   import { isWide, playerSheet, sheetAnchor } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
@@ -26,6 +26,8 @@
   const ctx = getAppContext();
   const st = $derived($drawnState);
   const anchor = $derived($sheetAnchor);
+  /** A narrated ebook's speed while its page is open, once it was set there. */
+  const along = $derived($bookSounds[st?.bookId ?? '']?.along);
   let chapterList = $state<HTMLElement | null>(null);
 
   // Plan 1.3 Task 8: on phones the chapters sheet also hosts bookmarks and
@@ -43,7 +45,7 @@
 
   function setSpeed(rate: number): void {
     const r = Math.round(Math.min(3, Math.max(0.5, rate)) * 100) / 100;
-    ctx?.controller.setSpeed(r);
+    ctx?.services.setSpeed(r);
   }
 
   function setSleep(timer: { kind: 'minutes'; minutes: number } | { kind: 'endOfChapter' } | null): void {
@@ -85,7 +87,7 @@
         <button class={st.speed === p ? 'active' : ''} aria-pressed={st.speed === p} onclick={() => setSpeed(p)}>{p}×</button>
       {/each}
     </div>
-    <p class="sheet-note">Saved for this book only</p>
+    <p class="sheet-note">{along === undefined ? 'Saved for this book only' : `Saved for this book only. Reading along has its own speed: ${along}×`}</p>
   </PlayerMenu>
 
   <PlayerMenu open={$playerSheet === 'sleep'} anchor={anchor} title="Sleep timer" onClose={closeSheet}>

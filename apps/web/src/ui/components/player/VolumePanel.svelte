@@ -1,11 +1,12 @@
 <script lang="ts">
   // Plan 1.3 Task 7: the volume panel — the slider (only where the platform
-  // can set volume, A12) and the synced "boost quiet narration" switch.
+  // can set volume, A12) and the "boost quiet narration" switch of this book.
   // Opened from the tool row's Volume tool through `playerSheet`.
-  import { getAppContext, settings, volumeRev } from '../../stores/app';
+  import { controllerState, effectsNow, getAppContext, volumeRev } from '../../stores/app';
 
   const ctx = getAppContext();
   const canSetVolume = $derived(ctx?.controller.canSetVolume ?? false);
+  const bookId = $derived($controllerState?.bookId);
   let vol = $state(ctx?.controller.volume ?? 1);
 
   function onSlider(e: Event): void {
@@ -16,7 +17,7 @@
 
   function onBoost(e: Event): void {
     const checked = (e.currentTarget as HTMLInputElement).checked;
-    void ctx?.persistSettings({ ...$settings, volumeBoost: checked });
+    if (bookId) ctx?.services.setEffects(bookId, { volumeBoost: checked });
   }
 </script>
 
@@ -37,7 +38,8 @@
     </label>
   {/if}
   <label class="vol-row vol-boost">
-    <input type="checkbox" checked={$settings.volumeBoost} onchange={onBoost} />
+    <input type="checkbox" checked={$effectsNow.volumeBoost} onchange={onBoost} />
     <span>Boost quiet narration</span>
   </label>
+  <p class="sheet-note">The boost is saved for this book only</p>
 </div>
