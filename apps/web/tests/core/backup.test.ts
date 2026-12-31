@@ -103,6 +103,7 @@ test('Up next: of each book the later word', () => {
   const file = (books: object) => j({ schemaVersion: 1, books });
   const got = joined('upNext.json', file({ a: { at: T(1), rank: 1 }, b: { at: T(5), rank: 2 }, c: { at: T(1), rank: 3 } }), file({ a: { at: T(2), rank: null }, b: { at: T(2), rank: 9 } }));
   expect(JSON.parse(got!)).toEqual({ schemaVersion: 1, books: { a: { at: T(2), rank: null }, b: { at: T(5), rank: 2 }, c: { at: T(1), rank: 3 } } });
+  expect(joined('readings.json', file({ a: { at: T(5), past: [1] } }), file({ a: { at: T(2), past: [] } }))).toContain('[1]');
   expect(joined('upNext.json', file({ a: { at: T(1) } }), file({ a: { at: T(1) } }))).toBeNull();
 });
 

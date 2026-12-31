@@ -3,7 +3,9 @@
   import { sittingsOf, secsOf, type Sitting } from '../../../core/stats/sums';
   import { isEbook, type Book } from '../../../core/types';
   import { dayText, durationText, pagesAnHour, paceOf, speedOf, switchesOf, times, timesText, usualChapter, whereText, type BookStats, type Mark } from '../../bookStats';
-  import { getAppContext } from '../../stores/app';
+  import { pastTimes } from '../../readAgain';
+  import { getAppContext, readingsBefore } from '../../stores/app';
+  import { statistics } from '../../stores/statistics';
   import CoverArt from '../CoverArt.svelte';
   import GapNote from './GapNote.svelte';
   import HoursView from './HoursView.svelte';
@@ -30,6 +32,9 @@
     const [a, z] = [dayText(first.at), dayText(last.at)];
     return a === z ? a : `${a} to ${z}`;
   });
+  const before = $derived(pastTimes($readingsBefore.books[book.id]?.past, ($statistics?.lists.all ?? []).filter((s) => s.book === book.id)));
+  /** Of rounds that ended with a reset. */
+  const secsReset = $derived(stats.secsBefore - before.reduce((sum, b) => sum + b.secs, 0));
   const facts = $derived.by(() => {
     const [pages, speed] = [pagesAnHour(list), speedOf(list)];
     const out: Array<[string, string]> = [];
@@ -43,7 +48,7 @@
     }
     if (pages !== null) out.push(['Pages an hour', pages.toLocaleString('en')]);
     if (speed !== null) out.push(['Usual speed', `${speed}×`]);
-    if (stats.secsBefore > 0) out.push(['Before you reset it', durationText(stats.secsBefore)]);
+    if (secsReset >= 1) out.push(['Before you reset it', durationText(secsReset)]);
     return out;
   });
   const minutes = (units: number, pace: number): string => `about ${durationText(units / pace)}`;
@@ -57,9 +62,7 @@
     if (!window.confirm(`Delete what Bard counted of ${book.title}, on all your devices? Your place in the book stays.`)) return;
     failed = false;
     try {
-      const { stats: counted } = getAppContext()!;
-      await counted.store.mark(book.id, { deleted: true });
-      void counted.sync();
+      await getAppContext()!.services.deleteStatistics(book.id);
       onDeleted();
     } catch {
       failed = true;
@@ -84,6 +87,12 @@
 {#if list.length > 0 || stats.secsBefore > 0}
   <section class="details-part"><h3>Time</h3>
     <dl class="stat-facts">{#each facts as [name, value] (name)}<dt>{name}</dt><dd>{value}</dd>{/each}</dl>
+  </section>
+{/if}
+
+{#if before.length > 0}
+  <section class="details-part"><h3>Times before</h3>
+    <dl class="stat-facts">{#each before as { days, secs }, i (i)}<dt>{days}</dt><dd>{secs > 0 ? durationText(secs) : 'Not counted'}</dd>{/each}</dl>
   </section>
 {/if}
 

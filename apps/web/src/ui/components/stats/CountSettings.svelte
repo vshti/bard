@@ -15,9 +15,7 @@
     if (!window.confirm('Delete all statistics, on all your devices? This can’t be undone. Your places in your books stay.')) return;
     failed = false;
     try {
-      const { stats } = getAppContext()!;
-      await stats.store.deleteAll();
-      void stats.sync();
+      await getAppContext()!.services.deleteStatistics(null);
       onClose();
     } catch {
       failed = true;
