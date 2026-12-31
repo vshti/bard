@@ -106,6 +106,19 @@ test('Up next: of each book the later word', () => {
   expect(joined('upNext.json', file({ a: { at: T(1) } }), file({ a: { at: T(1) } }))).toBeNull();
 });
 
+test('the sound of a book: of each choice the later one', () => {
+  const file = (books: object) => j({ schemaVersion: 1, books });
+  const [old, now] = [
+    file({ a: { listen: { at: T(1), to: 1.5 }, skipSilence: { at: T(4), to: true }, along: { at: T(1), to: 1 } }, b: { listen: { at: T(1), to: 2 } } }),
+    file({ a: { listen: { at: T(3), to: 1.2 }, skipSilence: { at: T(2), to: false } } }),
+  ];
+  const got = joined('sound.json', old, now);
+  expect(JSON.parse(got!).books).toEqual({ a: { listen: { at: T(3), to: 1.2 }, skipSilence: { at: T(4), to: true }, along: { at: T(1), to: 1 } }, b: { listen: { at: T(1), to: 2 } } });
+  expect(joined('sound.json', old, got)).toBeNull();
+  expect(joined('sound.json', old, null)).not.toBeNull();
+  expect(toldOf(['sound.json'])).toEqual(['Sound settings of single books']);
+});
+
 test('fonts and files this Bard doesn’t know come back only where there is none, and no font that was removed', () => {
   const kept = backup({ 'fonts/x.json': 'X', 'fonts/y.json': 'Y', 'later.json': 'L' });
   expect([...restorePlan(kept, now()).keys()]).toEqual(['fonts/x.json', 'fonts/y.json', 'later.json']);

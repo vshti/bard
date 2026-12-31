@@ -28,6 +28,8 @@ export const SETTINGS_FILE = 'settings.json';
 export const MARKS_FILE = 'stats-marks.json';
 /** The list of what to play next: `{ books: { <id>: { at, … } } }`. */
 const UP_NEXT_FILE = 'upNext.json';
+/** What a book sounds like: `{ books: { <id>: { <choice>: { at, to } } } }`. */
+const SOUND_FILE = 'sound.json';
 const EDIT_COVERS = 'edit-covers/';
 
 /** Not what Bard makes anew from the books, nor the notes that a font was removed. */
@@ -104,15 +106,26 @@ function overrides(text: string | null): Overrides {
   return isDict(raw) ? { schemaVersion: 1, split: ids(raw.split), merge: ids(raw.merge) } : { schemaVersion: 1, split: [], merge: [] };
 }
 
-/** Of each book the later word. */
+/** Of each book the later word, or of each thing said of it when those have a time each. */
 function laterWords(kept: string, there: string | null): string | null {
-  const books = (text: string | null): Record<string, { at: string }> => {
+  const books = (text: string | null): Record<string, unknown> => {
     const raw = read(text);
-    return Object.fromEntries(Object.entries(isDict(raw) && isDict(raw.books) ? raw.books : {}).filter((e): e is [string, { at: string }] => isDict(e[1]) && typeof e[1].at === 'string'));
+    return isDict(raw) && isDict(raw.books) ? raw.books : {};
+  };
+  const atOf = (word: unknown): number | null => (isDict(word) && typeof word.at === 'string' ? timeOf(word.at) : null);
+  const later = (now: unknown, old: unknown): unknown => {
+    const [mine, theirs] = [atOf(now), atOf(old)];
+    if (theirs !== null) return mine === null || theirs > mine ? old : now;
+    if (mine !== null || !isDict(old)) return now;
+    return merged(isDict(now) ? now : {}, old);
+  };
+  const merged = (now: Record<string, unknown>, old: Record<string, unknown>): Record<string, unknown> => {
+    const news = Object.entries(old).map(([key, word]) => [key, later(Object.hasOwn(now, key) ? now[key] : undefined, word)] as const);
+    return { ...now, ...Object.fromEntries(news.filter(([, word]) => word !== undefined)) };
   };
   const now = books(there);
-  const news = Object.entries(books(kept)).filter(([id, { at }]) => !Object.hasOwn(now, id) || timeOf(at) > timeOf(now[id]!.at));
-  return news.length > 0 ? JSON.stringify({ schemaVersion: 1, books: { ...now, ...Object.fromEntries(news) } }) : null;
+  const all = merged(now, books(kept));
+  return JSON.stringify(all) === JSON.stringify(now) ? null : JSON.stringify({ schemaVersion: 1, books: all });
 }
 
 /** The changed text, or null when it says the same. */
@@ -185,7 +198,7 @@ export function joined(name: string, kept: string, there: string | null, { here,
     return changed(JSON.stringify(mergeHidden(now ?? NONE_HIDDEN, old)), JSON.stringify(now ?? NONE_HIDDEN));
   }
 
-  if (name === UP_NEXT_FILE) return isNewer(kept) ? null : laterWords(kept, there);
+  if (name === UP_NEXT_FILE || name === SOUND_FILE) return isNewer(kept) ? null : laterWords(kept, there);
 
   if (name === 'overrides.json') {
     const [old, now] = [overrides(kept), overrides(there)];
@@ -254,7 +267,7 @@ const some = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 export function toldOf(names: Iterable<string>): string[] {
   const books = { progress: new Set<string>(), bookmarks: new Set<string>(), edits: new Set<string>(), hardcover: new Set<string>(), explain: new Set<string>() };
   let fonts = 0;
-  let [stats, hidden, upNext, settings, other] = [false, false, false, false, false];
+  let [stats, hidden, upNext, sound, settings, other] = [false, false, false, false, false, false];
   for (const name of names) {
     const folder = name.slice(0, name.indexOf('/') + 1);
     // `<book>!details`, `<book>!audio`, and `<book>-<time>.jpg` of a picture.
@@ -268,6 +281,7 @@ export function toldOf(names: Iterable<string>): string[] {
     else if (folder === 'stats/' || name === MARKS_FILE) stats = true;
     else if (name === 'hidden.json') hidden = true;
     else if (name === UP_NEXT_FILE) upNext = true;
+    else if (name === SOUND_FILE) sound = true;
     else if (name === SETTINGS_FILE) settings = true;
     else other = true;
   }
@@ -280,6 +294,7 @@ export function toldOf(names: Iterable<string>): string[] {
     ...of('Hardcover status of', books.hardcover),
     ...of('Explanations in', books.explain),
     ...(upNext ? ['Up next'] : []),
+    ...(sound ? ['Sound settings of single books'] : []),
     ...(hidden ? ['Hidden books'] : []),
     ...(fonts > 0 ? [some(fonts, 'font file')] : []),
     ...(settings ? ['Settings and library folders'] : []),
