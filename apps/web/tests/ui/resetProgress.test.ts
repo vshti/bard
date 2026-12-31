@@ -9,10 +9,10 @@ import NapBar from '../../src/ui/components/NapBar.svelte';
 import ResetBar from '../../src/ui/components/ResetBar.svelte';
 import { napOffer } from '../../src/ui/stores/app';
 
-const h = vi.hoisted(() => ({ services: { resetProgress: vi.fn(async () => {}), undoReset: vi.fn(async () => {}) } }));
+const h = vi.hoisted(() => ({ openAndShow: vi.fn(async () => {}), services: { resetProgress: vi.fn(async () => {}), undoReset: vi.fn(async () => {}), readAgain: vi.fn(async () => {}) } }));
 vi.mock('../../src/ui/stores/app', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/ui/stores/app')>();
-  return { ...actual, getAppContext: () => ({ services: h.services }) };
+  return { ...actual, getAppContext: () => ({ services: h.services }), openAndShow: h.openAndShow };
 });
 
 const book = { id: 'b', title: 'Dune', kind: 'file', seriesId: null, seriesIndex: null, coverFileId: null, pdfs: [], sidecars: {}, parts: [] } as unknown as Book;
@@ -93,4 +93,30 @@ it('the bar goes when the book is begun again, and waits for the "Moved" bar; th
   at(7);
   await tick();
   expect(screen.queryByText(/back to not started/)).toBeNull();
+});
+
+it('a finished book can be listened to again from the menu: it starts anew and opens', async () => {
+  at(5);
+  const onClose = vi.fn();
+  render(BookMenu, { props: { book, onClose } });
+  expect(screen.queryByRole('button', { name: 'Listen again' })).toBeNull();
+  at(5, { finished: true });
+  await tick();
+  h.services.readAgain.mockRejectedValueOnce(new Error('full'));
+  await fireEvent.click(screen.getByRole('button', { name: 'Listen again' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't start this book again. Try again.");
+  expect(h.openAndShow).not.toHaveBeenCalled();
+  await fireEvent.click(screen.getByRole('button', { name: 'Listen again' }));
+  await vi.waitFor(() => expect(h.openAndShow).toHaveBeenCalledWith(book));
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('the bar of a book that is read again stays once it plays', async () => {
+  at(0);
+  done();
+  resetDone.update((d) => ({ ...d!, again: 9 }));
+  render(ResetBar);
+  at(7);
+  await tick();
+  expect(screen.getByRole('status')).toHaveTextContent('Dune starts again. Its earlier dates are kept.');
 });
