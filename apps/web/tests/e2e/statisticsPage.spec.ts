@@ -60,7 +60,8 @@ test('a month as a calendar, a year and all of it, with what was finished', asyn
 test('a book leads to its own statistics, and closing leads back', async ({ page }) => {
   await open(page);
   await page_(page).locator('.stats-books').getByRole('button', { name: 'Tidewater' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Your reading' });
+  await expect(page).toHaveURL(/#\/book\/demo-tidewater\/reading$/);
+  const sheet = page.locator('.book-screen');
   await expect(sheet.getByRole('heading', { name: 'Tidewater' })).toBeVisible();
   await page.goBack();
   await expect(sheet).toHaveCount(0);

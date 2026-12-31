@@ -9,7 +9,7 @@ interface Left {
 }
 
 const MOST = 50;
-let pages: Left[] = [{ hash: '', y: 0, kept: {} }];
+let pages: Left[] = [{ hash: '#/', y: 0, kept: {} }];
 
 /** The address names another page. `y`: how far the last one is scrolled. Returns how far to scroll the new one. */
 export function turnPage(hash: string, y: number): number {

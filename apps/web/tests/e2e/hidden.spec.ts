@@ -26,9 +26,11 @@ test('a book hidden from its menu is gone from Home and the library, and Undo br
 test('Hidden books in Settings: details, and the way back', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
   await menuOf(page, /^Tidewater,/, 'Details');
-  const sheet = page.getByRole('dialog', { name: 'Details' });
-  await sheet.getByRole('button', { name: 'Hide' }).click();
-  await expect(sheet).toHaveCount(0);
+  const sheet = page.locator('.book-screen');
+  await sheet.getByRole('button', { name: 'Actions for Tidewater' }).click();
+  await page.getByRole('button', { name: 'Hide from Bard' }).click();
+  await expect(sheet.getByRole('button', { name: 'Bring back to Bard' })).toBeVisible();
+  await page.goBack();
   await expect(tile(page, 'Tidewater')).toHaveCount(0);
 
   await page.evaluate(() => (location.hash = '#/settings'));
@@ -92,7 +94,7 @@ test("a hidden book is not among the books that another one's details lead to", 
   await menuOf(page, /^Book 3 - Ash,/, 'Hide from Bard');
   await page.getByLabel('Search books').fill('Kindling');
   await menuOf(page, /^Book 1 - Kindling,/, 'Details');
-  const sheet = page.getByRole('dialog', { name: 'Details' });
-  await expect(sheet.getByRole('region', { name: /^More in / }).getByRole('button')).toHaveCount(1);
+  const sheet = page.locator('.book-screen');
+  await expect(sheet.getByRole('region', { name: 'In this series' }).getByRole('button')).toHaveCount(1);
   await expect(sheet.getByRole('button', { name: 'Details of Book 3 - Ash' })).toHaveCount(0);
 });

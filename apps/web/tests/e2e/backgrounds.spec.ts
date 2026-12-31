@@ -8,7 +8,8 @@ const behind = (page: Page) => page.locator('.hero-picture');
 
 async function openSheet(page: Page): Promise<void> {
   await page.getByRole('region', { name: /^Continue/ }).getByRole('button', { name: 'Details' }).click();
-  await page.getByRole('dialog', { name: 'Details' }).getByRole('button', { name: 'Edit book' }).click();
+  await page.locator('.book-more').click();
+  await page.getByRole('button', { name: 'Edit book' }).click();
   await expect(sheet(page).getByLabel('Title', { exact: true })).toBeVisible();
 }
 

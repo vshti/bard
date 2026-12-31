@@ -4,7 +4,7 @@ import { gotoDemo, openBook, playerSettled } from './helpers';
 
 const isPhone = () => test.info().project.name === 'phone';
 
-test('every tile has its ⋮, and Details has the same actions in the same words', async ({ page }) => {
+test('every tile has its ⋮, and the page of the book has the same actions', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
   const more = page.getByRole('button', { name: 'Actions for The Lantern Road' });
   if (isPhone()) {
@@ -19,11 +19,10 @@ test('every tile has its ⋮, and Details has the same actions in the same words
   const words = () => page.locator('.book-menu .bm-item').evaluateAll((all) => all.map((b) => b.textContent!.trim().replace(/:.*/, '')));
   const inMenu = await words();
   await page.getByRole('button', { name: 'Details' }).click();
-  await expect(page.getByRole('dialog', { name: 'Details' })).toBeVisible();
-  expect(await words()).toEqual(inMenu.filter((w) => w !== 'Details'));
-  // What it does shows there, and it stays open.
-  await page.getByRole('dialog').getByRole('button', { name: 'Mark finished' }).click();
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Mark unfinished' })).toBeVisible();
+  const acts = page.locator('.book-acts');
+  for (const word of [/^Download/, 'Finished', /^Reading status/]) await expect(acts.getByRole('button', { name: word })).toBeVisible();
+  await acts.getByRole('button', { name: 'Actions for The Lantern Road' }).click();
+  expect(await words()).toEqual(inMenu.filter((w) => !/^(Details|Download|Mark finished|Reading status|Select)/.test(w)));
 });
 
 test('a series has its ⋮ too', async ({ page }) => {

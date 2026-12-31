@@ -160,7 +160,7 @@
       {#if entry?.meta.author}<p>{entry.meta.author}</p>{/if}
       {#if said.narrator}<p>Read by {said.narrator}</p>{/if}
       {#if series}
-        <button class="link" onclick={() => onSeries(series.id)}>{series.title}{book.seriesIndex !== null ? `, book ${book.seriesIndex}` : ''}</button>
+        <button class="link" onclick={() => onSeries(series.id)}>{series.title}{book.seriesIndex !== null ? `, book\u00a0${book.seriesIndex}` : ''}</button>
       {/if}
     </div>
 

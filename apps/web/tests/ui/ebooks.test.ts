@@ -249,7 +249,7 @@ describe('in a series', () => {
     expect(front).not.toHaveClass('tall');
     cleanup();
     render(SeriesScreen, { seriesId: 'ember' });
-    await fireEvent.click(screen.getByRole('button', { name: 'Tidewater · Ebook with narration · #0' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Book 0, Tidewater, Ebook with narration' }));
     await vi.waitFor(() => expect(get(askedHow)).toBe('narrated'));
     expect(openBook).not.toHaveBeenCalled();
   });

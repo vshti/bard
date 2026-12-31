@@ -4001,8 +4001,7 @@ html.sheet-open {
   color: var(--text);
 }
 
-.pictured .book-names::before,
-.book-screen:has(.pictured) > .back::before {
+.pictured .book-names::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -4014,17 +4013,213 @@ html.sheet-open {
 
 .book-screen > .back {
   position: relative;
-  isolation: isolate;
   color: var(--text);
 }
 
-.book-screen:has(.pictured) > .back::before {
-  inset: 14px 24px;
-  box-shadow: 0 0 22px 18px rgb(10 10 12 / 0.6);
+.book-screen:has(.pictured) > .back {
+  margin-left: 0;
+  background: rgb(10 10 12 / 0.6);
 }
 
 .book-counted {
   max-width: 640px;
+}
+
+/* A series: its name over the picture of the book one is in, then the way through its books. */
+.series-top {
+  margin-bottom: 26px;
+  padding-top: 20px;
+}
+
+.series-top.pictured {
+  padding-top: 110px;
+}
+
+.series-top .book-names {
+  width: fit-content;
+}
+
+.series-top .book-title {
+  font-size: 34px;
+}
+
+.series-go {
+  display: flex;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.series-go .primary {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 52px;
+  font-size: 17px;
+}
+
+.series-go .primary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-go .series-more {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--glass-strong);
+}
+
+.stops {
+  display: grid;
+  gap: 4px 28px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.stop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stop-number {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  margin-right: 8px;
+  padding: 0 4px;
+  border-radius: 14px;
+  background: var(--surface-solid, #24232a);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.stop.done .stop-number {
+  color: var(--text-dim);
+}
+
+.stop.now .stop-number {
+  background: var(--accent);
+  color: var(--accent-on);
+}
+
+.stop-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.stop-open:hover {
+  background: var(--glass);
+}
+
+/* Tall covers stand in the middle of a square, so that all text begins in one line. */
+.stop-cover {
+  flex: none;
+  width: calc(84px * var(--shape, 1));
+  height: 84px;
+  margin-inline: calc(42px * (1 - var(--shape, 1)));
+  border-radius: 5px;
+}
+
+.stop-text {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.stop-text b {
+  font-weight: 600;
+}
+
+.stop-text > span:not(.hero-line) {
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.stop-text .hero-line {
+  margin-top: 6px;
+}
+
+.stop-more {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+}
+
+@media (max-width: 899px) {
+  /* From each book to the next. */
+  .in-order .stop:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 13px;
+    width: 2px;
+    height: calc(100% + 4px);
+    background: var(--glass-border);
+  }
+}
+
+@media (min-width: 900px) {
+  .stops {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr));
+    gap: 12px 28px;
+  }
+
+  .stop-cover {
+    width: calc(112px * var(--shape, 1));
+    height: 112px;
+    margin-inline: calc(56px * (1 - var(--shape, 1)));
+  }
+
+  .series-top.pictured {
+    padding-top: clamp(40px, 14vh, 150px);
+  }
+
+  .series-top .book-title {
+    font-size: clamp(42px, 4vw, 64px);
+    line-height: 1.04;
+  }
+
+  .series-top .book-names p {
+    font-size: 17px;
+  }
+
+  .series-go {
+    max-width: 460px;
+  }
+
+  .series-top {
+    margin-bottom: 40px;
+  }
 }
 
 @media (min-width: 900px) {
