@@ -128,4 +128,4 @@
   {/if}
 </Sheet>
 
-<BookViewMenu {book} kind={menu} {anchor} canReset={!isRead} canHide={!!book && !$hiddenBooks.has(book.id) && !isUnder} onLeave={(then) => ((menu = null), leave(then))} onDone={close} onClose={() => (menu = null)} />
+<BookViewMenu {book} kind={menu} {anchor} canReset={!isRead} canHide={!!book && !$hiddenBooks.has(book.id) && !isUnder} canDelete={!isUnder} onLeave={(then) => ((menu = null), leave(then))} onDone={close} onClose={() => (menu = null)} />

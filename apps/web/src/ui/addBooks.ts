@@ -4,7 +4,7 @@ import type { AddJob, Adding, AddTrouble } from '../app/adding';
 import type { Incoming, NewBook } from '../core/library/adding';
 import type { Share } from '../platform/types';
 import { ADDING_KEY } from '../platform/web/storageKeys';
-import { authState, getAppContext, type AppContext } from './stores/app';
+import { authState, deleteOf, getAppContext, type AppContext } from './stores/app';
 
 export const addOpen: Writable<boolean> = writable(false);
 /** The listener was at Google's page for the permission. */
@@ -63,9 +63,9 @@ export async function fromDrop(data: DataTransfer): Promise<Incoming[]> {
   return out;
 }
 
-/** Through Google's page, and back to this sheet: the page starts anew on the way. */
-export async function allowAdding(ctx: AppContext): Promise<void> {
-  sessionStorage.setItem(ADDING_KEY, '1');
+/** Through Google's page, and back to this sheet, or to the one about `deleting` a book: the page starts anew on the way. */
+export async function allowAdding(ctx: AppContext, deleting = ''): Promise<void> {
+  sessionStorage.setItem(ADDING_KEY, deleting);
   try {
     await ctx.auth.signIn({ add: true });
   } catch (e) {
@@ -111,11 +111,13 @@ export function installAdding(): () => void {
       inUse.clear();
     }),
   ];
-  if (sessionStorage.getItem(ADDING_KEY) !== null) {
+  const left = sessionStorage.getItem(ADDING_KEY);
+  if (left !== null) {
     sessionStorage.removeItem(ADDING_KEY);
     if (get(authState) === 'signed-in') {
       cameBack.set(true);
-      addOpen.set(true);
+      if (left) deleteOf.set(left);
+      else addOpen.set(true);
     }
   }
 

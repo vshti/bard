@@ -78,8 +78,8 @@ describe('Drive over HTTP', () => {
     const sent = await drive.sendPiece(where, bytes.length, { at: 256 * 1024, bytes: new Blob([bytes.subarray(256 * 1024)]) }, signal);
     const id = 'file' in sent ? sent.file.id : '';
     expect(Buffer.from(await (await get(`/drive/v3/files/${id}?alt=media`)).arrayBuffer()).equals(bytes)).toBe(true);
-    await drive.trashOwn(id);
-    await expect(drive.trashOwn('demo-lantern-m4b')).rejects.toMatchObject({ status: 403 });
+    await drive.setTrashed(id, true);
+    await expect(drive.setTrashed('demo-lantern-m4b', true)).rejects.toMatchObject({ status: 403 });
   });
 
   /** Android's own HTTP client has no PATCH. */

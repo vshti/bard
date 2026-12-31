@@ -368,6 +368,18 @@ export class FakeDrive {
     return this.jsonResponse(body);
   }
 
+  restoreFile(id: string): void {
+    const file = this.files.get(id)!;
+    file.trashed = false;
+    file.modifiedTime = this.stamp();
+    this.record(id);
+  }
+
+  /** As if Bard had added it, on this device or another. */
+  addedByBard(...ids: string[]): void {
+    for (const id of ids) this.ownFiles.add(id);
+  }
+
   private fileEndpoint(id: string, parsed: URL, method: string, init: RequestInit | undefined): Response {
     if (id === 'root' && method === 'GET') {
       // Drive resolves the `root` alias to the real My Drive folder id.
@@ -393,8 +405,9 @@ export class FakeDrive {
       // The app folder is Bard's own.
       if (!this.ownFiles.has(id)) return this.refusal('appNotAuthorizedToFile');
       const change = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      if (change.trashed !== true || Object.keys(change).length > 1) throw new Error(`FakeDrive: Bard changes nothing but this: ${String(init?.body)}`);
-      this.trashFile(id);
+      if (typeof change.trashed !== 'boolean' || Object.keys(change).length > 1) throw new Error(`FakeDrive: Bard changes nothing but this: ${String(init?.body)}`);
+      if (change.trashed) this.trashFile(id);
+      else this.restoreFile(id);
       return this.resource(file, parsed);
     }
     if (method !== 'GET') {
@@ -635,6 +648,7 @@ export class FakeDrive {
       parents: file.parents,
       trashed: file.trashed,
       ownedByMe: !this.isOfOthers(file),
+      isAppAuthorized: this.ownFiles.has(file.id),
       capabilities: { canAddChildren: !this.closed.has(file.id) && file.mimeType === FOLDER_MIME },
     };
     if (file.createdTime) out.createdTime = file.createdTime;

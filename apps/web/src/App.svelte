@@ -25,6 +25,7 @@ import HardcoverQuestion from './ui/components/hardcover/Question.svelte';
 import DetailsSheet from './ui/components/DetailsSheet.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
 import AddBooks from './ui/components/AddBooks.svelte';
+import DeleteHost from './ui/components/DeleteHost.svelte';
 import { installAdding } from './ui/addBooks';
 import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
@@ -414,6 +415,7 @@ $effect(() => {
   {#if !booting}<DetailsSheet />
   <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><ConflictHost /><TintHost />
   {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}
+  <DeleteHost />
   {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}{/if}
   <!-- The page's own new version, or that of the app around it, which Settings has a row for. -->
   {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading && route.name !== 'settings'}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
