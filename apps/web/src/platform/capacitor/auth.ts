@@ -78,11 +78,19 @@ export class NativeAuth implements Auth {
     }
   }
 
+  async mayAdd(): Promise<boolean> {
+    try {
+      return (await inTime(this.plugin.isSignedIn(), STATE_MS)).adds;
+    } catch {
+      return false;
+    }
+  }
+
   /** Resolves once Google's screen is closed, or was not needed. */
-  async signIn(): Promise<void> {
+  async signIn({ add = false }: { add?: boolean } = {}): Promise<void> {
     let granted: boolean;
     try {
-      ({ granted } = await this.plugin.signIn());
+      ({ granted } = await this.plugin.signIn({ add }));
     } catch {
       throw new Error('Network request failed: no answer from Google');
     }

@@ -243,12 +243,14 @@ pub struct Account {
     state: State,
     /// The end of the Client ID, for Settings.
     key: Option<String>,
+    /// Bard may add books to Drive.
+    adds: bool,
 }
 
 #[tauri::command]
 pub fn account(shell: Kept<'_, Shell>) -> Account {
     let key = shell.tokens.key().map(|k| k.id.chars().skip(k.id.chars().count().saturating_sub(4)).collect());
-    Account { state: shell.tokens.state(), key }
+    Account { state: shell.tokens.state(), key, adds: shell.tokens.may_add() }
 }
 
 #[tauri::command]
@@ -258,9 +260,9 @@ pub async fn set_key(shell: Kept<'_, Shell>, id: String, secret: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn sign_in(app: AppHandle, shell: Kept<'_, Shell>) -> Result<(), String> {
+pub async fn sign_in(app: AppHandle, shell: Kept<'_, Shell>, add: bool) -> Result<(), String> {
     let key = shell.tokens.key().ok_or("set credentials before signing in")?;
-    let it = SignIn::begin(shell.google.clone(), key.clone()).await?;
+    let it = SignIn::begin(shell.google.clone(), key.clone(), add || shell.tokens.may_add()).await?;
     let url = it.url();
     let (until, given_up) = oneshot::channel();
     *shell.waiting.lock().unwrap() = Some(Waiting { url: url.clone(), _until: until });

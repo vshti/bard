@@ -260,7 +260,7 @@ class TestGoogle(private val drive: MemoryDrive) : Google {
     var cached = drive.token
     var fails = false
     var takesMs = 0L
-    override suspend fun authorize(): Grant {
+    override suspend fun authorize(adds: Boolean): Grant {
         delay(takesMs)
         if (fails) throw IOException("somebody@example.com")
         return Grant(cached, SCOPES, needsUi = false)
@@ -270,6 +270,7 @@ class TestGoogle(private val drive: MemoryDrive) : Google {
 
 private object SignedIn : SignOutMark {
     override var signedOut = false
+    override var adds = false
 }
 
 /** The parts of [Keep] as one process has them; another one on the same [disk] is the process after it. */

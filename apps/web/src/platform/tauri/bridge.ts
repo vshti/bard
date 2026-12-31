@@ -12,11 +12,11 @@ export type Playback = 'none' | 'paused' | 'playing';
 export interface Shell {
   /** One page at a time hears of what happens: the one that asked last. */
   listen(cb: (e: ShellEvent) => void): Promise<void>;
-  /** `key`: the end of the Client ID. */
-  account(): Promise<{ state: AuthState; key: string | null }>;
+  /** `key`: the end of the Client ID. `adds`: Google lets Bard put new files into Drive. */
+  account(): Promise<{ state: AuthState; key: string | null; adds: boolean }>;
   setKey(id: string, secret: string): Promise<void>;
-  /** Resolves once Google has given access, in the user's own browser. Rejects with a text. */
-  signIn(): Promise<void>;
+  /** Resolves once Google has given access, in the user's own browser. Rejects with a text. `add`: for new files too. */
+  signIn(add: boolean): Promise<void>;
   openSignInAgain(): Promise<void>;
   giveUpSignIn(): Promise<void>;
   signOut(): Promise<void>;
@@ -70,7 +70,7 @@ export const shell: Shell = {
   listen: (cb) => invoke('listen', { events: new Channel<ShellEvent>(cb) }),
   account: () => invoke('account'),
   setKey: (id, secret) => invoke('set_key', { id, secret }),
-  signIn: () => invoke('sign_in'),
+  signIn: (add) => invoke('sign_in', { add }),
   openSignInAgain: () => invoke('open_sign_in_again'),
   giveUpSignIn: () => invoke('give_up_sign_in'),
   signOut: () => invoke('sign_out'),

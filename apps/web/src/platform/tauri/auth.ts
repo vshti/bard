@@ -14,6 +14,7 @@ export class DesktopAuth implements Auth {
   readonly needsCredentials = true;
   private current: AuthState = 'no-credentials';
   private key: string | null = null;
+  private adds = false;
   /** The last token given to the page. */
   private had: string | null = null;
   private readonly listeners = new Set<(s: AuthState) => void>();
@@ -32,8 +33,9 @@ export class DesktopAuth implements Auth {
   }
 
   async reload(): Promise<void> {
-    const { state, key } = await this.shell.account();
+    const { state, key, adds } = await this.shell.account();
     this.key = key;
+    this.adds = adds;
     if (state === this.current) return;
     this.current = state;
     for (const fn of [...this.listeners]) fn(state);
@@ -44,9 +46,13 @@ export class DesktopAuth implements Auth {
     await this.reload();
   }
 
-  async signIn(): Promise<void> {
+  async mayAdd(): Promise<boolean> {
+    return this.adds;
+  }
+
+  async signIn({ add = false }: { add?: boolean } = {}): Promise<void> {
     try {
-      await this.shell.signIn();
+      await this.shell.signIn(add);
     } catch (e) {
       throw new Error(String(e));
     }

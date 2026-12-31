@@ -16,6 +16,9 @@ struct Kept {
     id: String,
     secret: String,
     refresh: Option<String>,
+    /// This sign-in may add files to Drive.
+    #[serde(default)]
+    adds: bool,
 }
 
 /// The user's own Google key.
@@ -65,6 +68,9 @@ pub struct Answer {
     pub expires_in: Option<u64>,
     pub scope: Option<String>,
     pub error: Option<String>,
+    /// Not Google's word: the listener let Bard add files.
+    #[serde(skip)]
+    pub adds: bool,
 }
 
 pub struct Tokens {
@@ -96,6 +102,10 @@ impl Tokens {
         self.kept.lock().unwrap().as_ref().map(|k| Key { id: k.id.clone(), secret: k.secret.clone() })
     }
 
+    pub fn may_add(&self) -> bool {
+        self.kept.lock().unwrap().as_ref().is_some_and(|k| k.adds)
+    }
+
     /// The vault first: what it doesn't take isn't so.
     fn keep(&self, kept: Kept) -> io::Result<()> {
         self.vault.write(&serde_json::to_string(&kept)?)?;
@@ -107,11 +117,13 @@ impl Tokens {
     /// Another key signs out: its sign-in belongs to the old one.
     pub async fn set_key(&self, key: Key) -> io::Result<()> {
         let mut access = self.access.lock().await;
-        let refresh = self.kept.lock().unwrap().as_ref().filter(|k| k.id == key.id && k.secret == key.secret).and_then(|k| k.refresh.clone());
+        let same = self.kept.lock().unwrap().clone().filter(|k| k.id == key.id && k.secret == key.secret);
+        let adds = same.as_ref().is_some_and(|k| k.adds);
+        let refresh = same.and_then(|k| k.refresh);
         if refresh.is_none() {
             *access = None;
         }
-        self.keep(Kept { id: key.id, secret: key.secret, refresh })
+        self.keep(Kept { id: key.id, secret: key.secret, refresh, adds })
     }
 
     pub async fn signed_in(&self, key: Key, answer: Answer) -> io::Result<()> {
@@ -123,7 +135,7 @@ impl Tokens {
         let (Some(token), Some(refresh)) = (answer.access_token, answer.refresh_token) else {
             return Err(io::Error::other("Google's answer has no token"));
         };
-        self.keep(Kept { id: key.id, secret: key.secret, refresh: Some(refresh) })?;
+        self.keep(Kept { id: key.id, secret: key.secret, refresh: Some(refresh), adds: answer.adds })?;
         *access = Some(Access { token, until: until(answer.expires_in) });
         Ok(())
     }
@@ -132,7 +144,7 @@ impl Tokens {
     pub async fn sign_out(&self) -> io::Result<()> {
         let mut access = self.access.lock().await;
         let Some(key) = self.key() else { return Ok(()) };
-        self.keep(Kept { id: key.id, secret: key.secret, refresh: None })?;
+        self.keep(Kept { id: key.id, secret: key.secret, refresh: None, adds: false })?;
         *access = None;
         Ok(())
     }
@@ -146,7 +158,7 @@ impl Tokens {
         {
             return Ok(a.token.clone());
         }
-        let Some(Kept { id, secret, refresh: Some(refresh) }) = self.kept.lock().unwrap().clone() else {
+        let Some(Kept { id, secret, refresh: Some(refresh), .. }) = self.kept.lock().unwrap().clone() else {
             return Err(Refused::SignIn);
         };
         let form = [("grant_type", "refresh_token"), ("client_id", &id), ("client_secret", &secret), ("refresh_token", &refresh)];
@@ -180,7 +192,7 @@ mod tests {
     }
 
     fn answer(access: &str, refresh: Option<&str>) -> Answer {
-        Answer { access_token: Some(access.into()), refresh_token: refresh.map(Into::into), expires_in: Some(3600), scope: None, error: None }
+        Answer { access_token: Some(access.into()), refresh_token: refresh.map(Into::into), expires_in: Some(3600), scope: None, error: None, adds: false }
     }
 
     async fn signed_in(server: &Server) -> Tokens {
@@ -234,6 +246,17 @@ mod tests {
         assert_eq!(tokens.state(), State::SignedOut);
         assert_eq!(tokens.key().unwrap().id, "id");
         assert_eq!(tokens.get(None).await, Err(Refused::SignIn));
+    }
+
+    #[tokio::test]
+    async fn knows_whether_it_may_add_until_somebody_signs_out() {
+        let tokens = Tokens::new(Google::at("http://127.0.0.1:1"), Box::new(Memory::default()));
+        tokens.set_key(key()).await.unwrap();
+        tokens.signed_in(key(), Answer { adds: true, ..answer("a", Some("r")) }).await.unwrap();
+        tokens.set_key(key()).await.unwrap();
+        assert!(tokens.may_add());
+        tokens.sign_out().await.unwrap();
+        assert!(!tokens.may_add());
     }
 
     #[test]

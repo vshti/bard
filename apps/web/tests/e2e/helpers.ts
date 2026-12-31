@@ -4,9 +4,9 @@ import { expect, type Locator, type Page } from '@playwright/test';
 export type Scenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away';
 
 /** Opens demo mode at `hash` and waits until the app has booted. */
-export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?: number; hash?: string } = {}): Promise<void> {
+export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?: number; hash?: string; query?: string } = {}): Promise<void> {
   const params = new URLSearchParams({ demo: opts.scenario ?? 'library', latency: String(opts.latency ?? 0) });
-  await page.goto(`/?${params}${opts.hash ?? '#/'}`);
+  await page.goto(`/?${params}${opts.query ? `&${opts.query}` : ''}${opts.hash ?? '#/'}`);
   await expect(page.locator('#demo-badge')).toBeAttached();
 }
 

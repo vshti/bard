@@ -25,7 +25,7 @@ test('knows from the Rust part who is signed in, and shows only the end of the k
 });
 
 test('hands the key over and keeps nothing of it', async () => {
-  shell.account.mockResolvedValue({ state: 'signed-out', key: 'abc.apps' });
+  shell.account.mockResolvedValue({ state: 'signed-out', key: 'abc.apps', adds: false });
   await auth.setCredentials({ clientId: 'my-id', clientSecret: 'my-secret' });
   expect(shell.setKey).toHaveBeenCalledWith('my-id', 'my-secret');
   expect(auth.state()).toBe('signed-out');
@@ -43,7 +43,7 @@ test('only a forced token names the one that Drive refused', async () => {
 test('without access the sign-in has expired; a token later on ends that', async () => {
   await auth.reload();
   shell.token.mockRejectedValueOnce('needs-ui');
-  shell.account.mockResolvedValueOnce({ state: 'expired', key: 'abc.apps' });
+  shell.account.mockResolvedValueOnce({ state: 'expired', key: 'abc.apps', adds: false });
   await expect(auth.getToken()).rejects.toBeInstanceOf(AuthExpiredError);
   expect(auth.state()).toBe('expired');
   await auth.getToken();
@@ -64,7 +64,7 @@ test('signing in starts the page anew, but not one that failed', async () => {
   };
   expect(await said('access_denied')).toContain('cancelled');
   expect(await said('timed_out')).toContain("didn't finish");
-  expect(await said('missing_permission')).toContain('both');
+  expect(await said('missing_permission')).toContain('every permission');
   expect(anew).not.toHaveBeenCalled();
   await auth.signIn();
   expect(anew).toHaveBeenCalledOnce();
@@ -75,7 +75,18 @@ test('signing out starts the page anew once the Rust part has done it', async ()
   shell.signOut.mockRejectedValueOnce('vault');
   await expect(auth.signOut()).rejects.toBeTruthy();
   expect(anew).not.toHaveBeenCalled();
-  shell.account.mockResolvedValue({ state: 'signed-out', key: 'abc.apps' });
+  shell.account.mockResolvedValue({ state: 'signed-out', key: 'abc.apps', adds: false });
   await auth.signOut();
   expect([auth.state(), anew.mock.calls.length]).toEqual(['signed-out', 1]);
+});
+
+test('adding books is known from the Rust part, and asked for only when it is wanted', async () => {
+  await auth.reload();
+  expect(await auth.mayAdd()).toBe(false);
+  await auth.signIn();
+  await auth.signIn({ add: true });
+  expect(shell.signIn.mock.calls).toEqual([[false], [true]]);
+  shell.account.mockResolvedValue({ state: 'signed-in', key: 'abc.apps', adds: true });
+  await auth.reload();
+  expect(await auth.mayAdd()).toBe(true);
 });

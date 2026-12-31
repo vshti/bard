@@ -2288,6 +2288,38 @@ const CHECKS = {
     },
   },
 
+  share: {
+    title: 'Another app shares an audio file with a Bard that is closed: it asks for the permission, and the book gets to Drive',
+    async run(note) {
+      const NAME = 'Winter Road.mp3';
+      const path = `/sdcard/Music/${NAME}`;
+      await adb('push', at('../../web/demo/audio/cbr-no-xing.mp3'), path);
+      undoCheck.push(() => shell(`rm -f '${path}'`));
+      const id = await until('the file in Android\'s own list', MINUTE, async () => {
+        await shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://${path.replace(' ', '%20')}'`);
+        const rows = await shell('content query --uri content://media/external/audio/media --projection _id:_display_name');
+        return /_id=(\d+)/.exec(rows.split('\n').find((row) => row.includes(NAME)) ?? '')?.[1];
+      }, 2 * SECOND);
+      const uri = `content://media/external/audio/media/${id}`;
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity -a android.intent.action.SEND -t audio/mpeg -d ${uri} --grant-read-uri-permission --eu android.intent.extra.STREAM ${uri}`);
+      const says = (words) => until(`"${words}"`, MINUTE, async () => (await text().catch(() => '')).includes(words));
+      await says('Bard needs one more permission');
+      await press('Allow adding books');
+      await says('Winter Road');
+      await press('Add to Drive', 30 * SECOND);
+      await says('Added.');
+      await key('BACK');
+      await go('#/library');
+      await until('the book in the library', MINUTE, () => page(`[...document.querySelectorAll('.tile')].some((t) => t.innerText.includes('Winter Road'))`));
+      note('it asked for the permission first, kept the file meanwhile, and the book is in the library');
+      // A path, or a file of Bard's own, is nothing to send out.
+      await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM file:///data/data/${APP}/no_backup/book.mp3`);
+      await sleep(5 * SECOND);
+      expect(!(await page(`!!document.querySelector('.add-books-sheet')`)), 'it takes a path from another app');
+    },
+  },
+
   'download-cancel': {
     title: 'Cancel in the notification of a download',
     async run(note) {

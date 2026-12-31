@@ -39,7 +39,8 @@ const KNOWN_PATHS = /^(\/(?:upload\/)?drive\/v3\/)(?:(files|changes|changes\/sta
 const BEARER = /^Bearer \S+$/;
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const MOST_TEST_BYTES = 64 * 1024;
-const MOST_UPLOAD_BYTES = 1024 * 1024;
+/** A piece of a book that is added has 4 MiB. */
+const MOST_UPLOAD_BYTES = 5 * 1024 * 1024;
 const MOST_LATENCY_MS = 30_000;
 const MOST_COPIES = 20;
 /** So many pieces a second of a file that is sent slowly. */
@@ -79,14 +80,14 @@ export async function demoDrive(): Promise<FakeDrive> {
 }
 
 /** The whole body, or null when it is larger than `most`. */
-async function bodyOf(req: IncomingMessage, most: number): Promise<string | null> {
+async function bodyOf(req: IncomingMessage, most: number): Promise<Buffer | null> {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     length += chunk.length;
     if (length <= most) chunks.push(chunk);
   }
-  return length <= most ? Buffer.concat(chunks).toString('utf8') : null;
+  return length <= most ? Buffer.concat(chunks) : null;
 }
 
 function send(res: ServerResponse, status: number, body?: unknown): void {
@@ -141,8 +142,8 @@ async function testRoute(drive: FakeDrive, name: string, req: IncomingMessage, r
   if (req.method !== 'POST') return send(res, 405);
   // A page elsewhere can post plain text without asking first, but not JSON.
   if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return send(res, 415);
-  const text = await bodyOf(req, MOST_TEST_BYTES);
-  if (text === null) return send(res, 413);
+  const text = (await bodyOf(req, MOST_TEST_BYTES))?.toString();
+  if (text === undefined) return send(res, 413);
   let input: unknown;
   try {
     input = JSON.parse(text);
@@ -159,15 +160,18 @@ async function driveRequest(drive: FakeDrive, req: IncomingMessage, res: ServerR
   // Android's own HTTP client has no PATCH, and Google takes it this way too.
   const patch = req.method === 'POST' && req.headers['x-http-method-override'] === 'PATCH';
   const method = patch ? 'PATCH' : (req.method ?? 'GET');
-  let body: string | undefined;
-  if (method === 'POST' || method === 'PATCH') {
-    const text = await bodyOf(req, MOST_UPLOAD_BYTES);
-    if (text === null) return send(res, 413);
-    body = text;
+  let body: string | Uint8Array<ArrayBuffer> | undefined;
+  if (method === 'POST' || method === 'PATCH' || method === 'PUT') {
+    const all = await bodyOf(req, MOST_UPLOAD_BYTES);
+    if (all === null) return send(res, 413);
+    body = method === 'PUT' ? new Uint8Array(all) : all.toString();
   }
   const headers: Record<string, string> = {};
   if (req.headers.range) headers.Range = req.headers.range;
-  if (req.headers['content-type']) headers['Content-Type'] = req.headers['content-type'];
+  for (const name of ['content-type', 'content-range', 'x-upload-content-length']) {
+    const value = req.headers[name];
+    if (typeof value === 'string') headers[name] = value;
+  }
   let answer: Response;
   try {
     // The host is fixed here, so the request's path cannot choose another one.
@@ -210,7 +214,7 @@ function allow(req: IncomingMessage, res: ServerResponse): void {
 }
 
 async function giveToken(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const form = new URLSearchParams((await bodyOf(req, MOST_TEST_BYTES)) ?? '');
+  const form = new URLSearchParams((await bodyOf(req, MOST_TEST_BYTES))?.toString() ?? '');
   const first = form.get('grant_type') === 'authorization_code';
   if (first ? form.get('code') !== CODE || !form.get('code_verifier') : form.get('refresh_token') !== 'demo-refresh') return send(res, 400, { error: 'invalid_grant' });
   send(res, 200, { access_token: 'demo-token', expires_in: 3600, ...(first ? { refresh_token: 'demo-refresh' } : {}) });
@@ -220,11 +224,11 @@ async function handle(drive: FakeDrive, req: IncomingMessage, res: ServerRespons
   const { origin } = req.headers;
   if (origin && APP_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Location, Range');
     res.setHeader('Vary', 'Origin');
     if (req.method === 'OPTIONS') {
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range, Content-Range, X-Upload-Content-Type, X-Upload-Content-Length');
       // The WebView asks this before a page reaches into the local network.
       if (req.headers['access-control-request-private-network']) res.setHeader('Access-Control-Allow-Private-Network', 'true');
     }

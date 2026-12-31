@@ -25,6 +25,8 @@ export interface StoredTokens {
   /** Epoch ms at which the access token expires. */
   expiresAt: number;
   refreshToken: string;
+  /** They hold for new files in Drive too. */
+  mayAdd?: true;
 }
 
 interface AuthRecord {

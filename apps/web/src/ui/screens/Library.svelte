@@ -49,6 +49,7 @@ import PullToRefresh from '../components/PullToRefresh.svelte';
 import LibraryHead from '../components/LibraryHead.svelte';
 import LibrarySheet from '../components/LibrarySheet.svelte';
 import Icon from '../icons/Icon.svelte';
+import { addOpen } from '../addBooks';
 
 // Home / Library / Finished screens (mockup §2). Plan 1.2 Task 10 (L9): Home
 // is the hero plus shelves (plan 7; the library when nothing has been played);
@@ -245,7 +246,7 @@ async function forget(id: string): Promise<void> {
     {/if}
     {#if busy}
       <!-- Plan 1.2 Task 8: out of the flow, so the refresh finishing never shifts the page. -->
-      <p class={['refresh-pill', played && !$isWide && 'beside']} role="status">Refreshing…</p>
+      <p class={['refresh-pill', (played || !isHome) && !$isWide && 'beside']} role="status">Refreshing…</p>
     {/if}
 
     {#if played && !$isWide}
@@ -276,7 +277,8 @@ async function forget(id: string): Promise<void> {
         </p>
         <div class="welcome-actions">
           <a class="button" href="#/settings/folders">Library folders</a>
-          <button class="primary" onclick={refresh} disabled={refreshing}>Scan again</button>
+          <button onclick={refresh} disabled={refreshing}>Scan again</button>
+          <button class="primary" aria-haspopup="dialog" onclick={() => addOpen.set(true)}>Add books</button>
         </div>
       </section>
     {:else if played}

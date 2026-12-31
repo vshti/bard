@@ -69,7 +69,7 @@ it('stopping it goes back without an error; one that fails says why', async () =
   expect(get(signInError)).toBeNull();
   await fireEvent.click(again);
   end.no('missing_permission');
-  await vi.waitFor(() => expect(get(signInError)?.message).toContain('both permissions'));
+  await vi.waitFor(() => expect(get(signInError)?.message).toContain('every permission'));
 });
 
 it('the settings say nothing of iPhones', () => {

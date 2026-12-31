@@ -1,6 +1,6 @@
 //! Signing in through the user's own browser. Google sends it back to an address on this PC (RFC 8252).
 use crate::{
-    google::{Google, SCOPES},
+    google::{ADD_SCOPE, Google, SCOPES},
     tokens::{Answer, Key},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -27,6 +27,8 @@ pub struct SignIn {
     verifier: String,
     key: Key,
     google: Google,
+    /// Asks for `ADD_SCOPE` too.
+    adds: bool,
 }
 
 fn random(bytes: usize) -> String {
@@ -46,19 +48,20 @@ struct Came {
 }
 
 impl SignIn {
-    pub async fn begin(google: Google, key: Key) -> Result<Self, String> {
+    pub async fn begin(google: Google, key: Key, adds: bool) -> Result<Self, String> {
         let listener = TcpListener::bind("127.0.0.1:0").await.map_err(|_| "no address on this PC is free")?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        Ok(Self { listener, address: format!("http://127.0.0.1:{port}"), state: random(24), verifier: random(48), key, google })
+        Ok(Self { listener, address: format!("http://127.0.0.1:{port}"), state: random(24), verifier: random(48), key, google, adds })
     }
 
     /// The page to open in the browser.
     pub fn url(&self) -> String {
+        let scope = SCOPES.iter().copied().chain(self.adds.then_some(ADD_SCOPE)).collect::<Vec<_>>().join(" ");
         let query = [
             ("client_id", self.key.id.as_str()),
             ("redirect_uri", &self.address),
             ("response_type", "code"),
-            ("scope", &SCOPES.join(" ")),
+            ("scope", &scope),
             ("access_type", "offline"),
             ("prompt", "consent"),
             ("code_challenge", &challenge(&self.verifier)),
@@ -112,16 +115,17 @@ impl SignIn {
         let lost = |_| "Network request failed: no answer from Google".to_string();
         let res = self.google.http.post(&self.google.token).form(&form).send().await.map_err(lost)?;
         let status = res.status().as_u16();
-        let answer: Answer = res.json().await.map_err(lost)?;
+        let mut answer: Answer = res.json().await.map_err(lost)?;
         if answer.access_token.is_none() || answer.refresh_token.is_none() {
             return Err(format!("token exchange failed ({status}): {}", answer.error.as_deref().unwrap_or("unknown")));
         }
-        // The two permissions have a box each on Google's page.
+        // The permissions have a box each on Google's page.
         if let Some(scope) = &answer.scope
             && !SCOPES.iter().all(|wanted| scope.split(' ').any(|s| s == *wanted))
         {
             return Err("sign-in failed: missing_permission".into());
         }
+        answer.adds = self.adds && answer.scope.as_ref().is_none_or(|scope| scope.split(' ').any(|s| s == ADD_SCOPE));
         Ok(answer)
     }
 }
@@ -181,7 +185,7 @@ mod tests {
     const GRANTED: &str = r#"{"access_token":"a","refresh_token":"r","expires_in":3599,"scope":"https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.readonly"}"#;
 
     async fn begin(server: &Server) -> (SignIn, HashMap<String, String>) {
-        let it = SignIn::begin(Google::at(&server.base), Key { id: "me".into(), secret: "s&cret".into() }).await.unwrap();
+        let it = SignIn::begin(Google::at(&server.base), Key { id: "me".into(), secret: "s&cret".into() }, false).await.unwrap();
         let query = Url::parse(&it.url()).unwrap().query_pairs().into_owned().collect();
         (it, query)
     }
@@ -238,6 +242,20 @@ mod tests {
             "sign-in failed: missing_permission"
         );
         assert!(ends_with("not json", "code=x").await.contains("Network request failed"));
+    }
+
+    #[tokio::test]
+    async fn adding_books_is_asked_for_apart_and_may_be_left_out() {
+        for (given, adds) in [(true, true), (false, false)] {
+            let text = if given { GRANTED.replace("drive.readonly", "drive.readonly https://www.googleapis.com/auth/drive.file") } else { GRANTED.into() };
+            let server = Server::start(move |_| (200, vec![], text.clone().into())).await;
+            let it = SignIn::begin(Google::at(&server.base), Key { id: "me".into(), secret: "s".into() }, true).await.unwrap();
+            let query: HashMap<_, _> = Url::parse(&it.url()).unwrap().query_pairs().into_owned().collect();
+            assert_eq!(query["scope"], format!("{} {ADD_SCOPE}", SCOPES.join(" ")));
+            let waits = tokio::spawn(it.finish());
+            visit(&query["redirect_uri"], &format!("/?state={}&code=x", query["state"])).await;
+            assert_eq!(waits.await.unwrap().unwrap().adds, adds);
+        }
     }
 
     #[tokio::test]

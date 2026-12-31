@@ -21,6 +21,7 @@ private class FakeGoogle : Google {
     val calls = mutableListOf<String>()
     var scopes = SCOPES
     var needsUi = false
+    var givesAdding = true
     val failures = ArrayDeque<Exception>()
     var takesMs = 100L
     var busy = 0
@@ -28,8 +29,9 @@ private class FakeGoogle : Google {
     private var issued = 1
     private var cached = "t1"
 
-    override suspend fun authorize(): Grant = call("authorize") {
-        Grant(if (needsUi) null else cached, if (needsUi) emptySet() else scopes, needsUi)
+    override suspend fun authorize(adds: Boolean): Grant = call(if (adds) "authorize adding" else "authorize") {
+        val asks = needsUi || adds && !givesAdding
+        Grant(if (asks) null else cached, if (asks) emptySet() else if (adds) scopes + ADD_SCOPE else scopes, asks)
     }
 
     override suspend fun clear(token: String) = call("clear $token") {
@@ -49,7 +51,7 @@ private class FakeGoogle : Google {
     }
 }
 
-private class FakeMark(override var signedOut: Boolean = false) : SignOutMark
+private class FakeMark(override var signedOut: Boolean = false, override var adds: Boolean = false) : SignOutMark
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TokensTest {
@@ -181,7 +183,7 @@ class TokensTest {
         assertEquals(TokenResult.NeedsUi, tokens.get(false))
         assertEquals(TokenResult.NeedsUi, tokens.get(true))
         assertTrue(google.calls.isEmpty())
-        tokens.signedIn()
+        tokens.signedIn(adds = false)
         assertToken("t2", tokens.get(false))
     }
 
@@ -214,8 +216,34 @@ class TokensTest {
         assertEquals("SecurityException", reasonOf(SecurityException("owner@example.com")))
     }
 
+    @Test fun addingBooksIsAskedForOnlyOnceItWasGiven() = runTest {
+        val tokens = tokens()
+        tokens.get(false)
+        tokens.signedIn(adds = true)
+        assertTrue(tokens.mayAdd)
+        tokens.get(false)
+        assertEquals(listOf("authorize", "authorize adding"), google.calls)
+        tokens.signOut()
+        assertFalse(tokens.mayAdd || mark.adds)
+    }
+
+    @Test fun addingBooksTakenBackSignsNobodyOut() = runTest {
+        mark.adds = true
+        google.givesAdding = false
+        val tokens = tokens()
+        assertToken("t1", tokens.get(false))
+        assertFalse(tokens.mayAdd)
+    }
+
+    @Test fun aLostSignInStillKnowsThatBooksWereAdded() = runTest {
+        mark.adds = true
+        google.needsUi = true
+        assertEquals(TokenResult.NeedsUi, tokens().get(false))
+        assertTrue(mark.adds)
+    }
+
     @Test fun printingAResultDoesNotShowTheToken() = runTest {
         assertFalse(tokens().get(false).toString().contains("t1"))
-        assertFalse(google.authorize().toString().contains("t1"))
+        assertFalse(google.authorize(false).toString().contains("t1"))
     }
 }

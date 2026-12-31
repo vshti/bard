@@ -11,6 +11,7 @@
  * imports it from there.
  */
 
+import type { Incoming } from '../core/library/adding';
 import type { Uneven } from '../core/media/uneven';
 import type { Readable } from 'svelte/store';
 import type { TokenProvider } from '../core/drive/driveClient';
@@ -55,8 +56,11 @@ export interface Auth extends TokenProvider {
   state(): AuthState;
   subscribe(fn: (s: AuthState) => void): () => void;
   setCredentials(c: Credentials): Promise<void>;
-  signIn(): Promise<void>;
+  /** `add`: asks for `mayAdd` too. Where it was given before, every sign-in does. */
+  signIn(opts?: { add?: boolean }): Promise<void>;
   completeSignIn(url: string): Promise<void>;
+  /** Whether Google lets Bard put new files into Drive (`drive.file`), which it asks for only once the listener wants that. */
+  mayAdd(): Promise<boolean>;
   signOut(): Promise<void>;
   /** Plan 1.2 Task 13 (M9): the last four characters of the stored Client ID, for Settings. */
   clientIdSuffix(): Promise<string | null>;
@@ -235,6 +239,18 @@ export interface ScreenLight {
 }
 /** They go while a book is read, and come back with its buttons. */
 export type HideSystemBars = (hidden: boolean) => void;
+
+/** Files that another app has shared with Bard. */
+export interface SharedFiles {
+  /** The last ones that aren't dropped: they outlive the page, but not the app. */
+  now(): Promise<Share | null>;
+  onNew(cb: () => void): () => void;
+}
+export interface Share {
+  files: Incoming[];
+  /** They are of no more use. */
+  drop(): void;
+}
 
 /** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), the notification of a download (plan 3.2), and the menu of its icon. */
 export interface OutsideTaps {

@@ -1,4 +1,5 @@
 import { vi, type Mock } from 'vitest';
+import type { AuthState } from '../../../src/platform/types';
 import type { Shell, ShellEvent } from '../../../src/platform/tauri/bridge';
 
 /** The Rust part, as far as the page sees it. `say` is what it tells the page. */
@@ -9,9 +10,9 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
     say: (e) => hear(e),
     shell: {
       listen: vi.fn(async (cb) => void (hear = cb)),
-      account: vi.fn(async () => ({ state: 'signed-in' as const, key: 'abc.apps' })),
+      account: vi.fn(async (): Promise<{ state: AuthState; key: string | null; adds: boolean }> => ({ state: 'signed-in', key: 'abc.apps', adds: false })),
       setKey: nothing(),
-      signIn: nothing(),
+      signIn: vi.fn(async (_add: boolean) => {}),
       openSignInAgain: nothing(),
       giveUpSignIn: nothing(),
       signOut: nothing(),

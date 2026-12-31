@@ -33,10 +33,10 @@ class BookSourceTest {
     private var asked = 0
     private val tokens = Tokens(
         object : Google {
-            override suspend fun authorize() = Grant("t", SCOPES, false).also { asked++ }
+            override suspend fun authorize(adds: Boolean) = Grant("t", SCOPES, false).also { asked++ }
             override suspend fun clear(token: String) = Unit
         },
-        object : SignOutMark { override var signedOut = false },
+        object : SignOutMark { override var signedOut = false; override var adds = false },
     ) { 0 }
 
     /** What is on the shelf. */

@@ -121,6 +121,8 @@ fn window<'a>(app: &'a AppHandle, label: &str, page: &str) -> WebviewWindowBuild
         .shadow(true)
         .scroll_bar_style(scroll_bars())
         .use_https_scheme(true)
+        // Books dropped on the window are the page's to take.
+        .disable_drag_drop_handler()
         // No reloading, printing or searching as in a browser.
         .browser_accelerator_keys(false)
         .additional_browser_args(&browser_args())

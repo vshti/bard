@@ -10,6 +10,9 @@ val SCOPES = setOf(
     "https://www.googleapis.com/auth/drive.appdata",
 )
 
+/** New files in Drive, and nothing of the others. Asked for only when the listener wants to add books. */
+const val ADD_SCOPE = "https://www.googleapis.com/auth/drive.file"
+
 // Not data classes: those would print the token.
 sealed interface TokenResult {
     class Ok(val token: String) : TokenResult
@@ -21,7 +24,7 @@ sealed interface TokenResult {
     class Failed(val reason: String) : TokenResult
 }
 
-/** Google's answer to a request for [SCOPES]. */
+/** Google's answer to a request for [SCOPES], perhaps with [ADD_SCOPE]. */
 class Grant(val token: String?, val scopes: Set<String>, val needsUi: Boolean)
 
 class GoogleFailure(val reason: String) : Exception(reason)
@@ -35,7 +38,8 @@ suspend fun <R : Any> withLimit(call: suspend () -> R): R =
 
 /** The two calls to Google; a failed one throws, [GoogleFailure] when the reason is known. */
 interface Google {
-    suspend fun authorize(): Grant
+    /** [adds]: with [ADD_SCOPE]. */
+    suspend fun authorize(adds: Boolean): Grant
 
     /** Makes Google forget [token], so that the next [authorize] brings a new one. */
     suspend fun clear(token: String)
@@ -44,6 +48,9 @@ interface Google {
 /** Remembers across restarts that the listener signed out. True as well before the first sign-in. */
 interface SignOutMark {
     var signedOut: Boolean
+
+    /** The listener has given [ADD_SCOPE] too. */
+    var adds: Boolean
 }
 
 private const val TIMEOUT_MS = 30_000L
@@ -72,8 +79,11 @@ class Tokens(
         if (mark.signedOut) TokenResult.NeedsUi else result
     }
 
-    /** Call when the listener has given access on Google's screen. */
-    fun signedIn() {
+    val mayAdd: Boolean get() = mark.adds && !mark.signedOut
+
+    /** Call when the listener has given access on Google's screen; [adds] when [ADD_SCOPE] is part of it. */
+    fun signedIn(adds: Boolean) {
+        mark.adds = adds
         mark.signedOut = false
     }
 
@@ -83,6 +93,7 @@ class Tokens(
      */
     suspend fun signOut() {
         mark.signedOut = true
+        mark.adds = false
         oneAtATime.withLock {
             current?.let { attempt { google.clear(it); TokenResult.NeedsUi } }
             current = null
@@ -105,7 +116,12 @@ class Tokens(
     }
 
     private suspend fun ask(): TokenResult {
-        val grant = google.authorize()
+        var grant = google.authorize(mark.adds)
+        if (mark.adds && (grant.needsUi || ADD_SCOPE !in grant.scopes)) {
+            // Taken back: the books are there all the same, and adding one asks for it again.
+            grant = google.authorize(false)
+            if (!grant.needsUi && grant.scopes.containsAll(SCOPES)) mark.adds = false
+        }
         return when {
             grant.needsUi || !grant.scopes.containsAll(SCOPES) -> TokenResult.NeedsUi
             grant.token == null -> TokenResult.Failed("no token")

@@ -31,6 +31,8 @@ export class DriveApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** Drive's own word for a refusal (403). */
+    readonly reason?: string,
   ) {
     super(message);
     this.name = 'DriveApiError';
@@ -177,6 +179,15 @@ function toNode(raw: RawFile): DriveNode {
   };
 }
 
+const isRateLimited = (status: number, reason: string | undefined): boolean =>
+  status === 429 || reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded';
+
+/** A piece of a file that takes longer is asked about, and sent again if it didn't come. */
+const PIECE_LIMIT_MS = 180_000;
+
+/** `at`: so many bytes are there; `file` once all are. */
+export type Sent = { at: number } | { file: DriveNode };
+
 export class DriveClient {
   private readonly tokens: TokenProvider;
   private readonly fetchFn: typeof fetch;
@@ -309,6 +320,76 @@ export class DriveClient {
       token = next;
     }
     return { changes, newStartPageToken };
+  }
+
+  // ---------------------------------------------- new files, with `drive.file`
+
+  /** Whether Drive lets Bard put files into this folder. Only after the listener has allowed it at all. */
+  async mayAddTo(folderId: string): Promise<boolean> {
+    const { capabilities, trashed } = await this.json<{ capabilities?: { canAddChildren?: boolean }; trashed?: boolean }>(
+      `${FILES_URL}/${folderId}?fields=trashed,capabilities/canAddChildren`,
+    );
+    return !trashed && capabilities?.canAddChildren === true;
+  }
+
+  async createFolder(name: string, parentId: string): Promise<string> {
+    const res = await this.request(`${FILES_URL}?fields=id`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, mimeType: FOLDER_MIME, parents: [parentId] }),
+    });
+    return ((await res.json()) as { id: string }).id;
+  }
+
+  /** Begins a new file, which is in Drive once all its pieces are. Resolves with where they go, which holds no token. */
+  async startUpload(file: { name: string; parentId: string; size: number; mimeType: string }): Promise<string> {
+    const res = await this.request(`${UPLOAD_URL}?uploadType=resumable&fields=${FILE_FIELDS}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': file.mimeType,
+        'X-Upload-Content-Length': String(file.size),
+      },
+      body: JSON.stringify({ name: file.name, parents: [file.parentId], mimeType: file.mimeType }),
+    });
+    const where = res.headers.get('Location');
+    if (!where?.startsWith(`${UPLOAD_URL}?`)) throw new DriveApiError(res.status, 'Drive named no address for the upload');
+    return where;
+  }
+
+  /** `piece`: the bytes from `at` on, a multiple of 256 KiB but for the last. Without one it only asks what is there. */
+  async sendPiece(where: string, size: number, piece: { at: number; bytes: Blob } | null, signal: AbortSignal): Promise<Sent> {
+    const range = piece ? `${piece.at}-${piece.at + piece.bytes.size - 1}` : '*';
+    const send = (): Promise<Response> =>
+      inTime(async (late) => {
+        const stop = new AbortController();
+        for (const s of [late, signal]) {
+          if (s.aborted) stop.abort();
+          s.addEventListener('abort', () => stop.abort(), { once: true });
+        }
+        const init = { method: 'PUT', headers: { 'Content-Range': `bytes ${range}/${size}` }, signal: stop.signal, ...(piece && { body: piece.bytes }) };
+        const res = await this.send(where, init, {});
+        return new Response(await res.arrayBuffer(), { status: res.status, headers: res.headers });
+      }, PIECE_LIMIT_MS);
+    let res = await send();
+    if (res.status === 401) {
+      await this.tokens.getToken(true);
+      res = await send();
+      if (res.status === 401) throw new AuthExpiredError();
+    }
+    // "Go on from here", which says what it has.
+    if (res.status === 308) return { at: Number(/-(\d+)$/.exec(res.headers.get('Range') ?? '')?.[1] ?? -1) + 1 };
+    if (!res.ok) throw new DriveApiError(res.status, `Drive took no piece (${res.status})`, await this.reasonOf(res));
+    return { file: toNode((await res.json()) as RawFile) };
+  }
+
+  /** Into the trash, where the listener can get it back. Only for what Bard has just put there: Drive refuses all else. */
+  async trashOwn(id: string): Promise<void> {
+    await this.request(`${FILES_URL}/${id}?fields=id`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trashed: true }),
+    });
   }
 
   // ------------------------------------------------------------- app folder
@@ -477,28 +558,18 @@ export class DriveClient {
     });
   }
 
-  private async isRateLimited(res: Response): Promise<boolean> {
-    if (res.status === 429) return true;
-    if (res.status === 403) {
-      try {
-        const body = (await res.json()) as {
-          error?: { reason?: string; status?: string; errors?: Array<{ reason?: string }> };
-        };
-        const err = body.error;
-        if (!err) return false;
-        // Drive v3 nests the reason under error.errors[0] (finding #23); the
-        // top-level `reason` is kept for the older shape.
-        const reason = err.errors?.[0]?.reason ?? err.reason;
-        return (
-          reason === 'rateLimitExceeded' ||
-          reason === 'userRateLimitExceeded' ||
-          err.status === 'RESOURCE_EXHAUSTED'
-        );
-      } catch {
-        return false;
-      }
+  /** Drive v3 nests the reason under error.errors[0] (finding #23); the top-level `reason` is kept for the older shape. */
+  private async reasonOf(res: Response): Promise<string | undefined> {
+    if (res.status !== 403) return undefined;
+    try {
+      const { error } = (await res.json()) as {
+        error?: { reason?: string; status?: string; errors?: Array<{ reason?: string }> };
+      };
+      if (error?.status === 'RESOURCE_EXHAUSTED') return 'rateLimitExceeded';
+      return error?.errors?.[0]?.reason ?? error?.reason;
+    } catch {
+      return undefined;
     }
-    return false;
   }
 
   private async request(url: string, init?: RequestInit, opts: SendOptions = {}): Promise<Response> {
@@ -518,7 +589,8 @@ export class DriveClient {
         const text = await res.text().catch(() => '');
         if (/page ?token/i.test(text)) throw new SyncTokenGoneError();
       }
-      if (RETRY_5XX.has(res.status) || (await this.isRateLimited(res))) {
+      const reason = await this.reasonOf(res);
+      if (RETRY_5XX.has(res.status) || isRateLimited(res.status, reason)) {
         if (RETRY_5XX.has(res.status) && attempt >= MAX_ATTEMPTS - 1) {
           throw new DriveApiError(res.status, `Drive request failed (${res.status}): ${url}`);
         }
@@ -528,7 +600,7 @@ export class DriveClient {
         await this.sleep(delay);
         continue;
       }
-      if (!res.ok) throw new DriveApiError(res.status, `Drive request failed (${res.status}): ${url}`);
+      if (!res.ok) throw new DriveApiError(res.status, `Drive request failed (${res.status}): ${url}`, reason);
       return res;
     }
   }

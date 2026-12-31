@@ -54,12 +54,15 @@ export function fakePlugin() {
     setPageKeys: done(),
     screenLight: vi.fn(async () => ({ light: 0.5 })),
     setScreenLight: done(),
-    isSignedIn: vi.fn(async () => ({ signedIn: true })),
+    isSignedIn: vi.fn(async () => ({ signedIn: true, adds: false })),
     getToken: vi.fn(async (_options: { force: boolean }) => ({ token: 'a-token' })),
-    signIn: vi.fn(async () => ({ granted: true })),
+    signIn: vi.fn(async (_options: { add: boolean }) => ({ granted: true })),
     signOut: done(),
     geminiKey: vi.fn(async () => ({})),
     setGeminiKey: done(),
+    sharedFiles: vi.fn(async (): Promise<{ id: number; files: Array<{ name: string; size: number }> }> => ({ id: 0, files: [] })),
+    readShared: vi.fn(async (_options: { id: number; file: number; at: number; length: number }) => ({ base64: '' })),
+    dropShared: done(),
   } satisfies BardPlugin;
   return { plugin, say: (e: NativeEvent) => cb(e) };
 }

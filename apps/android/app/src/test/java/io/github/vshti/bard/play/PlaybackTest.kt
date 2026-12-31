@@ -65,6 +65,7 @@ private const val SECOND = 1_000L
 
 internal object SignedIn : SignOutMark {
     override var signedOut = false
+    override var adds = false
 }
 
 /** What the screens hear. */
