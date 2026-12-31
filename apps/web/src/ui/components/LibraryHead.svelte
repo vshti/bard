@@ -6,6 +6,8 @@
   import { platformHas } from '../stores/app';
   import { isWide, searchOpen } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
+  import { addOpen, addShare } from '../addBooks';
+  import { authState } from '../stores/app';
 
   let { current, title }: { current: 'books' | 'series' | 'downloads'; title: string } = $props();
 
@@ -16,13 +18,21 @@
   ];
 </script>
 
+{#snippet add()}
+  {#if $authState === 'signed-in'}
+    <button class={['add-books', $isWide && 'wide']} aria-label={$addShare === null ? 'Add books' : `Adding books, ${$addShare}%`} aria-haspopup="dialog" onclick={() => addOpen.set(true)}>
+      <Icon name="plus" size={$isWide ? 16 : 20} />{#if $addShare !== null}<span>{$addShare}%</span>{:else if $isWide}<span>Add books</span>{/if}
+    </button>
+  {/if}
+{/snippet}
+
 {#if $isWide}
-  <h1>{title}</h1>
+  {#if current === 'books'}<div class="library-head"><h1>{title}</h1>{@render add()}</div>{:else}<h1>{title}</h1>{/if}
 {:else}
   <div class="library-head">
     <h1>{current === 'books' ? title : 'Library'}</h1>
     <!-- The books have a field of their own, which finds among them. -->
-    {#if current !== 'books'}<button aria-label="Search" aria-haspopup="dialog" onclick={() => searchOpen.set(true)}><Icon name="search" size={20} /></button>{/if}
+    {#if current !== 'books'}<button aria-label="Search" aria-haspopup="dialog" onclick={() => searchOpen.set(true)}><Icon name="search" size={20} /></button>{:else}{@render add()}{/if}
   </div>
   <nav class="library-tabs" aria-label="Library">
     {#each PARTS.filter((p) => p.name !== 'downloads' || $platformHas.downloads) as p (p.name)}
@@ -30,3 +40,20 @@
     {/each}
   </nav>
 {/if}
+
+<style>
+  .library-head .add-books {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: auto;
+    min-width: 44px;
+    font-size: 14px;
+  }
+  .library-head .wide {
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--glass);
+  }
+</style>

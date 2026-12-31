@@ -37,6 +37,7 @@ import io.github.vshti.bard.books.DownloadListener
 import io.github.vshti.bard.books.Downloads
 import io.github.vshti.bard.books.sharedDownloads
 import io.github.vshti.bard.books.sharedShelf
+import io.github.vshti.bard.drive.ADD_SCOPE
 import io.github.vshti.bard.drive.SCOPES
 import io.github.vshti.bard.drive.TokenResult
 import io.github.vshti.bard.drive.Tokens
@@ -83,6 +84,7 @@ import java.io.IOException
 private var shared: Stage? = null
 private var sharedPdf: PdfCalls? = null
 private var sharedSaves: SaveCalls? = null
+private val sharedWithBard = SharedCalls()
 
 /**
  * What the screens may ask of the native part; the types are in `bridge.ts`, and what it does in [Calls] and
@@ -197,6 +199,11 @@ class BardPlugin : Plugin() {
 
     /** Also the one that started Bard. The book is not in it: that is nobody else's to know. */
     override fun handleOnNewIntent(intent: Intent) {
+        val files = sharedIn(intent, context)
+        if (files.isNotEmpty()) scope.launch {
+            sharedWithBard.take(files)
+            screen.shared()
+        }
         if (intent.action == OPEN_DOWNLOADS) scope.launch { screen.openDownloads() }
         if (intent.action == OPEN_BOOK && !isSignedOut(context)) scope.launch { bookOf(context, intent)?.let(screen::openBook) }
         if (intent.action != OPEN_PLAYER) return
@@ -450,6 +457,12 @@ class BardPlugin : Plugin() {
         }
     }
 
+    // ---- files from other apps
+
+    @PluginMethod fun sharedFiles(call: PluginCall) = answerOnDisk(call) { sharedWithBard.last() }
+    @PluginMethod fun readShared(call: PluginCall) = answerOnDisk(call, sharedWithBard::read)
+    @PluginMethod fun dropShared(call: PluginCall) = carryOutOnDisk(call, sharedWithBard::drop)
+
     // ---- downloads
 
     /** They use the disk. */
@@ -488,13 +501,17 @@ class BardPlugin : Plugin() {
         }
     }
 
-    @PluginMethod fun isSignedIn(call: PluginCall) = answer(call) { JSONObject().put("signedIn", !isSignedOut(context)) }
+    @PluginMethod fun isSignedIn(call: PluginCall) = answer(call) { 
+        JSONObject().put("signedIn", !isSignedOut(context)).put("adds", tokens.mayAdd)
+    }
 
     @PluginMethod
     fun signIn(call: PluginCall) {
         scope.launch {
             try {
-                val result = askForAccess(context) ?: return@launch call.finish(granted = true)
+                // Once given, it is asked for each time: else this sign-in would take it back.
+                val adds = call.getBoolean("add", false) == true || tokens.mayAdd
+                val result = askForAccess(context, adds) ?: return@launch call.finish(granted = true, adds)
                 val asks = result.pendingIntent
                 if (result.hasResolution() && asks != null) {
                     googleScreen.launch(IntentSenderRequest.Builder(asks.intentSender).build())
@@ -533,11 +550,11 @@ class BardPlugin : Plugin() {
     }
 
     private fun PluginCall?.finish(result: AuthorizationResult) =
-        finish(granted = result.toGrant().scopes.containsAll(SCOPES))
+        result.toGrant().scopes.let { finish(granted = it.containsAll(SCOPES), adds = ADD_SCOPE in it) }
 
-    private fun PluginCall?.finish(granted: Boolean) {
+    private fun PluginCall?.finish(granted: Boolean, adds: Boolean = false) {
         if (granted) {
-            tokens.signedIn()
+            tokens.signedIn(adds)
             sharedPlayback(context.applicationContext).signedIn()
             scope.launch(Dispatchers.IO) { downloads.signedIn() }
         }

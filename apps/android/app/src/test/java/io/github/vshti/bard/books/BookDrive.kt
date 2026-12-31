@@ -26,10 +26,10 @@ internal class BookDrive {
     @Volatile var signedIn = true
     private val tokens = Tokens(
         object : Google {
-            override suspend fun authorize() = if (signedIn) Grant("token-$number", SCOPES, false) else Grant(null, emptySet(), true)
+            override suspend fun authorize(adds: Boolean) = if (signedIn) Grant("token-$number", SCOPES, false) else Grant(null, emptySet(), true)
             override suspend fun clear(token: String) { number++ }
         },
-        object : SignOutMark { override var signedOut = false },
+        object : SignOutMark { override var signedOut = false; override var adds = false },
     ) { System.currentTimeMillis() }
 
     fun open(connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) =

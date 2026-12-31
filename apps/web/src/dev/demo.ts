@@ -58,6 +58,8 @@ export interface DemoOptions {
   scenario: DemoScenario;
   /** Delay per Drive call (default 300 ms). */
   latencyMs?: number;
+  /** `?adds`: Bard may add books already. */
+  mayAdd?: boolean;
   /** Loads one static demo audio file (default: fetch `<base>demo/audio/<name>`). */
   loadAudio?: (name: DemoAudio) => Promise<Uint8Array>;
   /** Renders a cover PNG of the given hue (default: a canvas gradient), square or 2:3. */
@@ -79,6 +81,7 @@ export function demoOptionsFromLocation(search: string): DemoOptions {
   return {
     scenario: name && SCENARIOS.includes(name) ? name : 'library',
     latencyMs: params.has('latency') && Number.isFinite(latency) ? latency : 300,
+    mayAdd: params.has('adds'),
   };
 }
 
@@ -328,6 +331,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       accessToken: 'demo-access',
       expiresAt: Date.now() + 30 * DAY_MS,
       refreshToken: 'demo-refresh',
+      ...(opts.mayAdd && { mayAdd: true }),
     });
   }
 

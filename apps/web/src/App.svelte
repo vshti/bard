@@ -24,6 +24,8 @@ import StatusHost from './ui/components/hardcover/StatusHost.svelte';
 import HardcoverQuestion from './ui/components/hardcover/Question.svelte';
 import DetailsSheet from './ui/components/DetailsSheet.svelte';
 import EbookSheet from './ui/components/EbookSheet.svelte';
+import AddBooks from './ui/components/AddBooks.svelte';
+import { installAdding } from './ui/addBooks';
 import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
@@ -201,10 +203,11 @@ onMount(() => {
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
     const stopTray = ctx.desktop?.tray(trayNow(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
+    const stopAdding = installAdding();
     const stopUpdates = ctx.appUpdates ? watchForAppUpdates(ctx.appUpdates) : () => {};
-    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray, stopUpdates].forEach((s) => s());
+    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray, stopUpdates, stopAdding].forEach((s) => s());
     if (!ctx.backButton) return;
-    const stops = [stopKeys, stopPlayerKeys, stopBars, stopUpdates, installAndroidBack(ctx), installOutsideTaps(ctx), installLastBooks(ctx), keepFieldInView()];
+    const stops = [stopKeys, stopPlayerKeys, stopBars, stopUpdates, stopAdding, installAndroidBack(ctx), installOutsideTaps(ctx), installLastBooks(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
   });
   return () => {
@@ -410,7 +413,8 @@ $effect(() => {
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
   <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><ConflictHost /><TintHost />
-  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}{/if}
+  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}
+  {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}{/if}
   <!-- The page's own new version, or that of the app around it, which Settings has a row for. -->
   {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading && route.name !== 'settings'}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
 </div>

@@ -20,7 +20,7 @@ private const val NAME = "progress/b1.json"
 class AppFilesTest {
     private val drive = MemoryDrive()
     private val google = TestGoogle(drive)
-    private val files = AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false }) { 0 }, drive)
+    private val files = AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false; override var adds = false }) { 0 }, drive)
 
     private suspend fun found() = files.read(NAME) as Remote.Found
 
@@ -67,7 +67,7 @@ class AppFilesTest {
     private suspend fun chosen(vararg listed: Pair<String, String>, http: Http = drive): String {
         drive.entries.clear()
         for ((id, version) in listed) drive.entries += MemoryDrive.Entry(id, NAME, id, version)
-        return (AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false }) { 0 }, http).read(NAME) as Remote.Found).text
+        return (AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false; override var adds = false }) { 0 }, http).read(NAME) as Remote.Found).text
     }
 
     @Test fun ofTwoFilesOfOneNameTheNewestCounts() = runTest {
@@ -165,7 +165,7 @@ class AppFilesTest {
 
     @Test fun anAnswerThatIsNoJsonIsNoAnswer() = runTest {
         val odd = object : Http { override suspend fun ask(request: HttpRequest) = HttpAnswer(200, "<html>") }
-        val files = AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false }) { 0 }, odd)
+        val files = AppFiles(Tokens(google, object : SignOutMark { override var signedOut = false; override var adds = false }) { 0 }, odd)
         assertEquals(Remote.Unreachable, files.read(NAME))
         assertEquals(Written.Unknown, files.write(NAME, "x") { true })
     }

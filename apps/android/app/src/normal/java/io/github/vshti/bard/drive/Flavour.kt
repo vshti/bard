@@ -13,5 +13,5 @@ const val UPDATES = "https://github.com/vshti/bard/releases"
 fun googleOf(app: Context): Google = PlayServices(app)
 
 /** Asks Google for access, for the sign-in. The answer holds Google's own screen when that is needed. */
-suspend fun askForAccess(context: Context): AuthorizationResult? =
-    withLimit { PlayServices(context).request() }
+suspend fun askForAccess(context: Context, adds: Boolean): AuthorizationResult? =
+    withLimit { PlayServices(context).request(adds) }

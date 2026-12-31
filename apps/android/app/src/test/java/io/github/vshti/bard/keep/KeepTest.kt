@@ -42,7 +42,7 @@ class KeepTest {
     private val disk = SlowDisk()
 
     private fun keep(): Keep {
-        val signedIn = object : SignOutMark { override var signedOut = false }
+        val signedIn = object : SignOutMark { override var signedOut = false; override var adds = false }
         return Keep(disk, AppFiles(Tokens(TestGoogle(drive), signedIn, clock::elapsedMs), drive), clock, FakeRetry())
     }
 

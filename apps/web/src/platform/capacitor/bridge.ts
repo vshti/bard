@@ -342,6 +342,8 @@ export type NativeEvent =
   | ({ type: 'download' } & NativeDownload)
   /** The notification of a download was tapped. */
   | { type: 'openDownloads' }
+  /** Another app has shared files with Bard; `sharedFiles` has them. */
+  | { type: 'shared' }
   /** A volume key, while `setPageKeys` is on: 1 is on, -1 is back. `hold`: it is held, said again and again, or no longer. */
   | { type: 'pageKey'; by: number; hold?: 'on' | 'over' }
   | { type: 'screen'; shown: boolean; atMs: number }
@@ -476,6 +478,12 @@ export interface BardPlugin {
   putFile(options: { first: boolean; base64: string }): Promise<void>;
   saveFile(options: { name: string; type: string }): Promise<{ saved: boolean }>;
 
+  /** What another app has shared last, until `dropShared` or the end of Bard; without any `files` is empty. `id`: which ones. */
+  sharedFiles(): Promise<{ id: number; files: Array<{ name: string; size: number }> }>;
+  /** A piece of one of them. Rejects when it can't be read. Earlier ones are there until they are dropped. */
+  readShared(options: { id: number; file: number; at: number; length: number }): Promise<{ base64: string }>;
+  dropShared(o: { id: number }): Promise<void>;
+
   /** Queues the book, or tries it again. The rest comes as events. `byItself`: only on Wi-Fi, after what was asked for. */
   download(options: {
     bookId: string;
@@ -515,14 +523,15 @@ export interface BardPlugin {
   /** A web page over the lower part of the screen; over all of it where the browser can't. Rejects without a browser. */
   openPanel(options: { url: string; dark: boolean }): Promise<void>;
 
-  isSignedIn(): Promise<{ signedIn: boolean }>;
+  /** `adds`: Google lets Bard put new files into Drive. */
+  isSignedIn(): Promise<{ signedIn: boolean; adds: boolean }>;
   /**
    * `force` replaces a token Drive refused. Rejects with code `needs-ui` (sign
    * in again) or `network` (try later). Keep the token in memory only.
    */
   getToken(options: { force: boolean }): Promise<{ token: string }>;
-  /** Shows Google's screen when it is needed; `granted` is false when it was closed or access is missing. */
-  signIn(): Promise<{ granted: boolean }>;
+  /** Shows Google's screen when it is needed; `granted` is false when it was closed or access is missing. `add`: for new files too. */
+  signIn(options: { add: boolean }): Promise<{ granted: boolean }>;
   /**
    * Stops the sound, and deletes the hand-off, the cover, the token and all else native has about the account and
    * its books. Places that the screens never got stay until `returned` accepts them. Rejects with `disk` when some

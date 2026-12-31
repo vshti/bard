@@ -13,7 +13,8 @@
  * - `files.get` — metadata, plus `alt=media` with an HTTP `Range` header
  * - `files.delete`
  * - uploads — `uploadType=multipart` create into appDataFolder,
- *   `uploadType=media` PATCH replace
+ *   `uploadType=media` PATCH replace, and `uploadType=resumable` into My Drive, piece by piece
+ * - new folders, and trashing what Bard has made: as `drive.file` allows. Anything else in My Drive is refused.
  * - `changes.getStartPageToken` / `changes.list` — `pageToken` is required;
  *   anything else (including `syncToken`) gets 400 `Required parameter:
  *   pageToken`, which is what real Drive answers. Unknown tokens get 404.
@@ -50,6 +51,9 @@ const MAX_UNRANGED_BYTES = 32 * 1024 * 1024;
 /** Global Constraints: exactly these two full-URI scopes, space-separated. */
 export const REQUIRED_SCOPES =
   'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
+
+/** With the one asked for once the listener wants to add books. */
+export const ADD_SCOPES = `${REQUIRED_SCOPES} https://www.googleapis.com/auth/drive.file`;
 
 /** One file in the fake Drive (folders, My Drive files and appData files). */
 export interface FakeFile {
@@ -91,6 +95,13 @@ export class FakeDrive {
   /** Changes log plus page-token → log-position map. */
   private readonly log: ChangeEntry[] = [];
   private readonly changeTokens = new Map<string, number>();
+  /** Folders that take nothing from Bard, as one that someone shared to be looked at only. */
+  readonly closed = new Set<string>();
+  /** What came to My Drive through this API: only this may change. */
+  private readonly ownFiles = new Set<string>();
+  private readonly uploads = new Map<string, { name: string; mimeType: string; parentId: string; size: number; bytes: Uint8Array; fileId?: string }>();
+  /** Bytes that still fit into My Drive. */
+  room = Infinity;
   private readonly refreshTokens = new Set<string>();
   private readonly accessTokens = new Set<string>();
   private timeSeq = 0;
@@ -256,15 +267,16 @@ export class FakeDrive {
   }
 
   /**
-   * Throws unless the auth URL requests exactly the two full-URI scopes.
+   * Throws unless the auth URL requests exactly the two full-URI scopes, or with `add` the three.
    * Wire this into the sign-in test (plan 1.1 Task 1) — the Task 0 boot test
    * signs in through the still-shorthand SCOPES constant and must not trip it.
    */
-  checkAuthUrl(url: string): void {
+  checkAuthUrl(url: string, add = false): void {
+    const wanted = add ? ADD_SCOPES : REQUIRED_SCOPES;
     const scope = new URL(url).searchParams.get('scope');
-    if (scope !== REQUIRED_SCOPES) {
+    if (scope !== wanted) {
       throw new Error(
-        `auth URL scope must be the exact full-URI pair; got ${JSON.stringify(scope)}, want ${JSON.stringify(REQUIRED_SCOPES)}`,
+        `auth URL scope must be exactly the full URIs; got ${JSON.stringify(scope)}, want ${JSON.stringify(wanted)}`,
       );
     }
   }
@@ -303,7 +315,7 @@ export class FakeDrive {
     if (parsed.hostname !== 'www.googleapis.com') {
       throw new Error(`FakeDrive: unexpected host ${parsed.hostname}`);
     }
-    if (parsed.pathname === FILES_PATH) return this.listEndpoint(parsed);
+    if (parsed.pathname === FILES_PATH) return method === 'POST' ? this.newFolder(parsed, init) : this.listEndpoint(parsed);
     if (parsed.pathname === '/drive/v3/changes/startPageToken') {
       return this.jsonResponse({ startPageToken: this.issueChangeToken() });
     }
@@ -312,6 +324,7 @@ export class FakeDrive {
       const id = decodeURIComponent(parsed.pathname.slice(FILES_PATH.length + 1));
       return this.fileEndpoint(id, parsed, method, init);
     }
+    if (parsed.pathname === UPLOAD_PATH && parsed.searchParams.get('uploadType') === 'resumable') return this.resumable(parsed, method, init);
     if (parsed.pathname.startsWith(UPLOAD_PATH)) return this.uploadEndpoint(parsed, method, init);
     throw new Error(`FakeDrive: unexpected path ${parsed.pathname}`);
   }
@@ -375,6 +388,14 @@ export class FakeDrive {
       this.files.delete(id);
       this.record(id, true);
       return new Response(null, { status: 204 });
+    }
+    if (method === 'PATCH') {
+      // The app folder is Bard's own.
+      if (!this.ownFiles.has(id)) return this.refusal('appNotAuthorizedToFile');
+      const change = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (change.trashed !== true || Object.keys(change).length > 1) throw new Error(`FakeDrive: Bard changes nothing but this: ${String(init?.body)}`);
+      this.trashFile(id);
+      return this.resource(file, parsed);
     }
     if (method !== 'GET') {
       return this.jsonResponse({ error: { code: 405, message: 'method not allowed' } }, 405);
@@ -498,6 +519,66 @@ export class FakeDrive {
     return this.jsonResponse({ error: { code: 400, message: 'unsupported upload' } }, 400);
   }
 
+  private refusal(reason: string): Response {
+    return this.jsonResponse({ error: { code: 403, errors: [{ reason }], message: reason } }, 403);
+  }
+
+  /** Why nothing new may go into this folder. */
+  private refusesNew(parentId: string | undefined): Response | null {
+    const there = parentId === 'root' || parentId === MY_DRIVE_ID || this.files.get(parentId ?? '')?.mimeType === FOLDER_MIME;
+    if (!there) return this.jsonResponse({ error: { code: 404, message: `File not found: ${parentId}` } }, 404);
+    return this.closed.has(parentId!) ? this.refusal('insufficientFilePermissions') : null;
+  }
+
+  private newFolder(parsed: URL, init: RequestInit | undefined): Response {
+    const { name, mimeType, parents } = JSON.parse(String(init?.body)) as { name: string; mimeType: string; parents: string[] };
+    if (mimeType !== FOLDER_MIME) throw new Error('FakeDrive: only folders are made without an upload');
+    const refused = this.refusesNew(parents[0]);
+    if (refused) return refused;
+    const folder = this.addFolder(parents[0]!, name);
+    this.ownFiles.add(folder.id);
+    this.record(folder.id);
+    return this.resource(folder, parsed);
+  }
+
+  private async resumable(parsed: URL, method: string, init: RequestInit | undefined): Promise<Response> {
+    if (method === 'POST') {
+      const meta = JSON.parse(String(init?.body)) as { name: string; mimeType: string; parents: string[] };
+      const size = Number(getHeader(init, 'x-upload-content-length'));
+      const refused = this.refusesNew(meta.parents[0]) ?? (size > this.room ? this.refusal('storageQuotaExceeded') : null);
+      if (refused) return refused;
+      const id = this.nextId('upload');
+      this.uploads.set(id, { name: meta.name, mimeType: meta.mimeType, parentId: meta.parents[0]!, size, bytes: new Uint8Array() });
+      parsed.searchParams.set('upload_id', id);
+      return new Response(null, { headers: { Location: parsed.href } });
+    }
+    const upload = this.uploads.get(parsed.searchParams.get('upload_id') ?? '');
+    if (method !== 'PUT' || !upload) return this.jsonResponse({ error: { code: 404, message: 'No such upload' } }, 404);
+    const range = /^bytes (?:\*|(\d+)-(\d+))\/(\d+)$/.exec(getHeader(init, 'content-range') ?? '');
+    if (!range || Number(range[3]) !== upload.size) return this.jsonResponse({ error: { code: 400, message: 'Bad Content-Range' } }, 400);
+    if (range[1] !== undefined && upload.fileId === undefined) {
+      const piece = new Uint8Array(await new Response(init?.body).arrayBuffer());
+      const from = Number(range[1]);
+      const isLast = from + piece.length === upload.size;
+      if (from !== upload.bytes.length || piece.length !== Number(range[2]) - from + 1 || (!isLast && piece.length % (256 * 1024) !== 0)) {
+        return this.jsonResponse({ error: { code: 400, message: 'Not the piece that comes next' } }, 400);
+      }
+      const all = new Uint8Array(from + piece.length);
+      all.set(upload.bytes);
+      all.set(piece, from);
+      upload.bytes = all;
+      if (isLast) {
+        const file = this.addFile(upload.parentId, { name: upload.name, mimeType: upload.mimeType, bytes: all });
+        this.ownFiles.add(file.id);
+        this.record(file.id);
+        this.room -= upload.size;
+        upload.fileId = file.id;
+      }
+    }
+    if (upload.fileId !== undefined) return this.resource(this.files.get(upload.fileId)!, parsed);
+    return new Response(null, { status: 308, headers: upload.bytes.length > 0 ? { Range: `bytes=0-${upload.bytes.length - 1}` } : {} });
+  }
+
   private tokenEndpoint(init: RequestInit | undefined): Response {
     const params = new URLSearchParams(String(init?.body ?? ''));
     const grant = params.get('grant_type');
@@ -540,7 +621,7 @@ export class FakeDrive {
    */
   private resource(file: FakeFile, parsed: URL): Response {
     const raw: Record<string, unknown> = { kind: 'drive#file', ...this.raw(file) };
-    const names = (parsed.searchParams.get('fields') ?? 'kind,id,name,mimeType').replace(/\([^)]*\)/g, '').split(',');
+    const names = (parsed.searchParams.get('fields') ?? 'kind,id,name,mimeType').replace(/\([^)]*\)/g, '').split(',').map((n) => n.split('/')[0]!);
     return this.jsonResponse(Object.fromEntries(names.filter((n) => n in raw).map((n) => [n, raw[n]])));
   }
 
@@ -554,6 +635,7 @@ export class FakeDrive {
       parents: file.parents,
       trashed: file.trashed,
       ownedByMe: !this.isOfOthers(file),
+      capabilities: { canAddChildren: !this.closed.has(file.id) && file.mimeType === FOLDER_MIME },
     };
     if (file.createdTime) out.createdTime = file.createdTime;
     if (file.size) out.size = file.size;

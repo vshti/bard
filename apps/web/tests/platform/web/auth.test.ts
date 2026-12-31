@@ -269,3 +269,34 @@ describe('WebPkceAuth.clientIdSuffix (plan 1.2 Task 13, M9)', () => {
     expect(await auth.clientIdSuffix()).toBe(CREDS.clientId.slice(-4));
   });
 });
+
+describe('adding books', () => {
+  const FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+  const signInAdding = async (scope?: string) => {
+    const store = new TokenStore();
+    await store.setCredentials(CREDS);
+    const navigated: string[] = [];
+    const answer = { access_token: 'at-1', expires_in: 3600, refresh_token: 'rt-1', ...(scope && { scope }) };
+    const auth = new WebPkceAuth(store, REDIRECT, (async () => fakeResponse(200, answer)) as unknown as typeof fetch, (u) => navigated.push(u));
+    await auth.signIn({ add: true });
+    const asked = new URL(navigated[0]!).searchParams;
+    await auth.completeSignIn(`${REDIRECT}?code=c&state=${asked.get('state')}`);
+    return { auth, navigated, asked: asked.get('scope')! };
+  };
+
+  it('asks for one permission more, and every later sign-in keeps it', async () => {
+    const { auth, navigated, asked } = await signInAdding();
+    expect(asked.split(' ')).toHaveLength(3);
+    expect(asked).toContain(FILE_SCOPE);
+    expect(await auth.mayAdd()).toBe(true);
+    await auth.getToken(true);
+    expect(await auth.mayAdd()).toBe(true);
+    await auth.signIn();
+    expect(navigated[1]).toContain(encodeURIComponent(FILE_SCOPE));
+  });
+
+  it("knows when its box wasn't ticked", async () => {
+    const { auth } = await signInAdding('https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata');
+    expect([auth.state(), await auth.mayAdd()]).toEqual(['signed-in', false]);
+  });
+});

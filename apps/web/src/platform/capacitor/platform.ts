@@ -16,6 +16,7 @@ import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';
 import { pdfReader } from './pdf';
 import { NativePlayer, readImage } from './player';
+import { sharedFiles } from './shared';
 import { fileSaver } from './saveFile';
 
 /** Back to the plain address, so that the start decides which screen comes. */
@@ -115,6 +116,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
         };
       },
     },
+    sharedFiles: sharedFiles(plugin, theLink),
     putLastBooks: async (books) => {
       const all = books.map(async ({ bookId, title, cover }) => ({ bookId, title, base64: cover ? await readImage(cover).catch(() => null) : null }));
       await plugin.putLastBooks({ books: await Promise.all(all) });

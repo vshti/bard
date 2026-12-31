@@ -58,6 +58,7 @@ export type IconName =
   | 'search'
   | 'paste'
   | 'picture'
+  | 'plus'
   | 'said'
   | 'map'
   | 'sentence-back'
@@ -304,6 +305,7 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   'panel-left': ['M5 5 H19 C19.6 5 20 5.4 20 6 V18 C20 18.6 19.6 19 19 19 H5 C4.4 19 4 18.6 4 18 V6 C4 5.4 4.4 5 5 5 Z', 'M9.5 5 V19'],
   /** Bard's own window, from the small player. */
   open: ['M13.5 5 H19 V10.5', 'M19 5 L11.5 12.5', 'M10 6.5 H6 C5.4 6.5 5 6.9 5 7.5 V18 C5 18.6 5.4 19 6 19 H16.5 C17.1 19 17.5 18.6 17.5 18 V14'],
+  plus: ['M12 5 V19', 'M5 12 H19'],
   said: ['M4.5 5.5 H19.5 V15.5 H11.5 L7.5 19 V15.5 H4.5 Z', 'M8 9 H16', 'M8 12 H13'],
   map: ['M4 6.5 L9.5 4.5 L14.5 7 L20 5 V17.5 L14.5 19.5 L9.5 17 L4 19 Z', 'M9.5 4.5 V17', 'M14.5 7 V19.5'],
   'sentence-back': ['M4 6 H20', 'M4 11 H15', 'M20 17 H5', 'M8.5 13.5 L5 17 L8.5 20.5'],

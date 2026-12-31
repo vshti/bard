@@ -14,6 +14,8 @@ import type { FakeNative } from './fakeNative';
 /** What is the phone's, and outlives a page. */
 export interface Account {
   signedIn: boolean;
+  /** Bard may add books. */
+  adds: boolean;
   /** What Google says next time, and from then on. */
   token: 'ok' | 'needs-ui' | 'network';
   /** What the listener does on Google's screen. */
@@ -25,7 +27,7 @@ export interface Account {
   wifiOnly: boolean;
 }
 export const newAccount = (): Account => ({
-  signedIn: true, token: 'ok', grants: true, covers: [], whole: new Map(), loading: new Map(), wifiOnly: true,
+  signedIn: true, adds: false, token: 'ok', grants: true, covers: [], whole: new Map(), loading: new Map(), wifiOnly: true,
 });
 
 export type Method = keyof BardPlugin;
@@ -476,8 +478,8 @@ export class FakeBard implements BardPlugin {
     this.event({ type: 'phone', said });
   }
 
-  isSignedIn(): Promise<{ signedIn: boolean }> {
-    return this.call('isSignedIn', () => ({ signedIn: this.account.signedIn }));
+  isSignedIn(): Promise<{ signedIn: boolean; adds: boolean }> {
+    return this.call('isSignedIn', () => ({ signedIn: this.account.signedIn, adds: this.account.adds }));
   }
   getToken(): Promise<{ token: string }> {
     return this.call('getToken', () => {
@@ -487,14 +489,33 @@ export class FakeBard implements BardPlugin {
       return { token: 'native-token' };
     });
   }
-  signIn(): Promise<{ granted: boolean }> {
+  signIn({ add }: { add: boolean }): Promise<{ granted: boolean }> {
     return this.call('signIn', () => {
       if (this.account.grants) {
-        Object.assign(this.account, { signedIn: true, token: 'ok' });
+        Object.assign(this.account, { signedIn: true, token: 'ok', adds: this.account.adds || add });
         if (this.native.trouble === 'SignInNeeded') this.native.trouble = null;
       }
       return { granted: this.account.grants };
     });
+  }
+  /** What another app has shared last. */
+  shared: { id: number; files: Array<{ name: string; bytes: Uint8Array }> } = { id: 0, files: [] };
+  share(files: Array<{ name: string; bytes: Uint8Array }>): void {
+    this.shared = { id: this.shared.id + 1, files };
+    this.event({ type: 'shared' });
+  }
+  async sharedFiles(): Promise<{ id: number; files: Array<{ name: string; size: number }> }> {
+    return { id: this.shared.id, files: this.shared.files.map(({ name, bytes }) => ({ name, size: bytes.length })) };
+  }
+  async readShared({ file, at, length }: { file: number; at: number; length: number }): Promise<{ base64: string }> {
+    const bytes = this.shared.files[file]?.bytes.subarray(at, at + length);
+    if (!bytes) throw rejection('failed');
+    let binary = '';
+    for (const b of bytes) binary += String.fromCharCode(b);
+    return { base64: btoa(binary) };
+  }
+  async dropShared({ id }: { id: number }): Promise<void> {
+    if (id === this.shared.id) this.shared.files = [];
   }
   signOut(): Promise<void> {
     return this.call('signOut', () => {

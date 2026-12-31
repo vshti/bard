@@ -4,6 +4,9 @@ use std::time::Duration;
 /// Exactly these two, as on the web.
 pub const SCOPES: [&str; 2] = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.appdata"];
 
+/// New files in Drive, and nothing of the others. Asked for only when the listener wants to add books.
+pub const ADD_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
+
 #[derive(Clone)]
 pub struct Google {
     pub http: reqwest::Client,

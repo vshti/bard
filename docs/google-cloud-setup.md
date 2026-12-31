@@ -16,9 +16,12 @@ Bard has no shared Google key. Each person creates their own free Google Cloud p
 1. Go to **APIs & Services → OAuth consent screen** (newer consoles: **Google Auth Platform → Branding / Audience / Data access**).
 2. **App name:** `Bard`. **User support email** and **developer contact:** your own email.
 3. **Audience / User type:** **External**.
-4. **Data access / Scopes:** add exactly these two:
+4. **Data access / Scopes:** add these two:
    - `https://www.googleapis.com/auth/drive.readonly` ("See and download all your Google Drive files"). Bard can read but never change your files.
    - `https://www.googleapis.com/auth/drive.appdata` ("See, create, and delete its own configuration data"). This hidden folder holds your progress, bookmarks, settings, book edits and covers.
+
+   Only if you want to add books to Drive from Bard, add this one too. Bard asks for it the first time you add a book:
+   - `https://www.googleapis.com/auth/drive.file` ("See, edit, create, and delete only the specific Google Drive files you use with this app"). Bard can add new files, and change or delete those it added. It can't change or delete any of your other files.
 5. **Publishing status: click "Publish app" to set it to "In production".** This is important. In "Testing" mode, Google signs you out every 7 days.
    - Google shows a notice that the app needs verification. You can ignore it: verification is only required for apps used by other people, and you are the only user of your project.
 

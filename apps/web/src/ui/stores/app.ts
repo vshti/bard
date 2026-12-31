@@ -44,6 +44,7 @@ import type {
   PhoneLink,
   AppUpdates,
   PutLastBooks,
+  SharedFiles,
   OutsideTaps,
   PdfPages,
 } from '../../platform/types';
@@ -77,6 +78,7 @@ import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { SettledStore } from '../../core/sync/settledStore';
 import type { SeriesBooks } from '../../app/seriesBooks';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
+import type { Adding } from '../../app/adding';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
 import type { JumpOffer, Jumps } from '../../app/jumps';
@@ -403,6 +405,10 @@ export interface AppContext {
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */
   readPdf?: (file: Blob) => Promise<PdfPages>;
+  /** New books, from this device to Drive. */
+  adding?: Adding;
+  /** Only where other apps, or the window, bring files (Android). */
+  sharedFiles?: SharedFiles;
   /** Everything of the listener's in one file, and back. */
   backups?: Backups;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */

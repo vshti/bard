@@ -28,7 +28,7 @@ private class OneGoogle : Google {
     @Volatile var grant: () -> Grant = { Grant("token-$number", SCOPES, false) }
     @Volatile var hangs = false
 
-    override suspend fun authorize(): Grant = if (hangs) awaitCancellation() else grant()
+    override suspend fun authorize(adds: Boolean): Grant = if (hangs) awaitCancellation() else grant()
 
     override suspend fun clear(token: String) {
         clears++
@@ -64,6 +64,7 @@ class DriveStreamTest {
     private val tokens = Tokens(
         google,
         object : SignOutMark {
+            override var adds = false
             override var signedOut
                 get() = signedOutMark
                 set(value) { signedOutMark = value }

@@ -18,6 +18,7 @@ import { createNaps, type NapElsewhere } from './naps';
 import { dueBedtime, endOfNight, isNight } from './bedtime';
 import { bedtime, bedtimeOffUntil, voicePhone } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
+import { createAdding } from './adding';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
 import { listenedAtOf } from '../core/sync/records';
@@ -60,6 +61,7 @@ import type {
   PhoneLink,
   AppUpdates,
   PutLastBooks,
+  SharedFiles,
   OutsideTaps,
   PdfPages,
   SecretStore,
@@ -201,6 +203,8 @@ export interface PlatformImpl {
   outsideTaps?: OutsideTaps;
   /** Only on Android. */
   putLastBooks?: PutLastBooks;
+  /** Only on Android: what other apps share with Bard. */
+  sharedFiles?: SharedFiles;
   addPlayButton?: AddPlayButton;
   /** Only on Android. */
   phone?: PhoneLink;
@@ -749,6 +753,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     nativePicture: platform.nativePicture,
     outsideTaps: platform.outsideTaps,
     putLastBooks: platform.putLastBooks,
+    sharedFiles: platform.sharedFiles,
+    adding: createAdding({ drive, library, refresh: () => ctx.refreshLibrary(), screenLock: platform.createScreenLock }),
     addPlayButton: platform.addPlayButton,
     phone: platform.phone,
     appUpdates: platform.appUpdates,
@@ -940,6 +946,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('following', () => following?.stop());
   if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });
   replaceDisposer('hardcover', () => ctx.hardcover?.stop());
+  replaceDisposer('adding', () => ctx.adding?.stop());
   playerTrouble.set(null);
   silence.set(null);
   // A new one is newer than a book that did not open. Native says an old one again with every change of state.

@@ -65,6 +65,23 @@ describe('Drive over HTTP', () => {
     expect(past.headers.get('content-range')).toBe(`bytes */${file.length}`);
   });
 
+  it('takes a new file piece by piece, as the app sends it from its own page', async () => {
+    const pre = await fetch(`${base}/upload/drive/v3/files`, { method: 'OPTIONS', headers: { Origin: APP } });
+    expect(pre.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(pre.headers.get('access-control-allow-headers')).toContain('Content-Range');
+    const drive = new DriveClient({ getToken: async () => 'demo-token' }, toFakeDrive(base));
+    const bytes = new Uint8Array(256 * 1024 + 3).fill(200);
+    const where = await drive.startUpload({ name: 'New.m4b', parentId: 'root', size: bytes.length, mimeType: 'audio/mp4' });
+    const { signal } = new AbortController();
+    expect(await drive.sendPiece(where, bytes.length, null, signal)).toEqual({ at: 0 });
+    expect(await drive.sendPiece(where, bytes.length, { at: 0, bytes: new Blob([bytes.subarray(0, 256 * 1024)]) }, signal)).toEqual({ at: 256 * 1024 });
+    const sent = await drive.sendPiece(where, bytes.length, { at: 256 * 1024, bytes: new Blob([bytes.subarray(256 * 1024)]) }, signal);
+    const id = 'file' in sent ? sent.file.id : '';
+    expect(Buffer.from(await (await get(`/drive/v3/files/${id}?alt=media`)).arrayBuffer()).equals(bytes)).toBe(true);
+    await drive.trashOwn(id);
+    await expect(drive.trashOwn('demo-lantern-m4b')).rejects.toMatchObject({ status: 403 });
+  });
+
   /** Android's own HTTP client has no PATCH. */
   it('takes a POST that says it is a PATCH, as Google does', async () => {
     const drive = new DriveClient({ getToken: async () => 'demo-token' }, toFakeDrive(base));

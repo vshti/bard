@@ -8,7 +8,7 @@
  * places and its key are not those of a Bard that is installed. What it leaves is under `.superpowers/logs/windows/`.
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -603,6 +603,27 @@ const checks = {
     expect(code === 0, `Bard ended with ${code}`);
     await start();
     await invoke('set_keep_in_tray', { on: true });
+  },
+  async 'a file dropped on Bard goes to Drive, once the permission is there'() {
+    const file = join(LOGS, 'Winter Road.mp3');
+    copyFileSync(at('../../web/demo/audio/cbr-no-xing.mp3'), file);
+    const drop = async () => {
+      const cdp = await page.context().newCDPSession(page);
+      const data = { items: [], files: [file], dragOperationsMask: 1 };
+      for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x: 400, y: 300, data });
+      await cdp.detach();
+    };
+    const sheet = page.getByRole('dialog', { name: 'Add books' });
+    await page.evaluate(() => void (location.hash = '#/library'));
+    await page.getByRole('button', { name: 'Add books' }).waitFor(); // while Bard starts, nothing takes a file
+    await drop();
+    await sheet.getByRole('button', { name: 'Allow adding books' }).click();
+    await sheet.getByRole('button', { name: 'Choose files' }).waitFor({ timeout: 60_000 });
+    await drop();
+    await sheet.getByRole('button', { name: 'Add to Drive' }).click();
+    await sheet.getByText('Added.').waitFor({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Winter Road,/ }).first().waitFor({ timeout: 30_000 });
   },
   async 'signing out asks for the sign-in again, and keeps the key'() {
     await invoke('sign_out');

@@ -72,3 +72,5 @@ export const VOICE_PHONE_KEY = 'bard-voice-phone';
 export const LIBRARY_SORT_KEY = 'bard-library-sort';
 /** Whether a finger on either side of a book's page changes how bright it is. */
 export const SLIDE_BRIGHTNESS_KEY = 'bard-slide-brightness';
+/** sessionStorage: the listener allows Bard to add books, and is on the way through Google's page. */
+export const ADDING_KEY = 'bard-adding';

@@ -20,7 +20,7 @@ test('knows from the phone alone whether somebody is signed in', async () => {
   expect([auth.needsCredentials, auth.state()]).toEqual([false, 'signed-out']);
   await auth.reload();
   expect(auth.state()).toBe('signed-in');
-  plugin.isSignedIn.mockResolvedValue({ signedIn: false });
+  plugin.isSignedIn.mockResolvedValue({ signedIn: false, adds: false });
   await auth.reload();
   expect(heard).toEqual(['signed-in', 'signed-out']);
   expect(plugin.getToken).not.toHaveBeenCalled();
@@ -86,7 +86,7 @@ test('signing in starts the page anew; closing the screen of Google does not', a
 test.each(['failed', 'never'])('signing out counts once native has no account, whatever it says (%s)', async (what) => {
   vi.useFakeTimers();
   await auth.reload();
-  plugin.isSignedIn.mockResolvedValue({ signedIn: false });
+  plugin.isSignedIn.mockResolvedValue({ signedIn: false, adds: false });
   plugin.signOut.mockImplementation(what === 'never' ? () => new Promise(() => {}) : failing(what));
   const out = auth.signOut();
   await vi.advanceTimersByTimeAsync(10_000);
@@ -97,7 +97,7 @@ test.each(['failed', 'never'])('signing out counts once native has no account, w
 
 test('signed out, but the phone did not store it: as native has it, and it says so', async () => {
   await auth.reload();
-  plugin.isSignedIn.mockResolvedValue({ signedIn: false });
+  plugin.isSignedIn.mockResolvedValue({ signedIn: false, adds: false });
   plugin.signOut.mockImplementation(failing('disk'));
   await expect(auth.signOut()).rejects.toMatchObject({ name: 'SignOutError' });
   expect(auth.state()).toBe('signed-out');
@@ -109,9 +109,18 @@ test('signed out, but the phone did not store it: as native has it, and it says 
 
 test('not signed out when native has the account still', async () => {
   await auth.reload();
-  plugin.isSignedIn.mockResolvedValue({ signedIn: true });
+  plugin.isSignedIn.mockResolvedValue({ signedIn: true, adds: false });
   plugin.signOut.mockImplementation(failing('failed'));
   await expect(auth.signOut()).rejects.toMatchObject({ name: 'SignOutError' });
   expect(auth.state()).toBe('signed-in');
   expect(anew).not.toHaveBeenCalled();
+});
+
+test('adding books is known from the phone, and asked for only when it is wanted', async () => {
+  expect(await auth.mayAdd()).toBe(false);
+  await auth.signIn();
+  await auth.signIn({ add: true });
+  expect(plugin.signIn.mock.calls).toEqual([[{ add: false }], [{ add: true }]]);
+  plugin.isSignedIn.mockResolvedValue({ signedIn: true, adds: true });
+  expect(await auth.mayAdd()).toBe(true);
 });

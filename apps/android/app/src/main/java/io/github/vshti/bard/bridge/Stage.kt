@@ -112,6 +112,11 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
         /** One of the last books on Bard's icon was tapped: the page is to go on with it. */
         fun openBook(bookId: String) = open(JSONObject().put("type", "openBook").put("bookId", bookId))
 
+        /** Another app has shared files with Bard. A page that isn't there yet asks for them itself. */
+        fun shared() {
+            if (isFront) tell(JSONObject().put("type", "shared"))
+        }
+
         /** The notification of a download was tapped. */
         fun openDownloads() = open(JSONObject().put("type", "openDownloads"))
 

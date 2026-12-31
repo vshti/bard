@@ -78,7 +78,7 @@ class DemoDoor : BroadcastReceiver() {
             // The launcher asks whether it may, but only while Bard is on the screen.
             "pin-widget" -> AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, BardWidget::class.java), null, null)
             "sign-out" -> sharedTokens(context).signOut()
-            "sign-in" -> sharedTokens(context).signedIn()
+            "sign-in" -> sharedTokens(context).signedIn(adds = false)
         }
     }
 

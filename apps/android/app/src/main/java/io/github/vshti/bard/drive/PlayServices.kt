@@ -18,11 +18,12 @@ class PlayServices(context: Context) : Google {
     private val client = Identity.getAuthorizationClient(context.applicationContext)
 
     /** The full answer, which holds Google's screen when that is needed. */
-    suspend fun request(): AuthorizationResult = safely {
-        client.authorize(AuthorizationRequest.builder().setRequestedScopes(SCOPES.map(::Scope)).build()).await()
+    suspend fun request(adds: Boolean): AuthorizationResult = safely {
+        val scopes = if (adds) SCOPES + ADD_SCOPE else SCOPES
+        client.authorize(AuthorizationRequest.builder().setRequestedScopes(scopes.map(::Scope)).build()).await()
     }
 
-    override suspend fun authorize(): Grant = request().toGrant()
+    override suspend fun authorize(adds: Boolean): Grant = request(adds).toGrant()
 
     override suspend fun clear(token: String) {
         safely { client.clearToken(ClearTokenRequest.builder().setToken(token).build()).await() }
@@ -48,6 +49,10 @@ private class SavedSignOutMark(context: Context) : SignOutMark {
     override var signedOut: Boolean
         get() = saved.getBoolean("signedOut", true)
         set(value) = saved.edit().putBoolean("signedOut", value).apply()
+
+    override var adds: Boolean
+        get() = saved.getBoolean("adds", false)
+        set(value) = saved.edit().putBoolean("adds", value).apply()
 
     /** The setter writes later. This writes what is not there yet, and returns when it is; false if it can't. */
     suspend fun isOnDisk(): Boolean =

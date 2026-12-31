@@ -17,16 +17,19 @@ import { OAUTH_STATE_KEY, PKCE_VERIFIER_KEY } from './storageKeys';
 const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 /**
- * Global Constraints: exactly these two scopes, as full URIs — Google accepts
+ * Global Constraints: exactly these two scopes (and `ADD_SCOPE` once books are added), as full URIs — Google accepts
  * short forms only for `openid`/`email`/`profile` and rejects everything else
  * with `invalid_scope` (plan 1.1 Task 1, finding #2).
  */
 const SCOPES =
   'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/drive.appdata';
+/** Bard may make new files, and change or delete those it made. Nothing else of Drive opens by it. */
+export const ADD_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 /** Refresh when fewer than 120 s remain (plan). */
 const REFRESH_MARGIN_MS = 120_000;
 const VERIFIER_SESSION_KEY = PKCE_VERIFIER_KEY;
 const STATE_SESSION_KEY = OAUTH_STATE_KEY;
+const ADD_SESSION_KEY = `${OAUTH_STATE_KEY}-add`;
 /** RFC 7636 unreserved characters. */
 const UNRESERVED = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
 
@@ -117,19 +120,26 @@ export class WebPkceAuth implements Auth {
     await this.reload();
   }
 
-  async signIn(): Promise<void> {
+  async mayAdd(): Promise<boolean> {
+    return (await this.store.getTokens())?.mayAdd === true;
+  }
+
+  async signIn({ add }: { add?: boolean } = {}): Promise<void> {
     const creds = await this.store.getCredentials();
     if (!creds) throw new Error('set credentials before signing in');
+    const adds = add || (await this.mayAdd());
     const { verifier, challenge } = await createPkcePair();
     const state = base64url(crypto.getRandomValues(new Uint8Array(24)));
     // The verifier and state must survive the redirect (plan).
     sessionStorage.setItem(VERIFIER_SESSION_KEY, verifier);
     sessionStorage.setItem(STATE_SESSION_KEY, state);
+    if (adds) sessionStorage.setItem(ADD_SESSION_KEY, '1');
+    else sessionStorage.removeItem(ADD_SESSION_KEY);
     const params = new URLSearchParams({
       client_id: creds.clientId,
       redirect_uri: this.redirectUri,
       response_type: 'code',
-      scope: SCOPES,
+      scope: adds ? `${SCOPES} ${ADD_SCOPE}` : SCOPES,
       access_type: 'offline',
       prompt: 'consent',
       code_challenge: challenge,
@@ -169,14 +179,18 @@ export class WebPkceAuth implements Auth {
     if (!res.ok || typeof data.access_token !== 'string') {
       throw new Error(`token exchange failed (${res.status}): ${String(data.error ?? 'unknown')}`);
     }
+    const asked = sessionStorage.getItem(ADD_SESSION_KEY) !== null;
     await this.store.setTokens({
       accessToken: data.access_token,
       expiresAt: Date.now() + Number(data.expires_in ?? 3600) * 1000,
       refreshToken: String(data.refresh_token ?? ''),
+      // Each permission has a box of its own on Google's page. Without `scope`, all were given.
+      ...(asked && (typeof data.scope !== 'string' || data.scope.split(' ').includes(ADD_SCOPE)) && { mayAdd: true }),
     });
     await this.store.setExpired(false);
     sessionStorage.removeItem(VERIFIER_SESSION_KEY);
     sessionStorage.removeItem(STATE_SESSION_KEY);
+    sessionStorage.removeItem(ADD_SESSION_KEY);
     await this.reload();
   }
 
@@ -253,6 +267,7 @@ export async function getValidAccessToken(
     expiresAt: Date.now() + Number(data.expires_in ?? 3600) * 1000,
     // Google only issues a refresh token on authorize, not on refresh.
     refreshToken: tokens.refreshToken,
+    ...(tokens.mayAdd && { mayAdd: true }),
   };
   await store.setTokens(next);
   await store.setExpired(false);

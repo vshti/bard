@@ -1017,7 +1017,7 @@ const CHECKS = {
       })()`;
       const look = () => page(seen).catch(() => null);
       await until('the covers', MINUTE, async () => (await look())?.covers);
-      await sleep(10 * SECOND); // all are there and stored by then; one book has none
+      await sleep(10 * SECOND); // all are there and stored by then; Far Harbour and Loomings have none
       const all = await look();
       expect(all.covers >= all.books - 2, `only ${all.covers} of ${all.books} covers`);
       /** From a cold start: when the page had all books, and when all covers. */
@@ -2336,6 +2336,39 @@ const CHECKS = {
     },
   },
 
+  share: {
+    title: 'Another app shares an audio file with a Bard that is closed: it asks for the permission, and the book gets to Drive',
+    adds: 'Winter Road.mp3',
+    async run(note) {
+      const NAME = 'Winter Road.mp3';
+      const path = `/sdcard/Music/${NAME}`;
+      await adb('push', at('../../web/demo/audio/cbr-no-xing.mp3'), path);
+      undoCheck.push(() => shell(`rm -f '${path}'`));
+      const id = await until('the file in Android\'s own list', MINUTE, async () => {
+        await shell(`am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d 'file://${path.replace(' ', '%20')}'`);
+        const rows = await shell('content query --uri content://media/external/audio/media --projection _id:_display_name');
+        return /_id=(\d+)/.exec(rows.split('\n').find((row) => row.includes(NAME)) ?? '')?.[1];
+      }, 2 * SECOND);
+      const uri = `content://media/external/audio/media/${id}`;
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity -a android.intent.action.SEND -t audio/mpeg -d ${uri} --grant-read-uri-permission --eu android.intent.extra.STREAM ${uri}`);
+      const says = (words) => until(`"${words}"`, MINUTE, async () => (await text().catch(() => '')).includes(words));
+      await says('Bard needs one more permission');
+      await press('Allow adding books');
+      await says('Winter Road');
+      await press('Add to Drive', 30 * SECOND);
+      await says('Added.');
+      await key('BACK');
+      await go('#/library');
+      await until('the book in the library', MINUTE, () => page(`[...document.querySelectorAll('.tile')].some((t) => t.innerText.includes('Winter Road'))`));
+      note('it asked for the permission first, kept the file meanwhile, and the book is in the library');
+      // A path, or a file of Bard's own, is nothing to send out.
+      await shell(`am start -n ${APP}/io.github.vshti.bard.bridge.MainActivity -a android.intent.action.SEND -t audio/mpeg --eu android.intent.extra.STREAM file:///data/data/${APP}/no_backup/book.mp3`);
+      await sleep(5 * SECOND);
+      expect(!(await page(`!!document.querySelector('.add-books-sheet')`)), 'it takes a path from another app');
+    },
+  },
+
   'download-cancel': {
     title: 'Cancel in the notification of a download',
     async run(note) {
@@ -3045,8 +3078,13 @@ async function runCheck(name, check) {
   }
   const gone = check.removes;
   const kept = (files) => files.filter((f) => !gone || !f.id.startsWith(gone)).map((f) => f.is).join('\n');
-  const isSame = kept(before) === kept(await library().catch(() => []));
+  const after = await library().catch(() => []);
+  // Bard may add files, and only that: every one that was there is still there, as it was.
+  const added = after.filter((f) => !before.some((b) => b.id === f.id));
+  const isSame = kept(before) === kept(after.filter((f) => !added.includes(f)));
   if (!isSame) fail('a library file has changed');
+  const came = added.map((f) => f.name).join(', ');
+  if (result !== 'NOT RUN' && came !== (check.adds ?? '')) fail(`new in the library: ${came || 'nothing'}`);
 
   const log = readFileSync(logFile, 'utf8');
   const secrets = secretsOf(before);
@@ -3062,7 +3100,7 @@ async function runCheck(name, check) {
   lines.push(
     `${watch.places.length} versions of places came to Drive, places right: ${watch.wrong().length ? 'NO' : 'yes'}; `
     + `looks that failed: ${watch.missed.looks} of ${watch.looks.length + watch.missed.looks} at the phone, ${watch.missed.drive} at Drive`,
-    `library ${isSame ? 'unchanged' : 'CHANGED'}; `
+    `library ${isSame ? 'unchanged' : 'CHANGED'}${came && `, new: ${came}`}; `
     + `log of ${log.split('\n').length} lines searched for ${secrets.length} words and email addresses: ${found.length} found`,
   );
   writeFileSync(join(LOGS, `${name}.json`), JSON.stringify({ name, result, reason, lines, places: watch.places, looks: watch.looks }, null, 1));
