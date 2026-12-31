@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Settings › Hidden books: what was put away, the way back, and a list to put several away at once. */
   import { onMount, tick } from 'svelte';
-  import { detailsOf, downloadedIds, getAppContext, hiddenBooks, indexEntries, justHidden, knownTitles, library, progressByBook, shownLibrary } from '../stores/app';
+  import { downloadedIds, getAppContext, hiddenBooks, indexEntries, justHidden, knownTitles, library, progressByBook, showDetails, shownLibrary } from '../stores/app';
   import { isEbook, type Book } from '../../core/types';
   import { naturalCompare } from '../../core/library/naturalSort';
   import { dropLeftStep, historyStep } from '../historyStep';
@@ -130,7 +130,7 @@
       {#each rows as { id, book, title, about } (id)}
         <li class="series-row">
           {#if book}
-            <button class="to-details" aria-label={`Details of ${title}`} onclick={() => detailsOf.set(id)}>
+            <button class="to-details" aria-label={`Details of ${title}`} onclick={() => showDetails(id)}>
               <CoverArt bookId={id} {title} ebook={isEbook(book)} class="row-cover" />
               <span class="row-text">{title}{#if about}<small>{about}</small>{/if}</span>
             </button>

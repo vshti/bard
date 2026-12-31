@@ -75,7 +75,7 @@ test('title, author and series show in the library', async ({ page }) => {
   expect(await page.evaluate(() => document.activeElement?.className)).toContain('content');
   await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
   // After book 2 and before book 3.
-  await expect(page.locator('.series-row')).toHaveText([/Kindling/, /Flame/, /The Loud Engine/, /Ash/]);
+  await expect(page.locator('.stops .stop')).toHaveText([/Kindling/, /Flame/, /The Loud Engine/, /Ash/]);
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('searchbox').fill('Ada Steam');
   await expect(tile(page, 'The Loud Engine')).toBeVisible();

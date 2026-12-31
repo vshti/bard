@@ -71,7 +71,7 @@ test('desktop bar scrubber spans the current chapter', async ({ page }, info) =>
 // Plan 1.2 Task 10 (M11): series index tiles take the first book's cover, at any depth.
 test('series index tiles show cover images', async ({ page }) => {
   await gotoDemo(page, { hash: '#/series' });
-  const fronts = page.locator('.series-tile .stack-front');
+  const fronts = page.locator(':is(.series-tile, .series-line) .stack-front');
   await expect(fronts.first()).toBeVisible();
   // Covers arrive one at a time: wait for every tile, not just the first.
   await expect
@@ -98,7 +98,7 @@ test('a nested book can be opened from Library', async ({ page }) => {
   await north.click();
   await page.getByRole('link', { name: /Winter Cycle/ }).click();
   await expect(page).toHaveURL(/#\/series\//);
-  await page.getByRole('button', { name: /^Book 1 - Frost ·/ }).click();
+  await page.getByRole('button', { name: /^Book 1, Book 1 - Frost,/ }).click();
   await expect(page.locator('.player')).toBeVisible();
   await expect(page.locator('.player-series')).toContainText('Winter Cycle');
 });

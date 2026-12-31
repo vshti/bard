@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -59,6 +60,14 @@ class NarrationTest {
             val at = case.getLong("offsetMs")
             assertEquals("$at", case.getLong("startMs"), narration.sentenceStart(case.getString("file"), at))
         }
+    }
+
+    @Test fun theNextSentence() {
+        val sound = "E1!OPS/a b.mp3"
+        assertEquals(155_000L, narration.nextSentence(sound, 60_000))
+        assertEquals(155_000L, narration.nextSentence(sound, 154_999))
+        assertNull(narration.nextSentence(sound, narration.lastWordsIn(sound)))
+        assertNull(narration.nextSentence("f1", 0))
     }
 
     @Test fun onlyAPageAfterTheLastWordsIsAfterThem() {

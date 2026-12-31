@@ -12,7 +12,9 @@ export type Route =
   | { name: 'home' }
   | { name: 'library'; filter?: 'notStarted' }
   | { name: 'finished' }
+  | { name: 'upNext' }
   | { name: 'series'; seriesId?: string }
+  | { name: 'book'; bookId: string; page?: 'reading' }
   | { name: 'statistics' }
   | { name: 'downloads' }
   | { name: 'settings' }
@@ -36,6 +38,8 @@ export function parseRoute(hash: string): Route {
       return parts[1] === 'notStarted' ? { name: 'library', filter: 'notStarted' } : { name: 'library' };
     case 'finished':
       return { name: 'finished' };
+    case 'up-next':
+      return { name: 'upNext' };
     case 'statistics':
       return { name: 'statistics' };
     case 'downloads':
@@ -48,6 +52,11 @@ export function parseRoute(hash: string): Route {
       const bookId = decoded(parts[1]);
       return bookId ? { name: 'read', bookId } : { name: 'home' };
     }
+    case 'book': {
+      const bookId = decoded(parts[1]);
+      if (!bookId) return { name: 'library' };
+      return parts[2] === 'reading' ? { name: 'book', bookId, page: 'reading' } : { name: 'book', bookId };
+    }
     case 'series':
       return parts[1] ? { name: 'series', seriesId: parts[1] } : { name: 'series' };
     default:
@@ -56,6 +65,8 @@ export function parseRoute(hash: string): Route {
 }
 
 export const readerHash = (bookId: string): string => `#/read/${encodeURIComponent(bookId)}`;
+/** A book's own page, or what Bard counted of it. */
+export const bookHash = (bookId: string, page?: 'reading'): string => `#/book/${encodeURIComponent(bookId)}${page ? `/${page}` : ''}`;
 
 function decoded(part: string | undefined): string {
   try {

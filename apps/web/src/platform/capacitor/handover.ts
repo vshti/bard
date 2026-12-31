@@ -8,6 +8,7 @@
  * 15 s after Bard left the screen.
  */
 import { get } from 'svelte/store';
+import type { Bedtime } from '../../app/bedtime';
 import { recheckOpenBook } from '../../app/lifecycle';
 import type { ControllerState, PositionMove, Session } from '../../core/player/controller';
 import { SHOW_WHILE_PLAYING_MS } from '../../core/player/moveNotice';
@@ -17,10 +18,11 @@ import { isHeard } from '../../core/reading/units';
 import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type Place } from '../../core/sync/place';
 import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
-import { controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
-import { pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
+import { effectsOf } from '../../core/library/bookSound';
+import { bookSounds, controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
-import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot } from './bridge';
+import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot, PhoneSettings } from './bridge';
 import { codeOf } from './nativeLink';
 import { readReturn } from './nativeReturn';
 import { packNarration } from './packNarration';
@@ -109,6 +111,8 @@ function awakeOf(awake: Session['awake']): NativeAwake | null {
 
 /** So many tries in a row that the listener hears of it: a few seconds of them are no news. */
 const HELD_AFTER = 4;
+
+const nightOf = ({ isOn, from, to, minutes }: Bedtime, notBeforeMs: number): PhoneSettings['bedtime'] => (isOn ? { from, to, minutes, notBeforeMs } : null);
 
 const isDisk = (e: unknown): boolean => codeOf(e) === 'disk' || e instanceof DOMException;
 
@@ -357,7 +361,8 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const goTo = place && !isThere ? { ...place, n: await numberOf(place) } : null;
     const { bookId: id, title, author, book, sources, speed, sleep, awake, undecided } = session;
     const narration = await narrationKey(book, id, sources.some((s) => s.inside));
-    const { skipBackMs, skipForwardMs, skipSilence, volumeBoost, followLastPosition } = get(settings);
+    const { skipBackMs, skipForwardMs, followLastPosition } = get(settings);
+    const { skipSilence, volumeBoost } = effectsOf(get(bookSounds)[id], get(settings));
     const totalMs = book.parts.reduce((sum, p) => sum + p.durationMs, 0);
     return {
       v: 1,
@@ -413,7 +418,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     let failed = false;
     // Off screen another try can wait: `tellPhone` runs again when Bard is back.
     while (!disposed && (shown || !failed)) {
-      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend) };
+      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend), bedtime: nightOf(get(bedtime), get(bedtimeOffUntil)) };
       const text = JSON.stringify(phone);
       if (text === toldPhone) break;
       try {
@@ -931,9 +936,12 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     controller.decision.subscribe(refresh),
     controller.moved.subscribe(onMove),
     settings.subscribe(refresh),
+    bookSounds.subscribe(refresh),
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
     shakeToExtend.subscribe(() => void tellPhone()),
+    bedtime.subscribe(() => void tellPhone()),
+    bedtimeOffUntil.subscribe(() => void tellPhone()),
     sync.onDriveSeen(() => {
       refresh();
       dropDone(); // one that had to ask until now

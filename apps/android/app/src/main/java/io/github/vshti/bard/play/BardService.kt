@@ -325,7 +325,7 @@ class BardService : MediaLibraryService(), PlaybackListener {
 
     private fun sleepText(): String = when (val sleep = playback.sleep) {
         null -> getString(R.string.sleep_off)
-        Sleep.EndOfChapter -> getString(R.string.sleep_chapter)
+        Sleep.EndOfChapter, is Sleep.EndOfLater -> getString(R.string.sleep_chapter)
         is Sleep.Minutes -> getString(R.string.sleep_minutes, minutesLeft(sleep, System.currentTimeMillis()))
     }
 

@@ -21,7 +21,7 @@ export type { ControllerState, PositionMove } from '../../core/player/controller
 import type { FilePlace, Place } from '../../core/sync/place';
 import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
-import type { OpenResult, ProgressRecord } from '../../core/sync/records';
+import type { Bookmark, OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
 import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
 import type {
@@ -58,7 +58,13 @@ import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
+import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
 import { withoutHidden } from '../../core/library/hidden';
+import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
+import { upNextBooks as upNextOf } from '../upNext';
+import type { KeepCurrent } from '../../app/keepCurrent';
+import type { UpNextStore } from '../../core/sync/upNextStore';
+import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
@@ -67,6 +73,7 @@ import type { JumpOffer, Jumps } from '../../app/jumps';
 import type { Stats } from '../../app/stats';
 import type { SayAgain } from '../../app/sayAgain';
 import type { Extras } from '../../app/extras';
+import type { Backups } from '../../app/backup';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
@@ -74,7 +81,7 @@ import type { Dictionary } from '../../app/dictionary';
 import type { Explain } from '../../app/explain';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
-import { readerHash } from '../router';
+import { bookHash, parseRoute, readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
@@ -146,10 +153,22 @@ export const library: Writable<Library> = writable(EMPTY_LIBRARY);
 export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** The library without them: whatever lists, finds or suggests books takes this one. */
 export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], ([$library, $hidden]) => withoutHidden($library, $hidden));
+/** What was chosen for single books: skip silence, the boost, and the two speeds of narrated ebooks. */
+export const bookSounds: Writable<Record<string, OwnSound>> = writable({});
 /** What was hidden a moment ago, for the bar with Undo. */
 export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
+/** What was done to several books a moment ago, for the bar that says so. */
+export const severalDone: Writable<{ text: string; undo?: () => Promise<void> } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
+/** The "Up next" list as it is stored. */
+export const upNext: Writable<UpNext> = writable(NOTHING_NEXT);
+/** Its books that show, in the listener's order. */
+export const upNextBooks: Readable<Book[]> = derived([shownLibrary, indexEntries, progressByBook, upNext], ([$library, $index, $progress, $upNext]) =>
+  upNextOf({ library: $library, index: $index, progress: $progress }, $upNext),
+);
+/** The books that Bard downloaded by itself on this device (`app/keepCurrent.ts`). */
+export const keptByItself: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
 export const knownTitles: Writable<Record<string, KnownTitle>> = writable({});
 export const downloadedIds: Writable<Set<string>> = writable(new Set());
@@ -165,14 +184,22 @@ export const volumeRev: Writable<number> = writable(0);
 export const desktop: Writable<Desktop | null> = writable(null);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
-/** Plan 7: the book whose details are open. */
+/** The book whose details lie over the open player or reader. Anywhere else they are a page: `showDetails`. */
 export const detailsOf: Writable<string | null> = writable(null);
+/** Opens a book's page. Over the player and an ebook it is a sheet, so that they stay as they are. */
+export function showDetails(bookId: string): void {
+  const { name } = parseRoute(location.hash);
+  if (name === 'player' || name === 'read') detailsOf.set(bookId);
+  else location.hash = bookHash(bookId);
+}
 /** The book that was reset last, and its place before that, for the bar with Undo. */
 export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);
+/** The bookmark that the reader goes to once its book is open. */
+export const markToShow: Writable<{ bookId: string; mark: Bookmark } | null> = writable(null);
 /** Plan 4.3: the narrated ebook that was tapped for the first time (`AskHow`), or null. */
 export const askedHow: Writable<string | null> = writable(null);
 /** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
@@ -180,6 +207,13 @@ export const listenNotice: Writable<{ book: Book; what: 'getting' | Unreadable }
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
+/** As one number, which is told only when it changes: the player's state changes all the time. */
+const effectsBits = derived([settings, bookSounds, controllerState], ([$settings, $sounds, $st]) => {
+  const { skipSilence, volumeBoost } = effectsOf($sounds[$st?.bookId ?? ''], $settings);
+  return (skipSilence ? 1 : 0) + (volumeBoost ? 2 : 0);
+});
+/** Skip silence and the boost, as the open book has them; without one, as Settings has them. */
+export const effectsNow: Readable<Effects> = derived(effectsBits, (bits) => ({ skipSilence: (bits & 1) > 0, volumeBoost: (bits & 2) > 0 }));
 export const coverUrls: Writable<Record<string, string>> = writable({});
 /** Plan 4.3 Task 8: the id of the cover that shows while the book is heard. */
 export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
@@ -346,6 +380,8 @@ export interface AppContext {
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */
   readPdf?: (file: Blob) => Promise<PdfPages>;
+  /** Everything of the listener's in one file, and back. */
+  backups?: Backups;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */
@@ -412,11 +448,14 @@ export interface AppContext {
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
   hidden: HiddenStore;
+  upNext: UpNextStore;
+  keepCurrent: KeepCurrent;
+  sound: BookSound;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits and the hidden books with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden books, what books sound like and the "Up next" list with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;
@@ -487,7 +526,7 @@ export function noteUse(ctx: Pick<AppContext, 'local'>, bookId: string, as: As):
 }
 
 /** As it was last used here, else as its place was made elsewhere. Null: nobody knows. */
-async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
+export async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
   const used = await ctx.local.get<unknown>(usedKey(bookId)).catch(() => undefined);
   if (used === 'read' || used === 'listen') return used;
   const record = get(progressByBook)[bookId];
@@ -504,8 +543,9 @@ let lastTap = 0;
  * plays goes on. Other-device / conflict results raise the modal prompt; when
  * no service worker can serve audio the user stays put — the banner says why.
  * An ebook opens for reading; where that can't be, its sheet says why.
+ * `at`: goes on from this place of an audiobook or a narration, as from a bookmark in the player.
  */
-export async function openAndShow(book: Book, { plays = true, as = undefined as As | undefined } = {}): Promise<void> {
+export async function openAndShow(book: Book, { plays = true, as = undefined as As | undefined, at = undefined as Place | undefined } = {}): Promise<void> {
   const tap = ++lastTap;
   const ctx = getAppContext();
   listenNotice.set(null);
@@ -542,6 +582,10 @@ export async function openAndShow(book: Book, { plays = true, as = undefined as 
       const result = await ctx.openBook(book, { toLook: !plays });
       // C1: a later tap overtook this open; that tap navigates.
       if (result.kind === 'superseded' || tap !== lastTap || isGone()) return;
+      if (at && isReady(book)) {
+        await ctx.jumps.by(() => ctx.controller.seekPlace(at));
+        if (tap !== lastTap || isGone()) return;
+      }
       if (plays) void ctx.controller.playOpened(book.id);
       if (isEbook(book)) noteUse(ctx, book.id, 'listen');
     } catch (err) {

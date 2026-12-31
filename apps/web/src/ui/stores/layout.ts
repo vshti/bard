@@ -20,7 +20,10 @@ function readableMq(query: string): Readable<boolean> {
 
 export const isWide: Readable<boolean> = readableMq(WIDE_QUERY);
 
-export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'said' | 'menu';
+/** The search from anywhere is open (`SearchPanel`). */
+export const searchOpen: Writable<boolean> = writable(false);
+
+export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'said' | 'menu' | 'background';
 
 /** Plan 6.4: the maps of the book lie open beside the player, or over it where there is no room beside. */
 export const mapsOpen: Writable<boolean> = writable(false);

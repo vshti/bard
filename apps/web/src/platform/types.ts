@@ -374,8 +374,11 @@ export interface FileSinkFactory {
 
 /** Book download manager (Task 14). Implemented by `WebDownloads` on web. */
 export interface Downloads {
-  /** `narration`, of an ebook: with all of its sound. As before when it isn't said. */
-  download(book: Book, how?: { narration?: boolean }): Promise<void>;
+  /**
+   * `narration`, of an ebook: with all of its sound. As before when it isn't said. `byItself`: nobody asked for it, so
+   * it waits for Wi-Fi in any case, where the device can tell, and for what was asked for.
+   */
+  download(book: Book, how?: { narration?: boolean; byItself?: boolean }): Promise<void>;
   cancel(bookId: string): void;
   remove(bookId: string): Promise<void>;
   status(bookId: string): DownloadStatus;

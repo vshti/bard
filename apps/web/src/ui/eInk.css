@@ -79,6 +79,10 @@ html.e-ink :is(button, a, input, select, [tabindex]):focus-visible {
   outline: 3px solid var(--e-ink) !important;
   outline-offset: 2px;
 }
+/* The one field of the search: all the while in use, with a line under it. */
+html.e-ink .search-head input:focus-visible {
+  outline: none !important;
+}
 
 /* ---- colours of their own */
 
@@ -124,10 +128,10 @@ html.e-ink :is(button.primary, .hero-play, .conflict-primary, .reader-strong) {
 }
 
 /* A button that is there has an edge. In rows of signs it is the sign alone. */
-html.e-ink :is(.card, .library-sheet-end, .details-acts, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .welcome) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row) {
+html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row) {
   border-color: var(--e-ink);
 }
-html.e-ink :is(input[type='text'], input[type='number'], input[type='password'], input[type='search'], select) {
+html.e-ink :is(input[type='text'], input[type='number'], input[type='time'], input[type='password'], input[type='search'], select) {
   background: var(--e-paper);
   border: 1px solid var(--e-ink);
 }
@@ -135,6 +139,14 @@ html.e-ink :is(input[type='text'], input[type='number'], input[type='password'],
 html.e-ink .look-steps input {
   border: 0;
   background: none;
+}
+html.e-ink .tile-check {
+  border-color: var(--e-ink);
+  background: var(--e-paper);
+}
+html.e-ink .chosen .tile-check {
+  background: var(--e-ink);
+  color: var(--e-paper);
 }
 html.e-ink :is(.popover, .sheet, .drawer, .mini, .tabbar, .pbar, .welcome) {
   border: 1px solid var(--e-ink);
@@ -198,8 +210,23 @@ html.e-ink .tile-line {
   background: var(--e-paper);
 }
 /* No colours, and no grey where the page ends: what is below the bar is empty at once. */
-html.e-ink .hero-glow {
+html.e-ink :is(.hero-glow, .book-glow) {
   display: none;
+}
+html.e-ink .stop-number {
+  border: 1px solid var(--e-ink);
+  background: var(--e-paper);
+}
+html.e-ink .stop.now .stop-number {
+  background: var(--e-ink);
+  color: var(--e-paper);
+}
+html.e-ink .in-order .stop::before {
+  background: var(--e-ink);
+}
+html.e-ink .book-acts button.on {
+  background: var(--e-ink);
+  color: var(--e-paper);
 }
 html.e-ink .under-bars::before {
   height: calc(40px + env(safe-area-inset-bottom, 0px));

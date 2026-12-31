@@ -664,9 +664,9 @@ async function onTidePage(ms) {
   return `the page has ${clock(has)}`;
 }
 
-/** Opens Settings, sets one of its switches, and leaves again. */
-async function setSwitch(label, on) {
-  await go('#/settings');
+/** Opens Settings, or another page, and sets one of its switches. */
+async function setSwitch(label, on, where = '#/settings') {
+  await go(where);
   const set = `(() => {
     const row = [...document.querySelectorAll('label')].find((l) => l.innerText.includes(${JSON.stringify(label)}));
     const box = row?.querySelector('input');
@@ -1207,6 +1207,7 @@ const CHECKS = {
       };
       await step('#/player');
       await step('#/series/demo-ember');
+      await step('#/library'); // a series goes back to where it was opened
       await step('#/');
       await key('BACK');
       await until('the background', 6 * SECOND, async () => !(await isInFront()));
@@ -1773,6 +1774,30 @@ const CHECKS = {
     },
   },
 
+  'download-itself': {
+    title: 'The book under way downloads by itself, only over Wi-Fi, also where others may use mobile data',
+    async run(note) {
+      await open(LONG);
+      await playsFor(25 * SECOND); // more than a hundredth of it: less counts as only tried
+      await press('Pause');
+      await untilPaused();
+      await setSwitch('Download on Wi-Fi only', false);
+      undoCheck.push(() => wifi(true));
+      await wifi(false);
+      await until('mobile data that reaches Drive', MINUTE, () => page(`fetch('http://10.0.2.2:${APP_PORT}/drive/v3/files').then((r) => r.status === 401, () => false)`));
+      await setSwitch('in the middle of', true, '#/downloads');
+      await until('"Waiting for Wi-Fi"', 30 * SECOND, async () => (await text()).includes('Waiting for Wi-Fi'));
+      await sleep(10 * SECOND);
+      const { bytes: before } = await onPhone();
+      expect(before === 0, `${mb(before)} came over mobile data`);
+      note('Wi-Fi off, mobile data allowed for downloads: it waits for Wi-Fi');
+      await wifi(true);
+      const { bytes } = await untilOnPhone('the book over Wi-Fi', 3 * MINUTE, ({ isWhole }) => isWhole);
+      await until('the book on the Downloads screen', 15 * SECOND, async () => (await text()).includes(`${LONG.title} Added by Bard`));
+      note(`Wi-Fi back: all ${mb(bytes)} are there, and it says that Bard added it`);
+    },
+  },
+
   'ebook-listen': {
     folder: 'Ebooks',
     title: 'An ebook heard under the lock, from one of its sounds into the next, then read',
@@ -2223,6 +2248,35 @@ const CHECKS = {
       await playsFor(8 * SECOND);
       await key('MEDIA_PAUSE');
       note(`it speaks on: ${await inDrive(TIDE, (await untilPaused()).ms)}`);
+    },
+  },
+
+  backup: {
+    title: "A backup is saved where Android's file screen is told, and Back there saves nothing",
+    async run(note) {
+      const found = async () => (await ask('ls /sdcard/Download')).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('Bard backup'));
+      const clear = () => shell("rm -f '/sdcard/Download/Bard backup'*");
+      await clear();
+      undoCheck.push(clear);
+      const saveButton = (n) => n.app.endsWith('documentsui') && /^save$/i.test(n.text);
+      await go('#/settings');
+      await press('Save a backup');
+      await until("Android's file screen", 30 * SECOND, async () => (await onScreen()).some(saveButton));
+      while (!(await isInFront())) {
+        await key('BACK'); // the first one may only put the keyboard away
+        await sleep(2 * SECOND);
+      }
+      await until('the page after Back', 10 * SECOND, async () => (await text()).includes('Not saved on this device yet'));
+      expect((await found()).length === 0, 'Back has saved a file');
+      await press('Save the file again');
+      await tapWhere('Save', saveButton);
+      await until('the page says so', 20 * SECOND, async () => (await text()).includes('is saved.'));
+      const [name, ...more] = await until('the file', 10 * SECOND, async () => { const all = await found(); return all.length ? all : null; });
+      expect(more.length === 0, `there are more: ${more.join(', ')}`);
+      const backup = JSON.parse(await ask(`cat '/sdcard/Download/${name}'`));
+      expect(backup.app === 'bard' && Object.keys(backup.files).length > 0, 'the file is no backup');
+      expect(!(await ask(`run-as ${APP} ls cache/save 2>/dev/null`)).trim(), "a copy is left in Bard's own folder");
+      note(`"${name}" holds ${Object.keys(backup.files).length} files`);
     },
   },
 

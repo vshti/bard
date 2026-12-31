@@ -51,6 +51,7 @@ test('an ordinary swipe further down does not refresh', async ({ page }, info) =
 
 const indicator = (page: Page) => page.locator('.pull-indicator');
 const sheets = (page: Page) => page.locator('.sheet, .popover');
+const selected = (page: Page) => page.getByRole('toolbar', { name: 'Selected books' });
 /** On the first screen of a phone. */
 const tile = (page: Page) => page.locator('.tile', { hasText: 'Salt and Starlight' });
 const boxOf = async (l: Locator) => (await l.boundingBox())!;
@@ -132,10 +133,10 @@ for (const way of ['touch', 'mouse'] as const) {
       expect(await page.evaluate(() => location.hash)).toBe('#/library');
     });
 
-    test('a long-press still opens the menu, and moving on from there refreshes nothing', async ({ page }) => {
+    test('a long press selects the book, and moving on from there refreshes nothing', async ({ page }) => {
       const refreshed = await openLibrary(page);
       const held = await dragBy(page, await middle(tile(page)), down(0), { with: way, ms: 32, release: false });
-      await expect(sheets(page)).toBeVisible();
+      await expect(selected(page)).toBeVisible();
       await held.by(down(120), 300);
       await expect(indicator(page)).toHaveCount(0);
       await held.release();
@@ -220,10 +221,10 @@ test('a finger that slips a little still taps, and still long-presses', async ({
   await openLibrary(page);
   const from = await middle(tile(page));
   const held = await dragBy(page, from, down(6), { with: 'touch', ms: 60, release: false });
-  await expect(sheets(page)).toBeVisible();
+  await expect(selected(page)).toBeVisible();
   await held.release();
   await page.keyboard.press('Escape');
-  await expect(sheets(page)).toHaveCount(0);
+  await expect(selected(page)).toHaveCount(0);
   await dragBy(page, from, down(6), { with: 'touch', ms: 60 });
   await expect(page.locator('.app-shell.player-open')).toHaveCount(1);
 });

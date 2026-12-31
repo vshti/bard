@@ -9,7 +9,7 @@ export interface ShelfBook {
 }
 
 export interface Shelf {
-  id: 'reading' | 'next' | 'added' | 'fresh' | 'finished';
+  id: 'upNext' | 'reading' | 'next' | 'added' | 'fresh' | 'finished';
   title: string;
   books: ShelfBook[];
   /** Where all of them are. */
@@ -46,9 +46,10 @@ export function nextInSeries({ library, progress, index }: Omit<LibraryState, 'd
 
 /**
  * Each book stands on one shelf at most, and a shelf without books isn't there. `hero` stands above them. `whole` is the
- * library with the hidden books: they stand nowhere, but one that was finished still tells which comes next.
+ * library with the hidden books: they stand nowhere, but one that was finished still tells which comes next. `upNext`:
+ * the listener's own list, in its order.
  */
-export function homeShelves(state: LibraryState, hero: string | undefined, today: string, whole = state.library): Shelf[] {
+export function homeShelves(state: LibraryState, hero: string | undefined, today: string, whole = state.library, upNext: Book[] = []): Shelf[] {
   const { library, progress, index } = state;
   const all = Object.values(library.books);
   const canOpen = (b: Book): boolean => !index[b.id]?.ebook?.locked;
@@ -69,6 +70,7 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
   };
   const byAuthor = (book: Book): ShelfBook => ({ book, note: index[book.id]?.meta.author });
 
+  const listed = take(upNext);
   const reading = take(all.filter(isUnderWay).sort(lastFirst));
 
   /** After the book of a series that was finished last, the next of its kind, unless another of them is under way. */
@@ -109,6 +111,7 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
   };
   const shelves: Shelf[] = [
     { id: 'reading', title: 'Also in progress', books: reading.map((book) => ({ book })) },
+    { id: 'upNext', title: 'Up next', books: listed.map(byAuthor), all: '#/up-next' },
     { id: 'next', title: 'Next in your series', books: nextBooks.map(seriesNote), all: '#/series' },
     { id: 'added', title: 'Recently added', books: added.map(byAuthor) },
     { id: 'fresh', title: 'Something new', books: fresh.map(byAuthor), all: '#/library/notStarted' },

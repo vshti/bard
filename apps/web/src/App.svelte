@@ -4,12 +4,14 @@ import { get } from 'svelte/store';
 import { STREAMING_UNAVAILABLE_MESSAGE, authState, desktop, getAppContext, platformHas, startApp, streamingAvailable } from './ui/stores/app';
 import LibraryScreen from './ui/screens/Library.svelte';
 import PlayerScreen from './ui/screens/Player.svelte';
+import BookScreen from './ui/screens/Book.svelte';
 import SeriesScreen from './ui/screens/Series.svelte';
 import SetupScreen from './ui/screens/Setup.svelte';
 import DownloadsScreen from './ui/screens/Downloads.svelte';
 import StatisticsScreen from './ui/screens/Statistics.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
+import UpNextScreen from './ui/screens/UpNext.svelte';
 import HiddenScreen from './ui/screens/Hidden.svelte';
 import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
@@ -26,17 +28,22 @@ import UpdateToast from './ui/components/UpdateToast.svelte';
 import MovedBar from './ui/components/MovedBar.svelte';
 import ResetBar from './ui/components/ResetBar.svelte';
 import HiddenBar from './ui/components/HiddenBar.svelte';
+import SeveralBar from './ui/components/SeveralBar.svelte';
+import SelectionBar from './ui/components/SelectionBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
-import NextBar from './ui/components/NextBar.svelte';
+import EndingHost from './ui/components/EndingHost.svelte';
+import { ending } from './ui/bookEnd.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
 import TabBar from './ui/components/TabBar.svelte';
 import TitleBar from './ui/components/TitleBar.svelte';
+import SearchPanel from './ui/components/SearchPanel.svelte';
 import PlayerBar from './ui/components/PlayerBar.svelte';
 import Icon from './ui/icons/Icon.svelte';
 import type { IconName } from './ui/icons/paths';
-import { isWide, playerChromeHidden } from './ui/stores/layout';
+import { isWide, playerChromeHidden, searchOpen } from './ui/stores/layout';
+import { selection } from './ui/stores/selection';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
@@ -45,6 +52,7 @@ import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { doForTray, trayNow } from './ui/tray';
+import { turnPage } from './ui/pageHistory';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
 
@@ -71,11 +79,15 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
   { href: '#/settings', name: 'settings', label: 'Settings', icon: 'settings' },
 ];
 
-/** The entry of the menu that a screen belongs to. */
-const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name);
+const SEARCH_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
-/** Plan 10: the phone has no entry for these two; they are the Library's. */
-const tabName = (r: Route): Route['name'] => (r.name === 'finished' || r.name === 'series' ? 'library' : menuName(r));
+/** The entry of the menu that a screen belongs to. */
+const menuName = (r: Route): Route['name'] =>
+  r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name === 'upNext' ? 'home' : r.name === 'book' ? 'library' : r.name;
+
+/** The phone has no entry for these; they are the Library's. */
+const OF_LIBRARY: ReadonlyArray<Route['name']> = ['finished', 'series', 'downloads'];
+const tabName = (r: Route): Route['name'] => (OF_LIBRARY.includes(r.name) ? 'library' : menuName(r));
 
 const { phase } = playerLayer;
 
@@ -111,9 +123,10 @@ function follow(): void {
   // The page under the player keeps its place: the browser must not put it where it was the last time.
   history.scrollRestoration = over ? 'manual' : 'auto';
   if (!over && location.hash !== underHash) {
+    const y = turnPage(location.hash, window.scrollY);
     under = route;
     underHash = location.hash;
-    if (before.name === 'player') void tick().then(() => window.scrollTo(0, 0));
+    void tick().then(() => window.scrollTo(0, y));
   } else if (over && standsAlone(under)) {
     under = { name: 'home' };
     underHash = '#/';
@@ -176,7 +189,7 @@ onMount(() => {
     if (!ctx || gone) return;
     void ctx.maker?.().then(meetDevice, () => {});
     const stopKeys = installPageKeys(ctx);
-    const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
+    const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone || get(ending) !== null);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
     const stopTray = ctx.desktop?.tray(trayNow(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
@@ -265,6 +278,12 @@ $effect(() => {
        hidden. Opacity-only (see .chrome-hidden in app.css) — no layout shift. -->
   <nav inert={reading} class={['sidebar', $phase === 'open' && $playerChromeHidden ? 'chrome-hidden' : '']} aria-label="Main">
     <span class="logo"><BardMark /><span class="nav-label">{APP_NAME}</span></span>
+    <!-- The Windows app has it in its title bar. -->
+    {#if !$desktop}
+      <button class="nav-item" aria-label="Search" aria-haspopup="dialog" onclick={() => searchOpen.set(true)}>
+        <Icon name="search" size={20} /><span class="nav-label">Search <kbd>{SEARCH_KEYS}</kbd></span>
+      </button>
+    {/if}
     {#each NAV_ITEMS.filter((i) => i.name !== 'downloads' || $platformHas.downloads) as item (item.href)}
       <a
         href={item.href}
@@ -313,7 +332,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><JumpBar />{#if !reading}<NextBar />{/if}</div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><JumpBar /></div>
       {/if}
     </div>
 
@@ -330,8 +349,12 @@ $effect(() => {
         <LibraryScreen mode={under.name === 'home' ? 'home' : 'library'} asked={under.name === 'library' ? under.filter : undefined} />
       {:else if under.name === 'finished'}
         <LibraryScreen mode="finished" />
+      {:else if under.name === 'book'}
+        {#key `${under.bookId} ${under.page}`}<BookScreen bookId={under.bookId} page={under.page} />{/key}
       {:else if under.name === 'series'}
         <SeriesScreen seriesId={under.seriesId} />
+      {:else if under.name === 'upNext'}
+        <UpNextScreen />
       {:else if under.name === 'statistics'}
         <StatisticsScreen />
       {:else if under.name === 'downloads'}
@@ -357,6 +380,7 @@ $effect(() => {
       {/if}
     </div>
   {/if}
+  {#if $selection && !alone}<SelectionBar />{/if}
   {#if $phase !== 'closed'}<PlayerScreen phase={$phase} />{/if}
   {#if !booting && !bootError && route.name === 'read'}
     <!-- Late, as most starts of Bard are for listening. -->
@@ -370,8 +394,10 @@ $effect(() => {
       </div>
     {/await}
   {/if}
+  {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
+  <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />
+  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>

@@ -29,6 +29,16 @@ describe('home shelves', () => {
     expect(shelvesOf(s, 'lantern').reading).toEqual(['thaw', 'frost']);
   });
 
+  it('up next: in the order it has, after what is in progress, and those books stand nowhere else', () => {
+    const s = state([rec('kindling', 9, true), rec('thaw', 9)]);
+    const next = [s.library.books.lantern!, s.library.books.flame!, s.library.books.thaw!];
+    const shelves = homeShelves(s, 'lantern', 'today', s.library, next);
+    expect(shelves.map((x) => x.id)).toEqual(['upNext', 'added', 'finished']);
+    expect(shelves[0]).toMatchObject({ title: 'Up next', all: '#/up-next' });
+    expect(shelves[0]!.books.map((b) => b.book.id)).toEqual(['flame', 'thaw']); // not the hero again
+    expect(shelves[1]!.books.map((b) => b.book.id)).not.toContain('flame');
+  });
+
   it('a hidden book stands nowhere, but finished it still tells which comes next', () => {
     const s = state([rec('kindling', 9, true)]);
     const whole = s.library;

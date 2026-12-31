@@ -3,6 +3,7 @@
   // When animated=false or prefers-reduced-motion, the backdrop holds still.
   // Plan 1.4 Task 5: `cover-dark` puts a stronger dark layer over the copies;
   // `minimal` is the page's flat near-black, with no copies at all.
+  import type { BackdropPicture } from '../../bookBackdrop.svelte';
   import type { PlayerBackground } from '../../stores/playerPrefs';
   import { placeholderGradient } from '../../theme/coverTint';
 
@@ -13,8 +14,10 @@
     /** Holds the copies where they are. */
     paused?: boolean;
     background: PlayerBackground;
+    /** The user's own, for `picture`. */
+    picture?: BackdropPicture | null;
   }
-  let { coverUrl, seed, animated, paused = false, background }: Props = $props();
+  let { coverUrl, seed, animated, paused = false, background, picture = null }: Props = $props();
 
   const minimal = $derived(background === 'minimal');
   const darkLayer = $derived(background === 'cover-dark' ? 'rgba(4, 8, 9, 0.78)' : 'rgba(4, 10, 11, 0.5)');
@@ -35,7 +38,9 @@
   <div class="backdrop-base" style:background={minimal ? '#0b0b0d' : '#060f10'}></div>
 
   <!-- Three blurred copies of the cover (or placeholder gradients) -->
-  {#if minimal}
+  {#if background === 'picture' && picture}
+    <div class="backdrop-picture" style:background-image={`url("${picture.url}")`} style:--shade={picture.shade}></div>
+  {:else if minimal}
     <!-- nothing over the base -->
   {:else if hasCover}
     <!-- Cover images -->
@@ -80,7 +85,7 @@
   {/if}
 
   <!-- Dark layer on top -->
-  {#if !minimal}<div class="backdrop-dark" style:background={darkLayer}></div>{/if}
+  {#if !minimal && !(background === 'picture' && picture)}<div class="backdrop-dark" style:background={darkLayer}></div>{/if}
 </div>
 
 <style>
@@ -96,6 +101,45 @@
   .backdrop-base {
     position: absolute;
     inset: 0;
+  }
+
+  .backdrop-picture {
+    position: absolute;
+    inset: 0;
+    background: center / cover no-repeat;
+    animation: picture-in 0.4s;
+  }
+
+  /* Dark where text and controls are, the more the brighter it is: at the top, and from the title down. Around the cover it stays clear. */
+  .backdrop-picture::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    --top: clamp(0.5, var(--shade) * 1.3, 0.85);
+    background: linear-gradient(
+      rgb(10 10 12 / var(--top)) 7%,
+      rgb(10 10 12 / calc(var(--top) * 0.6)) 13%,
+      rgb(10 10 12 / calc(var(--shade) * 0.3)) 20%,
+      rgb(10 10 12 / calc(var(--shade) * 0.3)) 38%,
+      rgb(10 10 12 / 0.8) 58%,
+      rgb(10 10 12 / 0.9)
+    );
+  }
+
+  @media (min-width: 900px) {
+    /* And under the rail. */
+    .backdrop-picture::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(to right, rgb(10 10 12 / clamp(0.5, var(--shade) * 1.3, 0.85)) calc(var(--rail) * 0.7), transparent calc(var(--rail) * 2));
+    }
+  }
+
+  @keyframes picture-in {
+    from {
+      opacity: 0;
+    }
   }
 
   .backdrop-copy {
@@ -164,7 +208,8 @@
 
   /* Reduced motion: no animation */
   @media (prefers-reduced-motion: reduce) {
-    .backdrop-copy {
+    .backdrop-copy,
+    .backdrop-picture {
       animation: none !important;
     }
   }

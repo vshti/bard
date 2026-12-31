@@ -61,6 +61,7 @@ import {
   previousChapterTarget,
   rewindAmountMs,
   toSentence,
+  untilSentenceEnd,
   type Settings,
   type SleepTimer,
 } from './rules';
@@ -72,6 +73,8 @@ const SAVE_INTERVAL_MS = 20_000;
 
 /** A12: the volume fades linearly to 0 over the last 10 s before a sleep pause. */
 const SLEEP_FADE_MS = 10_000;
+/** After a timer has run out, a player may tell of a moment more. */
+const STOPPING_MS = 3_000;
 /** Plan 3.2: what a shake adds to the sleep timer. */
 const SHAKE_MINUTES = 10;
 
@@ -258,6 +261,10 @@ export interface ControllerDeps {
   onExtended?: (leftMs: number) => void;
   /** Plan 6.2: the sleep timer ran out, and stopped what played. */
   onSlept?: (nap: Nap) => void;
+  /** Asked while it plays without a sleep timer: the minutes of one that starts by itself now. */
+  bedtime?: () => number | null;
+  /** The listener wants no sleep timer. */
+  onSleepOff?: () => void;
   /** Plan 1.1 Task 7: lock-screen artwork (`CoverCache.getCoverUrl`). */
   artworkFor?: (bookId: string) => Promise<string | null>;
   /**
@@ -276,6 +283,8 @@ export interface ControllerDeps {
   mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
   /** Plan 4.3: a page of this device that waits for its reader's word on another device's place. */
   heldPage?: (bookId: string) => Promise<ConflictEntry | null>;
+  /** The speed of a book that has one of its own, whatever a place says: a narrated ebook's place has that of listening or of reading along. */
+  speedOf?: (bookId: string) => number | null;
 }
 
 /** Waits for `p`, which never rejects, but no longer than `ms`. */
@@ -350,6 +359,8 @@ export class PlayerController {
   private readonly partsFor: (bookId: string, entry: IndexEntry) => BookParts;
   private readonly now: () => number;
   private readonly onFinished?: (bookId: string) => void;
+  private readonly bedtime?: () => number | null;
+  private readonly onSleepOff?: () => void;
   private readonly onStored?: (isStored: boolean) => void;
   private readonly onExtended?: (leftMs: number) => void;
   private readonly onSlept?: (nap: Nap) => void;
@@ -359,6 +370,7 @@ export class PlayerController {
   private readonly mayCommand?: () => Promise<boolean>;
   private readonly heldPage?: (bookId: string) => Promise<ConflictEntry | null>;
   private readonly mustAsk?: (question: PendingOpenResult, bookId: string) => Promise<boolean>;
+  private readonly speedOf?: (bookId: string) => number | null;
   /** Plan 3.1: `Session.goTo`. */
   private goTo: FilePlace | null = null;
   /** An Undo that has yet to be applied, and found the place known. */
@@ -455,6 +467,9 @@ export class PlayerController {
   /** End-of-chapter timers: book-time at which the tracked chapter ends. */
   private sleepEndMs: number | null = null;
   private sleepTicker: ReturnType<typeof setInterval> | null = null;
+  /** The timer of minutes ends with a sentence already. */
+  private endsWithSentence = false;
+  private sleptAtMs = NEVER;
   /** Plan 6.2: with a timer, where it was set and where the listener last did something. */
   private awake: Pick<Nap, 'set' | 'touched'> | null = null;
 
@@ -474,10 +489,13 @@ export class PlayerController {
     this.onStored = deps.onStored;
     this.onExtended = deps.onExtended;
     this.onSlept = deps.onSlept;
+    this.bedtime = deps.bedtime;
+    this.onSleepOff = deps.onSleepOff;
     this.artworkFor = deps.artworkFor;
     this.lookAgain = deps.lookAgain?.bind(deps);
     this.ownsPlace = deps.ownsPlace;
     this.mustAsk = deps.mustAsk?.bind(deps);
+    this.speedOf = deps.speedOf;
     this.heldPage = deps.heldPage?.bind(deps);
     if (deps.mayCommand) {
       this.mayCommand = async () => {
@@ -733,7 +751,7 @@ export class PlayerController {
     const at = found && !found.gone ? { partIndex: found.partIndex, offsetMs: found.offsetMs } : spot;
     const chapter = this.timeline!.chapterAt(this.bookMsOfSpot(at));
     this.chapterIndex = chapter.index; // not a change of chapter
-    this.takeSleep(live, chapter.endMs);
+    this.takeSleep(live, this.bookMsOfSpot(at));
     this.publishMetadata();
     if (!waits) {
       this.setDecision(null);
@@ -755,6 +773,7 @@ export class PlayerController {
     if (heard?.spot) this.onPosition(heard.spot, heard.atMs ?? this.now());
     if (heard?.state && heard.state !== this.lastPlayerState) this.onPlayerState(heard.state);
     this.grant(hold.wants);
+    this.speedAgain(hold);
     await this.saveIfChanged();
     return null;
   }
@@ -776,6 +795,7 @@ export class PlayerController {
     this.pushState();
     hold.end();
     this.grant(hold.wants);
+    this.speedAgain(hold);
     return null;
   }
 
@@ -810,12 +830,14 @@ export class PlayerController {
   }
 
   /** The sleep timer as it runs natively. */
-  private takeSleep({ sleep, awake }: Live, chapterEndMs: number): void {
+  private takeSleep({ sleep, awake, nightOff }: Live, bookMs: number): void {
+    if (nightOff) this.onSleepOff?.();
     this.stopSleepTicker();
     const before = this.sleep;
     this.sleep = null;
     this.sleepEndsAtMs = null;
     this.sleepEndMs = null;
+    this.endsWithSentence = false;
     if (awake) this.awake = { set: placeIn(awake.set), touched: placeIn(awake.touched) };
     if (!sleep) this.awake = null;
     if (!sleep) return;
@@ -825,8 +847,8 @@ export class PlayerController {
       this.sleepEndsAtMs = sleep.endsAtMs;
       this.sleepTicker = setInterval(this.sleepTick, 1_000);
     } else {
-      this.sleep = { kind: 'endOfChapter' };
-      this.sleepEndMs = chapterEndMs;
+      this.sleep = sleep;
+      this.aimSleep(bookMs);
     }
     // A fade may be under way there; from here on it is this one's.
     this.fadingVolume = true;
@@ -850,7 +872,7 @@ export class PlayerController {
     const { bookId, bookTitle: title, author, book, chapters, speed, sleepEndsAtMs } = this;
     if (bookId === null) return null;
     let sleep: Session['sleep'] = null;
-    if (this.sleep?.kind === 'endOfChapter') sleep = { kind: 'endOfChapter' };
+    if (this.sleep?.kind === 'endOfChapter') sleep = this.sleep;
     else if (this.sleep && sleepEndsAtMs !== null) sleep = { kind: 'minutes', endsAtMs: sleepEndsAtMs };
     const undecided = !(this.hold?.known ?? this.positionKnown);
     return { bookId, title, author, book, sources: this.sources, chapters, speed, sleep, awake: this.awake, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
@@ -1110,7 +1132,10 @@ export class PlayerController {
     this.awake = null;
     this.setDecision(null);
 
-    if (this.bookId !== book.id) this.goTo = null; // else it ends when the player is loaded
+    if (this.bookId !== book.id) {
+      this.goTo = null; // else it ends when the player is loaded
+      if (this.sleep?.kind === 'endOfChapter') this.sleep = { kind: 'endOfChapter' }; // the other book's chapter means nothing here
+    }
     this.bookId = book.id;
     this.useParts(book.id, entry);
     this.at = { partIndex: 0, offsetMs: 0 };
@@ -1145,7 +1170,7 @@ export class PlayerController {
     if (here) {
       const { record } = await this.sync.standing(book.id);
       if (gen !== this.openGen) return { kind: 'superseded' };
-      this.useSpeed(record?.speed ?? 1);
+      this.useSpeed(this.speedFor(record?.speed ?? 1));
       this.finished = record?.finished ?? false;
       if (!(await this.loadPosition(here, gen))) return { kind: 'superseded' };
       this.lastRecord = record;
@@ -1162,11 +1187,11 @@ export class PlayerController {
     const result = await this.look(book.id, gen);
     if (gen !== this.openGen) return { kind: 'superseded' };
     if (result.kind === 'none') {
-      this.useSpeed(1);
+      this.useSpeed(this.speedFor(1));
       if (!(await this.loadPosition(START, gen))) return { kind: 'superseded' };
     } else if (result.kind === 'ok') {
       this.finished = result.record.finished;
-      this.useSpeed(result.record.speed);
+      this.useSpeed(this.speedFor(result.record.speed));
       // A13: a fresh open measures the pause from the record's updatedAt,
       // so resuming a stale position rewinds immediately.
       const t = Date.parse(result.record.updatedAt);
@@ -1423,7 +1448,7 @@ export class PlayerController {
             // 'none': a new book, or one just forgotten elsewhere.
             if (placed) this.reopenGate();
             else if (!this.positionKnown) {
-              this.useSpeed(1);
+              this.useSpeed(this.speedFor(1));
               if (!(await this.loadPosition(START, gen))) return overtaken;
               this.lastSavedKey = this.saveKey();
             }
@@ -1435,7 +1460,8 @@ export class PlayerController {
           if (this.isAt(record)) {
             this.takeFinished(record);
             if (!unsaved) {
-              if (record.speed !== this.speed) this.useSpeed(record.speed);
+              const speed = this.speedFor(record.speed);
+              if (speed !== this.speed) this.useSpeed(speed);
               // What sync holds now: nothing to save, unless a mark made here differs.
               if (this.finished === record.finished) this.lastSavedKey = this.saveKey();
             }
@@ -1565,7 +1591,7 @@ export class PlayerController {
   private async arrive(record: ProgressRecord, pausedAt: string, placed: boolean, gen: number): Promise<boolean> {
     const { finished, speed, pausedAtMs } = this;
     this.finished = record.finished;
-    this.useSpeed(record.speed);
+    this.useSpeed(this.speedFor(record.speed));
     if (placed && placeDistance(record, this.place(), this.book) === 0) {
       this.reopenGate(); // already there
     } else {
@@ -1611,7 +1637,7 @@ export class PlayerController {
       // A failed load may have primed these for elsewhere.
       const chapter = this.timeline.chapterAt(this.currentBookMs);
       this.chapterIndex = chapter.index;
-      if (this.sleep?.kind === 'endOfChapter') this.sleepEndMs = chapter.endMs;
+      this.aimSleep(this.currentBookMs);
       this.publishMetadata();
     }
     this.positionKnown = true;
@@ -1808,7 +1834,7 @@ export class PlayerController {
     if (choice.partFileId) this.headFor(choice);
     // A mark from before the question that is still to be sent comes back with the stored answer.
     if (choice.finished !== undefined && !this.markedAsAsked) this.finished = choice.finished;
-    if (choice.speed !== undefined) this.useSpeed(choice.speed);
+    if (choice.speed !== undefined) this.useSpeed(this.speedFor(choice.speed));
     const t = choice.updatedAt ? Date.parse(choice.updatedAt) : NaN;
     this.pausedAtMs = Number.isNaN(t) ? null : t;
     /** The question stays up: the answer was not stored. */
@@ -1913,7 +1939,7 @@ export class PlayerController {
     const offsetMs = missing ? this.beforeEnd(partIndex, found.offsetMs) : found.offsetMs;
     const bookMs = bookMsAt(partIndex, offsetMs, this.book.parts);
     const chapter = this.timeline.chapterAt(bookMs);
-    if (this.sleep?.kind === 'endOfChapter') this.sleepEndMs = chapter.endMs;
+    this.aimSleep(bookMs);
     // Prime the chapter index so opening does not count as a chapter change.
     this.chapterIndex = chapter.index;
     this.publishMetadata();
@@ -2185,17 +2211,13 @@ export class PlayerController {
     if (!timeline || !this.positionKnown) return false;
     // Re-target an end-of-chapter sleep timer at the chapter being seeked to,
     // so seeking never trips the fire check below.
-    if (this.sleep?.kind === 'endOfChapter') {
-      this.sleepEndMs = timeline.chapterAt(this.bookMsOfSpot(target)).endMs;
-    }
+    this.aimSleep(this.bookMsOfSpot(target));
     try {
       this.sent++;
       await this.player.seek(target.partIndex, target.offsetMs);
     } catch {
       // Plan 3.1: it stays where it is. If it gets there after all, the player says so.
-      if (this.timeline && this.sleep?.kind === 'endOfChapter') {
-        this.sleepEndMs = this.timeline.chapterAt(this.currentBookMs).endMs;
-      }
+      this.aimSleep(this.currentBookMs);
       this.pushState();
       return false;
     }
@@ -2248,6 +2270,17 @@ export class PlayerController {
     return true;
   }
 
+  /** What the open book plays at, when its place says `recorded`. */
+  private speedFor(recorded: number): number {
+    return (this.bookId === null ? null : this.speedOf?.(this.bookId)) ?? recorded;
+  }
+
+  /** The native part may have gone on at the speed of another device's place. */
+  private speedAgain({ wants }: Hold): void {
+    const speed = this.speedFor(this.speed);
+    if (!this.hold && wants.speed === undefined && speed !== this.speed) this.useSpeed(speed);
+  }
+
   /** The speed of a place, or the user's. Resolves once the player was told, or could not be. */
   private useSpeed(rate: number): unknown {
     const clamped = Math.min(Math.max(rate, 0.5), 3.0);
@@ -2268,15 +2301,36 @@ export class PlayerController {
     this.sleep = t;
     this.sleepEndsAtMs = null;
     this.sleepEndMs = null;
+    this.endsWithSentence = false;
     this.awake = null;
     this.touched();
     if (t?.kind === 'minutes') {
       this.sleepEndsAtMs = this.now() + t.minutes * 60_000;
       this.sleepTicker = setInterval(this.sleepTick, 1_000);
-    } else if (t?.kind === 'endOfChapter' && this.timeline) {
-      this.sleepEndMs = this.timeline.chapterAt(this.currentBookMs).endMs;
+    } else {
+      this.aimSleep(this.currentBookMs);
     }
+    if (!t) this.onSleepOff?.();
     this.pushState();
+  }
+
+  /** Where in the book a timer of chapters ends when it plays from `bookMs`. */
+  private aimSleep(bookMs: number): void {
+    if (this.sleep?.kind !== 'endOfChapter' || !this.timeline) return;
+    const { index, endMs } = this.timeline.chapterAt(bookMs);
+    const last = this.sleep.chapter ?? index;
+    this.sleepEndMs = last > index ? (this.chapters[last + 1]?.startMs ?? this.timeline.totalMs) : endMs;
+  }
+
+  /** In a narrated ebook a timer of minutes ends a little later, with the sentence that is spoken then. */
+  private endWithSentence(leftMs: number): void {
+    if (this.endsWithSentence || !this.playing || this.sleepEndsAtMs === null) return;
+    this.endsWithSentence = true;
+    const { sentenceStart, nextSentence, parts } = this.book;
+    const file = parts[this.at.partIndex]?.fileId;
+    if (!sentenceStart || !nextSentence || !file) return;
+    const offsetMs = this.at.offsetMs + leftMs * this.speed;
+    this.sleepEndsAtMs += untilSentenceEnd(offsetMs, sentenceStart(file, offsetMs), nextSentence(file, offsetMs)) / this.speed;
   }
 
   /**
@@ -2296,6 +2350,7 @@ export class PlayerController {
     if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
     this.restoreVolume();
     this.sleepEndsAtMs += minutes * 60_000;
+    this.endsWithSentence = false;
     this.touched();
     this.pushState();
   }
@@ -2309,6 +2364,7 @@ export class PlayerController {
 
   /** The timer has run out. Called before the pause. */
   private slept(): void {
+    this.sleptAtMs = this.now();
     if (this.awake && this.playing && this.bookId !== null) this.onSlept?.({ bookId: this.bookId, ...this.awake, stopped: this.place() });
     this.awake = null;
   }
@@ -2324,6 +2380,7 @@ export class PlayerController {
 
   private readonly sleepStep = (): void => {
     if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
+    if (this.sleepEndsAtMs - this.now() <= SLEEP_FADE_MS) this.endWithSentence(this.sleepEndsAtMs - this.now());
     const remaining = this.sleepEndsAtMs - this.now();
     if (remaining <= 0) {
       this.stopSleepTicker();
@@ -2533,6 +2590,10 @@ export class PlayerController {
     if (!this.timeline) return;
     if (!this.rewoundFrom && !sameSpot(spot, this.at)) this.lost = null;
     this.noteSpot(spot, atMs);
+    // Not while the sound still stops for the last timer.
+    if (this.sleep || !this.playing || !this.positionKnown || this.now() - this.sleptAtMs < STOPPING_MS) return;
+    const minutes = this.bedtime?.();
+    if (minutes) this.setSleepTimer({ kind: 'minutes', minutes });
   }
 
   /**
