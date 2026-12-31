@@ -59,6 +59,10 @@ import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import { withoutHidden } from '../../core/library/hidden';
+import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
+import { upNextBooks as upNextOf } from '../upNext';
+import type { KeepCurrent } from '../../app/keepCurrent';
+import type { UpNextStore } from '../../core/sync/upNextStore';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
@@ -150,6 +154,14 @@ export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], (
 export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
+/** The "Up next" list as it is stored. */
+export const upNext: Writable<UpNext> = writable(NOTHING_NEXT);
+/** Its books that show, in the listener's order. */
+export const upNextBooks: Readable<Book[]> = derived([shownLibrary, indexEntries, progressByBook, upNext], ([$library, $index, $progress, $upNext]) =>
+  upNextOf({ library: $library, index: $index, progress: $progress }, $upNext),
+);
+/** The books that Bard downloaded by itself on this device (`app/keepCurrent.ts`). */
+export const keptByItself: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
 export const knownTitles: Writable<Record<string, KnownTitle>> = writable({});
 export const downloadedIds: Writable<Set<string>> = writable(new Set());
@@ -412,11 +424,13 @@ export interface AppContext {
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
   hidden: HiddenStore;
+  upNext: UpNextStore;
+  keepCurrent: KeepCurrent;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits and the hidden books with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden books and the "Up next" list with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;
@@ -487,7 +501,7 @@ export function noteUse(ctx: Pick<AppContext, 'local'>, bookId: string, as: As):
 }
 
 /** As it was last used here, else as its place was made elsewhere. Null: nobody knows. */
-async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
+export async function lastUsed(ctx: AppContext, bookId: string): Promise<As | null> {
   const used = await ctx.local.get<unknown>(usedKey(bookId)).catch(() => undefined);
   if (used === 'read' || used === 'listen') return used;
   const record = get(progressByBook)[bookId];

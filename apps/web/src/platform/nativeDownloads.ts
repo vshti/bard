@@ -98,7 +98,7 @@ export class NativeDownloads implements Downloads {
     void this.hydrate().catch(() => {});
   }
 
-  async download(book: Book): Promise<void> {
+  async download(book: Book, { byItself }: { byItself?: boolean } = {}): Promise<void> {
     const files = filesOf(book);
     if (files.some((p) => ('sizeUnknown' in p && p.sizeUnknown) || (book.epub && !p.size))) {
       const message = 'The size of a file is not known yet';
@@ -110,6 +110,7 @@ export class NativeDownloads implements Downloads {
       await this.plugin.download({
         bookId: book.id,
         title: book.title,
+        ...(byItself ? { byItself } : {}),
         parts: files.map((p) => ({
           fileId: p.fileId,
           size: p.size,

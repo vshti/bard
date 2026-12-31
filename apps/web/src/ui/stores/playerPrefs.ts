@@ -8,6 +8,7 @@ import { writable, type Writable } from 'svelte/store';
 import {
   ANIMATED_PLAYER_KEY,
   DOWNLOAD_ON_WIFI_ONLY_KEY,
+  KEEP_CURRENT_KEY,
   KEEP_SCREEN_ON_KEY,
   PAUSE_ON_UNPLUG_KEY,
   PLAYER_BACKGROUND_KEY,
@@ -82,6 +83,12 @@ export const resumeAfterCall: Writable<boolean> = persistedStore<boolean>(RESUME
 export const shakeToExtend: Writable<boolean> = persistedStore<boolean>(SHAKE_TO_EXTEND_KEY, true, parseBoolean);
 /** Plan 3.2: of the phone too; the downloads tell it to the part that makes them. */
 export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOWNLOAD_ON_WIFI_ONLY_KEY, true, parseBoolean);
+
+/**
+ * The books that are under way are downloaded without being asked for. From the start only in the Android app, which can
+ * tell Wi-Fi from mobile data; its demo counts what it asks Drive for.
+ */
+export const keepCurrentDownloaded: Writable<boolean> = persistedStore<boolean>(KEEP_CURRENT_KEY, import.meta.env.MODE === 'android', parseBoolean);
 
 export const tapHintCount: Writable<number> = persistedStore<number>(TAP_HINT_KEY, 0, (raw) => {
   const n = Number(raw);

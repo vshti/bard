@@ -445,10 +445,11 @@ export interface BardPlugin {
   pdfPage(options: { doc: number; page: number; width: number }): Promise<{ base64: string }>;
   closePdf(options: { doc: number }): Promise<void>;
 
-  /** Queues the book, or tries it again. The rest comes as events. */
+  /** Queues the book, or tries it again. The rest comes as events. `byItself`: only on Wi-Fi, after what was asked for. */
   download(options: {
     bookId: string;
     title: string;
+    byItself?: boolean;
     parts: { fileId: string; size: number; md5?: string; modified?: string }[];
   }): Promise<void>;
   /** Ends it, and deletes what is there of it. */

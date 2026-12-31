@@ -52,6 +52,8 @@ export const PAUSE_ON_UNPLUG_KEY = 'bard-pause-on-unplug';
 export const RESUME_AFTER_CALL_KEY = 'bard-resume-after-call';
 /** Plan 3.2 Task 5: whether this phone downloads over Wi-Fi alone. */
 export const DOWNLOAD_ON_WIFI_ONLY_KEY = 'bard-download-on-wifi-only';
+/** Whether the books that are under way are downloaded to this device without being asked for. */
+export const KEEP_CURRENT_KEY = 'bard-keep-current-downloaded';
 /** Plan 3.2 Task 6: whether a shake adds to the sleep timer. */
 export const SHAKE_TO_EXTEND_KEY = 'bard-shake-to-extend';
 /** Plan 4b: whether this device has an e-ink screen, whether Bard is white on black there, whether volume keys turn pages, and how often the screen is cleared. */

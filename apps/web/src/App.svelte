@@ -10,6 +10,7 @@ import DownloadsScreen from './ui/screens/Downloads.svelte';
 import StatisticsScreen from './ui/screens/Statistics.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
+import UpNextScreen from './ui/screens/UpNext.svelte';
 import HiddenScreen from './ui/screens/Hidden.svelte';
 import PhoneNotices from './ui/components/PhoneNotices.svelte';
 import MiniPlayer from './ui/components/MiniPlayer.svelte';
@@ -72,7 +73,7 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
 ];
 
 /** The entry of the menu that a screen belongs to. */
-const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name);
+const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name === 'upNext' ? 'home' : r.name);
 
 /** Plan 10: the phone has no entry for these two; they are the Library's. */
 const tabName = (r: Route): Route['name'] => (r.name === 'finished' || r.name === 'series' ? 'library' : menuName(r));
@@ -332,6 +333,8 @@ $effect(() => {
         <LibraryScreen mode="finished" />
       {:else if under.name === 'series'}
         <SeriesScreen seriesId={under.seriesId} />
+      {:else if under.name === 'upNext'}
+        <UpNextScreen />
       {:else if under.name === 'statistics'}
         <StatisticsScreen />
       {:else if under.name === 'downloads'}

@@ -12,6 +12,7 @@ export type Route =
   | { name: 'home' }
   | { name: 'library'; filter?: 'notStarted' }
   | { name: 'finished' }
+  | { name: 'upNext' }
   | { name: 'series'; seriesId?: string }
   | { name: 'statistics' }
   | { name: 'downloads' }
@@ -36,6 +37,8 @@ export function parseRoute(hash: string): Route {
       return parts[1] === 'notStarted' ? { name: 'library', filter: 'notStarted' } : { name: 'library' };
     case 'finished':
       return { name: 'finished' };
+    case 'up-next':
+      return { name: 'upNext' };
     case 'statistics':
       return { name: 'statistics' };
     case 'downloads':

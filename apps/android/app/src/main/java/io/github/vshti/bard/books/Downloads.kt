@@ -21,7 +21,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-data class Wanted(val bookId: String, val title: String, val parts: List<PartFile>) {
+/** [byItself]: nobody asked for it. It waits for Wi-Fi whatever [Downloads.wifiOnly] says, and for the books that were asked for. */
+data class Wanted(val bookId: String, val title: String, val parts: List<PartFile>, val byItself: Boolean = false) {
     val bytes get() = parts.sumOf { it.size }
 }
 
@@ -109,6 +110,9 @@ class Downloads(
     /** Ends [run] as if Android had: the next start has other rules. */
     private var startsAnew = false
 
+    /** Whether the last start was for Wi-Fi alone; null before this process made one. */
+    private var startedForWifi: Boolean? = null
+
     init {
         // Leftovers of a book that was cancelled or failed, when the process ended before they were gone.
         scope.launch {
@@ -144,7 +148,9 @@ class Downloads(
     }
 
     @Synchronized
-    fun add(book: Wanted) {
+    fun add(asked: Wanted) {
+        // Asked for once, it stays so.
+        val book = if (queue.any { it.bookId == asked.bookId && !it.byItself }) asked.copy(byItself = false) else asked
         failed -= book.bookId
         leaving -= book.bookId
         try {
@@ -155,9 +161,15 @@ class Downloads(
                 save()
                 return tellAll(book.bookId, Loading.Whole)
             }
-            if (at < 0) queue += book else if (queue[at] != book) {
-                queue[at] = book
-                if (loading?.bookId == book.bookId) work?.cancel() // it is at the old files
+            if (at < 0 || queue[at] != book) {
+                val before = if (at < 0) null else queue.removeAt(at)
+                val place = when {
+                    before?.byItself == book.byItself -> at
+                    book.byItself -> -1
+                    else -> queue.indexOfFirst { it.byItself }
+                }
+                queue.add(if (place < 0) queue.size else place, book)
+                if (at >= 0 && loading?.bookId == book.bookId) work?.cancel() // it is at the old files
             }
             save()
         } catch (_: IOException) {
@@ -210,11 +222,18 @@ class Downloads(
         }
     }
 
+    private fun needsWifi(book: Wanted?) = wifiOnly || book?.byItself == true
+
+    /** The network that the last start asked for isn't what the next book needs. */
+    private fun startedForOther() = queue.isNotEmpty() && !startsAnew && startedForWifi.let { it != null && it != needsWifi(queue.first()) }
+
     private fun isWanted(bookId: String) = bookId in failed || queue.any { it.bookId == bookId }
 
     private fun start() {
         offline = false
-        runner.start(wifiOnly, queue.sumOf { it.bytes - shelf.bytesOf(it.bookId) }.coerceAtLeast(0))
+        val forWifi = needsWifi(queue.firstOrNull())
+        startedForWifi = forWifi
+        runner.start(forWifi, queue.sumOf { it.bytes - shelf.bytesOf(it.bookId) }.coerceAtLeast(0))
     }
 
     // ---- what is told of it
@@ -241,9 +260,9 @@ class Downloads(
         val done = if (isLoading) here else shelf.bytesOf(book.bookId)
         val waits = when {
             isLoading -> null
-            queue.firstOrNull()?.bookId != book.bookId -> Waits.Turn
+            loading != null || queue.firstOrNull()?.bookId != book.bookId -> Waits.Turn
             running -> null
-            else -> runner.waitsFor(wifiOnly) ?: Waits.Connection.takeIf { offline }
+            else -> runner.waitsFor(needsWifi(book)) ?: Waits.Connection.takeIf { offline }
         }
         return Loading.Going(done.coerceAtMost(book.bytes), book.bytes, waits)
     }
@@ -282,6 +301,8 @@ class Downloads(
         } finally {
             synchronized(this) {
                 running = false
+                // Asked for while one that waits for Wi-Fi was loading: it must not wait for that too.
+                if (startedForOther()) start()
                 queue.firstOrNull()?.let { tell(it.bookId) }
             }
         }
@@ -290,6 +311,10 @@ class Downloads(
     /** Whoever adds a book after the last one was done has to start this anew, so that is told in the same step. */
     @Synchronized
     private fun next(): Wanted? {
+        if (startedForOther()) {
+            startsAnew = true
+            start()
+        }
         running = queue.isNotEmpty() && !startsAnew
         return queue.firstOrNull()?.takeIf { running }
     }
@@ -350,7 +375,7 @@ class Downloads(
             while (true) {
                 var brought = false
                 try {
-                    fetch(shelf, book.bookId, part, { open { runner.connect(it, wifiOnly) } }, freeBytes) {
+                    fetch(shelf, book.bookId, part, { open { runner.connect(it, needsWifi(book)) } }, freeBytes) {
                         brought = true
                         progress(book, before + it)
                     }
@@ -396,11 +421,11 @@ class Downloads(
         Kept()
     }
 
-    private fun Reader.wanted() = Wanted(id("bookId"), text("title"), list("parts") { partOf(this) })
+    private fun Reader.wanted() = Wanted(id("bookId"), text("title"), list("parts") { partOf(this) }, orNull("byItself") { flag(it) } ?: false)
     private fun Reader.why() = text("why").let { name -> Failure.entries.find { it.name == name } ?: bad("why") }
 
     private fun Wanted.toJson() = JSONObject().put("bookId", bookId).put("title", title)
-        .put("parts", JSONArray(parts.map { it.toJson() }))
+        .put("parts", JSONArray(parts.map { it.toJson() })).put("byItself", byItself)
 
     private fun save() {
         val text = JSONObject().put("v", 1).put("wifiOnly", wifiOnly).put("queue", JSONArray(queue.map { it.toJson() }))

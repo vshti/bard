@@ -190,7 +190,9 @@ describe('setup copy and errors (plan 1.2 Task 13)', () => {
     render(SetupScreen);
     expect((await screen.findByLabelText('Client ID') as HTMLInputElement).value).toBe('abc.apps.googleusercontent.com');
     expect((screen.getByLabelText('Client secret') as HTMLInputElement).value).toBe('shh');
-    expect(localStorage.length).toBe(0); // never localStorage
+    // Never localStorage, where only settings of the screens are.
+    const stored = Object.entries({ ...localStorage }).flat().join(' ');
+    expect(stored).not.toMatch(/shh|googleusercontent/);
   });
 
   it('a saved key clears the draft', async () => {

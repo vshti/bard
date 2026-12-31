@@ -99,6 +99,7 @@ function watchReading(ctx: AppContext): () => void {
   const onOnline = (): void => {
     reading.online();
     ctx.downloads?.online?.(); // after it: until then nothing is asked
+    ctx.keepCurrent?.online();
   };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pageshow', onShow);

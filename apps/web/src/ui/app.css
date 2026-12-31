@@ -5520,6 +5520,15 @@ a.button.hc-main {
 .dl-autodelete {
   margin-top: 20px;
 }
+
+/* ---------------------------------------------------------------- home: the links under the shelves */
+
+.home-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+
 /* ---------------------------------------------------------------- update toast (plan 1.2 Task 14, m10) */
 
 .update-toast {

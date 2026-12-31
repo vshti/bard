@@ -12,11 +12,13 @@
     formatBytes,
     getAppContext,
     indexEntries,
+    keptByItself,
     library,
     platformHas,
     settings,
     type Settings,
   } from '../stores/app';
+  import { keepCurrentDownloaded } from '../stores/playerPrefs';
   import { isIOSWeb } from '../../platform/web/ios';
 
   // Plan 1.2 Task 12 (H3, L11): in-progress and failed downloads from the
@@ -167,7 +169,7 @@
       {#each completed as [bookId, bytes] (bookId)}
         <li class="dl-row">
           <span class="dl-title">{titleOf(bookId)}</span>
-          <span class="dl-size">{formatBytes(bytes)}{isTextOnly(bookId) ? ' · Text only' : ''}</span>
+          <span class="dl-size">{formatBytes(bytes)}{isTextOnly(bookId) ? ' · Text only' : ''}{$keptByItself.has(bookId) ? ' · Added by Bard' : ''}</span>
           <button
             class="dl-remove"
             aria-label={`Remove ${titleOf(bookId)}`}
@@ -199,6 +201,14 @@
   {/if}
 
   <label class="set-check dl-autodelete">
+    <input type="checkbox" checked={$keepCurrentDownloaded} onchange={(e) => keepCurrentDownloaded.set(e.currentTarget.checked)} />
+    <span>Keep the books you're in the middle of downloaded</span>
+  </label>
+  <p class="set-note">
+    Up to five, the last used first{$platformHas.phoneSettings ? ', and only on Wi-Fi' : ''}. Bard removes them again after you finish them. What you download yourself stays.{$platformHas.phoneSettings || $platformHas.desktop ? '' : " A browser may not tell Bard whether you're on Wi-Fi or mobile data."}
+  </p>
+
+  <label class="set-check dl-second">
     <input
       type="checkbox"
       checked={$settings.autoDeleteFinished}
