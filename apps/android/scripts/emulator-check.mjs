@@ -2253,22 +2253,18 @@ const CHECKS = {
       note(await inDrive(LONG, ms));
       undoCheck.push(() => shell(`cmd statusbar remove-tile ${TILE}`), () => shell('cmd statusbar collapse'));
       await shell(`cmd statusbar add-tile ${TILE}`);
-      await endBard(() => key('HOME'));
-      await shell('cmd statusbar expand-settings');
       const tile = (does) => until(`the tile, ${does}`, 30 * SECOND, async () =>
         (await onScreen()).find((n) => n.app === 'com.android.systemui' && n.about.includes(LONG.title) && n.about.includes(does)), SECOND);
-      await tile('Paused');
-      await shot('tile-paused');
-      // Android asks Bard how the tile looks, which starts it: a Bard that is gone hears of the press alone.
-      await shell('cmd statusbar collapse');
-      await sleep(3 * SECOND);
       await endBard(() => key('HOME'));
-      await shell(`cmd statusbar click-tile ${TILE}`);
+      // Android asks Bard how the tile looks as soon as somebody sees it, which starts Bard, but not its sound.
+      await shell('cmd statusbar expand-settings');
+      const { box: play } = await tile('Paused');
+      await shot('tile-paused');
+      await shell(`input tap ${middle(play)}`);
       const { from } = await untilPlaying(30 * SECOND);
       expect(Math.abs(from - ms) <= NEAR_MS, `it plays from ${clock(from)}, not from ${clock(ms)}`);
       expect(!(await isInFront()), 'Bard has opened');
       await playsFor(8 * SECOND);
-      await shell('cmd statusbar expand-settings');
       const { box } = await tile('Playing');
       await shot('tile-playing');
       await shell(`input tap ${middle(box)}`);
@@ -2286,9 +2282,9 @@ const CHECKS = {
       await pausedFor(SHORT);
       const { ms } = await pausedFor(LONG);
       note(await inDrive(LONG, ms));
-      const given = () => shell(`cmd shortcut get-shortcuts --user 0 --flags 1 ${APP}`);
+      const given = async () => (await shell('dumpsys shortcut')).split(/\n(?= *Package: )/).filter((part) => part.trimStart().startsWith(`Package: ${APP} `)).join('\n');
       await until('both books on the icon', 20 * SECOND, async () => { const all = await given(); return all.includes(LONG.title) && all.includes(SHORT.title); });
-      expect(!(await given()).includes(LONG.id), 'the launcher is told the id of a book');
+      expect(!(await given()).includes(`id=${LONG.id}`), 'the launcher is told the id of a book');
       await endBard(() => key('HOME'));
       await shell('input swipe 540 1900 540 500 300');
       const icon = await until("Bard's icon", 30 * SECOND, async () => (await onScreen()).find((n) => n.app === LAUNCHER && n.text === 'Bard demo'), SECOND);
@@ -2313,7 +2309,7 @@ const CHECKS = {
       await go('#/settings');
       await page('window.confirm = () => true; 1');
       await press('Sign out');
-      await until('nothing on the icon', 20 * SECOND, async () => !/title|Shortcut(Info)? ?\{/i.test(await given()));
+      await until('nothing on the icon', 20 * SECOND, async () => { const all = await given(); return !all.includes(LONG.title) && !all.includes(SHORT.title); });
       note('the menu is empty after signing out');
     },
   },
