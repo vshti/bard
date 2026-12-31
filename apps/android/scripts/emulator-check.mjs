@@ -1942,10 +1942,12 @@ const CHECKS = {
         expect(back === start, `a page back from ${clock(on)} is ${clock(back)}, not ${clock(start)}`);
         const held = await turnPages('VOLUME_DOWN', 1, true);
         expect(held === on, `a slow press goes to ${clock(held)}, not one page on to ${clock(on)}`);
+        // An event counts from the EV_SYN after it.
+        const keyIs = async (value) => note(`${value ? 'down' : 'up'}: ${(await adb('emu', 'event', 'send', `EV_KEY:KEY_VOLUMEDOWN:${value}`, 'EV_SYN:0:0')).trim()}`);
         // Only a key of the machine itself repeats while it is down, as a button of a reader does.
-        await adb('emu', 'event', 'send', 'EV_KEY:KEY_VOLUMEDOWN:1');
+        await keyIs(1);
         await sleep(4 * SECOND);
-        await adb('emu', 'event', 'send', 'EV_KEY:KEY_VOLUMEDOWN:0');
+        await keyIs(0);
         await until('the way back after a held key', 10 * SECOND, () => page(`[...document.querySelectorAll('button')].some((b) => /^Back to page/.test(b.textContent.trim()))`));
         const percent = () => page(`document.querySelector('.reader')?.textContent.match(/\\d+%/)?.[0]`);
         const flipped = await percent();
