@@ -398,6 +398,12 @@ const checks = {
     await choose('Current sentence');
     await small.locator('.lines.one .now').waitFor();
     await small.screenshot({ path: join(LOGS, 'one-line.png') });
+    await small.getByRole('button', { name: 'Text in this player' }).click();
+    await small.getByRole('button', { name: 'Cover', exact: true }).click();
+    await small.locator('.behind').waitFor();
+    await small.getByRole('button', { name: 'Plain', exact: true }).click();
+    await small.locator('.behind').waitFor({ state: 'detached' });
+    await small.getByRole('button', { name: 'Text in this player' }).click();
     await choose('Audiobook only');
     await small.locator('.lines').waitFor({ state: 'detached' });
     await until('it shrinks, and stands where it stood', async () => (await edges()).height < tall.height - 80 && Math.abs((await edges()).bottom - tall.bottom) < 3);

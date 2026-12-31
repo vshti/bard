@@ -19,6 +19,7 @@ import {
   SHAKE_TO_EXTEND_KEY,
   SLEEP_LENGTHS_KEY,
   TAP_HINT_KEY,
+  TRAY_COVER_KEY,
   TRAY_TEXT_KEY,
 } from '../../platform/web/storageKeys';
 import type { TrayText } from '../../platform/types';
@@ -78,6 +79,9 @@ export const playerBackground: Writable<PlayerBackground> = persistedStore<Playe
 );
 
 export const trayText: Writable<TrayText> = persistedStore<TrayText>(TRAY_TEXT_KEY, 'three', (raw) => (VALID_TEXTS.has(raw) ? (raw as TrayText) : null));
+
+/** The small player's cover also stands dimmed behind its lines. */
+export const trayCover: Writable<boolean> = persistedStore<boolean>(TRAY_COVER_KEY, false, parseBoolean);
 
 export const animatedPlayer: Writable<boolean> = persistedStore<boolean>(ANIMATED_PLAYER_KEY, true, parseBoolean);
 

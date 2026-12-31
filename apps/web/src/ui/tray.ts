@@ -3,7 +3,7 @@ import { derived, get, writable, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayLines, TrayNow } from '../platform/types';
 import { trayLines, type TrayWords } from './trayLines';
 import { chapterBounds } from './progress';
-import { playerBackground, trayText } from './stores/playerPrefs';
+import { playerBackground, trayCover, trayText } from './stores/playerPrefs';
 import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, settings, type AppContext } from './stores/app';
 
 /** The small player shows what was just said. */
@@ -11,7 +11,7 @@ const saidOpen = writable(false);
 const mute = writable(false);
 
 /** Null: no book is open. */
-export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'said' | 'background'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings, hiddenBooks], ([st, lib, entries, covers, set, hidden]) => {
+export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'said' | 'background' | 'coverBehindText'> | null> = derived([controllerState, library, indexEntries, coverUrls, settings, hiddenBooks], ([st, lib, entries, covers, set, hidden]) => {
   const book = st?.bookId && (st.playing || !hidden.has(st.bookId)) ? lib.books[st.bookId] : undefined;
   if (!st || !book) return null;
   const chapters = entries[book.id]?.chapters ?? [];
@@ -39,7 +39,7 @@ export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAga
   // No words are fetched for a player that shows none.
   const wanted = derived([trayText, saidOpen], ([text, open]) => open || text !== 'none');
   const words = derived(wanted, (on, set: (w: TrayWords | null) => void) => (on ? all.subscribe(set) : set(null)), null);
-  return derived([trayBook, words, trayText, saidOpen, ctx.sayAgain.saying, mute, playerBackground], ([book, words, text, open, saying, mute, background]) => {
+  return derived([trayBook, words, trayText, saidOpen, ctx.sayAgain.saying, mute, playerBackground, trayCover], ([book, words, text, open, saying, mute, background, coverBehindText]) => {
     if (!book) return null;
     const narrated = !!ctx.reading.heard(book.bookId);
     const { said: sentences = [], failed = false, ...lines } = words ?? {};
@@ -49,12 +49,14 @@ export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAga
       lines: words && text !== 'none' ? (lines as TrayLines) : null,
       said: narrated && open ? { sentences, saying, mute, failed } : null,
       background: background === 'picture' ? 'cover' : background, // its card is too small for one
+      coverBehindText,
     };
   });
 };
 
 export function doForTray({ controller, jumps, reading, sayAgain }: Pick<AppContext, 'controller' | 'jumps' | 'reading' | 'sayAgain'>, ask: TrayAsk): void {
   if (ask.do === 'text') return trayText.set(ask.show);
+  if (ask.do === 'cover') return trayCover.set(ask.behindText);
   if (ask.do === 'said') {
     mute.set(false);
     saidOpen.set(ask.open);
