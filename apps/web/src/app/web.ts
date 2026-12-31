@@ -9,6 +9,7 @@ import { IdbStore } from '../platform/web/storage';
 import { WebClips } from '../platform/web/clips';
 import { WebPlayer } from '../platform/web/player';
 import { prepareCover } from '../platform/web/coverImage';
+import { download } from '../platform/web/download';
 import { createScreenLock } from '../platform/web/wakeLock';
 import type { AppContext } from '../ui/stores/app';
 import { startAppWith, type PlatformImpl } from './compose';
@@ -23,6 +24,7 @@ export const webPlatform: PlatformImpl = {
   usesServiceWorker: true,
   createScreenLock,
   prepareCover,
+  saveFile: download,
 };
 
 /** Production entry point: real browser deps, `?code=` read from `location`. */

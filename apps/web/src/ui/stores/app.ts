@@ -69,6 +69,7 @@ import type { JumpOffer, Jumps } from '../../app/jumps';
 import type { Stats } from '../../app/stats';
 import type { SayAgain } from '../../app/sayAgain';
 import type { Extras } from '../../app/extras';
+import type { Backups } from '../../app/backup';
 import type { Reading, Unreadable } from '../../app/reading';
 import type { OwnFonts } from '../../app/ownFonts';
 import type { Hardcover, Status } from '../../app/hardcover';
@@ -367,6 +368,8 @@ export interface AppContext {
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */
   readPdf?: (file: Blob) => Promise<PdfPages>;
+  /** Everything of the listener's in one file, and back. */
+  backups?: Backups;
   /** Plan 3.1: only where another part of Bard plays while it is off screen (Android). */
   handover?: Handover;
   /** Plan 3.1: only on Android. */

@@ -39,6 +39,8 @@ export interface Shell {
   chooseDownloadsFolder(): Promise<DownloadsFolder>;
   /** From Hardcover's site only. Rejects with the status, or with 0. */
   picture(url: string): Promise<ArrayBuffer>;
+  /** Asks the listener where. False: they chose nothing. `name`: plain ASCII. */
+  saveFile(name: string, file: Uint8Array): Promise<boolean>;
   /** After `quit`: the place is on its way. */
   quitReady(): Promise<void>;
   actOnWindow(act: WindowAct): Promise<void>;
@@ -78,6 +80,7 @@ export const shell: Shell = {
   downloadsFolder: () => invoke('downloads_folder'),
   chooseDownloadsFolder: () => invoke('choose_downloads_folder'),
   picture: (url) => invoke('picture', { url }),
+  saveFile: (name, file) => invoke('save_file', file, { headers: { name } }),
   quitReady: () => invoke('quit_ready'),
   actOnWindow: (act) => invoke('act_on_window', { act }),
   showBard: () => invoke('show_bard'),
