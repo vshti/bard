@@ -136,6 +136,14 @@ html.e-ink .look-steps input {
   border: 0;
   background: none;
 }
+html.e-ink .tile-check {
+  border-color: var(--e-ink);
+  background: var(--e-paper);
+}
+html.e-ink .chosen .tile-check {
+  background: var(--e-ink);
+  color: var(--e-paper);
+}
 html.e-ink :is(.popover, .sheet, .drawer, .mini, .tabbar, .pbar, .welcome) {
   border: 1px solid var(--e-ink);
 }

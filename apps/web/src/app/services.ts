@@ -10,7 +10,7 @@ import { needsReading, type IndexEntry } from '../core/library/index';
 import type { CoverImage } from '../core/sync/editStore';
 import { filePlaceOf, type FilePlace } from '../core/sync/place';
 import { pickLatest } from '../core/sync/latest';
-import { entryOf, listenedAtOf, timeOf, type Bookmark, type ProgressRecord } from '../core/sync/records';
+import { entryOf, listenedAtOf, mergeBookmarks, timeOf, type Bookmark, type ProgressRecord } from '../core/sync/records';
 import { onceStored } from '../core/sync/syncEngine';
 import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
@@ -19,6 +19,7 @@ import { fetchCover, findCovers, type FoundCover } from '../core/covers/openLibr
 import { audioCoverId, backgroundId, detailsId, editsOfBook, splitChange, type BackgroundSide } from '../core/library/edits';
 import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
+import { runPool } from './pool';
 import { dropUnpinned } from '../core/reading/ebookFiles';
 import { roundOf } from '../core/stats/marks';
 import { bookForEdit, type BookForEdit, type DetailField } from './bookForEdit';
@@ -62,6 +63,11 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY, EXTRAS_KEY];
 const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EXTRA_PREFIX];
 
+export interface BookMark {
+  bookId: string;
+  mark: Bookmark;
+}
+
 export interface AppServices {
   /** Does nothing for an ebook: no place is written for one. */
   markFinished(bookId: string, finished: boolean): Promise<void>;
@@ -79,6 +85,8 @@ export interface AppServices {
   /** Closes the "Moved to …" bar and keeps the position. */
   dismissMove(): void;
   loadBookmarks(bookId: string): Promise<Bookmark[]>;
+  /** Those of all books, as far as this device has them; `alsoDrive`: with what other devices have made. */
+  everyBookmark(opts?: { alsoDrive?: boolean }): Promise<BookMark[]>;
   addBookmark(bookId: string, atMs: number, note?: string): Promise<Bookmark[]>;
   editBookmark(bookId: string, id: string, note: string): Promise<Bookmark[]>;
   deleteBookmark(bookId: string, id: string): Promise<Bookmark[]>;
@@ -164,6 +172,26 @@ export function createServices(ctx: AppContext): AppServices {
       // The user is heading to Setup regardless; sign-in state clears there.
     }
     return true; // with a hand-over the page starts anew now
+  };
+
+  /** What Drive had, by the name of the file, so that a second search asks only for what is new there. */
+  const marksInDrive = new Map<string, { version: string; marks: Bookmark[] }>();
+  const MARKS = 'bookmarks/';
+  const bookOf = (name: string): string => name.slice(MARKS.length).replace(/\.json$/, '');
+  const readMarksInDrive = async (): Promise<void> => {
+    const listed = await ctx.remote.list(MARKS);
+    const there = new Set(listed.map((f) => f.name));
+    for (const name of marksInDrive.keys()) if (!there.has(name)) marksInDrive.delete(name);
+    await runPool(listed.filter((f) => marksInDrive.get(f.name)?.version !== f.version), 4, async ({ name }) => {
+      const file = await ctx.remote.get(name).catch(() => null);
+      if (!file) return;
+      try {
+        const { bookmarks } = JSON.parse(file.text) as { bookmarks?: Bookmark[] };
+        if (Array.isArray(bookmarks)) marksInDrive.set(name, { version: file.version, marks: bookmarks });
+      } catch {
+        // Not a list of Bard's: it has nothing to find.
+      }
+    });
   };
 
   const newMarkId = (): string => `bm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -298,6 +326,18 @@ export function createServices(ctx: AppContext): AppServices {
     dismissMove: () => ctx.controller.dismissMove(),
 
     loadBookmarks: (bookId) => ctx.sync.loadBookmarks(bookId).then((l) => l.filter((b) => !b.deleted)),
+
+    // Only looked at: what a book's own list stores and sends stays with `loadBookmarks`.
+    async everyBookmark({ alsoDrive = false } = {}) {
+      if (alsoDrive && ctx.auth.state() === 'signed-in') await readMarksInDrive();
+      const here = (await ctx.local.keys(MARKS)).filter((key) => key.startsWith(MARKS)).map(bookOf);
+      const out: BookMark[] = [];
+      for (const bookId of new Set([...here, ...[...marksInDrive.keys()].map(bookOf)])) {
+        const local = (await ctx.local.get<Bookmark[]>(`${MARKS}${bookId}`)) ?? [];
+        for (const mark of mergeBookmarks(marksInDrive.get(`${MARKS}${bookId}.json`)?.marks ?? [], local)) if (!mark.deleted) out.push({ bookId, mark });
+      }
+      return out;
+    },
 
     addBookmark: (bookId, atMs, note) => {
       // Plan 1.6.1: with the file and the time in it, which other lengths don't

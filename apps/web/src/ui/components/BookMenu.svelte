@@ -25,6 +25,7 @@
   } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { allSeriesBooks, isBegun } from '../libraryView';
+  import { select } from '../stores/selection';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
@@ -141,6 +142,8 @@
   const edit = (id: string): Promise<void> => leave(() => editingBookId.set(id));
 
   const details = (id: string): Promise<void> => leave(() => showDetails(id));
+  /** Read before the menu goes, and its book with it. */
+  const selectThese = (ids: string[]): Promise<void> => leave(() => select(ids));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
   let hideFailed = $state(false);
@@ -259,6 +262,13 @@
   {/if}
 {/snippet}
 
+{#snippet selectItem(ids: string[])}
+  <!-- A long press on a tile does the same. -->
+  {#if !playerControls && !only}
+    <button class="bm-item" onclick={() => void selectThese(ids)}><span class="bm-icon"><Icon name="list" size={18} /></span>Select</button>
+  {/if}
+{/snippet}
+
 {#snippet controlsItems()}
   {#if playerControls}
     <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
@@ -306,6 +316,7 @@
       {@render finishItem()}
     {/if}
     {@render editItem(book.id)}
+    {@render selectItem([book.id])}
     {@render hideItem([book.id], 'Hide from Bard')}
     {@render controlsItems()}
   {:else}
@@ -313,10 +324,12 @@
       {#if !only}{@render audioDownloadItems()}{/if}
       {@render finishItem()}
       {@render editItem(book.id)}
+      {@render selectItem([book.id])}
       {@render hideItem([book.id], 'Hide from Bard')}
     {/if}
     {#if series && !book}
       <p class="bm-sub">{seriesCountText}</p>
+      {@render selectItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id))}
       {@render hideItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id), 'Hide series from Bard')}
     {/if}
     {@render applyItems()}
