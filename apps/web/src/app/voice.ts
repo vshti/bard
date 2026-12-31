@@ -21,8 +21,11 @@ import type { AppContext } from '../ui/stores/app';
 import type { BookSound } from './bookSound';
 import type { OpenedBook, Reading, Unreadable } from './reading';
 
-/** `over`: nothing more is spoken from this page on. `sound`: it can't be played. `changed`: the page is an older version of the book. */
-export type VoiceStatus = 'ready' | 'getting' | 'over' | 'sound' | 'changed' | Unreadable;
+/**
+ * `over`: nothing more is spoken from this page on. `sound`: it can't be played. `changed`: the page is an older version
+ * of the book. `phone`: the phone whose voice it goes along with doesn't answer.
+ */
+export type VoiceStatus = 'ready' | 'getting' | 'over' | 'sound' | 'changed' | 'phone' | Unreadable;
 
 export interface VoiceState {
   /** The book whose page is open; null without one. */
@@ -56,6 +59,18 @@ export interface Voice {
   back(): Promise<void>;
   /** The sentence spoken now, while this book plays. */
   spokenNow(bookId: string): Sentence | null;
+  /** Only where a paired phone can be the voice (`following.ts`). */
+  phone?: { state: Readable<PhoneState>; follow(): void; leave(): void };
+}
+
+export interface PhoneState {
+  name: string;
+  /** The page goes along with it, or would if it weren't paused. */
+  follows: boolean;
+  /** It reads this book aloud, and the page doesn't go along. `asks`: the reader hasn't said yet that it shouldn't. */
+  offers: 'asks' | 'quietly' | null;
+  /** It was followed, and can't be heard any more. */
+  lost: boolean;
 }
 
 export interface VoiceDeps {
@@ -205,7 +220,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
     const { wasAway } = at;
     if (controller.currentBookId === at.bookId) {
       if (!cursor) remember(at);
-      controller.park(goOn, () => standsAt(at));
+      controller.park(goOn, () => standsAt(at), sought);
     }
     at.wasAway = false;
     await handBack(at, wasAway, heard);
@@ -251,7 +266,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         if (attached !== at || plays(at.bookId)) return;
         // It was listened to outside: that is where Play goes on.
         wasHeard = !!record && isHeard(record) && controller.isAt(record);
-        controller.park(goOn, () => standsAt(at));
+        controller.park(goOn, () => standsAt(at), sought);
       }
       at.wasAway = false;
       await handBack(at, true);
@@ -317,7 +332,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         if (controller.currentBookId === bookId) {
           // Not when the book was read on since, here or elsewhere.
           if (opened.start && controller.isAt(opened.start)) remember(at);
-          controller.park(goOn, () => standsAt(at));
+          controller.park(goOn, () => standsAt(at), sought);
         }
         // It spoke when the page's place was looked up, and has stopped since.
         const follow = at.wasAway;
@@ -372,6 +387,17 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
   /** Play on headphones or the lock screen: whoever only looked around while it spoke goes on where it stopped. */
   function goOn(): void {
     void play(true);
+  }
+
+  /** Another device asked for this place while the page here rests: the next Play from outside starts there. */
+  async function sought(partIndex: number, ms: number): Promise<void> {
+    const at = attached;
+    const n = at && (await reading.narrationOf(at.bookId).catch(() => null));
+    if (!n || attached !== at || plays(at.bookId)) return;
+    const sentence = n.at(partIndex, ms);
+    if (!sentence) return;
+    stand({ sentence, ms });
+    at.stoppedAt = at.opened.place.moves;
   }
 
   /** The sentence that holds it, else the next. */
@@ -440,7 +466,7 @@ export function createVoice(deps: VoiceDeps): Voice & { stop(): void } {
         } finally {
           if (!plays(bookId) && attached === at) {
             stand(from);
-            if (controller.currentBookId === bookId) controller.park(goOn, () => standsAt(at));
+            if (controller.currentBookId === bookId) controller.park(goOn, () => standsAt(at), sought);
             await opened.place.takeBack();
           }
         }

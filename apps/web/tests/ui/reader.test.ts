@@ -12,7 +12,7 @@ import Reader from '../../src/ui/reader/Reader.svelte';
 import { brightness, setSlidesBrightness } from '../../src/ui/reader/brightness';
 import type { BookView, createBookView, Shown, Slide, Why } from '../../src/ui/reader/bookView';
 import { closeTopLayer } from '../../src/ui/openLayers';
-import type { VoiceState } from '../../src/app/voice';
+import type { PhoneState, VoiceState } from '../../src/app/voice';
 import { authState, indexEntries, library, progressByBook, type Bookmark } from '../../src/ui/stores/app';
 import { setEInk } from '../../src/ui/stores/eInk';
 import { Kv } from '../fakes/kv';
@@ -748,6 +748,67 @@ describe('a narrated book', () => {
     await say({ speed: 2 });
     await press('Speed 2×');
     expect(voice.setSpeed).toHaveBeenLastCalledWith(1);
+  });
+
+  describe('the voice on a paired phone', () => {
+    let phone: Writable<PhoneState>;
+    const [follow, leavePhone] = [vi.fn(), vi.fn()];
+    const is = async (change: Partial<PhoneState>): Promise<void> => {
+      phone.update((s) => ({ ...s, ...change }));
+      await new Promise((r) => setTimeout(r));
+    };
+    beforeEach(async () => {
+      follow.mockReset();
+      leavePhone.mockReset();
+      phone = writable({ name: 'Galaxy', follows: false, offers: null, lost: false });
+      (h.ctx as Record<string, unknown>).voice = { ...voice, state: said, phone: { state: phone, follow, leave: leavePhone } };
+      await read();
+    });
+
+    it('is offered over a page that is read, until it is answered', async () => {
+      expect(screen.queryByText(/Galaxy/)).toBeNull();
+      await is({ offers: 'asks' });
+      await turn(at(3)); // the bars are away
+      expect(screen.getByText('Galaxy is reading this book aloud')).toBeInTheDocument();
+      await press('Not now');
+      expect(leavePhone).toHaveBeenCalledTimes(1);
+      await is({ offers: 'quietly' });
+      expect(screen.queryByText(/Galaxy/)).toBeNull();
+      (view.listeners.onTap as unknown as (z: string) => void)('middle');
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Follow' })).toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: 'Not now' })).toBeNull();
+      await press('Follow');
+      expect(follow).toHaveBeenCalledTimes(1);
+    });
+
+    it('while it is followed the page turns, the bar comes with the others, and the speed is the phone’s', async () => {
+      await is({ follows: true });
+      await say({ playing: true, sentence: sentence(1, 0) });
+      expect(lastShown()).toEqual({ chapter: 1, unit: 0 });
+      expect(screen.getByText('The voice is on Galaxy')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Speed 1×' })).toBeDisabled();
+      (view.listeners.onTap as unknown as (z: string) => void)('middle');
+      await vi.waitFor(() => expect(screen.queryByText('The voice is on Galaxy')).toBeNull());
+      await is({ lost: true });
+      expect(screen.getByText(/can't hear Galaxy/)).toBeInTheDocument();
+      await press('Stop following');
+      expect(leavePhone).toHaveBeenCalledTimes(1);
+    });
+
+    it('Listen leaves the phone, and the player here stands at the page', async () => {
+      await is({ follows: true });
+      await say({ playing: true, sentence: sentence(0, 0) });
+      leavePhone.mockImplementation(() => void say({ playing: false }));
+      await press('Listen');
+      await vi.waitFor(() => expect(voice.ready).toHaveBeenCalledTimes(1));
+      expect(leavePhone).toHaveBeenCalledTimes(1);
+    });
+
+    it('says when the phone doesn’t answer', async () => {
+      await is({ follows: true });
+      await say({ status: 'phone' });
+      expect(screen.getByText("Bard can't reach Galaxy. Open Bard on it, and try again.")).toBeInTheDocument();
+    });
   });
 
   it('lets go of the voice when it closes', async () => {

@@ -128,6 +128,16 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       },
       install: () => plugin.installUpdate(),
     },
+    phone: {
+      look: () => plugin.along(),
+      allow: async () => (await plugin.allowPaired()).allowed,
+      setTells: (on) => plugin.setTells({ on }),
+      call: (address) => plugin.callPhone({ address }),
+      leave: () => plugin.leavePhone(),
+      ask: async (what) => (await plugin.askPhone(what)).asked,
+      onSpeech: (cb) => theLink().on('phone', ({ said }) => cb(said)),
+      openSettings: (what) => plugin.openAndroid({ what }),
+    },
     addPlayButton: async () => (await plugin.addPlayButton()).added ?? null,
     naps: {
       take: async () => napOf((await plugin.takeNap()).nap),

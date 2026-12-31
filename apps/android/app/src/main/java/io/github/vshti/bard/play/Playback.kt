@@ -418,6 +418,16 @@ class Playback(
             }
         }
 
+        /** To a place that another device names, if this is the book that is [shown]. */
+        fun goTo(bookId: String, fileId: String, offsetMs: Long) {
+            val book = shown?.first?.takeIf { it.id == bookId } ?: return
+            val to = Spot(book.files.parts.indexOfFirst { it.fileId == fileId }.takeIf { it >= 0 } ?: return, offsetMs)
+            byOwner(Action.Seek(to)) {
+                callOffMoves()
+                move(looks = false) { to }
+            }
+        }
+
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { chooseSleep(it) } }
 
         /** The phone was shaken. False when that means nothing now. */

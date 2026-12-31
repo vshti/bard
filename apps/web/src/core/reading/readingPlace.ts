@@ -63,6 +63,11 @@ interface Held {
   on: (FilePlace & { deviceId: string; listenedAt: string }) | null;
   /** A place elsewhere that the reader hasn't said anything about yet, and that the sync engine takes for settled. */
   over?: ConflictEntry;
+  /**
+   * The page came here with the voice of another device, which keeps the place itself. `still`: no page was turned since,
+   * and so there is nothing to store.
+   */
+  along?: { deviceId: string; place: FilePlace; listenedAt: string; still: boolean };
 }
 
 /** The page that is held for a book, unless the reader still has to say whether it counts. */
@@ -85,6 +90,8 @@ const OFFLINE_MS = 30_000;
 const MOVED_MS = 15_000;
 /** Nobody reads one page this long: the device slept, and said nothing. */
 const ASLEEP_MS = 5 * 60_000;
+/** The place that another device stores when it stops is as late as this before what it said last. */
+const ALONG_LATE_MS = 3000;
 
 export class ReadingPlace {
   private readonly store = writable<PlaceState>({ drive: 'asking', bar: null });
@@ -278,6 +285,47 @@ export class ReadingPlace {
     this.woke();
   }
 
+  /**
+   * The page went along with the voice of another device, which has stopped, or isn't heard here any more: the page has
+   * the place again, from there on. That device stores what was heard; here it is only kept until Drive has it, so that
+   * the book opens there without a connection too. Also as the book closes.
+   */
+  along({ place, deviceId, listenedAt }: { place: FilePlace; deviceId: string; listenedAt: string }): Promise<void> {
+    if (!this.resting) return Promise.resolve();
+    return this.run(async () => {
+      if (!this.resting) return;
+      const { record } = await this.deps.sync.standing(this.deps.bookId);
+      this.resting = false;
+      this.speaks = false;
+      this.know(record);
+      this.hadOwn = true;
+      const { missed } = this;
+      this.missed = null;
+      const at = new Date(this.deps.now()).toISOString();
+      this.shown = filePlaceOf(place);
+      this.shownEnd = false;
+      this.held = { place: this.shown, finished: false, at, on: { ...this.shown, deviceId, listenedAt }, along: { deviceId, place: this.shown, listenedAt, still: true } };
+      if (missed) {
+        this.shown = missed.page.place;
+        this.shownEnd = missed.page.atEnd;
+        await this.hold(missed.page, missed.at).catch(() => {});
+      } else await this.note().catch(() => {});
+      this.sleeping = false;
+      this.wokeAt = 0;
+      this.woke();
+    });
+  }
+
+  /** Counts the pages that the reader turned to or looked up. */
+  get read(): number {
+    return this.turns;
+  }
+
+  /** Pages that the reader turned wait here for Drive's answer. */
+  get holdsRead(): boolean {
+    return !!this.held && !this.held.along?.still;
+  }
+
   /** Waits for Drive's answer, no longer than this; and for what the reader has to say, not at all. */
   answered(limitMs: number): Promise<void> {
     if (this.settled || this.question) return this.run(async () => {});
@@ -358,7 +406,13 @@ export class ReadingPlace {
     const at = new Date(now).toISOString();
     if (!this.settled) return this.hold(page, at);
     return this.run(async () => {
-      if (this.settled) await this.save(page);
+      if (this.settled) {
+        await this.save(page);
+        if (this.held?.along) {
+          this.held = null;
+          await this.note();
+        }
+      }
       // Asleep or in a conflict since: held, unless a later page already is.
       else if (!this.held) await this.hold(page, at);
     });
@@ -512,7 +566,8 @@ export class ReadingPlace {
   private hold({ place, atEnd }: ReadPage, at: string): Promise<void> {
     const on = this.held ? this.held.on : this.base;
     const over = this.held?.over ?? (this.question && !this.question.asks ? this.question.entry : undefined);
-    this.held = { place, finished: atEnd, at, on, ...(over ? { over } : {}) };
+    const along = this.held?.along;
+    this.held = { place, finished: atEnd, at, on, ...(over ? { over } : {}), ...(along ? { along: { ...along, still: false } } : {}) };
     return this.note();
   }
 
@@ -642,7 +697,8 @@ export class ReadingPlace {
   private async weigh(result: OpenResult): Promise<void> {
     if (this.stopped || this.resting) return;
     const pending = result.kind === 'conflict' || result.kind === 'other-device' ? result : null;
-    if (pending) return this.weighQuestion(pending);
+    const came = await this.weighAlong(pending ? this.elsewhere(pending) : result.kind === 'ok' ? entryOf(result.record) : undefined);
+    if (pending) return this.weighQuestion(pending, came);
     if (result.kind === 'ok') {
       const { record } = result;
       this.speed = record.speed;
@@ -653,6 +709,30 @@ export class ReadingPlace {
       }
     }
     await this.finishAsking();
+  }
+
+  /** Where the voice was that the page went along with. */
+  private isAlong(there: ConflictEntry | undefined): boolean {
+    const { along } = this.held ?? {};
+    if (!along || !there) return false;
+    return samePlace(there, along.place, this.deps.parts()) || (there.deviceId === along.deviceId && timeOf(there.listenedAt) <= timeOf(along.listenedAt));
+  }
+
+  /** The device with that voice has stored the place by now, or a later one: it is the one that counts. Until then Drive is asked again, for a while. Gives the page's place, if that is settled. */
+  private async weighAlong(there: ConflictEntry | undefined): Promise<FilePlace | null> {
+    const { along } = this.held ?? {};
+    if (!along) return null;
+    const isLate = !!there && timeOf(there.listenedAt) >= timeOf(along.listenedAt) - ALONG_LATE_MS;
+    if (!isLate && this.tries < TRIES_MS.length) throw new Error('The other device has not stored it yet');
+    if (!isLate || !along.still) return null;
+    this.held = null;
+    this.touched = false;
+    await this.note();
+    return along.place;
+  }
+
+  private elsewhere(pending: PendingOpenResult): ConflictEntry | undefined {
+    return pending.kind === 'other-device' ? entryOf(pending.remote) : sortEntries(pending.entries.filter((e) => e.deviceId !== this.deps.sync.deviceId))[0];
   }
 
   /** The place in `record`, if it is not what the pages held here went on from: nobody asked about it yet. */
@@ -670,20 +750,19 @@ export class ReadingPlace {
       const far = !this.shown || !samePlace(record, this.shown, book);
       return this.touched && !isOwn && !this.hadOwn && far ? entryOf(record) : null;
     }
-    if (samePlace(record, held.place, book)) return null;
+    if (samePlace(record, held.place, book) || this.isAlong(entryOf(record))) return null;
     if (held.on && (samePlace(record, held.on, book) || (held.on.deviceId === record.deviceId && held.on.listenedAt === listenedAtOf(record)))) return null;
     // Another window of this device: the later one counts.
     if (isOwn && timeOf(listenedAtOf(record)) <= timeOf(held.at)) return null;
     return entryOf(record);
   }
 
-  private async weighQuestion(pending: PendingOpenResult): Promise<void> {
+  private async weighQuestion(pending: PendingOpenResult, came: FilePlace | null): Promise<void> {
     const { sync, bookId } = this.deps;
     const book = this.deps.parts();
     const mine = pending.kind === 'other-device' ? pending.local : pending.entries.find((e) => e.deviceId === sync.deviceId);
     const { latest } = pickLatest(pending, sync.deviceId, book);
-    const there: ConflictEntry | undefined =
-      pending.kind === 'other-device' ? entryOf(pending.remote) : sortEntries(pending.entries.filter((e) => e.deviceId !== sync.deviceId))[0];
+    const there = this.elsewhere(pending);
     this.readAt(there?.listenedAt);
     const isThere =
       pending.kind === 'other-device'
@@ -691,8 +770,8 @@ export class ReadingPlace {
         : latest.deviceId !== sync.deviceId;
     if (pending.kind === 'other-device') this.speed = (isThere ? pending.remote : pending.local)?.speed ?? this.speed;
 
-    const here = this.held?.place ?? mine;
-    const near = !!there && !!here && samePlace(there, here, book);
+    const here = this.held?.place ?? came ?? mine;
+    const near = this.isAlong(there) || (!!there && !!here && samePlace(there, here, book));
     // Both read on without knowing of each other, and one of them is here: not for Bard to say.
     const crossed = !!mine && !!there && !near && (pending.kind === 'conflict' || !isThere);
     if (there && !near && (crossed || pending.chosen || (isThere && (this.touched || this.held || !this.deps.follow())))) {
@@ -722,6 +801,11 @@ export class ReadingPlace {
   private async finishAsking(): Promise<void> {
     const { sync, bookId } = this.deps;
     const { held } = this;
+    // The other device will store it. Nothing was read here that it doesn't know.
+    if (held?.along?.still) {
+      this.settled = true;
+      return;
+    }
     if (held) {
       const { record } = await sync.standing(bookId);
       // Later than the place they went on from, also if a clock is wrong. Only another window of this device can be later still.

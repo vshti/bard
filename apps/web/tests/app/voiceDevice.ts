@@ -3,7 +3,7 @@
  * memory, and a player whose sound runs with the (fake) clock.
  */
 import { vi } from 'vitest';
-import { createVoice, heldPage, type VoiceState } from '../../src/app/voice';
+import { createVoice, heldPage, type Voice, type VoiceState } from '../../src/app/voice';
 import type { OpenedBook } from '../../src/app/reading';
 import type { IndexEntry } from '../../src/core/library';
 import { heldKey, ReadingPlace, type PlaceState } from '../../src/core/reading/readingPlace';
@@ -57,14 +57,14 @@ function run(player: Player, lengths: number[]): { rate: number } {
   return own;
 }
 
-export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
+export function voiceDevice(drive: Drive, id: string, { follow = true, around = undefined as ((voice: Voice) => Voice & { stop(): void }) | undefined } = {}) {
   const kv = new Kv();
   const d: ReturnType<typeof device> = device(drive, id, { narration: n, follow, kv, heldPage: (bookId) => heldPage(bookId, { local: kv, sync: d.sync, deviceName: id }) });
   const sound = run(d.player, n.parts.parts.map((p) => p.durationMs));
   let inLibrary = textBook;
   let gets: Promise<unknown> = Promise.resolve();
   let isKnown = true;
-  const voice = createVoice({
+  const own = createVoice({
     controller: d.controller,
     reading: { narrationOf: async () => (await gets, n), heard: () => (isKnown ? n : undefined) },
     sync: d.sync,
@@ -72,6 +72,7 @@ export function voiceDevice(drive: Drive, id: string, { follow = true } = {}) {
     openBook: async (book, opts) => ((await d.controller.openHere(book, entry, opts!.at!)) ? { kind: 'none' } : { kind: 'superseded' }),
     book: () => inLibrary,
   });
+  const voice = around?.(own) ?? own;
   let state!: VoiceState;
   voice.state.subscribe((s) => (state = s));
   let placeState!: PlaceState;

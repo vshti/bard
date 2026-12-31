@@ -1,3 +1,4 @@
+import type { Along } from '../../../src/platform/types';
 import { vi } from 'vitest';
 import type { BardPlugin, NativeDownloads, NativeEvent, NativeNap } from '../../../src/platform/capacitor/bridge';
 
@@ -45,6 +46,13 @@ export function fakePlugin() {
     downloads: vi.fn(async (): Promise<NativeDownloads> => ({ whole: [], loading: [], freeBytes: 0 })),
     device: vi.fn(async () => ({ maker: 'Google' })),
     putLastBooks: done(),
+    along: vi.fn(async (): Promise<Along> => ({ state: 'on', tells: false, paired: [] })),
+    setTells: done(),
+    callPhone: done(),
+    leavePhone: done(),
+    askPhone: vi.fn(async () => ({ asked: true })),
+    allowPaired: vi.fn(async () => ({ allowed: true })),
+    openAndroid: done(),
     addPlayButton: vi.fn(async () => ({ added: true })),
     version: vi.fn(async () => ({ version: '26.1231.525' })),
     checkUpdate: vi.fn(async () => ({ version: null })),

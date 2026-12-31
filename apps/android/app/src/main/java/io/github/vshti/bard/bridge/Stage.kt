@@ -135,6 +135,11 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             if (isFront && shown) tell(JSONObject().put("type", "pageKey").put("by", by).putOpt("hold", hold))
         }
 
+        /** What the phone says that this device reads along with. Null: it is gone. */
+        fun phone(said: JSONObject?) {
+            if (isFront && shown) tell(JSONObject().put("type", "phone").put("said", said ?: JSONObject.NULL))
+        }
+
         /** Android loads a page. */
         fun pageStarted() {
             if (startIsLate) {

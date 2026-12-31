@@ -9,7 +9,7 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { get, readable } from 'svelte/store';
   import type { OpenedBook, TocItem, Unreadable } from '../../app/reading';
-  import { isOn, type VoiceState } from '../../app/voice';
+  import { isOn, type PhoneState, type VoiceState } from '../../app/voice';
   import { NotOnDeviceError } from '../../core/reading/ebookFiles';
   import type { PlaceState } from '../../core/reading/readingPlace';
   import type { Hit } from '../../core/reading/bookText';
@@ -640,6 +640,11 @@
     });
   });
 
+  /** The voice can be that of a paired phone. */
+  let phone = $state.raw<PhoneState | null>(null);
+  $effect(() => ctx.voice?.phone?.state.subscribe((s) => (phone = s)));
+  const phoneName = $derived(phone?.name || 'your phone');
+
   /** The voice went on while nobody looked, and the page didn't turn along. */
   let behind = false;
   const isHidden = (): boolean => document.visibilityState === 'hidden';
@@ -833,7 +838,8 @@
 
   /** The player comes as the voice is, speaking or paused. The page stays when there is nothing to listen to from here. */
   async function listen(): Promise<void> {
-    if (!said.playing) {
+    if (!said.playing || phone?.follows) {
+      if (phone?.follows) ctx.voice.phone?.leave();
       if (said.status === 'getting') return void (toPlayer = true); // Play was tapped just before
       const plays = waits && playWaits;
       if (!(await canStart(plays))) return;
@@ -860,6 +866,7 @@
     switch (said.status) {
       case 'ready': case 'getting': return null;
       case 'changed': return 'This book has a newer version in Drive. Close it and open it again to listen.';
+      case 'phone': return `Bard can't reach ${phoneName}. Open Bard on it, and try again.`;
       case 'over': return 'Nothing more is read aloud from here on.';
       case 'offline': return 'Listening to this book needs a connection the first time.';
       case 'sound': return navigator.onLine === false ? 'The narration needs a connection.' : "Bard couldn't play the narration.";
@@ -1096,7 +1103,8 @@
 
   /** The device lets the screen go off again by itself when the page is hidden. */
   const screenLock = ctx.createScreenLock?.({ onRefused: () => {} });
-  $effect(() => screenLock?.set(look.awake && !!opened));
+  // Nobody touches the page while the phone reads it aloud.
+  $effect(() => screenLock?.set((look.awake || (!!phone?.follows && said.playing)) && !!opened));
   onDestroy(() => screenLock?.dispose());
 
   interface Battery extends EventTarget {
@@ -1267,7 +1275,7 @@
     onPlay: () => void play(),
     onPause: () => (waits ? endWait(false) : ctx.voice.pause()),
     onSkip: (by: 1 | -1) => void skip(by),
-    onSpeed: (rate: number) => ctx.voice.setSpeed(rate),
+    onSpeed: phone?.follows ? undefined : (rate: number) => ctx.voice.setSpeed(rate),
   });
   const leftText = $derived(note || pagesLeft);
   const c = $derived(drawn.colours);
@@ -1367,6 +1375,20 @@
         onStayHere={() => answer(() => void opened?.place.stayHere())}
         onDone={() => host.focus({ preventScroll: true })}
       />
+      <div role="status">
+        {#if phone?.offers === 'asks' || (phone?.offers && controls)}
+          <div class="reader-bar">
+            <span>{phoneName} is reading this book aloud</span>
+            <button class="reader-strong" onclick={() => answer(() => { isAway = false; ctx.voice.phone?.follow(); })}>Follow</button>
+            {#if phone.offers === 'asks'}<button onclick={() => answer(() => ctx.voice.phone?.leave())}>Not now</button>{/if}
+          </div>
+        {:else if phone?.follows && (controls || phone.lost)}
+          <div class="reader-bar">
+            <span>{phone.lost ? `Bard can't hear ${phoneName} any more. It keeps trying.` : `The voice is on ${phoneName}`}</span>
+            <button onclick={() => answer(() => ctx.voice.phone?.leave())}>Stop following</button>
+          </div>
+        {/if}
+      </div>
       <EndBar {bookId} onDone={() => host.focus({ preventScroll: true })} />
       {#if offer && controls && $canExplain && !said.playing && !skim && !placeState.bar}
         <div class="reader-bar reader-recap" role="group" aria-label="After a while away">

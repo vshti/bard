@@ -16,7 +16,7 @@ import { createExtras } from './extras';
 import { createBackups } from './backup';
 import { createNaps, type NapElsewhere } from './naps';
 import { dueBedtime, endOfNight, isNight } from './bedtime';
-import { bedtime, bedtimeOffUntil } from '../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, voicePhone } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
@@ -57,6 +57,7 @@ import type {
   PlaySource,
   ScreenLock,
   AddPlayButton,
+  PhoneLink,
   AppUpdates,
   PutLastBooks,
   OutsideTaps,
@@ -132,6 +133,7 @@ import type { Effects } from '../core/library/bookSound';
 import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
+import { createFollowing } from './following';
 import { createVoice, heldPage, takeHeldPage } from './voice';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
@@ -200,6 +202,8 @@ export interface PlatformImpl {
   /** Only on Android. */
   putLastBooks?: PutLastBooks;
   addPlayButton?: AddPlayButton;
+  /** Only on Android. */
+  phone?: PhoneLink;
   /** Only in an app of its own (Android, Windows). */
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
@@ -746,6 +750,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     outsideTaps: platform.outsideTaps,
     putLastBooks: platform.putLastBooks,
     addPlayButton: platform.addPlayButton,
+    phone: platform.phone,
     appUpdates: platform.appUpdates,
     desktop: platform.desktop,
     prepareCover: platform.prepareCover,
@@ -923,6 +928,16 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ...(ctx.handover ? { away: { isAway: () => !ctx.handover!.isReady(), back: () => ctx.handover!.ready() } } : {}),
   }));
   replaceDisposer('voice', voice.stop);
+  const following = platform.phone && createFollowing({
+    own: voice,
+    link: platform.phone,
+    phone: voicePhone,
+    reading: ctx.reading,
+    plays: () => get(controllerState)?.playing === true,
+    pauseOwn: () => void controller.pausePlaying().catch(() => {}),
+  });
+  if (following) ctx.voice = following;
+  replaceDisposer('following', () => following?.stop());
   if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });
   replaceDisposer('hardcover', () => ctx.hardcover?.stop());
   playerTrouble.set(null);
