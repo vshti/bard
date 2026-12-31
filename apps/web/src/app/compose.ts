@@ -76,6 +76,7 @@ import {
   bookBackgrounds,
   hiddenBooks,
   upNext as upNextList,
+  readingsBefore,
   bookSounds,
   effectsNow,
   indexEntries,
@@ -112,6 +113,8 @@ import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { HiddenStore } from '../core/sync/hiddenStore';
 import { UpNextStore } from '../core/sync/upNextStore';
+import { ReadingsStore } from '../core/sync/readingsStore';
+import { NO_READINGS } from '../core/library/readings';
 import { dropUpNext, NOTHING_NEXT } from '../core/library/upNext';
 import { createKeepCurrent } from './keepCurrent';
 import { SoundStore } from '../core/sync/soundStore';
@@ -307,6 +310,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const upNext = new UpNextStore({ remote, local, now: deps.now });
   replaceDisposer('upNext', upNext.watch((all) => upNextList.set(all)));
   upNextList.set(NOTHING_NEXT);
+  const readings = new ReadingsStore({ remote, local, now: deps.now });
+  replaceDisposer('readings', readings.watch((all) => readingsBefore.set(all)));
+  readingsBefore.set(NO_READINGS);
   hiddenBooks.set(new Set());
   justHidden.set(null);
   replaceDisposer('hidden', hidden.onChange((ids) => hiddenBooks.set(ids)));
@@ -672,6 +678,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     edits,
     hidden,
     upNext,
+    readings,
     keepCurrent,
     sound,
     books,
@@ -679,7 +686,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
       books.retryCovers();
       showBackgrounds();
     },
@@ -1109,6 +1116,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
+  await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   void ctx.explain?.load();
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));

@@ -8,11 +8,12 @@ import { get } from 'svelte/store';
 import type { Effects } from '../core/library/bookSound';
 import type { EditChange } from '../core/library/edits';
 import { needsReading, type IndexEntry } from '../core/library/index';
+import { addReading, dropReading, forgetReadings, readingUntil, type PastReading } from '../core/library/readings';
 import { addUpNext, dropUpNext, moveUpNext } from '../core/library/upNext';
 import type { CoverImage } from '../core/sync/editStore';
 import { filePlaceOf, type FilePlace } from '../core/sync/place';
 import { pickLatest } from '../core/sync/latest';
-import { entryOf, listenedAtOf, mergeBookmarks, timeOf, type Bookmark, type ProgressRecord } from '../core/sync/records';
+import { entryOf, listenedAtOf, mergeBookmarks, NEVER_LISTENED, timeOf, type Bookmark, type ProgressRecord } from '../core/sync/records';
 import { onceStored } from '../core/sync/syncEngine';
 import { heldKey } from '../core/reading/readingPlace';
 import { saveOverrides as saveOverridesRemote } from '../core/sync/settingsStore';
@@ -23,13 +24,16 @@ import { COVER_KEY_PREFIX, COVER_LOOKS_KEY } from '../core/library/covers';
 import { EXTRA_PREFIX, EXTRAS_KEY } from './extras';
 import { runPool } from './pool';
 import { dropUnpinned } from '../core/reading/ebookFiles';
-import { roundOf } from '../core/stats/marks';
+import { UNIT_MS } from '../core/reading/units';
+import { NO_MARKS, roundOf } from '../core/stats/marks';
+import { listsOf } from '../core/stats/sums';
 import { bookForEdit, type BookForEdit, type DetailField } from './bookForEdit';
 import { OVERRIDES_KEY } from './settingsSync';
 import {
   controllerState,
   folderProblems,
   folderScans,
+  indexEntries,
   justHidden,
   library,
   progressByBook,
@@ -79,6 +83,13 @@ export interface AppServices {
    * `resetDone` holds the way back. Works without a connection; rejects, with nothing changed, when it can't be stored.
    */
   resetProgress(bookId: string): Promise<void>;
+  /**
+   * A finished book begins anew, as with a reset, but when it was gone through before is kept, and shows. `resetDone` holds
+   * the way back. Does nothing for one that isn't finished. Rejects, with nothing changed, when it can't be stored.
+   */
+  readAgain(bookId: string): Promise<void>;
+  /** What was counted of this book, or of all (null), and when it was read before. Rejects when this can't be stored. */
+  deleteStatistics(bookId: string | null): Promise<void>;
   /** Back to where the book was before its reset. */
   undoReset(): Promise<void>;
   /** Resolves the open conflict with the chosen entry, then plays from it. */
@@ -278,6 +289,24 @@ export function createServices(ctx: AppContext): AppServices {
   };
   let roundBefore: number | null = null;
 
+  /** What Bard knows of the reading that ends now. */
+  const readingBefore = async (bookId: string, until: number): Promise<PastReading> => {
+    const { logs, marks } = await ctx.stats.store.all().catch(() => ({ logs: [], marks: NO_MARKS }));
+    const { all, finished } = listsOf(logs);
+    const record = get(progressByBook)[bookId];
+    const entry = get(indexEntries)[bookId];
+    const status = ctx.hardcover?.stateOf(get(ctx.hardcover.links)[bookId], undefined).shelf;
+    return readingUntil(until, {
+      since: roundOf(marks, bookId),
+      list: all.filter((s) => s.book === bookId),
+      finished: finished.filter((f) => f.book === bookId).map((f) => f.at),
+      length: entry?.ebook ? (entry.ebook.textMs ?? 0) / UNIT_MS : (entry?.parts.reduce((sum, p) => sum + p.durationMs, 0) ?? 0) / 1000,
+      listenedAt: record ? listenedAtOf(record) : NEVER_LISTENED,
+      startedOn: status?.startedOn,
+      finishedOn: status?.finishedOn,
+    });
+  };
+
   const scanLibraryFolder = async (id: string): Promise<void> => {
     if (get(folderScans)[id] !== undefined) return;
     const count = (done: number): void => folderScans.update((s) => ({ ...s, [id]: done }));
@@ -320,14 +349,45 @@ export function createServices(ctx: AppContext): AppServices {
         resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
       }),
 
+    readAgain: (bookId) =>
+      inTurn(async () => {
+        const before = await stopAndFind(bookId);
+        if (!before?.finished) return;
+        const until = Date.now();
+        const one = await readingBefore(bookId, until);
+        await ctx.readings.change((all, now) => addReading(all, bookId, one, now));
+        try {
+          await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false, true);
+        } catch (err) {
+          await ctx.readings.change((all, now) => dropReading(all, bookId, until, now)).catch(() => {});
+          throw err;
+        }
+        void ctx.readings.sync();
+        roundBefore = await beginRound(bookId, until);
+        justHidden.set(null);
+        resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before, again: until });
+      }),
+
+    async deleteStatistics(bookId) {
+      await (bookId === null ? ctx.stats.store.deleteAll() : ctx.stats.store.mark(bookId, { deleted: true }));
+      void ctx.stats.sync();
+      await ctx.readings.change((all, now) => forgetReadings(all, bookId === null ? null : [bookId], now));
+      void ctx.readings.sync();
+    },
+
     undoReset: () =>
       inTurn(async () => {
         const done = get(resetDone);
         if (!done) return;
         const now = await stopAndFind(done.bookId);
         // Begun again meanwhile, here or on another device: that place is newer, and stays.
-        if (now && !now.finished && now.place.bookPositionMs <= 0) {
+        // One that is read again was opened with the same tap: it may have begun.
+        if (done.again !== undefined || (now && !now.finished && now.place.bookPositionMs <= 0)) {
           await goTo(done.bookId, done.place, done.finished);
+          if (done.again !== undefined) {
+            await ctx.readings.change((all, at) => dropReading(all, done.bookId, done.again!, at));
+            void ctx.readings.sync();
+          }
           await beginRound(done.bookId, roundBefore);
         }
         resetDone.update((shown) => (shown === done ? null : shown));

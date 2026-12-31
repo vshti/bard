@@ -28,6 +28,8 @@ export const SETTINGS_FILE = 'settings.json';
 export const MARKS_FILE = 'stats-marks.json';
 /** The list of what to play next: `{ books: { <id>: { at, … } } }`. */
 const UP_NEXT_FILE = 'upNext.json';
+/** When books were read before: `{ books: { <id>: { at, … } } }`. */
+const READINGS_FILE = 'readings.json';
 /** What a book sounds like: `{ books: { <id>: { <choice>: { at, to } } } }`. */
 const SOUND_FILE = 'sound.json';
 const EDIT_COVERS = 'edit-covers/';
@@ -198,7 +200,7 @@ export function joined(name: string, kept: string, there: string | null, { here,
     return changed(JSON.stringify(mergeHidden(now ?? NONE_HIDDEN, old)), JSON.stringify(now ?? NONE_HIDDEN));
   }
 
-  if (name === UP_NEXT_FILE || name === SOUND_FILE) return isNewer(kept) ? null : laterWords(kept, there);
+  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE) return isNewer(kept) ? null : laterWords(kept, there);
 
   if (name === 'overrides.json') {
     const [old, now] = [overrides(kept), overrides(there)];
@@ -267,7 +269,7 @@ const some = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 export function toldOf(names: Iterable<string>): string[] {
   const books = { progress: new Set<string>(), bookmarks: new Set<string>(), edits: new Set<string>(), hardcover: new Set<string>(), explain: new Set<string>() };
   let fonts = 0;
-  let [stats, hidden, upNext, sound, settings, other] = [false, false, false, false, false, false];
+  let [stats, hidden, upNext, readings, sound, settings, other] = [false, false, false, false, false, false, false];
   for (const name of names) {
     const folder = name.slice(0, name.indexOf('/') + 1);
     // `<book>!details`, `<book>!audio`, and `<book>-<time>.jpg` of a picture.
@@ -281,6 +283,7 @@ export function toldOf(names: Iterable<string>): string[] {
     else if (folder === 'stats/' || name === MARKS_FILE) stats = true;
     else if (name === 'hidden.json') hidden = true;
     else if (name === UP_NEXT_FILE) upNext = true;
+    else if (name === READINGS_FILE) readings = true;
     else if (name === SOUND_FILE) sound = true;
     else if (name === SETTINGS_FILE) settings = true;
     else other = true;
@@ -291,6 +294,7 @@ export function toldOf(names: Iterable<string>): string[] {
     ...of('Bookmarks in', books.bookmarks),
     ...of('Your edits to', books.edits),
     ...(stats ? ['Statistics'] : []),
+    ...(readings ? ['When you read books before'] : []),
     ...of('Hardcover status of', books.hardcover),
     ...of('Explanations in', books.explain),
     ...(upNext ? ['Up next'] : []),
