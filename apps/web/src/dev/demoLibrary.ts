@@ -226,6 +226,19 @@ export function chapterBook(mp3: Uint8Array, coverSize: number): { node: DriveNo
   return { node, audioId, coverId, bytes };
 }
 
+/** The `checkup` scenario's books: one without a cover, one that is there already, and one whose file is no sound. */
+export function checkupBooks(mp3: Uint8Array): Array<{ node: DriveNode; audioId: string; bytes: Uint8Array }> {
+  return [
+    ['Lost Harbour', mp3],
+    ['Salt and Starlight', mp3],
+    ['The Night Train', new Uint8Array(40_000)],
+  ].map(([name, bytes], i) => {
+    const id = `demo-checkup-${i + 1}`;
+    const sound = bytes as Uint8Array;
+    return { audioId: `${id}-audio`, bytes: sound, node: folder(id, name as string, DEMO_ROOT, [file(`${id}-audio`, `${name as string}.mp3`, 'audio/mpeg', id, sound.length)]) };
+  });
+}
+
 /** A root folder with nothing playable in it (the `empty` scenario). */
 export function emptyDemoTree(): DriveNode {
   return folder(DEMO_EMPTY_ROOT, 'Audiobooks', null, [

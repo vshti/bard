@@ -49,6 +49,38 @@ export const FAKE_BOOKS: Array<{ document: Json; editions: Array<Json & { id: nu
   },
 ];
 
+FAKE_BOOKS.push({
+  document: { id: '103', title: 'Kindling', author_names: ['Mira Holt'], release_year: 2019, slug: 'kindling', has_audiobook: true, has_ebook: true, image: {} },
+  editions: [edition(1031, 2, { audio_seconds: 3600 })],
+});
+
+const inSeries = (id: number, title: string, position: number | null, more: Json = {}, entry: Json = {}): Json => ({
+  position,
+  details: position === null ? null : String(position),
+  compilation: false,
+  book: { id, title, slug: title.toLowerCase().replace(/\W+/g, '-'), release_date: null, release_year: null, is_partial_book: false, compilation: false, cached_image: {}, ...more },
+  ...entry,
+});
+/** The series of `Kindling`, with books that the demo library doesn't have. */
+export const FAKE_SERIES: Json & { id: number; book_series: Json[] } = {
+  id: 900,
+  name: 'The Ember Trilogy',
+  slug: 'the-ember-trilogy',
+  is_completed: false,
+  books_count: 7,
+  book_series: [
+    inSeries(1030, 'Spark', 0.5, { release_date: '2020-06-01' }),
+    inSeries(103, 'Kindling', 1, { release_date: '2019-03-05' }),
+    inSeries(1032, 'Embers, Books 1 to 3', 1, { release_date: '2022-10-04' }, { details: '1-3', compilation: true }),
+    inSeries(104, 'Flame', 2, { release_date: '2020-03-03' }),
+    inSeries(1042, 'La flamme', 2, { release_date: '2021-03-03' }),
+    inSeries(105, 'Ash', 3, { release_date: '2021-04-06' }),
+    inSeries(106, 'Cinder', 4, { release_date: '2024-05-07' }),
+    inSeries(107, 'Phoenix', 5, { release_date: '2030-03-09' }),
+    inSeries(108, 'Untitled Ember book', 6),
+  ],
+};
+
 const reply = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } });
 
@@ -161,6 +193,12 @@ export class FakeHardcover {
           editions: [{ cached_contributors: v.edition === 1012 ? [{ author: { name: 'Nia Voice' }, contribution: 'Narrator' }] : [] }],
         };
       }
+      case 'BardSeriesOf': {
+        const { book_series: all, ...series } = FAKE_SERIES;
+        return { book_series: all.filter((e) => (v.books as number[]).includes((e.book as { id: number }).id)).map((e) => ({ book_id: (e.book as { id: number }).id, featured: true, series })) };
+      }
+      case 'BardSeries':
+        return { series: (v.ids as number[]).includes(FAKE_SERIES.id) ? [FAKE_SERIES] : [] };
       case 'BardEntry':
         return { user_books: this.entries.filter((e) => e.book_id === v.book).map((e) => this.shown(e)) };
       case 'BardAdd': {

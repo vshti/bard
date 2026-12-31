@@ -78,6 +78,7 @@ import {
   getAppContext,
   bookBackgrounds,
   hiddenBooks,
+  settledProblems,
   upNext as upNextList,
   readingsBefore,
   resetDone,
@@ -116,6 +117,8 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { HiddenStore } from '../core/sync/hiddenStore';
+import { SettledStore } from '../core/sync/settledStore';
+import { createSeriesBooks } from './seriesBooks';
 import { UpNextStore } from '../core/sync/upNextStore';
 import { ReadingsStore } from '../core/sync/readingsStore';
 import { NO_READINGS } from '../core/library/readings';
@@ -321,6 +324,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   readingsBefore.set(NO_READINGS);
   hiddenBooks.set(new Set());
   justHidden.set(null);
+  const settled = new SettledStore({ remote, local, now: deps.now });
+  settledProblems.set(new Set());
+  replaceDisposer('settled', settled.onChange((keys) => settledProblems.set(keys)));
   replaceDisposer('hidden', hidden.onChange((ids) => hiddenBooks.set(ids)));
   const sounds = new SoundStore({ remote, local, now: deps.now });
   bookSounds.set({});
@@ -703,6 +709,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     voice: undefined as unknown as AppContext['voice'],
     edits,
     hidden,
+    settled,
     upNext,
     readings,
     keepCurrent,
@@ -712,7 +719,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
       // Large texts can take a while, and nothing else waits for them.
       void spoken.sync();
       books.retryCovers();
@@ -907,6 +914,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ...(ctx.handover ? { away: { isAway: () => !ctx.handover!.isReady(), back: () => ctx.handover!.ready() } } : {}),
   }));
   replaceDisposer('voice', voice.stop);
+  if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });
   replaceDisposer('hardcover', () => ctx.hardcover?.stop());
   playerTrouble.set(null);
   silence.set(null);
@@ -1143,11 +1151,13 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   // offline and expired sessions still list (and play) downloaded books.
   // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
+  void ctx.settled.load().catch((err: unknown) => console.warn('bard check-up: could not read what is fine:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   void ctx.explain?.load();
+  void ctx.seriesBooks?.load().catch(() => {}); // asked again
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));
   if (ctx.getRootId()) {
     await ctx.loadCachedLibrary({ localOnly: true }).catch(() => false);

@@ -9,6 +9,7 @@
   import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, resumeAfterCall } from '../stores/playerPrefs';
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import type { Habits } from '../../platform/types';
+  import { countOf, watchProblems } from '../stores/checkup';
   import Icon from '../icons/Icon.svelte';
   import BackupSettings from './BackupSettings.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
@@ -18,6 +19,8 @@
   import UpdateSettings from './UpdateSettings.svelte';
 
   const ctx = getAppContext();
+  const problems = watchProblems(ctx);
+  const found = $derived(countOf($problems.open));
 
   // Plan 1.2 Task 13 (M9): skips from a fixed list, saved on change.
   const SKIP_CHOICES = [5, 10, 15, 30, 45, 60];
@@ -91,6 +94,7 @@
     <h2>Library</h2>
     <button class="set-link-row" aria-label={`Library folders: ${$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')}`} onclick={() => (location.hash = '#/settings/folders')}><span>Library folders</span><span class="set-value">{$libraryFolders.length > 1 ? $libraryFolders.length : ($libraryFolders[0]?.name ?? 'none')}</span><Icon name="chevron-right" size={16} /></button>
     <button class="set-link-row" aria-label={`Hidden books: ${$hiddenBooks.size || 'none'}`} onclick={() => (location.hash = '#/settings/hidden')}><span>Hidden books</span><span class="set-value">{$hiddenBooks.size || 'none'}</span><Icon name="chevron-right" size={16} /></button>
+    <button class="set-link-row" aria-label={`Library check-up: ${found || 'nothing'} to look at`} onclick={() => (location.hash = '#/settings/checkup')}><span>Library check-up</span><span class="set-value">{found ? `${found} to look at` : 'all fine'}</span><Icon name="chevron-right" size={16} /></button>
   </section>
 
   <section class="card">

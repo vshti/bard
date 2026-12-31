@@ -430,7 +430,7 @@ const checks = {
   async 'quitting keeps the place, and the next start is still signed in'() {
     await tray('toggle');
     await stops();
-    await tray('forward'); // moved just before the end
+    await tray('back'); // moved just before Bard ends; back, so that the book is far from its own end
     await sleep(300);
     const left = await place();
     await quit();
@@ -439,6 +439,9 @@ const checks = {
     await until('the book is open', async () => (await place()) > 0);
     const now = await place();
     expect(now >= left - 3 && now <= left + 6, `left at ${left} s, now at ${now} s`);
+    await plays();
+    await tray('toggle'); // or the book ends, and its ending covers what is checked next
+    await stops();
   },
   async 'a book downloads into the folder of downloads'() {
     await page.evaluate(() => (location.hash = '#/library'));
@@ -486,7 +489,7 @@ const checks = {
   },
   ...(NEWER && {
     async 'Bard updates itself, starts again, and keeps the sign-in and the place'() {
-      const SALT = /^Salt and Starlight,/; // the other one has been heard to its end by now
+      const SALT = /^Salt and Starlight,/; // the other one is near its end by now
       const file = readFileSync(NEWER);
       offer = { version: NEWER_VERSION, file, signature: signatureOf(demoKey, NEWER_VERSION, 'setup.exe', file) };
       const was = await invoke('version');
