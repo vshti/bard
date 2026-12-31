@@ -16,7 +16,7 @@ vi.mock('../../src/ui/stores/app', async (importOriginal) => {
   return { ...actual, getAppContext: () => ({ device: { id: 'dev-1' } }), openAndShow: h.openAndShow };
 });
 
-const start = () => render(EndingHost, { reading: false });
+const start = () => render(EndingHost, { reading: false, inPlayer: true });
 const shown = () => screen.queryByRole('dialog');
 const inPlayer = (bookId: string) => controllerState.set({ bookId } as never);
 const know = async (...records: ReturnType<typeof rec>[]) => {
@@ -83,13 +83,27 @@ it('is not for a book that another device finished', async () => {
   expect(shown()).toBeNull();
 });
 
+it('is not for a mark by hand outside the player, unless the book has just been playing', async () => {
+  inPlayer('kindling');
+  await know(rec('kindling', 5));
+  render(EndingHost, { reading: false, inPlayer: false });
+  await know(rec('kindling', 9, true));
+  expect(shown()).toBeNull();
+  await know(rec('kindling', 5));
+  controllerState.set({ bookId: 'kindling', playing: true } as never);
+  await tick();
+  controllerState.set({ bookId: 'kindling', playing: false } as never);
+  await know(rec('kindling', 9, true));
+  expect(shown()).not.toBeNull();
+});
+
 it('waits while an ebook is read', async () => {
   inPlayer('kindling');
   await know(rec('kindling', 5));
-  const { rerender } = render(EndingHost, { reading: true });
+  const { rerender } = render(EndingHost, { reading: true, inPlayer: true });
   await know(rec('kindling', 9, true));
   expect(shown()).toBeNull();
-  await rerender({ reading: false });
+  await rerender({ reading: false, inPlayer: false });
   expect(shown()).not.toBeNull();
 });
 

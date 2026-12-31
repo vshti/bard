@@ -71,6 +71,7 @@ test('the book menu downloads and marks finished', async ({ page }) => {
   await expect(menu.getByRole('button', { name: /Remove download/ })).toBeVisible({ timeout: 15_000 });
   await menu.getByRole('button', { name: /Mark finished/ }).click();
   await expect(menu).toBeHidden();
+  await page.getByRole('dialog', { name: 'You finished The Lantern Road' }).getByRole('button', { name: 'Done' }).click();
   menu = await openMenu();
   await expect(menu.getByRole('button', { name: /Mark unfinished/ })).toBeVisible();
 });

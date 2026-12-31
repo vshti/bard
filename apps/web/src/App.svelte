@@ -373,7 +373,7 @@ $effect(() => {
   {/if}
   {#if !booting}<DetailsSheet />
   <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />
-  {#if !alone}<EndingHost {reading} />{/if}{/if}
+  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>
