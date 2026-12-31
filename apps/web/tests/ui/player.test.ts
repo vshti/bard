@@ -12,7 +12,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 
 import type { Book, IndexEntry, Library } from '../../src/ui/stores/app';
 import { get } from 'svelte/store';
-import { controlsMode, tapHintCount } from '../../src/ui/stores/playerPrefs';
+import { bedtime, controlsMode, sleepLengths, tapHintCount } from '../../src/ui/stores/playerPrefs';
 import {
   DEFAULT_SETTINGS,
   controllerState,
@@ -48,6 +48,7 @@ type FakeCtx = {
     applyPosition: ReturnType<typeof vi.fn>;
     setSpeed: ReturnType<typeof vi.fn>;
     setSleepTimer: ReturnType<typeof vi.fn>;
+    extendSleep: ReturnType<typeof vi.fn>;
     nextChapter: ReturnType<typeof vi.fn>;
     previousChapter: ReturnType<typeof vi.fn>;
     markFinished: ReturnType<typeof vi.fn>;
@@ -77,6 +78,7 @@ function makeFakeCtx(): FakeCtx {
       applyPosition: vi.fn(async () => {}),
       setSpeed: vi.fn(),
       setSleepTimer: vi.fn(),
+      extendSleep: vi.fn(),
       nextChapter: vi.fn(async () => {}),
       previousChapter: vi.fn(async () => {}),
       markFinished: vi.fn(async () => {}),
@@ -264,6 +266,43 @@ describe('Player screen', () => {
       kind: 'minutes',
       minutes: 30,
     });
+  });
+
+  it('the sleep sheet takes any length, and offers the usual one first', async () => {
+    const usual = get(sleepLengths);
+    render(PlayerScreen);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+    const own = await screen.findByLabelText('Any length');
+    const start = screen.getByRole('button', { name: 'Start' });
+    await fireEvent.input(own, { target: { value: '0' } });
+    expect(start).toBeDisabled();
+    await fireEvent.input(own, { target: { value: '25' } });
+    await fireEvent.click(start);
+    expect(fakeCtx().controller.setSleepTimer).toHaveBeenCalledWith({ kind: 'minutes', minutes: 25 });
+    sleepLengths.set([25]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+    expect((await screen.findAllByRole('button', { name: /^\d+ min$/ })).map((b) => b.textContent?.trim())).toEqual(['25 min', '15 min', '30 min', '45 min', '60 min']);
+    sleepLengths.set(usual);
+  });
+
+  it('a running timer gets 5 minutes more, and the end of the next chapter can be chosen', async () => {
+    controllerState.update((s) => ({ ...s!, sleepRemainingMs: 60_000, sleep: { kind: 'minutes', minutes: 15 } }));
+    render(PlayerScreen);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+    await fireEvent.click(await screen.findByRole('button', { name: '+5 min' }));
+    expect(fakeCtx().controller.extendSleep).toHaveBeenCalledWith(5);
+    const next = get(controllerState)!.chapterIndex + 1;
+    await fireEvent.click(screen.getByRole('button', { name: 'End of next chapter' }));
+    expect(fakeCtx().controller.setSleepTimer).toHaveBeenCalledWith({ kind: 'endOfChapter', chapter: next });
+  });
+
+  it('bedtime is switched on in the sleep sheet', async () => {
+    render(PlayerScreen);
+    await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+    await fireEvent.click(await screen.findByRole('checkbox', { name: 'Start by itself at night' }));
+    await fireEvent.change(await screen.findByLabelText('From'), { target: { value: '21:30' } });
+    expect(get(bedtime)).toMatchObject({ isOn: true, from: 21 * 60 + 30, to: 6 * 60 });
+    bedtime.update((b) => ({ ...b, isOn: false }));
   });
 
   it('the speed sheet applies the preset speed', async () => {

@@ -48,7 +48,7 @@ export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAga
       text: narrated ? text : null,
       lines: words && text !== 'none' ? (lines as TrayLines) : null,
       said: narrated && open ? { sentences, saying, mute, failed } : null,
-      background,
+      background: background === 'picture' ? 'cover' : background, // its card is too small for one
     };
   });
 };

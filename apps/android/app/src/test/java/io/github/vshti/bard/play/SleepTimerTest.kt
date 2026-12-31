@@ -1,8 +1,12 @@
 package io.github.vshti.bard.play
 
+import io.github.vshti.bard.keep.Bedtime
 import io.github.vshti.bard.keep.MIN
 import io.github.vshti.bard.keep.NOON
 import io.github.vshti.bard.keep.Sleep
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +59,36 @@ class SleepTimerTest {
             listOf(Sleep.Minutes(NOON + 15 * MIN), Sleep.Minutes(NOON + 30 * MIN), Sleep.Minutes(NOON + 60 * MIN), Sleep.EndOfChapter),
             steps,
         )
+    }
+
+    @Test fun aLaterChapterEndsLikeThisOne() {
+        timer.set(Sleep.EndOfLater(3), 5 * MIN)
+        assertEquals(MIN, timer.leftMs(NOON, 4 * MIN))
+        assertEquals(1f, loudness(bookMs = 5 * MIN - 1, overMs = 1_001))
+        assertNull(nextSleep(Sleep.EndOfLater(3), NOON))
+        assertEquals(Sleep.Minutes(NOON + 11 * MIN), extended(Sleep.EndOfLater(3), NOON, MIN))
+    }
+
+    /** The cases of `rules.test.ts`. */
+    @Test fun aSentenceIsHeardToItsEnd() {
+        assertEquals(4_000L, untilSentenceEnd(10_000, 6_000, 14_000))
+        assertEquals(0L, untilSentenceEnd(10_000, 9_500, 14_000))
+        assertEquals(0L, untilSentenceEnd(10_000, 6_000, 30_001))
+        assertEquals(0L, untilSentenceEnd(10_000, 6_000, null))
+    }
+
+    @Test fun theNightGoesPastMidnight() {
+        val zone = ZoneId.of("America/Toronto")
+        fun at(text: String) = ZonedDateTime.of(LocalDateTime.parse(text), zone).toInstant().toEpochMilli()
+        val night = Bedtime(22 * 60, 6 * 60, 30, 0)
+        assertNull(night.due(at("2026-12-30T21:59"), zone))
+        assertEquals(Sleep.Minutes(at("2026-12-30T22:30")), night.due(at("2026-12-30T22:00"), zone))
+        assertEquals(Sleep.Minutes(at("2026-12-31T06:29")), night.due(at("2026-12-31T05:59"), zone))
+        assertNull(night.due(at("2026-12-31T06:00"), zone))
+        assertNull(night.copy(notBeforeMs = at("2026-12-31T06:00")).due(at("2026-12-31T05:59"), zone))
+        assertEquals(at("2026-12-31T06:00"), night.endOfNight(at("2026-12-30T22:00"), zone))
+        assertEquals(at("2026-12-31T06:00"), night.endOfNight(at("2026-12-31T05:59"), zone))
+        assertNull(Bedtime(60, 60, 30, 0).due(at("2026-12-30T01:00"), zone))
     }
 
     /** What is left counts, as that is what the button shows. */

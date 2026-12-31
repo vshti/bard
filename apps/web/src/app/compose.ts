@@ -15,6 +15,8 @@ import { createHardcover } from './hardcover';
 import { createExtras } from './extras';
 import { createBackups } from './backup';
 import { createNaps, type NapElsewhere } from './naps';
+import { dueBedtime, endOfNight, isNight } from './bedtime';
+import { bedtime, bedtimeOffUntil } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
@@ -298,6 +300,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
+  const clock = (): Date => deps.now?.() ?? new Date();
   const controller = new PlayerController({
     player,
     sync,
@@ -337,6 +340,11 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     onStored: (isStored) => placeUnsaved.set(!isStored),
     onExtended: (leftMs) => sleepExtended.set(leftMs),
     onSlept: (nap) => naps.ranOut(nap),
+    bedtime: () => dueBedtime(get(bedtime), get(bedtimeOffUntil), clock()),
+    onSleepOff: () => {
+      const [night, at] = [get(bedtime), clock()];
+      if (night.isOn && isNight(night, at)) bedtimeOffUntil.set(endOfNight(night, at));
+    },
     onFinished: createAutoDelete({
       // A13: remove the download when a book is marked finished.
       autoDelete: () => get(settings).autoDeleteFinished,

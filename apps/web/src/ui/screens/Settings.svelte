@@ -6,7 +6,7 @@
    */
   import { onMount } from 'svelte';
   import { desktop, getAppContext, hiddenBooks, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
-  import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, playerBackground, resumeAfterCall, type PlayerBackground } from '../stores/playerPrefs';
+  import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, resumeAfterCall } from '../stores/playerPrefs';
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import type { Habits } from '../../platform/types';
   import Icon from '../icons/Icon.svelte';
@@ -171,21 +171,7 @@
 
   <section class="card">
     <h2>Look</h2>
-    <!-- Plan 1.4 Task 5: kept on this device, like the toggle below. An e-ink screen shows neither. -->
     {#if !$eInk}
-    <label class="set-row">
-      <span class="set-label">Player background</span>
-      <select
-        aria-label="Player background"
-        value={$playerBackground}
-        onchange={(e) => playerBackground.set(e.currentTarget.value as PlayerBackground)}
-      >
-        <option value="cover">Cover colours</option>
-        <option value="cover-dark">Darker cover colours</option>
-        <option value="minimal">Minimal dark</option>
-      </select>
-    </label>
-
     <!-- Plan 1.3 Task 5: animated player toggle -->
     <label class="set-check">
       <input

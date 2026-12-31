@@ -518,7 +518,12 @@ export function createHardcover(deps: HardcoverDeps): Hardcover {
       const finished = recordOf(bookId)?.finished ?? false;
       const user = alsoThere ? get(account) : null;
       if (shelf.status === READ ? !finished : shelf.status === READING && finished) await deps.markFinished(bookId, !finished);
-      await store.change(bookId, { asked: shelf.status, shelf, todo: user && { ...shelf, user: user.id } });
+      await store.change(bookId, (l) => {
+        // Stars that still wait go along with what is said now.
+        const waiting = shelf.status === READ ? fieldOf(l, 'todo')?.rating : undefined;
+        const said = { ...(waiting ? { rating: waiting } : {}), ...shelf };
+        return { asked: shelf.status, shelf: said, todo: user && { ...said, user: user.id } };
+      });
       answered(bookId);
       if (!user) {
         saveSoon();

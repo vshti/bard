@@ -189,6 +189,8 @@ function makeController(
     artworkFor?: (bookId: string) => Promise<string | null>;
     partsFor?: ControllerDeps['partsFor'];
     settings?: Partial<Settings>;
+    bedtime?: () => number | null;
+    onSleepOff?: () => void;
   } = {},
 ) {
   const player = new FakePlayer();
@@ -204,6 +206,8 @@ function makeController(
     onSlept: opts.onSlept,
     artworkFor: opts.artworkFor,
     partsFor: opts.partsFor,
+    bedtime: opts.bedtime,
+    onSleepOff: opts.onSleepOff,
   });
   let latest: ControllerState | undefined;
   controller.state.subscribe((s) => {
@@ -466,6 +470,72 @@ describe('PlayerController sleep timer', () => {
     expect(player.pauseCalls).toBe(0);
     player.emitPosition(0, 31_000); // crossed the 30 000 chapter boundary
     expect(player.pauseCalls).toBe(1);
+  });
+
+  it('a timer for the end of a later chapter lets the ones before it pass', async () => {
+    const entry = makeEntry();
+    entry.chapters = [0, 10_000, 20_000, 40_000].map((startMs, i) => ({ title: `${i + 1}`, startMs }));
+    const { controller, player, state } = makeController();
+    await controller.open(makeBook(), entry);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter', chapter: 1 });
+    player.emitPosition(0, 11_000);
+    expect(player.pauseCalls).toBe(0);
+    expect(state().sleep).toEqual({ kind: 'endOfChapter', chapter: 1 });
+    await controller.seekBook(5_000);
+    player.emitPosition(0, 19_000);
+    expect(player.pauseCalls).toBe(0);
+    player.emitPosition(0, 20_100);
+    expect(player.pauseCalls).toBe(1);
+    expect(state().sleep).toBeNull();
+    // Past it, it is the end of the chapter that plays.
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter', chapter: 1 });
+    player.emitPosition(0, 39_000);
+    expect(player.pauseCalls).toBe(1);
+    player.emitPosition(0, 40_100);
+    expect(player.pauseCalls).toBe(2);
+  });
+
+  it('a timer of minutes ends with the sentence of a narrated ebook', async () => {
+    const { controller, player } = makeController({
+      partsFor: (_, e) => ({ parts: e.parts, read: true, sentenceStart: () => 25_000, nextSentence: () => 34_000 }),
+    });
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(49_000);
+    player.emitPosition(0, 20_000);
+    vi.advanceTimersByTime(11_000); // it would end at 30 s, and the sentence ends 4 s later
+    expect(player.pauseCalls).toBe(0);
+    vi.advanceTimersByTime(4_000);
+    expect(player.pauseCalls).toBe(1);
+  });
+
+  it('at bedtime a timer starts by itself while it plays, also after the last one', async () => {
+    const bedtime = vi.fn((): number | null => null);
+    const onSleepOff = vi.fn();
+    const { controller, player, state } = makeController({ bedtime, onSleepOff });
+    await controller.open(makeBook(), makeEntry());
+    player.emitPosition(0, 0);
+    expect(bedtime).not.toHaveBeenCalled(); // it does not play
+    await controller.togglePlay();
+    player.emitPosition(0, 1_000);
+    expect(state().sleep).toBeNull();
+    bedtime.mockReturnValue(1);
+    player.emitPosition(0, 2_000);
+    expect(state().sleep).toEqual({ kind: 'minutes', minutes: 1 });
+    vi.advanceTimersByTime(60_000);
+    expect(player.pauseCalls).toBe(1);
+    player.emitPosition(0, 2_100); // the player's last word
+    expect(state().sleep).toBeNull();
+    await controller.togglePlay();
+    vi.advanceTimersByTime(4_000);
+    player.emitPosition(0, 6_000);
+    expect(state().sleep).toEqual({ kind: 'minutes', minutes: 1 });
+    expect(onSleepOff).not.toHaveBeenCalled();
+    controller.setSleepTimer(null);
+    expect(onSleepOff).toHaveBeenCalledOnce();
   });
 });
 

@@ -20,6 +20,8 @@ export interface PhoneSettings {
   pauseOnUnplug: boolean;
   /** A shake adds to the sleep timer. */
   shake: boolean;
+  /** A sleep timer starts by itself between these minutes after midnight, of the phone's time, once `notBeforeMs` is over. */
+  bedtime: { from: number; to: number; minutes: number; notBeforeMs: number } | null;
 }
 
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
@@ -101,7 +103,7 @@ export interface Handoff {
    */
   forgottenAt: number | null;
   speed: number;
-  sleep: { kind: 'minutes'; endsAtMs: number } | { kind: 'endOfChapter' } | null;
+  sleep: { kind: 'minutes'; endsAtMs: number } | { kind: 'endOfChapter'; chapter?: number } | null;
   /** Plan 6.2: with a sleep timer, where it was set and where somebody last did anything. */
   awake?: NativeAwake | null;
   settings: {
@@ -110,7 +112,7 @@ export interface Handoff {
     skipSilence: boolean;
     volumeBoost: boolean;
     followLastPosition: boolean;
-  } & Omit<PhoneSettings, 'shake'>; // these count only until `setPhone` was heard once
+  } & Omit<PhoneSettings, 'shake' | 'bedtime'>; // these count only until `setPhone` was heard once
 }
 
 /** A place listened to natively. */
@@ -169,6 +171,8 @@ export interface NativeReturn {
     lookedAtMs: number | null;
     /** As in the hand-off. */
     awake?: NativeAwake | null;
+    /** The sleep timer was switched off there: none starts by itself tonight. */
+    nightOff?: true;
   } | null;
 }
 

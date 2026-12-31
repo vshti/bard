@@ -17,6 +17,7 @@ interface FakeEntry {
   book_id: number;
   status_id: number;
   edition_id: number | null;
+  rating?: number;
   user_book_reads: FakeRead[];
 }
 
@@ -115,6 +116,7 @@ export class FakeHardcover {
   /** What Hardcover does by itself when a status changes. */
   private setStatus(e: FakeEntry, object: Json): void {
     if (typeof object.edition_id === 'number') e.edition_id = object.edition_id;
+    if (typeof object.rating === 'number') e.rating = object.rating;
     const status = object.status_id;
     if (typeof status !== 'number') return;
     e.status_id = status;

@@ -59,6 +59,9 @@ data class ChosenPlace(
 sealed interface Sleep {
     data class Minutes(val endsAtMs: Long) : Sleep
     data object EndOfChapter : Sleep
+
+    /** Of the one with this index, as long as the book hasn't gone past it. */
+    data class EndOfLater(val chapter: Int) : Sleep
 }
 
 /** A time in one of a book's files. */
@@ -77,7 +80,14 @@ data class PhoneSettings(
     val pauseOnUnplug: Boolean,
     /** A shake adds to the sleep timer. */
     val shake: Boolean = true,
+    val bedtime: Bedtime? = null,
 )
+
+/** At night a sleep timer of [minutes] starts by itself, [from] and [to] being minutes after midnight, once [notBeforeMs] is over. */
+data class Bedtime(val from: Int, val to: Int, val minutes: Int, val notBeforeMs: Long) {
+    fun toJson(): JSONObject =
+        JSONObject().put("from", from).put("to", to).put("minutes", minutes).put("notBeforeMs", notBeforeMs)
+}
 
 data class HandedSettings(
     val skipBackMs: Long,
@@ -217,12 +227,15 @@ data class Live(
     val pausedAtMs: Long?,
     val lookedAtMs: Long?,
     val awake: Awake? = null,
+    /** Somebody switched the timer off here, and wants none tonight. */
+    val nightOff: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("fileIds", JSONArray(fileIds)).put("partIndex", partIndex).put("offsetMs", offsetMs)
         .put("playing", playing).put("speed", speed).put("finished", finished).put("sleep", sleep.toJson())
         .put("pausedAtMs", pausedAtMs.orNull()).put("lookedAtMs", lookedAtMs.orNull())
         .also { json -> awake?.let { json.put("awake", it.toJson()) } }
+        .also { json -> if (nightOff) json.put("nightOff", true) }
 }
 
 data class NativeReturn(
@@ -253,6 +266,7 @@ internal fun Sleep?.toJson(): Any = when (this) {
     null -> JSONObject.NULL
     is Sleep.Minutes -> JSONObject().put("kind", "minutes").put("endsAtMs", endsAtMs)
     Sleep.EndOfChapter -> JSONObject().put("kind", "endOfChapter")
+    is Sleep.EndOfLater -> JSONObject().put("kind", "endOfChapter").put("chapter", chapter)
 }
 
 /** The largest whole number that JavaScript holds exactly. */
@@ -290,7 +304,7 @@ internal class Reader(val json: JSONObject) {
 internal fun Reader.sleep(name: String): Sleep = inner(name).run {
     when (text("kind")) {
         "minutes" -> Sleep.Minutes(ms("endsAtMs"))
-        "endOfChapter" -> Sleep.EndOfChapter
+        "endOfChapter" -> orNull("chapter") { count(it).toInt() }?.let { Sleep.EndOfLater(it) } ?: Sleep.EndOfChapter
         else -> bad("kind")
     }
 }
@@ -369,9 +383,14 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
 // These throw [Unusable] too. They read what [PlaceStore] wrote, so they refuse nothing for its value: odd
 // ones can come from a record in Drive.
 
-/** What an older Bard stored has no `shake`. */
+/** What an older Bard stored has no `shake` and no `bedtime`. */
 internal fun phoneOf(from: Reader): PhoneSettings =
-    from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug"), orNull("shake") { flag(it) } ?: true) }
+    from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug"), orNull("shake") { flag(it) } ?: true, orNull("bedtime") { bedtime(it) }) }
+
+private fun Reader.bedtime(name: String): Bedtime = inner(name).run {
+    fun minuteOfDay(name: String) = count(name).also { if (it >= 24 * 60) bad(name) }.toInt()
+    Bedtime(minuteOfDay("from"), minuteOfDay("to"), count("minutes").coerceIn(1, 24 * 60).toInt(), ms("notBeforeMs"))
+}
 
 private fun Reader.spot(name: String): FileSpot = inner(name).run { FileSpot(id("fileId"), ms("offsetMs")) }
 
