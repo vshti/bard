@@ -39,6 +39,7 @@ import {
   buildDemoEbooks,
   buildDemoTree,
   chapterBook,
+  DEMO_SERIES,
   DEMO_AUDIO,
   DEMO_IDS,
   emptyDemoTree,
@@ -48,8 +49,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -213,8 +214,8 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
-    const ebooks = await buildDemoEbooks(bytes, makeCover);
-    for (const { id } of ebooks.children ?? []) demoEbooks.set(id, bytes.get(id)!);
+    const ebooks = await buildDemoEbooks(bytes, makeCover, opts.scenario === 'sequel');
+    walk(ebooks, ({ id, isFolder }) => void (!isFolder && demoEbooks.set(id, bytes.get(id)!)));
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
       const book = chapterBook(audio.get('vbr-xing.mp3')!, cover.length);
@@ -272,6 +273,15 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
         const { files, tidewater } = demoStats(new Date());
         for (const [name, text] of Object.entries(files)) putAppData(drive, name, JSON.parse(text));
         putAppData(drive, `progress/${DEMO_IDS.narrated}.json`, progress(DEMO_IDS.narrated, '', 0, tidewater));
+      }
+
+      // Two books of a series are read, and the third isn't begun.
+      if (opts.scenario === 'sequel') {
+        for (const id of DEMO_SERIES.slice(0, 2)) {
+          const record = progress(id, '', 0, { finished: true });
+          putAppData(drive, `progress/${id}.json`, record);
+          await seedView(kv, record);
+        }
       }
 
       // Five weeks since the narrated ebook was read, in its third chapter.

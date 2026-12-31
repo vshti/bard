@@ -58,6 +58,7 @@
   import ExplainSheet from './ExplainSheet.svelte';
   import type { Explaining } from '../../app/explain';
   import { awayText, isLongAgo, LEAST_READ, RECAP_STAYS_TURNS } from './recap';
+  import { earlierBooks, hasStory, storyOf } from '../stores/storySoFar';
   import './reader.css';
 
   let {
@@ -412,6 +413,7 @@
     if (why !== 'turn') return;
     controls = false;
     counted = s.place;
+    if (isStoryOffered && ++storyTurns > STORY_STAYS_TURNS) isStoryOffered = false;
     if (offer && ++offer.turns > RECAP_STAYS_TURNS) offer = null;
     if (said.playing) backTo = null; // the way back is the one to the narrator
     if (backTo) backTo = ++turnsSince > BACK_STAYS_TURNS ? null : { ...backTo, canStay: false };
@@ -779,6 +781,20 @@
       offeredFor = since;
       offer = { says: awayText(since, now), place: counted, turns: 0 };
     });
+  });
+
+  // ---- the story so far: at the start of the next book of a series
+  /** By then they are past the cover and the title page, and have begun. */
+  const STORY_STAYS_TURNS = 4;
+  const story = $derived(hasStory(bookId));
+  const earlier = $derived(earlierBooks(bookId));
+  let isStoryOffered = $state(false);
+  let storyTurns = 0;
+  let wasStoryAsked = false;
+  $effect(() => {
+    if (!shown || wasStoryAsked || placeState.drive !== 'asked') return;
+    wasStoryAsked = true;
+    isStoryOffered = $story;
   });
 
   async function tellWhereIWas(): Promise<void> {
@@ -1357,6 +1373,13 @@
           <span>{offer.says}</span>
           <button class="reader-strong" aria-haspopup="dialog" onclick={() => void tellWhereIWas()}>Where was I?</button>
           <button aria-label="Dismiss" onclick={() => answer(() => { offer = null; host.focus({ preventScroll: true }); })}><Icon name="close" size={18} /></button>
+        </div>
+      {/if}
+      {#if isStoryOffered && $earlier.length && controls && !said.playing && !skim && !placeState.bar}
+        <div class="reader-bar reader-recap" role="group" aria-label="Before you begin">
+          <span>Need a reminder of the last book?</span>
+          <button class="reader-strong" aria-haspopup="dialog" onclick={() => storyOf.set(bookId)}>The story so far</button>
+          <button aria-label="Dismiss" onclick={() => answer(() => { isStoryOffered = false; host.focus({ preventScroll: true }); })}><Icon name="close" size={18} /></button>
         </div>
       {/if}
       {#snippet back()}
