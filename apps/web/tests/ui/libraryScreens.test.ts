@@ -279,13 +279,17 @@ describe('Series screen', () => {
     render(SeriesScreen, { seriesId: 'ember' });
     const rows = screen.getAllByRole('listitem').map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
     expect(rows).toEqual([
-      expect.stringContaining('Book 1 - Kindling · Not started · #1'),
-      expect.stringContaining('Book 2 - Flame · Finished · #2'),
-      expect.stringContaining('Ash · Not started'),
-      expect.stringContaining('Ash 9 · Not started'),
-      expect.stringContaining('Ash 10 · Not started'),
+      expect.stringContaining('1 Book 1 - KindlingNot started · 1h 0m'),
+      expect.stringContaining('Book 2 - FlameFinished'),
+      expect.stringContaining('AshNot started'),
+      expect.stringContaining('Ash 9Not started'),
+      expect.stringContaining('Ash 10Not started'),
     ]);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('The Ember Trilogy · R. Ember · 5 books');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('The Ember Trilogy');
+    expect(screen.getByText('R. Ember')).toBeInTheDocument();
+    // Not how long: of some of them it isn't known.
+    expect(screen.getByText('1 of 5 finished')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go on with book 1' })).toBeInTheDocument();
   });
 
   it('the series screen lists child series and opens them', async () => {
@@ -295,8 +299,23 @@ describe('Series screen', () => {
     expect(child).toHaveAttribute('href', '#/series/winter');
     cleanup();
     render(SeriesScreen, { seriesId: 'winter' });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Winter Cycle · Ingrid Vale · 2 books');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Winter Cycle');
+    expect(screen.getByText('2 books, 7h 10m')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start book 1' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')[0]).toHaveTextContent('Book 1 - Frost');
+  });
+
+  it('a finished series has nothing to go on with, and one under way says what is left', () => {
+    progressByBook.set({ frost: rec('frost', 0, true), thaw: rec('thaw', 1_800_000) });
+    render(SeriesScreen, { seriesId: 'winter' });
+    expect(screen.getByText('1 of 2 finished, 30m left')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go on with book 2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Book 2, Book 2 - Thaw, 30m left' })).toBeInTheDocument();
+    cleanup();
+    progressByBook.set({ frost: rec('frost', 0, true), thaw: rec('thaw', 0, true) });
+    render(SeriesScreen, { seriesId: 'winter' });
+    expect(screen.getByText('Finished, 2 books')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Go on|Start)/ })).toBeNull();
   });
 
   it('back goes up one level when there is no in-app history', async () => {

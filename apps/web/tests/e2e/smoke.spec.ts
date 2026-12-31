@@ -123,7 +123,7 @@ test('a player collapsed while the next book loads stays closed', async ({ page 
   test.skip(page.viewportSize()!.width < 900, 'Up next is in the wide drawer');
   await gotoDemo(page, { hash: '#/library', latency: 1000 });
   await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-  await page.getByRole('button', { name: /^Book 1 - Kindling/ }).click();
+  await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click();
   await playerSettled(page, 'open');
   await page.locator('.player').getByRole('button', { name: 'Chapter list' }).click();
   const next = page.locator('.drawer-next button');

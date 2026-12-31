@@ -80,7 +80,7 @@ import type { Dictionary } from '../../app/dictionary';
 import type { Explain } from '../../app/explain';
 import { isHeard } from '../../core/reading/units';
 import type { Voice } from '../../app/voice';
-import { readerHash } from '../router';
+import { bookHash, parseRoute, readerHash } from '../router';
 import type { ShownBooks } from '../../app/shownBooks';
 import type { KnownTitle } from '../../app/progressView';
 /** Plan 1.2 Task 4: components sort conflict entries through the state layer. */
@@ -183,8 +183,14 @@ export const volumeRev: Writable<number> = writable(0);
 export const desktop: Writable<Desktop | null> = writable(null);
 /** Plan 1.6 Task 4: the book in the Edit book sheet (`EditHost`), or null while it is closed. */
 export const editingBookId: Writable<string | null> = writable(null);
-/** Plan 7: the book whose details are open. */
+/** The book whose details lie over the open player or reader. Anywhere else they are a page: `showDetails`. */
 export const detailsOf: Writable<string | null> = writable(null);
+/** Opens a book's page. Over the player and an ebook it is a sheet, so that they stay as they are. */
+export function showDetails(bookId: string): void {
+  const { name } = parseRoute(location.hash);
+  if (name === 'player' || name === 'read') detailsOf.set(bookId);
+  else location.hash = bookHash(bookId);
+}
 /** The book that was reset last, and its place before that, for the bar with Undo. */
 export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */

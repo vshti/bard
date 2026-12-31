@@ -98,7 +98,7 @@ test('a nested book can be opened from Library', async ({ page }) => {
   await north.click();
   await page.getByRole('link', { name: /Winter Cycle/ }).click();
   await expect(page).toHaveURL(/#\/series\//);
-  await page.getByRole('button', { name: /^Book 1 - Frost ·/ }).click();
+  await page.getByRole('button', { name: /^Book 1, Book 1 - Frost,/ }).click();
   await expect(page.locator('.player')).toBeVisible();
   await expect(page.locator('.player-series')).toContainText('Winter Cycle');
 });
