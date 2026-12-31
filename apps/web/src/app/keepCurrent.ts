@@ -77,6 +77,8 @@ export function createKeepCurrent(deps: {
   let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
+  /** A device that sees to the network itself is asked at once, and waits: Bard may be closed when Wi-Fi is there. */
+  const mustWait = (): boolean => !deps.byDevice && isCostly();
   const isOn = (): boolean => get(keepCurrentDownloaded) && downloads.available;
   const stateOf = (id: string) => downloads.status(id);
 
@@ -144,10 +146,10 @@ export function createKeepCurrent(deps: {
       do {
         again = false;
         await tidy();
-        if (get(authState) !== 'signed-in' || navigator.onLine === false || isCostly()) break;
+        if (get(authState) !== 'signed-in' || navigator.onLine === false || mustWait()) break;
         const state = { library: get(shownLibrary), index: get(indexEntries), progress: get(progressByBook) };
         for (const book of currentBooks(state, deps.statusOf, deps.now())) {
-          if (stopped || again || !isOn() || isCostly()) break;
+          if (stopped || again || !isOn() || mustWait()) break;
           await bring(book);
         }
       } while (again && !stopped && isOn());
@@ -178,8 +180,7 @@ export function createKeepCurrent(deps: {
   }
 
   const onCostly = (): void => {
-    // A device that knows better waits for Wi-Fi by itself.
-    if (!deps.byDevice && started && isOn() && isCostly()) giveUp();
+    if (started && isOn() && mustWait()) giveUp();
     else soon();
   };
   const connection = (globalThis.navigator as { connection?: EventTarget } | undefined)?.connection;

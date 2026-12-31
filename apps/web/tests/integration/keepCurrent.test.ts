@@ -48,6 +48,14 @@ describe('on a phone', () => {
     expect([state(), get(keptByItself).has(BOOK)]).toEqual(['done', true]);
   });
 
+  it('on mobile data it is asked for too: the phone waits for Wi-Fi, also with Bard closed', async () => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { type: 'cellular' } });
+    await phone.boot();
+    await hear();
+    Reflect.deleteProperty(navigator, 'connection');
+    expect(loading()).toMatchObject({ byItself: true });
+  });
+
   it('switched off, nothing comes, and what is on its way ends', async () => {
     keepCurrentDownloaded.set(false);
     await phone.boot();
