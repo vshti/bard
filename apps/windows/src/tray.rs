@@ -18,8 +18,8 @@ use tauri::{
 const ID: &str = "bard";
 /// The window of the small player.
 pub const PLAYER: &str = "tray";
-/// Its size, before Windows' scaling.
-const SIZE: (f64, f64) = (340.0, 324.0);
+/// Its size, before Windows' scaling: a square, as most covers are.
+const SIZE: (f64, f64) = (340.0, 340.0);
 /// Between it and the icon, and the edges of the screen.
 const GAP: i32 = 8;
 /// A click on the icon takes the focus away from the player first, which closes it: the same click doesn't open it again.
