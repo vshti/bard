@@ -17,6 +17,7 @@
     settings,
     type Settings,
   } from '../stores/app';
+  import LibraryHead from '../components/LibraryHead.svelte';
   import { isIOSWeb } from '../../platform/web/ios';
 
   // Plan 1.2 Task 12 (H3, L11): in-progress and failed downloads from the
@@ -130,7 +131,7 @@
 </script>
 
 <main class="downloads-screen">
-  <h1>Downloads</h1>
+  <LibraryHead current="downloads" title="Downloads" />
 
   <p class="dl-total">{totalLabel()}</p>
   {#if ios}

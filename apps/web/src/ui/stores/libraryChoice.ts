@@ -5,4 +5,6 @@ import { EVERYTHING, LIBRARY_ORDER, parseSort, sortText, type LibraryChoice, typ
 import { persistedStore } from './playerPrefs';
 
 export const libraryChoice: Writable<LibraryChoice> = writable(EVERYTHING);
+/** What is typed there. It goes with the page; the search from anywhere can bring one. */
+export const librarySearch: Writable<string> = writable('');
 export const librarySort: Writable<LibrarySort> = persistedStore<LibrarySort>(LIBRARY_SORT_KEY, LIBRARY_ORDER, parseSort, sortText);

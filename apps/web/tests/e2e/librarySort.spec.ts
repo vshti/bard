@@ -82,7 +82,10 @@ test('the chips count together, and Series shows those with a book that fits', a
   expect(await titles(page)).toEqual(['Salt and Starlight']);
   await page.getByRole('button', { name: 'Not started', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Finished', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'Series', exact: true }).click();
+  // On a phone Series is a part of the Library, not a chip.
+  const series = page.getByRole('button', { name: 'Series', exact: true });
+  if (test.info().project.name === 'phone') return expect(series).toHaveCount(0);
+  await series.click();
   await expect(status(page)).toHaveText('3 series');
 });
 

@@ -25,6 +25,7 @@
     book,
     shape = 'own',
     note = undefined,
+    chosen = null,
     onOpen,
     onMenu,
     onPressStart,
@@ -34,8 +35,10 @@
     shape?: 'own' | 'tall';
     /** Shown in place of its status. */
     note?: string;
+    /** Whether it is among the chosen ones; null while none are being chosen. */
+    chosen?: boolean | null;
     onOpen: (book: Book) => void;
-    onMenu: (book: Book, el?: HTMLElement) => void;
+    onMenu: (book: Book, el?: HTMLElement, byTouch?: boolean) => void;
     onPressStart: (book: Book) => void;
     onPressEnd: () => void;
   } = $props();
@@ -66,17 +69,17 @@
   });
 </script>
 
-<div class="tile-cell" style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}>
+<div class={['tile-cell', chosen !== null && 'choosing', chosen && 'chosen']} style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}>
 <button
   class="tile"
   bind:this={tileEl}
   onclick={(e) => {
-    growFrom(e.currentTarget.querySelector('.cover'));
+    if (chosen === null) growFrom(e.currentTarget.querySelector('.cover'));
     onOpen(book);
   }}
   oncontextmenu={(e) => {
     e.preventDefault();
-    onMenu(book, tileEl ?? undefined);
+    onMenu(book, tileEl ?? undefined, 'pointerType' in e && e.pointerType === 'touch');
   }}
   onmousedown={() => onPressStart(book)}
   onmouseup={onPressEnd}
@@ -84,6 +87,7 @@
   ontouchstart={() => onPressStart(book)}
   ontouchend={onPressEnd}
   ontouchmove={onPressEnd}
+  aria-pressed={chosen ?? undefined}
   aria-label={`${book.title}, ${note ? `${note}, ` : ''}${caption}${!$platformHas.downloads ? '' : downloaded ? ', downloaded' : ebook ? '' : ', streaming'}${$syncSigns[book.id] ? `, ${$syncSigns[book.id]!.text}` : ''}`}
 >
   <CoverArt bookId={book.id} title={book.title} {shape} {ebook} class="cover">
@@ -97,7 +101,8 @@
       <span class="tile-line" aria-hidden="true"><span style:width={`${(pct * 100).toFixed(1)}%`}></span></span>
     {/if}
     <HardcoverMark bookId={book.id} silent class="tile-mark" />
-    {#if badge}
+    {#if chosen !== null}<span class="tile-check" aria-hidden="true">{#if chosen}<Icon name="check" size={16} />{/if}</span>{/if}
+    {#if badge && chosen === null}
       <span
         class={['status', `status-${badge.cls}`]}
         style={badge.pct !== undefined ? `--dl: ${badge.pct * 3.6}deg` : undefined}
@@ -107,6 +112,6 @@
   <span class="tile-title">{book.title}</span>
   <span class="tile-sub">{note || caption}</span>
 </button>
-  <!-- Plan 10: what a long press and a right click open, in sight. -->
+  <!-- Plan 10: what a right click opens, in sight. -->
   <span class="tile-end"><button class="tile-more" aria-label={`Actions for ${book.title}`} aria-haspopup="dialog" onclick={(e) => onMenu(book, e.currentTarget)}><Icon name="more" size={18} /></button></span>
 </div>

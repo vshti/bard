@@ -451,7 +451,7 @@ describe('pull to refresh', () => {
     expect(refreshes()).toHaveBeenCalledTimes(2);
   });
 
-  it('a long-press still opens the menu, and a pull from there on does not refresh', async () => {
+  it('a long press selects the book, and a pull from there on does not refresh', async () => {
     vi.useFakeTimers();
     try {
       render(LibraryScreen, { mode: 'library' });
@@ -460,7 +460,8 @@ describe('pull to refresh', () => {
       fire(tile, 'pointerdown', 200);
       await fireEvent.touchStart(tile);
       await vi.advanceTimersByTimeAsync(600);
-      expect(screen.getByRole('dialog', { name: 'Book 1 - Frost' })).toBeInTheDocument();
+      expect(tile).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('dialog')).toBeNull();
       fire(tile, 'pointermove', 300);
       fire(tile, 'pointerup', 300);
       await tick();
