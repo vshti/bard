@@ -36,7 +36,7 @@ test('reads its own text, drops what is malformed, and leaves a newer one alone'
 
 test('without a choice of its own a book has what Settings says', () => {
   const usual = { skipSilence: true, volumeBoost: false };
-  expect(effectsOf(undefined, usual)).toEqual(usual);
-  expect(effectsOf({ skipSilence: false }, usual)).toEqual({ skipSilence: false, volumeBoost: false });
+  expect(effectsOf(undefined, usual)).toEqual({ ...usual, calmLoud: false });
+  expect(effectsOf({ skipSilence: false, calmLoud: true }, usual)).toEqual({ skipSilence: false, volumeBoost: false, calmLoud: true });
   expect([speedStep(1.25), speedStep(9), speedStep(0)]).toEqual([1.3, 3, 0.5]);
 });

@@ -42,6 +42,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
     private var target = Spot(0, 0)
     private var sounded = false
     private var boost = false
+    private val calm = CalmProcessor()
 
     override var uneven = emptyMap<String, Uneven>()
 
@@ -64,7 +65,7 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
             .setTargetBufferBytes(MOST_BYTES_AHEAD)
             .build()
         val speech = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build()
-        player = ExoPlayer.Builder(context)
+        player = ExoPlayer.Builder(context, CalmRenderers(context, calm))
             .setMediaSourceFactory(sources)
             .setLoadControl(ahead)
             .setAudioAttributes(speech, /* handleAudioFocus= */ true)
@@ -206,7 +207,8 @@ class ExoEngine(context: Context, drive: DataSource.Factory) : Engine, Player.Li
             player.setHandleAudioBecomingNoisy(value)
         }
 
-    override fun setEffects(skipSilence: Boolean, volumeBoost: Boolean) {
+    override fun setEffects(skipSilence: Boolean, volumeBoost: Boolean, calmLoud: Boolean) {
+        calm.on = calmLoud
         player.skipSilenceEnabled = skipSilence
         boost = volumeBoost
         boostOrNot()

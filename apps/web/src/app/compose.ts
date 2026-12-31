@@ -80,6 +80,7 @@ import {
   hiddenBooks,
   settledProblems,
   upNext as upNextList,
+  bookEdges,
   readingsBefore,
   resetDone,
   bookSounds,
@@ -124,7 +125,10 @@ import { ReadingsStore } from '../core/sync/readingsStore';
 import { NO_READINGS } from '../core/library/readings';
 import { dropUpNext, NOTHING_NEXT } from '../core/library/upNext';
 import { createKeepCurrent } from './keepCurrent';
+import { EdgeStore } from '../core/sync/edgeStore';
+import { edgesOf, NO_EDGES } from '../core/library/edges';
 import { SoundStore } from '../core/sync/soundStore';
+import type { Effects } from '../core/library/bookSound';
 import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
@@ -140,7 +144,7 @@ const SHOW_MS = 30_000;
 
 /** Player surface `bootstrap()` needs: platform player + effect toggles. */
 export type AppPlayer = PlatformPlayer & {
-  setEffects?: (e: { skipSilence: boolean; volumeBoost: boolean }) => void;
+  setEffects?: (e: Effects) => void;
 };
 
 /**
@@ -345,6 +349,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
   });
   replaceDisposer('sound', sound.stop);
+  const edges = new EdgeStore({ remote, local, now: deps.now });
+  bookEdges.set(NO_EDGES);
+  replaceDisposer('edges', edges.watch((all) => bookEdges.set(all)));
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -376,6 +383,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
     speedOf: (bookId) => sound.speedOf(bookId),
+    edgesOf: (bookId) => edgesOf(get(bookEdges), get(library), bookId),
     heldPage: (bookId) => heldPage(bookId, { local, sync, deviceName: device.name }),
     ...(platform.createHandover
       ? {
@@ -714,12 +722,13 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     readings,
     keepCurrent,
     sound,
+    edges,
     books,
     loadEdits,
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), stats.sync()]);
       // Large texts can take a while, and nothing else waits for them.
       void spoken.sync();
       books.retryCovers();
@@ -1156,6 +1165,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
+  await ctx.edges.load().catch((err: unknown) => console.warn('bard: could not read the openings and credits:', err));
   void ctx.explain?.load();
   void ctx.seriesBooks?.load().catch(() => {}); // asked again
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));

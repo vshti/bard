@@ -73,7 +73,7 @@ class Calls(
     fun setRate(data: JSONObject) = command { playback.setRate(Reader(data).number("rate")) }
     fun setVolume(data: JSONObject) = command { playback.setVolume(Reader(data).number("volume").toFloat()) }
     fun setEffects(data: JSONObject) =
-        command { Reader(data).run { playback.setEffects(flag("skipSilence"), flag("volumeBoost")) } }
+        command { Reader(data).run { playback.setEffects(flag("skipSilence"), flag("volumeBoost"), flag("calmLoud")) } }
     fun setSleep(data: JSONObject) = command { playback.setSleep(Reader(data).orNull("sleep") { sleep(it) }) }
 
     /** Plan 6.2: once, and only to the page that has the screen. */

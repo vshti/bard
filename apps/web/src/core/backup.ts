@@ -34,6 +34,8 @@ const UP_NEXT_FILE = 'upNext.json';
 const READINGS_FILE = 'readings.json';
 /** What a book sounds like: `{ books: { <id>: { <choice>: { at, to } } } }`. */
 const SOUND_FILE = 'sound.json';
+/** The openings and credits that are left out: `{ books: { <id>: { <which>: { at, to } } } }`. */
+const EDGES_FILE = 'edges.json';
 const EDIT_COVERS = 'edit-covers/';
 
 /** Not what Bard makes anew from the books, nor the notes that a font was removed. The text of audiobooks would make it many times as large. */
@@ -202,7 +204,7 @@ export function joined(name: string, kept: string, there: string | null, { here,
     return changed(JSON.stringify(mergeHidden(now ?? NONE_HIDDEN, old)), JSON.stringify(now ?? NONE_HIDDEN));
   }
 
-  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === SETTLED_FILE) return isNewer(kept) ? null : laterWords(kept, there);
+  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE || name === SETTLED_FILE) return isNewer(kept) ? null : laterWords(kept, there);
 
   if (name === 'overrides.json') {
     const [old, now] = [overrides(kept), overrides(there)];
@@ -271,7 +273,7 @@ const some = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 export function toldOf(names: Iterable<string>): string[] {
   const books = { progress: new Set<string>(), bookmarks: new Set<string>(), edits: new Set<string>(), hardcover: new Set<string>(), explain: new Set<string>() };
   let fonts = 0;
-  let [stats, hidden, upNext, readings, sound, settings, other] = [false, false, false, false, false, false, false];
+  let [stats, hidden, upNext, readings, sound, edges, settings, other] = [false, false, false, false, false, false, false, false];
   for (const name of names) {
     const folder = name.slice(0, name.indexOf('/') + 1);
     // `<book>!details`, `<book>!audio`, and `<book>-<time>.jpg` of a picture.
@@ -287,6 +289,7 @@ export function toldOf(names: Iterable<string>): string[] {
     else if (name === UP_NEXT_FILE) upNext = true;
     else if (name === READINGS_FILE) readings = true;
     else if (name === SOUND_FILE) sound = true;
+    else if (name === EDGES_FILE) edges = true;
     else if (name === SETTINGS_FILE) settings = true;
     else other = true;
   }
@@ -301,6 +304,7 @@ export function toldOf(names: Iterable<string>): string[] {
     ...of('Explanations in', books.explain),
     ...(upNext ? ['Up next'] : []),
     ...(sound ? ['Sound settings of single books'] : []),
+    ...(edges ? ['Openings and credits to skip'] : []),
     ...(hidden ? ['Hidden books'] : []),
     ...(fonts > 0 ? [some(fonts, 'font file')] : []),
     ...(settings ? ['Settings and library folders'] : []),

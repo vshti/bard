@@ -42,13 +42,13 @@
   );
   const sleepOn = $derived(st?.sleepRemainingMs != null || st?.sleep?.kind === 'endOfChapter');
 
-  // Fix F5: highlighted when the volume isn't 100% or Boost is on (spec).
+  // Fix F5: highlighted when the volume isn't 100% or a switch in it is on (spec).
   const canSetVolume = $derived(ctx?.controller.canSetVolume ?? false);
   const volume = $derived.by(() => {
     void $volumeRev;
     return ctx?.controller.volume ?? 1;
   });
-  const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost);
+  const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost || $effectsNow.calmLoud);
   const volumeLabel = $derived(canSetVolume ? `${Math.round(volume * 100)}%` : 'Volume');
 
   function open(kind: 'speed' | 'sleep' | 'volume' | 'said', el: HTMLElement): void {

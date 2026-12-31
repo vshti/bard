@@ -11,7 +11,7 @@ const SEND_AFTER_MS = 1500;
 export interface BookSound {
   /** Reads what this device has. Rejects when storage fails. */
   load(): Promise<void>;
-  choose(bookId: string, choices: Pick<OwnSound, 'skipSilence' | 'volumeBoost'>): void;
+  choose(bookId: string, choices: Pick<OwnSound, 'skipSilence' | 'volumeBoost' | 'calmLoud'>): void;
   /** The book whose page is open and has a voice; null without one. */
   readAlong(bookId: string | null): void;
   /** For listening, or while its page is open for reading along. Null: that of its place. */
