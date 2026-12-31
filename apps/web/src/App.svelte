@@ -74,8 +74,9 @@ const NAV_ITEMS: Array<{ href: string; name: Route['name']; label: string; icon:
 /** The entry of the menu that a screen belongs to. */
 const menuName = (r: Route): Route['name'] => (r.name === 'folders' || r.name === 'hidden' ? 'settings' : r.name);
 
-/** Plan 10: the phone has no entry for these two; they are the Library's. */
-const tabName = (r: Route): Route['name'] => (r.name === 'finished' || r.name === 'series' ? 'library' : menuName(r));
+/** The phone has no entry for these; they are the Library's. */
+const OF_LIBRARY: ReadonlyArray<Route['name']> = ['finished', 'series', 'downloads'];
+const tabName = (r: Route): Route['name'] => (OF_LIBRARY.includes(r.name) ? 'library' : menuName(r));
 
 const { phase } = playerLayer;
 

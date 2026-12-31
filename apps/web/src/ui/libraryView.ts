@@ -100,6 +100,54 @@ export function seriesCountText(summary: { bookCount: number; childCount: number
   return summary.childCount > 0 ? `${books} · ${summary.childCount} series` : books;
 }
 
+export interface SeriesProgress {
+  total: number;
+  finished: number;
+  /** The one to go on with: one that was begun, else the first that isn't finished. Missing when all are. */
+  current?: Book;
+  /** Its number among them, from 1. */
+  at: number;
+  begun: boolean;
+  /** 0 to 1, each book counting the same. */
+  part: number;
+  /** What is left to hear; null while a length isn't known, or when there is something to read. */
+  leftMs: number | null;
+}
+
+/** Where the listener is in a series, with the series inside it. */
+export function seriesProgress(state: Pick<LibraryState, 'library' | 'index' | 'progress'>, seriesId: string): SeriesProgress {
+  const books = allSeriesBooks(state.library, seriesId);
+  const open = books.filter((b) => !state.progress[b.id]?.finished);
+  const current = open.find((b) => isBegun(state.progress[b.id])) ?? open[0];
+  let part = books.length - open.length;
+  let leftMs: number | null = 0;
+  for (const book of open) {
+    const rec = state.progress[book.id];
+    const { ms, totalMs } = rec ? progressOf(state.index[book.id], rec) : { ms: 0, totalMs: bookTotalMs(state, book.id) };
+    if (totalMs > 0) part += Math.min(1, Math.max(0, ms / totalMs));
+    leftMs = leftMs === null || isEbook(book) || totalMs <= 0 ? null : leftMs + Math.max(0, totalMs - ms);
+  }
+  return {
+    total: books.length,
+    finished: books.length - open.length,
+    current,
+    at: current ? books.indexOf(current) + 1 : books.length,
+    begun: books.some((b) => isBegun(state.progress[b.id])),
+    part: books.length > 0 ? part / books.length : 0,
+    leftMs,
+  };
+}
+
+/** "Book 2 of 3, 19h left", "4 books, not started" or "Finished, 2 books". */
+export function seriesProgressText(p: SeriesProgress): string {
+  const count = `${p.total} ${p.total === 1 ? 'book' : 'books'}`;
+  if (p.total > 0 && !p.current) return `Finished, ${count}`;
+  if (!p.begun) return `${count}, not started`;
+  // Of many hours the minutes say nothing.
+  const left = p.leftMs === null ? '' : p.leftMs >= 36_000_000 ? `, ${Math.round(p.leftMs / 3_600_000)}h left` : `, ${formatLeft(p.leftMs)}`;
+  return `Book ${p.at} of ${p.total}${left}`;
+}
+
 /** Plan 4.1 Task 7: the books of a library folder by their kind: "42 audiobooks · 31 ebooks, 29 with narration". */
 export function folderCounts(state: Pick<LibraryState, 'library' | 'index'>, bookIds: string[]): string {
   const ebooks = bookIds.filter((id) => state.library.books[id]?.epub);

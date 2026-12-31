@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { coverLooks, coverUrls, library } from '../stores/app';
+  import { coverLooks, coverUrls, indexEntries, library, progressByBook, shownLibrary } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { ownShape } from '../coverLook';
+  import { seriesProgress, seriesProgressText } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
 
@@ -11,6 +12,7 @@
     title,
     countText,
     coverBookId = undefined,
+    rows = false,
     /** Task 16: long-press / right-click opens the series book menu. */
     onMenu = undefined,
   }: {
@@ -20,6 +22,8 @@
     countText: string;
     /** The book whose cover the series shows. */
     coverBookId?: string;
+    /** One line of a list, which says how far the listener is. */
+    rows?: boolean;
     onMenu?: (id: string, el?: HTMLElement) => void;
   } = $props();
 
@@ -27,6 +31,8 @@
   const ebook = $derived(!!coverBook && isEbook(coverBook));
   /** The stack has the shape of the cover on it. */
   const shape = $derived(ownShape(coverBookId ? $coverLooks[coverBookId] : null, ebook));
+
+  const progress = $derived(rows ? seriesProgress({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook }, id) : null);
 
   let tileEl = $state<HTMLElement | null>(null);
 
@@ -62,9 +68,25 @@
   }
 </script>
 
-<div class="tile-cell" style:--shape={shape.toFixed(4)}>
+{#snippet more()}
+  <button class="tile-more" aria-label={`Actions for ${title}`} aria-haspopup="dialog" onclick={(e) => onMenu?.(id, e.currentTarget)}><Icon name="more" size={18} /></button>
+{/snippet}
+
+{#snippet stack()}
+  <span class="cover stack own" aria-hidden="true">
+    <span class="stack-back"></span>
+    <span class="stack-mid"></span>
+    {#if coverBookId && $coverUrls[coverBookId]}
+      <CoverArt bookId={coverBookId} {title} {ebook} class="stack-front" />
+    {:else}
+      <span class="stack-front"></span>
+    {/if}
+  </span>
+{/snippet}
+
+<div class={rows ? 'series-line' : 'tile-cell'} style:--shape={shape.toFixed(4)}>
 <button
-  class="tile series-tile"
+  class={rows ? 'series-line-open' : 'tile series-tile'}
   bind:this={tileEl}
   onclick={open}
   oncontextmenu={(e) => {
@@ -79,18 +101,19 @@
   ontouchmove={pressEnd}
   aria-label={`Open series ${title}`}
 >
-  <span class="cover stack own" aria-hidden="true">
-    <span class="stack-back"></span>
-    <span class="stack-mid"></span>
-    {#if coverBookId && $coverUrls[coverBookId]}
-      <CoverArt bookId={coverBookId} {title} {ebook} class="stack-front" />
-    {:else}
-      <span class="stack-front"></span>
-    {/if}
-  </span>
-  <span class="tile-title">{title}</span>
-  <span class="tile-sub">{countText}</span>
+  {#if progress}
+    <span class="series-line-cover">{@render stack()}</span>
+    <span class="series-line-text">
+      <span class="tile-title">{title}</span>
+      <span class="tile-sub">{seriesProgressText(progress)}</span>
+      {#if progress.begun && progress.current}<span class="hero-line" aria-hidden="true"><span style:width={`${(progress.part * 100).toFixed(1)}%`}></span></span>{/if}
+    </span>
+  {:else}
+    {@render stack()}
+    <span class="tile-title">{title}</span>
+    <span class="tile-sub">{countText}</span>
+  {/if}
 </button>
   <!-- Plan 10: what a long press and a right click open, in sight. -->
-  <span class="tile-end"><button class="tile-more" aria-label={`Actions for ${title}`} aria-haspopup="dialog" onclick={(e) => onMenu?.(id, e.currentTarget)}><Icon name="more" size={18} /></button></span>
+  {#if rows}{@render more()}{:else}<span class="tile-end">{@render more()}</span>{/if}
 </div>

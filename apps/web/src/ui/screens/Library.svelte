@@ -37,6 +37,7 @@ import {
   type ReadingStatus,
 } from '../libraryChoice';
 import { libraryChoice, librarySort } from '../stores/libraryChoice';
+import { isWide } from '../stores/layout';
 import { saidOf } from '../bookFacts';
 import { homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
@@ -44,6 +45,7 @@ import Hero from '../components/Hero.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
 import HomeShelf from '../components/HomeShelf.svelte';
 import PullToRefresh from '../components/PullToRefresh.svelte';
+import LibraryHead from '../components/LibraryHead.svelte';
 import LibrarySheet from '../components/LibrarySheet.svelte';
 import Icon from '../icons/Icon.svelte';
 
@@ -108,11 +110,14 @@ const libState = $derived({
   tags,
 } satisfies ChoiceState);
 const offers = $derived(offered(libState, chosen));
+/** On a phone the series have a tab of their own, right above. */
+const seriesApart = $derived(mode !== 'home' && !$isWide);
 /** What there is no button for doesn't count: with one kind of book there is nothing to choose. */
 const choice = $derived<LibraryChoice>({
   ...chosen,
   kind: chosen.kind && offers.kinds.includes(chosen.kind) ? chosen.kind : null,
   downloaded: chosen.downloaded && $platformHas.downloads,
+  series: chosen.series && !seriesApart,
 });
 const filtered = $derived(isFiltered(choice));
 const isHome = $derived(mode === 'home');
@@ -271,7 +276,7 @@ async function forget(id: string): Promise<void> {
       {#each cont ? shelves.slice(1) : shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
       <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
-      {#if !isHome}<h1>{mode === 'finished' ? 'Finished' : 'Library'}</h1>{/if}
+      {#if !isHome}<LibraryHead current="books" title={mode === 'finished' ? 'Finished' : 'Library'} />{/if}
       <div class="search-row">
         <label class="visually-hidden" for="library-search">Search books</label>
         <input id="library-search" class="search" type="search" placeholder="Search title, author, series" bind:value={query} />
@@ -287,7 +292,7 @@ async function forget(id: string): Promise<void> {
           {@render chip(STATUSES[status], choice.status === status, () => choose({ ...choice, status: choice.status === status ? null : status }))}
         {/each}
         {#if $platformHas.downloads}{@render chip('Downloaded', choice.downloaded, () => choose({ ...choice, downloaded: !choice.downloaded }))}{/if}
-        {@render chip('Series', choice.series, () => choose({ ...choice, series: !choice.series }))}
+        {#if !seriesApart}{@render chip('Series', choice.series, () => choose({ ...choice, series: !choice.series }))}{/if}
       </div>
       {#if filtered || sortName}
         <div class="library-chosen">
