@@ -210,7 +210,7 @@
               <span class="look-name">Brightness</span>
               <input class="look-range" type="range" min="0" max="100" value={Math.round(($brightness ?? ownLevel) * 100)} oninput={(e) => setLevel(Number(e.currentTarget.value) / 100)} />
             </label>
-            {#if hasSlide}<Switch name="Slide on the left for brightness" on={$slidesBrightness} disabled={!isPaged} onChange={setSlidesBrightness} />{/if}
+            {#if hasSlide}<Switch name="Slide at the sides for brightness" on={$slidesBrightness} disabled={!isPaged} onChange={setSlidesBrightness} />{/if}
             {#if $brightness !== null}<button class="look-wide" onclick={() => brightness.set(null)}>Back to the screen's own brightness</button>{/if}
           {/if}
           {#if canKeepAwake}{@render toggle('Keep the screen on', 'awake')}{/if}

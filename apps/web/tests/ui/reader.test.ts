@@ -857,7 +857,7 @@ it('a second try to get to a chapter has a way back too', async () => {
   await vi.waitFor(() => screen.getByRole('button', { name: /^Back to page/ }));
 });
 
-describe('a finger that slides on the left', () => {
+describe('a finger that slides at the side', () => {
   const slide = (): Slide => view.listeners.onSlide as unknown as Slide;
   const veil = (): number => Number(document.querySelector<HTMLElement>('.reader-veil')?.style.opacity ?? 0);
   afterEach(() => brightness.set(null));
@@ -869,7 +869,9 @@ describe('a finger that slides on the left', () => {
     await vi.waitFor(() => expect(veil()).toBeCloseTo(0.28));
     slide().by(0.1);
     await vi.waitFor(() => expect(document.querySelector('.reader-veil')).toBeNull());
+    expect(document.querySelector('.reader-brightness')).not.toBeNull();
     slide().end();
+    await vi.waitFor(() => expect(document.querySelector('.reader-brightness')).toBeNull(), { timeout: 400 });
   });
 
   it('in the app sets the screen, from how bright it is now, and gives it back with the book', async () => {

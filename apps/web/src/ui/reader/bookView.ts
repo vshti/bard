@@ -71,7 +71,7 @@ export interface BookView {
   onMissing(cb: (chapter: number, error: unknown) => void): void;
   /** Two fingers or Ctrl and the wheel, on a quiet view only: how much larger, times what it was. */
   onZoom(cb: (factor: number) => void): void;
-  /** A finger slides up or down on the left side of a page. */
+  /** A finger slides up or down on the left or right side of a page. */
   onSlide(slide: Slide): void;
   destroy(): void;
 }
@@ -87,7 +87,7 @@ const HOLD_MOUSE_MS = 500;
 /** After the finger has lifted. */
 const CLICK_COMES_MS = 400;
 const HOLD_PX = 10;
-/** Where a finger slides for the brightness: at the left, and not where the system has gestures of its own. */
+/** Where a finger slides for the brightness: at the left or right, and not where the system has gestures of its own. */
 const SLIDE_SIDE = 0.2;
 const SLIDE_SIDE_MOST_PX = 160;
 const SLIDE_ENDS = 0.12;
@@ -110,7 +110,7 @@ export function zoneOf(x: number, width: number): Zone {
 
 /** Whether a touch there can become a slide, measured from the page's corner. */
 export const canSlideFrom = (x: number, y: number, width: number, height: number): boolean =>
-  x >= 0 && x < Math.min(width * SLIDE_SIDE, SLIDE_SIDE_MOST_PX) && y > height * SLIDE_ENDS && y < height * (1 - SLIDE_ENDS);
+  Math.min(x, width - x) >= 0 && Math.min(x, width - x) < Math.min(width * SLIDE_SIDE, SLIDE_SIDE_MOST_PX) && y > height * SLIDE_ENDS && y < height * (1 - SLIDE_ENDS);
 
 /**
  * `quiet`: a second view beside the first (a pinned page). It scrolls, whatever
@@ -405,7 +405,7 @@ export function createBookView(host: HTMLElement, opened: OpenedBook, opts: { lo
     finger = null;
     if (was?.slides) slide?.end();
   }
-  /** Up or down at the left, on pages only: a text that scrolls needs that movement itself. `corner`: where `on` lies in the window. */
+  /** Up or down at either side, on pages only: a text that scrolls needs that movement itself. `corner`: where `on` lies in the window. */
   function listenToSlides(on: Document, corner: () => { left: number; top: number }): void {
     const take = (e: Event): void => {
       if (e.cancelable) e.preventDefault();
