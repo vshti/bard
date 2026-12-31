@@ -14,6 +14,9 @@ struct Kept {
     /// It had room for text there.
     #[serde(default)]
     tall: bool,
+    /// It grew upwards to that.
+    #[serde(default)]
+    upwards: Option<bool>,
 }
 
 pub struct Pin {
@@ -33,8 +36,9 @@ impl Pin {
     }
 
     /// Of a pinned one that was moved or closed.
-    pub fn was_tall(&self) -> bool {
-        self.place().is_some() && self.kept.lock().unwrap().tall
+    pub fn shape(&self) -> (bool, Option<bool>) {
+        let kept = self.kept.lock().unwrap();
+        if kept.on { (kept.tall, kept.upwards) } else { (false, None) }
     }
 
     /// Only of a pinned one.
@@ -45,11 +49,11 @@ impl Pin {
 
     pub fn set(&self, on: bool) -> io::Result<()> {
         // It is pinned where it stands, not where it once was.
-        self.keep(Kept { on, at: None, tall: false })
+        self.keep(Kept { on, at: None, tall: false, upwards: None })
     }
 
-    pub fn moved_to(&self, at: (i32, i32), tall: bool) -> io::Result<()> {
-        if self.is_on() { self.keep(Kept { on: true, at: Some(at), tall }) } else { Ok(()) }
+    pub fn moved_to(&self, at: (i32, i32), (tall, upwards): (bool, Option<bool>)) -> io::Result<()> {
+        if self.is_on() { self.keep(Kept { on: true, at: Some(at), tall, upwards }) } else { Ok(()) }
     }
 
     fn keep(&self, new: Kept) -> io::Result<()> {
@@ -73,17 +77,17 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         let pin = || Pin::open(&folder);
         assert!(!pin().is_on());
-        pin().moved_to((1, 2), true).unwrap();
+        pin().moved_to((1, 2), (true, None)).unwrap();
         assert_eq!(pin().place(), None);
-        assert!(!pin().was_tall());
+        assert_eq!(pin().shape(), (false, None));
         pin().set(true).unwrap();
-        pin().moved_to((-300, 40), true).unwrap();
+        pin().moved_to((-300, 40), (true, Some(false))).unwrap();
         assert!(pin().is_on());
         assert_eq!(pin().place(), Some((-300, 40)));
-        assert!(pin().was_tall());
+        assert_eq!(pin().shape(), (true, Some(false)));
         // Of a Bard before there were two heights.
         fs::write(folder.join("small-player.json"), r#"{"on":true,"at":[5,6]}"#).unwrap();
-        assert_eq!((pin().place(), pin().was_tall()), (Some((5, 6)), false));
+        assert_eq!((pin().place(), pin().shape()), (Some((5, 6)), (false, None)));
         pin().set(false).unwrap();
         assert_eq!(pin().place(), None);
         fs::write(folder.join("small-player.json"), "no json").unwrap();

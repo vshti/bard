@@ -3,12 +3,12 @@
   // A low card over its dimmed cover, as the owner's picture of YouTube Music Desktop shows (2026-12-30): what is
   // open stands above, the controls always below. It grows for text and for a choice (`sizePlayer`). It goes when
   // anything else is clicked, unless it is pinned. The line at its left moves it.
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from '../../../ui/icons/Icon.svelte';
   import { formatClock } from '../../../ui/libraryView';
   import { placeholderTint, tintFromColors, tintOfBlob, type Tint } from '../../../ui/theme/coverTint';
   import type { SleepTimer } from '../../../core/player/rules';
-  import type { TrayAsk, TrayNow, TrayText } from '../../types';
+  import type { TrayAsk, TrayNow, TraySaid, TrayText } from '../../types';
   import type { Shell } from '../bridge';
   import { callBard } from './line';
 
@@ -76,15 +76,32 @@
     if (tall !== null) void shell.sizePlayer(tall).catch(() => {});
   });
 
+  // Asked again should Bard's page have started anew.
   const showsSaid = $derived(picks === 'said');
+  const lacksSaid = $derived(showsSaid && !now?.said);
   $effect(() => {
-    if (!showsSaid) return;
-    ask({ do: 'said', open: true });
-    return () => ask({ do: 'said', open: false });
+    if (lacksSaid) ask({ do: 'said', open: true });
+  });
+  $effect(() => {
+    if (showsSaid) return () => ask({ do: 'said', open: false });
+  });
+
+  /** Those it began with stay while it is open: nothing moves under the finger. After a jump it begins anew. */
+  let said = $state.raw<{ bookId: string; all: TraySaid['sentences'] }>({ bookId: '', all: [] });
+  $effect(() => {
+    const [id, open, all] = [bookId, showsSaid, now?.said?.sentences ?? []];
+    untrack(() => {
+      const old = open && said.bookId === id ? said.all : [];
+      if (!all.length) said = { bookId: id, all: old };
+      else {
+        const goesOn = old.length > 0 && all[0]!.index >= old[0]!.index && all[0]!.index <= old.at(-1)!.index + 1;
+        said = { bookId: id, all: goesOn ? [...old.filter((s) => s.index < all[0]!.index), ...all] : all };
+      }
+    });
   });
 
   /** The newest is at the end. Who looks further back is left there. */
-  const newest = $derived(now?.said?.sentences.at(-1)?.index);
+  const newest = $derived(said.all.at(-1)?.index);
   let atEnd = true;
   $effect(() => {
     if (!list) atEnd = true;
@@ -141,6 +158,8 @@
 
   function pick(a: TrayAsk): void {
     ask(a);
+    // At once, or it would be low for a moment until Bard answers.
+    if (a.do === 'text' && now) now = { ...now, text: a.show };
     void show(null);
   }
 
@@ -194,10 +213,10 @@
       <div class="pane">
         <h1>Just said</h1>
         <div class="sentences" bind:this={list} onscroll={(e) => (atEnd = e.currentTarget.scrollTop + e.currentTarget.clientHeight > e.currentTarget.scrollHeight - 24)}>
-          {#each now.said?.sentences ?? [] as { index, text } (index)}
+          {#each said.all as { index, text } (index)}
             <button class={{ saying: index === now.said?.saying }} aria-current={index === newest ? 'true' : undefined} disabled={now.locked} onclick={() => ask({ do: 'again', bookId, index })}>{text}</button>
           {:else}
-            <p>Getting the text…</p>
+            <p>{now.said?.failed ? 'The text needs a connection.' : 'Getting the text…'}</p>
           {/each}
         </div>
         <p class="note" role="status">{now.said?.mute ? "This sentence can't be played right now" : 'Tap a sentence to hear it again. The book waits.'}</p>

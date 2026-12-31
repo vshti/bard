@@ -280,6 +280,17 @@ it('shows the cover whole beside the title, and dimmed behind; a choice leaves t
   coverUrls.set({});
 });
 
+it('text that is turned on does not make it low first', async () => {
+  trayText.set('none');
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  render(TrayPlayer, { shell });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: /^Three lines/ }));
+  await screen.findByText('Line 5.');
+  expect(shell.sizePlayer.mock.calls).toEqual([[false], [true]]);
+});
+
 it('says again what was just said, also when it shows no text, and is still when that closes', async () => {
   trayText.set('none');
   reading.heard.mockReturnValue(narration);
@@ -290,6 +301,10 @@ it('says again what was just said, also when it shows no text, and is still when
   await fireEvent.click(button);
   expect((await screen.findByRole('button', { name: 'Line 20.' })).getAttribute('aria-current')).toBe('true');
   expect([...container.querySelectorAll('.sentences button')].map((b) => b.textContent)).toEqual([14, 15, 16, 17, 18, 19, 20].map((n) => `Line ${n}.`));
+  // It goes along, and what is there stays.
+  play({ bookMs: 21_500 });
+  await screen.findByRole('button', { name: 'Line 21.' });
+  expect(screen.getByRole('button', { name: 'Line 14.' })).toBeTruthy();
   sayAgain.say.mockRejectedValueOnce(new Error('offline'));
   await fireEvent.click(screen.getByRole('button', { name: 'Line 18.' }));
   expect(sayAgain.say).toHaveBeenCalledExactlyOnceWith(sentence(18));

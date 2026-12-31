@@ -15,10 +15,11 @@ const AGAIN_MS = 30_000;
 /** With those that were just said, up to the one that is read. */
 export interface TrayWords extends TrayLines {
   said: TraySaid['sentences'];
+  failed: boolean;
 }
 
 /** The words are on their way: the lines keep their room. */
-const COMING: TrayWords = { said: [], index: -1, before: '', now: '', after: '', part: 0 };
+const COMING: TrayWords = { said: [], failed: false, index: -1, before: '', now: '', after: '', part: 0 };
 
 type Ctx = Pick<AppContext, 'controller' | 'reading'>;
 
@@ -32,6 +33,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
     let fetching = false;
     let notBefore = -Infinity;
     let stopped = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
 
     function show(narration: Narration): void {
       const { partIndex, offsetMs } = controller.exactly();
@@ -41,13 +43,13 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       if (!s) return;
       if (!said) {
         // The last lines stay for the moment it takes, unless there is trouble.
-        if (!shown || now() < notBefore) set(COMING);
+        if (!shown || now() < notBefore) set({ ...COMING, failed: now() < notBefore });
         return;
       }
       shown = true;
       const part = (offsetMs - s.beginMs) / Math.max(1, s.endMs - s.beginMs);
       const recent = Array.from({ length: BEHIND + 1 }, (_, i) => s.index - BEHIND + i).flatMap((index) => (words.get(index) ? [{ index, text: words.get(index)! }] : []));
-      set({ said: recent, index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
+      set({ said: recent, failed: false, index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
     }
 
     async function fetchFrom(narration: Narration, index: number): Promise<void> {
@@ -67,7 +69,11 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
           words = new Map([...words].filter(([i]) => Math.abs(i - index) <= KEPT));
         }
       } catch {
-        if (id === bookId) notBefore = now() + AGAIN_MS;
+        if (id === bookId) {
+          notBefore = now() + AGAIN_MS;
+          // Of a paused book nothing else comes that would look again.
+          again = setTimeout(look, AGAIN_MS);
+        }
       } finally {
         fetching = false;
       }
@@ -92,6 +98,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
     });
     return () => {
       stopped = true;
+      clearTimeout(again);
       stop();
     };
   });

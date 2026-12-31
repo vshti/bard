@@ -42,12 +42,12 @@ export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAga
   return derived([trayBook, words, trayText, saidOpen, ctx.sayAgain.saying, mute, playerBackground], ([book, words, text, open, saying, mute, background]) => {
     if (!book) return null;
     const narrated = !!ctx.reading.heard(book.bookId);
-    const { said: sentences = [], ...lines } = words ?? {};
+    const { said: sentences = [], failed = false, ...lines } = words ?? {};
     return {
       ...book,
       text: narrated ? text : null,
       lines: words && text !== 'none' ? (lines as TrayLines) : null,
-      said: narrated && open ? { sentences, saying, mute } : null,
+      said: narrated && open ? { sentences, saying, mute, failed } : null,
       background,
     };
   });

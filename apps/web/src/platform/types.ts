@@ -277,6 +277,8 @@ export interface TraySaid {
   saying: number | null;
   /** The last one that was tapped can't be played. */
   mute: boolean;
+  /** The text couldn't be had; Bard tries again. */
+  failed: boolean;
 }
 /** Of a narrated ebook: the sentence that is read between its neighbours, that one alone, or no text. */
 export type TrayText = 'three' | 'one' | 'none';

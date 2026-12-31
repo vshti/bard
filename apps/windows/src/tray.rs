@@ -42,11 +42,15 @@ struct Closed(Mutex<Option<Instant>>);
 #[derive(Default)]
 struct Shape {
     tall: AtomicBool,
-    /// It grew upwards, and shrinks the same way. Not known of one that opened tall.
+    /// It grew upwards, and shrinks the same way. Not known of one that opened tall at the icon.
     upwards: Mutex<Option<bool>>,
 }
 
 impl Shape {
+    fn kept(&self) -> (bool, Option<bool>) {
+        (self.tall.load(Ordering::Relaxed), *self.upwards.lock().unwrap())
+    }
+
     fn size(&self, scale: f64) -> PhysicalSize<i32> {
         let more = if self.tall.load(Ordering::Relaxed) { MORE } else { 0.0 };
         PhysicalSize::new((SIZE.0 * scale) as i32, ((SIZE.1 + more) * scale) as i32)
@@ -76,8 +80,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .build()?;
     app.manage(book);
     app.manage(Closed::default());
-    let tall = app.state::<Pin>().was_tall();
-    app.manage(Shape { tall: tall.into(), upwards: Mutex::default() });
+    let (tall, upwards) = app.state::<Pin>().shape();
+    app.manage(Shape { tall: tall.into(), upwards: upwards.into() });
     TrayIconBuilder::with_id(ID)
         .icon(app.default_window_icon().expect("Bard's icon").clone())
         .tooltip("Bard")
@@ -159,12 +163,12 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
             window
         }
     };
-    *app.state::<Shape>().upwards.lock().unwrap() = None;
     if let Some(own) = pinned_place(app, &window)? {
         window.set_position(own.0)?;
         window.set_size(own.1)?;
         return present(window);
     }
+    *app.state::<Shape>().upwards.lock().unwrap() = None;
     let (at, size): (PhysicalPosition<i32>, PhysicalSize<i32>) = (icon.position.to_physical(1.0), icon.size.to_physical(1.0));
     let monitor = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?);
     if let Some(monitor) = monitor {
@@ -294,7 +298,7 @@ fn keep_place(player: &tauri::WebviewWindow) {
         return;
     }
     if let Ok(at) = player.outer_position()
-        && let Err(e) = player.state::<Pin>().moved_to((at.x, at.y), player.state::<Shape>().tall.load(Ordering::Relaxed))
+        && let Err(e) = player.state::<Pin>().moved_to((at.x, at.y), player.state::<Shape>().kept())
     {
         eprintln!("the small player's place isn't kept: {e}");
     }

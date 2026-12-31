@@ -354,8 +354,8 @@ const checks = {
       return { height: w.bottom - w.y, bottom: w.bottom };
     };
     const tall = await until('room for the lines', async () => {
-      const e = await edges();
-      return (await small.evaluate(() => innerHeight)) > 250 && e;
+      const has = (await small.evaluate(() => innerHeight)) > 250;
+      return has && (await edges());
     });
     await until('the next line', async () => (await line()) !== first, 30_000);
     await small.screenshot({ path: join(LOGS, 'lines.png') });
