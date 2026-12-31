@@ -293,6 +293,7 @@ test('tabbing into the controls shows them and keeps them', async ({ page }, inf
 
 test('the book menu opens next to its anchor', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'popover is desktop-only');
+  await page.setViewportSize({ width: 1280, height: 900 }); // room for the whole menu under the tile
   await gotoDemo(page, { hash: '#/library' });
   const tile = page.locator('.tile').first();
   await expect(tile).toBeVisible();
