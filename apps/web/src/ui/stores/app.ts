@@ -202,11 +202,11 @@ export function showDetails(bookId: string): void {
 }
 /** The book that was reset last, and its place before that, for the bar with Undo. `again`: it is read again, and that reading was kept with this `until`. */
 export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean; again?: number } | null> = writable(null);
-/** Plan 5: the book whose status is shown, and the status that is proposed. */
 /** The audiobook whose text is asked about: whether it is written down, and how far. */
 export const spokenOf: Writable<string | null> = writable(null);
 /** A line of an audiobook that is explained, or where the story was. Null inside: on its way. */
 export const spokenExplained: Writable<{ explaining: Explaining | null; isRecap: boolean; isMissing: boolean } | null> = writable(null);
+/** Plan 5: the book whose status is shown, and the status that is proposed. */
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);

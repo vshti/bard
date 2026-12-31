@@ -209,3 +209,19 @@ it('gives Explain the text as a book', async () => {
   expect(await it.files.text('0')).toContain('<p>First c1.</p><p>Second c1.</p>');
   expect(get(it.toc)).toEqual([{ title: 'One', place: { chapter: 0, unit: 0 } }]);
 });
+
+it('a text that was forgotten while it was on its way to Drive does not come back', async () => {
+  const pc = device({ scribe: new FakeScribe() });
+  let arrive = (): void => {};
+  const put = drive.put.getMockImplementation()!;
+  drive.put.mockImplementation(async (name, text) => {
+    await new Promise<void>((done) => (arrive = done));
+    return put(name, text);
+  });
+  await pc.writer!.add('c');
+  await vi.waitFor(() => expect(drive.put).toHaveBeenCalled());
+  await pc.writer!.forget('c');
+  arrive();
+  await vi.waitFor(() => expect(drive.del).toHaveBeenCalledTimes(2));
+  expect([...drive.files.keys()]).toEqual([]);
+});

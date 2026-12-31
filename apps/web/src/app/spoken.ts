@@ -224,8 +224,10 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     if (!mine) return changeList((l) => ({ ...l, unsent: l.unsent.filter((id) => id !== bookId) }));
     const { version } = await inTime(() => remote.put(nameOf(bookId), JSON.stringify(mine.text)), WRITE_LIMIT_MS);
     await inTurn(async () => {
+      // Forgotten while it was on its way.
+      if (get(queue).without.includes(bookId)) return remote.del(nameOf(bookId));
       const latest = await kept(bookId);
-      if (!latest) return; // forgotten meanwhile
+      if (!latest) return;
       await local.set(KEPT + bookId, { ...latest, version }).catch(() => {});
       await changeList((l) => ({ drive: { ...l.drive, [bookId]: version }, unsent: latest.text.updatedAt === mine.text.updatedAt ? l.unsent.filter((id) => id !== bookId) : l.unsent }));
     });

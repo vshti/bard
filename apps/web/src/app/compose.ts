@@ -712,7 +712,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync(), spoken.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      // Large texts can take a while, and nothing else waits for them.
+      void spoken.sync();
       books.retryCovers();
       showBackgrounds();
     },
