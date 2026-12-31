@@ -1942,9 +1942,13 @@ const CHECKS = {
         expect(back === start, `a page back from ${clock(on)} is ${clock(back)}, not ${clock(start)}`);
         const held = await turnPages('VOLUME_DOWN', 1, true);
         expect(held === on, `a slow press goes to ${clock(held)}, not one page on to ${clock(on)}`);
-        // An event counts from the EV_SYN after it.
-        const keyIs = async (value) => note(`${value ? 'down' : 'up'}: ${(await adb('emu', 'event', 'send', `EV_KEY:KEY_VOLUMEDOWN:${value}`, 'EV_SYN:0:0')).trim()}`);
         // Only a key of the machine itself repeats while it is down, as a button of a reader does.
+        const inputs = (await shell('su 0 getevent -pl')).split(/add device \d+: /).filter((of) => of.includes('KEY_VOLUMEDOWN'));
+        const [KEY, VOLUME_DOWN] = [1, 114];
+        const keyboard = inputs[0]?.split('\n')[0].trim();
+        expect(keyboard, 'no keyboard to hold a key of');
+        note(`keyboards: ${inputs.map((of) => of.split('\n').slice(0, 2).join(' ').trim()).join('; ')}`);
+        const keyIs = (value) => shell(`su 0 sh -c 'sendevent ${keyboard} ${KEY} ${VOLUME_DOWN} ${value}; sendevent ${keyboard} 0 0 0'`);
         await keyIs(1);
         await sleep(4 * SECOND);
         await keyIs(0);
