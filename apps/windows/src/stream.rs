@@ -160,7 +160,7 @@ impl Streams {
     }
 
     /// Bytes `from` to `to` of a file in Drive, and how long Drive says the file is.
-    async fn bytes(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
+    pub async fn bytes(&self, id: &str, from: u64, to: u64) -> Result<(Vec<u8>, Option<u64>), No> {
         if let Some(path) = self.downloads.get().and_then(|d| d.file(id))
             && let Some(here) = from_disk(&path, from, to).await
         {
