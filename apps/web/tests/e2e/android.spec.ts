@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { BardPlugin } from '../../src/platform/capacitor/bridge';
 import type { PagePhone } from './androidPage';
 import { dragBy, openBook, playerSettled, wakePhone } from './helpers';
+import { openEbook, pageText, showBars, still } from './readerHelpers';
 
 declare const phone: PagePhone;
 
@@ -13,16 +14,16 @@ declare const phone: PagePhone;
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'mayWrite', 'putHandoff', 'putProgress',
   'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys', 'screenLight', 'setScreenLight',
-  'putLastBooks', 'addPlayButton', 'version', 'checkUpdate', 'loadUpdate', 'installUpdate', 'sharedFiles', 'readShared', 'dropShared',
+  'along', 'setTells', 'callPhone', 'leavePhone', 'askPhone', 'allowPaired', 'openAndroid', 'putLastBooks', 'addPlayButton', 'version', 'checkUpdate', 'loadUpdate', 'installUpdate', 'sharedFiles', 'readShared', 'dropShared',
 ];
 
 /** What Android puts into the page before the app runs. */
-async function installPhone(page: Page, signedIn: boolean): Promise<void> {
+async function installPhone(page: Page, signedIn: boolean, ebooks = false): Promise<void> {
   await page.addInitScript(
-    ({ methods, signedIn }) => {
+    ({ methods, signedIn, ebooks }) => {
       const w = window as unknown as Record<string, unknown>;
       const ready = import(/* @vite-ignore */ `${location.origin}/tests/e2e/androidPage.ts`)
-        .then((m: typeof import('./androidPage')) => m.startPhone(signedIn))
+        .then((m: typeof import('./androidPage')) => m.startPhone(signedIn, ebooks))
         .then((started) => (w.phone = started));
       const call = async (_plugin: string, method: string, ...args: unknown[]) =>
         ((await ready).bard as unknown as Record<string, (...a: unknown[]) => unknown>)[method]!(...args);
@@ -40,7 +41,7 @@ async function installPhone(page: Page, signedIn: boolean): Promise<void> {
         return url.startsWith('http://10.0.2.2:') ? (await ready).request(url, init) : real(input, init);
       };
     },
-    { methods: METHODS, signedIn },
+    { methods: METHODS, signedIn, ebooks },
   );
 }
 
@@ -322,4 +323,50 @@ test('the play button goes into Quick Settings', async ({ page }) => {
   const row = page.locator('.set-dict', { hasText: 'Play button in Quick Settings' });
   await row.getByRole('button', { name: 'Add' }).click();
   await expect(row).toContainText('It is there.');
+});
+
+test('reading along: the paired phone reads aloud, and the page here turns by itself', async ({ page }) => {
+  await page.setViewportSize({ width: 674, height: 896 });
+  await page.addInitScript(() => localStorage.setItem('bard-e-ink', 'true'));
+  await installPhone(page, true, true);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ebooks', exact: true }).click();
+  await page.getByRole('button', { name: 'Use “Ebooks”' }).click();
+  await page.getByRole('button', { name: 'Go to library' }).click();
+  await page.evaluate(() => phone.bard.bluetooth.paired.push({ address: '00:11', name: 'Galaxy S25' }));
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await page.getByRole('combobox', { name: 'Follow my phone' }).selectOption('Galaxy S25');
+  await openEbook(page, 'Tidewater');
+  await expect.poll(() => page.evaluate(() => phone.bard.bluetooth.called)).toBe('00:11');
+  const says = (ms: number, plays = true, file = 1) =>
+    page.evaluate(({ ms, plays, file }) => phone.bard.phoneSays({ v: 1, book: 'demo-tidewater', file: `demo-tidewater!OEBPS/audio/${file}.wav`, ms, rate: 1, plays, sounds: plays, device: 'other', at: Date.now() }), { ms, plays, file });
+  await says(0);
+  await expect(page.getByText('The voice is on Galaxy S25')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pause narration' })).toBeVisible();
+  await still(page);
+  const first = await pageText(page);
+  await says(60_000);
+  await expect.poll(() => pageText(page)).not.toBe(first);
+  await says(2000, true, 2);
+  await still(page);
+  await expect.poll(() => pageText(page)).toContain('Fog');
+  await page.getByRole('button', { name: 'Pause narration' }).click();
+  expect(await page.evaluate(() => phone.bard.bluetooth.asked)).toEqual([{ do: 'pause' }]);
+  await says(2500, false, 2);
+  await expect(page.getByRole('button', { name: 'Play narration' })).toBeVisible();
+  // Turned on by hand, and the phone goes on: asked, not taken away.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await still(page);
+  const mine = await pageText(page);
+  await says(3000, true, 2);
+  await expect(page.getByText('Galaxy S25 is reading this book aloud')).toBeVisible();
+  expect(await pageText(page)).toBe(mine);
+  await page.getByRole('button', { name: 'Follow', exact: true }).click();
+  await expect.poll(() => pageText(page)).not.toBe(mine);
+  await showBars(page);
+  await page.getByRole('button', { name: 'Stop following' }).click();
+  await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Close book' }).click();
+  await expect.poll(() => page.evaluate(() => phone.bard.bluetooth.called)).toBeNull();
 });

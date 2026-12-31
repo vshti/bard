@@ -1,8 +1,10 @@
 package io.github.vshti.bard.bridge
 
+import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Resources
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
@@ -13,6 +15,7 @@ import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import com.getcapacitor.JSObject
@@ -25,6 +28,11 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
+import io.github.vshti.bard.along.Caller
+import io.github.vshti.bard.along.alongOf
+import io.github.vshti.bard.along.mayUsePaired
+import io.github.vshti.bard.along.reach
+import io.github.vshti.bard.along.setTells
 import io.github.vshti.bard.books.DownloadListener
 import io.github.vshti.bard.books.Downloads
 import io.github.vshti.bard.books.sharedDownloads
@@ -122,8 +130,17 @@ class BardPlugin : Plugin() {
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
 
+    private lateinit var caller: Caller
+    private lateinit var mayPair: ActivityResultLauncher<String>
+    private var allowing: PluginCall? = null
+
     override fun load() {
         val app = context.applicationContext
+        caller = Caller(scope) { screen.phone(it) }
+        mayPair = bridge.registerForActivityResult(RequestPermission()) { allowed ->
+            allowing?.resolve(JSObject().put("allowed", allowed))
+            allowing = null
+        }
         tokens = sharedTokens(app)
         googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
         webPanel = bridge.registerForActivityResult(StartActivityForResult()) {}
@@ -153,6 +170,7 @@ class BardPlugin : Plugin() {
             override fun onPageStarted(webView: WebView) {
                 pageKeys.on = false // until the new page asks
                 clips.stop()
+                caller.stop()
                 light(-1f)
                 screen.pageStarted()
             }
@@ -201,7 +219,10 @@ class BardPlugin : Plugin() {
         scope.launch(Dispatchers.IO) { downloads.resume() }
     }
 
-    override fun handleOnStop() = screen.stop(SystemClock.elapsedRealtime())
+    override fun handleOnStop() {
+        caller.stop() // the page calls again when it is back
+        screen.stop(SystemClock.elapsedRealtime())
+    }
 
     override fun handleOnDestroy() {
         downloads.remove(hearDownload)
@@ -272,6 +293,34 @@ class BardPlugin : Plugin() {
         }
     }
     @PluginMethod fun setPageKeys(call: PluginCall) = carryOut(call) { pageKeys.on = it.getBoolean("on") }
+
+    // ---- reading along with the phone
+
+    @PluginMethod fun along(call: PluginCall) = answer(call) { alongOf(context) }
+    @PluginMethod fun setTells(call: PluginCall) = carryOut(call) { setTells(context, it.getBoolean("on")) }
+    @PluginMethod fun callPhone(call: PluginCall) = carryOut(call) {
+        val address = it.getString("address")
+        if (screen.isFront) caller.start { reach(context, address) }
+    }
+    @PluginMethod fun leavePhone(call: PluginCall) = carryOut(call) { caller.stop() }
+    @PluginMethod fun askPhone(call: PluginCall) = answer(call) { JSONObject().put("asked", caller.ask(it)) }
+
+    /** Android asks once or twice, and says no by itself after that. */
+    @PluginMethod
+    fun allowPaired(call: PluginCall) {
+        if (mayUsePaired(context) || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return call.resolve(JSObject().put("allowed", true))
+        allowing?.resolve(JSObject().put("allowed", false))
+        allowing = call
+        mayPair.launch(BLUETOOTH_CONNECT)
+    }
+
+    /** `what`: `bluetooth`, or `app` for what Bard may do. */
+    @PluginMethod fun openAndroid(call: PluginCall) = carryOut(call) {
+        activity.startActivity(
+            if (it.getString("what") == "bluetooth") Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+        )
+    }
 
     // ---- outside of Bard
 

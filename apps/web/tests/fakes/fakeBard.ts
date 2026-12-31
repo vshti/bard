@@ -8,7 +8,7 @@
  * One for each page, on the one `FakeNative` of the phone.
  */
 import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeHeard, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
-import type { PlayerState, UpdateTrouble } from '../../src/platform/types';
+import type { Along, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
 /** What is the phone's, and outlives a page. */
@@ -443,6 +443,39 @@ export class FakeBard implements BardPlugin {
   }
   async setScreenLight({ light }: { light: number }): Promise<void> {
     this.light = light;
+  }
+
+  /** Bluetooth, and what Android says when it is asked. */
+  readonly bluetooth: Along & { allows: boolean; called: string | null; asked: PhoneAsk[]; opened: string[] } = {
+    state: 'on', tells: false, paired: [], allows: true, called: null, asked: [], opened: [],
+  };
+  async along(): Promise<Along> {
+    const { state, tells, paired } = this.bluetooth;
+    return { state, tells, paired: state === 'on' ? copy(paired) : [] };
+  }
+  async setTells({ on }: { on: boolean }): Promise<void> {
+    this.bluetooth.tells = on;
+  }
+  async callPhone({ address }: { address: string }): Promise<void> {
+    this.bluetooth.called = address;
+  }
+  async leavePhone(): Promise<void> {
+    this.bluetooth.called = null;
+  }
+  async askPhone(what: PhoneAsk): Promise<{ asked: boolean }> {
+    this.bluetooth.asked.push(copy(what));
+    return { asked: this.bluetooth.called !== null };
+  }
+  async allowPaired(): Promise<{ allowed: boolean }> {
+    if (this.bluetooth.state === 'not-allowed' && this.bluetooth.allows) this.bluetooth.state = 'on';
+    return { allowed: this.bluetooth.state !== 'not-allowed' };
+  }
+  async openAndroid({ what }: { what: string }): Promise<void> {
+    this.bluetooth.opened.push(what);
+  }
+  /** The other phone says something, or is gone. */
+  phoneSays(said: PhoneSpeech | null): void {
+    this.event({ type: 'phone', said });
   }
 
   isSignedIn(): Promise<{ signedIn: boolean; adds: boolean }> {

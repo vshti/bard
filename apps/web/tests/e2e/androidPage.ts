@@ -4,7 +4,7 @@
  * server for that test only; no build has it.
  */
 import { FAKE_DRIVE_URL } from '../../src/dev/androidDemo';
-import { buildDemoTree, DEMO_AUDIO, DEMO_ROOT, type DemoAudio } from '../../src/dev/demoLibrary';
+import { buildDemoEbooks, buildDemoTree, DEMO_AUDIO, type DemoAudio } from '../../src/dev/demoLibrary';
 import { FakeDrive, MY_DRIVE_ID } from '../../src/dev/fakeDrive';
 import { FakeBard, newAccount } from '../fakes/fakeBard';
 import { FakeNative, SharedPlayer } from '../fakes/fakeNative';
@@ -22,7 +22,8 @@ Object.assign(globalThis, {
   },
 });
 
-export async function startPhone(signedIn: boolean) {
+/** `ebooks`: their folder lies beside that of the audiobooks. It takes a moment to make them. */
+export async function startPhone(signedIn: boolean, ebooks = false) {
   const audio = new Map<DemoAudio, Uint8Array>();
   for (const name of DEMO_AUDIO) audio.set(name, await bytesOf(`/demo/audio/${name}`));
   const cover = await bytesOf('/icons/icon-192.png');
@@ -30,8 +31,9 @@ export async function startPhone(signedIn: boolean) {
   const { tree, audioFor, coverHues, others } = buildDemoTree(sizes, () => cover.length);
   const bytes = new Map([...others, ...[...audioFor].map(([fileId, name]) => [fileId, audio.get(name)!] as const)]);
   for (const fileId of coverHues.keys()) bytes.set(fileId, cover);
-  const drive = new FakeDrive({ tree, bytes });
-  drive.getFileRecord(DEMO_ROOT)!.parents = ['root', MY_DRIVE_ID];
+  const trees = ebooks ? [tree, await buildDemoEbooks(bytes, async () => cover)] : [tree];
+  const drive = new FakeDrive({ tree: trees, bytes });
+  for (const { id } of trees) drive.getFileRecord(id)!.parents = ['root', MY_DRIVE_ID];
   const putAppData = (name: string, text: string): void => {
     if (drive.appData(name)) drive.writeAppData(name, text);
     else drive.addFile('appDataFolder', { name, text });

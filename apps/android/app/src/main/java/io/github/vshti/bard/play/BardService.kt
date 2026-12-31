@@ -40,6 +40,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.vshti.bard.R
+import io.github.vshti.bard.along.hostAlong
 import io.github.vshti.bard.books.sharedShelf
 import io.github.vshti.bard.bridge.MainActivity
 import io.github.vshti.bard.drive.DRIVE_BASE
@@ -109,6 +110,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
         painter = WidgetPainter(app, it).also(it::add)
         it.add(ShakeSensor(app, it))
         heardLog = HeardLog(File(app.noBackupFilesDir, "heard.jsonl"), it, PhoneClock).also(it::add)
+        hostAlong(app, it, MainScope())
     }
 }
 

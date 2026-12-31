@@ -21,8 +21,9 @@ import {
   TAP_HINT_KEY,
   TRAY_COVER_KEY,
   TRAY_TEXT_KEY,
+  VOICE_PHONE_KEY,
 } from '../../platform/web/storageKeys';
-import type { TrayText } from '../../platform/types';
+import type { PairedDevice, TrayText } from '../../platform/types';
 import { parseBedtime, USUAL_BEDTIME, type Bedtime } from '../../app/bedtime';
 
 export type ControlsMode = 'auto' | 'pin' | 'hide';
@@ -123,3 +124,13 @@ export const tapHintCount: Writable<number> = persistedStore<number>(TAP_HINT_KE
   const n = Number(raw);
   return Number.isInteger(n) && n >= 0 ? n : null;
 });
+function parsePhone(raw: string): PairedDevice | null {
+  try {
+    const { address, name } = JSON.parse(raw) as Partial<PairedDevice>;
+    return typeof address === 'string' && typeof name === 'string' ? { address, name } : null;
+  } catch {
+    return null;
+  }
+}
+/** The paired phone whose voice the page here goes along with. */
+export const voicePhone: Writable<PairedDevice | null> = persistedStore<PairedDevice | null>(VOICE_PHONE_KEY, null, parsePhone, (v) => (v ? JSON.stringify(v) : ''));
