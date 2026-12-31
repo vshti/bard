@@ -24,12 +24,17 @@ for (const from of ['menu', 'details'] as const) {
     const tile = page.getByRole('button', { name: new RegExp(`^${title},`) }).first();
     await tile.click({ button: 'right' });
     if (from === 'details') await page.getByRole('button', { name: /^(Details|Book details)$/ }).click();
+    if (from === 'details') await page.locator('.book-more').click();
     const reset = page.getByRole('button', { name: 'Reset progress' });
     await expect(reset).toBeInViewport({ ratio: 1 });
     await reset.click();
     const bar = page.locator('.moved-bar');
     await expect(bar).toContainText(`${title} is back to not started`);
     await expect(page.locator('.sheet')).toHaveCount(0);
+    if (from === 'details') {
+      await expect(page.locator('.book-place')).toContainText('Not started');
+      await page.goBack();
+    }
     await expect(tile).toHaveAccessibleName(/Not started/);
     await expect(tile.locator('.ring')).toHaveCount(0);
     const box = (await bar.boundingBox())!;

@@ -33,7 +33,7 @@
     pos = { top: result.top, left: result.left };
   }
 
-  $effect(() => (open ? openLayer(() => onClose?.()) : undefined));
+  $effect(() => (open ? openLayer(() => onClose?.(), true) : undefined));
   // A line that comes late, such as a download's size, must not push the last ones out of the window.
   $effect(() => {
     if (!panel || typeof ResizeObserver === 'undefined') return;
@@ -45,6 +45,7 @@
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
     if (e.key === 'Escape') {
+      e.preventDefault(); // or a sheet under it closes too
       e.stopPropagation();
       onClose?.();
     }

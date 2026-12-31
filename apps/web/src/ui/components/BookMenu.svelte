@@ -9,7 +9,6 @@
     controllerState,
     downloadStates,
     downloadedIds,
-    detailsOf,
     editingBookId,
     formatBytes,
     getAppContext,
@@ -17,6 +16,7 @@
     library,
     shownLibrary,
     openAndShow,
+    showDetails,
     platformHas,
     progressByBook,
     statusOf,
@@ -37,10 +37,8 @@
     finished = false,
     /** Plan 1.3 Task 7: open from the player — add the controls-mode rows. */
     playerControls = false,
-    /** Plan 10: these stand in the book's Details, below its Read or Play, and it stays open for most of them. */
-    inDetails = false,
-    /** What the reader says on Hardcover. */
-    status = '',
+    /** Of a book's own page, which has the most used ones in sight: the rest of them, or its downloads. */
+    only = undefined,
     canReset = true,
     canHide = true,
     /** Closes what this is in and then does it, where that takes more than closing. */
@@ -52,16 +50,14 @@
     downloaded?: boolean;
     finished?: boolean;
     playerControls?: boolean;
-    inDetails?: boolean;
-    status?: string;
+    only?: 'more' | 'download';
     canReset?: boolean;
     canHide?: boolean;
     onLeave?: (then: () => void) => void;
     onClose?: () => void;
   } = $props();
 
-  /** What it did shows in the Details themselves. */
-  const done = (): void => void (inDetails || onClose?.());
+  const done = (): void => onClose?.();
 
   /** Of an ebook, until Drive has said it: null. */
   let textBytes = $state<number | null>(null);
@@ -145,9 +141,9 @@
   }
   const edit = (id: string): Promise<void> => leave(() => editingBookId.set(id));
 
+  const details = (id: string): Promise<void> => leave(() => showDetails(id));
   /** Read before the menu goes, and its book with it. */
   const selectThese = (ids: string[]): Promise<void> => leave(() => select(ids));
-  const showDetails = (id: string): Promise<void> => leave(() => detailsOf.set(id));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
   let hideFailed = $state(false);
@@ -199,7 +195,9 @@
 </script>
 
 {#snippet finishItem()}
-  {#if finished}
+  {#if only}
+    <!-- In sight there. -->
+  {:else if finished}
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check-off" size={18} /></span>Mark unfinished</button>
   {:else}
     <button class="bm-item" onclick={() => void toggleFinished()}><span class="bm-icon"><Icon name="check" size={18} /></span>Mark finished</button>
@@ -207,6 +205,20 @@
   {#if book && canReset && isBegun($progressByBook[book.id])}
     <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="undo" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
     {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
+  {/if}
+{/snippet}
+
+{#snippet audioDownloadItems()}
+  {#if !$platformHas.downloads}
+    <!-- Plan 3.1: nothing can be kept here. -->
+  {:else if downloaded}
+    <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
+  {:else if dlState?.state === 'error'}
+    <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
+  {:else if dlState?.state === 'downloading'}
+    <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
+  {:else}
+    <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
   {/if}
 {/snippet}
 
@@ -235,9 +247,9 @@
 {/snippet}
 
 {#snippet editItem(id: string)}
-  {#if !inDetails}<button class="bm-item" onclick={() => void showDetails(id)}><span class="bm-icon"><Icon name="info" size={18} /></span>Details</button>{/if}
-  {#if getAppContext()?.hardcover}
-    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="status" size={18} /></span>Reading status{#if inDetails}{status ? `: ${status}` : ''}{:else} <HardcoverMark bookId={id} words class="bm-mark" />{/if}</button>
+  {#if !only}<button class="bm-item" onclick={() => void details(id)}><span class="bm-icon"><Icon name="info" size={18} /></span>Details</button>{/if}
+  {#if !only && getAppContext()?.hardcover}
+    <button class="bm-item" onclick={() => void showStatus(id)}><span class="bm-icon"><Icon name="status" size={18} /></span>Reading status <HardcoverMark bookId={id} words class="bm-mark" /></button>
   {/if}
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
@@ -252,7 +264,7 @@
 
 {#snippet selectItem(ids: string[])}
   <!-- A long press on a tile does the same. -->
-  {#if !playerControls && !inDetails}
+  {#if !playerControls && !only}
     <button class="bm-item" onclick={() => void selectThese(ids)}><span class="bm-icon"><Icon name="list" size={18} /></span>Select</button>
   {/if}
 {/snippet}
@@ -292,13 +304,15 @@
 
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
-  {#if book && isEbook(book)}
+  {#if book && only === 'download'}
+    {#if isEbook(book)}{@render downloadItems()}{:else}{@render audioDownloadItems()}{/if}
+  {:else if book && isEbook(book)}
     {#if !$indexEntries[book.id]?.ebook?.locked}
-      {#if $indexEntries[book.id]?.ebook?.narrated && !playerControls && !inDetails}
+      {#if $indexEntries[book.id]?.ebook?.narrated && !playerControls && !only}
         <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
       {/if}
-      {@render downloadItems()}
+      {#if !only}{@render downloadItems()}{/if}
       {@render finishItem()}
     {/if}
     {@render editItem(book.id)}
@@ -307,19 +321,7 @@
     {@render controlsItems()}
   {:else}
     {#if book}
-      {#if !$platformHas.downloads}
-        <!-- Plan 3.1: nothing can be kept here. -->
-      {:else if downloaded}
-        <button class="bm-item" onclick={() => void doRemoveDownload()}><span class="bm-icon"><Icon name="trash" size={18} /></span>Remove download</button>
-      {:else}
-        {#if dlState?.state === 'error'}
-          <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon" aria-hidden="true">!</span>Download failed · Retry</button>
-        {:else if dlState?.state === 'downloading'}
-          <button class="bm-item" disabled><span class="bm-icon"><Icon name="download" size={18} /></span>Downloading…</button>
-        {:else}
-          <button class="bm-item" onclick={() => doDownload()}><span class="bm-icon"><Icon name="download" size={18} /></span>Download ({formatBytes(bookBytes)})</button>
-        {/if}
-      {/if}
+      {#if !only}{@render audioDownloadItems()}{/if}
       {@render finishItem()}
       {@render editItem(book.id)}
       {@render selectItem([book.id])}

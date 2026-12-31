@@ -13,7 +13,7 @@
   // Plan 1.7 Task 4: dragged down it closes, by the same `onClose`.
   import { tick } from 'svelte';
   import { holdBackKey, panelDrag } from '../gestures/panelDrag';
-  import { openLayer } from '../openLayers';
+  import { isTopOverlay, openLayer } from '../openLayers';
   import { isWide } from '../stores/layout';
   import Icon from '../icons/Icon.svelte';
 
@@ -76,7 +76,7 @@
     };
   });
 
-  $effect(() => (open ? openLayer(close) : undefined));
+  $effect(() => (open ? openLayer(close, true) : undefined));
 
   function onKeydown(e: KeyboardEvent): void {
     if (!open) return;
@@ -84,6 +84,7 @@
       holdBackKey(e);
       return;
     }
+    if (e.defaultPrevented || !isTopOverlay(close)) return; // for the menu over it
     if (e.key === 'Escape') {
       // It only drops the character being composed. Safari marks that by 229 alone.
       if (e.isComposing || e.keyCode === 229) return;
