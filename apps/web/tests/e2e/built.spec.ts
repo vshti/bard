@@ -154,3 +154,54 @@ test('the service worker gives a sound out of the middle of an EPUB, stored and 
   expect(unpacked.went).toBeGreaterThan(0.2);
   expect(asked.map((a) => a.range)).toEqual([`bytes=${at}-${at + packed.length - 1}`]); // once, however often it jumps
 });
+
+test('"Calm loud scenes" turns a loud one down, and neither speech nor the policy minds', async ({ page }) => {
+  const reports: string[] = [];
+  page.on('console', (m) => /error|warning/.test(m.type()) && reports.push(m.text()));
+  page.on('pageerror', (e) => reports.push(e.message));
+  // What Bard loads, and that it loaded: Playwright doesn't see the request.
+  await page.addInitScript(() => {
+    const add = AudioWorklet.prototype.addModule;
+    AudioWorklet.prototype.addModule = function (src) {
+      return add.call(this, src).then(() => void Object.assign(window, { calmScript: String(src) }));
+    };
+    const source = AudioContext.prototype.createMediaElementSource;
+    AudioContext.prototype.createMediaElementSource = function (heard) {
+      Object.assign(window, { heard });
+      return source.call(this, heard);
+    };
+  });
+  await gotoDemo(page);
+  await openBook(page, 'The Lantern Road', { plays: false });
+  await page.getByRole('navigation', { name: 'Player options' }).getByRole('button', { name: 'Volume', exact: true }).click();
+  await page.getByRole('checkbox', { name: 'Calm loud scenes' }).check();
+  const loaded = (): Promise<string | undefined> => page.evaluate(() => (window as { calmScript?: string }).calmScript);
+  await expect.poll(loaded).toContain('calm');
+  const src = (await loaded())!;
+  const at = (): Promise<number> => page.evaluate(() => (window as unknown as { heard: HTMLAudioElement }).heard.currentTime);
+  const from = await at();
+  await expect.poll(at).toBeGreaterThan(from + 1);
+  // The same script, with sounds whose loudness is known.
+  const change = await page.evaluate(async (src) => {
+    const db = (x: Float32Array): number => 10 * Math.log10(x.reduce((sum, v) => sum + v * v, 0) / x.length);
+    const changes: number[] = [];
+    for (const peak of [0.12, 0.7]) {
+      const ctx = new OfflineAudioContext(2, 3 * 44_100, 44_100);
+      await ctx.audioWorklet.addModule(src);
+      const calm = new AudioWorkletNode(ctx, 'bard-calm');
+      calm.port.postMessage(true);
+      const tone = new OscillatorNode(ctx, { frequency: 220 });
+      const gain = new GainNode(ctx, { gain: peak });
+      tone.connect(gain).connect(calm).connect(ctx.destination);
+      tone.start();
+      await new Promise((done) => setTimeout(done, 100));
+      const out = (await ctx.startRendering()).getChannelData(1).subarray(44_100);
+      changes.push(db(out) - 20 * Math.log10(peak / Math.SQRT2));
+    }
+    return changes;
+  }, src);
+  expect(change[0]).toBeCloseTo(0, 1);
+  expect(change[1]).toBeLessThan(-7);
+  expect(change[1]).toBeGreaterThan(-12);
+  expect(reports).toEqual([]);
+});

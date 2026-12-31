@@ -167,6 +167,23 @@ describe('what the reader has not met', () => {
     await done(it);
     expect(questions()[1]!.sent).toContain('must not mention "brynja"');
   });
+  it('a name that speech recognition spelt in another way is fine in an audiobook, and only there', async () => {
+    const four = PAGES['four.xhtml']!;
+    PAGES['four.xhtml'] = `${four}<p>So they asked Oscar, and Oscar knew.</p>`;
+    try {
+      ai.answers.push(() => ({ text: 'She means Oscar.' }), () => ({ text: 'She means Oscar.' }));
+      const heard = await make().open({ ...book(), isHeard: true }, FORGAVE, 'en');
+      expect(await done(heard)).toEqual({ is: 'rest' });
+      expect(questions()).toHaveLength(1);
+      for (const { sent } of ai.asked) expect(sent).toContain('written down by speech recognition');
+      ai.asked.length = 0;
+      await done(await make(new Kv()).open({ ...book(), book: { id: 'c' } as OpenedBook['book'] }, FORGAVE, 'en'));
+      expect(questions()[1]!.sent).toContain('must not mention "oscar"');
+      expect(questions()[0]!.sent).not.toContain('speech recognition');
+    } finally {
+      PAGES['four.xhtml'] = four;
+    }
+  });
   it('a name that they typed earlier stays fine', async () => {
     const it = await make().open(book(), FORGAVE, 'en');
     await done(it);

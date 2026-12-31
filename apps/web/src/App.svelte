@@ -40,7 +40,9 @@ import NapBar from './ui/components/NapBar.svelte';
 import EndingHost from './ui/components/EndingHost.svelte';
 import StoryHost from './ui/components/StoryHost.svelte';
 import { ending } from './ui/bookEnd.svelte';
+import AwayBar from './ui/components/AwayBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
+import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
 import TabBar from './ui/components/TabBar.svelte';
@@ -342,7 +344,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><JumpBar /></div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><AwayBar /><JumpBar /></div>
       {/if}
     </div>
 
@@ -410,9 +412,9 @@ $effect(() => {
   {/if}
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />
-  {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}
-  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}{/if}
+  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><ConflictHost /><TintHost />
+  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}
+  {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}{/if}
   <!-- The page's own new version, or that of the app around it, which Settings has a row for. -->
   {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading && route.name !== 'settings'}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
 </div>

@@ -1,4 +1,5 @@
 /** Without imports that only Node has: `tests/e2e/androidPage.ts` runs it in a browser. */
+import type { Effects } from '../../src/core/library/bookSound';
 import type { MediaMeta, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource } from '../../src/platform/types';
 
 /** Recording `PlatformPlayer` stand-in; tests drive it via the emit helpers. */
@@ -12,7 +13,7 @@ export class FakePlayer implements PlatformPlayer {
   volume = 1;
   metadata: MediaMeta | null = null;
   handlers: PlayerActionHandlers | null = null;
-  effects: { skipSilence: boolean; volumeBoost: boolean } | null = null;
+  effects: Effects | null = null;
 
   private readonly positionCbs = new Set<(partIndex: number, offsetMs: number) => void>();
   private readonly stateCbs = new Set<(s: PlayerState) => void>();
@@ -50,7 +51,7 @@ export class FakePlayer implements PlatformPlayer {
     this.handlers = h;
   }
   /** Task-18 hook: `bootstrap()` pushes the effect toggles here when present. */
-  setEffects(e: { skipSilence: boolean; volumeBoost: boolean }): void {
+  setEffects(e: Effects): void {
     this.effects = e;
   }
   on(ev: 'position', cb: (partIndex: number, offsetMs: number) => void): () => void;

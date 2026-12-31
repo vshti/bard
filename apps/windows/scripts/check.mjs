@@ -544,6 +544,30 @@ const checks = {
     await page.getByLabel('Backup file').setInputFiles(join(folder, name));
     await page.getByText(/^This backup is from/).waitFor({ timeout: 40_000 });
   },
+  async 'a book is written down, by the real model'() {
+    await page.evaluate(() => (location.hash = '#/library'));
+    const tile = page.getByRole('button', { name: /^Loomings,/ }).first();
+    await tile.click({ button: 'right' });
+    await page.getByRole('button', { name: 'Text of this audiobook' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Text of this audiobook' });
+    const began = Date.now();
+    await sheet.getByRole('button', { name: 'Write down the text' }).click();
+    // Half a gigabyte is on its way first.
+    await sheet.getByText('This book is written down').waitFor({ timeout: 420_000 });
+    console.log(`      the model and 38 s of sound took ${((Date.now() - began) / 1000).toFixed(0)} s`);
+    await page.keyboard.press('Escape');
+    await openBook(/^Loomings,/);
+    await page.getByRole('button', { name: 'What did they just say?' }).click();
+    await page.getByLabel('Search for a spoken line').fill('watery part of the world');
+    const hit = page.locator('.just-said .said').first();
+    await hit.waitFor();
+    const said = await hit.innerText();
+    log('spoken.log', `${said}\n`);
+    expect(/sail about a little and see the watery/i.test(said), `it heard: ${said}`);
+    await page.keyboard.press('Escape');
+    // The process that heard is gone again.
+    await until('its memory is given back', async () => (await powershell('-Command', "(Get-CimInstance Win32_Process -Filter \"Name='bard.exe'\" | Where-Object { $_.CommandLine -match '--hear' } | Measure-Object).Count")) === '0');
+  },
   async 'started by Windows it waits beside the clock'() {
     const list = () => powershell('-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value -join '|'");
     const mine = `"${EXE}" --hidden`.toLowerCase();

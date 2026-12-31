@@ -14,6 +14,7 @@
   import BackupSettings from './BackupSettings.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
+  import SpokenSettings from './SpokenSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
 
@@ -171,6 +172,7 @@
         <span>Shake to extend sleep timer</span>
       </label>
     {/if}
+    {#if ctx?.spoken?.writer}<SpokenSettings writer={ctx.spoken.writer} />{/if}
   </section>
 
   {#if ctx?.dictionary || ctx?.explain}

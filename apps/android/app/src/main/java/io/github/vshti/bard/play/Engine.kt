@@ -34,7 +34,7 @@ interface Engine {
 
     var rate: Double
     var volume: Float
-    fun setEffects(skipSilence: Boolean, volumeBoost: Boolean)
+    fun setEffects(skipSilence: Boolean, volumeBoost: Boolean, calmLoud: Boolean)
     var pauseOnUnplug: Boolean
 }
 

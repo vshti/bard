@@ -1,6 +1,7 @@
-/** Plan 2.4: the lines that are read aloud, for the small player at the tray. A book of sound alone has none. */
-import { readable, type Readable } from 'svelte/store';
-import type { Narration, Sentence } from '../core/reading/narration';
+/** Plan 2.4: the lines that are read aloud, for the small player at the tray. A book of sound alone has them once it is written down. */
+import { get, readable, type Readable } from 'svelte/store';
+import type { Sentence } from '../core/reading/narration';
+import { SpokenText, type Lines } from '../core/spoken/text';
 import type { TrayLines, TraySaid } from '../platform/types';
 import { controllerState, type AppContext } from './stores/app';
 
@@ -21,10 +22,16 @@ export interface TrayWords extends TrayLines {
 /** The words are on their way: the lines keep their room. */
 const COMING: TrayWords = { said: [], failed: false, index: -1, before: '', now: '', after: '', part: 0 };
 
-type Ctx = Pick<AppContext, 'controller' | 'reading'>;
+type Ctx = Pick<AppContext, 'controller' | 'reading'> & Partial<Pick<AppContext, 'spoken'>>;
+
+/** The lines of the book in the player: of a narrated ebook, or of an audiobook that is written down. */
+export function linesOf({ reading, spoken }: Omit<Ctx, 'controller'>, bookId: string): Lines | undefined {
+  const written = spoken && get(spoken.now);
+  return reading.heard(bookId) ?? (written?.bookId === bookId ? written.text : undefined);
+}
 
 /** It only looks for words while somebody listens. Null: a book without lines. */
-export function trayLines({ controller, reading }: Ctx, now: () => number = () => performance.now()): Readable<TrayWords | null> {
+export function trayLines({ controller, reading, spoken }: Ctx, now: () => number = () => performance.now()): Readable<TrayWords | null> {
   // Kept while nobody looks: opened again, it shows its lines at once.
   let bookId: string | null = null;
   let words = new Map<number, string>();
@@ -35,7 +42,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
     let stopped = false;
     let again: ReturnType<typeof setTimeout> | undefined;
 
-    function show(narration: Narration): void {
+    function show(narration: Lines): void {
       const { partIndex, offsetMs } = controller.exactly();
       const s = narration.at(partIndex, offsetMs);
       const said = s && words.get(s.index);
@@ -52,7 +59,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       set({ said: recent, failed: false, index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
     }
 
-    async function fetchFrom(narration: Narration, index: number): Promise<void> {
+    async function fetchFrom(narration: Lines, index: number): Promise<void> {
       const id = bookId;
       // Enough for what was just said, the present line and the next: the rest comes with those after them.
       if (!id || fetching || now() < notBefore || [Math.max(0, index - BEHIND), index, index + 1].every((i) => words.has(i) || !narration.sentence(i))) return;
@@ -63,7 +70,8 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       }
       fetching = true;
       try {
-        const found = await reading.wordsOf(id, wanted);
+        const text = narration instanceof SpokenText ? narration : null;
+        const found = text ? text.wordsOf(wanted) : await reading.wordsOf(id, wanted);
         if (id === bookId) {
           wanted.forEach((s, i) => words.set(s.index, found[i]!));
           words = new Map([...words].filter(([i]) => Math.abs(i - index) <= KEPT));
@@ -81,7 +89,7 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
     }
 
     function look(): void {
-      const narration = bookId === null ? undefined : reading.heard(bookId);
+      const narration = bookId === null ? undefined : linesOf({ reading, spoken }, bookId);
       if (stopped) return;
       if (narration) show(narration);
       else set(null);

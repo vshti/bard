@@ -360,6 +360,23 @@ export interface Desktop {
   setStartWithWindows(on: boolean): Promise<void>;
 }
 
+/** Why the text of an audiobook isn't written down. */
+export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'gone' | 'full' | 'unknown' | 'model' | 'failed';
+
+/** Only on Windows: listens to a book and says what words are in it. All of it rejects with a `ScribeTrouble`. */
+export interface Scribe {
+  state(): Promise<{ hasModel: boolean; modelBytes: number }>;
+  /** What was loaded before stays. `came`: how much is here, 0 to 1. */
+  loadModel(came: (part: number) => void): Promise<void>;
+  removeModel(): Promise<void>;
+  /** Resolves at the end of the file, after the last `heard`. One at a time: the one before stops. */
+  writeDown(file: { fileId: string; ext: string; fromMs: number }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
+  /** The one that loads or writes rejects soon. */
+  stop(): void;
+  /** Gives the memory back. */
+  rest(): void;
+}
+
 /** Keeps the screen on (plan 1.5 Task 4). `createScreenLock` on web. */
 export interface ScreenLock {
   /** False where the platform cannot do it: the button is hidden there. */

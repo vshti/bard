@@ -1,7 +1,7 @@
 /** Plan 2.3: what a small player outside the page shows of the open book, and what it can ask for. */
 import { derived, get, writable, type Readable } from 'svelte/store';
 import type { TrayAsk, TrayLines, TrayNow } from '../platform/types';
-import { trayLines, type TrayWords } from './trayLines';
+import { linesOf, trayLines, type TrayWords } from './trayLines';
 import { chapterBounds } from './progress';
 import { playerBackground, trayCover, trayText } from './stores/playerPrefs';
 import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, settings, type AppContext } from './stores/app';
@@ -34,14 +34,14 @@ export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'said' | 'backg
   };
 });
 
-export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAgain'>): Readable<TrayNow | null> => {
+export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAgain'> & Partial<Pick<AppContext, 'spoken'>>): Readable<TrayNow | null> => {
   const all = trayLines(ctx);
   // No words are fetched for a player that shows none.
   const wanted = derived([trayText, saidOpen], ([text, open]) => open || text !== 'none');
   const words = derived(wanted, (on, set: (w: TrayWords | null) => void) => (on ? all.subscribe(set) : set(null)), null);
   return derived([trayBook, words, trayText, saidOpen, ctx.sayAgain.saying, mute, playerBackground, trayCover], ([book, words, text, open, saying, mute, background, coverBehindText]) => {
     if (!book) return null;
-    const narrated = !!ctx.reading.heard(book.bookId);
+    const narrated = !!linesOf(ctx, book.bookId);
     const { said: sentences = [], failed = false, ...lines } = words ?? {};
     return {
       ...book,
@@ -54,7 +54,7 @@ export const trayNow = (ctx: Pick<AppContext, 'controller' | 'reading' | 'sayAga
   });
 };
 
-export function doForTray({ controller, jumps, reading, sayAgain }: Pick<AppContext, 'controller' | 'jumps' | 'reading' | 'sayAgain'>, ask: TrayAsk): void {
+export function doForTray({ controller, jumps, reading, sayAgain, spoken }: Pick<AppContext, 'controller' | 'jumps' | 'reading' | 'sayAgain'> & Partial<Pick<AppContext, 'spoken'>>, ask: TrayAsk): void {
   if (ask.do === 'text') return trayText.set(ask.show);
   if (ask.do === 'cover') return trayCover.set(ask.behindText);
   if (ask.do === 'said') {
@@ -72,7 +72,7 @@ export function doForTray({ controller, jumps, reading, sayAgain }: Pick<AppCont
     case 'forward': return void controller.skip(skipForwardMs);
     case 'seek': return void (ask.bookId === st.bookId && jumps.by(() => controller.seekBook(ask.bookMs)));
     case 'again': {
-      const s = ask.bookId === st.bookId ? reading.heard(ask.bookId)?.sentence(ask.index) : undefined;
+      const s = ask.bookId === st.bookId ? linesOf({ reading, spoken }, ask.bookId)?.sentence(ask.index) : undefined;
       mute.set(false);
       return void (s && sayAgain.say(s).catch(() => mute.set(true)));
     }

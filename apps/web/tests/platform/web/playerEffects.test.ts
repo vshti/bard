@@ -121,7 +121,7 @@ it('toggling skip silence mid-playback keeps position and playing state', async 
   plain.advance(30); // listened to 102 s
   states.length = 0;
 
-  player.setEffects({ skipSilence: true, volumeBoost: false }); // playing: the toggle is the gesture
+  player.setEffects({ skipSilence: true, volumeBoost: false, calmLoud: false }); // playing: the toggle is the gesture
   routed.loaded();
 
   expect(routed.currentTime).toBe(102);
@@ -140,7 +140,7 @@ it('a swap in an MP3 whose times are guesses keeps the place', async () => {
   expect(plain.currentTime).toBeCloseTo(120);
   await player.play();
   plain.advance(75);
-  player.setEffects({ skipSilence: true, volumeBoost: false });
+  player.setEffects({ skipSilence: true, volumeBoost: false, calmLoud: false });
   routed.loaded();
   expect(player.where()!.offsetMs).toBeCloseTo(375_000);
   expect(routed.currentTime).toBeCloseTo(390);
@@ -150,7 +150,7 @@ it('iOS handover swap after a part boundary keeps position and playing state', a
   const { plain, routed, player, states } = setup(true);
   await player.load(SOURCES, 0, 0);
   plain.loaded();
-  player.setEffects({ skipSilence: true, volumeBoost: false });
+  player.setEffects({ skipSilence: true, volumeBoost: false, calmLoud: false });
   await player.play();
   routed.loaded();
   // Part 1 ends; part 2 starts on the routed element at 0, then plays on.
@@ -176,7 +176,7 @@ it('a seek before first play survives building the graph', async () => {
   const { plain, routed, player } = setup();
   await player.load(SOURCES, 0, 72_000);
   plain.loaded();
-  player.setEffects({ skipSilence: true, volumeBoost: false }); // paused: deferred to play
+  player.setEffects({ skipSilence: true, volumeBoost: false, calmLoud: false }); // paused: deferred to play
   await player.seek(0, 50_000);
   await player.play();
   routed.loaded();
@@ -192,7 +192,7 @@ it('the save ticker keeps running across an effects swap', async () => {
   await player.play();
   vi.advanceTimersByTime(1000);
   const before = positions.length;
-  player.setEffects({ skipSilence: false, volumeBoost: true });
+  player.setEffects({ skipSilence: false, volumeBoost: true, calmLoud: false });
   routed.loaded();
   routed.advance(5);
   vi.advanceTimersByTime(3000);

@@ -1,10 +1,13 @@
 //! Bard as a Windows app: the web app in a window of its own (`apps/web`, mode `windows`), with what a page can't do.
 mod downloads;
+mod ear;
 mod google;
 mod habits;
 mod media;
 mod shell;
+mod scribe;
 mod signin;
+mod sound;
 mod stream;
 #[cfg(test)]
 mod testing;
@@ -141,13 +144,25 @@ fn window<'a>(app: &'a AppHandle, label: &str, page: &str) -> WebviewWindowBuild
 }
 
 pub fn run() {
+    // Another Bard started this one, to write down what is said in a book.
+    let args: Vec<_> = std::env::args_os().collect();
+    if let [_, what, model, threads] = &args[..]
+        && what == ear::HEAR
+    {
+        let threads = threads.to_str().and_then(|n| n.parse().ok()).unwrap_or(1);
+        if let Err(e) = ear::hear(model.as_ref(), threads) {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     #[cfg(windows)]
     name_this_app();
     let google = google::Google::new();
     let tokens = Arc::new(Tokens::new(google.clone(), vault(ID)));
     let downloads: Arc<OnceLock<Arc<Downloads>>> = Arc::default();
     let streams = Arc::new(Streams::new(google.clone(), tokens.clone(), downloads.clone(), PAGE));
-    let loader = streams.clone();
+    let (loader, heard) = (streams.clone(), streams.clone());
 
     tauri::Builder::default()
         // First, so that a second start ends before it does anything.
@@ -198,6 +213,12 @@ pub fn run() {
             shell::save_file,
             shell::gemini_key,
             shell::set_gemini_key,
+            shell::scribe,
+            shell::load_model,
+            shell::remove_model,
+            shell::write_down,
+            shell::stop_writing,
+            shell::rest_scribe,
             update::version,
             update::check_update,
             update::load_update,
@@ -217,6 +238,7 @@ pub fn run() {
             let _ = downloads.set(books.clone());
             app.manage(Shell::new(google, tokens, books.clone(), Habits::new(&folder, &app.package_info().name), vault(&format!("{ID}.gemini"))));
             tauri::async_runtime::spawn(books.run(loader));
+            app.manage(Arc::new(scribe::Scribe::new(&folder, downloads::free_bytes, heard)));
             app.manage(pin::Pin::open(&folder));
             tray::install(app.handle())?;
             // Windows itself started Bard: it waits beside the clock.

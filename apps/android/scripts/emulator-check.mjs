@@ -1268,6 +1268,54 @@ const CHECKS = {
     },
   },
 
+  edges: {
+    title: 'Loud scenes calmer, and a series without its opening and credits, with the screen off',
+    async run(note) {
+      const lengthMs = 3 * MINUTE;
+      const goTo = async (ms) => {
+        const { atMs } = await session();
+        watch.chose(SHORT.id, ms, atMs);
+        await page(`(() => {
+          const line = document.querySelector('.bp-slider');
+          line.value = ${ms / lengthMs};
+          for (const type of ['input', 'change']) line.dispatchEvent(new Event(type, { bubbles: true }));
+        })()`);
+        await until(`the sound at ${clock(ms)}`, 10 * SECOND, async () => { const s = await session(); return isPlaying(s) && Math.abs(s.ms - ms) < 5 * SECOND; });
+      };
+      const say = async (what) => {
+        await press('Book menu');
+        await press('Skip opening and credits');
+        await press(what);
+        await sleep(SECOND);
+        await key('BACK');
+      };
+      await start(SHORT);
+      await press('Volume');
+      await page(`[...document.querySelectorAll('.vol-boost')].find((l) => l.innerText.includes('Calm loud scenes')).querySelector('input').click()`);
+      await sleep(SECOND);
+      await key('BACK');
+      await goTo(30 * SECOND);
+      await say('The story starts here');
+      await goTo(140 * SECOND);
+      await say('The credits start here');
+      await goTo(125 * SECOND);
+      await screenOff();
+      watch.chose(SHORT.id, lengthMs);
+      await playsFor(8 * SECOND);
+      await until('the end of the book', 40 * SECOND, async () => !isPlaying(await session()));
+      const place = await until('a finished book in Drive', 20 * SECOND, async () => { const p = await placeOf(SHORT); return p?.finished && p; });
+      note(`at the credits it goes to its end: Drive has it finished, at ${clock(place.partOffsetMs)}`);
+      await show();
+      watch.chose(LONG.id, 30 * SECOND);
+      const { from } = await start(LONG);
+      expect(from >= 28 * SECOND && from <= 45 * SECOND, `the next book begins at ${clock(from)}`);
+      await screenOff();
+      await playsFor(10 * SECOND);
+      await key('MEDIA_PAUSE');
+      note(`another book of the series begins at ${clock(from)}: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+    },
+  },
+
   speed: {
     title: 'Two minutes locked at speed 1.5',
     async run(note) {

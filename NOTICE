@@ -17,3 +17,11 @@ Bard holds these works of others, each under its own licence:
   in apps/web/src/vendor/foliate-js (its README lists the changes)
 - The fonts Newsreader, Figtree, Literata, Atkinson Hyperlegible and OpenDyslexic, in
   apps/web/public/fonts, with the licence of each beside it
+- In the Windows app, to write down what is said in an audiobook: sherpa-onnx, Apache-2.0
+  licence, with ONNX Runtime, Copyright (c) Microsoft Corporation, MIT licence, and
+  Symphonia, MPL-2.0 licence (https://github.com/pdeljanov/Symphonia), unchanged
+
+The Windows app loads this work when the listener asks for it:
+
+- parakeet-tdt-0.6b-v3 by NVIDIA, CC BY 4.0 licence
+  (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), made smaller for sherpa-onnx

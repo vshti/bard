@@ -3,7 +3,7 @@
  * Drive, in known states, with no Google account.
  *
  * Run with `pnpm -C apps/web dev:demo` and pick a scenario with
- * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away|checkup` (default `library`).
+ * `?demo=library|empty|first-run|conflict|follow|offline|chapters|statistics|away|checkup|spoken` (default `library`).
  * Drive calls take 300 ms unless `?latency=0` (or another number of ms).
  *
  * Only reachable from `startApp()` behind `import.meta.env.MODE === 'demo'`,
@@ -32,6 +32,7 @@ import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose'
 import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
 import { FakeAi } from './fakeAi';
+import { demoTranscript, FakeScribe } from './fakeScribe';
 import { FakeHardcover } from './fakeHardcover';
 import { MemFs } from './memFs';
 import {
@@ -50,8 +51,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup' | 'spoken';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup', 'spoken'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -251,6 +252,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       await seedLibrary(drive, kv, [tree, ebooks], { ...DEFAULT_SETTINGS, followLastPosition: opts.scenario !== 'conflict' });
       // `gone` (plan 1.6.1): it was heard in a file that is no longer there.
       const partial = progress(DEMO_IDS.partial, opts.scenario === 'gone' ? 'demo-gone-part' : DEMO_IDS.partial, 72_000);
+      if (opts.scenario === 'spoken') Object.assign(partial, { partOffsetMs: 172_000, bookPositionMs: 172_000, updatedAt: new Date(Date.now() - 36 * DAY_MS).toISOString() });
       if (opts.scenario === 'conflict' || opts.scenario === 'follow') {
         // `follow` keeps the default settings, and there the iPad listened last.
         const ipadAgoMs = opts.scenario === 'follow' ? DAY_MS / 24 : 2 * DAY_MS;
@@ -305,6 +307,11 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
         await seedView(kv, record);
       }
 
+      // An audiobook that is written down, and was left five weeks ago; and the Windows app's part, which writes others.
+      if (opts.scenario === 'spoken') {
+        putAppData(drive, `transcripts/${DEMO_IDS.partial}.json`, demoTranscript(DEMO_IDS.partial, DEMO_IDS.partial, bytes.get(DEMO_IDS.partial)!.length));
+      }
+
       // The Quiet Engine is already downloaded: manifest + bytes, as WebDownloads writes them.
       const quietFile = `${DEMO_IDS.downloaded}-audio`;
       const quietBytes = bytes.get(quietFile)!;
@@ -352,6 +359,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     prepareCover,
     sourcesFor: (book) => demoSourcesFor(book),
     narrationSources: demoNarration,
+    ...(opts.scenario === 'spoken' ? { scribe: new FakeScribe() } : {}),
   };
   const ctx = await startAppWith({
     platform,

@@ -191,6 +191,7 @@ function makeController(
     settings?: Partial<Settings>;
     bedtime?: () => number | null;
     onSleepOff?: () => void;
+    edgesOf?: ControllerDeps['edgesOf'];
   } = {},
 ) {
   const player = new FakePlayer();
@@ -208,6 +209,7 @@ function makeController(
     partsFor: opts.partsFor,
     bedtime: opts.bedtime,
     onSleepOff: opts.onSleepOff,
+    edgesOf: opts.edgesOf,
   });
   let latest: ControllerState | undefined;
   controller.state.subscribe((s) => {
@@ -319,6 +321,73 @@ describe('PlayerController finishing', () => {
     expect(sync.saves).toHaveLength(1);
     expect(sync.saves[0]).toMatchObject({ bookId: 'book-1', finished: true });
     expect(onFinished).toHaveBeenCalledWith('book-1');
+  });
+});
+
+describe('PlayerController opening and credits', () => {
+  const edgesOf = () => ({ openingMs: 35_000, creditsMs: 10_000 });
+
+  it('Play on a new book starts after the opening, and only sound makes that its place', async () => {
+    const { controller, player, sync, state } = makeController({ edgesOf });
+    await controller.open(makeBook(), makeEntry());
+    expect(player.seeks).toEqual([]);
+    player.play = async () => {};
+    await controller.togglePlay();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 35_000 }]);
+    expect(state().bookMs).toBe(35_000);
+    await controller.saveIfChanged();
+    expect(sync.saves).toEqual([]);
+    player.setState('playing');
+    player.emitPosition(0, 35_250);
+    await controller.saveNow();
+    expect(sync.saves.at(-1)).toMatchObject({ bookPositionMs: 35_250 });
+  });
+
+  it('a place in the opening plays from there, and a rewind stops where the story starts', async () => {
+    const { controller, player, sync } = makeController({ edgesOf });
+    sync.openResult = { kind: 'ok', record: makeRecord({ bookPositionMs: 5_000 }) };
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    expect(player.seeks).toEqual([]);
+    player.pause();
+    await controller.seekBook(40_000);
+    vi.advanceTimersByTime(2 * 3_600_000);
+    await controller.togglePlay();
+    expect(player.seeks.at(-1)).toEqual({ partIndex: 0, offsetMs: 35_000 });
+  });
+
+  it('when the sound comes to the credits the book goes to its end, and ends by itself', async () => {
+    const onSlept = vi.fn();
+    const { controller, player, sync, state } = makeController({ edgesOf, onSlept });
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'endOfChapter' });
+    player.emitPosition(1, 49_900);
+    const { length } = player.seeks;
+    player.emitPosition(1, 50_150);
+    player.emitPosition(1, 50_400); // on its way there
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player.seeks.slice(length)).toEqual([{ partIndex: 1, offsetMs: 59_700 }]);
+    expect([player.pauseCalls, onSlept.mock.calls.length, state().sleep]).toEqual([0, 1, null]);
+    player.setState('ended');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sync.saves.at(-1)).toMatchObject({ finished: true, bookPositionMs: 119_700 });
+  });
+
+  it('who goes to the credits hears them, and a paused book never ends', async () => {
+    const { controller, player } = makeController({ edgesOf });
+    await controller.open(makeBook(), makeEntry());
+    await controller.togglePlay();
+    player.emitPosition(1, 40_000);
+    player.emitPosition(1, 52_000); // a skip, told before it is known to have arrived
+    await controller.seekBook(115_000);
+    player.emitPosition(1, 55_250);
+    await controller.seekBook(109_900);
+    player.pause();
+    const { length } = player.seeks;
+    player.emitPosition(1, 50_100);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(player.seeks).toHaveLength(length);
   });
 });
 

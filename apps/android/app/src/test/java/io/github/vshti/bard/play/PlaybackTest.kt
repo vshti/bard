@@ -160,6 +160,9 @@ internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = 
 }
 
 private fun JSONObject.settings(name: String, value: Any) { getJSONObject("settings").put(name, value) }
+private fun JSONObject.edges(from: Long? = null, to: Long? = null) {
+    getJSONObject("book").put("fromMs", from ?: JSONObject.NULL).put("toMs", to ?: JSONObject.NULL)
+}
 private fun JSONObject.chapters(vararg starts: Long) {
     val ends = starts.drop(1) + 3 * HOUR
     getJSONObject("book").put("chapters", JSONArray(starts.zip(ends).mapIndexed { i, (from, to) ->
@@ -197,6 +200,82 @@ class PlaybackTest {
         assertEquals(listOf("load f1 $START"), engine.log)
         pass(5 * SECOND)
         assertAt("f1", START + 5 * SECOND)
+    }
+
+    @Test fun playAtTheStartOfTheBookLeavesTheOpeningOut() = bard {
+        handOver(handoff { edges(from = 40 * SECOND) })
+        session.play()
+        pass(engine.opensInMs)
+        assertEquals(listOf("load f1 ${40 * SECOND}"), engine.log)
+        assertAt("f1", 40 * SECOND)
+    }
+
+    @Test fun calledOffBeforeTheSoundTheBookIsStillAtItsStart() = bard {
+        handOver(handoff { edges(from = 40 * SECOND) })
+        session.play()
+        pass(50)
+        session.pause()
+        pass(SECOND)
+        assertAt("f1", 0)
+        assertNull(kept)
+    }
+
+    @Test fun theStepBackAfterAPauseEndsAtTheOpening() = bard {
+        val heard = record(ms = 45 * SECOND)
+        handOver(handoff(heard, drive.put(heard)) { edges(from = 40 * SECOND) })
+        session.play()
+        pass(engine.opensInMs)
+        assertEquals(listOf("load f1 ${40 * SECOND}"), engine.log)
+    }
+
+    @Test fun whoStoppedInTheOpeningGoesOnThere() = bard {
+        val heard = record(ms = 25 * SECOND)
+        handOver(handoff(heard, drive.put(heard)) { edges(from = 40 * SECOND) })
+        session.play()
+        pass(engine.opensInMs)
+        assertEquals(listOf("load f1 ${15 * SECOND}"), engine.log)
+    }
+
+    @Test fun atTheCreditsTheBookEndsAndIsFinished() = bard {
+        val heard = record("f3", HOUR - 2 * MIN)
+        handOver(handoff(heard, drive.put(heard)) { edges(to = 3 * HOUR - MIN) })
+        session.play()
+        pass(engine.opensInMs + MIN + 9 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f3", HOUR - MIN - SECOND)
+        pass(3 * SECOND)
+        assertEquals(PlayState.Ended, state)
+        assertEquals(listOf(2), page.ended)
+        assertTrue(keep.state!!.kept?.finished ?: keep.state!!.known!!.record.finished)
+    }
+
+    /** They begin with the last file, and a timer for the end of the chapter ends there too. */
+    @Test fun theChapterBeforeTheCreditsEndsTheTimerAndTheBook() = bard {
+        val heard = record("f2", HOUR - MIN)
+        handOver(handoff(heard, drive.put(heard)) {
+            chapters(0, HOUR, 2 * HOUR)
+            edges(to = 2 * HOUR)
+        })
+        session.play()
+        pass(engine.opensInMs)
+        session.nextSleep()
+        while (playback.sleep !is Sleep.EndOfChapter) session.nextSleep()
+        pass(MIN + 13 * SECOND)
+        assertEquals(PlayState.Ended, state)
+        assertNull(playback.sleep)
+        assertTrue(engine.heard.none { (file, from) -> file == "f3" && from in 1_000 until HOUR - SECOND })
+        assertTrue(keep.state!!.kept?.finished ?: keep.state!!.known!!.record.finished)
+    }
+
+    @Test fun whoGoesToTheCreditsHearsThem() = bard {
+        val heard = record("f3", HOUR - 2 * MIN)
+        handOver(handoff(heard, drive.put(heard)) { edges(to = 3 * HOUR - MIN) })
+        session.play()
+        pass(engine.opensInMs + SECOND)
+        repeat(3) { session.forward() }
+        pass(10 * SECOND)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f3", HOUR - 2 * MIN + 91 * SECOND)
     }
 
     @Test fun playTwiceIsPlayOnce() = bard {
@@ -2344,7 +2423,7 @@ class PlaybackTest {
         assertFalse(playback.skip(5))
         assertFalse(playback.setRate(2.0))
         assertFalse(playback.setVolume(0f))
-        assertFalse(playback.setEffects(true, true))
+        assertFalse(playback.setEffects(true, true, true))
         assertFalse(playback.setSleep(null))
         pass(SECOND)
         assertEquals(PlayState.Playing, state)

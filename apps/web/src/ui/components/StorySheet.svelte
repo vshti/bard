@@ -5,7 +5,8 @@
    */
   import { onMount, untrack } from 'svelte';
   import { get } from 'svelte/store';
-  import type { Explaining } from '../../app/explain';
+  import type { BookToTell, Explaining } from '../../app/explain';
+  import { NotOnDeviceError } from '../../core/reading/ebookFiles';
   import { isEbook } from '../../core/types';
   import { historyStep } from '../historyStep';
   import Icon from '../icons/Icon.svelte';
@@ -27,9 +28,18 @@
   let shown = $state<number | null>(null);
   let explaining = $state.raw<Explaining | null>(null);
 
+  /** An ebook's own text, or what was heard in an audiobook. */
+  async function textOf(id: string): Promise<BookToTell> {
+    const own = $library.books[id];
+    if (!own || isEbook(own)) return ctx.reading.textOf(id);
+    const heard = await ctx.spoken.textOf(id);
+    // Of half a book it would tell half a story.
+    if (!heard?.whole) throw new NotOnDeviceError();
+    return ctx.spoken.asBook(id, heard.text);
+  }
   function tell(b: EarlierBook | undefined): void {
     shown = b?.index ?? null;
-    explaining = b ? ctx.explain!.story(b.textId!, () => ctx.reading.textOf(b.textId!)) : null;
+    explaining = b ? ctx.explain!.story(b.textId!, () => textOf(b.textId!)) : null;
   }
   tell(told[0]);
   onMount(() => historyStep('storySheet', onClose));

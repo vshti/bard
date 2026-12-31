@@ -21,6 +21,8 @@ import { createJumps } from './jumps';
 import { createAdding } from './adding';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
+import { listenedAtOf } from '../core/sync/records';
+import { createSpoken } from './spoken';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -43,6 +45,7 @@ import type {
   Auth,
   BackButton,
   Desktop,
+  Scribe,
   PageKeys,
   SystemBarsOver,
   HideSystemBars,
@@ -79,6 +82,7 @@ import {
   hiddenBooks,
   settledProblems,
   upNext as upNextList,
+  bookEdges,
   readingsBefore,
   resetDone,
   bookSounds,
@@ -123,7 +127,10 @@ import { ReadingsStore } from '../core/sync/readingsStore';
 import { NO_READINGS } from '../core/library/readings';
 import { dropUpNext, NOTHING_NEXT } from '../core/library/upNext';
 import { createKeepCurrent } from './keepCurrent';
+import { EdgeStore } from '../core/sync/edgeStore';
+import { edgesOf, NO_EDGES } from '../core/library/edges';
 import { SoundStore } from '../core/sync/soundStore';
+import type { Effects } from '../core/library/bookSound';
 import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
@@ -139,7 +146,7 @@ const SHOW_MS = 30_000;
 
 /** Player surface `bootstrap()` needs: platform player + effect toggles. */
 export type AppPlayer = PlatformPlayer & {
-  setEffects?: (e: { skipSilence: boolean; volumeBoost: boolean }) => void;
+  setEffects?: (e: Effects) => void;
 };
 
 /**
@@ -201,6 +208,8 @@ export interface PlatformImpl {
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
+  /** Only on Windows: writes down what is said in an audiobook. */
+  scribe?: Scribe;
   /** Gives the listener a file to keep, where they choose. False: they chose nothing. */
   saveFile: (name: string, file: Blob) => Promise<boolean>;
 }
@@ -344,6 +353,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
   });
   replaceDisposer('sound', sound.stop);
+  const edges = new EdgeStore({ remote, local, now: deps.now });
+  bookEdges.set(NO_EDGES);
+  replaceDisposer('edges', edges.watch((all) => bookEdges.set(all)));
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -375,6 +387,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     artworkFor: (bookId) => books.coverUrl(bookId),
     lookAgain: (bookId) => lookAgain(bookId),
     speedOf: (bookId) => sound.speedOf(bookId),
+    edgesOf: (bookId) => edgesOf(get(bookEdges), get(library), bookId),
     heldPage: (bookId) => heldPage(bookId, { local, sync, deviceName: device.name }),
     ...(platform.createHandover
       ? {
@@ -447,6 +460,22 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('jumps', () => [stopJumpOffer, jumps.stop].forEach((stop) => stop()));
   const sayAgain = createSayAgain({ controller, state: controller.state, clips: platform.createClips() });
   replaceDisposer('sayAgain', sayAgain.dispose);
+  const spoken = createSpoken({
+    local,
+    remote,
+    hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+    state: controller.state,
+    library,
+    shown: shownLibrary,
+    entries: indexEntries,
+    lastHeard: (bookId) => {
+      const record = get(progressByBook)[bookId];
+      return record && record.bookPositionMs > 0 ? { at: Date.parse(listenedAtOf(record)) || 0, bookMs: record.bookPositionMs } : null;
+    },
+    now: deps.now ?? (() => new Date()),
+    scribe: platform.scribe,
+  });
+  replaceDisposer('spoken', spoken.stop);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -658,6 +687,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     jumps,
     stats,
     sayAgain,
+    spoken,
     extras: createExtras({ local, drive }),
     readPdf: platform.readPdf,
     backups: createBackups({
@@ -696,12 +726,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     readings,
     keepCurrent,
     sound,
+    edges,
     books,
     loadEdits,
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      // Large texts can take a while, and nothing else waits for them.
+      void spoken.sync();
       books.retryCovers();
       showBackgrounds();
     },
@@ -1038,6 +1071,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   await hydrateDownloads(ctx);
   // The places and what is here are known now.
   void ctx.keepCurrent.start();
+  ctx.spoken.start();
   // Plan 5: after the places and the books' lengths, which it sends.
   void ctx.hardcover?.sync();
   // Writes queued while offline or before a relaunch go up now (#1).
@@ -1138,6 +1172,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
+  await ctx.edges.load().catch((err: unknown) => console.warn('bard: could not read the openings and credits:', err));
   void ctx.explain?.load();
   void ctx.seriesBooks?.load().catch(() => {}); // asked again
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));

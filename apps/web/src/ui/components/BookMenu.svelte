@@ -19,6 +19,7 @@
     showDetails,
     platformHas,
     progressByBook,
+    spokenOf,
     statusOf,
     upNextBooks,
     type Book,
@@ -41,6 +42,8 @@
     playerControls = false,
     /** From the player: chooses what is behind it. */
     onBackground = undefined,
+    /** From the player: sets how long the opening and the credits are. */
+    onEdges = undefined,
     /** Of a book's own page, which has the most used ones in sight: the rest of them, or its downloads. */
     only = undefined,
     canReset = true,
@@ -55,6 +58,7 @@
     finished?: boolean;
     playerControls?: boolean;
     onBackground?: () => void;
+    onEdges?: () => void;
     only?: 'more' | 'download';
     canReset?: boolean;
     canHide?: boolean;
@@ -166,6 +170,9 @@
   /** Read before the menu goes, and its book with it. */
   const selectThese = (ids: string[]): Promise<void> => leave(() => select(ids));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
+
+  /** Only the Windows app can write one down; elsewhere there is nothing to ask. */
+  const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
 
   let upNextFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
@@ -311,6 +318,12 @@
   <button class="bm-item" onclick={() => void edit(id)}><span class="bm-icon"><Icon name="edit" size={18} /></span>Edit book</button>
 {/snippet}
 
+{#snippet textItem(id: string)}
+  {#if getAppContext()?.spoken?.writer}
+    <button class="bm-item" onclick={() => void showText(id)}><span class="bm-icon"><Icon name="said" size={18} /></span>Text of this audiobook</button>
+  {/if}
+{/snippet}
+
 {#snippet hideItem(ids: string[], what: string)}
   <!-- Not over the player of the book. -->
   {#if !playerControls && canHide}
@@ -327,6 +340,9 @@
 {/snippet}
 
 {#snippet controlsItems()}
+  {#if onEdges}
+    <button class="bm-item" onclick={onEdges}><span class="bm-icon"><Icon name="next" size={18} /></span>Skip opening and credits</button>
+  {/if}
   {#if onBackground}
     <button class="bm-item" onclick={onBackground}><span class="bm-icon"><Icon name="picture" size={18} /></span>Player background</button>
   {/if}
@@ -385,6 +401,7 @@
       {#if !only}{@render audioDownloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
+      {@render textItem(book.id)}
       {@render editItem(book.id)}
       {@render selectItem([book.id])}
       {@render hideItem([book.id], 'Hide from Bard')}

@@ -308,4 +308,13 @@ describe('VolumePanel', () => {
     expect(get(bookSounds)).toEqual({ wok: { volumeBoost: true } });
     expect(fakeCtx().persistSettings).not.toHaveBeenCalled();
   });
+
+  it('so is the switch for loud scenes, which is off at first', async () => {
+    render(VolumePanel);
+    const calm = screen.getByRole('checkbox', { name: 'Calm loud scenes' }) as HTMLInputElement;
+    expect(calm).not.toBeChecked();
+    await fireEvent.click(calm);
+    expect(get(bookSounds)).toEqual({ wok: { calmLoud: true } });
+    expect(calm).toBeChecked();
+  });
 });

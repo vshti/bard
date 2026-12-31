@@ -1,5 +1,5 @@
 /**
- * What a book sounds like, where the listener chose that for this book: skip silence, the boost, and for a narrated
+ * What a book sounds like, where the listener chose that for this book: skip silence, the boost, calmer loud scenes, and for a narrated
  * ebook one speed for listening and one for reading along. One file for all books, `sound.json`. Not in the book's
  * place: an older Bard would drop a field it doesn't know, and Android's part writes places too. Pure functions.
  */
@@ -9,6 +9,8 @@ export interface OwnSound {
   /** Absent, as the next: what Settings says. */
   skipSilence?: boolean;
   volumeBoost?: boolean;
+  /** Not in Settings: absent is off. */
+  calmLoud?: boolean;
   /** Both speeds are absent until one is chosen while reading along: until then a book has one speed, that of its place. */
   listen?: number;
   along?: number;
@@ -25,7 +27,7 @@ export interface BookSounds {
 
 export const NO_SOUNDS: BookSounds = { schemaVersion: 1, books: {} };
 
-const FIELDS: readonly Field[] = ['skipSilence', 'volumeBoost', 'listen', 'along'];
+const FIELDS: readonly Field[] = ['skipSilence', 'volumeBoost', 'calmLoud', 'listen', 'along'];
 /** As in `hidden.ts`. */
 const LAST_MS = 8e15;
 
@@ -102,10 +104,12 @@ export const soundsOf = (all: BookSounds): Record<string, OwnSound> =>
 export interface Effects {
   skipSilence: boolean;
   volumeBoost: boolean;
+  calmLoud: boolean;
 }
 
 /** What a book plays with: its own choice, else that of Settings. */
-export const effectsOf = (own: OwnSound | undefined, usual: Effects): Effects => ({
+export const effectsOf = (own: OwnSound | undefined, usual: Omit<Effects, 'calmLoud'>): Effects => ({
   skipSilence: own?.skipSilence ?? usual.skipSilence,
   volumeBoost: own?.volumeBoost ?? usual.volumeBoost,
+  calmLoud: own?.calmLoud ?? false,
 });

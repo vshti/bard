@@ -5,6 +5,7 @@ use crate::{
     habits::{Habits, Shown},
     media::{Controls, Names, Place, Playback, Press},
     pin::Pin,
+    scribe::{Heard, Scribe, State as ScribeState, Task, Trouble},
     signin::{PATIENCE, SignIn},
     tokens::{Key, State, Tokens},
     vault::Vault,
@@ -316,6 +317,50 @@ pub async fn set_gemini_key(shell: Kept<'_, Shell>, key: Option<String>) -> Resu
         None => shell.gemini.clear(),
     }
     .map_err(|e| e.to_string())
+}
+
+// ---- the text of an audiobook
+
+#[tauri::command]
+pub async fn scribe(scribe: Kept<'_, Arc<Scribe>>) -> Result<ScribeState, ()> {
+    Ok(scribe.state())
+}
+
+/// `came` hears how much of it is here, 0 to 1.
+#[tauri::command]
+pub async fn load_model(scribe: Kept<'_, Arc<Scribe>>, came: Channel<f64>) -> Result<(), Trouble> {
+    let told = Mutex::new(std::time::Instant::now());
+    scribe
+        .load_model(|part| {
+            let mut last = told.lock().unwrap();
+            if last.elapsed() > Duration::from_millis(250) {
+                *last = std::time::Instant::now();
+                let _ = came.send(part);
+            }
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn remove_model(scribe: Kept<'_, Arc<Scribe>>) -> Result<(), Trouble> {
+    scribe.inner().clone().remove_model().await
+}
+
+/// Resolves at the end of the file. One at a time: the one before stops.
+#[tauri::command]
+pub async fn write_down(scribe: Kept<'_, Arc<Scribe>>, task: Task, heard: Channel<Option<Heard>>) -> Result<(), Trouble> {
+    scribe.inner().clone().write_down(task, move |piece| drop(heard.send(piece))).await
+}
+
+#[tauri::command]
+pub fn stop_writing(scribe: Kept<'_, Arc<Scribe>>) {
+    scribe.stop();
+}
+
+/// Nothing is left to write.
+#[tauri::command]
+pub fn rest_scribe(scribe: Kept<'_, Arc<Scribe>>) {
+    scribe.rest();
 }
 
 fn on_main(app: &AppHandle, act: impl FnOnce(&dyn Controls) + Send + 'static) {

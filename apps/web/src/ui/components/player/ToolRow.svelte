@@ -6,6 +6,7 @@
   // and confirms with a toast. The nav keeps the "Player options" name the
   // smoke and layout tests scope by.
   import { bookmarksRev, controllerState, effectsNow, getAppContext, indexEntries, library, volumeRev } from '../../stores/app';
+  import { readable } from 'svelte/store';
   import { clockText, drawnState } from '../../stores/drawnState';
   import { mapsOpen, playerSheet, sheetAnchor } from '../../stores/layout';
   import { keepScreenOn } from '../../stores/playerPrefs';
@@ -20,8 +21,10 @@
 
   const ctx = getAppContext();
   const st = $derived($controllerState);
-  /** Plan 6.3: only the words of a narrated ebook are at hand. */
-  const hasWords = $derived(!!st?.bookId && !!$indexEntries[st.bookId]?.ebook?.narrated);
+  /** The text of the audiobook in the player. */
+  const spoken = ctx?.spoken?.now ?? readable(null);
+  /** Plan 6.3: only where the words are at hand. */
+  const hasWords = $derived(!!st?.bookId && (!!$indexEntries[st.bookId]?.ebook?.narrated || $spoken?.bookId === st.bookId));
 
   /** Plan 6.4: pictures and PDFs in the folder of an audiobook. */
   const hasMaps = $derived(!!st?.bookId && !!$library.books[st.bookId]?.extras);
@@ -39,13 +42,13 @@
   );
   const sleepOn = $derived(st?.sleepRemainingMs != null || st?.sleep?.kind === 'endOfChapter');
 
-  // Fix F5: highlighted when the volume isn't 100% or Boost is on (spec).
+  // Fix F5: highlighted when the volume isn't 100% or a switch in it is on (spec).
   const canSetVolume = $derived(ctx?.controller.canSetVolume ?? false);
   const volume = $derived.by(() => {
     void $volumeRev;
     return ctx?.controller.volume ?? 1;
   });
-  const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost);
+  const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost || $effectsNow.calmLoud);
   const volumeLabel = $derived(canSetVolume ? `${Math.round(volume * 100)}%` : 'Volume');
 
   function open(kind: 'speed' | 'sleep' | 'volume' | 'said', el: HTMLElement): void {
