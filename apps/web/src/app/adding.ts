@@ -184,7 +184,7 @@ export function createAdding(deps: {
 
   /** What a called off book left goes to the trash. Only what this very work has made. */
   async function tidy(work: Work): Promise<void> {
-    for (const id of work.madeFolder ? [work.madeFolder] : work.sent.values()) await drive.trashOwn(id).catch(() => {});
+    for (const id of work.madeFolder ? [work.madeFolder] : work.sent.values()) await drive.setTrashed(id, true).catch(() => {});
   }
 
   async function run(id: number, work: Work): Promise<void> {

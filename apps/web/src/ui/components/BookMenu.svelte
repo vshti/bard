@@ -7,6 +7,7 @@
   import { onMount, tick } from 'svelte';
   import {
     controllerState,
+    deleteOf,
     downloadStates,
     downloadedIds,
     editingBookId,
@@ -48,6 +49,7 @@
     only = undefined,
     canReset = true,
     canHide = true,
+    canDelete = true,
     /** Closes what this is in and then does it, where that takes more than closing. */
     onLeave = undefined,
     onClose = undefined,
@@ -62,6 +64,7 @@
     only?: 'more' | 'download';
     canReset?: boolean;
     canHide?: boolean;
+    canDelete?: boolean;
     onLeave?: (then: () => void) => void;
     onClose?: () => void;
   } = $props();
@@ -169,6 +172,7 @@
   const details = (id: string): Promise<void> => leave(() => showDetails(id));
   /** Read before the menu goes, and its book with it. */
   const selectThese = (ids: string[]): Promise<void> => leave(() => select(ids));
+  const askToDelete = (id: string): Promise<void> => leave(() => deleteOf.set(id));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
   /** Only the Windows app can write one down; elsewhere there is nothing to ask. */
@@ -332,6 +336,12 @@
   {/if}
 {/snippet}
 
+{#snippet deleteItem(id: string)}
+  {#if !playerControls && canDelete && getAppContext()?.removing}
+    <button class="bm-item" onclick={() => void askToDelete(id)}><span class="bm-icon"><Icon name="trash" size={18} /></span>Delete from Google Drive</button>
+  {/if}
+{/snippet}
+
 {#snippet selectItem(ids: string[])}
   <!-- A long press on a tile does the same. -->
   {#if !playerControls && !only}
@@ -395,6 +405,7 @@
     {@render editItem(book.id)}
     {@render selectItem([book.id])}
     {@render hideItem([book.id], 'Hide from Bard')}
+    {@render deleteItem(book.id)}
     {@render controlsItems()}
   {:else}
     {#if book}
@@ -405,6 +416,7 @@
       {@render editItem(book.id)}
       {@render selectItem([book.id])}
       {@render hideItem([book.id], 'Hide from Bard')}
+      {@render deleteItem(book.id)}
     {/if}
     {#if series && !book}
       <p class="bm-sub">{seriesCountText}</p>

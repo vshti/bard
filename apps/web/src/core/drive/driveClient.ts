@@ -111,6 +111,27 @@ interface RawFile {
   shortcutDetails?: { targetId?: string; targetMimeType?: string };
 }
 
+type RawFound = Pick<RawFile, 'id' | 'name' | 'mimeType' | 'size' | 'trashed' | 'ownedByMe'> & { isAppAuthorized?: boolean };
+const FOUND_FIELDS = 'id,name,mimeType,size,trashed,ownedByMe,isAppAuthorized';
+
+/** A file as it is asked about before it goes to the trash. */
+export interface FoundFile {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  isFolder: boolean;
+  isShortcut: boolean;
+  isOfOthers: boolean;
+  /** Bard added it, on any device: only such ones may Bard change. */
+  isAdded: boolean;
+}
+
+const toFound = ({ id, name, mimeType, size, ownedByMe, isAppAuthorized }: RawFound): FoundFile => ({
+  id, name, mimeType, size: Number(size ?? 0), isFolder: mimeType === FOLDER_MIME, isShortcut: mimeType === SHORTCUT_MIME,
+  isOfOthers: ownedByMe === false, isAdded: isAppAuthorized === true,
+});
+
 interface RawChange {
   fileId: string;
   removed?: boolean;
@@ -383,12 +404,39 @@ export class DriveClient {
     return { file: toNode((await res.json()) as RawFile) };
   }
 
-  /** Into the trash, where the listener can get it back. Only for what Bard has just put there: Drive refuses all else. */
-  async trashOwn(id: string): Promise<void> {
+  // ------------------------------------------------------- into the trash
+
+  /** Null: it isn't there, or not any more. */
+  async lookAt(id: string): Promise<FoundFile | null> {
+    try {
+      const raw = await this.json<RawFound>(`${FILES_URL}/${id}?fields=${FOUND_FIELDS}`);
+      return raw.trashed ? null : toFound(raw);
+    } catch (e) {
+      if (e instanceof DriveApiError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  /** What lies right in a folder. Shortcuts stay what they are. */
+  async lookInto(folderId: string): Promise<FoundFile[]> {
+    const found: FoundFile[] = [];
+    let pageToken: string | undefined;
+    do {
+      const params = new URLSearchParams({ q: `'${folderId}' in parents and trashed=false`, fields: `nextPageToken,files(${FOUND_FIELDS})`, pageSize: '1000' });
+      if (pageToken) params.set('pageToken', pageToken);
+      const page = await this.json<{ files?: RawFound[]; nextPageToken?: string }>(`${FILES_URL}?${params}`);
+      found.push(...(page.files ?? []).map(toFound));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return found;
+  }
+
+  /** Into the trash, where the listener can get it back, and out of it. Drive refuses it for what Bard didn't add. */
+  async setTrashed(id: string, trashed: boolean): Promise<void> {
     await this.request(`${FILES_URL}/${id}?fields=id`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ trashed: true }),
+      body: JSON.stringify({ trashed }),
     });
   }
 

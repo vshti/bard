@@ -79,6 +79,7 @@ import type { SettledStore } from '../../core/sync/settledStore';
 import type { SeriesBooks } from '../../app/seriesBooks';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { Adding } from '../../app/adding';
+import type { Removing } from '../../app/removing';
 import type { AppServices } from '../../app/services';
 import type { NapOffer, Naps } from '../../app/naps';
 import type { JumpOffer, Jumps } from '../../app/jumps';
@@ -213,6 +214,8 @@ export function showDetails(bookId: string): void {
 }
 /** The book that was reset last, and its place before that, for the bar with Undo. `again`: it is read again, and that reading was kept with this `until`. */
 export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean; again?: number } | null> = writable(null);
+/** The book that may be deleted from Drive, once the listener has said yes. */
+export const deleteOf: Writable<string | null> = writable(null);
 /** The audiobook whose text is asked about: whether it is written down, and how far. */
 export const spokenOf: Writable<string | null> = writable(null);
 /** A line of an audiobook that is explained, or where the story was. Null inside: on its way. */
@@ -407,6 +410,8 @@ export interface AppContext {
   readPdf?: (file: Blob) => Promise<PdfPages>;
   /** New books, from this device to Drive. */
   adding?: Adding;
+  /** A book's own files, from Drive to its trash. */
+  removing?: Removing;
   /** Only where other apps, or the window, bring files (Android). */
   sharedFiles?: SharedFiles;
   /** Everything of the listener's in one file, and back. */

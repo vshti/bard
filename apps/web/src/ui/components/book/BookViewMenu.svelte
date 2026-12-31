@@ -15,6 +15,7 @@
     anchor,
     canReset = true,
     canHide = true,
+    canDelete = true,
     onLeave = undefined,
     onDone = undefined,
     onClose,
@@ -24,6 +25,7 @@
     anchor: HTMLElement | null;
     canReset?: boolean;
     canHide?: boolean;
+    canDelete?: boolean;
     onLeave?: (then: () => void) => void;
     /** Something was done that the page behind this shows, or that has a bar with Undo. */
     onDone?: () => void;
@@ -38,6 +40,6 @@
 
 <PlayerMenu open={kind !== null && book !== undefined} {anchor} title={book?.title ?? ''} {onClose}>
   {#if book && kind}
-    <BookMenu {book} series={book.seriesId ? $library.series[book.seriesId] : undefined} downloaded={$downloadedIds.has(book.id)} only={kind} {canReset} {canHide} {onLeave} onClose={done} />
+    <BookMenu {book} series={book.seriesId ? $library.series[book.seriesId] : undefined} downloaded={$downloadedIds.has(book.id)} only={kind} {canReset} {canHide} {canDelete} {onLeave} onClose={done} />
   {/if}
 </PlayerMenu>

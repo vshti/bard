@@ -19,6 +19,7 @@ import { dueBedtime, endOfNight, isNight } from './bedtime';
 import { bedtime, bedtimeOffUntil, voicePhone } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createAdding } from './adding';
+import { createRemoving } from './removing';
 import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
 import { listenedAtOf } from '../core/sync/records';
@@ -755,6 +756,16 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     putLastBooks: platform.putLastBooks,
     sharedFiles: platform.sharedFiles,
     adding: createAdding({ drive, library, refresh: () => ctx.refreshLibrary(), screenLock: platform.createScreenLock }),
+    removing: createRemoving({
+      drive,
+      library,
+      trees: async () => (await scanner.cached(ctx.getRootIds())).trees,
+      refresh: () => ctx.refreshLibrary(),
+      onRemoved: async (bookId) => {
+        if (ctx.controller.currentBookId === bookId) await ctx.controller.pausePlaying().catch(() => {});
+        if (get(downloadedIds).has(bookId)) await ctx.downloads.remove(bookId);
+      },
+    }),
     addPlayButton: platform.addPlayButton,
     phone: platform.phone,
     appUpdates: platform.appUpdates,
@@ -947,6 +958,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });
   replaceDisposer('hardcover', () => ctx.hardcover?.stop());
   replaceDisposer('adding', () => ctx.adding?.stop());
+  replaceDisposer('removing', () => ctx.removing?.stop());
   playerTrouble.set(null);
   silence.set(null);
   // A new one is newer than a book that did not open. Native says an old one again with every change of state.
