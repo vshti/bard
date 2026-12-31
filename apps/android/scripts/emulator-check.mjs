@@ -2265,9 +2265,9 @@ const CHECKS = {
       expect(Math.abs(from - ms) <= NEAR_MS, `it plays from ${clock(from)}, not from ${clock(ms)}`);
       expect(!(await isInFront()), 'Bard has opened');
       await playsFor(8 * SECOND);
-      const { box } = await tile('Playing');
+      // Android reads out no screen on which something moves, and its player's bar does now. The tile hasn't moved.
       await shot('tile-playing');
-      await shell(`input tap ${middle(box)}`);
+      await shell(`input tap ${middle(play)}`);
       const after = await untilPaused();
       await tile('Paused');
       expect(!(await isInFront()), 'Bard has opened');
@@ -2286,10 +2286,14 @@ const CHECKS = {
       await until('both books on the icon', 20 * SECOND, async () => { const all = await given(); return all.includes(LONG.title) && all.includes(SHORT.title); });
       expect(!(await given()).includes(`id=${LONG.id}`), 'the launcher is told the id of a book');
       await endBard(() => key('HOME'));
-      await shell('input swipe 540 1900 540 500 300');
-      const icon = await until("Bard's icon", 30 * SECOND, async () => (await onScreen()).find((n) => n.app === LAUNCHER && n.text === 'Bard demo'), SECOND);
-      await shell(`input swipe ${middle(icon.box)} ${middle(icon.box)} 1200`);
-      const entry = await until('the book in the menu of the icon', 15 * SECOND, async () => (await onScreen()).find((n) => n.app === LAUNCHER && n.text === LONG.title), SECOND);
+      const entry = await until('the book in the menu of the icon', 90 * SECOND, async () => {
+        const icon = (await onScreen()).find((n) => n.app === LAUNCHER && n.text === 'Bard demo');
+        // It is among all apps, unless the launcher has it on the home screen by itself.
+        if (!icon) return void (await shell('input swipe 540 1900 540 500 300'));
+        await shell(`input swipe ${middle(icon.box)} ${middle(icon.box)} 1500`);
+        await sleep(SECOND);
+        return (await onScreen()).find((n) => n.app === LAUNCHER && n.text === LONG.title);
+      }, SECOND);
       await shot('icon-books');
       expect(!(await pid()), 'Bard runs already');
       await shell(`input tap ${middle(entry.box)}`);
@@ -2303,7 +2307,7 @@ const CHECKS = {
       note(`plays from ${clock(from)}: ${await inDrive(LONG, after.ms)}`);
       await key('HOME');
       // Any app may start Bard's screen, but it can't have Bard play a book that it names itself.
-      await shell(`am start -a io.github.vshti.bard.OPEN_BOOK -n ${APP}/io.github.vshti.bard.bridge.MainActivity --es book ${FROST.id}`);
+      await shell(`am start -a io.github.vshti.bard.OPEN_BOOK -n ${APP}/io.github.vshti.bard.bridge.MainActivity --es book ${FROST.id.replace('-', '-""')}`); // or adb writes the id into the log
       await sleep(5 * SECOND);
       expect(!isPlaying(await session()), 'it plays a book that is not on the icon');
       await go('#/settings');
