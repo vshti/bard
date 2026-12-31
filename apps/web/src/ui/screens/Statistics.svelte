@@ -11,14 +11,20 @@
   import HoursView from '../components/stats/HoursView.svelte';
   import CoverArt from '../components/CoverArt.svelte';
   import Icon from '../icons/Icon.svelte';
-  import { detailsOf, hiddenBooks, indexEntries, knownTitles, library, progressByBook, settings, shownLibrary } from '../stores/app';
-  import { statistics, statsPage } from '../stores/statistics';
+  import { keep, kept } from '../pageHistory';
+  import { bookHash } from '../router';
+  import { hiddenBooks, indexEntries, knownTitles, library, progressByBook, settings, shownLibrary } from '../stores/app';
+  import { statistics } from '../stores/statistics';
 
   const KINDS: Array<[SpanKind, string]> = [['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['all', 'All']];
   const FEW = 5;
 
-  let kind = $state<SpanKind>('week');
-  let back = $state(0);
+  let kind = $state<SpanKind>(kept('kind', 'week'));
+  let back = $state(kept('back', 0));
+  $effect(() => {
+    keep('kind', kind);
+    keep('back', back);
+  });
   /** A bar or a day that is seen alone. */
   let only = $state<{ from: number; to: number; name: string } | null>(null);
   let isAll = $state(false);
@@ -67,8 +73,7 @@
     return book ? isEbook(book) : $statistics?.lists.books[id]?.kind === 't';
   };
   function open(id: string): void {
-    statsPage.set({ isInner: false });
-    detailsOf.set(id);
+    location.hash = bookHash(id, 'reading');
   }
   function wayOf(id: string): string {
     const book = $library.books[id];

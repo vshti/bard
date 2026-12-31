@@ -46,6 +46,7 @@ import HomeShelf from '../components/HomeShelf.svelte';
 import PullToRefresh from '../components/PullToRefresh.svelte';
 import LibrarySheet from '../components/LibrarySheet.svelte';
 import Icon from '../icons/Icon.svelte';
+import { keep, kept } from '../pageHistory';
 
 // Home / Library / Finished screens (mockup §2). Plan 1.2 Task 10 (L9): Home
 // is the hero plus shelves (plan 7; the library when nothing has been played);
@@ -63,7 +64,8 @@ const STATUSES: Record<ReadingStatus, string> = {
   stopped: 'Did not finish',
 };
 
-let query = $state('');
+let query = $state(kept('query', ''));
+$effect(() => keep('query', query));
 let offline = $state(typeof navigator !== 'undefined' && !navigator.onLine);
 let refreshing = $state(false);
 
