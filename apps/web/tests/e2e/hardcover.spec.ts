@@ -215,11 +215,12 @@ test('Edit book takes from Hardcover what is ticked, and Details shows it', asyn
   await page.goBack();
 
   // Asked again there is only what was left out or changed, and Back takes nothing.
+  await page.getByRole('searchbox').fill('Lantern Road');
   await book.click({ button: 'right' });
   await page.getByRole('button', { name: 'Edit book' }).click();
-  await details.getByRole('button', { name: 'Get details from Hardcover' }).click();
-  await expect(details.getByRole('checkbox')).toHaveCount(2);
-  await details.getByRole('button', { name: 'Back' }).click();
-  await details.getByRole('button', { name: 'Close' }).click(); // nothing changed, so nothing is asked
+  await edit.getByRole('button', { name: 'Get details from Hardcover' }).click();
+  await expect(edit.getByRole('checkbox')).toHaveCount(2);
+  await edit.getByRole('button', { name: 'Back' }).click();
+  await edit.getByRole('button', { name: 'Close' }).click(); // nothing changed, so nothing is asked
   await expect(edit).toHaveCount(0);
 });

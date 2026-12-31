@@ -85,7 +85,7 @@ test('an audiobook and an ebook without a voice have their time; a book never op
   await expect(short).toBeVisible();
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
-  await detailsOf(page, 'Book 3 - Ash');
+  await page.evaluate(() => (location.hash = '#/book/demo-ember-3'));
   await expect(sheet(page).getByRole('button', { name: 'Finished' })).toBeVisible();
   await expect(short).toHaveCount(0);
 });

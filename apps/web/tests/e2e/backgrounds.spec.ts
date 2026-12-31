@@ -32,6 +32,8 @@ async function add(page: Page, button: string, width: number, height: number, co
 async function save(page: Page): Promise<void> {
   await sheet(page).getByRole('button', { name: 'Save' }).click();
   await expect(sheet(page)).toHaveCount(0);
+  await page.goBack(); // from the page of the book
+  await expect(page.locator('.hero')).toBeVisible();
 }
 
 /** The size of the picture that shows. */
@@ -50,8 +52,10 @@ test('one for each shape of window, one alone for both, and without any the colo
   await expect(sheet(page).getByRole('button', { name: /^Remove .* background/ })).toHaveCount(0);
   await add(page, 'Add computer background', 3000, 1000, '#335577');
   await expect(sheet(page).getByRole('img', { name: 'Computer background' })).toBeVisible();
-  await expect(behind(page)).toHaveCount(0); // not before Save
-  await save(page);
+  await expect(page.locator('.book-picture')).toHaveCount(0); // not before Save
+  await sheet(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.book-picture')).toHaveCount(1); // the page of the book has it too
+  await page.goBack();
   await expect(behind(page)).toHaveCount(1);
   expect(await shown(page)).toEqual([2560, 853]);
 
