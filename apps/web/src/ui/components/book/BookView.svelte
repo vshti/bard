@@ -10,11 +10,13 @@
   import { bookBackdrop } from '../../bookBackdrop.svelte';
   import { fileFacts, pathIn, placeText, relatedBooks, saidOf } from '../../bookFacts';
   import { ownShape } from '../../coverLook';
+  import { finishText } from '../../finishDay';
   import { statusName } from '../../hardcoverText';
   import Icon from '../../icons/Icon.svelte';
   import { progressOf } from '../../libraryView';
+  import { againName, pastText } from '../../readAgain';
   import { similarBooks, type SimilarBook } from '../../similarBooks';
-  import { coverLooks, getAppContext, hiddenBooks, indexEntries, progressByBook, shownLibrary } from '../../stores/app';
+  import { coverLooks, getAppContext, hiddenBooks, indexEntries, progressByBook, readingsBefore, shownLibrary } from '../../stores/app';
   import { statistics } from '../../stores/statistics';
   import CoverArt from '../CoverArt.svelte';
   import BookDetails from '../hardcover/BookDetails.svelte';
@@ -62,6 +64,8 @@
   });
   const finishedAt = $derived($statistics?.lists.finished.filter((f) => f.book === book.id).at(-1)?.at);
   const place = $derived(placeText(book, entry, record, finishedAt));
+  const finish = $derived(finishText($statistics, book, entry, record));
+  const before = $derived(pastText($readingsBefore.books[book.id]?.past));
   const series = $derived(book.seriesId ? $shownLibrary.series[book.seriesId] : undefined);
   const related = $derived(relatedBooks({ library: $shownLibrary, index: $indexEntries }, book));
 
@@ -115,10 +119,25 @@
   }
 
   let failed = $state(false);
+  let isAgain = $state(false);
   $effect(() => {
     void id;
     failed = false;
   });
+  /** From the start once more. The bar that follows has an Undo. */
+  async function again(as?: 'read' | 'listen'): Promise<void> {
+    if (isAgain) return;
+    isAgain = true;
+    failed = false;
+    try {
+      await getAppContext()?.services.readAgain(book.id);
+      onStart(as);
+    } catch {
+      failed = true;
+    } finally {
+      isAgain = false;
+    }
+  }
   /** One brought back can be played at once. */
   async function bringBack(): Promise<void> {
     failed = false;
@@ -170,6 +189,14 @@
           <button class="primary" onclick={() => void bringBack()}><Icon name="eye" size={18} /> Bring back to Bard</button>
         {:else if isLocked || isUnder}
           <!-- Its status says why it can't be opened; or it is open. -->
+        {:else if record?.finished}
+          {#if isNarrated}
+            <button class="primary" disabled={isAgain} onclick={() => void again('read')}><Icon name="book" size={18} /> Read again</button>
+            <button class="primary" disabled={isAgain} onclick={() => void again('listen')}><Icon name="headphones" size={18} /> Listen again</button>
+          {:else}
+            <button class="primary" disabled={isAgain} onclick={() => void again()}><Icon name={ebook ? 'book' : 'play'} size={18} /> {againName(book, false)}</button>
+          {/if}
+          <button class="book-open" onclick={() => onStart()}>Open at the end</button>
         {:else if isNarrated}
           <button class="primary" onclick={() => onStart('read')}><Icon name="book" size={18} /> Read</button>
           <button class="primary" onclick={() => onStart('listen')}><Icon name="headphones" size={18} /> Listen</button>
@@ -181,6 +208,8 @@
         <div class="hero-line book-line" role="img" aria-label={`${Math.floor(part * 100)}% done`}><span style:width={`${(part * 100).toFixed(1)}%`}></span></div>
       {/if}
       {#if place.text}<p class="book-place">{isUnder && place.left ? `${place.left}, ${place.text}` : place.text}</p>{/if}
+      {#if finish}<p class="book-place">{finish} at your usual pace</p>{/if}
+      {#if before}<p class="book-place">{before}</p>{/if}
       <HardcoverMark bookId={book.id} words class="book-sync" />
       <BookActs {book} status={there?.shelf ? statusName(there.shelf.status) : ''} {onStatus} onDownloads={(from) => onMenu('download', from)}>
         <button class="book-more" aria-label={`Actions for ${book.title}`} aria-haspopup="dialog" onclick={(e) => onMenu('more', e.currentTarget)}><Icon name="more" size={22} /><span>More</span></button>
