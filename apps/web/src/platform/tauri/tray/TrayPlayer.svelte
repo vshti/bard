@@ -56,6 +56,8 @@
   const at = $derived(dragged?.at ?? (now ? Math.min(length, Math.max(0, now.bookMs - now.startMs)) : 0));
   const sleepText = $derived(now?.sleepRemainingMs != null ? formatClock(now.sleepRemainingMs) : now?.sleep ? 'Chapter' : '');
   const withText = $derived(!!now?.text && now.text !== 'none');
+  /** Nothing distracts from the lines, unless the listener wants it so (owner, 2026-12-31). */
+  const plain = $derived(withText && !now?.coverBehindText);
   const cover = $derived(now?.cover ?? null);
   const bookId = $derived(now?.bookId ?? '');
   let tint = $state.raw<Tint | null>(null);
@@ -178,8 +180,8 @@
   </button>
 {/snippet}
 
-<main bind:this={main} style:--accent={tint?.accent} style:--accent-on={tint?.accentOn} style:--tint={tint?.tint1}>
-  {#if cover && now?.background !== 'minimal'}<img class={['behind', now?.background]} src={cover} alt="" />{/if}
+<main bind:this={main} class={{ plain }} style:--accent={tint?.accent} style:--accent-on={tint?.accentOn} style:--tint={tint?.tint1}>
+  {#if cover && !plain && (withText || now?.background !== 'minimal')}<img class={['behind', now?.background]} src={cover} alt="" />{/if}
   <div class="grip" role="presentation" title="Drag to move" onpointerdown={(e) => e.button === 0 && void shell.actOnWindow('drag')}></div>
   <div class="corner">
     <button aria-label="Open Bard" title="Open Bard" onclick={() => void shell.showBard()}><Icon name="open" size={16} /></button>
@@ -208,6 +210,14 @@
             <button class={{ chosen: text === now.text }} aria-pressed={text === now.text} onclick={() => pick({ do: 'text', show: text })}><span>{label}</span><small>{note}</small></button>
           {/each}
         </div>
+        {#if withText}
+          <div class="under" role="group" aria-label="Behind the text">
+            <span>Behind the text</span>
+            {#each [{ label: 'Plain', on: false }, { label: 'Cover', on: true }] as { label, on } (label)}
+              <button class={{ chosen: on === now.coverBehindText }} aria-pressed={on === now.coverBehindText} onclick={() => ask({ do: 'cover', behindText: on })}>{label}</button>
+            {/each}
+          </div>
+        {/if}
       </div>
     {:else if picks === 'said'}
       <div class="pane">
@@ -278,6 +288,7 @@
   }
 
   main {
+    --well: rgba(0, 0, 0, 0.36);
     position: relative;
     isolation: isolate; /* the cover lies behind it, not behind the page */
     display: flex;
@@ -293,6 +304,11 @@
   p,
   h1 {
     margin: 0;
+  }
+
+  .plain {
+    --well: rgba(255, 255, 255, 0.08);
+    background: var(--bg);
   }
 
   /* Large and dim behind everything: it may be cut here, the one in front is whole. */
@@ -480,7 +496,7 @@
     height: 18px;
     margin: 0;
     border-radius: 3px;
-    background: linear-gradient(to right, var(--accent) calc(var(--f) * 100%), rgba(0, 0, 0, 0.42) 0) center / 100% 6px no-repeat;
+    background: linear-gradient(to right, var(--accent) calc(var(--f) * 100%), var(--well) 0) center / 100% 6px no-repeat;
   }
 
   input::-webkit-slider-thumb {
@@ -514,7 +530,7 @@
     margin-top: 8px;
     padding: 0 10px;
     border-radius: 24px;
-    background: rgba(0, 0, 0, 0.42);
+    background: var(--well);
   }
 
   .keys button {
@@ -580,7 +596,7 @@
   .timers button {
     height: 44px;
     border-radius: 12px;
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--well);
   }
 
   .texts {
@@ -592,10 +608,28 @@
   .texts button {
     justify-content: space-between;
     gap: 10px;
-    height: 44px;
+    height: 38px;
     padding: 0 14px;
     border-radius: 12px;
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--well);
+  }
+
+  .under {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .under span {
+    flex: 1;
+    padding-left: 14px;
+  }
+
+  .under button {
+    height: 32px;
+    padding: 0 16px;
+    border-radius: 16px;
+    background: var(--well);
   }
 
   .texts small {
@@ -614,7 +648,7 @@
     min-height: 0;
     overflow-y: auto;
     border-radius: 10px;
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--well);
   }
 
   .sentences > * {

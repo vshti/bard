@@ -264,6 +264,25 @@ it('left open, a choice goes with the book it was for', async () => {
   expect(await screen.findByRole('button', { name: 'Pin' })).toBeTruthy();
 });
 
+it('behind lines it is plain, until the cover is chosen there too', async () => {
+  coverUrls.set({ b: 'blob:cover' });
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  const { container } = render(TrayPlayer, { shell });
+  await screen.findByText('Line 5.');
+  expect(container.querySelectorAll('img')).toHaveLength(1);
+  expect(container.querySelector('.behind')).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Cover', pressed: false }));
+  await vi.waitFor(() => expect(container.querySelector('.behind')).toBeTruthy());
+  await fireEvent.click(screen.getByRole('button', { name: 'Plain', pressed: false }));
+  await vi.waitFor(() => expect(container.querySelector('.behind')).toBeNull());
+  trayText.set('none');
+  await vi.waitFor(() => expect(container.querySelector('.behind')).toBeTruthy());
+  expect(screen.queryByRole('button', { name: 'Plain' })).toBeNull();
+  coverUrls.set({});
+});
+
 it('shows the cover whole beside the title, and dimmed behind; a choice leaves the controls', async () => {
   coverUrls.set({ b: 'blob:cover' });
   play();

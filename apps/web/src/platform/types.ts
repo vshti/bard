@@ -285,6 +285,8 @@ export interface TrayNow {
   said: TraySaid | null;
   /** The listener's own choice for the Listen screen. */
   background: 'cover' | 'cover-dark' | 'minimal';
+  /** The cover is behind the lines too. */
+  coverBehindText: boolean;
 }
 export interface TraySaid {
   /** Up to the one that is read; none while they are on their way. */
@@ -307,7 +309,7 @@ export interface TrayLines {
   /** How much of `now` was read, 0 to 1. */
   part: number;
 }
-export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer } | { do: 'text'; show: TrayText } | { do: 'said'; open: boolean } | { do: 'again'; bookId: string; index: number };
+export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer } | { do: 'text'; show: TrayText } | { do: 'cover'; behindText: boolean } | { do: 'said'; open: boolean } | { do: 'again'; bookId: string; index: number };
 
 export interface Habits {
   /** Closing the window leaves Bard beside the clock. */
