@@ -1017,9 +1017,9 @@ const CHECKS = {
       })()`;
       const look = () => page(seen).catch(() => null);
       await until('the covers', MINUTE, async () => (await look())?.covers);
-      await sleep(10 * SECOND); // all are there and stored by then; one book has none
+      await sleep(10 * SECOND); // all are there and stored by then; Far Harbour and Loomings have none
       const all = await look();
-      expect(all.covers >= all.books - 1, `only ${all.covers} of ${all.books} covers`);
+      expect(all.covers >= all.books - 2, `only ${all.covers} of ${all.books} covers`);
       /** From a cold start: when the page had all books, and when all covers. */
       const startAnew = async (latencyMs, limit) => {
         await fake('latency', { ms: latencyMs });
