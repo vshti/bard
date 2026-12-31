@@ -7,7 +7,7 @@
  *  3. "controls are above the wave"
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { contrast, gotoDemo, openBook, samplePixels, wakePhone } from './helpers';
+import { addPicture, contrast, gotoDemo, openBook, pickBackground, playerSettled, samplePixels, wakePhone } from './helpers';
 
 test('the player background is three blurred cover copies', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
@@ -71,10 +71,13 @@ test('controls are above the wave', async ({ page }) => {
 const BACKGROUNDS = ['cover', 'cover-dark', 'minimal'] as const;
 const LABELS = { cover: 'Cover colours', 'cover-dark': 'Darker cover colours', minimal: 'Minimal dark' };
 
-/** Picks the background in Settings, as a person would, then opens the book. */
+/** Opens the book and picks its background in the player, as a person would; a phone rests again after it. */
 async function openWith(page: Page, background: (typeof BACKGROUNDS)[number]): Promise<void> {
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await pickBackground(page, LABELS[background]);
   await page.evaluate(() => (location.hash = '#/settings'));
-  await page.getByRole('combobox', { name: 'Player background' }).selectOption(LABELS[background]);
+  await playerSettled(page, 'closed');
   await openBook(page, 'The Lantern Road');
   await page.waitForTimeout(700); // the cover tint fades in over 600 ms
 }
@@ -136,6 +139,42 @@ for (const background of BACKGROUNDS) {
     }
   });
 }
+
+test("the book's own picture lies behind the player, dark enough for the text on it however bright it is", async ({ page }, info) => {
+  const isPhone = info.project.name === 'phone';
+  await gotoDemo(page);
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await page.getByRole('button', { name: 'Book menu' }).click();
+  await page.getByRole('button', { name: 'Player background' }).click();
+  await page.getByRole('radio', { name: "Book's picture" }).check();
+  await expect(page.getByText('This book has no picture')).toBeVisible();
+  await expect(page.locator('.backdrop-copy')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Book menu' }).click();
+  await page.getByRole('button', { name: 'Edit book' }).click();
+  await addPicture(page, isPhone ? 'Add phone background' : 'Add computer background', isPhone ? 1080 : 1600, isPhone ? 1600 : 1000, '#ffffff');
+  await page.getByRole('dialog', { name: 'Edit book' }).getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.backdrop-picture')).toBeVisible();
+  await expect(page.locator('.backdrop-copy')).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await wakePhone(page);
+  if (!isPhone) await page.mouse.move(400, 300);
+  await expect(page.locator('.ctl-group')).toHaveCSS('opacity', '1');
+  const texts: Record<string, Locator> = {
+    title: page.locator('.player-title'),
+    'tool label': page.locator('.tool-row .tb-label').first(),
+    clock: page.locator('.pl-label').first(),
+  };
+  if (!isPhone) texts['series line'] = page.locator('.player-series');
+  if (!isPhone) texts.rail = page.getByRole('link', { name: 'Library', exact: true });
+  for (const [name, l] of Object.entries(texts)) {
+    const box = (await l.boundingBox())!;
+    const [bg] = await samplePixels(page, [[Math.max(0, box.x - 6), box.y + box.height / 2]]);
+    expect(contrast(await drawn(l, bg!), bg!), name).toBeGreaterThanOrEqual(4.5);
+  }
+});
 
 /** Makes the scene as bright as covers get. */
 async function paleCover(page: Page): Promise<void> {

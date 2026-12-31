@@ -1,6 +1,6 @@
 /** The user's own pictures behind the book on Home. */
 import { expect, test, type Page } from '@playwright/test';
-import { contrast, gotoDemo } from './helpers';
+import { addPicture as add, contrast, gotoDemo } from './helpers';
 
 const isPhone = () => test.info().project.name === 'phone';
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Edit book' });
@@ -10,22 +10,6 @@ async function openSheet(page: Page): Promise<void> {
   await page.getByRole('region', { name: /^Continue/ }).getByRole('button', { name: 'Details' }).click();
   await page.getByRole('dialog', { name: 'Details' }).getByRole('button', { name: 'Edit book' }).click();
   await expect(sheet(page).getByLabel('Title', { exact: true })).toBeVisible();
-}
-
-async function add(page: Page, button: string, width: number, height: number, colour: string): Promise<void> {
-  const b64 = await page.evaluate(
-    ([w, h, c]) => {
-      const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
-      const g = canvas.getContext('2d')!;
-      g.fillStyle = c;
-      g.fillRect(0, 0, w, h);
-      return canvas.toDataURL('image/png').split(',')[1]!;
-    },
-    [width, height, colour] as const,
-  );
-  const chooser = page.waitForEvent('filechooser');
-  await sheet(page).getByRole('button', { name: button }).click();
-  await (await chooser).setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
 }
 
 async function save(page: Page): Promise<void> {

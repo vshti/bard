@@ -36,6 +36,8 @@
     finished = false,
     /** Plan 1.3 Task 7: open from the player — add the controls-mode rows. */
     playerControls = false,
+    /** From the player: chooses what is behind it. */
+    onBackground = undefined,
     /** Plan 10: these stand in the book's Details, below its Read or Play, and it stays open for most of them. */
     inDetails = false,
     /** What the reader says on Hardcover. */
@@ -51,6 +53,7 @@
     downloaded?: boolean;
     finished?: boolean;
     playerControls?: boolean;
+    onBackground?: () => void;
     inDetails?: boolean;
     status?: string;
     canReset?: boolean;
@@ -248,6 +251,9 @@
 {/snippet}
 
 {#snippet controlsItems()}
+  {#if onBackground}
+    <button class="bm-item" onclick={onBackground}><span class="bm-icon"><Icon name="picture" size={18} /></span>Player background</button>
+  {/if}
   {#if playerControls}
     <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
          controls-mode choice. Selecting keeps the menu open so the user can

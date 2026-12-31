@@ -25,10 +25,10 @@ import { parseBedtime, USUAL_BEDTIME, type Bedtime } from '../../app/bedtime';
 
 export type ControlsMode = 'auto' | 'pin' | 'hide';
 
-/** Plan 1.4 Task 5: the cover's colours, the same darker, or flat near-black. */
-export type PlayerBackground = 'cover' | 'cover-dark' | 'minimal';
+/** Plan 1.4 Task 5: the user's picture of the book (without one as `cover`), the cover's colours, the same darker, or flat near-black. */
+export type PlayerBackground = 'picture' | 'cover' | 'cover-dark' | 'minimal';
 
-const VALID_BACKGROUNDS: ReadonlySet<string> = new Set(['cover', 'cover-dark', 'minimal']);
+const VALID_BACKGROUNDS: ReadonlySet<string> = new Set(['picture', 'cover', 'cover-dark', 'minimal']);
 
 const VALID_TEXTS: ReadonlySet<string> = new Set(['three', 'one', 'none']);
 
