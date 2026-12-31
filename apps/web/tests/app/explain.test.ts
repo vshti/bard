@@ -552,3 +552,51 @@ describe('a recap', () => {
     }
   });
 });
+
+describe('the story of an earlier book', () => {
+  it('is told from notes on all of it, once, and then without its text', async () => {
+    const load = vi.fn(async () => ({ ...book(), language: 'en' }));
+    const it = make().story('b', load);
+    expect(await done(it)).toEqual({ is: 'rest' });
+    expect(get(it.turns)[0]!.answer).toMatchObject({ text: expect.stringContaining('how the book ended'), open: expect.any(String) });
+    const { sent } = questions()[0]!;
+    for (const part of ['One', 'Two', 'Three', 'Four and Torvald']) expect(sent).toContain(part);
+    expect(sent).toContain('## The last pages');
+    expect(sent).not.toContain('A note.');
+    await it.ask('Who is Torvald?');
+    expect(get(it.turns)[1]!.answer!.text).toContain('Who is Torvald?');
+
+    const count = ai.asked.length;
+    const again = make().story('b', async () => Promise.reject(new NotOnDeviceError()));
+    expect(await done(again)).toEqual({ is: 'rest' });
+    expect(get(again.turns)).toHaveLength(2);
+    expect(ai.asked).toHaveLength(count);
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the notes that were made while reading', async () => {
+    const [explain, b] = [make(), book()];
+    await done(await explain.open(b, placeOf(4, 'graves'), 'en'));
+    ai.asked.length = 0;
+    await done(explain.story('b', async () => b));
+    expect(ai.asked.filter((a) => a.isNotes).map((a) => a.sent.match(/^## Part/gm)!.length)).toEqual([1]);
+  });
+
+  it('a name that isn’t in the book: once more without it, and then it is told', async () => {
+    const strange = () => ({ text: 'In the end she sailed with Zorander to the south.' });
+    ai.answers.push(strange, strange);
+    const it = make().story('b', async () => book());
+    expect(await done(it)).toEqual({ is: 'rest' });
+    expect(questions()).toHaveLength(2);
+    expect(questions()[1]!.sent).toContain('must not mention "zorander"');
+  });
+
+  it('without its text it says so, and can be asked again', async () => {
+    let isHere = false;
+    const it = make().story('b', async () => (isHere ? book() : Promise.reject(new NotOnDeviceError())));
+    expect(await done(it)).toMatchObject({ is: 'failed', why: 'text' });
+    isHere = true;
+    await it.again();
+    expect(get(it.turns)[0]!.answer).toBeTruthy();
+  });
+});

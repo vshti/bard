@@ -1,7 +1,5 @@
 <script lang="ts">
 import { onMount } from 'svelte';
-import { readable } from 'svelte/store';
-import type { Link } from '../../app/hardcover';
 import {
   authState,
   continueBook,
@@ -32,14 +30,13 @@ import {
   SORTS,
   TAG_GROUPS,
   toggleTag,
-  type BookTags,
   type ChoiceState,
   type LibraryChoice,
   type ReadingStatus,
 } from '../libraryChoice';
 import { libraryChoice, librarySearch, librarySort } from '../stores/libraryChoice';
 import { isWide, searchOpen } from '../stores/layout';
-import { saidOf } from '../bookFacts';
+import { bookTags } from '../stores/bookTags';
 import { homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
@@ -92,23 +89,13 @@ function choose(c: LibraryChoice): void {
   else libraryChoice.set(c);
 }
 
-const hardcover = getAppContext()?.hardcover;
-const links = hardcover?.links ?? readable<Record<string, Link>>({});
-const tags = $derived.by(() => {
-  const out: Record<string, BookTags> = {};
-  for (const id of Object.keys($shownLibrary.books)) {
-    const there = hardcover?.stateOf($links[id], $progressByBook[id]);
-    const { genres, moods, year } = saidOf($indexEntries[id], there?.details);
-    out[id] = { genres, moods, year: year ?? undefined, rating: there?.details?.rating, shelf: there?.shelf?.status };
-  }
-  return out;
-});
+const tags = bookTags();
 const libState = $derived({
   library: $shownLibrary,
   index: $indexEntries,
   progress: $progressByBook,
   downloaded: $downloadedIds,
-  tags,
+  tags: $tags,
 } satisfies ChoiceState);
 const offers = $derived(offered(libState, chosen));
 /** On a phone the series have a tab of their own, right above. */
@@ -283,7 +270,7 @@ async function forget(id: string): Promise<void> {
       </section>
     {:else if played}
       {#each cont ? shelves.slice(1) : shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
-      <p class="notice home-links">{#if $upNextBooks.length === 0}<a href="#/up-next">Up next <Icon name="chevron-right" size={14} /></a>{/if}<a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
+      <p class="notice home-links"><a href="#/what-next">What next? <Icon name="chevron-right" size={14} /></a>{#if $upNextBooks.length === 0}<a href="#/up-next">Up next <Icon name="chevron-right" size={14} /></a>{/if}<a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
       {#if !isHome}<LibraryHead current="books" title={mode === 'finished' ? 'Finished' : 'Library'} />{/if}
       <div class="search-row">

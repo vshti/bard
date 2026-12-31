@@ -1,7 +1,7 @@
 /** Shared helpers for the real-layout tests (plan 1.2 Task 1). */
 import { expect, type Locator, type Page } from '@playwright/test';
 
-export type Scenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away';
+export type Scenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel';
 
 /** Opens demo mode at `hash` and waits until the app has booted. */
 export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?: number; hash?: string; query?: string } = {}): Promise<void> {

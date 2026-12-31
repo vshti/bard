@@ -3,7 +3,7 @@
  * and their lengths, and the place in it. One at a time. What shows it is
  * `ui/reader/bookView.ts`.
  */
-import { get, writable, type Readable } from 'svelte/store';
+import { get, readable, writable, type Readable } from 'svelte/store';
 import { chapterBody, countChapters, guessChapters } from '../core/reading/bookText';
 import { bookSource } from '../core/reading/bookSource';
 import { dropEbook, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts, type EbookFiles } from '../core/reading/ebookFiles';
@@ -20,6 +20,7 @@ import type { SyncEngine } from '../core/sync/syncEngine';
 import type { Book } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
 import type { EPUB, TocEntry } from '../vendor/foliate-js/epub';
+import type { BookToTell } from './explain';
 
 export interface TocItem {
   title: string;
@@ -82,6 +83,8 @@ export interface Reading {
    * Resolves with which version it was, and its size. Rejects with `UnreadableError`, `NoRoomError`, and the signal's reason.
    */
   keep(bookId: string, how: { signal: AbortSignal; narration: boolean; onProgress(done: number, total: number): void }): Promise<{ key: string; bytes: number }>;
+  /** The text of a book that isn't opened, with its chapters and their names: for the story of an earlier one. Rejects with `UnreadableError`. */
+  textOf(bookId: string): Promise<BookToTell>;
   /** How much that would be, if Drive or this device can say it. */
   sizeOf(bookId: string): Promise<number>;
   isOpen(bookId: string): boolean;
@@ -228,7 +231,7 @@ export function createReading(deps: ReadingDeps): Reading {
     /** Whether the contents have their names; without any, the chapters go by their first headings. */
     let named = contents.length > 0;
     const toc = writable<TocItem[]>(
-      named ? contents : sections.flatMap(({ path, aside }, chapter) => (aside ? [] : [{ title: '', level: 0, href: path, place: { chapter, unit: 0 } }])).map((item, i) => ({ ...item, title: `Chapter ${i + 1}` })),
+      named ? contents : numbered(sections),
     );
     let fetching = false;
     let again: ReturnType<typeof setTimeout> | undefined;
@@ -342,6 +345,32 @@ export function createReading(deps: ReadingDeps): Reading {
     }
   }
 
+  async function textOf(bookId: string): Promise<BookToTell> {
+    const found = await find(bookId);
+    const { book, files, engine, sections, placeOf } = found;
+    try {
+      let list = keptChapters(found);
+      if (!list) {
+        list = await countChapters(files, sections, new AbortController().signal);
+        await files.rememberChapters(list).catch(() => {}); // counted again the next time
+        tellLength(book, list);
+      }
+      const toc: TocItem[] = [];
+      for (const item of tocOf(engine, sections.length)) {
+        const { isLoose: _, ...known } = item;
+        const place = item.href.includes('#') ? await placeOf(item.href) : null;
+        toc.push(place ? { ...known, place } : item);
+      }
+      const items = toc.length ? toc : numbered(sections);
+      const said = [engine.metadata?.language].flat()[0];
+      return { book, files, chapters: readable({ list, counted: true }), toc: readable(items), language: typeof said === 'string' ? said : '' };
+    } catch (err) {
+      throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
+    } finally {
+      engine.destroy();
+    }
+  }
+
   async function readNarration(bookId: string): Promise<Narration> {
     const isOpen = open?.bookId === bookId ? open.found : null;
     const found = isOpen && partsKeyOf(isOpen.book) === keyOf(bookId) ? isOpen : await find(bookId);
@@ -437,6 +466,7 @@ export function createReading(deps: ReadingDeps): Reading {
   return {
     open: openBook,
     narrationOf,
+    textOf,
     heard,
     wordsOf,
     keep,
@@ -542,6 +572,10 @@ function resolved(engine: EPUB, href: string): ReturnType<EPUB['resolveHref']> {
     return null;
   }
 }
+
+/** For a book whose contents have no names. */
+const numbered = (sections: Found['sections']): TocItem[] =>
+  sections.flatMap(({ path, aside }, chapter) => (aside ? [] : [{ title: '', level: 0, href: path, place: { chapter, unit: 0 } }])).map((item, i) => ({ ...item, title: `Chapter ${i + 1}` }));
 
 function tocOf(engine: EPUB, count: number): TocItem[] {
   const items: TocItem[] = [];
