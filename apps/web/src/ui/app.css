@@ -2176,7 +2176,7 @@ input.search {
 
 /* ---------------------------------------------------------------- series screen */
 
-.series-screen h1 {
+.series-screen > h1 {
   margin-top: 0;
 }
 

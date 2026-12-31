@@ -336,11 +336,11 @@ html.reader-open {
   align-items: center;
 }
 
-/* Light and dark lies under the same finger as in the menu: the middle of the last of its six, as high as its icon. */
+/* Light and dark lies under the same finger as in the menu: the middle of the last of its five, as high as its icon. */
 @media (min-width: 390px) and (max-width: 899px) {
   html.e-ink .reader:not(.docked) .reader-tools {
     min-height: 54px;
-    margin: 0 calc(100vw / 12 + 15px - 22px - max(20px, 50vw - 280px)) 12px; /* the menu floats: 18px in from the sides, 10 from below */
+    margin: 0 calc(100vw / 10 + 14.4px - 22px - max(20px, 50vw - 280px)) 12px; /* the menu floats: 18px in from the sides, 10 from below */
   }
 }
 
