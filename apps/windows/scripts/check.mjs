@@ -563,7 +563,7 @@ const checks = {
     await hit.waitFor();
     const said = await hit.innerText();
     log('spoken.log', `${said}\n`);
-    expect(/Some years ago/i.test(said), `it heard: ${said}`);
+    expect(/sail about a little and see the watery/i.test(said), `it heard: ${said}`);
     await page.keyboard.press('Escape');
     // The process that heard is gone again.
     await until('its memory is given back', async () => (await powershell('-Command', "(Get-CimInstance Win32_Process -Filter \"Name='bard.exe'\" | Where-Object { $_.CommandLine -match '--hear' } | Measure-Object).Count")) === '0');
