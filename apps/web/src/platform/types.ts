@@ -248,6 +248,7 @@ export type WindowAct = 'drag' | 'minimize' | 'maximize' | 'close';
 export interface TrayNow {
   bookId: string;
   title: string;
+  author: string;
   chapter: string;
   cover: string | null;
   startMs: number;
@@ -264,9 +265,18 @@ export interface TrayNow {
   text: TrayText | null;
   /** Of a narrated ebook, once they are here. */
   lines: TrayLines | null;
-  /** The look of the Listen screen, which it shares without text. */
+  /** What was just said, while it is asked for. */
+  said: TraySaid | null;
+  /** The listener's own choice for the Listen screen. */
   background: 'cover' | 'cover-dark' | 'minimal';
-  animated: boolean;
+}
+export interface TraySaid {
+  /** Up to the one that is read; none while they are on their way. */
+  sentences: Array<{ index: number; text: string }>;
+  /** The one that is said again. */
+  saying: number | null;
+  /** The last one that was tapped can't be played. */
+  mute: boolean;
 }
 /** Of a narrated ebook: the sentence that is read between its neighbours, that one alone, or no text. */
 export type TrayText = 'three' | 'one' | 'none';
@@ -279,7 +289,7 @@ export interface TrayLines {
   /** How much of `now` was read, 0 to 1. */
   part: number;
 }
-export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer } | { do: 'text'; show: TrayText };
+export type TrayAsk = { do: 'toggle' | 'back' | 'forward' } | { do: 'seek'; bookId: string; bookMs: number } | { do: 'sleep'; timer: SleepTimer } | { do: 'text'; show: TrayText } | { do: 'said'; open: boolean } | { do: 'again'; bookId: string; index: number };
 
 export interface Habits {
   /** Closing the window leaves Bard beside the clock. */

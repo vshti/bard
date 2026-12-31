@@ -302,7 +302,7 @@ const checks = {
     const from = await until('its window', window);
     await small.getByRole('button', { name: 'Pin', exact: true }).click();
     try {
-      await small.locator('.grip').waitFor();
+      await small.getByRole('button', { name: 'Close' }).waitFor();
       await tray('show');
       await sleep(1_500);
       expect(await window(), 'it went though it is pinned');
@@ -322,9 +322,9 @@ const checks = {
       expect(again.x === to.x && again.y === to.y, `left at ${to.x}, ${to.y}, opened at ${again.x}, ${again.y}`);
     } finally {
       // Left pinned, it would be in the way of what comes next.
-      if (await small.locator('.grip').count()) await small.getByRole('button', { name: 'Pin', exact: true }).dispatchEvent('click');
+      if (await small.getByRole('button', { name: 'Close' }).count()) await small.getByRole('button', { name: 'Pin', exact: true }).dispatchEvent('click');
     }
-    await small.locator('.grip').waitFor({ state: 'detached' });
+    await small.getByRole('button', { name: 'Close' }).waitFor({ state: 'detached' });
     await tray('show');
     await until('unpinned, it goes', async () => !(await window()));
   },
@@ -349,6 +349,14 @@ const checks = {
     const small = await until('the small player', () => browser.contexts()[0].pages().find((p) => isSmall(p.url())));
     const line = async () => (await small.locator('.lines .now').textContent()).trim();
     const first = await until('a line', line);
+    const edges = async () => {
+      const w = (await windows()).find((w) => w.title === 'Bard, small player');
+      return { height: w.bottom - w.y, bottom: w.bottom };
+    };
+    const tall = await until('room for the lines', async () => {
+      const e = await edges();
+      return (await small.evaluate(() => innerHeight)) > 250 && e;
+    });
     await until('the next line', async () => (await line()) !== first, 30_000);
     await small.screenshot({ path: join(LOGS, 'lines.png') });
     const choose = async (text) => {
@@ -359,11 +367,24 @@ const checks = {
     await small.locator('.lines.one .now').waitFor();
     await small.screenshot({ path: join(LOGS, 'one-line.png') });
     await choose('Audiobook only');
-    await small.locator('.listen').waitFor();
-    expect(!(await small.locator('.lines').count()), 'text in the audiobook look');
+    await small.locator('.lines').waitFor({ state: 'detached' });
+    await until('it shrinks, and stands where it stood', async () => (await edges()).height < tall.height - 80 && Math.abs((await edges()).bottom - tall.bottom) < 3);
     await small.screenshot({ path: join(LOGS, 'audiobook-only.png') });
     await choose('Three lines');
     await until('the lines again', line);
+    await until('it grows again', async () => (await edges()).height === tall.height && (await edges()).bottom === tall.bottom);
+    await small.getByRole('button', { name: 'What did they just say?' }).click();
+    const said = small.locator('.sentences button');
+    await said.first().waitFor();
+    await small.screenshot({ path: join(LOGS, 'just-said.png') });
+    await said.first().click();
+    await small.locator('.sentences .saying').waitFor();
+    await stops(); // the book waits
+    await small.locator('.sentences .saying').waitFor({ state: 'detached' });
+    await small.getByRole('button', { name: 'What did they just say?' }).click();
+    await until('the lines after it', line);
+    await small.getByRole('button', { name: 'Play', exact: true }).click();
+    await plays();
     await small.getByRole('button', { name: 'Open Bard' }).click();
     await openLantern();
     await plays();

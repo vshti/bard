@@ -213,6 +213,11 @@ pub fn pinned(pin: Kept<'_, Pin>) -> bool {
 }
 
 #[tauri::command]
+pub fn size_player(window: WebviewWindow, tall: bool) -> tauri::Result<()> {
+    crate::tray::size_player(&window, tall)
+}
+
+#[tauri::command]
 pub fn set_pinned(pin: Kept<'_, Pin>, on: bool) -> Result<(), String> {
     pin.set(on).map_err(|e| e.to_string())
 }

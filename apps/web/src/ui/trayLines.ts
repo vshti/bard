@@ -1,7 +1,7 @@
 /** Plan 2.4: the lines that are read aloud, for the small player at the tray. A book of sound alone has none. */
 import { readable, type Readable } from 'svelte/store';
 import type { Narration, Sentence } from '../core/reading/narration';
-import type { TrayLines } from '../platform/types';
+import type { TrayLines, TraySaid } from '../platform/types';
 import { controllerState, type AppContext } from './stores/app';
 
 /** So many sentences are fetched at a time, and kept on either side. */
@@ -12,17 +12,22 @@ const KEPT = 30;
 /** After words couldn't be had. */
 const AGAIN_MS = 30_000;
 
+/** With those that were just said, up to the one that is read. */
+export interface TrayWords extends TrayLines {
+  said: TraySaid['sentences'];
+}
+
 /** The words are on their way: the lines keep their room. */
-const COMING: TrayLines = { index: -1, before: '', now: '', after: '', part: 0 };
+const COMING: TrayWords = { said: [], index: -1, before: '', now: '', after: '', part: 0 };
 
 type Ctx = Pick<AppContext, 'controller' | 'reading'>;
 
 /** It only looks for words while somebody listens. Null: a book without lines. */
-export function trayLines({ controller, reading }: Ctx, now: () => number = () => performance.now()): Readable<TrayLines | null> {
+export function trayLines({ controller, reading }: Ctx, now: () => number = () => performance.now()): Readable<TrayWords | null> {
   // Kept while nobody looks: opened again, it shows its lines at once.
   let bookId: string | null = null;
   let words = new Map<number, string>();
-  return readable<TrayLines | null>(null, (set) => {
+  return readable<TrayWords | null>(null, (set) => {
     let shown = false;
     let fetching = false;
     let notBefore = -Infinity;
@@ -41,13 +46,14 @@ export function trayLines({ controller, reading }: Ctx, now: () => number = () =
       }
       shown = true;
       const part = (offsetMs - s.beginMs) / Math.max(1, s.endMs - s.beginMs);
-      set({ index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
+      const recent = Array.from({ length: BEHIND + 1 }, (_, i) => s.index - BEHIND + i).flatMap((index) => (words.get(index) ? [{ index, text: words.get(index)! }] : []));
+      set({ said: recent, index: s.index, before: words.get(s.index - 1) ?? '', now: said, after: words.get(s.index + 1) ?? '', part: Math.min(1, Math.max(0, part)) });
     }
 
     async function fetchFrom(narration: Narration, index: number): Promise<void> {
       const id = bookId;
-      // Enough for the present line and the next: the rest comes with those after them.
-      if (!id || fetching || now() < notBefore || [index, index + 1].every((i) => words.has(i) || !narration.sentence(i))) return;
+      // Enough for what was just said, the present line and the next: the rest comes with those after them.
+      if (!id || fetching || now() < notBefore || [Math.max(0, index - BEHIND), index, index + 1].every((i) => words.has(i) || !narration.sentence(i))) return;
       const wanted: Sentence[] = [];
       for (let i = Math.max(0, index - BEHIND); i < index + AHEAD; i++) {
         const s = narration.sentence(i);
