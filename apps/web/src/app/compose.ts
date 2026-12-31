@@ -105,7 +105,6 @@ import { HiddenStore } from '../core/sync/hiddenStore';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
 import { createVoice, heldPage, takeHeldPage } from './voice';
-import { download } from '../platform/web/download';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
 
@@ -172,8 +171,8 @@ export interface PlatformImpl {
   outsideTaps?: OutsideTaps;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
-  /** Gives the listener a file to keep, where they choose. False: they chose nothing. Default: the browser's download. */
-  saveFile?: (name: string, file: Blob) => Promise<boolean>;
+  /** Gives the listener a file to keep, where they choose. False: they chose nothing. */
+  saveFile: (name: string, file: Blob) => Promise<boolean>;
 }
 
 /**
@@ -603,7 +602,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         await recheckOpenBook(ctx).catch(() => {});
         void ctx.refreshLibrary().catch(() => {});
       },
-      saveFile: (name, file) => (platform.saveFile ?? download)(name, file),
+      saveFile: (name, file) => platform.saveFile(name, file),
     }),
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
