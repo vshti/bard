@@ -27,7 +27,7 @@ export function installAndroidBack(ctx: AppContext): () => void {
     // Without a folder there is no Home yet.
     const hasHome = name !== 'setup' || (ctx.auth.state() === 'signed-in' && ctx.getRootId() !== null);
     if (name === 'book' || (route.name === 'series' && route.seriesId)) goBack('#/library'); // to where it was opened
-    else if (name === 'folders' || name === 'hidden') location.hash = '#/settings';
+    else if (name === 'folders' || name === 'hidden' || name === 'checkup') location.hash = '#/settings';
     else if (name !== 'home' && hasHome) location.hash = '#/';
     else backButton.leaveScreen();
   });

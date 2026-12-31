@@ -10,6 +10,7 @@
   import { coverLooks, downloadedIds, indexEntries, openAndShow, progressByBook, shownLibrary, type Book, type Series } from '../../stores/app';
   import { statistics } from '../../stores/statistics';
   import BookMenu from '../BookMenu.svelte';
+  import NotOwned from './NotOwned.svelte';
   import CoverArt from '../CoverArt.svelte';
   import PlayerMenu from '../PlayerMenu.svelte';
 
@@ -126,6 +127,8 @@
     {/each}
   </ol>
 {/if}
+
+<NotOwned {series} />
 
 <PlayerMenu open={menu !== null} {anchor} title={menuBook?.title ?? series.title} onClose={() => (menu = null)}>
   {#if menuBook}
