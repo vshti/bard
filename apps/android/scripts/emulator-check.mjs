@@ -1207,6 +1207,7 @@ const CHECKS = {
       };
       await step('#/player');
       await step('#/series/demo-ember');
+      await step('#/library'); // a series goes back to where it was opened
       await step('#/');
       await key('BACK');
       await until('the background', 6 * SECOND, async () => !(await isInFront()));
