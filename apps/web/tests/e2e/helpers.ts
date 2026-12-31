@@ -147,3 +147,29 @@ export async function dragBy(
   if (opts.release !== false) await held.release();
   return held;
 }
+
+/** In Edit book: adds a picture of one colour by the button named `button`. */
+export async function addPicture(page: Page, button: string, width: number, height: number, colour: string): Promise<void> {
+  const b64 = await page.evaluate(
+    ([w, h, c]) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+      const g = canvas.getContext('2d')!;
+      g.fillStyle = c;
+      g.fillRect(0, 0, w, h);
+      return canvas.toDataURL('image/png').split(',')[1]!;
+    },
+    [width, height, colour] as const,
+  );
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('dialog', { name: 'Edit book' }).getByRole('button', { name: button }).click();
+  await (await chooser).setFiles({ name: 'p.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+}
+
+/** Chooses what is behind the open player, in its own menu. */
+export async function pickBackground(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Book menu' }).click();
+  await page.getByRole('button', { name: 'Player background' }).click();
+  await page.getByRole('radio', { name, exact: true }).check();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('radiogroup', { name: 'Player background' })).toHaveCount(0);
+}

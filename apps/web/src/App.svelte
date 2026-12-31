@@ -31,7 +31,8 @@ import HiddenBar from './ui/components/HiddenBar.svelte';
 import SeveralBar from './ui/components/SeveralBar.svelte';
 import SelectionBar from './ui/components/SelectionBar.svelte';
 import NapBar from './ui/components/NapBar.svelte';
-import NextBar from './ui/components/NextBar.svelte';
+import EndingHost from './ui/components/EndingHost.svelte';
+import { ending } from './ui/bookEnd.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
@@ -188,7 +189,7 @@ onMount(() => {
     if (!ctx || gone) return;
     void ctx.maker?.().then(meetDevice, () => {});
     const stopKeys = installPageKeys(ctx);
-    const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone);
+    const stopPlayerKeys = installPlayerKeys(ctx, () => reading || alone || get(ending) !== null);
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
     const stopTray = ctx.desktop?.tray(trayNow(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
@@ -331,7 +332,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><JumpBar />{#if !reading}<NextBar />{/if}</div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><JumpBar /></div>
       {/if}
     </div>
 
@@ -395,7 +396,8 @@ $effect(() => {
   {/if}
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
+  <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />
+  {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}{/if}
   <!-- A phone brings the new version of an app by itself. -->
   {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
 </div>

@@ -50,7 +50,7 @@ const isMoved = (v: unknown): v is NonNullable<NativeReturn['moved']> =>
   isFields(v) && orNull(v.from, isKept) && isMs(v.toMs) && typeof v.deviceName === 'string';
 
 const isSleep = (v: unknown): boolean =>
-  isFields(v) && (v.kind === 'endOfChapter' || (v.kind === 'minutes' && isMs(v.endsAtMs)));
+  isFields(v) && ((v.kind === 'endOfChapter' && (v.chapter === undefined || (isMs(v.chapter) && Number.isInteger(v.chapter)))) || (v.kind === 'minutes' && isMs(v.endsAtMs)));
 
 const isSpot = (v: unknown): boolean => isFields(v) && isId(v.fileId) && isMs(v.offsetMs);
 const isAwake = (v: unknown): boolean => isFields(v) && isSpot(v.set) && isSpot(v.touched);
@@ -69,6 +69,7 @@ const isLive = (v: unknown): v is NonNullable<NativeReturn['live']> =>
   orNull(v.sleep, isSleep) &&
   orNull(v.pausedAtMs, isMs) &&
   orNull(v.lookedAtMs, isMs) &&
+  (v.nightOff === undefined || v.nightOff === true) &&
   orNull(v.awake ?? null, isAwake); // an older app gives none
 
 /** The parts that can be read, and those that can't, or null when there are none. */

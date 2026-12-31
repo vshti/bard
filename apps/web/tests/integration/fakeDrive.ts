@@ -23,6 +23,11 @@ export class FakeDrive extends BaseFakeDrive {
   }
   private made = 0;
 
+  /** All that Bard keeps in its hidden folder goes, as with "Delete hidden app data" in Drive's settings. */
+  removeAllAppData(): void {
+    for (const [id, f] of [...this['files']]) if (f.parents.includes('appDataFolder')) this['files'].delete(id);
+  }
+
   /** Another device deletes it. */
   removeAppData(name: string): void {
     this['files'].delete(this.appDataId(name)!);

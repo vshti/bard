@@ -16,7 +16,10 @@ import io.github.vshti.bard.keep.NOON
 import io.github.vshti.bard.keep.NotOnScreen
 import io.github.vshti.bard.keep.Owner
 import io.github.vshti.bard.keep.PARTS
+import io.github.vshti.bard.keep.Bedtime
 import io.github.vshti.bard.keep.PhoneSettings
+import java.time.Instant
+import java.time.ZoneId
 import io.github.vshti.bard.keep.Phones
 import io.github.vshti.bard.keep.NoTables
 import io.github.vshti.bard.keep.Sleep
@@ -1810,6 +1813,78 @@ class PlaybackTest {
         assertEquals(PlayState.Paused, state)
         assertEquals("f2" to 0L, kept)
         assertEquals(1f, engine.volume)
+    }
+
+    @Test fun theEndOfALaterChapterStopsItThere() = bard {
+        plays { chapters(0, 11 * MIN, 13 * MIN, 30 * MIN); put("sleep", JSONObject().put("kind", "endOfChapter").put("chapter", 1)) }
+        assertEquals(Sleep.EndOfLater(1), playback.sleep)
+        assertEquals(1, playback.live()!!.toJson().getJSONObject("sleep").getInt("chapter"))
+        pass(2 * MIN)
+        assertEquals(PlayState.Playing, state)
+        pass(2 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertTrue(playback.shown!!.second.offsetMs in 13 * MIN..13 * MIN + 50)
+    }
+
+    /** Past its chapter it ends with the one that plays. */
+    @Test fun aSeekPastTheChapterOfTheTimer() = bard {
+        plays { chapters(0, 11 * MIN, 12 * MIN, 14 * MIN); put("sleep", JSONObject().put("kind", "endOfChapter").put("chapter", 1)) }
+        while (playback.shown!!.second.offsetMs < 12 * MIN) { session.forward(); now() }
+        pass(3 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertTrue(playback.shown!!.second.offsetMs in 14 * MIN..14 * MIN + 50)
+    }
+
+    // ---- the timer that starts by itself at night
+
+    private fun minuteOfDay(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).run { hour * 60 + minute }
+    private fun night(minutes: Int, notBeforeMs: Long = 0) = PhoneSettings(
+        resumeAfterCall = true, pauseOnUnplug = true,
+        bedtime = Bedtime(minuteOfDay(NOON - HOUR), minuteOfDay(NOON + HOUR), minutes, notBeforeMs),
+    )
+
+    @Test fun atNightTheTimerStartsByItself() = bard {
+        playback.setPhone(night(2)).await()
+        plays(SECOND)
+        assertTrue(playback.sleep is Sleep.Minutes)
+        pass(2 * MIN)
+        assertEquals(PlayState.Paused, state)
+        assertNull(playback.sleep)
+        session.play()
+        pass(MIN)
+        assertTrue(playback.sleep is Sleep.Minutes)
+        pass(HOUR)
+        assertEquals(PlayState.Paused, state)
+        session.play()
+        pass(3 * MIN) // the night is over
+        assertNull(playback.sleep)
+        assertEquals(PlayState.Playing, state)
+    }
+
+    @Test fun whoSwitchesItOffHasNoneThatNight() = bard {
+        playback.setPhone(night(15)).await()
+        plays(SECOND)
+        repeat(4) { session.nextSleep() }
+        assertNull(playback.sleep)
+        pass(20 * MIN)
+        assertEquals(PlayState.Playing, state)
+        assertNull(playback.sleep)
+        assertTrue(playback.live()!!.toJson().getBoolean("nightOff"))
+        playback.setPhone(night(15, NOON + 30 * MIN)).await()
+        pass(SECOND)
+        assertNull(playback.sleep)
+        pass(10 * MIN)
+        assertNotNull(playback.sleep)
+    }
+
+    @Test fun whileTheScreensOwnTheBookNoTimerStartsHere() = bard {
+        playback.setPhone(night(2)).await()
+        opens()
+        playback.putHandoff(handoff(record())).await()
+        playback.load(PARTS, 0, 10 * MIN)
+        playback.play()
+        pass(5 * SECOND)
+        assertNull(playback.sleep)
     }
 
     @Test fun aSeekMovesTheEndOfTheChapter() = bard {

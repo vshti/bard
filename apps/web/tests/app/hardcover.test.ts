@@ -208,6 +208,17 @@ describe('a status', () => {
     expect(asked('BardAdd')).toBe(1);
   });
 
+  test('stars that wait go along with what is said after them', async () => {
+    site.offline = true;
+    expect(await hc.setStatus('b', { status: READ, rating: 4 }, true)).toBe('later');
+    hc = make();
+    await hc.load();
+    await hc.setStatus('b', { status: READ, finishedOn: '2026-12-30' }, true);
+    site.offline = false;
+    await hc.sync();
+    expect(site.entries[0]).toMatchObject({ status_id: READ, rating: 4 });
+  });
+
   test('that Hardcover refuses is an error and is not sent again', async () => {
     site.answers.set('BardAdd', () => new Response(JSON.stringify({ data: { insert_user_book: { error: 'no' } } })));
     await expect(hc.setStatus('b', { status: READING }, true)).rejects.toMatchObject({ why: 'refused' });

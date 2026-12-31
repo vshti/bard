@@ -12,12 +12,15 @@
     open = false,
     anchor = null,
     title = '',
+    clear = false,
     onClose = undefined,
     children,
   }: {
     open?: boolean;
     anchor?: HTMLElement | null;
     title?: string;
+    /** As in Sheet. */
+    clear?: boolean;
     onClose?: () => void;
     children?: import('svelte').Snippet;
   } = $props();
@@ -28,7 +31,7 @@
     {@render children?.()}
   </Popover>
 {:else}
-  <Sheet {open} title={title} {onClose}>
+  <Sheet {open} title={title} {clear} {onClose}>
     {@render children?.()}
   </Sheet>
 {/if}

@@ -132,7 +132,7 @@ test('off again, Bard is as it was', async ({ page }) => {
   const before = await look();
   await page.evaluate(() => (location.hash = '#/settings'));
   await page.getByLabel('E-ink screen').check();
-  await expect(page.getByText('Player background')).toHaveCount(0);
+  await expect(page.getByText('Animated player')).toHaveCount(0);
   expect(await look()).not.toEqual(before);
   await page.getByLabel('E-ink screen').uncheck();
   expect(await look()).toEqual(before);

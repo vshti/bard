@@ -3547,6 +3547,79 @@ html.sheet-open {
   color: var(--text-dim);
 }
 
+.sleep-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sleep-own,
+.night-times {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.night-times {
+  gap: 8px 14px;
+}
+
+.night-times label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+:is(.sleep-own, .night-times) input {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius);
+  background: var(--glass);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+}
+
+:is(.sleep-own, .night-times) input[type='number'] {
+  width: 76px;
+}
+
+:is(.sleep-more, .sleep-own button) {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--glass);
+  color: var(--text);
+  font-size: 14px;
+}
+
+:is(.sleep-more, .sleep-own button):hover {
+  background: var(--glass-strong);
+}
+
+@media (min-width: 900px) {
+  /* The popover has room for one in a row. */
+  .night-times span {
+    width: 34px;
+  }
+}
+
+.sleep-night .set-check {
+  border: 0;
+}
+
+.sleep-night {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--glass-border);
+}
+
 /* ---------------------------------------------------------------- bookmarks + chapters (Task 16) */
 
 .bm-add {
@@ -5722,6 +5795,31 @@ i.rest {
   display: block;
   color: var(--text-dim);
   font-size: 13px;
+}
+
+.backup-found {
+  padding: 14px 0;
+}
+
+.backup-found :is(p, ul) {
+  margin: 0 0 8px;
+}
+
+.backup-found ul {
+  padding-left: 20px;
+}
+
+.backup-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.backup-again,
+.backup-choice > button {
+  min-height: 44px;
+  border-radius: 999px;
 }
 
 /* The switch comes first in the page, for its label, and stands at the end. */

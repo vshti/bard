@@ -7,6 +7,8 @@
 import { writable, type Writable } from 'svelte/store';
 import {
   ANIMATED_PLAYER_KEY,
+  BEDTIME_KEY,
+  BEDTIME_OFF_KEY,
   DOWNLOAD_ON_WIFI_ONLY_KEY,
   KEEP_CURRENT_KEY,
   KEEP_SCREEN_ON_KEY,
@@ -15,17 +17,19 @@ import {
   PLAYER_CONTROLS_KEY,
   RESUME_AFTER_CALL_KEY,
   SHAKE_TO_EXTEND_KEY,
+  SLEEP_LENGTHS_KEY,
   TAP_HINT_KEY,
   TRAY_TEXT_KEY,
 } from '../../platform/web/storageKeys';
 import type { TrayText } from '../../platform/types';
+import { parseBedtime, USUAL_BEDTIME, type Bedtime } from '../../app/bedtime';
 
 export type ControlsMode = 'auto' | 'pin' | 'hide';
 
-/** Plan 1.4 Task 5: the cover's colours, the same darker, or flat near-black. */
-export type PlayerBackground = 'cover' | 'cover-dark' | 'minimal';
+/** Plan 1.4 Task 5: the user's picture of the book (without one as `cover`), the cover's colours, the same darker, or flat near-black. */
+export type PlayerBackground = 'picture' | 'cover' | 'cover-dark' | 'minimal';
 
-const VALID_BACKGROUNDS: ReadonlySet<string> = new Set(['cover', 'cover-dark', 'minimal']);
+const VALID_BACKGROUNDS: ReadonlySet<string> = new Set(['picture', 'cover', 'cover-dark', 'minimal']);
 
 const VALID_TEXTS: ReadonlySet<string> = new Set(['three', 'one', 'none']);
 
@@ -51,7 +55,11 @@ export function persistedStore<T>(key: string, defaultValue: T, parse: (raw: str
   const raw = readStorage(key);
   const initial = raw !== null ? (parse(raw) ?? defaultValue) : defaultValue;
   const store = writable<T>(initial);
-  store.subscribe((v) => writeStorage(key, text(v)));
+  let isChange = false; // what nobody chose isn't written
+  store.subscribe((v) => {
+    if (isChange) writeStorage(key, text(v));
+    isChange = true;
+  });
   return store;
 }
 
@@ -89,6 +97,23 @@ export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOW
  * tell Wi-Fi from mobile data; its demo counts what it asks Drive for.
  */
 export const keepCurrentDownloaded: Writable<boolean> = persistedStore<boolean>(KEEP_CURRENT_KEY, import.meta.env.MODE === 'android', parseBoolean);
+
+const parseLengths = (raw: string): number[] | null => {
+  try {
+    const all: unknown = JSON.parse(raw);
+    return Array.isArray(all) ? all.filter((m): m is number => Number.isInteger(m) && m > 0) : null;
+  } catch {
+    return null;
+  }
+};
+/** The last lengths of the sleep timer, the newest at the end. */
+export const sleepLengths: Writable<number[]> = persistedStore<number[]>(SLEEP_LENGTHS_KEY, [], parseLengths, JSON.stringify);
+export const bedtime: Writable<Bedtime> = persistedStore<Bedtime>(BEDTIME_KEY, USUAL_BEDTIME, parseBedtime, JSON.stringify);
+/** A timer was switched off at night: none starts by itself before this moment. */
+export const bedtimeOffUntil: Writable<number> = persistedStore<number>(BEDTIME_OFF_KEY, 0, (raw) => {
+  const at = Number(raw);
+  return Number.isFinite(at) ? at : null;
+});
 
 export const tapHintCount: Writable<number> = persistedStore<number>(TAP_HINT_KEY, 0, (raw) => {
   const n = Number(raw);

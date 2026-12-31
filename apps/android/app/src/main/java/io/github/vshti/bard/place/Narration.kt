@@ -98,6 +98,12 @@ class Narration private constructor(
         return if (next == 0) 0 else begin[list[next - 1]].toLong()
     }
 
+    /** Where the next one starts, null after the last. */
+    fun nextSentence(partFileId: String, offsetMs: Long): Long? {
+        val list = fileAt[partFileId]?.let { inFile[it] } ?: return null
+        return list.getOrNull(countUntil(list) { begin[it] <= offsetMs })?.let { begin[it].toLong() }
+    }
+
     /** As `skipTo` in `narration.ts`: where a skip lands, so that no sentence is heard from its middle. [after]: null when it goes back. */
     fun skipTo(partFileId: String, toMs: Long, after: Long?): Long {
         val list = fileAt[partFileId]?.let { inFile[it] } ?: return toMs

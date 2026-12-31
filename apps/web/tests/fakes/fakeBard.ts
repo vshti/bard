@@ -390,6 +390,16 @@ export class FakeBard implements BardPlugin {
   async closePdf(_options: { doc: number }): Promise<void> {
     this.pdf.open = false;
   }
+  /** The file that is being saved, and those that were, by name. */
+  private pieces = '';
+  readonly files: Record<string, string> = {};
+  async putFile({ first, base64 }: { first: boolean; base64: string }): Promise<void> {
+    this.pieces = (first ? '' : this.pieces) + atob(base64);
+  }
+  async saveFile({ name }: { name: string; type: string }): Promise<{ saved: boolean }> {
+    this.files[name] = this.pieces;
+    return { saved: true };
+  }
   readonly panels: string[] = [];
   async openPanel({ url }: { url: string; dark: boolean }): Promise<void> {
     this.panels.push(url);
