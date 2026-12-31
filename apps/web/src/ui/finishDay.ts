@@ -3,10 +3,11 @@ import type { IndexEntry } from '../core/library/index';
 import { UNIT_MS } from '../core/reading/units';
 import { roundOf } from '../core/stats/marks';
 import { dateOf, dayOf, daysOf, secsOf, type Listed } from '../core/stats/sums';
-import { listenedAtOf, type ProgressRecord } from '../core/sync/records';
+import type { ProgressRecord } from '../core/sync/records';
 import { isEbook, type Book } from '../core/types';
 import { paceOf, readingPace, speedOf } from './bookStats';
 import { progressOf } from './libraryView';
+import { listenedAtOf } from './stores/place';
 import type { Statistics } from './stores/statistics';
 
 /** The pace is that of the last days: it changes with the listener. */
