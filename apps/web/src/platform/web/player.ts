@@ -19,7 +19,7 @@ import type {
   PlaySource,
 } from '../types';
 import type { Uneven } from '../../core/media/uneven';
-import { EffectsRig, type RigDeps } from './effects';
+import { EffectsRig, type EffectsSettings, type RigDeps } from './effects';
 
 const POSITION_INTERVAL_MS = 1000;
 const PRELOAD_WINDOW_MS = 30_000;
@@ -160,7 +160,7 @@ export class WebPlayer implements PlatformPlayer {
    * graph lazily and swaps the active element; `attachElement` moves this
    * player's listeners onto whichever element is playing.
    */
-  setEffects(e: { skipSilence: boolean; volumeBoost: boolean }): void {
+  setEffects(e: EffectsSettings): void {
     if (!this.rig) {
       this.rig = new EffectsRig(this.plainAudio, {
         iosHandover: isIOSWeb(),

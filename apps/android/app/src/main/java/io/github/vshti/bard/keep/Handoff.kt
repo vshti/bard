@@ -40,6 +40,9 @@ data class HandedBook(
     val slices: Map<String, Slice> = emptyMap(),
     /** Of an audiobook: its MP3s whose times ExoPlayer would only guess. */
     val uneven: Map<String, Uneven> = emptyMap(),
+    /** Without its opening and its credits, in the book's time. Null: from its start, and to its end. */
+    val fromMs: Long? = null,
+    val toMs: Long? = null,
 ) {
     /** Whether a place can be told from another in it: not in an ebook whose table is lost. */
     val isReady get() = narration == null || files.narration != null
@@ -97,6 +100,8 @@ data class HandedSettings(
     val followLastPosition: Boolean,
     val resumeAfterCall: Boolean,
     val pauseOnUnplug: Boolean,
+    /** Loud scenes play quieter. */
+    val calmLoud: Boolean = false,
 )
 
 /**
@@ -151,7 +156,8 @@ data class Handoff(
                 }))
                 .put("chapters", JSONArray(book.chapters.map {
                     JSONObject().put("title", it.title).put("startMs", it.startMs).put("endMs", it.endMs)
-                })),
+                }))
+                .put("fromMs", book.fromMs.orNull()).put("toMs", book.toMs.orNull()),
         )
         .put("record", record?.json.orNull())
         .put("base", base.orNull())
@@ -168,7 +174,8 @@ data class Handoff(
             JSONObject().put("skipBackMs", settings.skipBackMs).put("skipForwardMs", settings.skipForwardMs)
                 .put("skipSilence", settings.skipSilence).put("volumeBoost", settings.volumeBoost)
                 .put("followLastPosition", settings.followLastPosition)
-                .put("resumeAfterCall", settings.resumeAfterCall).put("pauseOnUnplug", settings.pauseOnUnplug),
+                .put("resumeAfterCall", settings.resumeAfterCall).put("pauseOnUnplug", settings.pauseOnUnplug)
+                .put("calmLoud", settings.calmLoud),
         )
 }
 
@@ -350,6 +357,8 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
             narration = orNull("narration") { id(it) },
             slices = slices,
             uneven = uneven,
+            fromMs = orNull("fromMs") { ms(it) },
+            toMs = orNull("toMs") { ms(it) },
         )
     }
     Handoff(
@@ -373,6 +382,8 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
             HandedSettings(
                 ms("skipBackMs"), ms("skipForwardMs"), flag("skipSilence"), flag("volumeBoost"),
                 flag("followLastPosition"), flag("resumeAfterCall"), flag("pauseOnUnplug"),
+                // What an older Bard stored has none.
+                calmLoud = orNull("calmLoud") { flag(it) } ?: false,
             )
         },
         // What an older Bard stored has none.

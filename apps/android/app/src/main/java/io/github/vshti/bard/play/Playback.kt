@@ -133,6 +133,13 @@ private const val DAY_MS = 24 * 3_600_000L
 private const val TO_SENTENCE_FROM_MS = 10_000L
 private const val MOST_TO_SENTENCE_MS = 60_000L
 
+/** As in `controller.ts`: Play this close to the start of a book begins it, after its opening. */
+private const val AT_START_MS = 1_000L
+/** Longer than this from one look at the place to the next is a jump. */
+private const val MOST_BETWEEN_MS = 5_000L
+/** Of the last file, played after the credits are left out. */
+private const val LAST_MOMENT_MS = 300L
+
 /** How far Play goes back after a pause this long, as in the web app. */
 fun rewindMs(pausedMs: Long): Long = when {
     pausedMs >= 7 * DAY_MS -> 60_000
@@ -185,6 +192,8 @@ class Playback(
     /** [HeardPlace.under] of it. */
     private var heardUnder: Long? = null
     private var atEnd = false
+    /** The place in the book at the last look at it: from there to the next is listening, unless somebody jumped. */
+    private var playedToMs = 0L
 
     /** It plays, or would if it could: also while it loads or is suspended. */
     private var wants = false
@@ -373,8 +382,8 @@ class Playback(
         setLoudness()
     }
 
-    fun setEffects(skipSilence: Boolean, volumeBoost: Boolean): Boolean =
-        fromScreens { engine.setEffects(skipSilence, volumeBoost) }
+    fun setEffects(skipSilence: Boolean, volumeBoost: Boolean, calmLoud: Boolean): Boolean =
+        fromScreens { engine.setEffects(skipSilence, volumeBoost, calmLoud) }
 
     fun setSleep(sleep: Sleep?): Boolean = fromScreens { startSleep(sleep) }
 
@@ -754,6 +763,7 @@ class Playback(
             to
         }
         opened = length != null
+        playedToMs = bookMs
         before = null
         heard = true
         heardNow()
@@ -925,7 +935,7 @@ class Playback(
         val now = settings ?: return
         if (isNative) {
             engine.rate = speed
-            engine.setEffects(now.skipSilence, now.volumeBoost)
+            engine.setEffects(now.skipSilence, now.volumeBoost, now.calmLoud)
         }
     }
 
@@ -1067,7 +1077,7 @@ class Playback(
             atEnd -> onceMore(at.partIndex)
             rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let(::rewound)
             else -> null
-        }
+        }.let { afterOpening(it ?: at) ?: it }
         // The audio can stand where nothing finds it again: then it goes on right there.
         if (to != null && (!engine.loaded || engine.canSeek(to))) jumpForPlay(to)
         if (!wants) return // the jump failed, and that was a pause
@@ -1082,6 +1092,32 @@ class Playback(
             opened = false
             engine.load(fileIds, at, play = true)
         }
+    }
+
+    private val playedBook get() = keep.state?.handoff?.book?.takeIf(::isLoaded)
+
+    /** As `passOpening` in `controller.ts`: null when Play from [to] is right. */
+    private fun afterOpening(to: Spot): Spot? {
+        val fromMs = playedBook?.fromMs ?: return null
+        val toMs = bookMsAt(to.partIndex, to.offsetMs, files.parts)
+        if (toMs >= fromMs || (toMs >= AT_START_MS && bookMs < fromMs)) return null
+        return spotAt(fromMs, files.parts)
+    }
+
+    /**
+     * True when the sound has just come to the credits. It goes on to the end of the book, which ends as if it was
+     * heard. The screens do this themselves while they own the place.
+     */
+    private fun passesCredits(): Boolean {
+        val last = playedToMs
+        playedToMs = bookMs
+        val toMs = playedBook?.toMs ?: return false
+        if (!isNative || !sounding || last >= toMs || bookMs < toMs || bookMs - last > MOST_BETWEEN_MS) return false
+        // Or the book would not count as finished.
+        if (sleepTimer.sleep.let { it != null && it !is Sleep.Minutes }) slept()
+        setLoudness()
+        jumpForPlay(Spot(fileIds.lastIndex, maxOf(0, files.parts.last().durationMs - LAST_MOMENT_MS)))
+        return true
     }
 
     /** Play at the end: from the start of the file, as an audio element does. An ebook goes on after it, so there only the last words are said again. */
@@ -1179,7 +1215,7 @@ class Playback(
         follow()
         if (sounding) tellPosition()
         if (interruptions.becomesPause(audioMode(), keep.state?.onPhone?.resumeAfterCall ?: true)) return halt()
-        if (sleepEnds()) return
+        if (passesCredits() || sleepEnds()) return
         startAtNight()
         if (sounding && clock.elapsedMs() - savedAtMs >= SAVE_EVERY_MS) {
             save()
@@ -1360,6 +1396,7 @@ class Playback(
             fromRest = false
             pausedAtMs = null
             loadedAtMs = null
+            playedToMs = bookMs
         }
         changed()
     }
@@ -1393,7 +1430,7 @@ class Playback(
         at = Spot(partIndex, 0)
         opened = true
         follow()
-        if (!sleepEnds()) save()
+        if (!passesCredits() && !sleepEnds()) save()
         changed()
     }
 

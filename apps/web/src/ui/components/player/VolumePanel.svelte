@@ -1,7 +1,8 @@
 <script lang="ts">
   // Plan 1.3 Task 7: the volume panel — the slider (only where the platform
-  // can set volume, A12) and the "boost quiet narration" switch of this book.
+  // can set volume, A12) and the switches of this book: "boost quiet narration" and "calm loud scenes".
   // Opened from the tool row's Volume tool through `playerSheet`.
+  import type { Effects } from '../../../core/library/bookSound';
   import { controllerState, effectsNow, getAppContext, volumeRev } from '../../stores/app';
 
   const ctx = getAppContext();
@@ -15,9 +16,8 @@
     volumeRev.update((n) => n + 1);
   }
 
-  function onBoost(e: Event): void {
-    const checked = (e.currentTarget as HTMLInputElement).checked;
-    if (bookId) ctx?.services.setEffects(bookId, { volumeBoost: checked });
+  function choose(effects: Partial<Effects>): void {
+    if (bookId) ctx?.services.setEffects(bookId, effects);
   }
 </script>
 
@@ -38,8 +38,12 @@
     </label>
   {/if}
   <label class="vol-row vol-boost">
-    <input type="checkbox" checked={$effectsNow.volumeBoost} onchange={onBoost} />
+    <input type="checkbox" checked={$effectsNow.volumeBoost} onchange={(e) => choose({ volumeBoost: e.currentTarget.checked })} />
     <span>Boost quiet narration</span>
   </label>
-  <p class="sheet-note">The boost is saved for this book only</p>
+  <label class="vol-row vol-boost">
+    <input type="checkbox" checked={$effectsNow.calmLoud} onchange={(e) => choose({ calmLoud: e.currentTarget.checked })} />
+    <span>Calm loud scenes</span>
+  </label>
+  <p class="sheet-note">Loud battles and music play quieter, speech stays as it is. Both switches are saved for this book only</p>
 </div>

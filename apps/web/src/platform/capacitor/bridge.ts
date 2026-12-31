@@ -40,6 +40,9 @@ export interface Handoff {
     narration: string | null;
     parts: { fileId: string; durationMs: number; inside?: Inside; uneven?: Uneven }[];
     chapters: { title: string; startMs: number; endMs: number }[];
+    /** Without the opening and the credits, in the book's time (`PlayedPart`). Null: from its start, and to its end. */
+    fromMs?: number | null;
+    toMs?: number | null;
   };
   /** The engine's local copy. */
   record: ProgressRecord | null;
@@ -111,6 +114,7 @@ export interface Handoff {
     skipForwardMs: number;
     skipSilence: boolean;
     volumeBoost: boolean;
+    calmLoud: boolean;
     followLastPosition: boolean;
   } & Omit<PhoneSettings, 'shake' | 'bedtime'>; // these count only until `setPhone` was heard once
 }
@@ -424,7 +428,7 @@ export interface BardPlugin {
   heard(): Promise<{ heard: NativeHeard[]; upTo: number }>;
   dropHeard(options: { upTo: number }): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
-  setEffects(options: { skipSilence: boolean; volumeBoost: boolean }): Promise<void>;
+  setEffects(options: { skipSilence: boolean; volumeBoost: boolean; calmLoud: boolean }): Promise<void>;
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;
 
   mayWrite(): Promise<{ ours: boolean }>;

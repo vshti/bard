@@ -1,4 +1,5 @@
 import type { SleepTimer } from '../../core/player/rules';
+import type { Effects } from '../../core/library/bookSound';
 import type { MediaMeta, PlatformPlayer, PlayerActionHandlers, PlayerState, PlaySource, Silence } from '../types';
 import { tintOfBlob } from '../../ui/theme/coverTint';
 import type { CoverTint, Handoff, NativeEvent, Trouble } from './bridge';
@@ -43,7 +44,7 @@ export class NativePlayer implements PlatformPlayer {
   private spot: { partIndex: number; offsetMs: number } | null = null;
   /** Moves of the screens under way: where they lead is known from them, and not listening yet. */
   private moving = 0;
-  private effects: { skipSilence: boolean; volumeBoost: boolean } | null = null;
+  private effects: Effects | null = null;
   /** The cover that the native part has, or is about to get: the book and the address. */
   private cover = '';
 
@@ -125,7 +126,7 @@ export class NativePlayer implements PlatformPlayer {
   async setVolume(volume: number): Promise<void> {
     await this.link.command('setVolume', { volume });
   }
-  setEffects(effects: { skipSilence: boolean; volumeBoost: boolean }): void {
+  setEffects(effects: Effects): void {
     this.effects = effects;
     this.sendEffects();
   }

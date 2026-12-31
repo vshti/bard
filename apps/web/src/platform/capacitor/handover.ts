@@ -19,7 +19,7 @@ import { bookMsIn, equalPlace, filePlaceOf, type BookParts, type FilePlace, type
 import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenResult, type ProgressRecord } from '../../core/sync/records';
 import { isEbook } from '../../core/types';
 import { effectsOf } from '../../core/library/bookSound';
-import { bookSounds, controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
+import { bookEdges, bookSounds, controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
 import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot, PhoneSettings } from './bridge';
@@ -359,10 +359,10 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     // Where the voice was last, there is nothing to go to.
     const isThere = !!place && !!record && isHeard(record) && equalPlace(place, filePlaceOf(record as FilePlace));
     const goTo = place && !isThere ? { ...place, n: await numberOf(place) } : null;
-    const { bookId: id, title, author, book, sources, speed, sleep, awake, undecided } = session;
+    const { bookId: id, title, author, book, sources, speed, sleep, awake, played, undecided } = session;
     const narration = await narrationKey(book, id, sources.some((s) => s.inside));
     const { skipBackMs, skipForwardMs, followLastPosition } = get(settings);
-    const { skipSilence, volumeBoost } = effectsOf(get(bookSounds)[id], get(settings));
+    const { skipSilence, volumeBoost, calmLoud } = effectsOf(get(bookSounds)[id], get(settings));
     const totalMs = book.parts.reduce((sum, p) => sum + p.durationMs, 0);
     return {
       v: 1,
@@ -383,6 +383,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
           startMs,
           endMs: all[i + 1]?.startMs ?? totalMs,
         })),
+        ...played,
       },
       record,
       base,
@@ -399,6 +400,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         skipForwardMs,
         skipSilence,
         volumeBoost,
+        calmLoud,
         followLastPosition,
         // Of this phone, so not in the synced settings; `tellPhone` brings their changes.
         resumeAfterCall: get(resumeAfterCall),
@@ -937,6 +939,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     controller.moved.subscribe(onMove),
     settings.subscribe(refresh),
     bookSounds.subscribe(refresh),
+    bookEdges.subscribe(refresh),
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
     shakeToExtend.subscribe(() => void tellPhone()),
