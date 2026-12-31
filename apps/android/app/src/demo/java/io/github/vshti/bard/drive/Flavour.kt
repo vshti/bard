@@ -9,6 +9,9 @@ import com.google.android.gms.auth.api.identity.AuthorizationResult
  */
 const val DRIVE_BASE = "http://10.0.2.2:5190"
 
+/** `emulator-check.mjs` has some new versions there. */
+const val UPDATES = "http://10.0.2.2:5191"
+
 /** A made-up token: the demo app never asks Google for one. */
 @Suppress("UNUSED_PARAMETER")
 fun googleOf(app: Context): Google = object : Google {

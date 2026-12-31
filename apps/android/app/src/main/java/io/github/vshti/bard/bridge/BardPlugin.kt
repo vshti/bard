@@ -1,5 +1,6 @@
 package io.github.vshti.bard.bridge
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Resources
 import android.os.Build
@@ -44,7 +45,23 @@ import io.github.vshti.bard.play.ExoClips
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedHeardLog
 import io.github.vshti.bard.play.sharedPlayback
+import io.github.vshti.bard.quick.OPEN_BOOK
+import io.github.vshti.bard.quick.askForTile
+import io.github.vshti.bard.quick.bookOf
+import io.github.vshti.bard.quick.forgetLastBooks
+import io.github.vshti.bard.quick.lastBooksOf
+import io.github.vshti.bard.quick.putLastBooks
+import io.github.vshti.bard.update.UpdateFailed
+import io.github.vshti.bard.update.UpdateTrouble
+import io.github.vshti.bard.update.Updates
+import io.github.vshti.bard.update.hideUpdated
+import io.github.vshti.bard.update.install
+import io.github.vshti.bard.update.installSwitch
+import io.github.vshti.bard.update.mayInstall
+import io.github.vshti.bard.update.sharedUpdates
+import io.github.vshti.bard.update.versionName
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -88,6 +105,11 @@ class BardPlugin : Plugin() {
     private lateinit var clips: ExoClips
     private lateinit var clipCalls: ClipCalls
 
+    private lateinit var updates: Updates
+    private lateinit var installScreen: ActivityResultLauncher<Intent>
+    private var asked: CompletableDeferred<Unit>? = null
+    private var newVersion: File? = null
+
     /** The sign-in that waits for Google's screen. */
     private var signingIn: PluginCall? = null
 
@@ -96,11 +118,14 @@ class BardPlugin : Plugin() {
         tokens = sharedTokens(app)
         googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
         webPanel = bridge.registerForActivityResult(StartActivityForResult()) {}
+        updates = sharedUpdates(app)
+        installScreen = bridge.registerForActivityResult(StartActivityForResult()) { asked?.complete(Unit) }
+        hideUpdated(app)
         val playback = sharedPlayback(app)
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
             screen, playback, { isSignedOut(app) }, { id, image, tint -> putCover(app, id, image, tint) }, tokens::signOut,
-            { signOutIsOnDisk(app) }, { downloads.forgetQueue() }, sharedHeardLog(app),
+            { signOutIsOnDisk(app) }, { downloads.forgetQueue(); forgetLastBooks(app) }, sharedHeardLog(app),
         )
         downloads = sharedDownloads(app)
         downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
@@ -146,6 +171,7 @@ class BardPlugin : Plugin() {
     /** Also the one that started Bard. The book is not in it: that is nobody else's to know. */
     override fun handleOnNewIntent(intent: Intent) {
         if (intent.action == OPEN_DOWNLOADS) scope.launch { screen.openDownloads() }
+        if (intent.action == OPEN_BOOK && !isSignedOut(context)) scope.launch { bookOf(context, intent)?.let(screen::openBook) }
         if (intent.action != OPEN_PLAYER) return
         scope.launch {
             val keep = sharedKeep(context)
@@ -230,6 +256,61 @@ class BardPlugin : Plugin() {
         }
     }
     @PluginMethod fun setPageKeys(call: PluginCall) = carryOut(call) { pageKeys.on = it.getBoolean("on") }
+
+    // ---- outside of Bard
+
+    @PluginMethod fun putLastBooks(call: PluginCall) = carryOut(call) {
+        val books = lastBooksOf(it)
+        if (screen.isFront && !isSignedOut(context)) withContext(Dispatchers.IO) { putLastBooks(context.applicationContext, books) }
+        // Signed out meanwhile.
+        if (isSignedOut(context)) forgetLastBooks(context)
+    }
+
+    /** `added` is null where only the listener can put it there: before Android 13. */
+    @PluginMethod fun addPlayButton(call: PluginCall) {
+        if (Build.VERSION.SDK_INT < 33) return call.resolve(JSObject().put("added", JSONObject.NULL))
+        scope.launch { askForTile(activity) { call.resolve(JSObject().put("added", it)) } }
+    }
+
+    // ---- new versions of Bard
+
+    @PluginMethod fun version(call: PluginCall) = answer(call) { JSONObject().put("version", versionName(context)) }
+    @PluginMethod fun checkUpdate(call: PluginCall) = update(call) { JSONObject().put("version", updates.check()?.name ?: JSONObject.NULL) }
+    @PluginMethod fun loadUpdate(call: PluginCall) = update(call) {
+        // First, as without it the rest is for nothing.
+        if (!mayInstall(context)) askToInstall()
+        newVersion = updates.load { part -> scope.launch { screen.update(part) } }
+        null
+    }
+    @PluginMethod fun installUpdate(call: PluginCall) = update(call) {
+        install(context.applicationContext, newVersion ?: throw UpdateFailed(UpdateTrouble.Failed))
+        null
+    }
+
+    /** Shows Android's switch for it, and waits until the listener is back. */
+    private suspend fun askToInstall() {
+        val back = CompletableDeferred<Unit>().also { asked = it }
+        try {
+            installScreen.launch(installSwitch(context))
+        } catch (_: ActivityNotFoundException) {
+            return // Android then asks when it installs
+        }
+        back.await()
+        if (!mayInstall(context)) throw UpdateFailed(UpdateTrouble.NotAllowed)
+    }
+
+    private fun update(call: PluginCall, work: suspend () -> JSONObject?) {
+        scope.launch {
+            try {
+                call.resolve(work()?.let(JSObject::fromJSONObject) ?: JSObject())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val code = ((e as? UpdateFailed)?.why ?: UpdateTrouble.Failed).code
+                call.reject(code, code)
+            }
+        }
+    }
 
     // ---- the player
 

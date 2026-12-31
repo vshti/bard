@@ -413,7 +413,7 @@ private fun widgetKey(app: Context, action: String): PendingIntent =
  * As from a headset, as only that starts the service with Bard closed. Not the key that is play and pause in one:
  * Media3 takes two of those in a row for a skip.
  */
-private fun playKey(app: Context): PendingIntent = PendingIntent.getBroadcast(
+fun playKey(app: Context): PendingIntent = PendingIntent.getBroadcast(
     app, 0,
     Intent(app, PlayKeys::class.java).setAction(Intent.ACTION_MEDIA_BUTTON)
         .putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)),

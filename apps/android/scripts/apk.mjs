@@ -5,26 +5,33 @@
  * the demo app must do both, which also shows that the looking works. It looks at what
  * was built: the merged manifest and every file in the APK, code and screens included.
  * With more than one device connected, `ANDROID_SERIAL` says which gets it.
+ * `--release` builds the one that GitHub publishes instead. `--newer` (demo only) builds a version an hour later than
+ * this one and keeps it in `app/build/newer/`, for the check that updates to it.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { buildTools, toldOf } from '../../../.github/release/android.mjs';
 
 const [flavour, ...rest] = process.argv.slice(2);
 if (flavour !== 'normal' && flavour !== 'demo') throw new Error('apk.mjs: say normal or demo');
 const demo = flavour === 'demo';
 const install = rest.includes('--install');
 if (install && demo) throw new Error('apk.mjs: only the normal app goes on the phone');
-const flags = rest.filter((flag) => flag !== '--install');
-const name = demo ? 'Demo' : 'Normal';
+const type = rest.includes('--release') ? 'release' : 'debug';
+const newer = rest.includes('--newer');
+if (newer && !demo) throw new Error('apk.mjs: only the demo app has a newer one');
+const flags = rest.filter((flag) => !['--install', '--release', '--newer'].includes(flag));
+if (newer) flags.push(`-Pbard.seconds=${Number(execFileSync('git', ['log', '-1', '--format=%ct'], { encoding: 'utf8' })) + 3_600}`);
+const task = `assemble${demo ? 'Demo' : 'Normal'}${type === 'release' ? 'Release' : 'Debug'}`;
 
-const apk = fileURLToPath(new URL(`../app/build/outputs/apk/${flavour}/debug/app-${flavour}-debug.apk`, import.meta.url));
+const apk = fileURLToPath(new URL(`../app/build/outputs/apk/${flavour}/${type}/app-${flavour}-${type}.apk`, import.meta.url));
 // So that what is looked into is what was built now.
 rmSync(apk, { force: true });
 const gradle = fileURLToPath(new URL('gradle.mjs', import.meta.url));
-const built = spawnSync(process.execPath, [gradle, `assemble${name}Debug`, ...flags], { stdio: 'inherit' });
+const built = spawnSync(process.execPath, [gradle, task, ...flags], { stdio: 'inherit' });
 if (built.status !== 0) process.exit(built.status ?? 1);
 if (!existsSync(apk)) fail(`there is no APK at ${apk}`);
 
@@ -58,10 +65,8 @@ const needed = ['AndroidManifest.xml', 'classes.dex', 'resources.arsc', 'assets/
 for (const file of needed) if (!files.has(file)) fail(`the APK has no ${file}`);
 
 const sdk = process.env.ANDROID_HOME || join(process.env.LOCALAPPDATA ?? '', 'Android', 'Sdk');
-const tools = join(sdk, 'build-tools');
-if (!existsSync(tools)) fail(`there are no build tools in ${sdk}`);
-const newest = readdirSync(tools).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1);
-const manifest = execFileSync(join(tools, newest, process.platform === 'win32' ? 'aapt2.exe' : 'aapt2'), [
+if (!existsSync(join(sdk, 'build-tools'))) fail(`there are no build tools in ${sdk}`);
+const manifest = execFileSync(join(buildTools(), process.platform === 'win32' ? 'aapt2.exe' : 'aapt2'), [
   'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk,
 ]).toString();
 if (!manifest.includes('E: application')) fail('the manifest could not be read');
@@ -97,6 +102,13 @@ if (demo) {
   if (names.length) fail(`the normal app names the fake Drive in ${names.join(', ')}`);
 }
 console.log(`apk.mjs: looked into ${files.size} files of the ${flavour} APK: ${demo ? 'the fake Drive is there' : 'no plain HTTP, no fake Drive'}`);
+
+if (newer) {
+  const folder = fileURLToPath(new URL('../app/build/newer/', import.meta.url));
+  mkdirSync(folder, { recursive: true });
+  copyFileSync(apk, join(folder, 'Bard.apk'));
+  writeFileSync(join(folder, 'android.json'), JSON.stringify(toldOf(apk)));
+}
 
 if (install) {
   const adb = join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');

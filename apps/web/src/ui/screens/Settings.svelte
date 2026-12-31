@@ -13,6 +13,7 @@
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
+  import UpdateSettings from './UpdateSettings.svelte';
 
   const ctx = getAppContext();
 
@@ -38,6 +39,13 @@
     if (habits) box.checked = habits[habit]; // refused, it is what it was
   }
   onMount(() => void readHabits());
+
+  // Android asks the listener itself, so there is nothing to say but where to find it.
+  let playButton = $state<'' | 'added' | 'by-hand'>('');
+  async function addPlayButton(): Promise<void> {
+    const added = await ctx?.addPlayButton?.().catch(() => null);
+    playButton = added ? 'added' : added === null ? 'by-hand' : '';
+  }
 
   let keySuffix = $state<string | null>(null);
   onMount(() => {
@@ -263,6 +271,13 @@
         <span>Download on Wi-Fi only</span>
       </label>
     {/if}
+    {#if ctx?.addPlayButton}
+      <div class="set-dict">
+        <span class="set-label">Play button in Quick Settings<small class="set-small" role="status">{playButton === 'added' ? 'It is there. Swipe down from the top of the screen.' : playButton === 'by-hand' ? 'Swipe down from the top of the screen, tap the pencil, and drag Bard up.' : 'Plays and pauses without opening Bard.'}</small></span>
+        <button onclick={() => void addPlayButton()}>Add</button>
+      </div>
+    {/if}
+    {#if ctx?.appUpdates}<UpdateSettings {ctx} updates={ctx.appUpdates} />{/if}
     <div class="set-dict">
       <span class="set-label">Stored library and covers<small class="set-small">Bard gets them from Drive again. Your places are kept.</small></span>
       <button onclick={() => void clearCache()}>Clear cache</button>

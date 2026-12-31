@@ -769,6 +769,21 @@ class CallsTest {
         assertEquals(2, page.of("openDownloads").size)
     }
 
+    @Test fun aBookOnTheIconReachesThePageAlsoWhenItStartsBard() = bard { page ->
+        page.screen.openBook("b1")
+        page.opens()
+        page.screen.openBook("b2")
+        assertEquals(listOf("b1", "b2"), page.of("openBook").map { it.getString("bookId") })
+    }
+
+    @Test fun howFarAnUpdateIsReachesOnlyAPageThatIsSeen() = bard { page ->
+        page.opens()
+        page.screen.update(0.5)
+        page.leaves()
+        page.screen.update(0.6)
+        assertEquals(listOf(0.5), page.of("update").map { it.getDouble("part") })
+    }
+
     // ---- downloads
 
     /** Off screen it would only wake the page. It asks for all of it when it is back. */

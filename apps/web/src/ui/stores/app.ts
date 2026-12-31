@@ -40,6 +40,9 @@ import type {
   PlayerTrouble,
   ScreenLock,
   Silence,
+  AddPlayButton,
+  AppUpdates,
+  PutLastBooks,
   OutsideTaps,
   PdfPages,
 } from '../../platform/types';
@@ -363,6 +366,11 @@ export interface AppContext {
   screenLight?: ScreenLight;
   /** Plan 3.3: only on Android. */
   outsideTaps?: OutsideTaps;
+  /** Only on Android. */
+  putLastBooks?: PutLastBooks;
+  addPlayButton?: AddPlayButton;
+  /** Only in an app of its own (Android, Windows). */
+  appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
   /** Plan 1.5 Task 4: the player screen owns one while it is open. */

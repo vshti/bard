@@ -1,24 +1,31 @@
 /**
- * `node apps/windows/scripts/check.mjs <bard.exe>`: drives the demo app (`pnpm -C apps/windows demo`) the way a listener
+ * `node apps/windows/scripts/check.mjs <bard.exe> [<installer> <version>]`: drives the demo app (`pnpm -C apps/windows demo`) the way a listener
  * would, against the fake Drive and its fake Google sign-in on this PC. Windows only. It needs no key and no account.
+ *
+ * With the installer of a later version, and an installed `bard.exe`, it also lets Bard update itself to that one.
  *
  * It starts its own fake Drive and its own Bard, and stops only those. The demo app keeps to itself: its books, its
  * places and its key are not those of a Bard that is installed. What it leaves is under `.superpowers/logs/windows/`.
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { keyOf, signatureOf } from '../../../.github/release/sign.mjs';
 
 const run = promisify(execFile);
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
 const { chromium } = createRequire(at('../../web/package.json'))('@playwright/test');
 
 const EXE = resolve(process.argv[2] ?? at('../target/debug/bard.exe'));
+const [NEWER, NEWER_VERSION] = process.argv.slice(3);
 const PORT = 9333;
+/** Where the demo app looks for new versions of itself. */
+const UPDATES = 5191;
 const DRIVE = 'http://127.0.0.1:5190';
 const ID = 'io.github.vshti.bard.demo';
 const LOGS = at('../../../.superpowers/logs/windows/');
@@ -162,6 +169,30 @@ async function openLantern() {
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: /^The Lantern Road,/ }).first().click();
   await page.locator('.app-shell.player-open').waitFor();
+}
+
+// ---- new versions
+
+/** What there is to load: a version, its installer and its signature. Null for nothing. */
+let offer = null;
+const releases = createServer((request, answer) => {
+  if (offer && request.url === '/latest/download/windows.json') {
+    const { version, signature } = offer;
+    return answer.end(JSON.stringify({ version, platforms: { 'windows-x86_64': { url: `http://127.0.0.1:${UPDATES}/setup.exe`, signature } } }));
+  }
+  if (offer && request.url === '/setup.exe') return answer.end(offer.file);
+  return answer.writeHead(404).end();
+});
+/** The demo app takes what this key signed. It is nobody's: see `sign.mjs --example`. */
+const demoKey = keyOf(Buffer.from('no key at all'), 'example');
+const updateRow = () => page.locator('.set-dict', { hasText: 'Version of Bard' });
+async function findUpdate() {
+  await page.evaluate(() => (location.hash = '#/settings'));
+  // Bard looks by itself too, soon after its start.
+  const look = updateRow().getByRole('button', { name: 'Check for updates' });
+  await look.or(updateRow().getByRole('button', { name: 'Update', exact: true })).waitFor();
+  if (await look.isVisible()) await look.click({ timeout: 3_000 }).catch(() => {});
+  await updateRow().getByText('New version of Bard').waitFor();
 }
 
 // ---- what is checked, each on what the one before left
@@ -437,6 +468,47 @@ const checks = {
     const { path: folder } = await invoke('downloads_folder');
     await until('the folder is empty', () => readdirSync(folder).length === 0);
   },
+  async 'an update that somebody else signed is refused, and Bard stays as it is'() {
+    const file = Buffer.from('not an installer');
+    offer = { version: '99.1.1', file, signature: signatureOf(keyOf(Buffer.from('another key'), 'x'), '99.1.1', 'setup.exe', file) };
+    const was = await invoke('version');
+    await findUpdate();
+    await updateRow().getByRole('button', { name: 'Update', exact: true }).click();
+    await updateRow().getByText("The new version couldn't be installed").waitFor();
+    expect(bard.exitCode === null && (await invoke('version')) === was, 'Bard has changed');
+    offer = null;
+  },
+  ...(NEWER && {
+    async 'Bard updates itself, starts again, and keeps the sign-in and the place'() {
+      await openLantern();
+      await plays();
+      await sleep(3_000);
+      const file = readFileSync(NEWER);
+      offer = { version: NEWER_VERSION, file, signature: signatureOf(demoKey, NEWER_VERSION, 'setup.exe', file) };
+      const was = await invoke('version');
+      expect(was !== NEWER_VERSION, `it is ${was} already`);
+      await page.reload(); // forgets the update that failed
+      await openLantern();
+      await plays();
+      const from = await place();
+      await findUpdate();
+      await updateRow().getByRole('button', { name: 'Update', exact: true }).click();
+      const code = await Promise.race([bard.ended, sleep(60_000, 'still there', { ref: false })]);
+      expect(code === 0, `Bard ended with ${code}`);
+      const running = () => powershell('-Command', `(Get-Process bard -ErrorAction SilentlyContinue | Where-Object Path -eq '${EXE}').Id`);
+      const id = await until('the new Bard starts by itself', running, 90_000);
+      await sleep(5_000);
+      await powershell('-Command', `Stop-Process -Id ${id}`); // it has no port to be asked at
+      await until('its end', async () => !(await running()));
+      await start();
+      const is = await invoke('version');
+      expect(is === NEWER_VERSION, `it is ${is} now`);
+      await openLantern();
+      await plays();
+      expect(Math.abs((await place()) - from) < 30, `it goes on at ${await place()} s, after ${from} s`);
+      offer = null;
+    },
+  }),
   async 'the key for Gemini is kept by Windows, also after a new start'() {
     const settings = () => page.evaluate(() => (location.hash = '#/settings'));
     const kept = () => page.getByText('Your Gemini key is on this device').waitFor();
@@ -512,6 +584,7 @@ let failed = false;
 const drive = spawn(process.execPath, [at('../../web/node_modules/vite/bin/vite.js'), '--mode', 'fake-drive'], { cwd: at('../../web'), stdio: ['ignore', 'pipe', 'pipe'] });
 for (const out of [drive.stdout, drive.stderr]) out.on('data', (d) => log('fake-drive.log', d));
 try {
+  await new Promise((done, fail) => releases.once('error', fail).listen(UPDATES, '127.0.0.1', done));
   await clean();
   await until('the fake Drive', async () => (await fetch(`${DRIVE}/drive/v3/files`)).status === 401, 60_000);
   for (const [name, check] of Object.entries(checks)) {

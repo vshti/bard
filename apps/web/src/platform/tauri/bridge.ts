@@ -49,6 +49,12 @@ export interface Shell {
   setPinned(on: boolean): Promise<void>;
   /** The small player has room for text or a choice above its controls. */
   sizePlayer(tall: boolean): Promise<void>;
+  version(): Promise<string>;
+  /** The newer version there is, or null. Rejects with an `UpdateTrouble`, as the next two. */
+  checkUpdate(): Promise<string | null>;
+  loadUpdate(came: (part: number) => void): Promise<void>;
+  /** Bard ends, and its installer starts the new one. */
+  installUpdate(): Promise<void>;
   habits(): Promise<Habits>;
   setKeepInTray(on: boolean): Promise<void>;
   setStartWithWindows(on: boolean): Promise<void>;
@@ -84,6 +90,10 @@ export const shell: Shell = {
   pinned: () => invoke('pinned'),
   setPinned: (on) => invoke('set_pinned', { on }),
   sizePlayer: (tall) => invoke('size_player', { tall }),
+  version: () => invoke('version'),
+  checkUpdate: () => invoke('check_update'),
+  loadUpdate: (came) => invoke('load_update', { came: new Channel<number>(came) }),
+  installUpdate: () => invoke('install_update'),
   habits: () => invoke('habits'),
   setKeepInTray: (on) => invoke('set_keep_in_tray', { on }),
   setStartWithWindows: (on) => invoke('set_start_with_windows', { on }),

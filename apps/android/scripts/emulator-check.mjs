@@ -41,6 +41,8 @@ const APP = 'io.github.vshti.bard.demo';
 const LAUNCHER = 'com.google.android.apps.nexuslauncher';
 /** Where the demo app looks for its fake Drive: on the PC, at this port. */
 const APP_PORT = 5190;
+/** Where it looks for new versions of itself. Nobody is there but in the check of it. */
+const UPDATE_PORT = 5191;
 /**
  * One of several emulators at once: its `number`, the `port` to start it at (none: it runs already), its fake Drive's
  * `drivePort` and its folder for `logs`. Null in the process that you start.
@@ -50,6 +52,7 @@ const DRIVE_PORT = LANE?.drivePort ?? APP_PORT;
 const DRIVE = `http://127.0.0.1:${DRIVE_PORT}`;
 const TOKEN = 'demo-token';
 const AVD = process.env.BARD_AVD || 'bard37';
+const TILE = `${APP}/io.github.vshti.bard.quick.PlayTile`;
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 
@@ -2238,6 +2241,144 @@ const CHECKS = {
     },
   },
 
+  tile: {
+    title: 'Play and Pause in Quick Settings, with Bard ended by Android',
+    async run(note) {
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      undoCheck.push(() => shell(`cmd statusbar remove-tile ${TILE}`), () => shell('cmd statusbar collapse'));
+      await shell(`cmd statusbar add-tile ${TILE}`);
+      await endBard(() => key('HOME'));
+      await shell('cmd statusbar expand-settings');
+      const tile = (does) => until(`the tile, ${does}`, 30 * SECOND, async () =>
+        (await onScreen()).find((n) => n.app === 'com.android.systemui' && n.about.includes(LONG.title) && n.about.includes(does)), SECOND);
+      await tile('Paused');
+      await shot('tile-paused');
+      // Android asks Bard how the tile looks, which starts it: a Bard that is gone hears of the press alone.
+      await shell('cmd statusbar collapse');
+      await sleep(3 * SECOND);
+      await endBard(() => key('HOME'));
+      await shell(`cmd statusbar click-tile ${TILE}`);
+      const { from } = await untilPlaying(30 * SECOND);
+      expect(Math.abs(from - ms) <= NEAR_MS, `it plays from ${clock(from)}, not from ${clock(ms)}`);
+      expect(!(await isInFront()), 'Bard has opened');
+      await playsFor(8 * SECOND);
+      await shell('cmd statusbar expand-settings');
+      const { box } = await tile('Playing');
+      await shot('tile-playing');
+      await shell(`input tap ${middle(box)}`);
+      const after = await untilPaused();
+      await tile('Paused');
+      expect(!(await isInFront()), 'Bard has opened');
+      await shell('cmd statusbar collapse');
+      note(`it plays from ${clock(from)} and pauses at ${clock(after.ms)}, and Bard was not opened: ${await inDrive(LONG, after.ms)}`);
+    },
+  },
+
+  'icon-books': {
+    title: "The last books on Bard's icon: one of them opens and plays, with Bard ended by Android",
+    async run(note) {
+      await pausedFor(SHORT);
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      const given = () => shell(`cmd shortcut get-shortcuts --user 0 --flags 1 ${APP}`);
+      await until('both books on the icon', 20 * SECOND, async () => { const all = await given(); return all.includes(LONG.title) && all.includes(SHORT.title); });
+      expect(!(await given()).includes(LONG.id), 'the launcher is told the id of a book');
+      await endBard(() => key('HOME'));
+      await shell('input swipe 540 1900 540 500 300');
+      const icon = await until("Bard's icon", 30 * SECOND, async () => (await onScreen()).find((n) => n.app === LAUNCHER && n.text === 'Bard demo'), SECOND);
+      await shell(`input swipe ${middle(icon.box)} ${middle(icon.box)} 1200`);
+      const entry = await until('the book in the menu of the icon', 15 * SECOND, async () => (await onScreen()).find((n) => n.app === LAUNCHER && n.text === LONG.title), SECOND);
+      await shot('icon-books');
+      expect(!(await pid()), 'Bard runs already');
+      await shell(`input tap ${middle(entry.box)}`);
+      await until('Bard on the screen', 30 * SECOND, isInFront);
+      const { from } = await untilPlaying(MINUTE);
+      await untilInPlayer(LONG);
+      expect(Math.abs(from - ms) <= NEAR_MS, `it plays from ${clock(from)}, not from ${clock(ms)}`);
+      await playsFor(5 * SECOND);
+      await key('MEDIA_PAUSE');
+      const after = await untilPaused();
+      note(`plays from ${clock(from)}: ${await inDrive(LONG, after.ms)}`);
+      await key('HOME');
+      // Any app may start Bard's screen, but it can't have Bard play a book that it names itself.
+      await shell(`am start -a io.github.vshti.bard.OPEN_BOOK -n ${APP}/io.github.vshti.bard.bridge.MainActivity --es book ${FROST.id}`);
+      await sleep(5 * SECOND);
+      expect(!isPlaying(await session()), 'it plays a book that is not on the icon');
+      await go('#/settings');
+      await page('window.confirm = () => true; 1');
+      await press('Sign out');
+      await until('nothing on the icon', 20 * SECOND, async () => !/title|Shortcut(Info)? ?\{/i.test(await given()));
+      note('the menu is empty after signing out');
+    },
+  },
+
+  update: {
+    title: 'Bard updates itself: Android asks at the first time, and not at the second. The place stays',
+    async run(note) {
+      if (!existsSync(join(NEWER, 'android.json'))) throw new NotRun('there is no newer demo app: run `pnpm run newer-demo-apk`, and then `pnpm run demo-apk`');
+      const newer = JSON.parse(readFileSync(join(NEWER, 'android.json'), 'utf8'));
+      const code = async () => Number(/versionCode=(\d+)/.exec(await shell(`dumpsys package ${APP}`))?.[1]);
+      const was = await code();
+      expect(was < newer.code, `Bard on the emulator is ${was}, and the newer one ${newer.code}`);
+      const asked = [];
+      const server = createServer((request, answer) => {
+        asked.push(request.url);
+        const file = { '/latest/download/android.json': 'android.json', [`/download/v${newer.version}/Bard.apk`]: 'Bard.apk' }[request.url];
+        if (!file) return answer.writeHead(404).end();
+        const bytes = readFileSync(join(NEWER, file));
+        return answer.writeHead(200, { 'Content-Length': bytes.length }).end(bytes);
+      });
+      undoCheck.push(async () => { if ((await code()) !== was) await adb('install', '-r', '-d', '-g', APK); });
+      undoCheck.push(() => shell(`appops set ${APP} REQUEST_INSTALL_PACKAGES default`));
+
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await new Promise((done, failed) => server.once('error', failed).listen(UPDATE_PORT, done));
+      undoCheck.push(() => { server.close(); server.closeAllConnections(); });
+      const begin = async () => {
+        await start(LONG);
+        await go('#/settings');
+        // Bard looks by itself too, soon after its start.
+        await press('Check for updates', 3 * SECOND).catch(() => {});
+        await until('the new version', 15 * SECOND, async () => (await text()).includes('New version of Bard'));
+        await shot('update-there');
+        await press('Update');
+      };
+      const isNew = () => until('the new version on the phone', MINUTE, async () => (await code()) === newer.code, SECOND);
+      const notice = () => until('the notice', 20 * SECOND, async () => (await shell('dumpsys notification --noredact')).includes('Bard is up to date'), SECOND);
+      const holds = async (what) => {
+        await notice();
+        const place = await placeOf(LONG);
+        watch.expects(LONG.id, place.partOffsetMs);
+        await openBard();
+        await open(LONG);
+        await until('the place', 20 * SECOND, async () => Math.abs((await session())?.ms - place.partOffsetMs) < MINUTE);
+        await key('MEDIA_PAUSE');
+        note(`${what}, signed in, and the book is where it was: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+        expect(!(await shell('dumpsys notification --noredact')).includes('Bard is up to date'), 'the notice stays though Bard is open');
+      };
+
+      await begin();
+      await tapWhere("Android's switch", (n) => n.app === 'com.android.settings' && /^Allow from this source$/i.test(n.text));
+      await shot('update-switch');
+      await key('BACK');
+      const ok = await until("Android's question", MINUTE, async () => (await onScreen()).find((n) => /packageinstaller/.test(n.app) && /^(Update|Install)$/i.test(n.text)), SECOND);
+      await shot('update-question');
+      await shell(`input tap ${middle(ok.box)}`);
+      await isNew();
+      await holds('updated after Android asked');
+
+      // The older one once more, as if Bard had brought it itself: then Android need not ask again.
+      await adb('install', '-r', '-d', '-g', '-i', APP, APK);
+      await openBard();
+      await begin();
+      await isNew();
+      await holds('updated without a question');
+      expect(asked.filter((url) => url.endsWith('.apk')).length === 2, `asked for ${asked.join(', ')}`);
+    },
+  },
+
   shake: {
     title: 'A shake adds ten minutes to the sleep timer, under the lock and on the screen',
     async run(note) {
@@ -2825,6 +2966,8 @@ async function runChecks(installs, next, tell) {
 }
 
 const APK = at('../app/build/outputs/apk/demo/debug/app-demo-debug.apk');
+/** A later version of it, from `pnpm run newer-demo-apk`. */
+const NEWER = at('../app/build/newer/');
 /** Everything is being put back: a first Ctrl-C has nothing more to stop. */
 let isEnding = false;
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGBREAK'];
@@ -2883,7 +3026,7 @@ async function runLanes(names, asked, installs, tell) {
 
   const devices = await run(ADB, ['devices']);
   const consoles = Array.from({ length: 16 }, (_, n) => 5554 + 2 * n);
-  const drives = Array.from({ length: 50 }, (_, n) => APP_PORT + 1 + n);
+  const drives = Array.from({ length: 50 }, (_, n) => UPDATE_PORT + 1 + n);
   const shared = new Shared(names);
   const children = new Set();
   const failed = [];

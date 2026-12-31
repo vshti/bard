@@ -15,7 +15,7 @@ import { createHandover } from './handover';
 import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';
 import { pdfReader } from './pdf';
-import { NativePlayer } from './player';
+import { NativePlayer, readImage } from './player';
 
 /** Back to the plain address, so that the start decides which screen comes. */
 function startAnew(): void {
@@ -39,6 +39,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
         void plugin.actOnBack({ id }).then(({ act }) => act && (onBack ?? leaveScreen)(), () => {});
       });
       link.on('openPlayer', ({ bookId }) => tap((on) => on.book(bookId)));
+      link.on('openBook', ({ bookId }) => tap((on) => on.goOn(bookId)));
       link.on('openDownloads', () => tap((on) => on.downloads()));
     }
     return link;
@@ -112,6 +113,20 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
         };
       },
     },
+    putLastBooks: async (books) => {
+      const all = books.map(async ({ bookId, title, cover }) => ({ bookId, title, base64: cover ? await readImage(cover).catch(() => null) : null }));
+      await plugin.putLastBooks({ books: await Promise.all(all) });
+    },
+    appUpdates: {
+      version: async () => (await plugin.version()).version,
+      check: async () => (await plugin.checkUpdate()).version ?? null,
+      async load(came) {
+        const stop = theLink().on('update', ({ part }) => came(part));
+        await plugin.loadUpdate().finally(stop);
+      },
+      install: () => plugin.installUpdate(),
+    },
+    addPlayButton: async () => (await plugin.addPlayButton()).added ?? null,
     naps: {
       take: async () => napOf((await plugin.takeNap()).nap),
       onBack: (cb) => theLink().on('taken', cb),

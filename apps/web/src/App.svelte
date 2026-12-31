@@ -23,6 +23,8 @@ import EbookSheet from './ui/components/EbookSheet.svelte';
 import AskHow from './ui/components/AskHow.svelte';
 import ListenNotice from './ui/components/ListenNotice.svelte';
 import UpdateToast from './ui/components/UpdateToast.svelte';
+import AppUpdateToast from './ui/components/AppUpdateToast.svelte';
+import { watchForAppUpdates } from './app/appUpdate';
 import MovedBar from './ui/components/MovedBar.svelte';
 import ResetBar from './ui/components/ResetBar.svelte';
 import HiddenBar from './ui/components/HiddenBar.svelte';
@@ -40,6 +42,7 @@ import { isWide, playerChromeHidden } from './ui/stores/layout';
 import { APP_NAME } from './ui/constants';
 import { installAndroidBack } from './ui/androidBack';
 import { installOutsideTaps } from './ui/outsideTaps';
+import { installLastBooks } from './ui/lastBooks';
 import { installPageKeys } from './ui/pageKeys';
 import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
@@ -180,9 +183,10 @@ onMount(() => {
     // The reader sees to its own page.
     const stopBars = appDark.subscribe((dark) => void (route.name !== 'read' && ctx.systemBarsOver?.(dark)));
     const stopTray = ctx.desktop?.tray(trayNow(ctx), (ask) => doForTray(ctx, ask)) ?? (() => {});
-    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray].forEach((s) => s());
+    const stopUpdates = ctx.appUpdates ? watchForAppUpdates(ctx.appUpdates) : () => {};
+    stopPhone = () => [stopKeys, stopPlayerKeys, stopBars, stopTray, stopUpdates].forEach((s) => s());
     if (!ctx.backButton) return;
-    const stops = [stopKeys, stopPlayerKeys, stopBars, installAndroidBack(ctx), installOutsideTaps(ctx), keepFieldInView()];
+    const stops = [stopKeys, stopPlayerKeys, stopBars, stopUpdates, installAndroidBack(ctx), installOutsideTaps(ctx), installLastBooks(ctx), keepFieldInView()];
     stopPhone = () => stops.forEach((s) => s());
   });
   return () => {
@@ -372,6 +376,6 @@ $effect(() => {
   {/if}
   {#if !booting}<DetailsSheet />
   <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
-  <!-- A phone brings the new version of an app by itself. -->
-  {#if !$platformHas.phoneSettings}<UpdateToast />{/if}
+  <!-- The page's own new version, or that of the app around it. -->
+  {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
 </div>

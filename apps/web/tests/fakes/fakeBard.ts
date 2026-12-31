@@ -8,7 +8,7 @@
  * One for each page, on the one `FakeNative` of the phone.
  */
 import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeHeard, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
-import type { PlayerState } from '../../src/platform/types';
+import type { PlayerState, UpdateTrouble } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
 /** What is the phone's, and outlives a page. */
@@ -157,6 +157,10 @@ export class FakeBard implements BardPlugin {
   /** The widget was tapped. */
   tapWidget(bookId: string): void {
     this.event({ type: 'openPlayer', bookId });
+  }
+  /** One of the last books in the menu of Bard's icon was tapped. */
+  tapLastBook(bookId: string): void {
+    this.event({ type: 'openBook', bookId });
   }
   /** Shaken, while the page has the player. */
   shake(): void {
@@ -389,6 +393,29 @@ export class FakeBard implements BardPlugin {
   }
   async closePdf(_options: { doc: number }): Promise<void> {
     this.pdf.open = false;
+  }
+  lastBooks: Array<{ bookId: string; title: string; base64: string | null }> = [];
+  async putLastBooks({ books }: { books: Array<{ bookId: string; title: string; base64: string | null }> }): Promise<void> {
+    this.lastBooks = copy(books);
+  }
+  /** The listener says yes. */
+  async addPlayButton(): Promise<{ added: boolean | null }> {
+    return { added: true };
+  }
+  /** A version that is newer, and what goes wrong with it. */
+  update: { version: string | null; fails?: UpdateTrouble; installed?: boolean } = { version: null };
+  async version(): Promise<{ version: string }> {
+    return { version: '26.1231.525' };
+  }
+  async checkUpdate(): Promise<{ version: string | null }> {
+    return { version: this.update.version };
+  }
+  async loadUpdate(): Promise<void> {
+    if (this.update.fails) throw Object.assign(new Error(this.update.fails), { code: this.update.fails });
+    this.event({ type: 'update', part: 0.5 });
+  }
+  async installUpdate(): Promise<void> {
+    this.update.installed = true;
   }
   readonly panels: string[] = [];
   async openPanel({ url }: { url: string; dark: boolean }): Promise<void> {

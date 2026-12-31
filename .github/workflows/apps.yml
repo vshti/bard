@@ -1,0 +1,178 @@
+# Builds, signs and publishes Bard for Android and Windows after every change on `main`, where the apps find it.
+# The key is in the environment "apps", which only `main` may use. The jobs that build never see it: all that runs
+# beside it is `.github/release/`. Without the environment or its key this does nothing.
+name: apps
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - '!**/tests/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/release/**'
+      - '.github/workflows/apps.yml'
+
+permissions:
+  contents: read
+
+# One after the other. Of those that wait only the newest is kept, which has the others' changes too.
+concurrency:
+  group: apps
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      is-there: ${{ steps.look.outputs.is-there }}
+    steps:
+      # A job that names an environment makes it when there is none, and then every branch could use it.
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rules=$(gh api "repos/$GITHUB_REPOSITORY/environments/apps/deployment-branch-policies" -q '[.branch_policies[].name] | join(" ")' || true)
+          if [ "$rules" = main ]; then
+            echo 'is-there=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=Nothing published::There is no environment \"apps\" that only main may use"
+          fi
+
+  key:
+    needs: look
+    if: needs.look.outputs.is-there == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: apps
+    outputs:
+      fits: ${{ steps.key.outputs.fits }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: key
+        env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEY" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo '::warning title=Nothing published::The environment "apps" has no ANDROID_KEY or no ANDROID_KEY_PASSWORD'
+            exit 0
+          fi
+          umask 077
+          key="$RUNNER_TEMP/bard.jks"
+          trap 'rm -f "$key"' EXIT
+          base64 -d <<< "$ANDROID_KEY" > "$key"
+          keytool -list -keystore "$key" -storepass:env ANDROID_KEY_PASSWORD > /dev/null || { echo '::error::The password does not open the key'; exit 1; }
+          is=$(node .github/release/sign.mjs --public "$key")
+          has=$(node -p 'JSON.parse(require("fs").readFileSync("apps/windows/tauri.conf.json", "utf8")).plugins.updater.pubkey')
+          if [ "$is" = "$has" ]; then
+            echo 'fits=true' >> "$GITHUB_OUTPUT"
+          elif [ -z "$has" ]; then
+            echo "::warning title=Nothing published yet::Put this into apps/windows/tauri.conf.json as pubkey: $is"
+          else
+            echo "::error title=Another key::apps/windows/tauri.conf.json has another pubkey than this key gives, which is $is"
+            exit 1
+          fi
+
+  android:
+    needs: key
+    if: needs.key.outputs.fits == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -C apps/android run release-apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-android
+          path: apps/android/app/build/outputs/apk/normal/release/app-normal-release.apk
+          if-no-files-found: error
+          retention-days: 3
+
+  windows:
+    needs: key
+    if: needs.key.outputs.fits == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/windows/target
+          key: windows-installer-${{ hashFiles('apps/windows/Cargo.lock') }}
+      - run: pnpm install --frozen-lockfile
+      - name: Clear old installers
+        run: rm -rf apps/windows/target/release/bundle
+      - run: pnpm -C apps/windows installer --config "{\"version\":\"$(node .github/release/version.mjs)\"}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-windows
+          path: apps/windows/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: apps
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unsigned-*
+          merge-multiple: true
+          path: out
+      - env:
+          ANDROID_KEY: ${{ secrets.ANDROID_KEY }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          export KEY_FILE="$RUNNER_TEMP/bard.jks"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          base64 -d <<< "$ANDROID_KEY" > "$KEY_FILE"
+          unset ANDROID_KEY
+          bash .github/release/publish.sh out
