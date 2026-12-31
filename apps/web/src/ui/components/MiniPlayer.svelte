@@ -1,11 +1,12 @@
 <script lang="ts">
-import { getAppContext, hiddenBooks, indexEntries, isReset, library, progressByBook, silenceText } from '../stores/app';
+import { getAppContext, hiddenBooks, indexEntries, isReset, library, progressByBook, settings, silenceText } from '../stores/app';
 import { drawnState } from '../stores/drawnState';
 import Icon from '../icons/Icon.svelte';
 import CoverArt from './CoverArt.svelte';
 import { isEbook } from '../../core/types';
 import { draggable } from '../gestures/drag';
 import { playerDrag } from '../gestures/playerDrag';
+import { skipStep } from '../skip';
 import { growFrom, playerLayer, sceneOpacity } from '../playerLayer';
 
 // Glass mini player pinned above the bottom edge (mockup option B). Hidden
@@ -21,9 +22,17 @@ const book = $derived(
 );
 const entry = $derived(st?.bookId ? $indexEntries[st.bookId] : undefined);
 const pct = $derived(st && st.totalMs > 0 ? Math.min(1, st.bookMs / st.totalMs) : 0);
-const chapterTitle = $derived(
-  st && entry && entry.chapters[st.chapterIndex] ? entry.chapters[st.chapterIndex].title : book?.title ?? '',
-);
+/** Not a second time, of a book that is one chapter by its own name. */
+const chapterTitle = $derived.by(() => {
+  const title = st && entry?.chapters[st.chapterIndex]?.title;
+  return title && title !== book?.title ? title : '';
+});
+const backSec = $derived(Math.round($settings.skipBackMs / 1000));
+
+function skipBack(): void {
+  const ctx = getAppContext();
+  if (ctx) skipStep(ctx, 'back');
+}
 
 async function toggle(): Promise<void> {
   const ctx = getAppContext();
@@ -51,10 +60,13 @@ function goPlayer(): void {
     <button class="mini-open" onclick={goPlayer} aria-label={`Open player for ${book.title}`}>
       <CoverArt bookId={book.id} title={book.title} voice ebook={isEbook(book)} class="mini-cover" />
       <span class="mini-text">
-        <span class="mini-title">{$silenceText || chapterTitle}</span>
+        <span class="mini-title">{book.title}</span>
+        <!-- Always there, so that nothing moves when it comes. -->
+        <span class="mini-chapter">{$silenceText || chapterTitle || '\u00a0'}</span>
         <span class="mini-bar"><span class="mini-fill" style="width: {(pct * 100).toFixed(2)}%"></span></span>
       </span>
     </button>
+    <button class="mini-skip" aria-label={`Skip back ${backSec} seconds`} disabled={st.awaitingDecision} onclick={skipBack}><Icon name="back" size={26} seconds={backSec} /></button>
     <button
       class={['mini-toggle', $silenceText ? 'no-sound' : '']}
       aria-label={st.playing ? 'Pause' : 'Play'}

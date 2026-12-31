@@ -10,7 +10,8 @@ import {
 import CoverArt from '../components/CoverArt.svelte';
 import { isEbook } from '../../core/types';
 import CoverGrid from '../components/CoverGrid.svelte';
-import { goBack } from '../stores/layout';
+import LibraryHead from '../components/LibraryHead.svelte';
+import { goBack, isWide } from '../stores/layout';
 import { allSeriesBooks, bookStatusText, filterSeries, orderedSeriesBooks, seriesCountText, seriesSummary } from '../libraryView';
 import Icon from '../icons/Icon.svelte';
 
@@ -93,10 +94,10 @@ function back(): void {
       <p class="notice">That series isn't in your library.</p>
     {/if}
   {:else}
-    <h1>Series</h1>
+    <LibraryHead current="series" title="Series" />
     {#if allSeries.length === 0}
       <p class="notice">No series found — books grouped by series name appear here.</p>
     {/if}
-    <CoverGrid seriesIds={allSeries} />
+    <CoverGrid seriesIds={allSeries} rows={!$isWide} />
   {/if}
 </main>
