@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** A book is over: how long it took, the reader's stars, and the next one of its series. */
+  /** A book is over: how long it took, the reader's stars, and the next one: of its series, else of the "Up next" list. */
   import { onMount } from 'svelte';
   import { isEbook, type Book } from '../../core/types';
   import { unitsOf } from '../../core/stats/sums';
@@ -8,7 +8,7 @@
   import { nextInSeries } from '../homeShelves';
   import { bookTotalMs } from '../libraryView';
   import { openLayer } from '../openLayers';
-  import { getAppContext, indexEntries, library, openAndShow, progressByBook, shownLibrary } from '../stores/app';
+  import { getAppContext, indexEntries, library, openAndShow, progressByBook, shownLibrary, upNextBooks } from '../stores/app';
   import { statistics } from '../stores/statistics';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
@@ -31,12 +31,13 @@
     return `${durationText(s.secs)}${isAll ? '' : ' counted'}, ${s.days > 1 ? `over ${times(s.days, 'day')}` : 'in one day'}`;
   });
 
-  const next = $derived(nextInSeries({ library: $shownLibrary, progress: $progressByBook, index: $indexEntries }, book.id, $library));
-  const series = $derived(next?.seriesId ? $shownLibrary.series[next.seriesId]?.title : undefined);
+  const sequel = $derived(nextInSeries({ library: $shownLibrary, progress: $progressByBook, index: $indexEntries }, book.id, $library));
+  const next = $derived(sequel ?? $upNextBooks.find((b) => b.id !== book.id));
+  const series = $derived(sequel?.seriesId ? $shownLibrary.series[sequel.seriesId]?.title : undefined);
   const nextLine = $derived.by(() => {
     if (!next) return '';
     const ms = isEbook(next) ? 0 : bookTotalMs({ index: $indexEntries }, next.id);
-    return [`Book ${next.seriesIndex}`, ms > 0 ? durationText(ms / 1000) : ''].filter(Boolean).join(' · ');
+    return [sequel ? `Book ${sequel.seriesIndex}` : $indexEntries[next.id]?.meta.author, ms > 0 ? durationText(ms / 1000) : ''].filter(Boolean).join(' · ');
   });
 
   let panel = $state<HTMLElement | null>(null);
@@ -92,10 +93,10 @@
     {#if took}<p class="ending-took">{took}</p>{/if}
     {#if hardcover}<EndingStars {hardcover} bookId={book.id} />{/if}
     {#if next}
-      <section class="ending-next" aria-label="Next in the series">
+      <section class="ending-next" aria-label={sequel ? 'Next in the series' : 'Up next'}>
         <CoverArt bookId={next.id} title={next.title} ebook={isEbook(next)} class="ending-next-cover" />
         <span class="ending-next-text">
-          <small>Next in {series ?? 'the series'}</small>
+          <small>{sequel ? `Next in ${series ?? 'the series'}` : 'Up next'}</small>
           <strong>{next.title}</strong>
           <small>{nextLine}</small>
         </span>

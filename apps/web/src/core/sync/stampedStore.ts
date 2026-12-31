@@ -73,11 +73,14 @@ export class StampedStore<L extends StampedList> {
     await this.locally((stored) => stored);
   }
 
-  /** Resolves once it is stored here. Rejects, with nothing changed, when it can't be, or a newer Bard's is there. */
-  protected async edit(bookIds: string[], change: (all: L, now: Date) => L): Promise<void> {
+  /**
+   * Resolves once it is stored here. Rejects, with nothing changed, when it can't be, or a newer Bard's is there.
+   * `bookIds`: those that `change` may change; null: any.
+   */
+  protected async edit(bookIds: string[] | null, change: (all: L, now: Date) => L): Promise<void> {
     await this.locally(({ all, unseen }) => {
       const next = change(all, this.deps.now?.() ?? new Date());
-      const changed = bookIds.filter((id) => JSON.stringify(next.books[id]) !== JSON.stringify(all.books[id]));
+      const changed = (bookIds ?? Object.keys(next.books)).filter((id) => JSON.stringify(next.books[id]) !== JSON.stringify(all.books[id]));
       return { all: next, unseen: [...new Set([...unseen, ...changed])] };
     });
   }

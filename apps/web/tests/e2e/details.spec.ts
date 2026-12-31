@@ -67,7 +67,7 @@ test('Finished, a download, Edit, the reading status and Play from it', async ({
 
   const more = book(page).getByRole('button', { name: 'Actions for Book 1 - Kindling' });
   await more.click();
-  expect(await page.locator('.book-menu .bm-item').allInnerTexts()).toEqual(['Edit book', 'Hide from Bard', 'Merge into one book']);
+  expect(await page.locator('.book-menu .bm-item').allInnerTexts()).toEqual(['Add to Up next', 'Edit book', 'Hide from Bard', 'Merge into one book']);
   await page.getByRole('button', { name: 'Edit book' }).click();
   const edit = page.getByRole('dialog', { name: 'Edit book' });
   await edit.getByLabel('Title').first().fill('Kindling');

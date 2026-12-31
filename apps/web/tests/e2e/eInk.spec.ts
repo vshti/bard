@@ -59,7 +59,7 @@ const running = (page: Page): Promise<string[]> =>
 for (const night of [false, true]) test(`every screen is ${night ? 'white on black' : 'black on white'}`, async ({ page }) => {
   if (night) await page.addInitScript(() => localStorage.setItem('bard-ink-night', 'true'));
   await start(page);
-  for (const hash of ['#/', '#/library', '#/series', '#/downloads', '#/finished', '#/settings', '#/folders']) {
+  for (const hash of ['#/', '#/up-next', '#/library', '#/series', '#/downloads', '#/finished', '#/settings', '#/folders']) {
     await page.evaluate((h) => (location.hash = h), hash);
     await expect(page.locator('main, .content').first()).toBeVisible();
     await page.waitForTimeout(300);
@@ -220,7 +220,7 @@ test('the menu turns it round at one tap, on any screen and at any width', async
   const tap = (name: string) => page.getByRole('button', { name, exact: true }).filter({ visible: true }).click();
   for (const width of [674, 360, 1000]) {
     await page.setViewportSize({ width, height: 896 });
-    for (const hash of ['#/', '#/library', '#/settings']) {
+    for (const hash of ['#/', '#/up-next', '#/library', '#/settings']) {
       await page.evaluate((h) => (location.hash = h), hash);
       await tap('Switch to dark');
       expect(await ground()).toBe('rgb(0, 0, 0)');

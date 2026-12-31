@@ -32,7 +32,12 @@ export class EbookDownloads implements Downloads {
 
   constructor(
     private readonly base: Downloads,
-    private readonly deps: { local: KeyValueStore; reading(): Reading },
+    private readonly deps: {
+      local: KeyValueStore;
+      reading(): Reading;
+      /** The listener asked for this book, or took it away or cancelled it. */
+      byHand?(bookId: string, what: 'asked' | 'left'): void;
+    },
   ) {
     this.available = base.available;
     this.narration = base.narration;
@@ -46,8 +51,9 @@ export class EbookDownloads implements Downloads {
     ];
   }
 
-  async download(book: Book, { narration }: { narration?: boolean } = {}): Promise<void> {
-    if (!isEbook(book)) return this.base.download(book);
+  async download(book: Book, { narration, byItself }: { narration?: boolean; byItself?: boolean } = {}): Promise<void> {
+    if (!byItself) this.deps.byHand?.(book.id, 'asked');
+    if (!isEbook(book)) return this.base.download(book, { byItself });
     const { id } = book;
     const before = this.pins.get(id);
     const whole = this.narration && (narration ?? before?.narration ?? false);
@@ -57,7 +63,7 @@ export class EbookDownloads implements Downloads {
     this.tell(id);
     try {
       await this.save(id);
-      if (whole) await this.base.download(book);
+      if (whole) await this.base.download(book, { byItself });
     } catch (err) {
       this.asked.delete(id);
       this.tell(id);
@@ -67,6 +73,7 @@ export class EbookDownloads implements Downloads {
 
   /** Texts that were here before stay, unless the ones of a newer version have taken their place already. */
   cancel(bookId: string): void {
+    this.deps.byHand?.(bookId, 'left');
     this.base.cancel(bookId);
     const pin = this.pins.get(bookId);
     if (!pin) return;
@@ -92,6 +99,7 @@ export class EbookDownloads implements Downloads {
   }
 
   async remove(bookId: string): Promise<void> {
+    this.deps.byHand?.(bookId, 'left');
     if (!this.pins.has(bookId)) return this.base.remove(bookId);
     if (this.narration) await this.base.remove(bookId); // first: if that fails all goes on as it was
     this.stop(bookId);

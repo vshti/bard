@@ -72,11 +72,13 @@ import {
   getAppContext,
   bookBackgrounds,
   hiddenBooks,
+  upNext as upNextList,
   bookSounds,
   effectsNow,
   indexEntries,
   justHidden,
   isReady,
+  lastUsed,
   library,
   shownLibrary,
   libraryStatus,
@@ -106,6 +108,9 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { HiddenStore } from '../core/sync/hiddenStore';
+import { UpNextStore } from '../core/sync/upNextStore';
+import { dropUpNext, NOTHING_NEXT } from '../core/library/upNext';
+import { createKeepCurrent } from './keepCurrent';
 import { SoundStore } from '../core/sync/soundStore';
 import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
@@ -273,10 +278,27 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const scanner = new LibraryScanner(drive, local);
   const index = new LibraryIndex(remote, local, drive);
   const covers = new CoverCache(drive, remote, local);
-  const downloads = new EbookDownloads(platform.createDownloads(drive, deps.fileSinks), { local, reading: () => ctx.reading });
+  const downloads = new EbookDownloads(platform.createDownloads(drive, deps.fileSinks), {
+    local,
+    reading: () => ctx.reading,
+    byHand: (bookId, what) => keepCurrent.byHand(bookId, what),
+  });
   replaceDisposer('ebookDownloads', () => downloads.stopAll());
+  const keepCurrent = createKeepCurrent({
+    local,
+    downloads,
+    statusOf: (bookId) => ctx.hardcover?.stateOf(get(ctx.hardcover.links)[bookId], get(progressByBook)[bookId]).shelf?.status,
+    isRead: async (bookId) => (await lastUsed(ctx, bookId)) === 'read',
+    isOpen: (bookId) => controller.currentBookId === bookId || ctx.reading.isOpen(bookId),
+    byDevice: !!platform.createHandover,
+    now: () => (deps.now?.() ?? new Date()).getTime(),
+  });
+  replaceDisposer('keepCurrent', keepCurrent.stop);
   const edits = new EditStore({ remote, local, now: deps.now });
   const hidden = new HiddenStore({ remote, local, now: deps.now });
+  const upNext = new UpNextStore({ remote, local, now: deps.now });
+  replaceDisposer('upNext', upNext.watch((all) => upNextList.set(all)));
+  upNextList.set(NOTHING_NEXT);
   hiddenBooks.set(new Set());
   justHidden.set(null);
   replaceDisposer('hidden', hidden.onChange((ids) => hiddenBooks.set(ids)));
@@ -445,7 +467,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (c.kind === 'progress') {
         // Another device lists its own.
         const isOurs = (c.record.markedBy ?? c.record.deviceId) === device.id;
-        if (c.record.finished && isOurs && !get(progressByBook)[c.record.bookId]?.finished) stats.finished(c.record.bookId);
+        const isNewlyFinished = c.record.finished && !get(progressByBook)[c.record.bookId]?.finished;
+        if (isNewlyFinished && isOurs) stats.finished(c.record.bookId);
+        // It shows there no more; gone for good, it doesn't come back when it is begun anew.
+        if (isNewlyFinished && get(upNextList).books[c.record.bookId]) void upNext.change((all, now) => dropUpNext(all, [c.record.bookId], now)).catch(() => {});
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
         ctx.hardcover?.moved(c.record);
       } else if (c.kind === 'forget') {
@@ -638,13 +663,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     voice: undefined as unknown as AppContext['voice'],
     edits,
     hidden,
+    upNext,
+    keepCurrent,
     sound,
     books,
     loadEdits,
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), sounds.sync(), upNext.sync(), stats.sync()]);
       books.retryCovers();
       showBackgrounds();
     },
@@ -946,6 +973,7 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   await ctx.syncSettings().catch(() => {});
   if (ctx.auth.state() !== 'signed-in') {
     if (get(libraryStatus) === 'refreshing') libraryStatus.set('ok');
+    void ctx.keepCurrent.start(); // it waits for the sign-in
     return;
   }
   void ctx.syncEdits();
@@ -971,6 +999,8 @@ async function runStartupNetwork(ctx: AppContext, sw: Promise<SwResult | void>):
   if (!changed && !failed) await ctx.loadCachedLibrary().catch(() => false);
   if (!changed) ctx.primeCovers();
   await hydrateDownloads(ctx);
+  // The places and what is here are known now.
+  void ctx.keepCurrent.start();
   // Plan 5: after the places and the books' lengths, which it sends.
   void ctx.hardcover?.sync();
   // Writes queued while offline or before a relaunch go up now (#1).
@@ -1067,6 +1097,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   // Plan 1.6 Task 3: the edits come first, so no original name flashes by.
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
+  await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   void ctx.explain?.load();
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));

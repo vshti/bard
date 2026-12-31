@@ -20,6 +20,7 @@
     platformHas,
     progressByBook,
     statusOf,
+    upNextBooks,
     type Book,
     type Series,
   } from '../stores/app';
@@ -149,6 +150,26 @@
   const selectThese = (ids: string[]): Promise<void> => leave(() => select(ids));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
+  let upNextFailed = $state(false);
+  /** One that can't be stored leaves the menu open, to say so. */
+  async function setUpNext(ids: string[], on: boolean): Promise<void> {
+    upNextFailed = false;
+    try {
+      await getAppContext()?.services.setUpNext(ids, on);
+      done();
+    } catch {
+      upNextFailed = true;
+    }
+  }
+  /** Of a series: what isn't begun, finished or on the list yet, in its order. */
+  const seriesToAdd = $derived(
+    series && !book
+      ? allSeriesBooks($shownLibrary, series.id)
+          .map((b) => b.id)
+          .filter((id) => !isBegun($progressByBook[id]) && !$indexEntries[id]?.ebook?.locked && !$upNextBooks.some((b) => b.id === id))
+      : [],
+  );
+
   let hideFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
   async function hide(ids: string[]): Promise<void> {
@@ -209,6 +230,19 @@
     <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="undo" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
     {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
   {/if}
+{/snippet}
+
+{#snippet upNextItem()}
+  {#if series && !book}
+    {#if seriesToAdd.length > 0}
+      <button class="bm-item" onclick={() => void setUpNext(seriesToAdd, true)}><span class="bm-icon"><Icon name="up-next" size={18} /></span>Add {seriesToAdd.length === 1 ? 'one book' : `${seriesToAdd.length} books`} to Up next</button>
+    {/if}
+  {:else if book && $upNextBooks.some((b) => b.id === book.id)}
+    <button class="bm-item" onclick={() => void setUpNext([book.id], false)}><span class="bm-icon"><Icon name="up-next-off" size={18} /></span>Remove from Up next</button>
+  {:else if book}
+    <button class="bm-item" onclick={() => void setUpNext([book.id], true)}><span class="bm-icon"><Icon name="up-next" size={18} /></span>Add to Up next</button>
+  {/if}
+  {#if upNextFailed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 {/snippet}
 
 {#snippet audioDownloadItems()}
@@ -319,6 +353,7 @@
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
       {/if}
       {#if !only}{@render downloadItems()}{/if}
+      {@render upNextItem()}
       {@render finishItem()}
     {/if}
     {@render editItem(book.id)}
@@ -328,6 +363,7 @@
   {:else}
     {#if book}
       {#if !only}{@render audioDownloadItems()}{/if}
+      {@render upNextItem()}
       {@render finishItem()}
       {@render editItem(book.id)}
       {@render selectItem([book.id])}
@@ -335,6 +371,7 @@
     {/if}
     {#if series && !book}
       <p class="bm-sub">{seriesCountText}</p>
+      {@render upNextItem()}
       {@render selectItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id))}
       {@render hideItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id), 'Hide series from Bard')}
     {/if}

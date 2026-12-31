@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ending } from '../../src/ui/bookEnd.svelte';
 import EndBar from '../../src/ui/components/EndBar.svelte';
 import EndingHost from '../../src/ui/components/EndingHost.svelte';
-import { controllerState, hiddenBooks, jumpOffer, justHidden, library, progressByBook } from '../../src/ui/stores/app';
+import { controllerState, hiddenBooks, jumpOffer, justHidden, library, progressByBook, upNext } from '../../src/ui/stores/app';
+import { addUpNext, NOTHING_NEXT } from '../../src/core/library/upNext';
 import { nestedLibrary, rec } from './nestedFixture';
 
 const h = vi.hoisted(() => ({ openAndShow: vi.fn(async () => {}) }));
@@ -30,6 +31,7 @@ afterEach(() => {
   ending.set(null);
   controllerState.set(null as never);
   progressByBook.set({});
+  upNext.set(NOTHING_NEXT);
   hiddenBooks.set(new Set());
   justHidden.set(null);
   jumpOffer.set(null);
@@ -46,6 +48,17 @@ it('offers the next one when the book in the player ends, and plays it', async (
   await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   expect(h.openAndShow).toHaveBeenCalledWith(expect.objectContaining({ id: 'flame' }));
   expect(shown()).toBeNull();
+});
+
+it('offers the first of Up next where the series has no more', async () => {
+  upNext.set(addUpNext(NOTHING_NEXT, ['thaw', 'lantern'], new Date('2026-12-01T00:00:00Z')));
+  inPlayer('thaw');
+  await know(rec('frost', 9, true), rec('thaw', 5));
+  start();
+  await know(rec('frost', 9, true), rec('thaw', 9, true, '2026-12-03T00:00:00Z'));
+  expect(screen.getByRole('region', { name: 'Up next' })).toHaveTextContent('The Lantern Road');
+  await fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  expect(h.openAndShow).toHaveBeenCalledWith(expect.objectContaining({ id: 'lantern' }));
 });
 
 it('says nothing of a book that was finished before, also while Bard still learns of it', async () => {

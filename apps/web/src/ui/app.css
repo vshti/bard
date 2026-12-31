@@ -6260,6 +6260,12 @@ a.button.hc-main {
   font-variant-numeric: tabular-nums;
 }
 
+.dl-by {
+  display: block;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
 .dl-list {
   list-style: none;
   margin: 0 0 16px;
@@ -6312,6 +6318,15 @@ a.button.hc-main {
 .dl-autodelete {
   margin-top: 20px;
 }
+
+/* ---------------------------------------------------------------- home: the links under the shelves */
+
+.home-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+}
+
 /* ---------------------------------------------------------------- update toast (plan 1.2 Task 14, m10) */
 
 .update-toast {

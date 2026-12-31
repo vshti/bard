@@ -369,6 +369,17 @@ export function isBegun(rec: ProgressRecord | undefined): boolean {
   return !!rec && (rec.finished || rec.bookPositionMs > 0);
 }
 
+/** From so far on a book is being read or heard, and wasn't only tried. */
+const TRIED = 0.01;
+const TRIED_MS = 5 * 60_000;
+
+/** Whether the listener is in the middle of it: neither finished nor only looked into. */
+export function isUnderWay(entry: IndexEntry | undefined, rec: ProgressRecord | undefined): boolean {
+  if (!rec || rec.finished || rec.bookPositionMs <= 0) return false;
+  const { ms, totalMs } = progressOf(entry, rec);
+  return totalMs > 0 ? ms / totalMs >= TRIED : ms >= TRIED_MS;
+}
+
 /** Its book is in the library. */
 function isInUse(state: LibraryState, rec: ProgressRecord): boolean {
   return state.library.books[rec.bookId] !== undefined;

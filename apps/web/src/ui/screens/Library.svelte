@@ -20,6 +20,7 @@ import {
   progressByBook,
   knownTitles,
   unavailableIds,
+  upNextBooks,
 } from '../stores/app';
 import {
   chosenBooks,
@@ -128,8 +129,9 @@ const visible = $derived(chosenBooks(libState, choice, $librarySearch, $libraryS
 const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library }).filter((id) => !$hiddenBooks.has(id)) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
-const played = $derived(isHome && Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id])));
-const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library) : []);
+/** There is something for its shelves. */
+const played = $derived(isHome && ($upNextBooks.length > 0 || Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id]))));
+const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library, $upNextBooks) : []);
 const seriesIds = $derived(choice.series ? chosenSeries(libState, choice, $librarySearch) : undefined);
 const counted = (n: number, what: string): string => `${n} ${what}`;
 const result = $derived(seriesIds ? counted(seriesIds.length, 'series') : counted(visible.length, visible.length === 1 ? 'book' : 'books'));
@@ -279,7 +281,7 @@ async function forget(id: string): Promise<void> {
       </section>
     {:else if played}
       {#each cont ? shelves.slice(1) : shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
-      <p class="notice"><a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
+      <p class="notice home-links">{#if $upNextBooks.length === 0}<a href="#/up-next">Up next <Icon name="chevron-right" size={14} /></a>{/if}<a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
       {#if !isHome}<LibraryHead current="books" title={mode === 'finished' ? 'Finished' : 'Library'} />{/if}
       <div class="search-row">
