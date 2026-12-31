@@ -21,7 +21,7 @@ export type { ControllerState, PositionMove } from '../../core/player/controller
 import type { FilePlace, Place } from '../../core/sync/place';
 import { isEbook, type Book, type DriveNode, type Library } from '../../core/types';
 import type { IndexEntry } from '../../core/library/index';
-import type { OpenResult, ProgressRecord } from '../../core/sync/records';
+import type { Bookmark, OpenResult, ProgressRecord } from '../../core/sync/records';
 import type { Settings } from '../../core/sync/settingsStore';
 import type { AppDataStore, SyncEngine } from '../../core/sync/syncEngine';
 import type {
@@ -61,7 +61,9 @@ import { rootIdsOf } from '../../core/library/roots';
 import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
+import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
 import { withoutHidden } from '../../core/library/hidden';
+import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { AppServices } from '../../app/services';
@@ -149,8 +151,12 @@ export const library: Writable<Library> = writable(EMPTY_LIBRARY);
 export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** The library without them: whatever lists, finds or suggests books takes this one. */
 export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], ([$library, $hidden]) => withoutHidden($library, $hidden));
+/** What was chosen for single books: skip silence, the boost, and the two speeds of narrated ebooks. */
+export const bookSounds: Writable<Record<string, OwnSound>> = writable({});
 /** What was hidden a moment ago, for the bar with Undo. */
 export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
+/** What was done to several books a moment ago, for the bar that says so. */
+export const severalDone: Writable<{ text: string; undo?: () => Promise<void> } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
 /** Plan 1.2 Task 5 (M6): last known title per book id, for books no longer in the library. */
@@ -176,6 +182,8 @@ export const resetDone: Writable<{ bookId: string; title: string; place: FilePla
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);
+/** The bookmark that the reader goes to once its book is open. */
+export const markToShow: Writable<{ bookId: string; mark: Bookmark } | null> = writable(null);
 /** Plan 4.3: the narrated ebook that was tapped for the first time (`AskHow`), or null. */
 export const askedHow: Writable<string | null> = writable(null);
 /** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
@@ -183,6 +191,13 @@ export const listenNotice: Writable<{ book: Book; what: 'getting' | Unreadable }
 export const authState: Writable<AuthState> = writable('no-credentials');
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
+/** As one number, which is told only when it changes: the player's state changes all the time. */
+const effectsBits = derived([settings, bookSounds, controllerState], ([$settings, $sounds, $st]) => {
+  const { skipSilence, volumeBoost } = effectsOf($sounds[$st?.bookId ?? ''], $settings);
+  return (skipSilence ? 1 : 0) + (volumeBoost ? 2 : 0);
+});
+/** Skip silence and the boost, as the open book has them; without one, as Settings has them. */
+export const effectsNow: Readable<Effects> = derived(effectsBits, (bits) => ({ skipSilence: (bits & 1) > 0, volumeBoost: (bits & 2) > 0 }));
 export const coverUrls: Writable<Record<string, string>> = writable({});
 /** Plan 4.3 Task 8: the id of the cover that shows while the book is heard. */
 export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
@@ -420,11 +435,12 @@ export interface AppContext {
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
   hidden: HiddenStore;
+  sound: BookSound;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits and the hidden books with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden books and what books sound like with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;
@@ -512,8 +528,9 @@ let lastTap = 0;
  * plays goes on. Other-device / conflict results raise the modal prompt; when
  * no service worker can serve audio the user stays put — the banner says why.
  * An ebook opens for reading; where that can't be, its sheet says why.
+ * `at`: goes on from this place of an audiobook or a narration, as from a bookmark in the player.
  */
-export async function openAndShow(book: Book, { plays = true, as = undefined as As | undefined } = {}): Promise<void> {
+export async function openAndShow(book: Book, { plays = true, as = undefined as As | undefined, at = undefined as Place | undefined } = {}): Promise<void> {
   const tap = ++lastTap;
   const ctx = getAppContext();
   listenNotice.set(null);
@@ -550,6 +567,10 @@ export async function openAndShow(book: Book, { plays = true, as = undefined as 
       const result = await ctx.openBook(book, { toLook: !plays });
       // C1: a later tap overtook this open; that tap navigates.
       if (result.kind === 'superseded' || tap !== lastTap || isGone()) return;
+      if (at && isReady(book)) {
+        await ctx.jumps.by(() => ctx.controller.seekPlace(at));
+        if (tap !== lastTap || isGone()) return;
+      }
       if (plays) void ctx.controller.playOpened(book.id);
       if (isEbook(book)) noteUse(ctx, book.id, 'listen');
     } catch (err) {

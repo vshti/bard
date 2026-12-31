@@ -79,6 +79,10 @@ html.e-ink :is(button, a, input, select, [tabindex]):focus-visible {
   outline: 3px solid var(--e-ink) !important;
   outline-offset: 2px;
 }
+/* The one field of the search: all the while in use, with a line under it. */
+html.e-ink .search-head input:focus-visible {
+  outline: none !important;
+}
 
 /* ---- colours of their own */
 
@@ -135,6 +139,14 @@ html.e-ink :is(input[type='text'], input[type='number'], input[type='password'],
 html.e-ink .look-steps input {
   border: 0;
   background: none;
+}
+html.e-ink .tile-check {
+  border-color: var(--e-ink);
+  background: var(--e-paper);
+}
+html.e-ink .chosen .tile-check {
+  background: var(--e-ink);
+  color: var(--e-paper);
 }
 html.e-ink :is(.popover, .sheet, .drawer, .mini, .tabbar, .pbar, .welcome) {
   border: 1px solid var(--e-ink);

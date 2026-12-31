@@ -11,7 +11,8 @@
   import PlayerMenu from './PlayerMenu.svelte';
   import BookMenu from './BookMenu.svelte';
   import BookTile from './BookTile.svelte';
-  import { seriesCountText, seriesSummary } from '../libraryView';
+  import { isSelecting, select, selection, toggleSelected } from '../stores/selection';
+  import { allSeriesBooks, seriesCountText, seriesSummary } from '../libraryView';
   import { playerLayer } from '../playerLayer';
 
   // A responsive grid of cover tiles (mockup §2). In the grouped "all" view a
@@ -24,6 +25,7 @@
     grouped = false,
     seriesIds = undefined,
     shape = 'own',
+    rows = false,
     notes = undefined,
     row = $bindable(null),
     onScroll = undefined,
@@ -32,6 +34,8 @@
     grouped?: boolean;
     seriesIds?: string[];
     shape?: 'own' | 'tall';
+    /** Series below one another, each with where the listener is in it. */
+    rows?: boolean;
     /** Plan 7: one row that scrolls sideways, with these below the titles by the book's id. */
     notes?: Record<string, string | undefined>;
     row?: HTMLElement | null;
@@ -41,7 +45,7 @@
   /** Of square covers, on a very wide window. */
   const MOST_IN_A_ROW = 20;
 
-  // Task 16: long-press (600 ms) or right-click opens the book/series menu.
+  // The ⋮ or a right click opens the book's or series' menu; a long press (600 ms) begins choosing several.
   let menuBook = $state<Book | null>(null);
   let menuSeries = $state<Series | null>(null);
   let anchorEl = $state<HTMLElement | null>(null);
@@ -105,7 +109,7 @@
     suppressClick = false;
     pressTimer = setTimeout(() => {
       suppressClick = true;
-      menuBook = book;
+      select([book.id]);
     }, 600);
   }
 
@@ -121,16 +125,26 @@
       suppressClick = false;
       return;
     }
-    void openBook(book);
+    if (isSelecting()) toggleSelected([book.id]);
+    else void openBook(book);
   }
 
-  function bookMenu(book: Book, el?: HTMLElement): void {
-    suppressClick = true;
+  /** `byTouch`: a long press, of which a phone may tell before the timer does. */
+  function bookMenu(book: Book, el?: HTMLElement, byTouch = false): void {
+    pressEnd();
+    if (byTouch) {
+      suppressClick = true;
+      return select([book.id]);
+    }
+    if (isSelecting()) return;
     menuBook = book;
     anchorEl = el ?? null;
   }
 
+  const idsIn = (id: string): string[] => allSeriesBooks($shownLibrary, id).map((b) => b.id);
+
   function seriesMenu(id: string, el?: HTMLElement): void {
+    if (isSelecting()) return;
     const s = $shownLibrary.series[id];
     if (s) {
       menuSeries = s;
@@ -155,7 +169,7 @@
   const menuSeriesObj = $derived(menuSeries ? $shownLibrary.series[menuSeries.id] : undefined);
 </script>
 
-<div class={notes ? 'shelf-row' : ['grid', shape === 'tall' && 'grid-tall']} bind:this={row} onscroll={onScroll}>
+<div class={rows ? 'series-lines' : notes ? 'shelf-row' : ['grid', shape === 'tall' && 'grid-tall']} bind:this={row} onscroll={onScroll}>
   {#each tiles as tile (tile.key)}
     {#if tile.kind === 'series'}
       <SeriesTile
@@ -163,7 +177,11 @@
         title={tile.title}
         countText={tile.countText}
         coverBookId={tile.coverBookId}
+        {rows}
         onMenu={(id, el) => seriesMenu(id, el)}
+        chosen={$selection && idsIn(tile.id).every((id) => $selection.has(id))}
+        onHold={(id) => select(idsIn(id))}
+        onChoose={(id) => toggleSelected(idsIn(id))}
       />
     {:else}
       <BookTile
@@ -171,13 +189,14 @@
         {shape}
         note={notes?.[tile.book.id]}
         onOpen={tileClick}
-        onMenu={(book, el) => bookMenu(book, el)}
+        onMenu={bookMenu}
+        chosen={$selection && $selection.has(tile.book.id)}
         onPressStart={pressStart}
         onPressEnd={pressEnd}
       />
     {/if}
   {/each}
-  {#if shape === 'own' && !notes}
+  {#if shape === 'own' && !notes && !rows}
     {#each { length: MOST_IN_A_ROW } as _}<span class="grid-rest" aria-hidden="true"></span>{/each}
   {/if}
 </div>

@@ -5,7 +5,7 @@
   // anchor the popover to it); Mark adds a bookmark at the current position
   // and confirms with a toast. The nav keeps the "Player options" name the
   // smoke and layout tests scope by.
-  import { bookmarksRev, controllerState, getAppContext, indexEntries, library, settings, volumeRev } from '../../stores/app';
+  import { bookmarksRev, controllerState, effectsNow, getAppContext, indexEntries, library, volumeRev } from '../../stores/app';
   import { clockText, drawnState } from '../../stores/drawnState';
   import { mapsOpen, playerSheet, sheetAnchor } from '../../stores/layout';
   import { keepScreenOn } from '../../stores/playerPrefs';
@@ -26,10 +26,7 @@
   /** Plan 6.4: pictures and PDFs in the folder of an audiobook. */
   const hasMaps = $derived(!!st?.bookId && !!$library.books[st.bookId]?.extras);
 
-  // The synced setting can lag a click (the write is a round-trip), so the
-  // row keeps its own mirror and defers to the store until it lands.
-  let silenceOverride = $state<boolean | null>(null);
-  const skipSilence = $derived(silenceOverride ?? $settings.skipSilence);
+  const skipSilence = $derived($effectsNow.skipSilence);
 
   let toast = $state('');
 
@@ -48,7 +45,7 @@
     void $volumeRev;
     return ctx?.controller.volume ?? 1;
   });
-  const volumeOn = $derived((canSetVolume && volume !== 1) || $settings.volumeBoost);
+  const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost);
   const volumeLabel = $derived(canSetVolume ? `${Math.round(volume * 100)}%` : 'Volume');
 
   function open(kind: 'speed' | 'sleep' | 'volume' | 'said', el: HTMLElement): void {
@@ -65,9 +62,10 @@
   }
 
   function toggleSilence(): void {
+    if (!st?.bookId) return;
     const next = !skipSilence;
-    silenceOverride = next;
-    void ctx?.persistSettings({ ...$settings, skipSilence: next });
+    ctx?.services.setEffects(st.bookId, { skipSilence: next });
+    toast = next ? 'Skips silence in this book' : 'Plays silence in this book';
   }
 </script>
 

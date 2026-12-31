@@ -128,13 +128,16 @@ afterEach(() => {
 });
 
 describe('below 900 px', () => {
-  it('below 900px a tab bar links to settings and downloads', async () => {
+  it('below 900px a tab bar has four places, and downloads are a part of the Library', async () => {
     setWidth(false);
     h.ctx = makeCtx(true);
     render(App);
     const tabs = await screen.findByRole('navigation', { name: 'Tabs' });
     expect(within(tabs).getByRole('link', { name: /Settings/ })).toHaveAttribute('href', '#/settings');
-    expect(within(tabs).getByRole('link', { name: /Downloads/ })).toHaveAttribute('href', '#/downloads');
+    expect(within(tabs).getAllByRole('link').map((l) => l.textContent?.trim())).toEqual(['Home', 'Library', 'Statistics', 'Settings']);
+    const parts = screen.getByRole('navigation', { name: 'Library' });
+    expect(within(parts).getAllByRole('link').map((l) => l.getAttribute('href'))).toEqual(['#/library', '#/series', '#/downloads']);
+    expect(within(parts).getByRole('link', { current: 'page' })).toHaveTextContent('Books');
     expect(within(tabs).getByRole('link', { name: /Home/ })).toHaveAttribute('href', '#/');
     expect(within(tabs).getByRole('link', { name: /Library/ })).toHaveAttribute('href', '#/library');
     // The mini player still shows; the desktop bar does not.
@@ -156,6 +159,19 @@ describe('mini player (plan 1.2 Task 9, M5)', () => {
     expect(window.location.hash).toBe('#/library');
     await fireEvent.click(screen.getByRole('button', { name: 'Open player for The Way of Kings' }));
     expect(window.location.hash).toBe('#/player');
+  });
+
+  it('it names the book and its chapter, and goes back by the skip that is set', async () => {
+    setWidth(false);
+    const ctx = makeCtx(true);
+    h.ctx = ctx;
+    render(App);
+    const open = await screen.findByRole('button', { name: 'Open player for The Way of Kings' });
+    expect(within(open).getByText('The Way of Kings')).toBeInTheDocument();
+    expect(within(open).getByText('Prelude')).toBeInTheDocument();
+    await fireEvent.click(screen.getByRole('button', { name: 'Skip back 15 seconds' }));
+    expect(ctx.controller.skip).toHaveBeenCalledWith(-15_000);
+    expect(window.location.hash).toBe('#/library');
   });
 
   it('the tab bar is hidden on the player', async () => {
