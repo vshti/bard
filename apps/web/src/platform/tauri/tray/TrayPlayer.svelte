@@ -1,6 +1,7 @@
 <script lang="ts">
   // Plan 2.3: the small player that a click on Bard's icon beside the clock opens. Mockup: platforms.html, Windows 2.
-  // In one size (`tray.rs`). A narrated ebook shows its text here; without text it looks as the Listen screen does.
+  // In one size (`tray.rs`). A narrated ebook shows its text here; without text the cover fills it, with the controls
+  // over it; pinned and left alone, only the cover shows.
   // It goes when anything else is clicked, unless it is pinned: then the line at its left moves it.
   import { onMount, tick } from 'svelte';
   import PlayerBackdrop from '../../../ui/components/player/PlayerBackdrop.svelte';
@@ -54,6 +55,8 @@
   const at = $derived(dragged?.at ?? (now ? Math.min(length, Math.max(0, now.bookMs - now.startMs)) : 0));
   const sleepText = $derived(now?.sleepRemainingMs != null ? formatClock(now.sleepRemainingMs) : now?.sleep ? 'Chapter' : '');
   const withText = $derived(!!now?.text && now.text !== 'none');
+  /** The cover fills the player. */
+  const art = $derived(!!now && !picks && !withText);
   const same = (a: SleepTimer, b: SleepTimer): boolean => JSON.stringify(a) === JSON.stringify(b);
 
   $effect(() => {
@@ -121,7 +124,7 @@
   </div>
 {/snippet}
 
-<main bind:this={main}>
+<main bind:this={main} class={{ art, pinned }}>
   {#if pinned}
     <div class="grip" role="presentation" title="Drag to move" onpointerdown={(e) => e.button === 0 && void shell.actOnWindow('drag')}></div>
   {/if}
@@ -165,28 +168,31 @@
       </div>
     {:else}
       <PlayerBackdrop coverUrl={now.cover ?? undefined} seed={now.bookId} animated={now.animated} background={now.background} />
-      <div class="listen">
-        {#if now.cover}<img src={now.cover} alt="" />{:else}<span class="no-cover"></span>{/if}
-        {@render names(now.title, now.chapter)}
-      </div>
+      {#if now.cover}<img class="cover" src={now.cover} alt="" />{/if}
+      <div class="shade"></div>
+      <div class="rest" style:--f={at / length}></div>
+      <div class="listen">{@render names(now.title, now.chapter)}</div>
     {/if}
-    <input
-      type="range"
-      aria-label="Place in the chapter"
-      aria-valuetext={formatClock(at)}
-      min="0"
-      max={length}
-      step="1000"
-      value={at}
-      disabled={now.locked}
-      style:--f={at / length}
-      oninput={(e) => drag(Number(e.currentTarget.value))}
-      onchange={drop}
-      onpointerup={letGo}
-      onpointercancel={letGo}
-      onblur={letGo}
-    />
-    <div class="times"><span>{formatClock(at)}</span><span>−{formatClock(length - at)}</span></div>
+    <div class="line">
+      <span class="time">{formatClock(at)}</span>
+      <input
+        type="range"
+        aria-label="Place in the chapter"
+        aria-valuetext={formatClock(at)}
+        min="0"
+        max={length}
+        step="1000"
+        value={at}
+        disabled={now.locked}
+        style:--f={at / length}
+        oninput={(e) => drag(Number(e.currentTarget.value))}
+        onchange={drop}
+        onpointerup={letGo}
+        onpointercancel={letGo}
+        onblur={letGo}
+      />
+      <span class="time left">−{formatClock(length - at)}</span>
+    </div>
     <div class="keys">
       <span class="side"></span>
       <button aria-label={`Skip back ${now.skipBackMs / 1000} seconds`} disabled={now.locked} onclick={() => ask({ do: 'back' })}><Icon name="back" size={26} seconds={Math.round(now.skipBackMs / 1000)} /></button>
@@ -316,35 +322,113 @@
     opacity: 1;
   }
 
-  /* As the Listen screen: the cover in the middle, on its own colours. */
+  /* The cover fills the player, whole; the controls lie over its lower part. */
+  .cover,
+  .shade {
+    position: absolute;
+    z-index: -1; /* under the buttons, over the backdrop */
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    background: none;
+  }
+
+  .shade {
+    background: linear-gradient(to top, rgba(8, 8, 11, 0.92) 22%, rgba(8, 8, 11, 0.7) 38%, transparent 60%);
+  }
+
   .listen {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
+    position: relative;
+    margin-top: auto;
     text-align: center;
-  }
-
-  .listen :is(img, .no-cover) {
-    width: auto;
-    height: 122px;
-    max-width: 130px; /* the buttons stand beside it */
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  }
-
-  .listen .no-cover {
-    width: 122px;
-  }
-
-  .listen .names {
-    max-width: 100%;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
   }
 
   .listen .first {
     font-family: var(--serif);
-    font-size: 17px;
+    font-size: 20px;
     font-weight: 400;
-    line-height: 22px;
+    line-height: 25px;
+  }
+
+  .art :is(.line, .keys) {
+    position: relative;
+  }
+
+  .art .second,
+  .art .time {
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  .art .line {
+    grid-template: 'at bar left' / auto 1fr auto;
+    align-items: center;
+    column-gap: 10px;
+    margin-top: 6px;
+  }
+
+  .art .keys {
+    margin: 2px 0 0;
+  }
+
+  .art .side {
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  /* On a cover of any colour. */
+  .art .corner {
+    gap: 6px;
+  }
+
+  .art .corner button,
+  .art .open {
+    background: rgba(8, 8, 11, 0.62);
+    color: #fff;
+  }
+
+  .art .corner button:hover,
+  .art .open:hover {
+    background: rgba(8, 8, 11, 0.85);
+  }
+
+  .art .corner .pinned {
+    color: var(--accent);
+  }
+
+  .art .open {
+    position: absolute;
+    top: 8px;
+    left: 14px;
+    height: 30px;
+    margin: 0;
+    padding: 0 12px;
+    border-radius: 15px;
+    font-size: 12px;
+  }
+
+  /* The place in the chapter, while the controls are away. */
+  .rest {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: linear-gradient(to right, var(--accent) calc(var(--f) * 100%), rgba(8, 8, 11, 0.5) 0);
+    opacity: 0;
+  }
+
+  .art :is(.shade, .rest, .listen, .line, .keys, .corner, .open, .grip) {
+    transition: opacity 0.2s;
+  }
+
+  /* Pinned and left alone. A finger can't point at it first, so for one the controls stay. */
+  @media (hover: hover) {
+    .art.pinned:not(:hover, :has(:focus-visible)) :is(.shade, .listen, .line, .keys, .corner, .open, .grip) {
+      opacity: 0;
+    }
+
+    .art.pinned:not(:hover, :has(:focus-visible)) .rest {
+      opacity: 1;
+    }
   }
 
   /* As a teleprompter: what is read stays in the middle. */
@@ -353,7 +437,7 @@
     flex-direction: column;
     justify-content: center;
     gap: 6px;
-    height: 116px;
+    height: 132px;
     padding: 0 6px;
     margin-top: 8px;
     font-size: 15px;
@@ -362,7 +446,7 @@
   }
 
   .now {
-    max-height: 63px;
+    max-height: 84px;
     overflow: hidden;
     color: #fff;
   }
@@ -400,7 +484,7 @@
   }
 
   .second,
-  .times {
+  .time {
     color: var(--text-dim);
   }
 
@@ -408,7 +492,8 @@
     appearance: none;
     width: 100%;
     height: 16px;
-    margin: 10px 0 0;
+    margin: 0;
+    grid-area: bar;
     background: linear-gradient(to right, var(--accent) calc(var(--f) * 100%), rgba(255, 255, 255, 0.18) 0) center / 100% 4px no-repeat;
   }
 
@@ -420,11 +505,20 @@
     background: #fff;
   }
 
-  .times {
-    display: flex;
-    justify-content: space-between;
+  .line {
+    display: grid;
+    grid-template: 'bar bar' 'at left' / 1fr auto;
+    margin-top: 10px;
+  }
+
+  .time {
+    grid-area: at;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+  }
+
+  .left {
+    grid-area: left;
   }
 
   button {

@@ -8,7 +8,7 @@ import { get } from 'svelte/store';
 import { doForTray, trayNow as nowOf } from '../../src/ui/tray';
 import { serveTray } from '../../src/platform/tauri/tray/line';
 import TrayPlayer from '../../src/platform/tauri/tray/TrayPlayer.svelte';
-import { controllerState, DEFAULT_SETTINGS, indexEntries, library, settings } from '../../src/ui/stores/app';
+import { controllerState, coverUrls, DEFAULT_SETTINGS, indexEntries, library, settings } from '../../src/ui/stores/app';
 import { trayText } from '../../src/ui/stores/playerPrefs';
 
 /** As the browser's: everyone on the line hears it but the one who speaks. */
@@ -260,4 +260,15 @@ it('left open, a choice goes with the book it was for', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
   controllerState.set(null);
   expect(await screen.findByRole('button', { name: 'Pin' })).toBeTruthy();
+});
+
+it('without text the cover fills the player, and gives way to a choice', async () => {
+  coverUrls.set({ b: 'blob:cover' });
+  play();
+  const { container } = render(TrayPlayer, { shell });
+  await screen.findByText('Emma');
+  expect(container.querySelector('main.art > img.cover')?.getAttribute('src')).toBe('blob:cover');
+  await fireEvent.click(screen.getByRole('button', { name: 'Sleep timer' }));
+  expect(container.querySelector('main.art')).toBeNull();
+  coverUrls.set({});
 });
