@@ -63,9 +63,10 @@
   }
   function textOf(book: Book): string {
     // An ebook that isn't begun says what it is, as in the library.
-    const isNew = isEbook(book) && !($progressByBook[book.id]?.finished || partOf(book) !== null);
+    const done = $progressByBook[book.id]?.finished;
+    const isNew = isEbook(book) && !done && partOf(book) === null;
     const place = placeText(book, $indexEntries[book.id], $progressByBook[book.id], finishedAt.get(book.id));
-    return [isNew ? bookStatusText(libState, book) : place.left || place.text, $downloadedIds.has(book.id) && 'downloaded'].filter(Boolean).join(' · ');
+    return [isNew ? bookStatusText(libState, book) : place.left || (done ? place.text.split(' · ')[0] : place.text), $downloadedIds.has(book.id) && 'downloaded'].filter(Boolean).join(' · ');
   }
 
   let menu = $state<Book | 'series' | null>(null);
