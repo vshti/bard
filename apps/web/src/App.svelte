@@ -376,6 +376,6 @@ $effect(() => {
   {/if}
   {#if !booting}<DetailsSheet />
   <EbookSheet /><AskHow /><EditHost /><StatusHost /><ConflictHost /><TintHost />{/if}
-  <!-- The page's own new version, or that of the app around it. -->
-  {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
+  <!-- The page's own new version, or that of the app around it, which Settings has a row for. -->
+  {#if $platformHas.phoneSettings || $platformHas.desktop}{#if !reading && route.name !== 'settings'}<AppUpdateToast />{/if}{:else}<UpdateToast />{/if}
 </div>

@@ -13,6 +13,7 @@ declare const phone: PagePhone;
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'mayWrite', 'putHandoff', 'putProgress',
   'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys', 'screenLight', 'setScreenLight',
+  'putLastBooks', 'addPlayButton', 'version', 'checkUpdate', 'loadUpdate', 'installUpdate',
 ];
 
 /** What Android puts into the page before the app runs. */
@@ -290,3 +291,35 @@ for (const width of [360, 411]) {
     }
   });
 }
+
+test('a new version is offered in Settings, and what went wrong with it is told', async ({ page }) => {
+  await gotoLibrary(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  const row = page.locator('.set-dict', { hasText: 'Version of Bard' });
+  await expect(row).toContainText('December 3');
+  await row.getByRole('button', { name: 'Check for updates' }).click();
+  await expect(row).toContainText('This is the newest version.');
+  await page.evaluate(() => (phone.bard.update = { version: '27.101.5', fails: 'not-allowed' }));
+  await row.getByRole('button', { name: 'Check for updates' }).click();
+  await expect(row).toContainText('New version of Bard');
+  await expect(page.locator('.update-toast')).toHaveCount(0);
+  await page.evaluate(() => (location.hash = '#/library'));
+  await expect(page.locator('.update-toast')).toContainText('New version of Bard');
+  const { x, width } = (await page.locator('.update-toast').boundingBox())!;
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await row.getByRole('button', { name: 'Update' }).click();
+  await expect(row).toContainText('Bard may not install updates yet');
+  await page.evaluate(() => (phone.bard.update = { version: '27.101.5' }));
+  await row.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => page.evaluate(() => phone.bard.update.installed)).toBe(true);
+});
+
+test('the play button goes into Quick Settings', async ({ page }) => {
+  await gotoLibrary(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  const row = page.locator('.set-dict', { hasText: 'Play button in Quick Settings' });
+  await row.getByRole('button', { name: 'Add' }).click();
+  await expect(row).toContainText('It is there.');
+});
