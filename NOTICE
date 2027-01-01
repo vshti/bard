@@ -21,7 +21,11 @@ Bard holds these works of others, each under its own licence:
   licence, with ONNX Runtime, Copyright (c) Microsoft Corporation, MIT licence, and
   Symphonia, MPL-2.0 licence (https://github.com/pdeljanov/Symphonia), unchanged
 
-The Windows app loads this work when the listener asks for it:
+The Windows app loads these works when the listener asks for them:
 
 - parakeet-tdt-0.6b-v3 by NVIDIA, CC BY 4.0 licence
   (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), made smaller for sherpa-onnx
+- cohere-transcribe-2.0 and cohere-transcribe-2.0-nano by Cohere Labs, Apache-2.0 licence
+  (https://huggingface.co/CohereLabs/cohere-transcribe-2.0), made smaller for CrispASR
+- CrispASR, MIT licence (https://github.com/CrispStrobe/CrispASR), a program of its own
+  that hears with them; its licence and those of its parts come with it

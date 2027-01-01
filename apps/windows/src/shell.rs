@@ -5,7 +5,7 @@ use crate::{
     habits::{Habits, Shown},
     media::{Controls, Names, Place, Playback, Press},
     pin::Pin,
-    scribe::{Heard, Scribe, State as ScribeState, Task, Trouble},
+    scribe::{Heard, Name as EarName, Scribe, State as ScribeState, Task, Trouble},
     signin::{PATIENCE, SignIn},
     tokens::{Key, State, Tokens},
     vault::Vault,
@@ -328,10 +328,10 @@ pub async fn scribe(scribe: Kept<'_, Arc<Scribe>>) -> Result<ScribeState, ()> {
 
 /// `came` hears how much of it is here, 0 to 1.
 #[tauri::command]
-pub async fn load_model(scribe: Kept<'_, Arc<Scribe>>, came: Channel<f64>) -> Result<(), Trouble> {
+pub async fn load_model(scribe: Kept<'_, Arc<Scribe>>, ear: EarName, came: Channel<f64>) -> Result<(), Trouble> {
     let told = Mutex::new(std::time::Instant::now());
     scribe
-        .load_model(|part| {
+        .load_model(ear, |part| {
             let mut last = told.lock().unwrap();
             if last.elapsed() > Duration::from_millis(250) {
                 *last = std::time::Instant::now();
@@ -342,8 +342,8 @@ pub async fn load_model(scribe: Kept<'_, Arc<Scribe>>, came: Channel<f64>) -> Re
 }
 
 #[tauri::command]
-pub async fn remove_model(scribe: Kept<'_, Arc<Scribe>>) -> Result<(), Trouble> {
-    scribe.inner().clone().remove_model().await
+pub async fn remove_model(scribe: Kept<'_, Arc<Scribe>>, ear: EarName) -> Result<(), Trouble> {
+    scribe.inner().clone().remove_model(ear).await
 }
 
 /// Resolves at the end of the file. One at a time: the one before stops.

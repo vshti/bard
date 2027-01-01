@@ -2087,6 +2087,9 @@ input.search {
   margin-top: 16px;
 }
 
+.spoken-ebook {
+  margin-block: var(--space-4, 16px);
+}
 .spoken-sheet p {
   line-height: 1.5;
 }
@@ -5423,6 +5426,7 @@ i.rest {
 }
 
 /* Holds the whole form, to switch it off while it saves. */
+.set-ears,
 .edit-book fieldset {
   min-width: 0;
   margin: 0;
@@ -6091,6 +6095,51 @@ i.rest {
 .backup-choice > button {
   min-height: 44px;
   border-radius: 999px;
+}
+
+.set-ears legend {
+  padding: 14px 0 4px;
+  color: var(--text-dim);
+  font-size: 14px;
+}
+
+.set-ears .set-check {
+  flex: 1;
+  flex-direction: row;
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+}
+
+.set-ears .set-check input {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--text-dim);
+  background: none;
+}
+
+.set-ears .set-check input::before {
+  inset: 4px;
+  width: auto;
+  height: auto;
+  transform: none;
+  background: none;
+}
+
+.set-ears .set-check input:checked {
+  background: none;
+  border-color: var(--accent);
+}
+
+.set-ears .set-check input:checked::before {
+  background: var(--accent);
+  transform: none;
+}
+
+.set-ears .set-check:has(:disabled) {
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* The switch comes first in the page, for its label, and stands at the end. */

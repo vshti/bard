@@ -14,7 +14,7 @@ export const idle = (): Promise<void> =>
 export const chapterType = (path: string): string => (/\.svg$/i.test(path) ? 'image/svg+xml' : /\.html?$/i.test(path) ? 'text/html' : 'application/xhtml+xml');
 
 /** A chapter's `body` as the page shows it, but on no page. */
-export async function chapterBody(files: EbookFiles, path: string): Promise<Element> {
+export async function chapterBody(files: Pick<EbookFiles, 'text'>, path: string): Promise<Element> {
   return bodyOf(await files.text(path), path);
 }
 export const bodyOf = (text: string, path: string): Element =>

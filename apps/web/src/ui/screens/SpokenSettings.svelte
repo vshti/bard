@@ -1,17 +1,19 @@
 <script lang="ts">
   /** Windows app: the text of audiobooks. */
   import type { Writer } from '../../app/spoken';
-  import { percent, leftText, STUCK, WAITS } from '../spokenText';
+  import type { EarName } from '../../platform/types';
+  import { EAR_TEXT, percent, leftText, STUCK, WAITS } from '../spokenText';
   import { formatBytes, library, spokenOf } from '../stores/app';
 
   let { writer }: { writer: Writer } = $props();
-  const { step, queue, all, model } = $derived(writer);
+  const { step, queue, all, ears } = $derived(writer);
   const title = (id: string): string => $library.books[id]?.title ?? 'a book';
   const later = $derived($queue.filter((id) => !($step.is === 'writing' && $step.bookId === id)).length);
   let failed = $state(false);
-  async function remove(): Promise<void> {
+  const isOut = (name: EarName): boolean => name === 'card' && $ears?.card === null;
+  async function remove(name: EarName): Promise<void> {
     failed = false;
-    await writer.removeModel().catch(() => (failed = true));
+    await writer.removeEar(name).catch(() => (failed = true));
   }
 </script>
 
@@ -20,7 +22,7 @@
   <input type="checkbox" aria-describedby="spoken-note" checked={$all} onchange={(e) => void writer.setAll(e.currentTarget.checked)} />
   <span>Write down every audiobook</span>
 </label>
-<p class="set-note" id="spoken-note">Bard listens to them on this PC, one after another, and your devices get the text: for “Just said”, search and Explain. For a single book, use its menu. Books that aren't downloaded come from Google Drive for this{$model?.isHere === false ? `, and the first time Bard loads ${formatBytes($model.bytes)} more` : ''}.</p>
+<p class="set-note" id="spoken-note">Bard listens to them on this PC, one after another, and your devices get the text: for “Just said”, search and Explain. For a single book, use its menu. Books that aren't downloaded come from Google Drive for this{$ears && !$ears.now.isHere ? `, and the first time Bard loads ${formatBytes($ears.now.bytes)} more` : ''}.</p>
 {#if $step.is !== 'rest'}
   <div class="set-dict">
     <span class="set-label" role="status">
@@ -33,10 +35,18 @@
     {:else if $step.is !== 'model'}<button onclick={() => writer.again()}>Try now</button>{/if}
   </div>
 {/if}
-{#if $model?.isHere}
-  <div class="set-dict">
-    <span class="set-label">What Bard needs for listening<small class="set-small">About 670 MB on this PC. The texts stay when you remove it.</small></span>
-    <button onclick={() => void remove()}>Remove</button>
-  </div>
+{#if $ears}
+  <fieldset class="set-ears">
+    <legend>How Bard listens</legend>
+    {#each $ears.ears as { name, bytes, room, isHere } (name)}
+      <div class="set-dict">
+        <label class="set-check">
+          <input type="radio" name="ear" value={name} checked={$ears.now.name === name} disabled={isOut(name)} onchange={() => void writer.setEar(name)} />
+          <span>{EAR_TEXT[name].name}<small class="set-small">{#if isOut(name)}This PC has no graphics card that is strong enough.{:else}{EAR_TEXT[name].note} {isHere ? `Takes ${formatBytes(room)} on this PC.` : `Bard loads ${formatBytes(bytes)} for it.`}{/if}</small></span>
+        </label>
+        {#if isHere}<button aria-label={`Remove: ${EAR_TEXT[name].name}`} onclick={() => void remove(name)}>Remove</button>{/if}
+      </div>
+    {/each}
+  </fieldset>
   {#if failed}<p class="notice error" role="alert">It couldn't be removed. Try again.</p>{/if}
 {/if}

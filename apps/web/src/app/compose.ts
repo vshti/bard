@@ -24,6 +24,8 @@ import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
 import { listenedAtOf } from '../core/sync/records';
 import { createSpoken } from './spoken';
+import { chapterBody, plainText } from '../core/reading/bookText';
+import { isSameTitle } from '../core/spoken/ebook';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
 import { get } from 'svelte/store';
@@ -479,6 +481,20 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
     now: deps.now ?? (() => new Date()),
     scribe: platform.scribe,
+    ebookOf: (bookId) => {
+      const { books } = get(library);
+      const ebook = books[bookId] && Object.values(books).find((b) => isEbook(b) && isSameTitle(b.title, books[bookId]!.title));
+      if (!ebook) return null;
+      return {
+        name: ebook.title,
+        async text() {
+          const { files, chapters } = await ctx.reading.textOf(ebook.id);
+          const texts: string[] = [];
+          for (const { path, units } of get(chapters).list) if (units) texts.push(plainText(await chapterBody(files, path)).text);
+          return texts.join('\n');
+        },
+      };
+    },
   });
   replaceDisposer('spoken', spoken.stop);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book

@@ -22,6 +22,8 @@ export interface Transcript {
   updatedAt: string;
   /** In the order of the book, as far as they were begun. */
   parts: SpokenPart[];
+  /** With the words of its ebook. */
+  mended?: true;
 }
 
 const isDict = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -33,7 +35,7 @@ const isPart = (x: unknown): x is SpokenPart =>
 /** Null: not one of this book. A later Bard's is as good as none, and is made again if it is wanted. */
 export function parseTranscript(raw: unknown, bookId: string): Transcript | null {
   if (!isDict(raw) || raw.schemaVersion !== 1 || raw.bookId !== bookId || !Array.isArray(raw.parts) || !raw.parts.every(isPart)) return null;
-  return { schemaVersion: 1, bookId, updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '', parts: raw.parts };
+  return { schemaVersion: 1, bookId, updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '', parts: raw.parts, ...(raw.mended === true ? { mended: true as const } : {}) };
 }
 
 type File = { fileId: string; size: number };
