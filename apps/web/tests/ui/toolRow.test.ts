@@ -228,9 +228,9 @@ describe('ToolRow', () => {
 describe('the Volume tool (fix F5)', () => {
   const tool = () => screen.getByRole('button', { name: 'Volume' });
 
-  it('shows the level and is highlighted once it is not 100%', async () => {
+  it('shows a level of its own and is highlighted once it is not 100%', async () => {
     render(ToolRow);
-    expect(tool()).toHaveTextContent('100%');
+    expect(tool()).toHaveTextContent('Volume');
     expect(tool()).not.toHaveClass('on');
     render(VolumePanel);
     await fireEvent.input(screen.getByRole('slider', { name: 'Volume' }), { target: { value: '0.2' } });
