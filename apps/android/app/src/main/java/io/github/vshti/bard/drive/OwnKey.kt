@@ -151,14 +151,15 @@ private val FOR_GOOD = setOf("invalid_grant", "invalid_client", "unauthorized_cl
 
 /** Tokens for the listener's own key. [Tokens] asks it one thing at a time. */
 class OwnGoogle(private val own: OwnKey, private val desk: TokenDesk, private val nowMs: () -> Long) : Google {
-    private class Access(val token: String, val refresh: String, val scopes: Set<String>, val untilMs: Long)
+    private class Access(val token: String, val of: OwnKey.Kept, val scopes: Set<String>, val untilMs: Long)
 
+    /** Only for the sign-in it was made with: a newer one can allow more, also where Google gives the same refresh token. */
     @Volatile private var access: Access? = null
 
     override suspend fun authorize(adds: Boolean): Grant {
         val kept = withContext(Dispatchers.IO) { own.now() }
         val refresh = kept?.refresh ?: return NOBODY
-        access?.let { if (it.refresh == refresh && it.untilMs > nowMs() + MARGIN_MS) return Grant(it.token, it.scopes, needsUi = false) }
+        access?.let { if (it.of === kept && it.untilMs > nowMs() + MARGIN_MS) return Grant(it.token, it.scopes, needsUi = false) }
         val answer = try {
             desk.ask(
                 mapOf(
@@ -173,7 +174,7 @@ class OwnGoogle(private val own: OwnKey, private val desk: TokenDesk, private va
             throw GoogleFailure("google ${e.status}")
         }
         val scopes = answer.scopes ?: kept.scopes
-        access = Access(answer.token, refresh, scopes, nowMs() + answer.lastsMs)
+        access = Access(answer.token, kept, scopes, nowMs() + answer.lastsMs)
         return Grant(answer.token, scopes, needsUi = false)
     }
 

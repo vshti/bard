@@ -83,6 +83,9 @@ class OwnKeyTest {
         own.signedIn(key, "r2", SCOPES)
         desk.answer = { Answer("second", null, 3_600_000, null) }
         assertEquals("second", google.authorize(false).token)
+        // The same refresh token, but the listener has allowed more.
+        own.signedIn(key, "r2", SCOPES + ADD_SCOPE)
+        assertEquals(SCOPES + ADD_SCOPE, google.authorize(true).scopes)
     }
 
     @Test fun onlyWhatIsForGoodNeedsTheListener() = runTest {
