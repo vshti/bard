@@ -1707,8 +1707,8 @@ const CHECKS = {
       await until('the PC in the list', MINUTE, async () => (await text()).includes('Your PC'));
       note('the two found each other');
       await go('#/library');
-      await pc.evaluate(() => { location.hash = '#/library'; });
-      await pc.locator('.tile', { hasText: LONG.title }).first().click();
+      await pc.evaluate((id) => { location.hash = `#/book/${id}`; }, LONG.id);
+      await pc.locator('.under').getByRole('button', { name: /^(Play|Continue|Resume|Listen|Start)/ }).first().click();
       await until('the offer on the phone', 30 * SECOND, async () => (await text()).includes(`Your PC is playing “${LONG.title}”`));
       await sleep(6 * SECOND);
       await press('Carry on here');
