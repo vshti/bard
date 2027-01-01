@@ -3306,6 +3306,7 @@ input[type='range'] {
     /* The cover starts at 18% of the height; the top bar takes 56 px of it. */
     margin: max(6px, 18dvh - 56px) auto 12px;
     transition:
+      translate 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
       width 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
       height 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
       margin 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
@@ -3407,6 +3408,184 @@ input[type='range'] {
   .player.rest .ctl-group,
   .player.rest .tool-row {
     transform: none;
+  }
+}
+
+/* ------------------------------------------------- text beside the cover
+ * The cover moves to the left by half of what the text needs, so that both
+ * stand in the middle together. The text hangs on the cover: it is as high
+ * up, and goes along when the player moves. */
+.player-cover-wrap {
+  position: relative;
+  translate: 0;
+}
+
+.with-text .player-cover-wrap {
+  translate: calc((var(--wheel) + var(--wheel-gap)) / -2) 0;
+}
+
+.wheel {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + var(--wheel-gap));
+  width: var(--wheel);
+  height: calc(var(--row) * 5.6);
+  translate: 0 -50%;
+  overflow: hidden;
+  font-size: var(--wheel-font);
+  font-weight: 600;
+  line-height: var(--row);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: wheel-in 0.5s 0.15s backwards;
+}
+
+.wheel.looks {
+  cursor: pointer;
+}
+
+@keyframes wheel-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.player.moving .wheel {
+  visibility: hidden;
+}
+
+/* Where the line that is read stands, as on the wheel of an alarm. */
+.wheel::before {
+  content: '';
+  position: absolute;
+  inset: calc(50% - var(--row) / 2) 0 auto;
+  height: var(--row);
+  border-radius: 10px;
+  background: var(--glass);
+}
+
+.wheel-rows {
+  position: absolute;
+  inset: 0 10px;
+  perspective: 700px;
+}
+
+.wheel-size,
+.wheel-row {
+  position: absolute;
+  top: calc(50% - var(--row) / 2);
+  left: 0;
+  height: var(--row);
+}
+
+.wheel-row {
+  right: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backface-visibility: hidden;
+}
+
+.wheel-none {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+
+.wheel-note {
+  position: absolute;
+  inset: auto 10px 0;
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+}
+
+@media (min-width: 900px) {
+  .player-cover-wrap {
+    transition: translate 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .player.with-text {
+    --column: calc(100vw - 2 * var(--rail) - 48px);
+    --most: min(clamp(220px, 100vh - 450px, clamp(520px, 29vw, 720px)), var(--column) * 0.46);
+    --wheel-gap: clamp(20px, 3vw, 48px);
+    --wheel: min(var(--column) - var(--most) - var(--wheel-gap), clamp(420px, 32vw, 860px));
+    --wheel-font: clamp(20px, 1.5vw, 36px);
+    --row: clamp(36px, 2.7vw, 64px);
+  }
+
+  /* The maps leave it 480 px. */
+  .player.with-text.with-maps {
+    --column: calc(100vw - var(--rail) - var(--maps) - 32px);
+    --wheel-gap: 16px;
+    --wheel-font: 17px;
+    --row: 32px;
+  }
+
+  .with-text .player-main > .player-cover-wrap {
+    height: var(--most);
+    min-height: min(220px, var(--most));
+  }
+}
+
+@media (max-width: 899px) {
+  .player.with-text {
+    --stage: min(100vw - 2 * var(--pad-x) - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px), 680px);
+    --wheel-gap: 12px;
+    --wheel-font: clamp(16px, 4.4vw, 21px);
+    --row: clamp(30px, 8vw, 38px);
+  }
+
+  /* As large with the controls as without: the lines break the same. */
+  .with-text .player-cover-wrap,
+  .with-text:not(.rest) .player-cover-wrap {
+    --cover: min(var(--stage) * 0.43 / var(--shape), 30dvh);
+    --wheel: calc(var(--stage) - var(--cover) * var(--shape) - var(--wheel-gap));
+    /* The text is higher than the cover. */
+    --over: max(0px, (var(--row) * 5.6 - var(--cover)) / 2);
+    transition:
+      translate 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
+      width 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
+      height 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
+      margin 0.6s cubic-bezier(0.3, 0.7, 0.2, 1);
+  }
+
+  .with-text .player-cover-wrap {
+    margin: calc(max(6px, 24dvh - 56px) + var(--over)) auto calc(20px + var(--over));
+  }
+
+  .with-text:not(.rest) .player-cover-wrap {
+    margin: calc(max(6px, (100dvh - 390px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover) - 2 * var(--over)) / 2) + var(--over)) auto
+      calc(14px + var(--over));
+  }
+
+  /* With this many tools each takes its part of the width. */
+  .tool-row:has(.tb:nth-of-type(8)) .tb {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: 0;
+  }
+
+  .tool-row:has(.tb:nth-of-type(8)) .tb-label {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-cover-wrap,
+  .with-text .player-cover-wrap,
+  .with-text:not(.rest) .player-cover-wrap {
+    transition: none;
   }
 }
 
