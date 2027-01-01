@@ -145,6 +145,11 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             if (isFront && shown) tell(JSONObject().put("type", "phone").put("said", said ?: JSONObject.NULL))
         }
 
+        /** How the player stands, for a linked device that the page talks to: also off the screen. */
+        fun voice(said: JSONObject) {
+            if (isFront) tell(JSONObject().put("type", "voice").put("said", said))
+        }
+
         /** Android loads a page. */
         fun pageStarted() {
             if (startIsLate) {

@@ -17,6 +17,7 @@ import androidx.core.content.edit
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.Playback
+import io.github.vshti.bard.play.sharedPlayback
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -102,13 +103,21 @@ private fun doorOf(context: Context): Door {
 private fun tells(context: Context): Boolean = context.getSharedPreferences(NOTES, Context.MODE_PRIVATE).getBoolean(TELLS, false)
 
 private var host: Host? = null
+private var teller: Teller? = null
+
+/** What the player says of itself to other devices, from the first `sharedPlayback` on. */
+fun sharedTeller(context: Context): Teller {
+    sharedPlayback(context)
+    return teller!!
+}
 
 /** Of this device, for as long as its process lives: also when Play on a headset started it, without a page. */
 fun hostAlong(context: Context, playback: Playback, scope: CoroutineScope) {
     val app = context.applicationContext
-    if (adapterOf(app) == null) return
     val keep = sharedKeep(app)
-    host = Host(Teller(playback, PhoneClock, scope) { keep.state?.handoff?.device?.id }, scope) { doorOf(app) }
+    val own = Teller(playback, PhoneClock, scope) { keep.state?.handoff?.device?.id }.also { teller = it }
+    if (adapterOf(app) == null) return
+    host = Host(own, scope) { doorOf(app) }
     // It comes from Bluetooth's own process, so not from one that Android counts as itself.
     ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = openDoor(app)

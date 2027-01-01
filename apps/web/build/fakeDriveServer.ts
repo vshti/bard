@@ -87,6 +87,7 @@ export async function demoDrive(): Promise<FakeDrive> {
   for (const [fileId, data] of bytes) drive.getFileRecord(fileId)!.md5 = md5Of(data);
   addSpokenBook(drive, await fileAt('../demo/audio/loomings.mp3'));
   addBookOfTwoFiles(drive, audio.get('cbr-no-xing.mp3')!);
+  drive.clock = Date.now;
   return drive;
 }
 

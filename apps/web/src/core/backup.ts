@@ -3,6 +3,7 @@
  * adds: of each thing the later one stays, so a place never goes back, and what was deleted since stays deleted.
  * Pure functions.
  */
+import { CARD_PREFIX } from './link/card';
 import { mergeExplained, parseExplained } from './explain/records';
 import { mergeLinks, parseLink, type Link } from './hardcover/records';
 import { COVER_APPDATA_PREFIX } from './library/covers';
@@ -42,9 +43,12 @@ const PAIRS_FILE = 'pairs.json';
 const FOUND_FILE = 'found-chapters.json';
 const EDIT_COVERS = 'edit-covers/';
 
-/** Not what Bard makes anew from the books, nor the notes that a font was removed. The text of audiobooks would make it many times as large, and nobody waits any more for one that was asked for then. */
+/**
+ * Not what Bard makes anew from the books, nor the notes that a font was removed, nor how devices found each other. The
+ * text of audiobooks would make it many times as large, and nobody waits any more for one that was asked for then.
+ */
 export const isKept = (name: string): boolean =>
-  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.startsWith(SPOKEN_FOLDER) && !name.startsWith(ASKS_FOLDER) && !name.endsWith('.gone');
+  name !== INDEX_FILE && ![COVER_APPDATA_PREFIX, SPOKEN_FOLDER, ASKS_FOLDER, CARD_PREFIX].some((p) => name.startsWith(p)) && !name.endsWith('.gone');
 
 export const writeBackup = ({ madeAt, device, files }: Backup): string => JSON.stringify({ app: 'bard', kind: 'backup', v: 1, madeAt, device, files });
 

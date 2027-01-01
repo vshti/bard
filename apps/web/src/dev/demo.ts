@@ -22,10 +22,12 @@ import { WebPkceAuth } from '../platform/web/auth';
 import { TokenStore } from '../platform/web/tokenStore';
 import { WebClips } from '../platform/web/clips';
 import { WebPlayer } from '../platform/web/player';
+import { hasPeers, webPeer } from '../platform/web/peer';
 import { prepareCover } from '../platform/web/coverImage';
 import { download } from '../platform/web/download';
 import { createScreenLock } from '../platform/web/wakeLock';
 import { BOOKS_DIR, MANIFEST_NAME } from '../platform/web/opfsPaths';
+import type { CardBox } from '../core/link/meeting';
 import { withRoots } from '../core/library/roots';
 import { TREES_KEY, type KeptTrees } from '../core/library/scan';
 import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose';
@@ -346,7 +348,8 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   const ai = new FakeAi();
   ai.latencyMs = opts.latencyMs ?? 600;
   // e2e hook: the tests read Drive's response counter. The badge shows at once, before boot.
-  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, ai, scenario: opts.scenario };
+  const player = opts.player ?? new WebPlayer();
+  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, ai, player, scenario: opts.scenario };
   showBadge(opts.scenario);
   const platform: PlatformImpl = {
     saveFile: download,
@@ -354,22 +357,29 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     geminiKey: () => tokens.geminiKey(),
     createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
     createDownloads: (d) => new WebDownloads(d, fileSinks),
-    createPlayer: () => opts.player ?? new WebPlayer(),
+    createPlayer: () => player,
     createClips: () => new WebClips(),
     usesServiceWorker: true,
     createScreenLock,
     prepareCover,
     sourcesFor: (book) => demoSourcesFor(book),
     narrationSources: demoNarration,
+    ...(hasPeers() ? { links: { makePeer: webPeer } } : {}),
     ...(opts.scenario === 'spoken' ? { scribe: new FakeScribe() } : {}),
   };
   const ctx = await startAppWith({
     platform,
-    deps: { fetchFn: drive.fetch, hardcoverFetch: hardcover.fetch, aiFetch: ai.fetch, kv, fileSinks },
+    deps: { fetchFn: drive.fetch, hardcoverFetch: hardcover.fetch, aiFetch: ai.fetch, kv, fileSinks, cards: demoCards() },
     awaitReady: opts.awaitReady ?? (async () => {}),
   });
   if (opts.scenario === 'offline') drive.offline = true;
   return ctx;
+}
+
+/** Each demo has a Drive of its own. A test that runs two of them gives both one place to meet: see `link.spec.ts`. */
+function demoCards(): CardBox | undefined {
+  const { meetAt } = window as unknown as { meetAt?: (what: string, name?: string, text?: string) => Promise<never> };
+  return meetAt && { list: () => meetAt('list'), get: (name) => meetAt('get', name), put: (name, text) => meetAt('put', name, text), del: (name) => meetAt('del', name) };
 }
 
 function showBadge(scenario: DemoScenario): void {

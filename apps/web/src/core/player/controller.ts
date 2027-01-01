@@ -2297,6 +2297,12 @@ export class PlayerController {
     return true;
   }
 
+  /** A linked device wants it there. While an ebook's page has the place, that goes along. */
+  async seekFromOutside(partIndex: number, offsetMs: number): Promise<void> {
+    if (this.parked) this.parkedSeek?.(partIndex, offsetMs);
+    else if (this.timeline && this.positionKnown) await this.moveTo({ partIndex, offsetMs }, null);
+  }
+
   /** An offset, but never at the very end, where the book would count as finished without being heard. */
   private beforeEnd(partIndex: number, offsetMs: number): number {
     const length = this.book.parts[partIndex]?.durationMs ?? 0;
