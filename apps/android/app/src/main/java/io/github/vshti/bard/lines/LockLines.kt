@@ -41,7 +41,7 @@ private const val GONE_AFTER_MS = 10 * 60_000L
 private val ROWS = intArrayOf(R.id.line_5, R.id.line_4, R.id.line_3, R.id.line_2, R.id.line_1, R.id.line_now)
 
 /** So many letters fit on a row of the card, beside its icon and its edges. */
-fun lettersIn(screenDp: Int, fontScale: Float): Int = ((screenDp - 120) / (7 * fontScale)).toInt().coerceIn(16, 60)
+fun lettersIn(screenDp: Int, fontScale: Float): Int = ((screenDp - 155) / (7 * fontScale)).toInt().coerceIn(16, 60)
 
 /**
  * What is being said, on a card of its own on the lock screen, with what came before it. Only there: it goes when the
