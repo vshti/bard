@@ -3429,9 +3429,8 @@ input[type='range'] {
   top: 50%;
   left: calc(100% + var(--wheel-gap));
   width: var(--wheel);
-  height: calc(var(--row) * 5.6);
+  height: calc(var(--row) * 5);
   translate: 0 -50%;
-  overflow: hidden;
   font-size: var(--wheel-font);
   font-weight: 600;
   line-height: var(--row);
@@ -3469,7 +3468,7 @@ input[type='range'] {
 .wheel-rows {
   position: absolute;
   inset: 0 10px;
-  perspective: 700px;
+  overflow: hidden;
 }
 
 .wheel-size,
@@ -3486,7 +3485,7 @@ input[type='range'] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  backface-visibility: hidden;
+  transform-origin: left center;
 }
 
 .wheel-none {
@@ -3502,7 +3501,7 @@ input[type='range'] {
 
 .wheel-note {
   position: absolute;
-  inset: auto 10px 0;
+  inset: 100% 10px auto;
   margin: 0;
   color: var(--text-dim);
   font-size: 11px;
@@ -3552,7 +3551,7 @@ input[type='range'] {
     --cover: min(var(--stage) * 0.43 / var(--shape), 30dvh);
     --wheel: calc(var(--stage) - var(--cover) * var(--shape) - var(--wheel-gap));
     /* The text is higher than the cover. */
-    --over: max(0px, (var(--row) * 5.6 - var(--cover)) / 2);
+    --over: max(0px, (var(--row) * 5 - var(--cover)) / 2);
     transition:
       translate 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),
       width 0.6s cubic-bezier(0.3, 0.7, 0.2, 1),

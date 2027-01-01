@@ -284,7 +284,7 @@ html.e-ink .wheel::before {
   border-radius: 0;
   background: none;
 }
-html.e-ink .wheel-row:not(.being) {
+html.e-ink .wheel-row:not(.now) {
   color: var(--text-dim);
 }
 html.e-ink :is(.player-fade, .player-hint) {
