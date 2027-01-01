@@ -46,6 +46,7 @@ import AwayBar from './ui/components/AwayBar.svelte';
 import TryBar from './ui/components/TryBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import SecondScreen from './ui/screens/SecondScreen.svelte';
+import LinkedWordHost from './ui/components/LinkedWordHost.svelte';
 import CarryBar from './ui/components/CarryBar.svelte';
 import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -421,7 +422,7 @@ $effect(() => {
   {/if}
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><ConflictHost /><TintHost />
+  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><LinkedWordHost /><ConflictHost /><TintHost />
   {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}
   <DeleteHost />
   {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}{/if}
