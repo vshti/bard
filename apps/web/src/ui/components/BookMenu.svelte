@@ -189,7 +189,7 @@
   const askToDelete = (id: string): Promise<void> => leave(() => deleteOf.set(id));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
-  /** The Windows app writes it down; the others ask that for it. */
+  /** The apps write it down; the others ask the one for Windows for it. */
   const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
 
   const pairIt = (id: string): Promise<void> => leave(() => pairingOf.set(id));

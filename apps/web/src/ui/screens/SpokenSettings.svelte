@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** Windows app: the text of audiobooks. */
+  /** The apps for Windows and Android: the text of audiobooks. */
   import type { Writer } from '../../app/spoken';
   import type { EarName } from '../../platform/types';
   import { EAR_TEXT, percent, leftText, STUCK, WAITS } from '../spokenText';
@@ -17,12 +17,14 @@
   }
 </script>
 
-<h3>Text of audiobooks</h3>
+{#if !writer.isMobile || $step.is !== 'rest' || $ears?.now.isHere}<h3>Text of audiobooks</h3>{/if}
+{#if !writer.isMobile}
 <label class="set-check">
   <input type="checkbox" aria-describedby="spoken-note" checked={$all} onchange={(e) => void writer.setAll(e.currentTarget.checked)} />
   <span>Write down every audiobook</span>
 </label>
 <p class="set-note" id="spoken-note">Bard listens to them on this PC, one after another, and your devices get the text: for “Just said”, search and Explain. For a single book, use its menu. Books that aren't downloaded come from Google Drive for this{$ears && !$ears.now.isHere ? `, and the first time Bard loads ${formatBytes($ears.now.bytes)} more` : ''}.</p>
+{/if}
 {#if $step.is !== 'rest'}
   <div class="set-dict">
     <span class="set-label" role="status">
@@ -35,7 +37,14 @@
     {:else if $step.is !== 'model'}<button onclick={() => writer.again()}>Try now</button>{/if}
   </div>
 {/if}
-{#if $ears}
+{#if writer.isMobile}
+  {#if $ears?.now.isHere}
+    <div class="set-dict">
+      <span class="set-label">What Bard needs for listening<small class="set-small">Takes {formatBytes($ears.now.room)} on this device. Texts that are written stay.</small></span>
+      <button aria-label="Remove what Bard needs for listening" onclick={() => void remove($ears!.now.name)}>Remove</button>
+    </div>
+  {/if}
+{:else if $ears}
   <fieldset class="set-ears">
     <legend>How Bard listens</legend>
     {#each $ears.ears as { name, bytes, room, isHere } (name)}
@@ -48,5 +57,5 @@
       </div>
     {/each}
   </fieldset>
-  {#if failed}<p class="notice error" role="alert">It couldn't be removed. Try again.</p>{/if}
 {/if}
+{#if failed}<p class="notice error" role="alert">It couldn't be removed. Try again.</p>{/if}

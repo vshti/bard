@@ -361,7 +361,7 @@ export interface Desktop {
 }
 
 /** Why the text of an audiobook isn't written down. */
-export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'gone' | 'full' | 'unknown' | 'model' | 'card' | 'failed';
+export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'wifi' | 'gone' | 'full' | 'unknown' | 'model' | 'card' | 'failed';
 
 /** What listens: on the graphics card, or on the processor. */
 export type EarName = 'card' | 'processor' | 'parakeet';
@@ -373,13 +373,16 @@ export interface Ear {
   isHere: boolean;
 }
 export interface Ears {
+  /** None: this device is too weak for it. */
   ears: Ear[];
   /** The graphics card, if it is strong enough. */
   card: string | null;
 }
 
-/** Only on Windows: listens to a book and says what words are in it. All of it rejects with a `ScribeTrouble`. */
+/** In the apps for Windows and Android: listens to a book and says what words are in it. All of it rejects with a `ScribeTrouble`. */
 export interface Scribe {
+  /** On a phone or a tablet, where one book after another would be too much. */
+  isMobile?: true;
   state(): Promise<Ears>;
   /** What was loaded before stays. `came`: how much is here, 0 to 1. */
   loadModel(ear: EarName, came: (part: number) => void): Promise<void>;
@@ -388,7 +391,7 @@ export interface Scribe {
    * Resolves at the end of the file, after the last `heard`. One at a time: the one before stops.
    * `names`: those it may hear, the most frequent first.
    */
-  writeDown(file: { fileId: string; ext: string; fromMs: number; names: string[]; ear: EarName }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
+  writeDown(file: { fileId: string; ext: string; title: string; fromMs: number; names: string[]; ear: EarName }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
   /** The one that loads or writes rejects soon. */
   stop(): void;
   /** Gives the memory back. */

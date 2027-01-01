@@ -1,19 +1,17 @@
 <script lang="ts">
-  /** Windows app: whether a book is written down, how far that is, and what it is good for. */
-  import { onMount } from 'svelte';
+  /** The apps for Windows and Android: whether a book is written down, how far that is, and what it is good for. */
   import type { Helper, Writer } from '../../../app/spoken';
   import { EbookError, type EbookTrouble } from '../../../core/spoken/ebook';
-  import { historyStep } from '../../historyStep';
   import { bookTotalMs } from '../../libraryView';
-  import { returnFocus } from '../../returnFocus';
   import { failedText, leftText, percent, STUCK, WAITS } from '../../spokenText';
-  import { formatBytes, getAppContext, indexEntries, library, spokenOf } from '../../stores/app';
+  import { formatBytes, getAppContext, indexEntries, library } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
   import FoundChapters from './FoundChapters.svelte';
 
-  let { writer, bookId }: { writer: Writer; bookId: string } = $props();
+  let { writer, bookId, close }: { writer: Writer; bookId: string; close: () => void } = $props();
+  const here = $derived(writer.isMobile ? 'this device' : 'this PC');
   const { step, queue, failed, ears, strangers } = $derived(writer);
-  const spoken = getAppContext()!.spoken;
+  const { spoken, spokenAsks } = getAppContext()!;
   const { books } = spoken;
 
   const book = $derived($library.books[bookId]);
@@ -68,7 +66,9 @@
 
   /** About forty times as fast as listening on a new PC, and a third of that on an old one. */
   const minutes = $derived(Math.round(bookTotalMs({ index: $indexEntries }, bookId) / 60_000));
-  const takes = $derived(minutes < 1 ? '' : ` This book takes about ${Math.max(1, Math.round(minutes / 40))} to ${Math.max(2, Math.round(minutes / 13))} minutes.`);
+  /** A new phone is nearly as fast as a PC, one of a few years ago isn't. */
+  const pace = $derived(writer.isMobile ? [30, 8] : [40, 13]) as [number, number];
+  const takes = $derived(minutes < 1 ? '' : ` This book takes about ${Math.max(1, Math.round(minutes / pace[0]))} to ${Math.max(2, Math.round(minutes / pace[1]))} minutes.`);
 
   let problem = $state('');
   let isSure = $state(false);
@@ -78,14 +78,9 @@
     await job.catch(() => (problem = otherwise));
   }
 
-  onMount(() => historyStep('spokenSheet', close));
   $effect(() => {
     if (!book) close();
   });
-  function close(): void {
-    spokenOf.set(null);
-    void returnFocus();
-  }
 </script>
 
 {#snippet ebook(why: string)}
@@ -102,7 +97,7 @@
       <p>{why}</p>
       <div class="spoken-ways"><button onclick={() => picker?.click()}>Add the ebook</button></div>
     {/if}
-    {#if isReading || !helper?.isOwn}<p class="sheet-note">The ebook stays on this PC. It isn’t put into Google Drive.</p>{/if}
+    {#if isReading || !helper?.isOwn}<p class="sheet-note">The ebook stays on {here}. It isn’t put into Google Drive.</p>{/if}
   </div>
 {/snippet}
 
@@ -132,13 +127,13 @@
       </p>
       {#if $step.is === 'model' || isWriting}<progress max="1" value={$step.is === 'model' || $step.is === 'writing' ? $step.part : 0} aria-label="How far it is"></progress>{/if}
       {@render ebook('Do you have the ebook too? With it, Bard spells the names right.')}
-      <p class="sheet-note">You can go on using Bard and this PC. If you quit Bard, it goes on the next time.</p>
+      <p class="sheet-note">{writer.isMobile ? 'You can use other apps meanwhile, and the screen can be off. It needs some battery, so it is best while charging. If you close Bard, it goes on the next time.' : 'You can go on using Bard and this PC. If you quit Bard, it goes on the next time.'}</p>
       <div class="spoken-ways">
         {#if $step.is === 'stuck' || $step.is === 'waiting'}<button onclick={() => writer.again()}>Try now</button>{/if}
         <button onclick={() => void act(writer.drop(bookId), '')}>Stop</button>
       </div>
     {:else if looked}
-      <p>Bard listens to this book once, on this PC, and writes down what is said. Then you can read what was just said, search for a spoken line, and have it explained, on all your devices.</p>
+      <p>Bard listens to this book once, on {here}, and writes down what is said. Then you can read what was just said, search for a spoken line, and have it explained, on all your devices.</p>
       {@render ebook('Do you have the ebook too? With it, Bard spells the names right.')}
       {#if $failed[bookId]}<p class="notice error" role="alert">{failedText($failed[bookId]!)}</p>{/if}
       <p class="sheet-note">
@@ -150,6 +145,7 @@
       {/if}
       <div class="spoken-ways">
         <button class="primary" disabled={isReading} onclick={() => void act(writer.add(bookId), '')}>{written ? 'Go on writing' : 'Write down the text'}</button>
+        {#if writer.isMobile}<button onclick={() => void spokenAsks.ask(bookId)}>Ask my PC instead</button>{/if}
       </div>
     {/if}
     {#if problem}<p class="notice error" role="alert">{problem}</p>{/if}

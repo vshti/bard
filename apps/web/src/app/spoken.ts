@@ -1,5 +1,5 @@
 /**
- * The text of audiobooks. The Windows app listens to a book once and writes down what is said (`writer`); every device
+ * The text of audiobooks. The Windows or Android app listens to a book once and writes down what is said (`writer`); every device
  * gets that from Drive when the book is opened, and keeps it. What to do with a text is up to the screens.
  */
 import { derived, get, readonly, writable, type Readable } from 'svelte/store';
@@ -80,16 +80,19 @@ export type WriterStep =
   /** The model could not be set up. Only asking again helps. */
   | { is: 'stuck' }
   /** It goes on by itself. */
-  | { is: 'waiting'; why: Extract<ScribeTrouble, 'offline' | 'signin' | 'full' | 'card'> };
+  | { is: 'waiting'; why: Extract<ScribeTrouble, 'offline' | 'signin' | 'wifi' | 'full' | 'card'> };
 
 export interface Writer {
+  isMobile: boolean;
+  /** False as long as it isn't known on a phone, and where nothing can listen. */
+  isAble: Readable<boolean>;
   step: Readable<WriterStep>;
   /** Asked for, in this order. The one that is being written is among them. */
   queue: Readable<string[]>;
   all: Readable<boolean>;
   /** Until Bard is closed. */
   failed: Readable<Record<string, ScribeTrouble>>;
-  /** What can listen on this PC, and which one does. Null: not known yet. */
+  /** What can listen on this device, and which one does. Null: not known yet, or nothing can. */
   ears: Readable<(Ears & { now: Ear; isChosen: boolean }) | null>;
   /** Goes on with this one; what is written stays. */
   setEar(name: EarName): Promise<void>;
@@ -141,7 +144,7 @@ export interface Spoken {
   /** For Explain. The same one for the same text. */
   asBook(bookId: string, text: SpokenText): BookToTell;
   sync(): Promise<void>;
-  /** Only in the Windows app. */
+  /** Only in the apps for Windows and Android. */
   writer?: Writer;
   /** Goes on with what was left. */
   start(): void;
@@ -309,6 +312,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
   const step = writable<WriterStep>({ is: 'rest' });
   const failed = writable<Record<string, ScribeTrouble>>({});
   const ears = writable<(Ears & { now: Ear; isChosen: boolean }) | null>(null);
+  const isAble = writable(!scribe?.isMobile);
   let chosen: EarName | null = null;
   const readEar = scribe ? local.get<EarName>(EAR).then((name) => void (chosen = name ?? null)).catch(() => {}) : Promise.resolve();
   const readQueue = scribe ? local.get<Queue>(QUEUE).then((q) => q && queue.set({ bookIds: q.bookIds ?? [], all: q.all === true, without: q.without ?? [] })).catch(() => {}) : Promise.resolve();
@@ -322,7 +326,9 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     await readEar;
     const { ears: all, card } = await scribe!.state();
     const can = all.filter((e) => e.name !== 'card' || card !== null);
-    const now = can.find((e) => e.name === chosen) ?? can.find((e) => e.isHere) ?? can[0]!;
+    const now = can.find((e) => e.name === chosen) ?? can.find((e) => e.isHere) ?? can[0];
+    isAble.set(!!now);
+    if (!now) throw 'failed' satisfies ScribeTrouble;
     ears.set({ ears: all, card, now, isChosen: now.name === chosen });
     return now;
   };
@@ -404,7 +410,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
         } catch (err) {
           const why = troubleOf(err);
           if (why === 'stopped' || mine !== turn) continue;
-          if (why === 'offline' || why === 'signin' || why === 'full' || why === 'card') {
+          if (why === 'offline' || why === 'signin' || why === 'wifi' || why === 'full' || why === 'card') {
             step.set({ is: 'waiting', why });
             again = setTimeout(() => void run(), AGAIN_MS);
             return;
@@ -485,7 +491,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
           strangers.update((s) => new Set([...s, bookId]));
           return lines;
         };
-        await scribe!.writeDown({ fileId, ext, fromMs: part.toMs, names: help?.names ?? [], ear }, (piece: { toMs: number; words: Word[] }) => {
+        await scribe!.writeDown({ fileId, ext, title: book.title, fromMs: part.toMs, names: help?.names ?? [], ear }, (piece: { toMs: number; words: Word[] }) => {
           if (!isWanted()) return;
           const more = maker.hear(piece.words, piece.toMs);
           toMs = piece.toMs;
@@ -526,6 +532,8 @@ export function createSpoken(deps: SpokenDeps): Spoken {
   }
 
   const writer: Writer | undefined = scribe && {
+    isMobile: !!scribe.isMobile,
+    isAble: readonly(isAble),
     step: readonly(step),
     queue: derived(queue, (q) => q.bookIds),
     all: derived(queue, (q) => q.all),
