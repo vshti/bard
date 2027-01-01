@@ -52,11 +52,29 @@ export class EbookDownloads implements Downloads {
         const ebook = this.ebookOf(bookId);
         if (ebook === undefined) return;
         this.asked.delete(ebook);
+        if (s.state === 'done') this.adopt(ebook);
         if (this.pins.has(ebook)) this.tell(ebook);
       }),
       library.subscribe(() => this.renew()),
-      deps.paired?.subscribe(() => this.pins.forEach((_, id) => this.tell(id))) ?? (() => {}),
+      deps.paired?.subscribe(() => {
+        this.pins.forEach((_, id) => this.tell(id));
+        this.adoptAll();
+      }) ?? (() => {}),
     ];
+  }
+
+  private isReady = false;
+  private adoptAll(): void {
+    for (const ebook of this.deps.paired ? get(this.deps.paired).keys() : []) this.adopt(ebook);
+  }
+  /** Its audiobook is here, or on its way, from before they were one book: the ebook is kept with it, or nothing would lead to it without a connection. */
+  private adopt(id: string): void {
+    const pin = this.pins.get(id);
+    if (!this.isReady || pin?.narration || !['done', 'downloading'].includes(this.stateOf(id).state)) return;
+    this.pins.set(id, { ...(pin ?? { v: 1 }), narration: true });
+    void this.save(id).catch(() => {});
+    if (pin?.key === undefined && !this.runs.has(id)) void this.keepText(id);
+    this.tell(id);
   }
 
   private voiceOf(ebookId: string): string | undefined {
@@ -72,6 +90,12 @@ export class EbookDownloads implements Downloads {
   /** What `base` knows its sound by. */
   private soundOf(id: string): string {
     return this.voiceOf(id) ?? id;
+  }
+  /** How its sound is getting on. After a start the web has no status, but knows what is here. */
+  private stateOf(id: string): DownloadStatus {
+    const sound = this.soundOf(id);
+    const status = this.base.status(sound);
+    return status.state === 'none' && this.base.isDownloaded(sound) ? { state: 'done', bytes: this.soundBytes(id) } : status;
   }
   private soundBytes(bookId: string): number {
     const book = get(library).books[bookId];
@@ -142,7 +166,7 @@ export class EbookDownloads implements Downloads {
     const pin = this.pins.get(bookId);
     if (!pin) return this.base.status(bookId);
     const text = this.texts.get(bookId);
-    const sound = pin.narration ? this.base.status(this.soundOf(bookId)) : NONE;
+    const sound = pin.narration ? this.stateOf(bookId) : NONE;
     if (sound.state === 'error') return sound;
     if (text?.state === 'failed') return { state: 'error', message: 'The text could not be kept', ...(text.full ? { why: 'full' } : {}) };
     const size = pin.narration ? this.soundBytes(bookId) : 0;
@@ -197,6 +221,8 @@ export class EbookDownloads implements Downloads {
     this.renew();
     for (const id of this.pins.keys()) this.tell(id);
     await this.base.hydrate();
+    this.isReady = true;
+    this.adoptAll();
     if (!this.narration) return;
     // The phone has its sound, but the page's own store was emptied.
     for (const [id, book] of Object.entries(get(library).books)) {

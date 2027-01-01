@@ -19,7 +19,8 @@ export interface SoundFile {
 }
 
 /** A name as a sound inside the ebook would have it. */
-const pathOf = ({ fileId, ext }: Pick<SoundFile, 'fileId' | 'ext'>): string => `paired/${fileId}.${ext}`;
+const pathOf = ({ fileId, ext }: Pick<SoundFile, 'fileId' | 'ext'>): string => `${pathStart(fileId)}${ext}`;
+export const pathStart = (fileId: string): string => `paired/${fileId}.`;
 
 /** All files of the audiobook, also one without a word of the book. Null: it is another book. */
 export function pairedTable(input: { chapters: Chapter[]; texts: Array<ChapterText | null>; sounds: SoundFile[]; toc: Array<{ title: string; place: TextPlace }>; of: string }): NarrationTable | null {
