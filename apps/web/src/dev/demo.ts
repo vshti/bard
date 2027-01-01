@@ -346,7 +346,8 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
   const ai = new FakeAi();
   ai.latencyMs = opts.latencyMs ?? 600;
   // e2e hook: the tests read Drive's response counter. The badge shows at once, before boot.
-  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, ai, scenario: opts.scenario };
+  const player = opts.player ?? new WebPlayer();
+  (globalThis as unknown as { __demo?: unknown }).__demo = { drive, hardcover, ai, player, scenario: opts.scenario };
   showBadge(opts.scenario);
   const platform: PlatformImpl = {
     saveFile: download,
@@ -354,7 +355,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     geminiKey: () => tokens.geminiKey(),
     createAuth: ({ redirectUri, fetchFn, navigate }) => new WebPkceAuth(tokens, redirectUri, fetchFn, navigate),
     createDownloads: (d) => new WebDownloads(d, fileSinks),
-    createPlayer: () => opts.player ?? new WebPlayer(),
+    createPlayer: () => player,
     createClips: () => new WebClips(),
     usesServiceWorker: true,
     createScreenLock,

@@ -49,6 +49,10 @@ test('what one device plays carries on at the other, at the same moment', async 
 
   await bar.getByRole('button', { name: 'Carry on here' }).click();
   await expect(pad.page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+  const ms = (page: Page) => page.evaluate(() => (window as unknown as { __demo: { player: { where(): { offsetMs: number } } } }).__demo.player.where().offsetMs);
+  const ahead = (await ms(pad.page)) - (await ms(pc.page));
+  expect(ahead).toBeGreaterThanOrEqual(0);
+  expect(ahead).toBeLessThan(5_000);
   await expect(pad.page).toHaveURL(/#\/player/);
   await expect(bar).toHaveCount(0);
   await expect(pc.page.locator('.carry-bar')).toContainText('iPad is playing');
