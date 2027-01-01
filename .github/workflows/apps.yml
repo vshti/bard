@@ -11,8 +11,6 @@ on:
       - '!**/tests/**'
       - 'package.json'
       - 'pnpm-lock.yaml'
-      - '.github/release/**'
-      - '.github/workflows/apps.yml'
 
 permissions:
   contents: read
@@ -156,6 +154,7 @@ jobs:
     environment: apps
     permissions:
       contents: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
