@@ -15,6 +15,7 @@ import { SpokenText } from '../core/spoken/text';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import { isEbook, type Book, type Library } from '../core/types';
 import type { Ear, EarName, Ears, KeyValueStore, Scribe, ScribeTrouble } from '../platform/types';
+import { scenesIn } from '../core/spoken/scenes';
 import type { Heard } from './chapterFinder';
 import type { BookToTell } from './explain';
 
@@ -120,6 +121,8 @@ export interface Written {
   whole: boolean;
   /** With the words of its ebook. */
   mended: boolean;
+  /** Where its scenes begin, as time in the book. */
+  scenes: readonly number[];
 }
 
 export interface Spoken {
@@ -131,6 +134,8 @@ export interface Spoken {
   before: Readable<{ bookId: string; heardAt: number; bookMs: number } | null>;
   /** From this device or from Drive. Null: there is none. Rejects without a connection. */
   textOf(bookId: string): Promise<Written | null>;
+  /** Those of them that are on this device, and need no connection. */
+  here(): Promise<Set<string>>;
   /** As it is kept, with the ebook that helped; to look for chapters. Null: it isn't written down to its end. Rejects as above. */
   wholeOf(bookId: string): Promise<Heard | null>;
   /** For Explain. The same one for the same text. */
@@ -227,7 +232,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     // Without the lengths no moment can be told, except in a book of one file.
     const parts = entry?.parts.length ? entry.parts : (book?.parts ?? its.parts).map(({ fileId }) => ({ fileId, durationMs: 0 }));
     if (!its.parts.some((p) => p.lines.length)) return null;
-    const written = { text: new SpokenText(its, parts, entry?.chapters ?? []), whole: isWhole(its, files), mended: !!its.mended };
+    const written = { text: new SpokenText(its, parts, entry?.chapters ?? []), whole: isWhole(its, files), mended: !!its.mended, scenes: entry ? scenesIn(its, entry) : [] };
     made.set(t, { entry, book, written });
     return written;
   }
@@ -614,6 +619,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
       const text = await load(bookId);
       return text && writtenOf(text);
     },
+    here: async () => new Set((await local.keys(KEPT)).map((key) => key.slice(KEPT.length))),
     async wholeOf(bookId) {
       const text = await load(bookId);
       const files = filesOf(bookOf(bookId));

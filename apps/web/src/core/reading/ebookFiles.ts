@@ -118,10 +118,12 @@ const decoded = (path: string): string => {
  * Opens a book's EPUB. `key` names its version: with another one, what was kept
  * is dropped as soon as the new file can be read, and stays readable until then.
  * Rejects with NotOnDeviceError, BadZipError, or Drive's own answer.
+ * `aside`: the listener isn't opening it. What is kept of it and of other books stays as it is, and an older version is none.
  */
 export async function openEbookFiles(
   deps: { local: KeyValueStore; reader(): Promise<RangeReader>; now?: () => number },
   book: { id: string; key: string },
+  { aside = false } = {},
 ): Promise<EbookFiles> {
   const { local } = deps;
   const base = `${EBOOK_KEY_PREFIX}${book.id}/`;
@@ -143,26 +145,29 @@ export async function openEbookFiles(
   if (list?.key !== book.key) {
     try {
       const now = await zip();
-      for (const path of kept) await local.del(fileKey(path));
-      await local.del(narrationKey);
+      if (!aside) {
+        for (const path of kept) await local.del(fileKey(path));
+        await local.del(narrationKey);
+      }
       kept.clear();
       list = { schemaVersion: 1, key: book.key, files: now.names().map((n) => [n, now.size(n)]), usedAt: 0 };
     } catch (err) {
-      if (!list) throw err;
+      if (!list || aside) throw err;
       old = true;
     }
   }
   const files = new Map(list!.files);
   const nameOf = (path: string): string | undefined => (files.has(path) ? path : files.has(decoded(path)) ? decoded(path) : undefined);
   /** This device takes no more. */
-  let full = false;
+  let full = aside;
 
   const store = async (): Promise<void> => {
+    if (aside) return;
     await local.set(listKey, list).catch(() => void (full = true));
   };
   list!.usedAt = (deps.now ?? Date.now)();
   await store();
-  await dropOldest(local, book.id);
+  if (!aside) await dropOldest(local, book.id);
 
   async function read(path: string, isText = false): Promise<Uint8Array> {
     const name = nameOf(path);

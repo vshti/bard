@@ -1,11 +1,12 @@
 <script lang="ts">
   import { clockValue, LONGEST_SLEEP, minutesOf, type Bedtime } from '../../../app/bedtime';
+  import { readable } from 'svelte/store';
   import type { SleepTimer } from '../../../core/player/rules';
   import Icon from '../../icons/Icon.svelte';
   import { offeredLengths, SLEEP_MINUTES, usualLength, withLength } from '../../sleepLengths';
   import { getAppContext, indexEntries } from '../../stores/app';
   import { clockText, drawnState } from '../../stores/drawnState';
-  import { bedtime, bedtimeOffUntil, sleepLengths } from '../../stores/playerPrefs';
+  import { bedtime, bedtimeOffUntil, sleepAtScene, sleepLengths } from '../../stores/playerPrefs';
 
   let { onDone }: { onDone: () => void } = $props();
 
@@ -19,6 +20,9 @@
   /** The one it ends with, when it isn't the one that plays. */
   const later = $derived(sleep?.kind === 'endOfChapter' && st && (sleep.chapter ?? -1) > st.chapterIndex ? sleep.chapter! : null);
   const next = $derived(st && st.chapterIndex + 1 < chapters.length ? st.chapterIndex + 1 : null);
+
+  /** Only where the text of the book tells them apart. */
+  const scenes = ctx?.scenes ?? readable(false);
 
   /** In the order they had when the panel opened. */
   const lengths = offeredLengths($sleepLengths);
@@ -68,7 +72,7 @@
     <div class="sleep-state">
       <p class="sleep-now">
         {#if st.sleepRemainingMs !== null}
-          {$clockText(st.sleepRemainingMs)} remaining
+          {$clockText(st.sleepRemainingMs)} remaining{st.sleepsAtScene ? ', to the end of this scene' : ''}
         {:else if later !== null}
           Stops at the end of {chapters[later]?.title || 'a later chapter'}
         {:else}
@@ -96,6 +100,15 @@
     <span>min</span>
     <button type="submit" disabled={!isLength(own)}>Start</button>
   </form>
+  {#if $scenes}
+    <div class="sleep-night">
+      <label class="set-check">
+        <input type="checkbox" checked={$sleepAtScene} onchange={(e) => sleepAtScene.set(e.currentTarget.checked)} />
+        <span>Wait for the end of the scene</span>
+      </label>
+      {#if $sleepAtScene}<p class="sheet-note">A timer of minutes then ends up to 10 minutes later, in the pause after the scene.</p>{/if}
+    </div>
+  {/if}
   <div class="sleep-night">
     <label class="set-check">
       <input type="checkbox" checked={$bedtime.isOn} onchange={(e) => switchBedtime(e.currentTarget.checked)} />
