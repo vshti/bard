@@ -15,8 +15,10 @@
     animated: boolean;
     playing: boolean;
     color: string;
+    /** The controls show, and the wave passes behind their names. */
+    behind?: boolean;
   }
-  let { animated, playing, color }: Props = $props();
+  let { animated, playing, color, behind = false }: Props = $props();
 
   const ctx = getAppContext();
   let canvas: HTMLCanvasElement;
@@ -260,7 +262,7 @@
   });
 </script>
 
-<canvas bind:this={canvas} class="audio-wave" aria-hidden="true"></canvas>
+<canvas bind:this={canvas} class={['audio-wave', behind && playing ? 'faint' : '']} aria-hidden="true"></canvas>
 
 <style>
   .audio-wave {
@@ -271,5 +273,11 @@
     height: 28%;
     pointer-events: none;
     z-index: -1;
+    transition: opacity 0.45s; /* as the controls fade */
+  }
+
+  /* Only while it moves: at a standstill it lies below all of them. */
+  .faint {
+    opacity: 0.35;
   }
 </style>
