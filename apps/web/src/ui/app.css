@@ -2087,6 +2087,9 @@ input.search {
   margin-top: 16px;
 }
 
+.spoken-ebook {
+  margin-block: var(--space-4, 16px);
+}
 .spoken-sheet p {
   line-height: 1.5;
 }

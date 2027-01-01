@@ -3,6 +3,8 @@
  * was heard: a dramatized book is not its ebook word for word.
  */
 
+import type { Line } from './record';
+
 /** Words as they stand in the book, in its order: with capitals, and with the marks around them. */
 export interface BookWords {
   words: string[];
@@ -10,6 +12,7 @@ export interface BookWords {
   bare: string[];
   /** Where a row of words stands, if it stands there only once. */
   places: Map<string, number>;
+  known: Set<string>;
 }
 
 /** So many words in a row tell a place in a book. */
@@ -20,6 +23,8 @@ const MOST_BETWEEN = 600;
 const MOST_MISHEARD = 5;
 /** 0: nothing alike, 1: the same. */
 const ALIKE = 0.6;
+/** For ordinary words, which can also have been said instead of one another. */
+const ALIKE_ORDINARY = 0.8;
 
 /** A dash between two words is where one ends. */
 const wordsIn = (text: string): string[] => text.replace(/([—–]+|\.\.\.|…)(?=[\p{L}\p{N}])/gu, '$1 ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
@@ -33,7 +38,7 @@ export function bookWords(text: string): BookWords {
     const row = bare.slice(i, i + ROW).join(' ');
     places.set(row, places.has(row) ? -1 : i);
   }
-  return { words, bare, places };
+  return { words, bare, places, known: new Set(bare) };
 }
 
 /** Letters that sound alike become one. */
@@ -167,7 +172,8 @@ export function mend(lines: string[], book: BookWords): Mended {
     const [n, m] = [end - i, to - from];
     if (from >= 0 && to >= 0 && m > 0 && n <= MOST_MISHEARD && m <= MOST_MISHEARD) {
       const [mine, its] = [bare.slice(i, end).join(''), book.bare.slice(from, to).join('')];
-      if (alike(mine, its) >= ALIKE) {
+      const isOrdinary = bare.slice(i, end).every((w) => book.known.has(w)) && !book.words.slice(from, to).some((w) => /\p{Lu}/u.test(w));
+      if (alike(mine, its) >= (isOrdinary ? ALIKE_ORDINARY : ALIKE)) {
         // One for one as far as it goes; the last takes the rest.
         for (let k = 0; k < n; k++) said[i + k] = k < m ? book.words.slice(from + k, k === n - 1 ? to : from + k + 1) : null;
       }
@@ -178,4 +184,41 @@ export function mend(lines: string[], book: BookWords): Mended {
   said.forEach((words, i) => words && out[lineOf[i]!]!.push(...words));
   const count = at.reduce((sum, j) => sum + (j >= 0 ? 1 : 0), 0);
   return { lines: out.map((words, l) => (words.length ? words.join(' ') : lines[l]!)), fits: heard.length ? count / heard.length : 0 };
+}
+
+/** In a book of another name, or another language, hardly any of the words stand in the same order. */
+const FITS = 0.35;
+/** What can be told from fewer words says nothing. */
+const ENOUGH = 400;
+
+/** So many lines show where the next one stands. */
+const AROUND = 12;
+
+/** Writes the ebook's words into the lines of a file, a few at a time, as they come. */
+export class Mender {
+  private done = 0;
+  private words = 0;
+  private fitting = 0;
+  constructor(private readonly book: BookWords) {}
+
+  /** The lines with what is new among them mended. Those it returned before are not looked at again, but for the last ones. */
+  mend(lines: Line[]): Line[] {
+    const from = Math.max(0, this.done - AROUND);
+    const news = lines.slice(from);
+    const { lines: texts, fits } = mend(news.map((l) => l[2]), this.book);
+    const count = news.reduce((sum, l) => sum + l[2].split(' ').length, 0);
+    this.words += count;
+    this.fitting += count * fits;
+    this.done = lines.length;
+    return [...lines.slice(0, from), ...news.map(([begin, end], i): Line => [begin, end, texts[i]!])];
+  }
+
+  /** Null: too early to say. */
+  get fits(): boolean | null {
+    return this.words < ENOUGH ? null : this.fitting / this.words >= FITS;
+  }
+  /** Of another file. */
+  next(): void {
+    this.done = 0;
+  }
 }

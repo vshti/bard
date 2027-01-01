@@ -7,6 +7,7 @@ import type { IndexEntry } from '../../src/core/library/index';
 import type { ControllerState } from '../../src/core/player/controller';
 import type { AppDataStore } from '../../src/core/sync/syncEngine';
 import type { Book, Library } from '../../src/core/types';
+import { makeEpub } from '../../src/dev/makeEpub';
 import { Kv } from '../fakes/kv';
 import type { Scribe, ScribeTrouble } from '../../src/platform/types';
 
@@ -33,6 +34,9 @@ class FakeScribe implements Scribe {
   trouble: Record<string, ScribeTrouble> = {};
   loadTrouble: ScribeTrouble | null = null;
   waitAt: string | null = null;
+  /** What is said instead, by file. */
+  says: Record<string, string[]> = {};
+  names: string[] = [];
   go = (): void => {};
   private turn = 0;
   constructor() {
@@ -45,10 +49,13 @@ class FakeScribe implements Scribe {
     this.hasModel = true;
   });
   removeModel = vi.fn(async () => void (this.hasModel = false));
-  async writeDown({ fileId, fromMs }: { fileId: string; fromMs: number }, heard: Parameters<Scribe['writeDown']>[1]): Promise<void> {
+  async writeDown({ fileId, fromMs, names }: { fileId: string; fromMs: number; names: string[] }, heard: Parameters<Scribe['writeDown']>[1]): Promise<void> {
     const mine = ++this.turn;
     this.wrote.push({ fileId, fromMs });
+    this.names = names;
     if (this.trouble[fileId]) throw this.trouble[fileId];
+    for (const [i, text] of (this.says[fileId] ?? []).entries()) heard({ toMs: (i + 1) * 20, words: text.split(' ').map((w, k) => [i * 20 + k, w, 90]) });
+    if (this.says[fileId]) return;
     for (const [at, word] of [[1000, 'First'], [6000, 'Second']] as const) {
       if (this.waitAt === `${fileId}:${at}`) await new Promise<void>((done) => (this.go = done));
       if (this.turn !== mine) throw 'stopped' satisfies ScribeTrouble;
@@ -224,4 +231,55 @@ it('a text that was forgotten while it was on its way to Drive does not come bac
   arrive();
   await vi.waitFor(() => expect(drive.del).toHaveBeenCalledTimes(2));
   expect([...drive.files.keys()]).toEqual([]);
+});
+
+const TALE = Array.from({ length: 60 }, (_, i) => `On night ${i} old Teskarin lit lamp ${i} and told Maravel of ship ${i * 3}.`);
+const ebook = async (title: string, lines: string[]): Promise<Blob & { name: string }> =>
+  new File([(await makeEpub({ title, chapters: [{ path: 'one.xhtml', title: 'One', body: lines.map((l) => `<p>${l}</p>`).join('') }] } as never)) as Uint8Array<ArrayBuffer>], `${title}.epub`);
+const misheard = TALE.map((l) => l.replace('Teskarin', 'Tess Karen').replace('Maravel', 'marvel'));
+
+it('takes the names and the spelling from the ebook, which stays here', async () => {
+  const scribe = new FakeScribe();
+  scribe.says = { b1: misheard.slice(0, 30), b2: misheard.slice(30) };
+  const local = new Kv();
+  const pc = device({ scribe, local });
+  await pc.writer!.giveEbook('b', await ebook('Lamps', TALE));
+  expect(await pc.writer!.helperOf('b')).toEqual({ name: 'Lamps.epub', isOwn: false });
+  await pc.writer!.add('b');
+  await settled(pc);
+  expect(scribe.names).toEqual(['Teskarin', 'Maravel']);
+  const lines = await said(pc, 'b');
+  expect(lines.filter((l) => /Karen|marvel/.test(l)).length).toBeLessThanOrEqual(1);
+  expect((await pc.textOf('b'))!.mended).toBe(true);
+  // Of no more use; and Drive got the text, but not the ebook.
+  expect(await local.keys('spoken-ebook/')).toEqual([]);
+  expect([...drive.files.keys()]).toEqual(['transcripts/b.json']);
+});
+
+it('corrects what is written down already, and takes no other ebook', async () => {
+  const scribe = new FakeScribe();
+  scribe.says = { b1: misheard.slice(0, 30), b2: misheard.slice(30) };
+  const pc = device({ scribe });
+  await pc.writer!.add('b');
+  await settled(pc);
+  expect((await said(pc, 'b'))[5]).toContain('Tess Karen');
+  const other = Array.from({ length: 60 }, (_, i) => `The train number ${i} to the north was late again, so we waited.`);
+  await expect(pc.writer!.giveEbook('b', await ebook('Trains', other))).rejects.toMatchObject({ why: 'other' });
+  expect((await pc.textOf('b'))!.mended).toBe(false);
+  await pc.writer!.giveEbook('b', await ebook('Lamps', TALE));
+  expect((await said(pc, 'b'))[5]).toContain('Teskarin');
+  await vi.waitFor(() => expect(drive.files.get('transcripts/b.json')!.text).toContain('"mended":true'));
+  expect(scribe.wrote).toHaveLength(2);
+});
+
+it('leaves the text as it was heard when the ebook is of another book', async () => {
+  const scribe = new FakeScribe();
+  scribe.says = { b1: misheard.slice(0, 30), b2: misheard.slice(30) };
+  const pc = device({ scribe, ebookOf: () => ({ name: 'Trains', text: async () => Array.from({ length: 90 }, (_, i) => `The train number ${i} to the north was late.`).join('\n') }) });
+  expect(await pc.writer!.helperOf('b')).toEqual({ name: 'Trains', isOwn: true });
+  await pc.writer!.add('b');
+  await settled(pc);
+  expect(get(pc.writer!.strangers).has('b')).toBe(true);
+  expect(await said(pc, 'b')).toEqual(misheard);
+  expect((await pc.textOf('b'))!.mended).toBe(false);
 });

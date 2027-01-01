@@ -68,14 +68,30 @@ async function isProtected(zip: ZipFile): Promise<boolean> {
   });
 }
 
-/** BadZipError when it is no EPUB. */
-export async function readPackage(zip: ZipFile): Promise<EpubPackage> {
+/** The package file and where it is. BadZipError when it is no EPUB. */
+async function readRoot(zip: ZipFile): Promise<{ path: string; root: Node }> {
   const [container] = nodes((await readXml(zip, 'META-INF/container.xml'))['container']);
   const path = attr(nodes(nodes(container?.['rootfiles'])[0]?.['rootfile'])[0], 'full-path');
   if (!path) throw new BadZipError('no package file named');
   const [root] = nodes((await readXml(zip, path))['package']);
   if (root?.['manifest'] === undefined) throw new BadZipError('not a package file');
+  return { path, root };
+}
 
+/** The files of the text, in the order in which it is read. */
+export async function textPaths(zip: ZipFile): Promise<string[]> {
+  const { path, root } = await readRoot(zip);
+  const hrefs = new Map(nodes(nodes(root['manifest'])[0]?.['item']).map((i) => [attr(i, 'id'), attr(i, 'href')]));
+  return nodes(nodes(root['spine'])[0]?.['itemref']).flatMap((ref) => {
+    const href = hrefs.get(attr(ref, 'idref'));
+    const file = href && attr(ref, 'linear') !== 'no' ? resolve(path, href) : '';
+    return file && zip.has(file) ? [file] : [];
+  });
+}
+
+/** BadZipError when it is no EPUB. */
+export async function readPackage(zip: ZipFile): Promise<EpubPackage> {
+  const { path, root } = await readRoot(zip);
   const [metadata] = nodes(root['metadata']);
   const metas = nodes(metadata?.['meta']);
   const items = nodes(nodes(root['manifest'])[0]?.['item']);

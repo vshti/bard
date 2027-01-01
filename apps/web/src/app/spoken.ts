@@ -7,7 +7,9 @@ import { inTime } from '../core/drive/timeLimit';
 import type { ControllerState } from '../core/player/controller';
 import type { IndexEntry } from '../core/library/index';
 import { LineMaker, type Word } from '../core/spoken/lines';
-import { fitted, further, isWhole, parseTranscript, SPOKEN_FOLDER, type SpokenPart, type Transcript } from '../core/spoken/record';
+import { fitted, further, isWhole, parseTranscript, SPOKEN_FOLDER, type Line, type SpokenPart, type Transcript } from '../core/spoken/record';
+import { EbookError, namesIn, readEbook } from '../core/spoken/ebook';
+import { bookWords, Mender } from '../core/spoken/mend';
 import { SpokenText } from '../core/spoken/text';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import { isEbook, type Book, type Library } from '../core/types';
@@ -20,6 +22,8 @@ export type { SpokenHit, SpokenText } from '../core/spoken/text';
 const KEPT = 'spoken/';
 const LIST = 'spoken-list';
 const QUEUE = 'spoken-queue';
+/** The text of an ebook that was added for a book. Only here, and only until the book is written down. */
+const EBOOK = 'spoken-ebook/';
 const READ_LIMIT_MS = 60_000;
 const WRITE_LIMIT_MS = 120_000;
 /** While a book is written down. More often would only cost. */
@@ -28,6 +32,8 @@ const SEND_EVERY_MS = 5 * 60_000;
 const SHOW_EVERY_MS = 3_000;
 /** Without a connection, a sign-in or room. */
 const AGAIN_MS = 60_000;
+/** So many new lines are compared with the ebook at once: the book's words are found by those around them. */
+const MEND_EVERY = 12;
 
 const nameOf = (bookId: string): string => `${SPOKEN_FOLDER}${bookId}.json`;
 
@@ -41,6 +47,15 @@ interface List {
   drive: Record<string, string>;
   /** Written down here, and not in Drive yet. */
   unsent: string[];
+}
+interface Ebook {
+  name: string;
+  text: string;
+}
+/** The ebook that helps with a book. `isOwn`: one of the library. */
+export interface Helper {
+  name: string;
+  isOwn: boolean;
 }
 interface Queue {
   bookIds: string[];
@@ -75,6 +90,16 @@ export interface Writer {
   /** Here and everywhere. */
   forget(bookId: string): Promise<void>;
   setAll(on: boolean): Promise<void>;
+  /**
+   * With the ebook it knows the names, and writes the book's own words where the audiobook says the same. The file stays
+   * where it is, and its text on this PC. One that is written down already is corrected at once. Rejects with an `EbookError`.
+   */
+  giveEbook(bookId: string, file: Blob & { name: string }): Promise<void>;
+  dropEbook(bookId: string): Promise<void>;
+  /** Null: there is none. */
+  helperOf(bookId: string): Promise<Helper | null>;
+  /** The ebooks that turned out to be of another book, until Bard is closed. */
+  strangers: Readable<ReadonlySet<string>>;
   /** When it is stuck or waits. */
   again(): void;
   /** Everything stops, and the space is free again. */
@@ -85,6 +110,8 @@ export interface Writer {
 export interface Written {
   text: SpokenText;
   whole: boolean;
+  /** With the words of its ebook. */
+  mended: boolean;
 }
 
 export interface Spoken {
@@ -119,6 +146,8 @@ export interface SpokenDeps {
   lastHeard(bookId: string): { at: number; bookMs: number } | null;
   now(): Date;
   scribe?: Scribe;
+  /** The ebook of the same book in the library, if there is one. */
+  ebookOf?(bookId: string): { name: string; text(): Promise<string> } | null;
 }
 
 const troubleOf = (err: unknown): ScribeTrouble => (typeof err === 'string' ? (err as ScribeTrouble) : 'failed');
@@ -186,7 +215,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     // Without the lengths no moment can be told, except in a book of one file.
     const parts = entry?.parts.length ? entry.parts : (book?.parts ?? its.parts).map(({ fileId }) => ({ fileId, durationMs: 0 }));
     if (!its.parts.some((p) => p.lines.length)) return null;
-    const written = { text: new SpokenText(its, parts, entry?.chapters ?? []), whole: isWhole(its, files) };
+    const written = { text: new SpokenText(its, parts, entry?.chapters ?? []), whole: isWhole(its, files), mended: !!its.mended };
     made.set(t, { entry, book, written });
     return written;
   }
@@ -294,6 +323,25 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     return null;
   }
 
+  // ---- the ebook that helps
+
+  const strangers = writable<ReadonlySet<string>>(new Set());
+  const given = (bookId: string): Promise<Ebook | null> => local.get<Ebook>(EBOOK + bookId).then((e) => e ?? null).catch(() => null);
+  async function helpFor(bookId: string): Promise<{ names: string[]; mender: Mender } | null> {
+    const text = (await given(bookId))?.text ?? (await deps.ebookOf?.(bookId)?.text().catch(() => null));
+    return text ? { names: namesIn(text), mender: new Mender(bookWords(text)) } : null;
+  }
+
+  /** What is written down already, with the words of this ebook. Null: it is of another book. */
+  function mendAll(t: Transcript, text: string): Transcript | null {
+    const mender = new Mender(bookWords(text));
+    const parts = t.parts.map((p) => {
+      mender.next();
+      return { ...p, lines: mender.mend(p.lines) };
+    });
+    return mender.fits === false ? null : { ...t, parts, mended: true, updatedAt: deps.now().toISOString() };
+  }
+
   /** Counts whoever wants another book, or none. */
   let turn = 0;
   let running = false;
@@ -366,7 +414,18 @@ export function createSpoken(deps: SpokenDeps): Spoken {
       const leftMs = took > 10_000 && ms > began.heard ? ((total - ms) * took) / (ms - began.heard) : null;
       step.set({ is: 'writing', bookId, part: total ? Math.min(1, ms / total) : 0, leftMs });
     };
-    const textNow = (): Transcript => ({ schemaVersion: 1, bookId, updatedAt: deps.now().toISOString(), parts: files.flatMap(({ fileId }) => (parts.has(fileId) ? [parts.get(fileId)!] : [])) });
+    const help = await helpFor(bookId);
+    if (help && !old?.mended) {
+      // Heard before the ebook was there.
+      const better = [...parts].map(([id, p]) => {
+        help.mender.next();
+        return [id, { ...p, lines: help.mender.mend(p.lines) }] as const;
+      });
+      if (help.mender.fits !== false) better.forEach(([id, p]) => parts.set(id, p));
+    }
+    /** Nothing is taken from an ebook that isn't this book's. */
+    const isMended = (): boolean => !!help && help.mender.fits !== false;
+    const textNow = (): Transcript => ({ schemaVersion: 1, ...(isMended() ? { mended: true as const } : {}), bookId, updatedAt: deps.now().toISOString(), parts: files.flatMap(({ fileId }) => (parts.has(fileId) ? [parts.get(fileId)!] : [])) });
     let text = textNow();
     let last = { kept: began.at, sent: began.at, shown: 0 };
     const keep = (): Promise<void> =>
@@ -385,11 +444,22 @@ export function createSpoken(deps: SpokenDeps): Spoken {
         let part: SpokenPart = before ?? { fileId, size, toMs: 0, whole: false, lines: [] };
         const maker = new LineMaker();
         let toMs = part.toMs;
-        await scribe!.writeDown({ fileId, ext, fromMs: part.toMs }, (piece: { toMs: number; words: Word[] }) => {
+        let fresh = 0;
+        help?.mender.next();
+        const mended = (lines: Line[]): Line[] => {
+          if (!help || !isMended()) return lines;
+          const better = help.mender.mend(lines);
+          if (isMended()) return better;
+          strangers.update((s) => new Set([...s, bookId]));
+          return lines;
+        };
+        await scribe!.writeDown({ fileId, ext, fromMs: part.toMs, names: help?.names ?? [] }, (piece: { toMs: number; words: Word[] }) => {
           if (!isWanted()) return;
           const more = maker.hear(piece.words, piece.toMs);
           toMs = piece.toMs;
           part = { ...part, toMs: more.toMs, lines: more.lines.length ? [...part.lines, ...more.lines] : part.lines };
+          fresh += more.lines.length;
+          if (fresh >= MEND_EVERY) (fresh = 0), (part = { ...part, lines: mended(part.lines) });
           parts.set(fileId, part);
           text = textNow();
           tell();
@@ -399,10 +469,11 @@ export function createSpoken(deps: SpokenDeps): Spoken {
           if (at - last.sent > SEND_EVERY_MS) (last.sent = at), void keep().then(() => send(bookId)).catch(() => {});
         });
         if (!isWanted()) return;
-        parts.set(fileId, { ...part, toMs, whole: true, lines: [...part.lines, ...maker.end(toMs)] });
+        parts.set(fileId, { ...part, toMs, whole: true, lines: mended([...part.lines, ...maker.end(toMs)]) });
         text = textNow();
       }
       done.add(bookId);
+      await local.del(EBOOK + bookId).catch(() => {});
     } finally {
       if (isNew() || done.has(bookId)) {
         await keep();
@@ -453,6 +524,37 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     async setAll(on) {
       await changeQueue((q) => ({ ...q, all: on, without: on ? [] : q.without }));
       if (on || (writing && !get(queue).bookIds.includes(writing))) restart();
+    },
+    strangers: readonly(strangers),
+    async giveEbook(bookId, file) {
+      const text = await readEbook(file);
+      strangers.update((s) => new Set([...s].filter((id) => id !== bookId)));
+      const isNow = writing === bookId;
+      const mine = isNow ? null : await load(bookId);
+      if (mine) {
+        const better = mendAll(mine, text);
+        if (!better) throw new EbookError('other');
+        await inTurn(async () => {
+          await local.set(KEPT + bookId, { text: better, version: null } satisfies Kept);
+          await changeList((l) => (l.unsent.includes(bookId) ? l : { ...l, unsent: [...l.unsent, bookId] }));
+        });
+        if (current === bookId) shownNow.set({ bookId, text: better });
+        void send(bookId).catch(() => {});
+        if (isWhole(better, filesOf(bookOf(bookId)))) return;
+      }
+      await local.set(EBOOK + bookId, { name: file.name, text } satisfies Ebook);
+      // It begins again where it is, with the ebook.
+      if (isNow) restart();
+    },
+    async dropEbook(bookId) {
+      await local.del(EBOOK + bookId);
+      strangers.update((s) => new Set([...s].filter((id) => id !== bookId)));
+    },
+    async helperOf(bookId) {
+      const own = await given(bookId);
+      if (own) return { name: own.name, isOwn: false };
+      const there = deps.ebookOf?.(bookId);
+      return there ? { name: there.name, isOwn: true } : null;
     },
     again: () => void run(),
     async removeModel() {

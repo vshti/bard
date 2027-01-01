@@ -370,7 +370,8 @@ export interface Scribe {
   loadModel(came: (part: number) => void): Promise<void>;
   removeModel(): Promise<void>;
   /** Resolves at the end of the file, after the last `heard`. One at a time: the one before stops. */
-  writeDown(file: { fileId: string; ext: string; fromMs: number }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
+  /** `names`: those it may hear, the most frequent first. */
+  writeDown(file: { fileId: string; ext: string; fromMs: number; names: string[] }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
   /** The one that loads or writes rejects soon. */
   stop(): void;
   /** Gives the memory back. */

@@ -1,7 +1,8 @@
 <script lang="ts">
   /** Windows app: whether a book is written down, how far that is, and what it is good for. */
   import { onMount } from 'svelte';
-  import type { Writer } from '../../../app/spoken';
+  import type { Helper, Writer } from '../../../app/spoken';
+  import { EbookError, type EbookTrouble } from '../../../core/spoken/ebook';
   import { historyStep } from '../../historyStep';
   import { bookTotalMs } from '../../libraryView';
   import { returnFocus } from '../../returnFocus';
@@ -10,13 +11,15 @@
   import Sheet from '../Sheet.svelte';
 
   let { writer, bookId }: { writer: Writer; bookId: string } = $props();
-  const { step, queue, failed, model } = $derived(writer);
+  const { step, queue, failed, model, strangers } = $derived(writer);
   const spoken = getAppContext()!.spoken;
   const { books } = spoken;
 
   const book = $derived($library.books[bookId]);
   /** Null: not looked up yet, or nothing is written. */
-  let written = $state<{ whole: boolean } | null>(null);
+  let written = $state<{ whole: boolean; mended: boolean } | null>(null);
+  /** The ebook that helps. */
+  let helper = $state<Helper | null>(null);
   let looked = $state(false);
   const isWriting = $derived($step.is === 'writing' && $step.bookId === bookId);
   const isAsked = $derived($queue.includes(bookId) || isWriting);
@@ -28,7 +31,36 @@
       written = it;
       looked = true;
     });
+    void learnHelper();
   });
+  const learnHelper = async (): Promise<void> => void (helper = await writer.helperOf(bookId));
+
+  const NO_EBOOK: Record<EbookTrouble, string> = {
+    protected: 'This ebook has a copy protection, so Bard can’t read it.',
+    damaged: 'Bard can’t read this file. It needs an ebook of the kind EPUB.',
+    other: 'This seems to be the ebook of another book: its words are not what is said here.',
+  };
+  let picker = $state<HTMLInputElement>();
+  let isReading = $state(false);
+  let isMended = $state(false);
+  async function give(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = ''; // the same one can be chosen again
+    if (!file || isReading) return;
+    problem = '';
+    isMended = false;
+    isReading = true;
+    try {
+      await writer.giveEbook(bookId, file);
+      await learnHelper();
+      written = await spoken.textOf(bookId).catch(() => written);
+      isMended = !!written?.mended && !!written.whole;
+    } catch (err) {
+      problem = err instanceof EbookError ? NO_EBOOK[err.why] : 'That didn’t work. Try again.';
+    } finally {
+      isReading = false;
+    }
+  }
 
   /** About forty times as fast as listening on a new PC, and a third of that on an old one. */
   const minutes = $derived(Math.round(bookTotalMs({ index: $indexEntries }, bookId) / 60_000));
@@ -52,11 +84,30 @@
   }
 </script>
 
+{#snippet ebook(why: string)}
+  <div class="spoken-ebook">
+    <input type="file" hidden accept=".epub,application/epub+zip" aria-label="Ebook of this audiobook" bind:this={picker} onchange={(e) => void give(e.currentTarget)} />
+    {#if isReading}<p role="status">Reading the ebook…</p>
+    {:else if helper}
+      <p role="status">{$strangers.has(bookId) ? `“${helper.name}” seems to be the ebook of another book, so Bard doesn’t use it.` : helper.isOwn ? `Bard takes the names and the spelling from “${helper.name}” in your library.` : `Bard takes the names and the spelling from “${helper.name}”.`}</p>
+      <div class="spoken-ways">
+        <button onclick={() => picker?.click()}>Choose another ebook</button>
+        {#if !helper.isOwn}<button onclick={() => void act(writer.dropEbook(bookId).then(learnHelper), '')}>Remove</button>{/if}
+      </div>
+    {:else}
+      <p>{why}</p>
+      <div class="spoken-ways"><button onclick={() => picker?.click()}>Add the ebook</button></div>
+    {/if}
+    {#if isReading || !helper?.isOwn}<p class="sheet-note">The ebook stays on this PC. It isn’t put into Google Drive.</p>{/if}
+  </div>
+{/snippet}
+
 <Sheet open title="Text of this audiobook" onClose={close}>
   <div class="spoken-sheet">
     {#if written?.whole && !isAsked}
       <p>This book is written down. On all your devices, the player now has “Just said”: read what was said, search for a line and jump to it, or have it explained.</p>
-      <p class="sheet-note">Speech recognition made this text, so invented names can be misspelt.</p>
+      {#if written.mended}<p role="status">{isMended ? 'Done: names and spelling now come from the ebook.' : 'Names and spelling come from the ebook.'} What the audiobook says in other words stays as Bard heard it.</p>
+      {:else}{@render ebook('Speech recognition made this text, so invented names can be misspelt. With the ebook, Bard corrects it.')}{/if}
       {#if isSure}
         <p>Delete the text on all devices? The audiobook itself stays.</p>
         <div class="spoken-ways">
@@ -75,6 +126,7 @@
         {:else}This book is next in line.{/if}
       </p>
       {#if $step.is === 'model' || isWriting}<progress max="1" value={$step.is === 'model' || $step.is === 'writing' ? $step.part : 0} aria-label="How far it is"></progress>{/if}
+      {@render ebook('Do you have the ebook too? With it, Bard spells the names right.')}
       <p class="sheet-note">You can go on using Bard and this PC. If you quit Bard, it goes on the next time.</p>
       <div class="spoken-ways">
         {#if $step.is === 'stuck' || $step.is === 'waiting'}<button onclick={() => writer.again()}>Try now</button>{/if}
@@ -82,12 +134,13 @@
       </div>
     {:else if looked}
       <p>Bard listens to this book once, on this PC, and writes down what is said. Then you can read what was just said, search for a spoken line, and have it explained, on all your devices.</p>
+      {@render ebook('Do you have the ebook too? With it, Bard spells the names right.')}
       {#if $failed[bookId]}<p class="notice error" role="alert">{failedText($failed[bookId]!)}</p>{/if}
       <p class="sheet-note">
         It costs nothing, and the book is sent to nobody.{takes}{$model?.isHere === false ? ` The first time, Bard loads ${formatBytes($model.bytes)} for it.` : ''}
       </p>
       <div class="spoken-ways">
-        <button class="primary" onclick={() => void act(writer.add(bookId), '')}>{written ? 'Go on writing' : 'Write down the text'}</button>
+        <button class="primary" disabled={isReading} onclick={() => void act(writer.add(bookId), '')}>{written ? 'Go on writing' : 'Write down the text'}</button>
       </div>
     {/if}
     {#if problem}<p class="notice error" role="alert">{problem}</p>{/if}
