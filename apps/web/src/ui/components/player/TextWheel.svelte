@@ -176,7 +176,7 @@
     const near = Math.min(1, far);
     const moved = `transform: translateY(${(off * height).toFixed(2)}px) scale(${(1 - 0.1 * near).toFixed(4)})`;
     if ($eInk) return `${moved}; visibility: ${far > 2 ? 'hidden' : 'visible'}`;
-    const light = far < 1 ? 1 - 0.45 * far : Math.max(0, 0.55 - 0.2 * (far - 1) - Math.max(0, far - 2) * 0.5);
+    const light = far < 1 ? 1 - 0.28 * far : Math.max(0, 0.72 - 0.14 * (far - 1) - Math.max(0, far - 2) * 0.44);
     return `${moved}; opacity: ${light.toFixed(3)}`;
   }
 

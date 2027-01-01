@@ -49,7 +49,9 @@ test('the cover stands left of the text, with lines before and after, and it is 
   for (const other of seen.filter((l) => !l.isNow)) {
     expect(other.height).toBeLessThan(now.height);
     expect(other.height).toBeGreaterThan(now.height * 0.85);
-    expect(other.light).toBeLessThan(now.light * 0.7);
+    expect(other.light).toBeLessThan(now.light * 0.8);
+    // Dimmer, but not so dim that it looks switched off.
+    expect(other.light).toBeGreaterThan(0.5);
   }
   // Every line is whole.
   expect(await page.locator('.wheel-row').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
