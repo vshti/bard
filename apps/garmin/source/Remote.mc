@@ -94,7 +94,7 @@ class Remote {
     return value instanceof Number || value instanceof Long ? (value as Number or Long).toNumber() : 0;
   }
 
-  private function has(name as String) as Boolean {
+  private function isSet(name as String) as Boolean {
     var said = _said;
     return said != null && said[name] != null;
   }
@@ -137,7 +137,7 @@ class Remote {
 
   //! Null without a sleep timer, `CHAPTER_END` when it waits for that.
   function sleepLeft(now as Number) as Number? {
-    if (!has("z")) {
+    if (!isSet("z")) {
       return null;
     }
     var left = number("z");
