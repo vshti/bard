@@ -4,6 +4,7 @@ import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
@@ -24,10 +25,12 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.WebViewListener
 import com.getcapacitor.annotation.CapacitorPlugin
 import io.github.vshti.bard.along.Caller
+import io.github.vshti.bard.along.Teller
 import io.github.vshti.bard.along.alongOf
 import io.github.vshti.bard.along.mayUsePaired
 import io.github.vshti.bard.along.reach
 import io.github.vshti.bard.along.setTells
+import io.github.vshti.bard.along.sharedTeller
 import io.github.vshti.bard.books.DownloadListener
 import io.github.vshti.bard.books.Downloads
 import io.github.vshti.bard.books.sharedDownloads
@@ -85,6 +88,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+
+private const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 private var shared: Stage? = null
 private var sharedPdf: PdfCalls? = null
@@ -159,6 +164,10 @@ class BardPlugin : Plugin() {
     private lateinit var caller: Caller
     private lateinit var mayPair: ActivityResultLauncher<String>
     private var allowing: PluginCall? = null
+    private lateinit var mayLink: ActivityResultLauncher<String>
+    private var linking: PluginCall? = null
+    private lateinit var teller: Teller
+    private val hearVoice: (String) -> Unit = { screen.voice(JSONObject(it)) }
 
     override fun load() {
         val app = context.applicationContext
@@ -167,6 +176,11 @@ class BardPlugin : Plugin() {
             allowing?.resolve(JSObject().put("allowed", allowed))
             allowing = null
         }
+        mayLink = bridge.registerForActivityResult(RequestPermission()) { allowed ->
+            linking?.resolve(JSObject().put("allowed", allowed))
+            linking = null
+        }
+        teller = sharedTeller(app)
         tokens = sharedTokens(app)
         signIns = sharedSignInCalls(app)
         webPanel = bridge.registerForActivityResult(StartActivityForResult()) {}
@@ -198,6 +212,7 @@ class BardPlugin : Plugin() {
                 pageKeys.on = false // until the new page asks
                 clips.stop()
                 caller.stop()
+                teller.remove(hearVoice)
                 light(-1f)
                 screen.pageStarted()
             }
@@ -254,6 +269,7 @@ class BardPlugin : Plugin() {
 
     override fun handleOnDestroy() {
         downloads.remove(hearDownload)
+        teller.remove(hearVoice)
         pageKeys.on = false
         pageKeys.turn = null
         screen.end()
@@ -341,6 +357,25 @@ class BardPlugin : Plugin() {
         allowing = call
         mayPair.launch(BLUETOOTH_CONNECT)
     }
+
+    // ---- linked devices, which the page talks to
+
+    /** The player's own word, as it plays on when the page sleeps or has not the place. */
+    @PluginMethod fun hearVoice(call: PluginCall) = carryOut(call) {
+        teller.remove(hearVoice)
+        if (it.getBoolean("on")) teller.add(hearVoice)
+    }
+    @PluginMethod fun askVoice(call: PluginCall) = carryOut(call) { teller.asked(it.toString()) }
+
+    /** Since Android 17 an app must ask before it talks to others in the same network. */
+    @PluginMethod fun nearby(call: PluginCall) = call.resolve(JSObject().put("allowed", mayUseNetwork()))
+    @PluginMethod fun allowNearby(call: PluginCall) {
+        if (mayUseNetwork()) return call.resolve(JSObject().put("allowed", true))
+        linking?.resolve(JSObject().put("allowed", false))
+        linking = call
+        mayLink.launch(LOCAL_NETWORK)
+    }
+    private fun mayUseNetwork() = Build.VERSION.SDK_INT < 37 || context.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
 
     /** `what`: `bluetooth`, or `app` for what Bard may do. */
     @PluginMethod fun openAndroid(call: PluginCall) = carryOut(call) {

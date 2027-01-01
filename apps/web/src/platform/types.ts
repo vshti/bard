@@ -11,6 +11,7 @@
  * imports it from there.
  */
 
+import type { MakePeer } from '../core/link/meeting';
 import type { Incoming } from '../core/library/adding';
 import type { Uneven } from '../core/media/uneven';
 import type { Readable } from 'svelte/store';
@@ -496,6 +497,24 @@ export interface PhoneSpeech {
 }
 
 export type PhoneAsk = { do: 'pause' } | { do: 'play'; book: string } | { do: 'seek'; book: string; file: string; ms: number };
+
+/** What a platform has for talking to the listener's other devices. */
+export interface LinkParts {
+  makePeer: MakePeer;
+  /** Where another part of Bard plays and keeps the place while Bard is off the screen. */
+  teller?: VoiceTeller;
+  /** Only where the system has to be asked: may Bard talk to others in the same network? */
+  permission?: { isAllowed(): Promise<boolean>; ask(): Promise<boolean>; openSettings(): Promise<void> };
+}
+
+/** The player of this device as a linked one hears of it, and what that one may ask for. */
+export interface VoiceTeller {
+  plays: Readable<boolean>;
+  /** How it stands now, and then every second while there is sound, every few seconds otherwise, and at each change. */
+  hear(cb: (said: PhoneSpeech) => void): () => void;
+  /** `said`: how it stands after it. */
+  ask(what: PhoneAsk): Promise<{ ok: boolean; said: PhoneSpeech }>;
+}
 
 export interface PairedDevice {
   address: string;

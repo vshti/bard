@@ -9,6 +9,7 @@ import { IdbStore } from '../platform/web/storage';
 import { WebClips } from '../platform/web/clips';
 import { WebPlayer } from '../platform/web/player';
 import { prepareCover } from '../platform/web/coverImage';
+import { hasPeers, webPeer } from '../platform/web/peer';
 import { download } from '../platform/web/download';
 import { createScreenLock } from '../platform/web/wakeLock';
 import type { AppContext } from '../ui/stores/app';
@@ -25,6 +26,7 @@ export const webPlatform: PlatformImpl = {
   createScreenLock,
   prepareCover,
   saveFile: download,
+  ...(hasPeers() ? { links: { makePeer: webPeer } } : {}),
 };
 
 /** Production entry point: real browser deps, `?code=` read from `location`. */

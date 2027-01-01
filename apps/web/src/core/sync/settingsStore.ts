@@ -23,6 +23,8 @@ export interface Settings {
   countReading: boolean;
   /** Plan 9: how many days in a row, among the statistics. */
   showDaysInRow: boolean;
+  /** The listener's devices talk to each other directly while Bard is open on them. */
+  linkDevices: boolean;
   /** A14: the first library folder, and the only one older versions know; unset = first run. */
   libraryRootId?: string;
   /** Plan 4.1: all library folders. Read with `rootIdsOf` and set with `withRoots`, which keep the two in step. */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   followLastPosition: true,
   countReading: true,
   showDaysInRow: true,
+  linkDevices: false,
 };
 
 const DEFAULT_OVERRIDES: Overrides = { schemaVersion: 1, split: [], merge: [] };
