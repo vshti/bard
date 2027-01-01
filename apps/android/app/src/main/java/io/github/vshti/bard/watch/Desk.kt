@@ -19,7 +19,7 @@ private const val MOST_SLEEP_MINUTES = 12 * 60
 private const val LOOK_EVERY_MS = 50L
 
 /** So long an answer waits for what was asked to show. The place of a skip can be up to the page, which is not there at once. */
-private const val SKIP_SHOWS_MS = 1_000L
+private const val SKIP_SHOWS_MS = 2_500L
 
 /** Android may look for newer listening in Drive, and then load the book. The watch asks again soon after. */
 private const val PLAY_SHOWS_MS = 3_000L
@@ -64,7 +64,14 @@ class Desk(
                 val n = ask.optInt("n").coerceIn(-MOST_SKIPS, MOST_SKIPS)
                 val from = playback.lastBook?.second
                 repeat(abs(n)) { if (n < 0) session.back() else session.forward() }
-                if (n != 0) shows(SKIP_SHOWS_MS) { jumped(from, playback.lastBook?.second) }
+                if (n != 0) {
+                    shows(SKIP_SHOWS_MS) { jumped(from, playback.lastBook?.second) }
+                    if (!playback.wantsSound) {
+                        // No pause comes after this that would send it.
+                        playback.placeOnDisk()
+                        playback.sendPlace()
+                    }
+                }
             }
             "sleep" -> if (canPlay && ask.has("min")) {
                 val minutes = ask.optInt("min").coerceIn(CHAPTER_END, MOST_SLEEP_MINUTES)
@@ -75,7 +82,7 @@ class Desk(
                         else -> Sleep.Minutes(clock.nowMs() + minutes * 60_000L)
                     },
                 )
-                shows(SKIP_SHOWS_MS) { (playback.sleep == null) == (minutes == 0) }
+                shows(SKIP_SHOWS_MS) { isSleep(minutes) }
             }
             "mark" -> isMarked = marks.add()
         }
@@ -83,6 +90,12 @@ class Desk(
             if (isShut) put("o", 1)
             isMarked?.let { put("m", if (it) 1 else 0) }
         }
+    }
+
+    private fun isSleep(minutes: Int): Boolean = when (val sleep = playback.sleep) {
+        null -> minutes == 0
+        is Sleep.Minutes -> minutes > 0 && abs(sleep.endsAtMs - clock.nowMs() - minutes * 60_000L) < 5_000
+        else -> minutes == CHAPTER_END
     }
 
     private fun jumped(from: Spot?, to: Spot?): Boolean =

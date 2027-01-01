@@ -45,7 +45,8 @@ node "$here/notes.mjs" "$latest" "$tag" "$GITHUB_SHA" > notes.json || {
 title=$(node -p 'JSON.parse(require("fs").readFileSync("notes.json", "utf8")).title')
 node -p 'JSON.parse(require("fs").readFileSync("notes.json", "utf8")).text' > notes.md
 watch=()
-[ ! -f Bard-garmin.prg ] || watch=(Bard-garmin.prg) # it is not always there
+if [ -f Bard-garmin.prg ]; then watch=(Bard-garmin.prg)
+else echo '::warning title=Without the watch::Bard-garmin.prg is not there, so this release goes out without it'; fi
 gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md \
   Bard.apk android.json Bard-setup.exe windows.json "${watch[@]}"
 gh release edit "$tag" --draft=false --latest

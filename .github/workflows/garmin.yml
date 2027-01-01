@@ -4,8 +4,6 @@
 name: garmin
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-b2u4az]
   pull_request:
     paths:
       - 'apps/garmin/**'

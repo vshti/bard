@@ -189,7 +189,7 @@
       </label>
     {/if}
     {#if ctx?.phone}<PhoneSettings link={ctx.phone} />{/if}
-    {#if ctx?.watch && !$eInk}<WatchSettings link={ctx.watch} />{/if}
+    {#if ctx?.watch}<WatchSettings link={ctx.watch} />{/if}
     {#if ctx?.spoken?.writer}<SpokenSettings writer={ctx.spoken.writer} />{/if}
   </section>
 

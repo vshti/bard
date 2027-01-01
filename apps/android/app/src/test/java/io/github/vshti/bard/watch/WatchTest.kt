@@ -101,6 +101,22 @@ class DeskTest {
         assertNull(playback.sleep)
     }
 
+    @Test fun aTimerThatIsSetBeforeTheFirstPlayStays() = bard { asks ->
+        ready()
+        assertTrue(asks("""{"do":"sleep","min":30}""").getLong("z") > 1_790)
+        assertEquals(1, asks("""{"do":"play"}""").getInt("n"))
+        assertTrue("${playback.sleep}", playback.sleep is Sleep.Minutes)
+        assertTrue(asks("""{"do":"sleep","min":45}""").getLong("z") > 2_690)
+    }
+
+    @Test fun aSkipInAPauseGoesToDrive() = bard { asks ->
+        ready()
+        assertTrue(asks("""{"do":"skip","n":2}""").getLong("p") in 659..661)
+        pass(5_000)
+        assertKept("f1", 11 * MIN)
+        assertTrue("${drive.writes.map { it.text }}", "660000" in drive.writes.last().text)
+    }
+
     @Test fun aBookmarkWaitsForThePage() = bard { asks ->
         plays(5_000)
         var heard = 0
