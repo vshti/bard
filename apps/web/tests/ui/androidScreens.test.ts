@@ -14,7 +14,7 @@ import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SettingsScreen from '../../src/ui/screens/Settings.svelte';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
 import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
-import { DEFAULT_SETTINGS, WEB_FEATURES, authState, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
+import { DEFAULT_SETTINGS, WEB_FEATURES, authState, oldSignIn, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
 import { updateReady } from '../../src/app/serviceWorker';
 import type { Along, DownloadStatus } from '../../src/platform/types';
 import { setEInk } from '../../src/ui/stores/eInk';
@@ -63,6 +63,7 @@ afterEach(() => {
   cleanup();
   platformHas.set(WEB_FEATURES);
   authState.set('no-credentials');
+  oldSignIn.set(false);
 });
 
 describe('the first run, and the switch to a key of their own', () => {
@@ -111,6 +112,7 @@ describe('the first run, and the switch to a key of their own', () => {
     localStorage.clear();
     h.ctx = makeCtx('signed-in', 'root', true);
     authState.set('signed-in');
+    oldSignIn.set(true);
     render(App);
     await fireEvent.click(await screen.findByRole('button', { name: 'Add key' }));
     await vi.waitFor(() => expect(location.hash).toBe('#/setup/key'));
