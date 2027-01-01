@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { waits } from '../returnFocus';
   // A bottom sheet (plan Task 16): modal panel over a backdrop. The Player
   // screen stacks several of these (speed / sleep / bookmarks / chapters /
   // menu); only the open one reacts to Escape.
@@ -6,7 +7,8 @@
   // Plan 1.2 Task 9:
   // - H1: the panel is `position: fixed` above its backdrop (app.css), so it
   //   never joins the page flow and never moves what is under it.
-  // - M5: opening focuses the first control, Tab stays inside, closing
+  // - M5: opening focuses the first control (not a field marked `data-waits`, on a touch screen:
+  //   its keyboard would cover what the sheet is opened for), Tab stays inside, closing
   //   returns focus to whatever opened it. Page scroll is locked meanwhile;
   //   `scrollbar-gutter: stable` keeps the page width.
   //
@@ -66,7 +68,7 @@
     void tick().then(() => {
       // The close button is first in the DOM; start on the sheet's own content.
       const items = focusables();
-      (items.find((el) => !el.classList.contains('sheet-close')) ?? items[0])?.focus();
+      (items.find((el) => !el.classList.contains('sheet-close') && !waits(el)) ?? items[0])?.focus();
     });
     return () => {
       document.documentElement.classList.remove('sheet-open');

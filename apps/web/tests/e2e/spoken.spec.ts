@@ -145,3 +145,16 @@ test('elsewhere nothing of it is offered', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Listening' })).toBeVisible();
   await expect(page.getByLabel('Write down every audiobook')).toHaveCount(0);
 });
+
+test('"Just said" shows what was said; on a touch screen no keyboard comes over it', async ({ page }) => {
+  await gotoDemo(page, { scenario: 'spoken' });
+  await openBook(page, 'The Lantern Road');
+  await wakePhone(page);
+  await page.getByRole('button', { name: 'What did they just say?' }).click();
+  const field = page.getByRole('searchbox', { name: 'Search for a spoken line' });
+  await expect(field).toBeVisible();
+  await page.waitForTimeout(300);
+  const isTouch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  if (isTouch) await expect(field).not.toBeFocused();
+  else await expect(field).toBeFocused();
+});
