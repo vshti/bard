@@ -3805,7 +3805,7 @@ input[type='range'] {
  * One under the other, the buttons would lie below the window's edge. So the cover stands at the left and the rest
  * beside it. The text has the place of the controls and gives way to them; when they always show, it has that of the
  * cover. `isLow` in layout.ts. */
-@media (orientation: landscape) and (max-height: 500px) {
+@media (orientation: landscape) and (min-width: 540px) and (max-height: 500px) {
   .player-main {
     --left: 38%;
     --between: 28px;
