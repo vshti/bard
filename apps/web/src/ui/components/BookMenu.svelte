@@ -339,8 +339,8 @@
 
 {#snippet pairItem(id: string)}
   <!-- One with a voice inside needs no other. -->
-  {#if getAppContext()?.pairing && (isPaired || !narrated)}
-    <button class="bm-item" onclick={() => void pairIt(id)}><span class="bm-icon"><Icon name="merge" size={18} /></span>{isPaired ? 'Ebook and audiobook' : narrated || (book && isEbook(book)) ? 'Pair with an audiobook' : 'Pair with an ebook'}</button>
+  {#if getAppContext()?.pairing && (isPaired || (!narrated && !$indexEntries[id]?.ebook?.locked))}
+    <button class="bm-item" onclick={() => void pairIt(id)}><span class="bm-icon"><Icon name="merge" size={18} /></span>{isPaired ? 'Ebook and audiobook' : (book && isEbook(book)) ? 'Pair with an audiobook' : 'Pair with an ebook'}</button>
   {/if}
 {/snippet}
 

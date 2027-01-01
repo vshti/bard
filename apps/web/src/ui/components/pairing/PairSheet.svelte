@@ -7,7 +7,7 @@
   import { historyStep } from '../../historyStep';
   import { filterBooks } from '../../libraryView';
   import { returnFocus } from '../../returnFocus';
-  import { downloadedIds, getAppContext, indexEntries, library, openAndShow, pairedBooks, pairingOf, progressByBook, shownLibrary, spokenOf } from '../../stores/app';
+  import { downloadedIds, getAppContext, indexEntries, library, openAndShow, pairingOf, progressByBook, shownLibrary, spokenOf } from '../../stores/app';
   import CoverArt from '../CoverArt.svelte';
   import Sheet from '../Sheet.svelte';
 
