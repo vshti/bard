@@ -1,0 +1,26 @@
+# Gives releases that are out the title and the text that `.github/release/texts.json` has for them.
+# It never sees the key of the apps and builds nothing. New releases get their text from `apps.yml`.
+name: release texts
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/release/texts.json']
+
+permissions:
+  contents: read
+
+jobs:
+  texts:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node .github/release/texts.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

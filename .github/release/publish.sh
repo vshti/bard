@@ -56,16 +56,3 @@ gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | s
     gh release view "$one" --json assets -q '.assets[].name' < /dev/null |
       while read -r file; do gh release delete-asset "$one" "$file" --yes < /dev/null; done
   done
-
-# The first releases only said their version. They get what `earlier.json` has for them, and are left alone after that.
-node -p 'Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))).join("\n")' "$here/earlier.json" |
-  while read -r one; do
-    [ "$(gh release view "$one" --json name -q .name < /dev/null)" = "Bard ${one#v}" ] || continue
-    node -e '
-      const { readFileSync, writeFileSync } = require("fs");
-      const { title, text } = JSON.parse(readFileSync(process.argv[1], "utf8"))[process.argv[2]];
-      writeFileSync("earlier-title.txt", title);
-      writeFileSync("earlier.md", text);
-    ' "$here/earlier.json" "$one"
-    gh release edit "$one" --title "$(cat earlier-title.txt)" --notes-file earlier.md < /dev/null
-  done
