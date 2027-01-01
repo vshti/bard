@@ -51,6 +51,7 @@ import io.github.vshti.bard.drive.startSignInWait
 import io.github.vshti.bard.drive.stopSignInWait
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
+import io.github.vshti.bard.lines.sharedLines
 import io.github.vshti.bard.play.ExoClips
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedHeardLog
@@ -186,7 +187,7 @@ class BardPlugin : Plugin() {
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
             screen, playback, { isSignedOut(app) }, { id, image, tint -> putCover(app, id, image, tint) }, tokens::signOut,
-            { signOutIsOnDisk(app) }, { downloads.forgetQueue(); forgetLastBooks(app) }, sharedHeardLog(app),
+            { signOutIsOnDisk(app) }, { downloads.forgetQueue(); forgetLastBooks(app); sharedLines(app).drop() }, sharedHeardLog(app),
         )
         downloads = sharedDownloads(app)
         downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
@@ -460,6 +461,20 @@ class BardPlugin : Plugin() {
     @PluginMethod fun takeBack(call: PluginCall) = answer(call) { calls.takeBack() }
     @PluginMethod fun returned(call: PluginCall) = answer(call, calls::returned)
     @PluginMethod fun putCover(call: PluginCall) = carryOut(call, calls::putCover)
+
+    // ---- the words, for the lock screen
+
+    @PluginMethod fun hasLines(call: PluginCall) = answerOnDisk(call) {
+        JSONObject().put("has", sharedLines(context).has(it.getString("bookId"), it.getString("key")))
+    }
+    @PluginMethod fun putLines(call: PluginCall) = carryOut(call) {
+        val app = context.applicationContext
+        val text = it.getString("lines")
+        if (!isSignedOut(app)) withContext(Dispatchers.IO) { sharedLines(app).put(text) }
+        // Signed out meanwhile.
+        if (isSignedOut(app)) withContext(Dispatchers.IO) { sharedLines(app).drop() }
+        sharedPlayback(app).linesChanged()
+    }
 
     // ---- a PDF
 

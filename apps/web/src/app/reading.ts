@@ -4,12 +4,12 @@
  * `ui/reader/bookView.ts`.
  */
 import { get, readable, writable, type Readable } from 'svelte/store';
-import { chapterBody, countChapters, guessChapters } from '../core/reading/bookText';
+import { chapterBody, countChapters, guessChapters, idle } from '../core/reading/bookText';
 import { bookSource } from '../core/reading/bookSource';
 import { dropEbook, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts, type EbookFiles } from '../core/reading/ebookFiles';
 import { buildNarration, Narration, type NarrationTable, type Sentence } from '../core/reading/narration';
 import { heldIn, ReadingPlace } from '../core/reading/readingPlace';
-import { partsOf, textIn, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
+import { partsOf, textIn, textsIn, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { noteFrom, type Note } from '../core/reading/notes';
 import { driveRangeReader, type RangeReader } from '../core/media/rangeReader';
 import type { DriveClient } from '../core/drive/driveClient';
@@ -78,6 +78,8 @@ export interface Reading {
   heard(bookId: string): Narration | undefined;
   /** Plan 6.3: what these sentences say. Rejects with `UnreadableError`. */
   wordsOf(bookId: string, sentences: Sentence[]): Promise<string[]>;
+  /** What all of them say, in the order of the narration. It reads the whole book. Rejects with `UnreadableError`. */
+  allWords(bookId: string): Promise<string[]>;
   /**
    * Plan 4.5: keeps the texts, fonts and pictures of a book on this device; `narration`: the table of its narration too.
    * Resolves with which version it was, and its size. Rejects with `UnreadableError`, `NoRoomError`, and the signal's reason.
@@ -432,17 +434,42 @@ export function createReading(deps: ReadingDeps): Reading {
   let said: { key: string; files: Promise<EbookFiles>; bodies: Map<number, Promise<Element>> } | null = null;
   const BODIES = 2;
 
+  const filesFor = (book: Book, epubId: string): EbookFiles | Promise<EbookFiles> =>
+    open?.bookId === book.id && partsKeyOf(open.found.book) === keyOf(book.id)
+      ? open.found.files
+      : openEbookFiles({ local: deps.local, reader: readerOf(epubId), now: deps.now }, { id: book.id, key: partsKeyOf(book) });
+
+  async function allWords(bookId: string): Promise<string[]> {
+    const { table } = await narrationOf(bookId);
+    const book = deps.rawBook(bookId);
+    if (!book?.epub) throw new UnreadableError('gone');
+    const inChapter = new Map<number, number[]>();
+    table.chapter.forEach((chapter, i) => {
+      const its = inChapter.get(chapter);
+      if (its) its.push(i);
+      else inChapter.set(chapter, [i]);
+    });
+    const words: string[] = new Array<string>(table.chapter.length).fill('');
+    try {
+      const files = await filesFor(book, book.epub.fileId);
+      for (const [chapter, its] of inChapter) {
+        await idle();
+        const found = textsIn(await chapterBody(files, table.chapters[chapter]!.path), its.map((i) => ({ from: table.from[i]!, to: table.to[i]! })));
+        its.forEach((i, k) => (words[i] = found[k]!));
+      }
+      return words;
+    } catch (err) {
+      throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
+    }
+  }
+
   async function wordsOf(bookId: string, sentences: Sentence[]): Promise<string[]> {
     const narration = await narrationOf(bookId);
     const book = deps.rawBook(bookId);
     if (!book?.epub) throw new UnreadableError('gone');
     try {
       const key = `${bookId} ${keyOf(bookId)}`;
-      if (said?.key !== key) {
-        const mine = open?.bookId === bookId && partsKeyOf(open.found.book) === keyOf(bookId) ? open.found.files : null;
-        const files = mine ?? openEbookFiles({ local: deps.local, reader: readerOf(book.epub.fileId), now: deps.now }, { id: bookId, key: partsKeyOf(book) });
-        said = { key, files: Promise.resolve(files), bodies: new Map() };
-      }
+      if (said?.key !== key) said = { key, files: Promise.resolve(filesFor(book, book.epub.fileId)), bodies: new Map() };
       const { files, bodies } = said;
       const bodyOf = (chapter: number): Promise<Element> => {
         const body = bodies.get(chapter) ?? files.then((f) => chapterBody(f, narration.table.chapters[chapter]!.path));
@@ -470,6 +497,7 @@ export function createReading(deps: ReadingDeps): Reading {
     textOf,
     heard,
     wordsOf,
+    allWords,
     keep,
     async sizeOf(bookId) {
       const book = deps.rawBook(bookId);
