@@ -23,6 +23,8 @@ export interface PhoneSettings {
   shake: boolean;
   /** A sleep timer starts by itself between these minutes after midnight, of the phone's time, once `notBeforeMs` is over. */
   bedtime: { from: number; to: number; minutes: number; notBeforeMs: number } | null;
+  /** What is being said is on the lock screen. */
+  lines: boolean;
 }
 
 /** What the native part needs to go on alone with a book. `Handoff.kt` has the same names. */
@@ -121,7 +123,7 @@ export interface Handoff {
     /** A sleep timer of minutes ends with the scene. */
     waitForScene?: boolean;
     followLastPosition: boolean;
-  } & Omit<PhoneSettings, 'shake' | 'bedtime'>; // these count only until `setPhone` was heard once
+  } & Omit<PhoneSettings, 'shake' | 'bedtime' | 'lines'>; // these count only until `setPhone` was heard once
 }
 
 /** A place listened to natively. */
@@ -465,6 +467,11 @@ export interface BardPlugin {
   returned(options: { id: number }): Promise<{ back: GivenBack | null }>;
   /** For the notification. Null: the book has none any more. */
   putCover(options: { bookId: string; base64: string | null; tint: CoverTint | null }): Promise<void>;
+
+  /** Whether the words of this book are there already, in this very version. */
+  hasLines(options: { bookId: string; key: string }): Promise<{ has: boolean }>;
+  /** What is said in a book and when, as `packLines` writes it, for the lock screen. Those of the last one go. */
+  putLines(options: { lines: string }): Promise<void>;
 
   /** For the menu of Bard's icon, the last one first. They stay until the next ones, or until signing out. */
   putLastBooks(options: { books: Array<{ bookId: string; title: string; base64: string | null }> }): Promise<void>;

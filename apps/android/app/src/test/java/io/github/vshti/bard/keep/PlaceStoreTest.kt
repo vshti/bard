@@ -522,4 +522,12 @@ class PlaceStoreTest {
         val older = JSONObject(stored.toText()).apply { getJSONObject("thisDevice").remove("shake") }
         assertEquals(PhoneSettings(resumeAfterCall = false, pauseOnUnplug = true, shake = true), Stored.of(older.toString()).phone)
     }
+
+    /** Stored before they could be on the lock screen. */
+    @Test fun theLinesOfAPhoneAreStoredAndOffWithoutAWordOfThem() {
+        val stored = Stored(phone = PhoneSettings(resumeAfterCall = true, pauseOnUnplug = true, lines = true))
+        assertEquals(stored, Stored.of(stored.toText()))
+        val older = JSONObject(stored.toText()).apply { getJSONObject("thisDevice").remove("lines") }
+        assertEquals(false, Stored.of(older.toString()).phone!!.lines)
+    }
 }
