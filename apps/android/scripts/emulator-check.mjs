@@ -1972,6 +1972,45 @@ const CHECKS = {
     },
   },
 
+  'lock-lines': {
+    folder: 'Ebooks',
+    title: 'What is said, on a card on the lock screen, and only there',
+    async run(note) {
+      await setSwitch('Spoken lines on the lock screen', true);
+      await openTide('Listen');
+      await untilPlaying();
+      await screenOff();
+      await playsFor(20 * SECOND);
+      await wake();
+      const rows = async () => {
+        const nodes = await onScreen();
+        return ['line_5', 'line_4', 'line_3', 'line_2', 'line_1', 'line_now'].flatMap((id) => nodes.filter((n) => n.id === id && n.text).map((n) => n.text));
+      };
+      const first = await until('the card', 20 * SECOND, async () => { const all = await rows(); return all.length > 1 ? all : null; });
+      await shot('lock-lines-closed');
+      const next = await until('the next line', 20 * SECOND, async () => { const all = await rows(); return all.length > 1 && all.at(-1) !== first.at(-1) ? all : null; });
+      note(`"${first.join(' / ')}", then "${next.join(' / ')}"`);
+      // Opened by its arrow, it has more of what came before.
+      const card = (await onScreen()).find((n) => n.id === 'line_now').box;
+      const arrows = (await onScreen()).filter((n) => n.about === 'Expand' || n.id === 'expand_button');
+      const arrow = arrows.sort((a, b) => Math.abs(a.box[1] - card[1]) - Math.abs(b.box[1] - card[1]))[0];
+      expect(arrow, 'the card has no arrow');
+      await shell(`input tap ${middle(arrow.box)}`);
+      const open = await until('the card open', 20 * SECOND, async () => { const all = await rows(); return all.length > 3 ? all : null; });
+      await shot('lock-lines-open');
+      await key('HEADSETHOOK');
+      await untilPaused();
+      const last = (await until('the card while it is paused', 20 * SECOND, async () => { const all = await rows(); return all.length > 1 ? all : null; }));
+      await show();
+      await until('no card once it is unlocked', 10 * SECOND, async () => !/channel=lines/i.test(await shell(`dumpsys notification --noredact | grep "NotificationRecord.*${APP}"; true`)));
+      await press('What did they just say?');
+      const said = await until('the sentences', 20 * SECOND, async () => (await page(`[...document.querySelectorAll('.just-said .said')].map((e) => e.innerText).join(' ').replace(/\\s+/g, ' ')`)) || null);
+      expect(said.includes(last.at(-1)), `the card said "${last.at(-1)}", the book "${said}"`);
+      note(`open it had ${open.length} rows, and the last is what the book says there`);
+      note(await inDrive(TIDE, (await untilPaused()).ms));
+    },
+  },
+
   'ebook-killed': {
     folder: 'Ebooks',
     title: 'The process killed while it reads an ebook aloud, then a headset key',

@@ -131,7 +131,7 @@ data class Stored(
         .put("lastId", lastId)
         .put("acceptedId", acceptedId)
         .put("forgets", forgets)
-        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug).put("shake", shake).put("bedtime", bedtime?.toJson().orNull()) }.orNull())
+        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug).put("shake", shake).put("bedtime", bedtime?.toJson().orNull()).put("lines", lines) }.orNull())
         .toString()
 
     /**

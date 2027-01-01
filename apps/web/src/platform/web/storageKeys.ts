@@ -61,6 +61,8 @@ export const DOWNLOAD_ON_WIFI_ONLY_KEY = 'bard-download-on-wifi-only';
 export const KEEP_CURRENT_KEY = 'bard-keep-current-downloaded';
 /** Plan 3.2 Task 6: whether a shake adds to the sleep timer. */
 export const SHAKE_TO_EXTEND_KEY = 'bard-shake-to-extend';
+/** Whether what is being said is on the lock screen of this phone. */
+export const LOCK_LINES_KEY = 'bard-lock-lines';
 /** The last lengths of the sleep timer on this device, when it starts by itself, and until when it doesn't. */
 export const SLEEP_LENGTHS_KEY = 'bard-sleep-lengths';
 export const BEDTIME_KEY = 'bard-bedtime';

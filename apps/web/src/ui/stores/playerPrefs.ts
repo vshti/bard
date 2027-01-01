@@ -18,6 +18,7 @@ import {
   REST_SIZE_KEY,
   RESUME_AFTER_CALL_KEY,
   SHAKE_TO_EXTEND_KEY,
+  LOCK_LINES_KEY,
   SLEEP_LENGTHS_KEY,
   TAP_HINT_KEY,
   TEXT_BESIDE_KEY,
@@ -112,6 +113,8 @@ export const pauseOnUnplug: Writable<boolean> = persistedStore<boolean>(PAUSE_ON
 export const resumeAfterCall: Writable<boolean> = persistedStore<boolean>(RESUME_AFTER_CALL_KEY, true, parseBoolean);
 /** Plan 3.2: a shake of the phone adds to the sleep timer. */
 export const shakeToExtend: Writable<boolean> = persistedStore<boolean>(SHAKE_TO_EXTEND_KEY, true, parseBoolean);
+/** What is being said, on the lock screen. Off from the start: there everybody can read it. */
+export const lockLines: Writable<boolean> = persistedStore<boolean>(LOCK_LINES_KEY, false, parseBoolean);
 /** Plan 3.2: of the phone too; the downloads tell it to the part that makes them. */
 export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOWNLOAD_ON_WIFI_ONLY_KEY, true, parseBoolean);
 

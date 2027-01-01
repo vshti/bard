@@ -199,6 +199,7 @@ describe('the narration', () => {
     const n = await bench.reading.narrationOf('b');
     const all = [0, 1, 2].map((i) => n.sentence(i)!);
     expect(await bench.reading.wordsOf('b', all)).toEqual(['First words.', 'More words.', 'Last words.']);
+    expect(await bench.reading.allWords('b')).toEqual(['First words.', 'More words.', 'Last words.']);
     await open();
     expect(await bench.reading.wordsOf('b', all.slice(1, 2))).toEqual(['More words.']);
     expect(await why(bench.reading.wordsOf('other', all))).toBe('gone');

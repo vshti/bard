@@ -18,7 +18,7 @@ import { DEFAULT_SETTINGS, WEB_FEATURES, authState, oldSignIn, downloadStates, l
 import { updateReady } from '../../src/app/serviceWorker';
 import type { Along, DownloadStatus } from '../../src/platform/types';
 import { setEInk } from '../../src/ui/stores/eInk';
-import { downloadOnWifiOnly, pauseOnUnplug, resumeAfterCall, shakeToExtend, voicePhone } from '../../src/ui/stores/playerPrefs';
+import { downloadOnWifiOnly, lockLines, pauseOnUnplug, resumeAfterCall, shakeToExtend, voicePhone } from '../../src/ui/stores/playerPrefs';
 import { libraryChoice } from '../../src/ui/stores/libraryChoice';
 import { EVERYTHING } from '../../src/ui/libraryChoice';
 beforeEach(() => libraryChoice.set(EVERYTHING));
@@ -248,6 +248,16 @@ describe('Settings on the phone', () => {
     expect(shake.checked).toBe(true);
     await fireEvent.click(shake);
     expect(localStorage.getItem('bard-shake-to-extend')).toBe('false');
+  });
+
+  it('keeps the spoken lines off the lock screen, unless chosen otherwise on this phone', async () => {
+    h.ctx = makeCtx('signed-in', 'root');
+    render(SettingsScreen);
+    const lines = screen.getByRole('checkbox', { name: 'Spoken lines on the lock screen' }) as HTMLInputElement;
+    expect(lines.checked).toBe(false);
+    await fireEvent.click(lines);
+    expect(localStorage.getItem('bard-lock-lines')).toBe('true');
+    lockLines.set(false);
   });
 
   it('downloads on Wi-Fi only, unless chosen otherwise on this phone', async () => {

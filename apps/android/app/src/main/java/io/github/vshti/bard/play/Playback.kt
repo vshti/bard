@@ -302,6 +302,9 @@ class Playback(
     /** A shake would do something: there is sound, and a timer that ends it. */
     val feelsShakes: Boolean get() = hasSound && sleep != null && keep.state?.onPhone?.shake != false
 
+    /** What is being said may be on the lock screen. */
+    val showsLines: Boolean get() = keep.state?.onPhone?.lines == true
+
     val settings: HandedSettings? get() = keep.state?.handoff?.settings
 
     /** The book to show and the place in it: what is loaded, else what Play would start with. */
@@ -333,6 +336,9 @@ class Playback(
 
     /** The notification reads the cover again. */
     fun coverChanged() = changed()
+
+    /** The words of the book have come, or are gone. */
+    fun linesChanged() = changed()
 
     // ---- commands of the screens
 
