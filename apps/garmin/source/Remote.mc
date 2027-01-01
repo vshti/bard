@@ -96,7 +96,7 @@ class Remote {
 
   private function isSet(name as String) as Boolean {
     var said = _said;
-    return said != null && said[name] != null;
+    return said != null && said.hasKey(name);
   }
 
   function wantsSound() as Boolean {

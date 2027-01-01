@@ -8,14 +8,18 @@ class Queue {
 
   function add(ask as Dictionary) as Void {
     var size = _asks.size();
-    if (size > 0 && "skip".equals(ask["do"])) {
+    if (size > 0 && isSkip(ask)) {
       var last = _asks[size - 1];
-      if ("skip".equals(last["do"]) && ((last["n"] as Number) < 0) == ((ask["n"] as Number) < 0)) {
+      if (isSkip(last) && ((last["n"] as Number) < 0) == ((ask["n"] as Number) < 0)) {
         last["n"] = (last["n"] as Number) + (ask["n"] as Number);
         return;
       }
     }
     _asks.add(ask);
+  }
+
+  private function isSkip(ask as Dictionary) as Boolean {
+    return (ask["do"] as String).equals("skip");
   }
 
   function isEmpty() as Boolean {
