@@ -592,7 +592,7 @@ struct Server {
     child: Child,
     /// It ends with Bard, also when Bard is ended by force.
     #[cfg(windows)]
-    _tie: Option<windows::core::Owned<windows::Win32::Foundation::HANDLE>>,
+    _tie: Option<std::os::windows::io::OwnedHandle>,
     http: reqwest::Client,
     url: String,
     key: String,
@@ -673,8 +673,8 @@ impl Drop for Server {
 }
 
 #[cfg(windows)]
-fn tie(child: &Child) -> Option<windows::core::Owned<windows::Win32::Foundation::HANDLE>> {
-    use std::os::windows::io::AsRawHandle;
+fn tie(child: &Child) -> Option<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use windows::Win32::{
         Foundation::HANDLE,
         System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject},
@@ -682,9 +682,10 @@ fn tie(child: &Child) -> Option<windows::core::Owned<windows::Win32::Foundation:
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     unsafe {
-        let job = windows::core::Owned::new(CreateJobObjectW(None, None).ok()?);
-        SetInformationJobObject(*job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32).ok()?;
-        AssignProcessToJobObject(*job, HANDLE(child.as_raw_handle())).ok()?;
+        let job = OwnedHandle::from_raw_handle(CreateJobObjectW(None, None).ok()?.0);
+        let handle = HANDLE(job.as_raw_handle());
+        SetInformationJobObject(handle, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32).ok()?;
+        AssignProcessToJobObject(handle, HANDLE(child.as_raw_handle())).ok()?;
         Some(job)
     }
 }

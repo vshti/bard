@@ -47,6 +47,10 @@ const SELF = /^[^\p{L}]*I(?![\p{L}])/u;
 /** With a capital wherever it stands. */
 const isName = (word: string, bare: string, { small }: BookWords): boolean => CAPITAL.test(word) && !SELF.test(word) && !small.has(bare);
 
+/** The same word with another ending: shielded, shielding. */
+const ENDING = /(ed|ing|e?s|er|ly|en)?$/;
+const isForm = (a: string, b: string): boolean => a.length > 4 && a.replace(ENDING, '') === b.replace(ENDING, '');
+
 /** Letters that sound alike become one. */
 const soundOf = (word: string): string =>
   word
@@ -184,11 +188,22 @@ export function mend(lines: string[], book: BookWords): Mended {
       const isMisheard = (i0: number, i1: number, j0: number, j1: number): boolean => {
         const [mine, its] = [bare.slice(i0, i1).join(''), book.bare.slice(j0, j1).join('')];
         const how = alike(mine, its);
-        return how === 1 || (how >= ALIKE && (bare.slice(i0, i1).some((w) => !book.known.has(w)) || book.bare.slice(j0, j1).some((w, k) => isName(book.words[j0 + k]!, w, book))));
+        if (how === 1) return true;
+        const hasName = book.bare.slice(j0, j1).some((w, k) => isName(book.words[j0 + k]!, w, book));
+        return how >= ALIKE && (hasName || (!isForm(mine, its) && bare.slice(i0, i1).some((w) => !book.known.has(w))));
       };
-      // Word for word where there are as many, else all of them as one.
-      if (n === m) for (let k = 0; k < n; k++) isMisheard(i + k, i + k + 1, from + k, from + k + 1) && (said[i + k] = [book.words[from + k]!]);
-      else if (isMisheard(i, end, from, to)) for (let k = 0; k < n; k++) said[i + k] = k < m ? book.words.slice(from + k, k === n - 1 ? to : from + k + 1) : null;
+      const all = (): void => {
+        for (let k = 0; k < n; k++) said[i + k] = k < m ? book.words.slice(from + k, k === n - 1 ? to : from + k + 1) : null;
+      };
+      // Word for word where there are as many, and all of them as one where a name begins or ends elsewhere: "and alinar" for "in Dalinar".
+      if (n !== m) {
+        if (isMisheard(i, end, from, to)) all();
+      } else {
+        const good = Array.from({ length: n }, (_, k) => isMisheard(i + k, i + k + 1, from + k, from + k + 1));
+        const isMissed = good.some((is, k) => !is && isName(book.words[from + k]!, book.bare[from + k]!, book));
+        if (isMissed && isMisheard(i, end, from, to)) all();
+        else good.forEach((is, k) => is && (said[i + k] = [book.words[from + k]!]));
+      }
     }
     i = end;
   }

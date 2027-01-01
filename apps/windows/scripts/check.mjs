@@ -551,6 +551,8 @@ const checks = {
     await page.getByRole('button', { name: 'Text of this audiobook' }).click();
     const sheet = page.getByRole('dialog', { name: 'Text of this audiobook' });
     const began = Date.now();
+    // GitHub's PC has no graphics card: the small model, on the processor.
+    await sheet.getByText('Bard loads 514.6 MB').waitFor();
     await sheet.getByRole('button', { name: 'Write down the text' }).click();
     // Half a gigabyte is on its way first.
     await sheet.getByText('This book is written down').waitFor({ timeout: 420_000 });
@@ -566,7 +568,22 @@ const checks = {
     expect(/sail about a little and see the watery/i.test(said), `it heard: ${said}`);
     await page.keyboard.press('Escape');
     // The process that heard is gone again.
-    await until('its memory is given back', async () => (await powershell('-Command', "(Get-CimInstance Win32_Process -Filter \"Name='bard.exe'\" | Where-Object { $_.CommandLine -match '--hear' } | Measure-Object).Count")) === '0');
+    const hearing = () => powershell('-Command', "(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'crispasr.exe' -or ($_.Name -eq 'bard.exe' -and $_.CommandLine -match '--hear') } | Measure-Object).Count");
+    await until('its memory is given back', async () => (await hearing()) === '0');
+    // And once more with Parakeet.
+    await page.evaluate(() => (location.hash = '#/settings'));
+    await page.getByRole('radio', { name: /^On the processor, with Parakeet/ }).check();
+    await page.getByRole('button', { name: 'Remove: On the processor', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove: On the processor', exact: true }).waitFor({ state: 'detached' });
+    await page.evaluate(() => (location.hash = '#/library'));
+    await tile.click({ button: 'right' });
+    await page.getByRole('button', { name: 'Text of this audiobook' }).click();
+    await sheet.getByRole('button', { name: 'Delete the text' }).click();
+    await sheet.getByRole('button', { name: 'Delete', exact: true }).click();
+    await sheet.getByRole('button', { name: 'Write down the text' }).click();
+    await sheet.getByText('This book is written down').waitFor({ timeout: 420_000 });
+    await page.keyboard.press('Escape');
+    await until('its memory is given back', async () => (await hearing()) === '0');
   },
   async 'started by Windows it waits beside the clock'() {
     const list = () => powershell('-Command', "(Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run').PSObject.Properties.Value -join '|'");

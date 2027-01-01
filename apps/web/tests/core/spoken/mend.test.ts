@@ -46,6 +46,12 @@ it('leaves what is said in another way, or only there', () => {
   expect(mend(['The bell rang again at noon. I want to know where the boat had gone, and who has taken it.'], thought).lines).toEqual(['The bell rang again at noon. I want to know where the boat had gone, and who has taken it.']);
 });
 
+it('hears names whose sounds went to the word beside it, and leaves another form of a word', () => {
+  const its = bookWords('They stood for a while near Oskar Renn beside the old road. The captain was shielding the lamp with one hand.');
+  const heard = 'They stood for a while near ask cerenn beside the old road. The captain was shielded the lamp with one hand.';
+  expect(mend([heard], its).lines).toEqual([heard.replace('ask cerenn', 'Oskar Renn')]);
+});
+
 it('finds another book out', () => {
   const other = Array.from({ length: 60 }, (_, i): Line => [i, i + 1, `On day ${i} the train to the north was late again, and we waited`]);
   const mender = new Mender(book);

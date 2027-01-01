@@ -1,5 +1,7 @@
 /** The text of audiobooks: "Just said", search, Explain and "Where was I?" in the player, and how the Windows app is told to write one down. */
 import { expect, test, type Page } from '@playwright/test';
+import { saidIn } from '../../src/dev/fakeScribe';
+import { makeEpub } from '../../src/dev/makeEpub';
 import { gotoDemo, openBook, playerSettled, wakePhone } from './helpers';
 
 let errors: string[] = [];
@@ -85,7 +87,7 @@ test('the Windows app writes a book down, and can delete it again', async ({ pag
   await page.getByRole('button', { name: /^Salt and Starlight,/ }).first().click({ button: 'right' });
   await page.getByRole('button', { name: 'Text of this audiobook' }).click();
   const sheet = page.getByRole('dialog', { name: 'Text of this audiobook' });
-  await expect(sheet).toContainText('Bard loads 488.1 MB');
+  await expect(sheet).toContainText('Bard loads 2.4 GB');
   await sheet.getByRole('button', { name: 'Write down the text' }).click();
   await expect(sheet.getByRole('progressbar')).toBeVisible();
   await expect(sheet).toContainText('This book is written down', { timeout: 15_000 });
@@ -97,15 +99,44 @@ test('the Windows app writes a book down, and can delete it again', async ({ pag
   await expect.poll(inDrive).toBe(false);
 });
 
+test('with the ebook the names are spelt right, before or after', async ({ page }) => {
+  // The demo hears "Ilse"; her name in the book is another.
+  const ebook = (title: string, name: string, lines: string[]) => makeEpub({ title, chapters: [{ path: 'one.xhtml', title: 'One', body: lines.map((l) => `<p>${l.replaceAll('Ilse', name)}</p>`).join('') }] } as never).then((bytes) => ({ name: `${title}.epub`, mimeType: 'application/epub+zip', buffer: Buffer.from(bytes) }));
+  const own = await ebook('Salt and Starlight', 'Ilzeth', saidIn(0, 180_000).map((l) => l.text));
+  const other = await ebook('Trains', '', Array.from({ length: 90 }, (_, i) => `The train number ${i} to the north was late again, so we waited.`));
+  await gotoDemo(page, { scenario: 'spoken' });
+  await page.evaluate(() => (location.hash = '#/library'));
+  await page.getByRole('button', { name: /^Salt and Starlight,/ }).first().click({ button: 'right' });
+  await page.getByRole('button', { name: 'Text of this audiobook' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Text of this audiobook' });
+  await expect(sheet.getByRole('button', { name: 'Add the ebook' })).toBeVisible();
+  await expect(sheet).toContainText('It isn’t put into Google Drive.');
+  await sheet.getByLabel('Ebook of this audiobook').setInputFiles(own);
+  await expect(sheet).toContainText('from “Salt and Starlight.epub”');
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Write down the text' }).click();
+  await expect(sheet).toContainText('This book is written down', { timeout: 15_000 });
+  await sheet.getByLabel('Ebook of this audiobook').setInputFiles(other);
+  await expect(sheet.getByRole('alert')).toContainText('another book');
+  await sheet.getByLabel('Ebook of this audiobook').setInputFiles(own);
+  await expect(sheet).toContainText('Done: names and spelling now come from the ebook.');
+  const inDrive = () => page.evaluate(() => JSON.stringify((globalThis as unknown as { __demo: { drive: { appData(name: string): unknown } } }).__demo.drive.appData('transcripts/demo-salt.json')));
+  await expect.poll(inDrive).toContain('Ilzeth');
+  expect(await inDrive()).not.toContain('Ilse');
+});
+
 test('every audiobook, from the settings', async ({ page }) => {
   await gotoDemo(page, { scenario: 'spoken' });
   await page.evaluate(() => (location.hash = '#/settings'));
   await page.getByLabel('Write down every audiobook').check();
   await expect(page.locator('.set-dict').filter({ hasText: /% *$|%, about|% *\./ }).first()).toBeVisible();
   await page.getByLabel('Write down every audiobook').uncheck();
-  await expect(page.getByText('What Bard needs for listening')).toBeVisible();
-  await page.getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.getByText('What Bard needs for listening')).toHaveCount(0);
+  const remove = page.getByRole('button', { name: 'Remove: On the graphics card' });
+  await expect(remove).toBeVisible();
+  await page.getByRole('radio', { name: 'On the processor, with Parakeet' }).check();
+  await expect(page.locator('#spoken-note')).toContainText('Bard loads 488.1 MB more');
+  await remove.click();
+  await expect(remove).toHaveCount(0);
 });
 
 test('elsewhere nothing of it is offered', async ({ page }) => {
