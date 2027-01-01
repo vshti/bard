@@ -24,6 +24,7 @@ export type Route =
   | { name: 'hidden' }
   | { name: 'checkup' }
   | { name: 'player' }
+  | { name: 'screen'; deviceId: string }
   | { name: 'read'; bookId: string };
 
 const SETUP_STEPS: readonly SetupStepName[] = ['key', 'signin', 'folder'];
@@ -55,6 +56,10 @@ export function parseRoute(hash: string): Route {
       return { name: parts[1] === 'folders' || parts[1] === 'hidden' || parts[1] === 'checkup' ? parts[1] : 'settings' };
     case 'player':
       return { name: 'player' };
+    case 'screen': {
+      const deviceId = decoded(parts[1]);
+      return deviceId ? { name: 'screen', deviceId } : { name: 'home' };
+    }
     case 'read': {
       const bookId = decoded(parts[1]);
       return bookId ? { name: 'read', bookId } : { name: 'home' };
@@ -72,6 +77,8 @@ export function parseRoute(hash: string): Route {
 }
 
 export const readerHash = (bookId: string): string => `#/read/${encodeURIComponent(bookId)}`;
+/** What another device plays, on this screen. */
+export const screenHash = (deviceId: string): string => `#/screen/${encodeURIComponent(deviceId)}`;
 /** A book's own page, or what Bard counted of it. */
 export const bookHash = (bookId: string, page?: 'reading'): string => `#/book/${encodeURIComponent(bookId)}${page ? `/${page}` : ''}`;
 

@@ -45,6 +45,7 @@ import { ending } from './ui/bookEnd.svelte';
 import AwayBar from './ui/components/AwayBar.svelte';
 import TryBar from './ui/components/TryBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
+import SecondScreen from './ui/screens/SecondScreen.svelte';
 import CarryBar from './ui/components/CarryBar.svelte';
 import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
   import PairHost from './ui/components/pairing/PairHost.svelte';
@@ -106,8 +107,8 @@ const tabName = (r: Route): Route['name'] => (OF_LIBRARY.includes(r.name) ? 'lib
 
 const { phase } = playerLayer;
 
-/** Plan 1.2 Task 13 (M10): Setup and the guide stand alone, without menu or player. */
-const standsAlone = (r: Route): boolean => r.name === 'setup' || r.name === 'guide';
+/** Plan 1.2 Task 13 (M10): Setup, the guide and the second screen stand alone, without menu or player. */
+const standsAlone = (r: Route): boolean => r.name === 'setup' || r.name === 'guide' || r.name === 'screen';
 const alone = $derived(standsAlone(under));
 const reading = $derived(route.name === 'read');
 
@@ -362,6 +363,8 @@ $effect(() => {
         {#key under.step}<SetupScreen />{/key}
       {:else if under.name === 'guide'}
         <GuideScreen />
+      {:else if under.name === 'screen'}
+        {#key under.deviceId}<SecondScreen deviceId={under.deviceId} />{/key}
       {:else if under.name === 'home' || under.name === 'library'}
         <LibraryScreen mode={under.name === 'home' ? 'home' : 'library'} asked={under.name === 'library' ? under.filter : undefined} />
       {:else if under.name === 'finished'}
