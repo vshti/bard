@@ -43,6 +43,8 @@ data class HandedBook(
     /** Without its opening and its credits, in the book's time. Null: from its start, and to its end. */
     val fromMs: Long? = null,
     val toMs: Long? = null,
+    /** Where its scenes begin, in the book's time. Empty when that isn't known. */
+    val scenes: List<Long> = emptyList(),
 ) {
     /** Whether a place can be told from another in it: not in an ebook whose table is lost. */
     val isReady get() = narration == null || files.narration != null
@@ -102,6 +104,8 @@ data class HandedSettings(
     val pauseOnUnplug: Boolean,
     /** Loud scenes play quieter. */
     val calmLoud: Boolean = false,
+    /** A sleep timer of minutes ends with the scene. */
+    val waitForScene: Boolean = true,
 )
 
 /**
@@ -157,7 +161,8 @@ data class Handoff(
                 .put("chapters", JSONArray(book.chapters.map {
                     JSONObject().put("title", it.title).put("startMs", it.startMs).put("endMs", it.endMs)
                 }))
-                .put("fromMs", book.fromMs.orNull()).put("toMs", book.toMs.orNull()),
+                .put("fromMs", book.fromMs.orNull()).put("toMs", book.toMs.orNull())
+                .put("scenes", JSONArray(book.scenes)),
         )
         .put("record", record?.json.orNull())
         .put("base", base.orNull())
@@ -175,7 +180,7 @@ data class Handoff(
                 .put("skipSilence", settings.skipSilence).put("volumeBoost", settings.volumeBoost)
                 .put("followLastPosition", settings.followLastPosition)
                 .put("resumeAfterCall", settings.resumeAfterCall).put("pauseOnUnplug", settings.pauseOnUnplug)
-                .put("calmLoud", settings.calmLoud),
+                .put("calmLoud", settings.calmLoud).put("waitForScene", settings.waitForScene),
         )
 }
 
@@ -301,6 +306,12 @@ internal class Reader(val json: JSONObject) {
     /** What the screens take back as a speed. */
     fun speed(name: String): Double = number(name).also { if (it <= 0 || it >= 10) bad(name) }
 
+    /** Moments, in their order. */
+    fun times(name: String): List<Long> {
+        val all = json.opt(name) as? JSONArray ?: bad(name)
+        return (0 until all.length()).map { i -> (all.opt(i) as? Number)?.toDouble()?.takeIf { it in 0.0..LARGEST }?.roundToLong() ?: bad(name) }.sorted()
+    }
+
     fun inner(name: String): Reader = Reader(json.opt(name) as? JSONObject ?: bad(name))
     fun <T> list(name: String, read: Reader.() -> T): List<T> {
         val all = json.opt(name) as? JSONArray ?: bad(name)
@@ -359,6 +370,8 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
             uneven = uneven,
             fromMs = orNull("fromMs") { ms(it) },
             toMs = orNull("toMs") { ms(it) },
+            // What an older Bard stored has none.
+            scenes = orNull("scenes") { times(it) }.orEmpty(),
         )
     }
     Handoff(
@@ -384,6 +397,7 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
                 flag("followLastPosition"), flag("resumeAfterCall"), flag("pauseOnUnplug"),
                 // What an older Bard stored has none.
                 calmLoud = orNull("calmLoud") { flag(it) } ?: false,
+                waitForScene = orNull("waitForScene") { flag(it) } ?: true,
             )
         },
         // What an older Bard stored has none.

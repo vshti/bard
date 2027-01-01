@@ -410,6 +410,8 @@ export interface AppContext {
   sayAgain: SayAgain;
   /** The text of audiobooks. */
   spoken: Spoken;
+  /** Whether the scenes of the audiobook in the player are known. */
+  scenes: Readable<boolean>;
   spokenAsks: SpokenAsks;
   chapterFinder: ChapterFinder;
   foundStore: FoundStore;

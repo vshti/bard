@@ -15,6 +15,7 @@ import { SpokenText } from '../core/spoken/text';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import { isEbook, type Book, type Library } from '../core/types';
 import type { Ear, EarName, Ears, KeyValueStore, Scribe, ScribeTrouble } from '../platform/types';
+import { scenesIn } from '../core/spoken/scenes';
 import type { Heard } from './chapterFinder';
 import type { BookToTell } from './explain';
 
@@ -120,6 +121,8 @@ export interface Written {
   whole: boolean;
   /** With the words of its ebook. */
   mended: boolean;
+  /** Where its scenes begin, as time in the book. */
+  scenes: readonly number[];
 }
 
 export interface Spoken {
@@ -227,7 +230,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     // Without the lengths no moment can be told, except in a book of one file.
     const parts = entry?.parts.length ? entry.parts : (book?.parts ?? its.parts).map(({ fileId }) => ({ fileId, durationMs: 0 }));
     if (!its.parts.some((p) => p.lines.length)) return null;
-    const written = { text: new SpokenText(its, parts, entry?.chapters ?? []), whole: isWhole(its, files), mended: !!its.mended };
+    const written = { text: new SpokenText(its, parts, entry?.chapters ?? []), whole: isWhole(its, files), mended: !!its.mended, scenes: entry ? scenesIn(its, entry) : [] };
     made.set(t, { entry, book, written });
     return written;
   }

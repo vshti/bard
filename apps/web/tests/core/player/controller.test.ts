@@ -192,6 +192,8 @@ function makeController(
     bedtime?: () => number | null;
     onSleepOff?: () => void;
     edgesOf?: ControllerDeps['edgesOf'];
+    waitsForScene?: () => boolean;
+    onSceneStart?: ControllerDeps['onSceneStart'];
   } = {},
 ) {
   const player = new FakePlayer();
@@ -210,6 +212,8 @@ function makeController(
     bedtime: opts.bedtime,
     onSleepOff: opts.onSleepOff,
     edgesOf: opts.edgesOf,
+    waitsForScene: opts.waitsForScene,
+    onSceneStart: opts.onSceneStart,
   });
   let latest: ControllerState | undefined;
   controller.state.subscribe((s) => {
@@ -461,6 +465,25 @@ describe('PlayerController auto-rewind (A13)', () => {
     await controller.togglePlay();
     expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 11_000 }]);
   });
+
+  it('after days starts at the beginning of the scene, and says where it was', async () => {
+    const onSceneStart = vi.fn();
+    const { controller, player } = makeController({ onSceneStart });
+    await controller.open(makeBook(), makeEntry());
+    controller.setScenes(makeBook().id, [0, 5_000, 90_000]);
+    player.emitPosition(0, 45_000);
+    await controller.togglePlay();
+    await controller.togglePlay();
+    vi.advanceTimersByTime(2 * 24 * 3_600_000);
+    await controller.togglePlay();
+    expect(player.seeks).toEqual([{ partIndex: 0, offsetMs: 25_000 }]);
+    player.emitPosition(0, 45_000);
+    await controller.togglePlay();
+    vi.advanceTimersByTime(3 * 24 * 3_600_000);
+    await controller.togglePlay();
+    expect(player.seeks.at(-1)).toEqual({ partIndex: 0, offsetMs: 5_000 });
+    expect(onSceneStart).toHaveBeenCalledExactlyOnceWith({ bookMs: 45_000, place: expect.objectContaining({ partOffsetMs: 45_000 }) });
+  });
 });
 
 describe('PlayerController sleep timer', () => {
@@ -579,6 +602,42 @@ describe('PlayerController sleep timer', () => {
     expect(player.pauseCalls).toBe(0);
     vi.advanceTimersByTime(4_000);
     expect(player.pauseCalls).toBe(1);
+  });
+
+  it('a timer of minutes waits for the end of the scene, as the book plays', async () => {
+    const { controller, player, state } = makeController();
+    await controller.open(makeBook(), makeEntry());
+    controller.setScenes(makeBook().id, [0, 15_000, 50_000]);
+    await controller.togglePlay();
+    controller.setSleepTimer({ kind: 'minutes', minutes: 2 });
+    player.emitPosition(0, 16_000);
+    vi.advanceTimersByTime(59_000);
+    expect(state().sleepsAtScene).toBeUndefined();
+    vi.advanceTimersByTime(1_000);
+    expect(state()).toMatchObject({ sleepsAtScene: true, sleepRemainingMs: 34_000 });
+    vi.advanceTimersByTime(40_000); // the book doesn't go on: neither does the timer
+    expect(player.pauseCalls).toBe(0);
+    player.emitPosition(0, 49_000);
+    vi.advanceTimersByTime(1_000);
+    expect(state().sleepRemainingMs).toBe(1_000);
+    player.emitPosition(0, 50_050);
+    vi.advanceTimersByTime(1_000);
+    expect(player.pauseCalls).toBe(1);
+    expect(state()).toMatchObject({ sleep: null, sleepRemainingMs: null });
+    expect(state().sleepsAtScene).toBeUndefined();
+  });
+
+  it('a timer of minutes ends by the clock where the scene goes on for long, and where nobody wants to wait', async () => {
+    for (const [scenes, waitsForScene] of [[[0, 16_000 + 11 * 60_000], true], [[0, 50_000], false]] as const) {
+      const { controller, player } = makeController({ waitsForScene: () => waitsForScene });
+      await controller.open(makeBook(), makeEntry());
+      controller.setScenes(makeBook().id, scenes);
+      await controller.togglePlay();
+      controller.setSleepTimer({ kind: 'minutes', minutes: 1 });
+      player.emitPosition(0, 16_000);
+      vi.advanceTimersByTime(60_000);
+      expect(player.pauseCalls).toBe(1);
+    }
   });
 
   it('at bedtime a timer starts by itself while it plays, also after the last one', async () => {
