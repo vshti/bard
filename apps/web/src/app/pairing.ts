@@ -6,7 +6,7 @@
  */
 import { get, readonly, writable, type Readable } from 'svelte/store';
 import { NO_PAIRS, wantedPair, type AllPairs } from '../core/pairing/pairs';
-import { tableKeyOf } from '../core/pairing/table';
+import { pathStart, tableKeyOf } from '../core/pairing/table';
 import type { Narration } from '../core/reading/narration';
 import { isHeard } from '../core/reading/units';
 import type { IndexEntry } from '../core/library/index';
@@ -14,7 +14,7 @@ import { isReset, listenedAtOf, timeOf, type Bookmark, type ProgressRecord } fro
 import { bookMsAt, findPlace, partsOfEntry, type FilePlace } from '../core/sync/place';
 import type { PairStore } from '../core/sync/pairStore';
 import type { SyncEngine } from '../core/sync/syncEngine';
-import type { Book, Library } from '../core/types';
+import { isEbook, type Book, type Library } from '../core/types';
 import type { ShownBooks } from './shownBooks';
 import type { Spoken } from './spoken';
 import { UnreadableError, type OtherVoice, type Reading } from './reading';
@@ -65,7 +65,7 @@ export interface PairingDeps {
   progress: Readable<Record<string, ProgressRecord>>;
   spoken: Pick<Spoken, 'wholeOf' | 'books' | 'sync'>;
   reading: () => Reading;
-  sync: Pick<SyncEngine, 'save' | 'loadBookmarks' | 'saveBookmarks'>;
+  sync: Pick<SyncEngine, 'save' | 'setFinished' | 'loadBookmarks' | 'saveBookmarks'>;
   /** The audiobook's files as they are measured. */
   entryOf(book: Book): Promise<IndexEntry>;
   hasDrive(): boolean;
@@ -73,6 +73,8 @@ export interface PairingDeps {
   current(): { bookId: string; playing: boolean } | null;
   /** Pauses, and resolves once its place is stored. */
   rest(): Promise<void>;
+  /** The paused book in the player goes there. */
+  goTo(place: FilePlace): Promise<unknown>;
   /** In place of the one in the player. */
   open(book: Book): Promise<unknown>;
   /** They are one book now. */
@@ -178,15 +180,37 @@ export function createPairing(deps: PairingDeps): Pairing {
     const entry = books.rawEntry(audioId);
     const was = laterThan(audioId, ebookId);
     const place = entry && was && inEbook(n, entry, was);
-    if (place) await put(ebookId, was, place);
+    if (!place) return;
+    await put(ebookId, was, place);
+    // Or the player would go on from where it stands, and store that over it.
+    if (deps.current()?.bookId === ebookId) await deps.goTo(place);
   }
-  async function giveBack(ebookId: string, audioId: string, n: Narration): Promise<void> {
+  /** What was heard is at a file of the audiobook: that is known without the ebook, too. */
+  function whereHeard(entry: IndexEntry, p: ProgressRecord): FilePlace | null {
+    const { parts } = partsOfEntry(entry);
+    const index = parts.findIndex((part) => p.partFileId !== undefined && p.partFileId.includes(`!${pathStart(part.fileId)}`));
+    const partOffsetMs = p.partOffsetMs ?? 0;
+    return index < 0 ? null : { partFileId: parts[index]!.fileId, partOffsetMs, bookPositionMs: bookMsAt(index, partOffsetMs, parts) };
+  }
+  /** `n` null: the ebook isn't at hand. `isGone`: for good, and what was only marked there counts for nothing any more. */
+  async function giveBack(ebookId: string, audioId: string, n: Narration | null, isGone = false): Promise<void> {
     const entry = books.rawEntry(audioId);
+    const [now, mine] = [get(progress)[ebookId], get(progress)[audioId]];
+    if (!entry || !now) return;
+    const isLater = !mine || timeOf(listenedAtOf(now)) > timeOf(listenedAtOf(mine));
+    if (isReset(now)) {
+      if (mine && isLater) await put(audioId, now, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 });
+      return;
+    }
     const was = laterThan(ebookId, audioId);
     // A page after the last spoken word is nowhere in the audiobook.
-    if (!entry || !was || (!was.finished && n.parts.over?.(was))) return;
-    const place = inAudiobook(n, entry, was as FilePlace);
-    if (place) await put(audioId, was, place);
+    const place = was && (was.finished || !n?.parts.over?.(was)) ? (n ? inAudiobook(n, entry, was as FilePlace) : whereHeard(entry, was)) : null;
+    if (place) return put(audioId, was!, place);
+    // It was only marked, and nothing heard or read since.
+    if (!isGone && now.finished !== (mine?.finished ?? false)) {
+      carrying.add(audioId);
+      await sync.setFinished(audioId, now.finished, entry.parts[0]?.fileId).finally(() => carrying.delete(audioId));
+    }
   }
   async function copyMarks(from: string, to: string, moved: (b: Bookmark) => FilePlace | null): Promise<void> {
     const marks = (await sync.loadBookmarks(from)).filter((b) => !b.deleted);
@@ -213,11 +237,12 @@ export function createPairing(deps: PairingDeps): Pairing {
       // Before the text of the whole ebook is read.
       const text = await spoken.wholeOf(audioId).catch(() => undefined);
       if (!text) return void steps.set(ebookId, text === null ? 'text' : 'offline');
-    } else if (!laterThan(audioId, ebookId)) return;
+    } else if (!laterThan(audioId, ebookId) || deps.reading().isOpen(ebookId)) return;
     // It goes on where it is: the place comes along once it stops.
     const inPlayer = deps.current();
     const isHere = inPlayer?.bookId === audioId;
     if (isHere && inPlayer.playing) return void steps.set(ebookId, 'finding');
+    if (inPlayer?.bookId === ebookId && inPlayer.playing) return;
     steps.set(ebookId, 'finding');
     show();
     trying = { ebookId, audioId };
@@ -228,8 +253,11 @@ export function createPairing(deps: PairingDeps): Pairing {
         if (deps.current()!.playing) return;
         await deps.rest();
       }
+      if (deps.current()?.bookId === ebookId && deps.current()!.playing) return;
       await takeAlong(ebookId, audioId, n);
       if (isNew) {
+        // `Reading` may have known it from when the two were one book before, and then it says nothing.
+        books.setNarration(ebookId, { parts: n.parts.parts, chapters: n.chapters });
         const entry = books.rawEntry(audioId)!;
         await copyMarks(audioId, ebookId, (b) => inEbook(n, entry, b));
         await settle(ebookId, audioId, key, 'ready');
@@ -250,6 +278,14 @@ export function createPairing(deps: PairingDeps): Pairing {
     if (isHere && deps.current()?.bookId === audioId) await deps.open(ebook);
   }
 
+  /** The ebook is gone, and the audiobook is a book of its own again: what was heard of the two counts for it. */
+  async function left(ebookId: string): Promise<void> {
+    const pair = all.books[ebookId]!;
+    const raw = books.rawLibrary();
+    const audiobook = raw?.books[pair.to ?? ''];
+    if (pair.done?.is === 'ready' && audiobook && !isEbook(audiobook) && !raw!.books[ebookId]) await giveBack(ebookId, audiobook.id, null, true);
+  }
+
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | null = null;
   let again = false;
@@ -268,7 +304,8 @@ export function createPairing(deps: PairingDeps): Pairing {
         again = false;
         for (const ebookId of Object.keys(all.books)) {
           const audioId = wanted(ebookId);
-          if (audioId !== null && !stopped) await inTurn(() => look(ebookId, audioId)).catch((err: unknown) => console.warn('bard: could not look at a pair:', err));
+          if (audioId === null) await inTurn(() => left(ebookId)).catch((err: unknown) => console.warn('bard: could not give a place back:', err));
+          else if (!stopped) await inTurn(() => look(ebookId, audioId)).catch((err: unknown) => console.warn('bard: could not look at a pair:', err));
         }
         show();
       }
@@ -328,11 +365,11 @@ export function createPairing(deps: PairingDeps): Pairing {
         if (audioId === undefined) return apart(ebookId);
         const isHere = deps.current()?.bookId === ebookId;
         if (isHere) await deps.rest();
-        // Without the two at hand, each keeps the place it has.
+        // Without the two at hand, only what was heard is known in the audiobook, and not what was read.
         const n = await deps.reading().narrationOf(ebookId).catch(() => null);
         const entry = books.rawEntry(audioId);
+        await giveBack(ebookId, audioId, n);
         if (n && entry) {
-          await giveBack(ebookId, audioId, n);
           await copyMarks(ebookId, audioId, (b) => (isHeard(b) ? inAudiobook(n, entry, b as FilePlace) : null));
         }
         await apart(ebookId);

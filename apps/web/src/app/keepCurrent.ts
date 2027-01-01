@@ -94,6 +94,13 @@ export function createKeepCurrent(deps: {
 
   /** Finished, here or elsewhere: it goes, if Bard brought it. */
   async function tidy(): Promise<void> {
+    // One book with an ebook by now: that is what gets finished.
+    for (const [ebook, audio] of get(pairedBooks)) {
+      const what = asked[audio];
+      if (!what) continue;
+      forget(audio);
+      asked[ebook] ??= what;
+    }
     for (const [id, what] of Object.entries(asked)) {
       const rec = get(progressByBook)[id];
       if (rec?.finished) {

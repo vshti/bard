@@ -270,7 +270,7 @@ async function forget(id: string): Promise<void> {
       </section>
     {:else if played}
       {#each cont ? shelves.slice(1) : shelves as shelf (shelf.id)}<HomeShelf {shelf} />{/each}
-      <p class="notice home-links"><a href="#/what-next">What next? <Icon name="chevron-right" size={14} /></a>{#if $upNextBooks.length === 0}<a href="#/up-next">Up next <Icon name="chevron-right" size={14} /></a>{/if}<a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
+      <p class="link-pills"><a href="#/what-next">What next? <Icon name="chevron-right" size={14} /></a>{#if $upNextBooks.length === 0}<a href="#/up-next">Up next <Icon name="chevron-right" size={14} /></a>{/if}<a href="#/library">All books <Icon name="chevron-right" size={14} /></a></p>
     {:else}
       {#if !isHome}<LibraryHead current="books" title={mode === 'finished' ? 'Finished' : 'Library'} />{/if}
       <div class="search-row">

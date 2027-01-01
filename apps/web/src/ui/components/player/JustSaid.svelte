@@ -158,7 +158,7 @@
 </script>
 
 {#if text}
-  <input class="said-search" type="search" aria-label="Search for a spoken line" placeholder="Search for a spoken line" autocomplete="off" spellcheck="false" enterkeyhint="search" bind:value={query} />
+  <input class="said-search" data-waits type="search" aria-label="Search for a spoken line" placeholder="Search for a spoken line" autocomplete="off" spellcheck="false" enterkeyhint="search" bind:value={query} />
 {/if}
 {#if text && searches}
   <p class="sheet-note" role="status">{hits.length === 0 ? `Nothing found${$written?.whole ? '' : ' in what is written down so far'}. Invented names can be misspelt.` : hits.length >= MOST_FOUND ? `The first ${MOST_FOUND} are shown` : hits.length === 1 ? '1 place' : `${hits.length} places`}</p>

@@ -41,10 +41,8 @@
     <div class="edge-row">
       <span class="edge-name">{name}</span>
       <span class="edge-length">{edges[which] > 0 ? `Skips ${formatClock(edges[which])}` : 'Plays'}</span>
-      {#if edges[which] > 0}
-        <button class="speed-step" aria-label={`${name}: 5 seconds less`} onclick={() => void set({ [which]: edges[which] - STEP_MS })}>−</button>
-        <button class="speed-step" aria-label={`${name}: 5 seconds more`} onclick={() => void set({ [which]: edges[which] + STEP_MS })}>+</button>
-      {/if}
+      <button class="speed-step" aria-label={`${name}: 5 seconds less`} disabled={edges[which] <= 0} onclick={() => void set({ [which]: edges[which] - STEP_MS })}>−</button>
+      <button class="speed-step" aria-label={`${name}: 5 seconds more`} onclick={() => void set({ [which]: edges[which] + STEP_MS })}>+</button>
     </div>
     {#if isNear(which) || edges[which] > 0}
       <div class="sheet-actions">
@@ -59,9 +57,9 @@
 
 {#if st && book}
   <div class="edges">
-    {@render edge('openingMs', 'Opening', 'The story starts here', 'Go to where the story starts, and set it here.')}
+    {@render edge('openingMs', 'Opening', 'The story starts here', 'Set it with − and +. Or listen to where the story starts, then open this again.')}
     {#if isMeasured}
-      {@render edge('creditsMs', 'Credits', 'The credits start here', 'Go to where the credits start, and set it here.')}
+      {@render edge('creditsMs', 'Credits', 'The credits start here', 'Set it with − and +. Or go to where the credits start, then open this again.')}
     {/if}
   </div>
   <p class="sheet-note">{series ? `For all audiobooks in ${series}` : 'For this book'}. A part you go to yourself still plays.</p>

@@ -23,6 +23,9 @@ export const isWide: Readable<boolean> = readableMq(WIDE_QUERY);
 /** The screen is held upright, or the window is higher than wide. */
 export const isUpright: Readable<boolean> = readableMq('(orientation: portrait)');
 
+/** A phone on its side, or as low a window: the player's controls stand beside the cover. As in app.css. */
+export const isLow: Readable<boolean> = readableMq('(orientation: landscape) and (min-width: 540px) and (max-height: 500px)');
+
 /** The search from anywhere is open (`SearchPanel`). */
 export const searchOpen: Writable<boolean> = writable(false);
 

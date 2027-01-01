@@ -592,9 +592,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       await controller.pausePlaying();
       await controller.savesDone();
     },
+    goTo: (place) => controller.seekPlace(place).then(() => controller.savesDone()),
     open: (book) => ctx.openBook(book),
-    onPaired: (ebook, audiobook) => {
-      if (downloads.isDownloaded(audiobook.id)) void downloads.download(ebook, { narration: true, byItself: true }).catch(() => {});
+    onPaired: (_ebook, audiobook) => {
       if (get(upNextList).books[audiobook.id]) void upNext.change((all, now) => dropUpNext(all, [audiobook.id], now)).catch(() => {});
     },
   });
@@ -895,6 +895,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       trees: async () => (await scanner.cached(ctx.getRootIds())).trees,
       refresh: () => ctx.refreshLibrary(),
       onRemoved: async (bookId) => {
+        // Its audiobook stays, with the place and the download.
+        if (books.voiceOf(bookId) !== undefined) await ctx.pairing.part(bookId).catch(() => {});
         if (ctx.controller.currentBookId === bookId) await ctx.controller.pausePlaying().catch(() => {});
         if (get(downloadedIds).has(bookId)) await ctx.downloads.remove(bookId);
       },

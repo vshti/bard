@@ -18,3 +18,6 @@ export async function returnFocus(): Promise<void> {
   page.addEventListener('blur', () => page.removeAttribute('tabindex'), { once: true });
   page.focus({ preventScroll: true });
 }
+
+/** A field that is not what its sheet is opened for: on a touch screen the keyboard only comes once it is tapped. */
+export const waits = (el: HTMLElement): boolean => el.hasAttribute('data-waits') && !!window.matchMedia?.('(pointer: coarse)').matches;
