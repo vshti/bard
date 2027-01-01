@@ -52,7 +52,7 @@ class BardView extends WatchUi.View {
     if (_remote.trouble == Remote.NO_PHONE) {
       says(dc, "No phone", "Your watch isn't connected to your phone.");
     } else if (_remote.trouble == Remote.NO_BARD) {
-      says(dc, "No answer", "Open Bard on your phone. In Settings, turn on the Garmin watch.");
+      says(dc, "No answer", "Open Bard on your phone. Is the watch turned on in its Settings?");
     } else if (code != null) {
       says(dc, code, "In Bard on your phone, open Settings and allow this code.");
     } else if (!_remote.isKnown()) {
@@ -70,7 +70,11 @@ class BardView extends WatchUi.View {
     dc.setColor(GOLD, Graphics.COLOR_TRANSPARENT);
     dc.drawText(w / 2, w * 0.3, Graphics.FONT_MEDIUM, title, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-    lines(dc, text, Graphics.FONT_TINY, w * 0.53, w * 0.76, w * 0.36);
+    lines(dc, text, Graphics.FONT_TINY, w * 0.57, w * 0.78, w * 0.42);
+    if (_remote.trouble != null) {
+      dc.setColor(DIM, Graphics.COLOR_TRANSPARENT);
+      dc.drawText(w / 2, w * 0.87, Graphics.FONT_XTINY, _remote.status().toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
   }
 
   //! As many lines as fit, around the height `y`.

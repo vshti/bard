@@ -64,7 +64,7 @@ function itTellsWhatTheAnswerIs(logger as Logger) as Boolean {
   Test.assert(remote.hears({ "v" => 1, "ask" => "4821" }, 0));
   Test.assertEqual(remote.code as String, "4821");
   Test.assert(!remote.hasBook());
-  remote.fails(Remote.NO_PHONE);
+  remote.fails(Remote.NO_PHONE, -104);
   var book = aBook();
   book["m"] = 1;
   Test.assert(remote.hears(book, 0));

@@ -16,6 +16,7 @@ class Remote {
   //! The code that Bard shows too, while it waits to be let in.
   var code as String? = null;
   var trouble as Trouble? = null;
+  private var _status as Number = 0;
   private var _said as Dictionary? = null;
   private var _saidAt as Number = 0;
   private var _note as String? = null;
@@ -56,8 +57,14 @@ class Remote {
   }
 
   //! The phone, or Bard on it, didn't answer.
-  function fails(what as Trouble) as Void {
+  function fails(what as Trouble, status as Number) as Void {
     trouble = what;
+    _status = status;
+  }
+
+  //! Garmin's number for it, small on the screen: it tells more than the words.
+  function status() as Number {
+    return _status;
   }
 
   function notes(text as String, now as Number) as Void {

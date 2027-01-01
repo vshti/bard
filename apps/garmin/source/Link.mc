@@ -107,8 +107,9 @@ class Link {
     _isAsking = false;
     var now = System.getTimer();
     if (status != 200) {
+      System.println("no answer: " + status);
       _queue.clear(); // pressed for something that isn't so any more
-      _remote.fails(status == Communications.BLE_CONNECTION_UNAVAILABLE ? Remote.NO_PHONE : Remote.NO_BARD);
+      _remote.fails(status == Communications.BLE_CONNECTION_UNAVAILABLE ? Remote.NO_PHONE : Remote.NO_BARD, status);
       _nextAt = now + WAITS_MS;
     } else if (!_queue.isEmpty()) {
       // What was pressed meanwhile is not in this answer.
@@ -117,7 +118,8 @@ class Link {
       return;
     } else {
       if (!_remote.hears(said, now)) {
-        _remote.fails(Remote.NO_BARD);
+        System.println(said);
+        _remote.fails(Remote.NO_BARD, status);
       }
       _nextAt = now + (_remote.code != null ? WAITS_MS : _remote.wantsSound() != _remote.hasSound() ? SOON_MS : LOOK_MS);
     }

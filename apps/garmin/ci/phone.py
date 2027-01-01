@@ -7,6 +7,8 @@ says, log = sys.argv[1:3]
 
 
 class Bard(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
     def do_POST(self):
         ask = self.rfile.read(int(self.headers["Content-Length"])).decode()
         with open(log, "a") as f:
@@ -15,6 +17,7 @@ class Bard(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
