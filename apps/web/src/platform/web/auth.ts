@@ -61,7 +61,6 @@ function randomVerifier(length: number): string {
 }
 
 export class WebPkceAuth implements Auth {
-  readonly needsCredentials = true;
   private current: AuthState = 'no-credentials';
   private readonly fetchFn: typeof fetch;
   private readonly listeners = new Set<(s: AuthState) => void>();

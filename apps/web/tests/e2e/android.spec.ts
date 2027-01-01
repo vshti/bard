@@ -13,7 +13,7 @@ declare const phone: PagePhone;
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
   'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'mayWrite', 'putHandoff', 'putProgress',
-  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys', 'screenLight', 'setScreenLight',
+  'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'setGoogleKey', 'googleKey', 'openSignInAgain', 'giveUpSignIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys', 'screenLight', 'setScreenLight',
   'along', 'setTells', 'callPhone', 'leavePhone', 'askPhone', 'allowPaired', 'openAndroid', 'putLastBooks', 'addPlayButton', 'version', 'checkUpdate', 'loadUpdate', 'installUpdate', 'sharedFiles', 'readShared', 'dropShared',
 ];
 
@@ -61,15 +61,31 @@ const back = (page: Page): Promise<void> => page.evaluate(() => phone.bard.back(
 const timesLeft = (page: Page): Promise<number> => page.evaluate(() => phone.bard.calls.filter((c) => c === 'leaveScreen').length);
 const playPause = (page: Page) => page.locator('.ctl-play');
 
-test('the first start: sign in, choose the folder, no key', async ({ page }) => {
+test('the first start: the key, the sign-in, the folder', async ({ page }) => {
   await installPhone(page, false);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByText('Step 1 of 3')).toBeVisible();
-  await expect(page.getByText(/key|redirect|Client ID/i)).toHaveCount(0);
+  await expect(page.getByText('Step 1 of 4')).toBeVisible();
+  await expect(page.getByText(/redirect|origin/i)).toHaveCount(0);
+  await page.getByLabel('Client ID').fill('12-abc.apps.googleusercontent.com GOCSPX-a-made-up-secret');
+  await expect(page.getByLabel('Client secret')).toHaveValue('GOCSPX-a-made-up-secret');
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Sign in with Google' }).click();
-  await expect(page.getByText('Step 2 of 3')).toBeVisible();
+  await expect(page.getByText('Step 3 of 4')).toBeVisible();
   await chooseFolder(page);
+});
+
+test('signed in as before 2027: Bard goes on, and asks for a key that can be added there', async ({ page }) => {
+  await gotoLibrary(page);
+  await page.evaluate(() => sessionStorage.setItem('old', 'true'));
+  await page.goto('/');
+  await expect(page.getByText('Bard now signs in with your own Google key')).toBeVisible();
+  await page.getByRole('button', { name: 'Add key' }).click();
+  await expect(page.getByText('Step 1 of 2')).toBeVisible();
+  await page.getByLabel('Client ID').fill('12-abc.apps.googleusercontent.com GOCSPX-a-made-up-secret');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page.getByRole('button', { name: 'Resume' }).or(page.getByRole('button', { name: /^The Lantern Road,/ })).first()).toBeVisible();
+  await expect(page.getByText('your own Google key')).toHaveCount(0);
 });
 
 test('Bard reaches the edges of the screen, and nothing to press or read lies under Android’s bars', async ({ page }) => {

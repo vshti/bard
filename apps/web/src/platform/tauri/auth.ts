@@ -1,8 +1,9 @@
 import { AuthExpiredError } from '../../core/drive/driveClient';
 import type { Auth, AuthState, Credentials } from '../types';
+import { joinKey } from '../keyText';
 import type { Shell } from './bridge';
 
-type Calls = Pick<Shell, 'account' | 'setKey' | 'signIn' | 'signOut' | 'token'>;
+type Calls = Pick<Shell, 'account' | 'setKey' | 'googleKey' | 'signIn' | 'openSignInAgain' | 'giveUpSignIn' | 'signOut' | 'token'>;
 
 /**
  * Plan 2.1: the user's own Google key, of the type "Desktop app". The Rust part has the key and the sign-in, in the
@@ -11,7 +12,10 @@ type Calls = Pick<Shell, 'account' | 'setKey' | 'signIn' | 'signOut' | 'token'>;
  * As on Android, signing in and out starts the page anew: nothing read for one account is used for another.
  */
 export class DesktopAuth implements Auth {
-  readonly needsCredentials = true;
+  readonly inBrowser = {
+    openAgain: () => void this.shell.openSignInAgain().catch(() => {}),
+    giveUp: () => void this.shell.giveUpSignIn().catch(() => {}),
+  };
   private current: AuthState = 'no-credentials';
   private key: string | null = null;
   private adds = false;
@@ -76,6 +80,10 @@ export class DesktopAuth implements Auth {
     }
     if (this.current !== 'signed-in') await this.reload();
     return this.had;
+  }
+
+  async keyText(): Promise<string | null> {
+    return joinKey(await this.shell.googleKey());
   }
 
   async clientIdSuffix(): Promise<string | null> {

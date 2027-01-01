@@ -18,7 +18,8 @@ let end: { yes: () => void; no: (why: string) => void };
 const makeCtx = (state: string) => ({
   auth: {
     state: () => state,
-    needsCredentials: true,
+    inBrowser: { openAgain: vi.fn(), giveUp: vi.fn(() => end.no('given_up')) },
+    keyText: vi.fn(async () => 'my-id my-secret'),
     clientIdSuffix: async () => 'abc',
     setCredentials: vi.fn(),
     signIn: vi.fn(() => new Promise<void>((yes, no) => (end = { yes, no: (why) => no(new Error(why)) }))),
@@ -29,7 +30,7 @@ const makeCtx = (state: string) => ({
   drive: { listChildren: vi.fn(async () => []) },
   getRootId: () => null,
   downloads: { usage: async () => ({ perBook: {}, totalBytes: 0, quotaBytes: null }) },
-  desktop: { downloadsFolder: async () => ({ path: 'C:\\Books', left: 0 }), chooseDownloadsFolder: vi.fn(async () => ({ path: 'D:\\Bard books', left: 0 })), openSignInAgain: vi.fn(), giveUpSignIn: vi.fn(() => end.no('given_up')), beforeQuit: vi.fn() },
+  desktop: { downloadsFolder: async () => ({ path: 'C:\\Books', left: 0 }), chooseDownloadsFolder: vi.fn(async () => ({ path: 'D:\\Bard books', left: 0 })), beforeQuit: vi.fn() },
 });
 
 beforeEach(() => {
@@ -57,7 +58,7 @@ it('while the browser has the sign-in, it says so and can open it again', async 
   expect(await screen.findByText('Finish signing in in your browser')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Back/ })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Open the browser again' }));
-  expect(ctx.desktop.openSignInAgain).toHaveBeenCalledOnce();
+  expect(ctx.auth.inBrowser.openAgain).toHaveBeenCalledOnce();
 });
 
 it('stopping it goes back without an error; one that fails says why', async () => {
@@ -70,6 +71,21 @@ it('stopping it goes back without an error; one that fails says why', async () =
   await fireEvent.click(again);
   end.no('missing_permission');
   await vi.waitFor(() => expect(get(signInError)?.message).toContain('every permission'));
+});
+
+it('copies the key for another device, and says when it could not', async () => {
+  const ctx = makeCtx('signed-in');
+  h.ctx = ctx;
+  const writeText = vi.fn(async (_: string) => {});
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+  render(SettingsScreen);
+  await fireEvent.click(await screen.findByRole('button', { name: 'Copy key' }));
+  await screen.findByText(/^Copied\. Paste it/);
+  expect(writeText).toHaveBeenCalledWith('my-id my-secret');
+  writeText.mockRejectedValueOnce(new Error('no'));
+  await fireEvent.click(screen.getByRole('button', { name: 'Copy key' }));
+  await screen.findByText(/couldn't copy it/);
+  expect(document.body.textContent).not.toContain('my-secret');
 });
 
 it('the settings say nothing of iPhones', () => {

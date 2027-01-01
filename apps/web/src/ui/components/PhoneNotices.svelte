@@ -8,6 +8,7 @@
     controllerState,
     getAppContext,
     library,
+    oldSignIn,
     openAndShow,
     openFailed,
     placeAway,
@@ -19,12 +20,18 @@
     type Book,
   } from '../stores/app';
   import type { PlayerTrouble } from '../../platform/types';
+  import { putOff, untilLater } from '../askKey';
 
   interface Notice {
     text: string;
     button?: string;
     act?: () => unknown;
+    /** It can wait. */
+    later?: () => void;
   }
+
+  /** In Setup, which says the same itself. */
+  let { alone = false }: { alone?: boolean } = $props();
 
   const ctx = getAppContext;
   const st = $derived($controllerState);
@@ -64,8 +71,21 @@
     if ($placeUnsaved && failed?.unsavedIn === undefined) return unsaved; // the others say that it is saved
     // The newest first: `openFailed` is taken back when something stops the open book after that tap.
     if (failed) return notOpened(failed.book, failed.unsavedIn);
-    return (stuck ? notOpened(stuck) : troubleOf($playerTrouble)) ?? ($placeHeld ? held($placeHeld) : null);
+    return (stuck ? notOpened(stuck) : troubleOf($playerTrouble)) ?? ($placeHeld ? held($placeHeld) : null) ?? (asksKey ? ownKey : null);
   });
+
+  /** Android before 2027: signed in without a key of their own. */
+  let isLater = $state(untilLater());
+  const asksKey = $derived(!isLater && !alone && $authState === 'signed-in' && $oldSignIn);
+  const ownKey: Notice = {
+    text: 'Bard now signs in with your own Google key. Add it once on this device; your books, places and downloads stay.',
+    button: 'Add key',
+    act: () => (location.hash = '#/setup/key'),
+    later: () => {
+      putOff();
+      isLater = true;
+    },
+  };
 
   const unsaved: Notice = {
     text: "Bard can't save your place on this device, so it may be lost when you close Bard. If the device is full, free some space, then try again.",
@@ -116,6 +136,7 @@
     <div class="banner" role="alert">
       {notice.text}
       {#if notice.button}<button class="primary" onclick={() => void notice.act?.()}>{notice.button}</button>{/if}
+      {#if notice.later}<button onclick={notice.later}>Later</button>{/if}
     </div>
   {/key}
 {/if}

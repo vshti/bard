@@ -254,6 +254,12 @@ pub fn account(shell: Kept<'_, Shell>) -> Account {
     Account { state: shell.tokens.state(), key, adds: shell.tokens.may_add() }
 }
 
+/// For the listener's other devices, when they ask for it.
+#[tauri::command]
+pub fn google_key(shell: Kept<'_, Shell>) -> Option<Key> {
+    shell.tokens.key()
+}
+
 #[tauri::command]
 pub async fn set_key(shell: Kept<'_, Shell>, id: String, secret: String) -> Result<(), String> {
     give_up_sign_in(shell.clone());

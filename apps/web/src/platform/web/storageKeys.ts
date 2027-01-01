@@ -78,3 +78,6 @@ export const LIBRARY_SORT_KEY = 'bard-library-sort';
 export const SLIDE_BRIGHTNESS_KEY = 'bard-slide-brightness';
 /** sessionStorage: the listener allows Bard to add books, and is on the way through Google's page. */
 export const ADDING_KEY = 'bard-adding';
+
+/** localStorage: when Bard for Android may ask again for the listener's own Google key. */
+export const ASK_KEY_AFTER_KEY = 'bard-ask-key-after';

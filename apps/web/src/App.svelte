@@ -255,9 +255,9 @@ async function boot(): Promise<void> {
 function applyGuard(): boolean {
   const ctx = getAppContext();
   if (!ctx) return false;
-  const { downloads, ownKey } = get(platformHas);
+  const { downloads } = get(platformHas);
   const target =
-    guardRedirect(get(authState), !!ctx.getRootId(), route, ownKey) ??
+    guardRedirect(get(authState), !!ctx.getRootId(), route) ??
     (route.name === 'downloads' && !downloads ? '#/' : null);
   if (target) location.hash = target;
   return target !== null;
@@ -338,7 +338,7 @@ $effect(() => {
         </div>
       {/if}
 
-      <PhoneNotices />
+      <PhoneNotices {alone} />
       <ListenNotice />
       {#if !booting && !alone && getAppContext()?.hardcover}<HardcoverQuestion hardcover={getAppContext()!.hardcover!} />{/if}
 

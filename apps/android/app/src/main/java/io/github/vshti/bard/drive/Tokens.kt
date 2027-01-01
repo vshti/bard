@@ -36,13 +36,16 @@ fun reasonOf(e: Exception): String = if (e is GoogleFailure) e.reason else e.jav
 suspend fun <R : Any> withLimit(call: suspend () -> R): R =
     withTimeoutOrNull(TIMEOUT_MS) { call() } ?: throw GoogleFailure("timeout")
 
-/** The two calls to Google; a failed one throws, [GoogleFailure] when the reason is known. */
+/** The calls to Google; a failed one throws, [GoogleFailure] when the reason is known. */
 interface Google {
     /** [adds]: with [ADD_SCOPE]. */
     suspend fun authorize(adds: Boolean): Grant
 
     /** Makes Google forget [token], so that the next [authorize] brings a new one. */
     suspend fun clear(token: String)
+
+    /** The listener signs out: drops what this device has of the sign-in. */
+    suspend fun forget() {}
 }
 
 /** Remembers across restarts that the listener signed out. True as well before the first sign-in. */
@@ -81,7 +84,7 @@ class Tokens(
 
     val mayAdd: Boolean get() = mark.adds && !mark.signedOut
 
-    /** Call when the listener has given access on Google's screen; [adds] when [ADD_SCOPE] is part of it. */
+    /** Call when the listener has given access on Google's page; [adds] when [ADD_SCOPE] is part of it. */
     fun signedIn(adds: Boolean) {
         mark.adds = adds
         mark.signedOut = false
@@ -96,6 +99,7 @@ class Tokens(
         mark.adds = false
         oneAtATime.withLock {
             current?.let { attempt { google.clear(it); TokenResult.NeedsUi } }
+            attempt { google.forget(); TokenResult.NeedsUi }
             current = null
             refreshedAtMs = null
         }

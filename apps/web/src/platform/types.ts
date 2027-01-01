@@ -38,7 +38,7 @@ export interface SecretStore {
   write(secret: string | null): Promise<void>;
 }
 
-/** Google Web client pair (Task 10). Stored in the auth database, never in a URL. */
+/** The user's own OAuth client (Task 10), entered in Setup. Stored where the device keeps secrets, never in a URL. */
 export interface Credentials {
   clientId: string;
   clientSecret: string;
@@ -66,8 +66,12 @@ export interface Auth extends TokenProvider {
   clientIdSuffix(): Promise<string | null>;
   /** Reads the stored sign-in again; subscribers hear of a change. */
   reload(): Promise<void>;
-  /** True where the user brings their own OAuth client, entered in Setup. */
-  readonly needsCredentials: boolean;
+  /** Where `signIn` goes on in the user's browser while the app waits for it: the browser again, or an end to that, and `signIn` rejects. */
+  readonly inBrowser?: { openAgain(): void; giveUp(): void };
+  /** Signed in as Bard for Android did before 2027, with a key that came with the app. That goes on until `signIn` with their own. */
+  isOldWay?(): boolean;
+  /** The key as one text, for Setup on another device that takes the same one (`splitKey`). */
+  keyText?(): Promise<string | null>;
 }
 
 /** One media part of a book, addressed by its Drive file id (Task 12). */
@@ -341,10 +345,6 @@ export interface DownloadsFolder {
 
 /** Plan 2.1: what only an app in a window of its own has (Windows). */
 export interface Desktop {
-  /** While `signIn` waits for the browser. */
-  openSignInAgain(): void;
-  /** `signIn` then rejects. */
-  giveUpSignIn(): void;
   /** Where downloads lie on this computer. */
   downloadsFolder(): Promise<DownloadsFolder>;
   /** Asks the listener for another one. Resolves with where they lie then. */

@@ -94,8 +94,6 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     narrationSources: (epub, audio) => narrationSources(epub, audio, SOUND),
     appUpdates: { version: () => shell.version(), check: () => shell.checkUpdate(), load: (came) => shell.loadUpdate(came), install: () => shell.installUpdate() },
     desktop: {
-      openSignInAgain: () => void shell.openSignInAgain().catch(() => {}),
-      giveUpSignIn: () => void shell.giveUpSignIn().catch(() => {}),
       downloadsFolder: () => shell.downloadsFolder(),
       chooseDownloadsFolder: () => shell.chooseDownloadsFolder(),
       actOnWindow: (act) => void shell.actOnWindow(act).catch(() => {}),

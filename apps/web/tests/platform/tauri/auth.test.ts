@@ -16,7 +16,7 @@ beforeEach(() => {
 test('knows from the Rust part who is signed in, and shows only the end of the key', async () => {
   const heard: string[] = [];
   auth.subscribe((s) => heard.push(s));
-  expect([auth.needsCredentials, auth.state()]).toEqual([true, 'no-credentials']);
+  expect(auth.state()).toBe('no-credentials');
   await auth.reload();
   await auth.reload();
   expect(heard).toEqual(['signed-in']);

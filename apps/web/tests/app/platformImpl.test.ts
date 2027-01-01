@@ -69,6 +69,5 @@ it('an app without a service worker opens a book without waiting for one', async
 it('the web platform asks for credentials and can download', async () => {
   const drive = new FakeDrive();
   const { ctx } = await bootTestApp({ drive, platform: webPlatform });
-  expect(ctx.auth.needsCredentials).toBe(true);
   expect(ctx.downloads.available).toBe(true);
 });

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Plan 3.1 Task 11: the screens on a platform without a key of one's own or a sound to draw, and with downloads made by the phone (plan 3.2). The web's
+ * Plan 3.1 Task 11: the screens on a platform without a sound to draw, and with downloads made by the phone (plan 3.2). The web's
  * own are in the tests of each screen.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,7 @@ import LibraryScreen from '../../src/ui/screens/Library.svelte';
 import SettingsScreen from '../../src/ui/screens/Settings.svelte';
 import SetupScreen from '../../src/ui/screens/Setup.svelte';
 import { guardRedirect, parseRoute, setupStepFor } from '../../src/ui/router';
-import { DEFAULT_SETTINGS, WEB_FEATURES, authState, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
+import { DEFAULT_SETTINGS, WEB_FEATURES, authState, oldSignIn, downloadStates, library, platformHas, settings, type Book } from '../../src/ui/stores/app';
 import { updateReady } from '../../src/app/serviceWorker';
 import type { Along, DownloadStatus } from '../../src/platform/types';
 import { setEInk } from '../../src/ui/stores/eInk';
@@ -29,15 +29,15 @@ vi.mock('../../src/ui/stores/app', async (importOriginal) => {
   return { ...actual, startApp: vi.fn(async () => {}), getAppContext: () => h.ctx };
 });
 
-const ANDROID = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
+const ANDROID = { downloads: true, ebookSound: true, wave: false, phoneSettings: true };
 const WOK: Book = {
   id: 'wok', kind: 'folder', title: 'The Way of Kings', seriesId: null, seriesIndex: null, sidecars: {},
   parts: [{ fileId: 'f', name: 'a.m4b', ext: 'm4b', size: 9 }],
 };
 
-function makeCtx(state: string, rootId: string | null = null) {
+function makeCtx(state: string, rootId: string | null = null, old = false) {
   return {
-    auth: { state: () => state, signIn: vi.fn(async () => {}), needsCredentials: false, clientIdSuffix: async () => null },
+    auth: { state: () => state, signIn: vi.fn(async () => {}), setCredentials: vi.fn(async () => {}), isOldWay: () => old, inBrowser: { openAgain: vi.fn(), giveUp: vi.fn() }, clientIdSuffix: async () => null },
     drive: { listChildren: vi.fn(async () => [{ id: 'a', name: 'Audiobooks', isFolder: true, trashed: false }]) },
     local: { get: async () => undefined },
     services: { canMerge: () => false },
@@ -63,37 +63,75 @@ afterEach(() => {
   cleanup();
   platformHas.set(WEB_FEATURES);
   authState.set('no-credentials');
+  oldSignIn.set(false);
 });
 
-describe('the first run, with no key to enter', () => {
-  it('never goes to the key step or the guide', () => {
-    expect(guardRedirect('no-credentials', false, parseRoute('#/'), false)).toBe('#/setup/signin');
-    expect(guardRedirect('signed-out', false, parseRoute('#/guide'), false)).toBe('#/setup/signin');
-    expect(guardRedirect('signed-in', true, parseRoute('#/guide'), false)).toBe('#/');
-    expect(guardRedirect('signed-in', false, parseRoute('#/'), false)).toBe('#/setup/folder');
-    for (const state of ['no-credentials', 'signed-out', 'expired'] as const) {
-      expect([setupStepFor(state, false, undefined, false), setupStepFor(state, false, 'key', false)]).toEqual([2, 2]);
-    }
+describe('the first run, and the switch to a key of their own', () => {
+  const KEY = '12-abc.apps.googleusercontent.com GOCSPX-a-made-up-secret';
+  const paste = async (): Promise<void> => void (await fireEvent.input(await screen.findByLabelText('Client ID'), { target: { value: KEY } }));
+
+  it('begins with the key, also when somebody asks for the sign-in without one', () => {
+    for (const step of [undefined, 'key', 'signin'] as const) expect(setupStepFor('no-credentials', false, step)).toBe(1);
+    expect(guardRedirect('no-credentials', false, parseRoute('#/'))).toBe('#/setup/key');
+    expect(guardRedirect('no-credentials', false, parseRoute('#/guide'))).toBeNull();
   });
 
-  it('starts with the sign-in, says nothing of a key, and has no way back from it', async () => {
-    h.ctx = makeCtx('signed-out');
+  it('takes both halves of the key from one field, and goes on to the sign-in in the browser', async () => {
+    const ctx = makeCtx('no-credentials');
+    h.ctx = ctx;
     const { container } = render(SetupScreen);
-    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Back/ })).toBeNull();
-    expect(container.querySelectorAll('.steps span')).toHaveLength(3);
-    expect(container.querySelectorAll('.steps .on')).toHaveLength(1);
-    expect(container.textContent).not.toMatch(/key|redirect|Client ID|origin/i);
+    expect(await screen.findByText('Step 1 of 4')).toBeTruthy();
+    expect(container.textContent).toContain('Desktop app');
+    expect(container.textContent).not.toMatch(/redirect|origin/i);
+    await paste();
+    expect([screen.getByLabelText<HTMLInputElement>('Client ID').value, screen.getByLabelText<HTMLInputElement>('Client secret').value]).toEqual(KEY.split(' '));
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(ctx.auth.setCredentials).toHaveBeenCalledWith({ clientId: KEY.split(' ')[0], clientSecret: KEY.split(' ')[1] });
+    ctx.auth.signIn.mockReturnValue(new Promise(() => {}));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Open the browser again' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect([ctx.auth.inBrowser.openAgain, ctx.auth.inBrowser.giveUp].map((f) => f.mock.calls.length)).toEqual([1, 1]);
   });
 
-  it('goes on to the folder, and back to the sign-in', async () => {
-    h.ctx = makeCtx('signed-in');
-    render(SetupScreen);
-    expect(await screen.findByText('Step 2 of 3')).toBeTruthy();
-    expect(await screen.findByRole('button', { name: /Audiobooks/ })).toBeTruthy();
+  it('who is signed in the old way hears that all stays, can put it off, and comes to the sign-in, not to the folders', async () => {
+    location.hash = '#/setup/key';
+    h.ctx = makeCtx('signed-in', 'root', true);
+    const { container } = render(SetupScreen);
+    expect(await screen.findByText('Step 1 of 2')).toBeTruthy();
+    expect(container.textContent).toContain('Your books, places and downloads stay');
+    await paste();
+    await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('button', { name: 'Sign in with Google' })).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: /Back/ }));
-    expect(await screen.findByText('Step 1 of 3')).toBeTruthy();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
+    expect(location.hash).toBe('#/');
+  });
+
+  it('asks for it on every screen but Setup, and not again once put off', async () => {
+    localStorage.clear();
+    h.ctx = makeCtx('signed-in', 'root', true);
+    authState.set('signed-in');
+    oldSignIn.set(true);
+    render(App);
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add key' }));
+    await vi.waitFor(() => expect(location.hash).toBe('#/setup/key'));
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Add key' })).toBeNull());
+    location.hash = '#/';
+    await fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
+    expect(screen.queryByRole('button', { name: 'Add key' })).toBeNull();
+    cleanup();
+    render(App);
+    await vi.waitFor(() => expect(screen.getByRole('navigation', { name: 'Main' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Add key' })).toBeNull();
+  });
+
+  it('the settings lead to it without signing out', async () => {
+    h.ctx = makeCtx('signed-in', 'root', true);
+    render(SettingsScreen);
+    expect(screen.queryByRole('button', { name: 'Copy key' })).toBeNull();
+    await fireEvent.click(await screen.findByRole('button', { name: /Google key.*Add yours/ }));
+    expect(location.hash).toBe('#/setup/key');
   });
 
   it('says nothing of an update, which the phone brings by itself', async () => {
@@ -308,10 +346,10 @@ describe('Settings on the phone', () => {
     });
   });
 
-  it('says nothing of a key, a sound wave or an iPhone', () => {
+  it('says nothing of a sound wave or an iPhone', () => {
     h.ctx = makeCtx('signed-in', 'root');
     const { container } = render(SettingsScreen);
-    expect(container.textContent).not.toMatch(/key|wave|iPhone/i);
+    expect(container.textContent).not.toMatch(/wave|iPhone/i);
     expect(screen.getByRole('checkbox', { name: 'Animated player' })).toBeTruthy();
   });
 

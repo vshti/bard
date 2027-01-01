@@ -22,7 +22,7 @@ struct Kept {
 }
 
 /// The user's own Google key.
-#[derive(Clone)]
+#[derive(Serialize, Clone)]
 pub struct Key {
     pub id: String,
     pub secret: String,

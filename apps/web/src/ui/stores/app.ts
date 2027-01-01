@@ -231,6 +231,8 @@ export const askedHow: Writable<string | null> = writable(null);
 /** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
 export const listenNotice: Writable<{ book: Book; what: 'getting' | Unreadable } | null> = writable(null);
 export const authState: Writable<AuthState> = writable('no-credentials');
+/** Signed in on Android as before Bard took keys of the listener's own there (`Auth.isOldWay`). */
+export const oldSignIn: Writable<boolean> = writable(false);
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
 /** As one number, which is told only when it changes: the player's state changes all the time. */
@@ -314,17 +316,15 @@ export interface PlatformFeatures {
   downloads: boolean;
   /** Plan 4.5: an ebook's narration too. */
   ebookSound: boolean;
-  /** The listener brings a Google key of their own, entered in Setup. */
-  ownKey: boolean;
   /** The player gives something to draw the sound wave from. */
   wave: boolean;
   /** Another part of Bard plays, which has settings for calls and headphones. */
   phoneSettings: boolean;
-  /** Plan 2.1: Bard is an app on a computer. Its Google key is of another type, and the sign-in is in the browser. */
+  /** Plan 2.1: Bard is an app on a computer. */
   desktop?: boolean;
 }
-export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, ownKey: true, wave: true, phoneSettings: false };
-const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
+export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, wave: true, phoneSettings: false };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, wave: false, phoneSettings: true };
 const WINDOWS_FEATURES: PlatformFeatures = { ...WEB_FEATURES, ebookSound: true, desktop: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(

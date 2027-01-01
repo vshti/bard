@@ -29,9 +29,10 @@ Bard has no shared Google key. Each person creates their own free Google Cloud p
 
 Go to **APIs & Services → Credentials** (newer: **Google Auth Platform → Clients**) → **Create credentials → OAuth client ID**. Create only the ones you need:
 
-### a) Desktop client: for the Windows app
-- **Application type:** **Desktop app**. **Name:** `Bard desktop`.
-- Copy the **Client ID** and **Client secret**. Google treats desktop secrets as not confidential, which is normal.
+### a) Desktop client: for the Windows app and the Android app
+- **Application type:** **Desktop app**, also for Android. **Name:** `Bard desktop`. One key does for all your Windows and Android devices.
+- Copy the **Client ID** and **Client secret** now: Google shows the secret only once. Google treats desktop secrets as not confidential, which is normal.
+- Lost the secret? Once Bard is connected on one device, it can copy the key for the next one: **Settings → Accounts → Copy key**. Or open the client at Google and click **Add secret**.
 
 ### b) Web client: for iPad/iPhone and browsers
 - **Application type:** **Web application**. **Name:** `Bard web`.
@@ -40,7 +41,7 @@ Go to **APIs & Services → Credentials** (newer: **Google Auth Platform → Cli
 - Copy the **Client ID** and **Client secret**.
 
 ## 5. Connect Bard
-1. Open Bard. On first run it asks for a Client ID and Client secret. Paste the pair that matches the platform: desktop for the Windows app, web for iPad and browsers.
+1. Open Bard. On first run it asks for a Client ID and Client secret. Paste the pair that matches the platform: desktop for Windows and Android, web for iPad and browsers. You can paste both at once into the first field.
 2. Click **Sign in with Google**. You'll see **"Google hasn't verified this app."** This is expected for your own project. Click **Advanced → Go to Bard (unsafe)**, then allow both permissions.
 3. Pick your Audiobooks folder. Bard scans it, and you're done. Other devices pick up your progress automatically once they're signed in to the same Google account.
 
@@ -48,7 +49,8 @@ Go to **APIs & Services → Credentials** (newer: **Google Auth Platform → Cli
 | Symptom | Fix |
 |---|---|
 | Signed out every week | The consent screen is still in **Testing**. Publish it (step 3.5), then sign in again. |
-| `redirect_uri_mismatch` | The redirect URI in step 4b must match the address bar exactly, including the trailing `/`. |
+| Used Bard for Android before 2027 | It signed in without a key of your own. Bard goes on like that until you add one: **Settings → Accounts → Google key**. Books, places and downloads stay. Take a key from the **same Google project** as before, or your places would not come along. |
+| `redirect_uri_mismatch` | On Windows and Android: the key isn't of the type **Desktop app** (step 4a). In a browser: the redirect URI in step 4b must match the address bar exactly, including the trailing `/`. |
 | `access_denied` / "app blocked" | Make sure you signed in with the same Google account that owns the project. |
 | "Sign in again" banner on iPad | Safari sometimes discards stored sign-ins. Tap it and sign in again; your progress is safe in Drive. |
 | Revoke access | Visit https://myaccount.google.com/permissions → Bard → Remove access. |

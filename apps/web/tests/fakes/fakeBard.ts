@@ -14,6 +14,10 @@ import type { FakeNative } from './fakeNative';
 /** What is the phone's, and outlives a page. */
 export interface Account {
   signedIn: boolean;
+  /** Since before Bard took keys of the listener's own, and with none yet. */
+  old: boolean;
+  /** The listener's own Google key. */
+  key: { id: string; secret: string } | null;
   /** Bard may add books. */
   adds: boolean;
   /** What Google says next time, and from then on. */
@@ -27,7 +31,7 @@ export interface Account {
   wifiOnly: boolean;
 }
 export const newAccount = (): Account => ({
-  signedIn: true, adds: false, token: 'ok', grants: true, covers: [], whole: new Map(), loading: new Map(), wifiOnly: true,
+  signedIn: true, old: false, key: { id: '12-abc.apps.googleusercontent.com', secret: 'GOCSPX-a-made-up-secret' }, adds: false, token: 'ok', grants: true, covers: [], whole: new Map(), loading: new Map(), wifiOnly: true,
 });
 
 export type Method = keyof BardPlugin;
@@ -478,8 +482,26 @@ export class FakeBard implements BardPlugin {
     this.event({ type: 'phone', said });
   }
 
-  isSignedIn(): Promise<{ signedIn: boolean; adds: boolean }> {
-    return this.call('isSignedIn', () => ({ signedIn: this.account.signedIn, adds: this.account.adds }));
+  isSignedIn() {
+    return this.call('isSignedIn', () => {
+      const { signedIn, adds, key, old } = this.account;
+      return { signedIn, adds, key: key?.id.slice(-4) ?? null, old: signedIn && old };
+    });
+  }
+  setGoogleKey(key: { id: string; secret: string }): Promise<void> {
+    return this.call('setGoogleKey', () => {
+      if (!this.account.old && this.account.key?.id !== key.id) this.account.signedIn = false;
+      this.account.key = key;
+    });
+  }
+  googleKey() {
+    return this.call('googleKey', () => this.account.key ?? {});
+  }
+  openSignInAgain(): Promise<void> {
+    return this.call('openSignInAgain', () => {});
+  }
+  giveUpSignIn(): Promise<void> {
+    return this.call('giveUpSignIn', () => {});
   }
   getToken(): Promise<{ token: string }> {
     return this.call('getToken', () => {
@@ -489,13 +511,14 @@ export class FakeBard implements BardPlugin {
       return { token: 'native-token' };
     });
   }
-  signIn({ add }: { add: boolean }): Promise<{ granted: boolean }> {
+  signIn({ add }: { add: boolean }): Promise<{ granted: boolean; why?: string }> {
     return this.call('signIn', () => {
+      if (!this.account.key) return { granted: false, why: 'no_key' };
       if (this.account.grants) {
-        Object.assign(this.account, { signedIn: true, token: 'ok', adds: this.account.adds || add });
+        Object.assign(this.account, { signedIn: true, old: false, token: 'ok', adds: this.account.adds || add });
         if (this.native.trouble === 'SignInNeeded') this.native.trouble = null;
       }
-      return { granted: this.account.grants };
+      return this.account.grants ? { granted: true } : { granted: false, why: 'access_denied' };
     });
   }
   /** What another app has shared last. */

@@ -12,6 +12,7 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       listen: vi.fn(async (cb) => void (hear = cb)),
       account: vi.fn(async (): Promise<{ state: AuthState; key: string | null; adds: boolean }> => ({ state: 'signed-in', key: 'abc.apps', adds: false })),
       setKey: nothing(),
+      googleKey: vi.fn(async () => ({ id: '12-abc.apps.googleusercontent.com', secret: 'GOCSPX-a-made-up-secret' })),
       signIn: vi.fn(async (_add: boolean) => {}),
       openSignInAgain: nothing(),
       giveUpSignIn: nothing(),
