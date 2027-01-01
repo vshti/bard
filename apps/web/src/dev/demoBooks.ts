@@ -86,6 +86,13 @@ export const PAPER_COMPASS: Pick<EpubOptions, 'chapters' | 'files'> = {
   files: { 'images/no-north.svg': NO_NORTH, 'images/letter.svg': LETTER },
 };
 
+/** As if somebody had read The Paper Compass aloud into files of so many seconds, from its beginning: what was heard in each. */
+export function compassAloud(seconds: number[]): Array<Array<[beginMs: number, endMs: number, text: string]>> {
+  const all = CHAPTERS.flatMap((title, i) => [title, ...Array.from({ length: 24 }, (_, p) => sentencesOf(i + 1, p + 1)).flat()]);
+  let next = 0;
+  return seconds.map((length) => Array.from({ length: Math.floor(length / SENTENCE_S) }, (_, i) => [i * SENTENCE_S * 1000, (i + 1) * SENTENCE_S * 1000 - 100, all[next++]!]));
+}
+
 const MAP = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800" width="600" height="800">
 <rect width="600" height="800" fill="#e8dfc8"/>
 <path d="M0 520 C120 470 180 560 300 510 S480 430 600 480 V800 H0 Z" fill="#9db8c4"/>
