@@ -20,10 +20,13 @@ function readableMq(query: string): Readable<boolean> {
 
 export const isWide: Readable<boolean> = readableMq(WIDE_QUERY);
 
+/** The screen is held upright, or the window is higher than wide. */
+export const isUpright: Readable<boolean> = readableMq('(orientation: portrait)');
+
 /** The search from anywhere is open (`SearchPanel`). */
 export const searchOpen: Writable<boolean> = writable(false);
 
-export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'said' | 'menu' | 'background' | 'size' | 'edges';
+export type PlayerSheet = '' | 'speed' | 'sleep' | 'chapters' | 'bookmarks' | 'volume' | 'said' | 'text' | 'menu' | 'background' | 'size' | 'edges';
 
 /** Plan 6.4: the maps of the book lie open beside the player, or over it where there is no room beside. */
 export const mapsOpen: Writable<boolean> = writable(false);

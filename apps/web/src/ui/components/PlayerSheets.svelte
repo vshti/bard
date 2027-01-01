@@ -11,6 +11,7 @@
   import ChapterList from './player/ChapterList.svelte';
   import HistoryList from './player/HistoryList.svelte';
   import SleepPanel from './player/SleepPanel.svelte';
+  import TextPanel from './player/TextPanel.svelte';
   import JustSaid from './player/JustSaid.svelte';
   import { bookSounds, getAppContext } from '../stores/app';
   import { drawnState } from '../stores/drawnState';
@@ -113,6 +114,10 @@
 
   <PlayerMenu open={$playerSheet === 'said'} anchor={anchor} title="Just said" onClose={closeSheet}>
     <JustSaid />
+  </PlayerMenu>
+
+  <PlayerMenu open={$playerSheet === 'text'} anchor={anchor} title="Text in the player" clear onClose={closeSheet}>
+    <TextPanel />
   </PlayerMenu>
 
   <PlayerMenu open={$playerSheet === 'bookmarks'} anchor={anchor} title="Bookmarks" onClose={closeSheet}>

@@ -173,3 +173,11 @@ export async function pickBackground(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('radiogroup', { name: 'Player background' })).toHaveCount(0);
 }
+
+/** In the player, with its controls showing: where the text stands. */
+export async function chooseText(page: Page, where: 'No text' | 'Beside the cover' | 'Under the cover' | 'To fit the screen'): Promise<void> {
+  await page.getByRole('button', { name: 'Text in the player' }).click();
+  await page.getByRole('radio', { name: where }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('radio', { name: where })).toHaveCount(0);
+}

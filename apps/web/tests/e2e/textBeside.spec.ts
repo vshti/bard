@@ -1,6 +1,6 @@
 /** The cover at the left and the text of an audiobook turning beside it. */
 import { expect, test, type Page } from '@playwright/test';
-import { dragBy, gotoDemo, openBook, playerSettled, wakePhone } from './helpers';
+import { chooseText, dragBy, gotoDemo, openBook, playerSettled, wakePhone } from './helpers';
 import { openEbook, showBars } from './readerHelpers';
 
 let errors: string[] = [];
@@ -24,7 +24,7 @@ async function openBeside(page: Page): Promise<void> {
   await playerSettled(page, 'open');
   await wakePhone(page);
   await page.mouse.move(300, 300); // on a slow start they hide again before the click
-  await page.getByRole('button', { name: 'Text beside the cover' }).click();
+  await chooseText(page, 'Beside the cover');
   await expect(middle(page)).toBeVisible();
   await page.waitForTimeout(800); // the cover goes to the left in 600 ms
 }
@@ -59,7 +59,7 @@ test('the cover stands left of the text, with lines before and after, and it is 
   await openBook(page, 'The Lantern Road');
   await expect(middle(page)).toBeVisible();
   await wakePhone(page);
-  await page.getByRole('button', { name: 'Text beside the cover' }).click();
+  await chooseText(page, 'No text');
   await expect(page.locator('.wheel')).toHaveCount(0);
 });
 
@@ -99,7 +99,7 @@ test('a book without text has no such button', async ({ page }) => {
   await openBook(page, 'The Quiet Engine');
   await wakePhone(page);
   await expect(page.getByRole('button', { name: 'Speed' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Text beside the cover' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Text in the player' })).toHaveCount(0);
   await expect(page.locator('.wheel')).toHaveCount(0);
 });
 
@@ -117,4 +117,56 @@ test('a narrated ebook has it too, with its own text', async ({ page }) => {
   const wheel = (await page.locator('.wheel').boundingBox())!;
   expect(wheel.x).toBeGreaterThan(cover.x + cover.width);
   expect(wheel.x + wheel.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+/** The lines under the cover, all in the window and clear of the title. */
+async function under(page: Page): Promise<void> {
+  await page.waitForTimeout(800);
+  const cover = (await page.locator('.player-cover-wrap').boundingBox())!;
+  const wheel = (await page.locator('.wheel').boundingBox())!;
+  const title = (await page.locator('.player-title').boundingBox())!;
+  const size = page.viewportSize()!;
+  expect(cover.y).toBeGreaterThanOrEqual(0);
+  expect(cover.height).toBeGreaterThan(70);
+  expect(wheel.y).toBeGreaterThan(cover.y + cover.height);
+  expect(title.y).toBeGreaterThan(wheel.y + wheel.height);
+  expect(wheel.x).toBeGreaterThanOrEqual(0);
+  expect(wheel.x + wheel.width).toBeLessThanOrEqual(size.width);
+  expect(Math.abs(cover.x + cover.width / 2 - wheel.x - wheel.width / 2)).toBeLessThan(2);
+  expect(await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+  expect(await page.locator('.wheel-row').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+}
+
+test('the text can stand under the cover, and it is remembered', async ({ page }) => {
+  await gotoDemo(page, { scenario: 'spoken' });
+  await openBook(page, 'The Lantern Road');
+  await playerSettled(page, 'open');
+  await wakePhone(page);
+  await page.mouse.move(300, 300);
+  await chooseText(page, 'Under the cover');
+  await expect(middle(page)).toBeVisible();
+  await expect(page.locator('.player')).not.toHaveClass(/\brest(ing)?\b/);
+  await under(page);
+
+  await gotoDemo(page, { scenario: 'spoken' });
+  await openBook(page, 'The Lantern Road');
+  await playerSettled(page, 'open');
+  await expect(middle(page)).toBeVisible();
+  await expect(page.locator('.player')).toHaveClass(/\brest(ing)?\b/, { timeout: 10_000 });
+  await under(page);
+});
+
+test('to fit the screen: under the cover when it is upright, beside it when it is wide', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bard-text-beside-cover', 'auto'));
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await gotoDemo(page, { scenario: 'spoken' });
+  await openBook(page, 'The Lantern Road');
+  await playerSettled(page, 'open');
+  await expect(middle(page)).toBeVisible();
+  await under(page);
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.waitForTimeout(800);
+  const cover = (await page.locator('.player-cover-wrap').boundingBox())!;
+  const wheel = (await page.locator('.wheel').boundingBox())!;
+  expect(wheel.x).toBeGreaterThan(cover.x + cover.width);
 });

@@ -1,6 +1,6 @@
 /** The player is larger while its controls are hidden, as much as was chosen. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, openBook, playerSettled, wakePhone } from './helpers';
+import { chooseText, gotoDemo, openBook, playerSettled, wakePhone } from './helpers';
 
 let errors: string[] = [];
 test.beforeEach(({ page }) => {
@@ -87,7 +87,7 @@ test('the cover and the title grow with the slider, stay in the window, and it i
 test('the text beside the cover grows too', async ({ page }) => {
   await open(page);
   await wake(page);
-  await page.getByRole('button', { name: 'Text beside the cover' }).click();
+  await chooseText(page, 'Beside the cover');
   await expect(page.locator('.wheel-row.now')).toBeVisible();
   await openSize(page);
   const line = await heightOf(page, '.wheel-row.now');
@@ -95,4 +95,15 @@ test('the text beside the cover grows too', async ({ page }) => {
   expect(await heightOf(page, '.wheel-row.now')).toBeGreaterThan(line * 1.15);
   await fits(page);
   expect(await page.locator('.wheel-row').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
+});
+
+test('the text under the cover grows too', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bard-text-beside-cover', 'under'));
+  await open(page);
+  await expect(page.locator('.wheel-row.now')).toBeVisible();
+  await openSize(page);
+  const line = await heightOf(page, '.wheel-row.now');
+  await choose(page, 100);
+  expect(await heightOf(page, '.wheel-row.now')).toBeGreaterThan(line * 1.1);
+  await fits(page);
 });

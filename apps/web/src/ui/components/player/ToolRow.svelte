@@ -9,7 +9,7 @@
   import { readable } from 'svelte/store';
   import { clockText, drawnState } from '../../stores/drawnState';
   import { mapsOpen, playerSheet, sheetAnchor } from '../../stores/layout';
-  import { keepScreenOn, textBeside } from '../../stores/playerPrefs';
+  import { keepScreenOn, textPlace } from '../../stores/playerPrefs';
   import Icon from '../../icons/Icon.svelte';
   import Toast from './Toast.svelte';
 
@@ -51,7 +51,7 @@
   const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost || $effectsNow.calmLoud);
   const volumeLabel = $derived(canSetVolume ? `${Math.round(volume * 100)}%` : 'Volume');
 
-  function open(kind: 'speed' | 'sleep' | 'volume' | 'said', el: HTMLElement): void {
+  function open(kind: 'speed' | 'sleep' | 'volume' | 'said' | 'text', el: HTMLElement): void {
     sheetAnchor.set(el);
     playerSheet.set(kind);
   }
@@ -116,7 +116,7 @@
     </button>
   {/if}
   {#if hasWords}
-    <button class={['tb', $textBeside ? 'on' : ''].join(' ')} aria-label="Text beside the cover" aria-pressed={$textBeside} onclick={() => textBeside.update((on) => !on)}>
+    <button class={['tb', $textPlace !== 'off' ? 'on' : ''].join(' ')} aria-label="Text in the player" onclick={(e) => open('text', e.currentTarget)}>
       <Icon name="letters" />
       <span class="tb-label">Text</span>
     </button>
