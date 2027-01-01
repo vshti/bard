@@ -15,6 +15,7 @@ import {
   PAUSE_ON_UNPLUG_KEY,
   PLAYER_BACKGROUND_KEY,
   PLAYER_CONTROLS_KEY,
+  REST_SIZE_KEY,
   RESUME_AFTER_CALL_KEY,
   SHAKE_TO_EXTEND_KEY,
   SLEEP_LENGTHS_KEY,
@@ -87,6 +88,12 @@ export const trayCover: Writable<boolean> = persistedStore<boolean>(TRAY_COVER_K
 
 /** The cover stands at the left and the text turns beside it, where a book has text. */
 export const textBeside: Writable<boolean> = persistedStore<boolean>(TEXT_BESIDE_KEY, false, parseBoolean);
+
+/** How much larger the player is while its controls are hidden: 0 as with them, 100 as large as fits. */
+export const restSize: Writable<number> = persistedStore<number>(REST_SIZE_KEY, 0, (raw) => {
+  const size = Number(raw);
+  return raw !== '' && size >= 0 && size <= 100 ? size : null;
+});
 
 export const animatedPlayer: Writable<boolean> = persistedStore<boolean>(ANIMATED_PLAYER_KEY, true, parseBoolean);
 
