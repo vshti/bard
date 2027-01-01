@@ -52,9 +52,9 @@ class BardView extends WatchUi.View {
     if (_remote.trouble == Remote.NO_PHONE) {
       says(dc, "No phone", "Your watch isn't connected to your phone.");
     } else if (_remote.trouble == Remote.NO_BARD) {
-      says(dc, "No answer", "Open Bard on your phone. Is the watch turned on in its Settings?");
+      says(dc, "No answer", "Open Bard on your phone and turn on the watch in Settings.");
     } else if (code != null) {
-      says(dc, code, "In Bard on your phone, open Settings and allow this code.");
+      says(dc, code, "Allow this code in Bard's Settings on your phone.");
     } else if (!_remote.isKnown()) {
       says(dc, "Bard", "Looking for your phone…");
     } else if (!_remote.hasBook()) {
@@ -70,7 +70,7 @@ class BardView extends WatchUi.View {
     dc.setColor(GOLD, Graphics.COLOR_TRANSPARENT);
     dc.drawText(w / 2, w * 0.3, Graphics.FONT_MEDIUM, title, Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
     dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-    lines(dc, text, Graphics.FONT_TINY, w * 0.57, w * 0.78, w * 0.42);
+    lines(dc, text, Graphics.FONT_TINY, w * 0.58, w * 0.8, dc.getFontHeight(Graphics.FONT_TINY) * 3.6);
     if (_remote.trouble != null) {
       dc.setColor(DIM, Graphics.COLOR_TRANSPARENT);
       dc.drawText(w / 2, w * 0.87, Graphics.FONT_XTINY, _remote.status().toString(), Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
@@ -90,9 +90,9 @@ class BardView extends WatchUi.View {
     ring(dc, _remote.part(now));
 
     dc.setColor(DIM, Graphics.COLOR_TRANSPARENT);
-    lines(dc, _remote.text("b"), Graphics.FONT_XTINY, w * 0.14, w * 0.58, dc.getFontHeight(Graphics.FONT_XTINY));
+    lines(dc, _remote.text("b"), Graphics.FONT_XTINY, w * 0.14, w * 0.62, dc.getFontHeight(Graphics.FONT_XTINY));
     dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-    lines(dc, _remote.text("c"), Graphics.FONT_TINY, w * 0.29, w * 0.78, dc.getFontHeight(Graphics.FONT_TINY) * 2);
+    lines(dc, _remote.text("c"), Graphics.FONT_TINY, w * 0.29, w * 0.8, dc.getFontHeight(Graphics.FONT_TINY) * 2.5);
 
     var row = w * Places.ROW;
     dc.setColor(GOLD, Graphics.COLOR_TRANSPARENT);
@@ -112,7 +112,7 @@ class BardView extends WatchUi.View {
     var book = _remote.bookLeft(now);
     if (note != null) {
       dc.setColor(GOLD, Graphics.COLOR_TRANSPARENT);
-      lines(dc, note, Graphics.FONT_XTINY, w * 0.73, w * 0.72, dc.getFontHeight(Graphics.FONT_XTINY) * 2);
+      lines(dc, note, Graphics.FONT_XTINY, w * 0.73, w * 0.72, dc.getFontHeight(Graphics.FONT_XTINY) * 2.5);
     } else {
       if (chapter != null) {
         dc.drawText(middle, w * 0.695, Graphics.FONT_TINY, clockOf(chapter) + " left", Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
