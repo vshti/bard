@@ -34,7 +34,7 @@ class HandoffTest {
 
     @Test fun everyFieldIsNeededWithItsOwnType() {
         val whole = handoffJson(JSONObject(record().toJson()), "v1") { put("goTo", goTo(1)) }
-        val nullable = setOf("record", "base", "goTo", "latestAt", "forgottenAt", "sleep", "whole", "narration", "packed", "inside", "calmLoud", "fromMs", "toMs")
+        val nullable = setOf("record", "base", "goTo", "latestAt", "forgottenAt", "sleep", "whole", "narration", "packed", "inside", "calmLoud", "fromMs", "toMs", "scenes", "waitForScene")
         fun check(at: (JSONObject) -> JSONObject) {
             for (name in at(whole).fieldNames()) {
                 val json = JSONObject(whole.toString())
@@ -79,11 +79,14 @@ class HandoffTest {
     @Test fun keepsWhatIsPlayedOfTheBookAndHowLoud() {
         val json = handoffJson {
             getJSONObject("book").put("fromMs", 30_000).put("toMs", 10_000_000)
-            getJSONObject("settings").put("calmLoud", true)
+            getJSONObject("book").put("scenes", org.json.JSONArray(listOf(0, 300_000)))
+            getJSONObject("settings").put("calmLoud", true).put("waitForScene", false)
         }
         val handoff = handoffOf(json)
         assertEquals(30_000L to 10_000_000L, handoff.book.fromMs to handoff.book.toMs)
+        assertEquals(listOf(0L, 300_000L), handoff.book.scenes)
         assertTrue(handoff.settings.calmLoud)
+        assertFalse(handoff.settings.waitForScene)
         assertTrue(sameJson(json, handoff.toJson()))
     }
 

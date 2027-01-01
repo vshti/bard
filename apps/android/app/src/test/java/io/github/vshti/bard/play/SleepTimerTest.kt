@@ -77,6 +77,23 @@ class SleepTimerTest {
         assertEquals(0L, untilSentenceEnd(10_000, 6_000, null))
     }
 
+    /** The cases of `rules.test.ts`. */
+    @Test fun aSceneIsHeardToItsEndAndFromItsStart() {
+        val scenes = listOf(0L, 300_000L, 900_000L, 2_000_000L)
+        assertEquals(900_000L, sceneEnd(scenes, 310_000, 60_000))
+        assertEquals(900_000L, sceneEnd(scenes, 899_000, 60_000))
+        assertNull(sceneEnd(scenes, 900_000, 60_000))
+        assertEquals(2_000_000L, sceneEnd(scenes, 1_340_000, 60_000))
+        assertNull(sceneEnd(scenes, 2_000_001, 60_000))
+        assertNull(sceneEnd(emptyList(), 0, 60_000))
+        assertEquals(300_000L, sceneStart(scenes, 500_000))
+        assertEquals(0L, sceneStart(scenes, 200_000))
+        assertNull(sceneStart(scenes, 320_000))
+        assertNull(sceneStart(scenes, 898_000))
+        assertNull(sceneStart(scenes, 1_600_000))
+        assertNull(sceneStart(emptyList(), 1_000))
+    }
+
     @Test fun theNightGoesPastMidnight() {
         val zone = ZoneId.of("America/Toronto")
         fun at(text: String) = ZonedDateTime.of(LocalDateTime.parse(text), zone).toInstant().toEpochMilli()

@@ -16,7 +16,7 @@ import { createExtras } from './extras';
 import { createBackups } from './backup';
 import { createNaps, type NapElsewhere } from './naps';
 import { dueBedtime, endOfNight, isNight } from './bedtime';
-import { bedtime, bedtimeOffUntil, voicePhone } from '../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, sleepAtScene, voicePhone } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createAdding } from './adding';
 import { createRemoving } from './removing';
@@ -33,7 +33,7 @@ import { chapterBody, plainText } from '../core/reading/bookText';
 import { isSameTitle } from '../core/spoken/ebook';
 import { createOwnFonts } from './ownFonts';
 import { createServices, type AppServices } from './services';
-import { get } from 'svelte/store';
+import { derived, get } from 'svelte/store';
 import { isEbook, type Book, type DriveNode, type EpubFile, type Library, type Overrides } from '../core/types';
 import { DEFAULT_SETTINGS, loadOverrides, type Settings } from '../core/sync/settingsStore';
 import { buildLibraryOf } from '../core/library/classify';
@@ -419,6 +419,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     onExtended: (leftMs) => sleepExtended.set(leftMs),
     onSlept: (nap) => naps.ranOut(nap),
     bedtime: () => dueBedtime(get(bedtime), get(bedtimeOffUntil), clock()),
+    waitsForScene: () => get(sleepAtScene),
+    onSceneStart: (from) => jumps.toScene(from),
     onSleepOff: () => {
       const [night, at] = [get(bedtime), clock()];
       if (night.isOn && isNight(night, at)) bedtimeOffUntil.set(endOfNight(night, at));
@@ -535,6 +537,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     // Only a PC does what others ask for, not every device that could write a text.
     writer: platform.answersAsks ? spoken.writer : undefined,
   });
+  replaceDisposer(
+    'scenes',
+    spoken.now.subscribe((now) => now && controller.setScenes(now.bookId, now.scenes)),
+  );
   replaceDisposer('spokenAsks', spokenAsks.stop);
   const chapterFinder = createChapterFinder({
     store: foundStore,
@@ -761,6 +767,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     stats,
     sayAgain,
     spoken,
+    scenes: derived(spoken.now, ($now) => ($now?.scenes.length ?? 0) > 1),
     spokenAsks,
     chapterFinder,
     foundStore,
