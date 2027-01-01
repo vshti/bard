@@ -278,6 +278,15 @@ html.e-ink .tool-row .tb.on {
   background: var(--e-ink);
   color: var(--e-paper);
 }
+/* Flat, and the line that is read stands between two others. */
+html.e-ink .wheel::before {
+  border-block: 1px solid var(--e-ink);
+  border-radius: 0;
+  background: none;
+}
+html.e-ink .wheel-row:not(.being) {
+  color: var(--text-dim);
+}
 html.e-ink :is(.player-fade, .player-hint) {
   display: none;
 }

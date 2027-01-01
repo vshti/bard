@@ -9,7 +9,7 @@
   import { readable } from 'svelte/store';
   import { clockText, drawnState } from '../../stores/drawnState';
   import { mapsOpen, playerSheet, sheetAnchor } from '../../stores/layout';
-  import { keepScreenOn } from '../../stores/playerPrefs';
+  import { keepScreenOn, textBeside } from '../../stores/playerPrefs';
   import Icon from '../../icons/Icon.svelte';
   import Toast from './Toast.svelte';
 
@@ -113,6 +113,12 @@
     <button class="tb" aria-label="What did they just say?" onclick={(e) => open('said', e.currentTarget)}>
       <Icon name="said" />
       <span class="tb-label">Just said</span>
+    </button>
+  {/if}
+  {#if hasWords}
+    <button class={['tb', $textBeside ? 'on' : ''].join(' ')} aria-label="Text beside the cover" aria-pressed={$textBeside} onclick={() => textBeside.update((on) => !on)}>
+      <Icon name="letters" />
+      <span class="tb-label">Text</span>
     </button>
   {/if}
   {#if hasMaps}
