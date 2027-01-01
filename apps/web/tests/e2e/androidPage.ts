@@ -45,6 +45,7 @@ export async function startPhone(signedIn: boolean, ebooks = false) {
     get: () => (sessionStorage.getItem('signed-in') ?? String(signedIn)) === 'true',
     set: (now: boolean) => sessionStorage.setItem('signed-in', String(now)),
   });
+  if (!signedIn) account.key = null;
   const bard = new FakeBard(native, account);
   /** What the app asks of the address of the fake Drive. */
   const request = (url: string, init?: RequestInit): Promise<Response> =>

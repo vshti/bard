@@ -987,7 +987,6 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   platformHas.set({
     downloads: downloads.available,
     ebookSound: downloads.narration,
-    ownKey: auth.needsCredentials,
     wave: player.canVisualize ?? true,
     phoneSettings: !!ctx.handover,
     desktop: !!platform.desktop,

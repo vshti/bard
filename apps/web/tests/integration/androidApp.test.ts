@@ -144,7 +144,6 @@ describe('the start', () => {
   test('without native covers or a service worker', async () => {
     await phone.boot();
     expect(phone.ctx.downloads.available).toBe(true);
-    expect(phone.ctx.auth.needsCredentials).toBe(false);
     expect(phone.ctx.controller.canSetVolume).toBe(false);
   });
 });

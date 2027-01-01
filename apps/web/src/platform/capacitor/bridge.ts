@@ -507,7 +507,6 @@ export interface BardPlugin {
   allowPaired(): Promise<{ allowed: boolean }>;
   openAndroid(options: { what: 'bluetooth' | 'app' }): Promise<void>;
 
-  /** False after a sign-out and before the first sign-in. It asks nobody. */
   /** Who made this device, as Android says it. */
   device(): Promise<{ maker: string }>;
   /** Plan 8: kept locked with a key that Android has and gives nobody. Without one: `key` is missing or null. */
@@ -523,15 +522,26 @@ export interface BardPlugin {
   /** A web page over the lower part of the screen; over all of it where the browser can't. Rejects without a browser. */
   openPanel(options: { url: string; dark: boolean }): Promise<void>;
 
-  /** `adds`: Google lets Bard put new files into Drive. */
-  isSignedIn(): Promise<{ signedIn: boolean; adds: boolean }>;
+  /**
+   * `adds`: Google lets Bard put new files into Drive. `key`: the end of the listener's own Client ID. `old`: signed in as
+   * before 2027, with the key that came with the app, and not yet with one of their own.
+   */
+  isSignedIn(): Promise<{ signedIn: boolean; adds: boolean; key?: string | null; old: boolean }>;
+  /** Another key signs out the one before it. The old sign-in stays. Rejects with `disk` when it can't be kept. */
+  setGoogleKey(options: { id: string; secret: string }): Promise<void>;
+  /** For the listener's other devices, when they ask for it. */
+  googleKey(): Promise<{ id?: string | null; secret?: string | null }>;
   /**
    * `force` replaces a token Drive refused. Rejects with code `needs-ui` (sign
    * in again) or `network` (try later). Keep the token in memory only.
    */
   getToken(options: { force: boolean }): Promise<{ token: string }>;
-  /** Shows Google's screen when it is needed; `granted` is false when it was closed or access is missing. `add`: for new files too. */
-  signIn(options: { add: boolean }): Promise<{ granted: boolean }>;
+  /** Opens Google's page in the browser, and answers when that came back. `why` is for `signInErrors.ts`. `add`: for new files too. */
+  signIn(options: { add: boolean }): Promise<{ granted: boolean; why?: string | null }>;
+  /** While `signIn` waits. */
+  openSignInAgain(): Promise<void>;
+  /** `signIn` then answers with `given_up`. */
+  giveUpSignIn(): Promise<void>;
   /**
    * Stops the sound, and deletes the hand-off, the cover, the token and all else native has about the account and
    * its books. Places that the screens never got stay until `returned` accepts them. Rejects with `disk` when some

@@ -185,6 +185,7 @@ pub fn run() {
             shell::listen,
             shell::account,
             shell::set_key,
+            shell::google_key,
             shell::sign_in,
             shell::open_sign_in_again,
             shell::give_up_sign_in,

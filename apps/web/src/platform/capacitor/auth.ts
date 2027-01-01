@@ -1,5 +1,6 @@
 import { AuthExpiredError } from '../../core/drive/driveClient';
-import type { Auth, AuthState } from '../types';
+import { joinKey } from '../keyText';
+import type { Auth, AuthState, Credentials } from '../types';
 import type { BardPlugin } from './bridge';
 import { codeOf, inTime } from './nativeLink';
 
@@ -18,23 +19,29 @@ export class SignOutError extends Error {
   }
 }
 
-type Calls = Pick<BardPlugin, 'getToken' | 'isSignedIn' | 'signIn' | 'signOut'>;
+type Calls = Pick<BardPlugin, 'getToken' | 'googleKey' | 'giveUpSignIn' | 'isSignedIn' | 'openSignInAgain' | 'setGoogleKey' | 'signIn' | 'signOut'>;
 
 /**
- * Plan 3.1: Google's sign-in as Android has it. There is no key to enter, and no token is kept here: each request
- * to Drive asks for one, which the native part has in memory.
+ * The user's own Google key, of the type "Desktop app", as in Bard for Windows. The native part has the key, the sign-in
+ * and the tokens; each request to Drive asks it for one, and none is kept here.
  *
  * Signing in and out starts the page anew, as the way through Google's page does on the web. So nothing that was
  * read for one account is used for another, and a start is the only place that takes up the work with Drive.
  */
 export class NativeAuth implements Auth {
-  readonly needsCredentials = false;
+  readonly inBrowser = {
+    openAgain: () => void this.plugin.openSignInAgain().catch(() => {}),
+    giveUp: () => void this.plugin.giveUpSignIn().catch(() => {}),
+  };
   private current: AuthState = 'signed-out';
+  private old = false;
   private readonly listeners = new Set<(s: AuthState) => void>();
 
   constructor(
     private readonly plugin: Calls,
     private readonly startAnew: () => void,
+    /** To where the listener enters their key. */
+    private readonly toKey: () => void = () => (location.hash = '#/setup/key'),
   ) {}
 
   state(): AuthState {
@@ -52,16 +59,18 @@ export class NativeAuth implements Auth {
 
   /** Whether the access still holds shows with the first request to Drive. */
   async reload(): Promise<void> {
-    const signedIn = await this.isSignedIn();
-    if (!signedIn) this.set('signed-out');
-    else if (this.current === 'signed-out') this.set('signed-in');
+    const now = await this.now();
+    if (now !== 'signed-in') this.set(now);
+    else if (this.current !== 'expired') this.set('signed-in');
   }
-  /** Without an answer, yes: a no would send the listener to Setup, and a token is asked for anyway. */
-  private async isSignedIn(): Promise<boolean> {
+  /** Without an answer, signed in: a no would send the listener to Setup, and a token is asked for anyway. */
+  private async now(): Promise<Exclude<AuthState, 'expired'>> {
     try {
-      return (await inTime(this.plugin.isSignedIn(), STATE_MS)).signedIn;
+      const { signedIn, key, old } = await inTime(this.plugin.isSignedIn(), STATE_MS);
+      this.old = old;
+      return signedIn ? 'signed-in' : key ? 'signed-out' : 'no-credentials';
     } catch {
-      return true;
+      return 'signed-in';
     }
   }
 
@@ -73,7 +82,8 @@ export class NativeAuth implements Auth {
     } catch (e) {
       // A TypeError is what `fetch` gives without a connection, and is treated like that everywhere.
       if (codeOf(e) !== 'needs-ui') throw new TypeError('Network request failed: no answer from Google');
-      this.set((await this.isSignedIn()) ? 'expired' : 'signed-out');
+      const now = await this.now();
+      this.set(now === 'signed-in' ? 'expired' : now);
       throw new AuthExpiredError('sign in again');
     }
   }
@@ -86,15 +96,11 @@ export class NativeAuth implements Auth {
     }
   }
 
-  /** Resolves once Google's screen is closed, or was not needed. */
+  /** Resolves once the browser came back with the access. Bard itself goes on meanwhile. */
   async signIn({ add = false }: { add?: boolean } = {}): Promise<void> {
-    let granted: boolean;
-    try {
-      ({ granted } = await this.plugin.signIn({ add }));
-    } catch {
-      throw new Error('Network request failed: no answer from Google');
-    }
-    if (!granted) throw new Error('sign-in failed: access_denied');
+    const { granted, why } = await this.plugin.signIn({ add });
+    if (why === 'no_key') this.toKey();
+    if (!granted) throw new Error(`sign-in failed: ${why ?? 'access_denied'}`);
     this.startAnew();
   }
 
@@ -104,17 +110,28 @@ export class NativeAuth implements Auth {
     } catch (e) {
       // `disk`: signed out until Android ends the app, and nobody knows of it after that. The page stays, to say so
       // and to try again. Anything else that fails there is done at the next start, once nobody is signed in.
-      if (codeOf(e) === 'disk') this.set('signed-out');
-      if (codeOf(e) === 'disk' || (await this.isSignedIn())) throw new SignOutError();
+      const now = await this.now();
+      if (codeOf(e) === 'disk' && now !== 'signed-in') this.set(now);
+      if (codeOf(e) === 'disk' || now === 'signed-in') throw new SignOutError();
     }
-    this.set('signed-out');
+    this.set(await this.now());
     this.startAnew();
   }
 
-  // The key is Bard's own, and there is no way back from a page of Google's.
-  async setCredentials(): Promise<void> {}
-  async completeSignIn(): Promise<void> {}
-  async clientIdSuffix(): Promise<null> {
-    return null;
+  async setCredentials({ clientId, clientSecret }: Credentials): Promise<void> {
+    await this.plugin.setGoogleKey({ id: clientId, secret: clientSecret });
+    await this.reload();
   }
+  isOldWay(): boolean {
+    return this.old;
+  }
+  async keyText(): Promise<string | null> {
+    return joinKey(await this.plugin.googleKey());
+  }
+  async clientIdSuffix(): Promise<string | null> {
+    return (await this.plugin.isSignedIn()).key ?? null;
+  }
+
+  /** The browser comes back to the native part, never to the page. */
+  async completeSignIn(): Promise<void> {}
 }

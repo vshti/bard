@@ -130,6 +130,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Keeps Bard there while the listener signs in in the browser. -->
+        <service
+            android:name=".drive.SignInWait"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
         <service
             android:name=".keep.RetryJob"
             android:exported="false"

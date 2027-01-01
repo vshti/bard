@@ -61,6 +61,18 @@
     );
   });
 
+  const isOldWay = ctx?.auth.isOldWay?.() === true;
+  let keyCopied = $state<'' | 'yes' | 'no'>('');
+  async function copyKey(): Promise<void> {
+    keyCopied = '';
+    try {
+      await navigator.clipboard.writeText((await ctx?.auth.keyText?.()) ?? '');
+      keyCopied = 'yes';
+    } catch {
+      keyCopied = 'no';
+    }
+  }
+
   function persist(patch: Partial<Settings>): void {
     if (!ctx) return;
     void ctx.persistSettings({ ...$settings, ...patch });
@@ -219,8 +231,17 @@
   <section class="card">
     <h2>Accounts</h2>
     <h3>Google</h3>
-    {#if $platformHas.ownKey}
+    {#if isOldWay}
+      <button class="set-link-row" onclick={() => (location.hash = '#/setup/key')}><span>Google key</span><span class="set-value">Add yours</span><Icon name="chevron-right" size={16} /></button>
+    {:else}
       <button class="set-link-row" aria-label={`Google key: ${keySuffix ? `…${keySuffix}` : 'set'}`} onclick={() => void signOutToSetup('#/setup/key')}><span>Google key</span><span class="set-value">{keySuffix ? `…${keySuffix}` : 'set'}</span><Icon name="chevron-right" size={16} /></button>
+    {/if}
+    {#if ctx?.auth.keyText && keySuffix && !isOldWay}
+      <div class="set-dict">
+        <span class="set-label">For Bard on your other Android and Windows devices<small class="set-small">It holds your key's secret. Keep it to yourself.</small></span>
+        <button onclick={() => void copyKey()}>Copy key</button>
+      </div>
+      <div role="status">{#if keyCopied}<p class="set-note">{keyCopied === 'yes' ? 'Copied. Paste it in Bard on the other device.' : "Bard couldn't copy it. Try again."}</p>{/if}</div>
     {/if}
     <div class="set-dict">
       <span class="set-label">Bard reads your books from Google Drive</span>

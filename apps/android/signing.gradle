@@ -1,5 +1,4 @@
-// Bard's own key, for debug and release alike: an update installs over the old version, and Google
-// knows the app by this key. The key and its password stay outside the project.
+// Bard's own key, for debug and release alike: an update installs over the old version. The key and its password stay outside the project.
 def secrets = new File(System.getProperty('user.home'), '.bard/signing.properties')
 if (secrets.exists()) {
     def values = new Properties()
@@ -18,6 +17,6 @@ if (secrets.exists()) {
     }
     android.buildTypes.configureEach { signingConfig = android.signingConfigs.bard }
 } else {
-    println "Signing: no $secrets, so this build uses the PC's debug key. Google sign-in will not know it."
+    println "Signing: no $secrets, so this build uses the PC's debug key. It can't install over Bard's own."
     android.buildTypes.configureEach { signingConfig = android.signingConfigs.debug }
 }

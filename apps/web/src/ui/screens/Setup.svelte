@@ -2,9 +2,10 @@
   import { APP_NAME } from '../constants';
   import { SETUP_DRAFT_KEY } from '../../platform/web/storageKeys';
 import { onMount } from 'svelte';
-import { folderProblems, getAppContext, library, platformHas, signInError } from '../stores/app';
+import { folderProblems, getAppContext, library, signInError } from '../stores/app';
 import { describeSignInError } from '../signInErrors';
 import { parseRoute, setupStepFor } from '../router';
+import { splitKey } from '../../platform/keyText';
 import type { Credentials } from '../../platform/types';
 import FolderPicker from '../components/FolderPicker.svelte';
 import Icon from '../icons/Icon.svelte';
@@ -12,8 +13,10 @@ import Icon from '../icons/Icon.svelte';
 // First-run wizard (plan Task 15; plan 1.1 Task 2; screens.html §1):
 // 1 key → 2 Google sign-in → 3 library folder → 4 first scan.
 let step = $state(1);
-/** Plan 3.1 Task 11: where nobody has a key to enter, it begins with 2, which is then called step 1. */
-const first = $derived($platformHas.ownKey ? 1 : 2);
+/** On Android and Windows: there the sign-in goes on in the browser, with another type of key than on the web. */
+const inBrowser = getAppContext()?.auth.inBrowser;
+/** Signed in without a key of their own, and that goes on until this is done. */
+const isOldWay = getAppContext()?.auth.isOldWay?.() === true;
 
 // Plan 1.2 Task 13 (H4): the draft key survives a trip to the guide. Kept in
 // sessionStorage (this tab only, never localStorage) and cleared once saved.
@@ -66,7 +69,7 @@ function fail(e: unknown): void {
 
 function back(): void {
   error = '';
-  if (step > first) step -= 1;
+  if (step > 1) step -= 1;
 }
 
 async function saveCredentials(): Promise<void> {
@@ -83,7 +86,7 @@ async function saveCredentials(): Promise<void> {
     } catch {
       // Nothing was stored.
     }
-    if (ctx.auth.state() === 'signed-in') step = 3;
+    if (ctx.auth.state() === 'signed-in' && !isOldWay) step = 3;
     else step = 2;
   } catch (e) {
     fail(e);
@@ -92,11 +95,17 @@ async function saveCredentials(): Promise<void> {
   }
 }
 
+/** Both halves can be pasted at once. */
+function takeBoth(): void {
+  const both = splitKey(clientId);
+  if (both) ({ clientId, clientSecret } = both);
+}
+
 /** Plan 2.1: the listener stopped the sign-in, so its end is no news. */
 let gaveUp = false;
 function giveUp(): void {
   gaveUp = true;
-  getAppContext()?.desktop?.giveUpSignIn();
+  inBrowser?.giveUp();
 }
 
 async function signIn(): Promise<void> {
@@ -109,7 +118,7 @@ async function signIn(): Promise<void> {
   try {
     await ctx.auth.signIn(); // navigates to Google, or starts the page anew; nothing after runs.
   } catch (e) {
-    if (ctx.auth.needsCredentials && !ctx.desktop) fail(e);
+    if (!inBrowser) fail(e);
     else if (!gaveUp) signInError.set(describeSignInError(e instanceof Error ? e.message : String(e)));
     busy = false;
   }
@@ -163,23 +172,25 @@ onMount(() => {
   if (!ctx) return;
   const route = parseRoute(location.hash);
   const asked = route.name === 'setup' ? route.step : undefined;
-  const start = setupStepFor(ctx.auth.state(), !!ctx.getRootId(), asked, $platformHas.ownKey);
+  const start = setupStepFor(ctx.auth.state(), !!ctx.getRootId(), asked);
   step = start;
 });
 </script>
 
 <main class="setup-screen">
   <div class="setup-top">
-    {#if step > first && !scanning && !(busy && $platformHas.desktop)}
+    {#if step > 1 && !scanning && !(busy && inBrowser)}
       <button class="link" onclick={back}><Icon name="chevron-left" size={16} /> Back</button>
+    {:else if step === 1 && isOldWay}
+      <button class="link" onclick={() => (location.hash = '#/')}>Not now</button>
     {:else}
       <span></span>
     {/if}
-    <span class="step-label">Step {step - first + 1} of {5 - first}</span>
+    <span class="step-label">Step {step} of {isOldWay ? 2 : 4}</span>
     <span></span>
   </div>
   <div class="steps" aria-hidden="true">
-    {#each [1, 2, 3, 4].slice(first - 1) as n (n)}
+    {#each isOldWay ? [1, 2] : [1, 2, 3, 4] as n (n)}
       <span class={n <= step ? 'on' : ''}></span>
     {/each}
   </div>
@@ -195,8 +206,16 @@ onMount(() => {
         {APP_NAME} uses your own free Google Cloud key, so only you can reach your Drive.
         <a href="#/guide">How to create one (10 min)</a>
       </p>
-      {#if $platformHas.desktop}
-        <p class="dim small">On Windows it takes a key of the type <b>Desktop app</b> (step 4a of the guide). The one of the website doesn't work here.</p>
+      {#if isOldWay}
+        <p class="dim">Until now Bard signed in on this device without one. Your books, places and downloads stay, and nothing changes until you have signed in.</p>
+      {/if}
+      {#if inBrowser}
+        <p class="dim small">
+          It takes a key of the type <b>Desktop app</b> (step 4a of the guide): the same one on Windows and Android. The one of the website doesn't work here.
+        </p>
+        <p class="dim small">
+          Is Bard connected on another of these devices already? There, <b>Copy key</b> in Settings, under Accounts, copies both halves. Paste them into the first field.
+        </p>
       {:else}
       <p class="dim small">
         Authorized JavaScript origin: <code>{origin}</code>
@@ -209,7 +228,7 @@ onMount(() => {
       {/if}
       <label>
         Client ID
-        <input type="text" bind:value={clientId} autocomplete="off" />
+        <input type="text" bind:value={clientId} oninput={takeBoth} autocomplete="off" autocapitalize="off" spellcheck="false" />
       </label>
       <label>
         Client secret
@@ -219,12 +238,12 @@ onMount(() => {
         {busy ? 'Saving…' : 'Continue'}
       </button>
     </section>
-  {:else if step === 2 && busy && $platformHas.desktop}
+  {:else if step === 2 && busy && inBrowser}
     <section class="card" role="status">
       <h1>Finish signing in in your browser</h1>
       <p class="dim">Bard opened Google's sign-in there. When you have allowed access, come back here.</p>
       <div class="actions">
-        <button onclick={() => getAppContext()?.desktop?.openSignInAgain()}>Open the browser again</button>
+        <button onclick={() => inBrowser?.openAgain()}>Open the browser again</button>
         <button onclick={giveUp}>Cancel</button>
       </div>
     </section>
@@ -240,16 +259,10 @@ onMount(() => {
           </details>
         </div>
       {/if}
-      {#if $platformHas.ownKey}
-        <p class="dim">
-          Google will say it "hasn't verified this app". That's expected for your own key: choose
-          <b>Advanced → Go to {APP_NAME}</b>.
-        </p>
-      {:else}
-        <p class="dim">
-          If Google says it "hasn't verified this app", choose <b>Advanced → Go to {APP_NAME}</b>.
-        </p>
-      {/if}
+      <p class="dim">
+        Google will say it "hasn't verified this app". That's expected for your own key: choose
+        <b>Advanced → Go to {APP_NAME}</b>.
+      </p>
       <p class="dim">
         {APP_NAME} asks for <b>read-only</b> access to your files and its own hidden folder for progress.
       </p>

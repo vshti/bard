@@ -2,6 +2,7 @@ package io.github.vshti.bard.bridge
 
 import android.Manifest.permission.BLUETOOTH_CONNECT
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
@@ -13,21 +14,15 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult
-import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.WebViewListener
 import com.getcapacitor.annotation.CapacitorPlugin
-import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.Identity
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.CommonStatusCodes
 import io.github.vshti.bard.along.Caller
 import io.github.vshti.bard.along.alongOf
 import io.github.vshti.bard.along.mayUsePaired
@@ -37,17 +32,20 @@ import io.github.vshti.bard.books.DownloadListener
 import io.github.vshti.bard.books.Downloads
 import io.github.vshti.bard.books.sharedDownloads
 import io.github.vshti.bard.books.sharedShelf
-import io.github.vshti.bard.drive.ADD_SCOPE
-import io.github.vshti.bard.drive.SCOPES
+import io.github.vshti.bard.drive.BrowserSignIn
+import io.github.vshti.bard.drive.DriveHttp
+import io.github.vshti.bard.drive.Key
 import io.github.vshti.bard.drive.TokenResult
 import io.github.vshti.bard.drive.Tokens
-import io.github.vshti.bard.drive.askForAccess
+import io.github.vshti.bard.drive.WebDesk
+import io.github.vshti.bard.drive.isOldSignIn
 import io.github.vshti.bard.drive.isSignedOut
-import io.github.vshti.bard.drive.reasonOf
+import io.github.vshti.bard.drive.ownsSignIn
+import io.github.vshti.bard.drive.sharedOwnKey
 import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.drive.signOutIsOnDisk
-import io.github.vshti.bard.drive.toFailure
-import io.github.vshti.bard.drive.toGrant
+import io.github.vshti.bard.drive.startSignInWait
+import io.github.vshti.bard.drive.stopSignInWait
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.ExoClips
@@ -85,6 +83,29 @@ private var shared: Stage? = null
 private var sharedPdf: PdfCalls? = null
 private var sharedSaves: SaveCalls? = null
 private val sharedWithBard = SharedCalls()
+private var sharedSignIns: SignInCalls? = null
+
+private fun sharedSignInCalls(app: Context): SignInCalls = sharedSignIns ?: MainScope().let { scope ->
+    val effects = object : SignInEffects {
+        override suspend fun oldToken(): String? =
+            if (withContext(Dispatchers.IO) { isOldSignIn(app) }) (sharedTokens(app).get(false) as? TokenResult.Ok)?.token else null
+
+        override fun wait(on: Boolean) = if (on) startSignInWait(app) else stopSignInWait(app)
+
+        override fun signedIn(adds: Boolean) {
+            ownsSignIn(app)
+            sharedTokens(app).signedIn(adds)
+            sharedPlayback(app).signedIn()
+            scope.launch(Dispatchers.IO) { sharedDownloads(app).signedIn() }
+        }
+
+        /** Bard's screen lies under the browser's in the same task, and what is over it goes. */
+        override fun comeBack() = app.startActivity(
+            Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+    }
+    SignInCalls(sharedOwnKey(app), DriveHttp(), scope, effects) { key, adds -> BrowserSignIn(key, adds, WebDesk()) }.also { sharedSignIns = it }
+}
 
 /**
  * What the screens may ask of the native part; the types are in `bridge.ts`, and what it does in [Calls] and
@@ -99,7 +120,6 @@ private val sharedWithBard = SharedCalls()
 class BardPlugin : Plugin() {
     private val scope = MainScope()
     private lateinit var tokens: Tokens
-    private lateinit var googleScreen: ActivityResultLauncher<IntentSenderRequest>
     private lateinit var webPanel: ActivityResultLauncher<Intent>
     private lateinit var screen: Stage.Screen
     private lateinit var calls: Calls
@@ -127,8 +147,7 @@ class BardPlugin : Plugin() {
     private var asked: CompletableDeferred<Unit>? = null
     private var newVersion: File? = null
 
-    /** The sign-in that waits for Google's screen. */
-    private var signingIn: PluginCall? = null
+    private lateinit var signIns: SignInCalls
 
     private lateinit var caller: Caller
     private lateinit var mayPair: ActivityResultLauncher<String>
@@ -142,7 +161,7 @@ class BardPlugin : Plugin() {
             allowing = null
         }
         tokens = sharedTokens(app)
-        googleScreen = bridge.registerForActivityResult(StartIntentSenderForResult(), ::onGoogleScreenClosed)
+        signIns = sharedSignInCalls(app)
         webPanel = bridge.registerForActivityResult(StartActivityForResult()) {}
         updates = sharedUpdates(app)
         installScreen = bridge.registerForActivityResult(StartActivityForResult()) { asked?.complete(Unit) }
@@ -501,63 +520,28 @@ class BardPlugin : Plugin() {
         }
     }
 
-    @PluginMethod fun isSignedIn(call: PluginCall) = answer(call) { 
-        JSONObject().put("signedIn", !isSignedOut(context)).put("adds", tokens.mayAdd)
+    /** `key` is the end of the listener's own Client ID, `old` who signed in before Bard took such keys. */
+    @PluginMethod fun isSignedIn(call: PluginCall) = answerOnDisk(call) {
+        val own = sharedOwnKey(context).now()
+        val isOld = isOldSignIn(context)
+        JSONObject().put("signedIn", !isSignedOut(context) && (isOld || own?.refresh != null)).put("adds", tokens.mayAdd)
+            .put("key", own?.key?.id?.takeLast(4) ?: JSONObject.NULL).put("old", isOld)
+    }
+    @PluginMethod fun setGoogleKey(call: PluginCall) = carryOut(call) { signIns.setKey(Key(it.getString("id"), it.getString("secret"))) }
+
+    /** For the listener's other devices, when they ask for it. */
+    @PluginMethod fun googleKey(call: PluginCall) = answerOnDisk(call) {
+        val key = sharedOwnKey(context).now()?.key
+        JSONObject().put("id", key?.id ?: JSONObject.NULL).put("secret", key?.secret ?: JSONObject.NULL)
     }
 
-    @PluginMethod
-    fun signIn(call: PluginCall) {
-        scope.launch {
-            try {
-                // Once given, it is asked for each time: else this sign-in would take it back.
-                val adds = call.getBoolean("add", false) == true || tokens.mayAdd
-                val result = askForAccess(context, adds) ?: return@launch call.finish(granted = true, adds)
-                val asks = result.pendingIntent
-                if (result.hasResolution() && asks != null) {
-                    googleScreen.launch(IntentSenderRequest.Builder(asks.intentSender).build())
-                    // A second tap takes over; the first one ends without access.
-                    signingIn?.finish(granted = false)
-                    signingIn = call
-                } else {
-                    call.finish(result)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                call.reject(reasonOf(e), "network")
-            }
-        }
+    @PluginMethod fun signIn(call: PluginCall) = answer(call) {
+        // Once given, it is asked for each time: else this sign-in would take it back.
+        val why = signIns.signIn(it.optBoolean("add") || tokens.mayAdd) { url -> activity.startActivity(tabFor(activity, url)) }
+        JSONObject().put("granted", why == null).put("why", why ?: JSONObject.NULL)
     }
+    @PluginMethod fun openSignInAgain(call: PluginCall) = carryOut(call) { signIns.openAgain() }
+    @PluginMethod fun giveUpSignIn(call: PluginCall) = carryOut(call) { signIns.giveUp() }
 
-    @PluginMethod fun signOut(call: PluginCall) = carryOut(call) { clips.stop(); calls.signOut() }
-
-    /**
-     * Without a call when Android made the activity anew behind Google's screen, and the page with it. The access
-     * counts all the same: the new page asks [isSignedIn].
-     */
-    private fun onGoogleScreenClosed(closed: ActivityResult) {
-        val call = signingIn
-        signingIn = null
-        val data = closed.data ?: return call.finish(granted = false)
-        try {
-            call.finish(Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data))
-        } catch (e: ApiException) {
-            if (e.statusCode == CommonStatusCodes.CANCELED) call.finish(granted = false)
-            else call?.reject(e.toFailure().reason, "network")
-        } catch (e: Exception) {
-            call?.reject(reasonOf(e), "network")
-        }
-    }
-
-    private fun PluginCall?.finish(result: AuthorizationResult) =
-        result.toGrant().scopes.let { finish(granted = it.containsAll(SCOPES), adds = ADD_SCOPE in it) }
-
-    private fun PluginCall?.finish(granted: Boolean, adds: Boolean = false) {
-        if (granted) {
-            tokens.signedIn(adds)
-            sharedPlayback(context.applicationContext).signedIn()
-            scope.launch(Dispatchers.IO) { downloads.signedIn() }
-        }
-        this?.resolve(JSObject().put("granted", granted))
-    }
+    @PluginMethod fun signOut(call: PluginCall) = carryOut(call) { signIns.giveUp(); clips.stop(); calls.signOut() }
 }

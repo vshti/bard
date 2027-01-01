@@ -21,6 +21,11 @@ export function describeSignInError(raw: string): SignInError {
   const text = raw.toLowerCase();
   let message = 'Sign-in failed.';
   if (text.includes('missing_permission')) message = 'Bard needs every permission it asks for. Sign in again, and tick all the boxes on Google\'s page.';
+  else if (text.includes('other_project'))
+    message = "This key belongs to another Google project or account than the one Bard uses here, so your places wouldn't come along. Nothing has changed. Use the key from your first project, or sign out of Bard in Settings first.";
+  else if (text.includes('no_key')) message = 'Bard needs your own Google key first.';
+  else if (text.includes('no_browser')) message = 'This device has no browser to sign in with.';
+  else if (text.includes('sign-in failed: disk')) message = "Bard couldn't keep the sign-in on this device. Free some space, then try again.";
   else if (text.includes('timed_out')) message = "Sign-in didn't finish. Try again.";
   else if (text.includes('access_denied') || text.includes('given_up')) message = "Sign-in was cancelled. Try again when you're ready.";
   else if (text.includes('state mismatch') || text.includes('not started in this tab'))

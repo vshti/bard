@@ -51,6 +51,8 @@ const LANE = process.env.BARD_EMULATOR_LANE ? JSON.parse(process.env.BARD_EMULAT
 const DRIVE_PORT = LANE?.drivePort ?? APP_PORT;
 const DRIVE = `http://127.0.0.1:${DRIVE_PORT}`;
 const TOKEN = 'demo-token';
+/** A key that the fake Drive takes, as it takes any. */
+const KEY = { id: '1234-demo.apps.googleusercontent.com', secret: 'GOCSPX-of-the-checks' };
 const AVD = process.env.BARD_AVD || 'bard37';
 const TILE = `${APP}/io.github.vshti.bard.quick.PlayTile`;
 const SECOND = 1_000;
@@ -1618,6 +1620,47 @@ const CHECKS = {
     },
   },
 
+  'own-key': {
+    title: 'From the sign-in of before 2027 to a key of their own: books, place and downloads stay, and the key is locked',
+    async run(note) {
+      await beginDownload(0);
+      const { bytes } = await untilOnPhone('the book on the phone', 2 * MINUTE, ({ isWhole }) => isWhole);
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      // As an older Bard has left the phone.
+      await ask(`run-as ${APP} rm no_backup/google-key; run-as ${APP} sed -i '/name="own"/d' shared_prefs/sign-in.xml`);
+      const signs = () => ask(`run-as ${APP} cat shared_prefs/sign-in.xml`);
+      expect(/signedOut" value="false"/.test(await signs()) && !/own/.test(await signs()), `the phone isn't as before: ${await signs()}`);
+      await show();
+      await until('the question for the key', 30 * SECOND, async () => (await text()).includes('Bard now signs in with your own Google key'));
+      await start(LONG);
+      await playsFor(5 * SECOND);
+      await key('MEDIA_PAUSE');
+      const { ms: later } = await untilPaused();
+      note(`without a key it goes on as before: ${await inDrive(LONG, later)}`);
+      await go('#/');
+      await press('Add key');
+      await signIn();
+      await until('no more question', 15 * SECOND, async () => !(await text()).includes('with your own Google key'));
+      expect((await page('location.hash')).replace('#/', '') === '', 'Bard asks for the folder again');
+      const file = Buffer.from(await ask(`run-as ${APP} cat no_backup/google-key | base64`), 'base64');
+      expect(file.length > KEY.secret.length && !file.includes(KEY.secret) && !file.includes('demo-refresh'), 'the key lies open on the phone');
+      const has = await onPhone();
+      expect(has.isWhole && has.bytes === bytes, `the download is not as it was: ${mb(has.bytes)} of ${mb(bytes)}`);
+      const { from } = await start(LONG);
+      expect(Math.abs(from - later) <= NEAR_MS, `it plays from ${clock(from)}, not from ${clock(later)}`);
+      await playsFor(5 * SECOND);
+      await key('MEDIA_PAUSE');
+      const { ms: last } = await untilPaused();
+      note(`with the key: ${await inDrive(LONG, last)}`);
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      await show();
+      await until('still signed in', 20 * SECOND, async () => !(await page('location.hash')).includes('setup') && (await text()).includes(LONG.title));
+      note(`${mb(bytes)} of downloads stayed, and a new start needs no sign-in`);
+    },
+  },
+
   'widget-tap': {
     title: 'A tap on the widget opens the player, paused: Bard in the background, and ended by Android',
     async run(note) {
@@ -2937,6 +2980,22 @@ async function preparePhone() {
   await shell('locksettings set-disabled false');
 }
 
+/** Enters the key, and comes back from the browser, where the fake Drive says yes at once. */
+async function signIn() {
+  // Chrome's welcome would come first. Android 17 asks before an app reaches the PC with the fake Drive.
+  await shell(`echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome; pm grant com.android.chrome android.permission.ACCESS_LOCAL_NETWORK 2>/dev/null || true`);
+  await until('the field for the key', 15 * SECOND, () => page(`(() => {
+    const field = [...document.querySelectorAll('label')].find((l) => l.innerText.includes('Client ID'))?.querySelector('input');
+    if (!field) return false;
+    field.value = ${JSON.stringify(`${KEY.id} ${KEY.secret}`)};
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`));
+  await press('Continue');
+  await press('Sign in with Google');
+  await until('Bard again after the browser', 60 * SECOND, async () => (await isInFront()) && page(`!document.body.innerText.includes('Finish signing in') && !location.hash.includes('key')`).catch(() => false));
+}
+
 /** An empty app, an empty place list, a connection, and the first start gone through. */
 async function fresh(folder = 'Audiobooks') {
   if (!(await library()).some((f) => f.id === FROST.id)) throw new Error('"forget" has taken a book out of this fake Drive: stop it, and run this again');
@@ -2950,7 +3009,7 @@ async function fresh(folder = 'Audiobooks') {
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
   await fake('replace-file', { fileId: `${LONG.id}-audio`, from: 'demo-frost-audio', times: LONG_COPIES });
   await show();
-  await press('Sign in with Google');
+  await signIn();
   await press(folder, 30 * SECOND);
   await press(`Use “${folder}”`);
   await press('Go to library', 60 * SECOND);
@@ -2968,7 +3027,7 @@ async function calm() {
 /** What the log must not hold. */
 function secretsOf(files) {
   const names = files.filter((f) => f.name !== 'cover.png').map((f) => f.name.replace(/\.(m4b|mp3|epub)$/, ''));
-  const words = new Set([TOKEN, 'progress/', ...files.map((f) => f.id), ...names, ...names.map((n) => n.replace(/^Book \d+ - /, ''))]);
+  const words = new Set([TOKEN, KEY.secret, 'progress/', ...files.map((f) => f.id), ...names, ...names.map((n) => n.replace(/^Book \d+ - /, ''))]);
   return [...words].filter((w) => w.length > 3);
 }
 const EMAIL = /[\w.+-]+@[a-z\d-]+(?:\.[a-z\d-]+)*\.(?:com|org|net|io|dev|edu)\b/i;

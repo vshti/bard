@@ -314,17 +314,15 @@ export interface PlatformFeatures {
   downloads: boolean;
   /** Plan 4.5: an ebook's narration too. */
   ebookSound: boolean;
-  /** The listener brings a Google key of their own, entered in Setup. */
-  ownKey: boolean;
   /** The player gives something to draw the sound wave from. */
   wave: boolean;
   /** Another part of Bard plays, which has settings for calls and headphones. */
   phoneSettings: boolean;
-  /** Plan 2.1: Bard is an app on a computer. Its Google key is of another type, and the sign-in is in the browser. */
+  /** Plan 2.1: Bard is an app on a computer. */
   desktop?: boolean;
 }
-export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, ownKey: true, wave: true, phoneSettings: false };
-const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, ownKey: false, wave: false, phoneSettings: true };
+export const WEB_FEATURES: PlatformFeatures = { downloads: true, ebookSound: false, wave: true, phoneSettings: false };
+const ANDROID_FEATURES: PlatformFeatures = { downloads: true, ebookSound: true, wave: false, phoneSettings: true };
 const WINDOWS_FEATURES: PlatformFeatures = { ...WEB_FEATURES, ebookSound: true, desktop: true };
 /** Set by the composition root. Before that by the build, so that nothing shows for a moment that then goes. */
 export const platformHas: Writable<PlatformFeatures> = writable(

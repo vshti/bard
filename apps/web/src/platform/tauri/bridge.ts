@@ -15,6 +15,8 @@ export interface Shell {
   /** `key`: the end of the Client ID. `adds`: Google lets Bard put new files into Drive. */
   account(): Promise<{ state: AuthState; key: string | null; adds: boolean }>;
   setKey(id: string, secret: string): Promise<void>;
+  /** For the listener's other devices, when they ask for it. */
+  googleKey(): Promise<{ id: string; secret: string } | null>;
   /** Resolves once Google has given access, in the user's own browser. Rejects with a text. `add`: for new files too. */
   signIn(add: boolean): Promise<void>;
   openSignInAgain(): Promise<void>;
@@ -71,6 +73,7 @@ type Heard = Parameters<Parameters<Scribe['writeDown']>[1]>[0];
 export const shell: Shell = {
   listen: (cb) => invoke('listen', { events: new Channel<ShellEvent>(cb) }),
   account: () => invoke('account'),
+  googleKey: () => invoke('google_key'),
   setKey: (id, secret) => invoke('set_key', { id, secret }),
   signIn: (add) => invoke('sign_in', { add }),
   openSignInAgain: () => invoke('open_sign_in_again'),
