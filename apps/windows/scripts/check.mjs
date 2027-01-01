@@ -642,6 +642,13 @@ const checks = {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: /^Winter Road,/ }).first().waitFor({ timeout: 30_000 });
   },
+  async 'the key can be copied for another device'() {
+    await page.evaluate(() => { location.hash = '#/settings'; });
+    await page.getByRole('button', { name: 'Copy key' }).click();
+    await page.getByText('Copied. Paste it').waitFor();
+    const { stdout } = await run('powershell', ['-NoProfile', '-Command', 'Get-Clipboard']);
+    expect(/1234-demo\.apps\.googleusercontent\.com\s+demo-secret/.test(stdout), `the clipboard has: ${stdout.slice(0, 200)}`);
+  },
   async 'signing out asks for the sign-in again, and keeps the key'() {
     await invoke('sign_out');
     await page.reload();

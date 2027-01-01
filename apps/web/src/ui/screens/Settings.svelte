@@ -66,7 +66,9 @@
   async function copyKey(): Promise<void> {
     keyCopied = '';
     try {
-      await navigator.clipboard.writeText((await ctx?.auth.keyText?.()) ?? '');
+      const text = await ctx?.auth.keyText?.();
+      if (!text) throw new Error('no key');
+      await navigator.clipboard.writeText(text);
       keyCopied = 'yes';
     } catch {
       keyCopied = 'no';
