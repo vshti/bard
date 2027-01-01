@@ -11,7 +11,6 @@
   import { UnreadableError } from '../../../app/reading';
   import type { Narration, Sentence } from '../../../core/reading/narration';
   import type { SpokenText } from '../../../core/spoken/text';
-  import { bookMsAt } from '../../../core/sync/place';
   import { reducedMotion } from '../../motion';
   import { controllerState, getAppContext } from '../../stores/app';
   import { eInk } from '../../stores/eInk';
@@ -209,7 +208,7 @@
     clearTimeout(back);
     looks = false;
     if (!s || !ctx || $controllerState?.bookId !== bookId) return;
-    const toMs = text ? text.bookMsOf(s) : bookMsAt(s.file, s.beginMs, narration!.parts.parts);
+    const toMs = lines!.bookMsOf(s);
     await ctx.jumps.by(() => ctx.controller.seekBook(toMs));
     if (!$controllerState?.playing) await ctx.controller.playOpened(bookId);
   }

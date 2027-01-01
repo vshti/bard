@@ -8,6 +8,8 @@ import type { Transcript } from './record';
 export interface Lines {
   at(file: number, ms: number): Sentence | null;
   sentence(index: number): Sentence | null;
+  /** Where it begins in the book. */
+  bookMsOf(s: Sentence): number;
 }
 
 export interface SpokenHit {
