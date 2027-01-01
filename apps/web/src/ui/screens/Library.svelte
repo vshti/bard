@@ -15,7 +15,9 @@ import {
   libraryFolders,
   libraryStatus,
   platformHas,
+  countedProgress,
   progressByBook,
+  triedBooks,
   knownTitles,
   unavailableIds,
   upNextBooks,
@@ -34,10 +36,11 @@ import {
   type LibraryChoice,
   type ReadingStatus,
 } from '../libraryChoice';
+import { canSearchInside, searchInside } from '../finder.svelte';
 import { libraryChoice, librarySearch, librarySort } from '../stores/libraryChoice';
 import { isWide, searchOpen } from '../stores/layout';
 import { bookTags } from '../stores/bookTags';
-import { homeShelves } from '../homeShelves';
+import { booksOnTrial, homeShelves } from '../homeShelves';
 import { APP_NAME } from '../constants';
 import Hero from '../components/Hero.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
@@ -93,7 +96,7 @@ const tags = bookTags();
 const libState = $derived({
   library: $shownLibrary,
   index: $indexEntries,
-  progress: $progressByBook,
+  progress: $countedProgress,
   downloaded: $downloadedIds,
   tags: $tags,
 } satisfies ChoiceState);
@@ -114,12 +117,14 @@ const cont = $derived(showHero ? continueBook(libState) : undefined);
 const contEntry = $derived(cont ? $indexEntries[cont.id] : undefined);
 const contRecord = $derived(cont ? $progressByBook[cont.id] : undefined);
 const visible = $derived(chosenBooks(libState, choice, $librarySearch, $librarySort));
-const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library }).filter((id) => !$hiddenBooks.has(id)) : []);
+const unavailable = $derived($library.rootId ? unavailableIds({ ...libState, library: $library, progress: $progressByBook }).filter((id) => !$hiddenBooks.has(id)) : []);
 /** Of the day Bard came to this screen: books don't change places while it shows. */
 const today = new Date().toDateString();
+/** Only tried so far, the last one first. */
+const trying = $derived(isHome ? booksOnTrial($shownLibrary, $progressByBook, $triedBooks) : []);
 /** There is something for its shelves. */
-const played = $derived(isHome && ($upNextBooks.length > 0 || Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id]))));
-const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library, $upNextBooks) : []);
+const played = $derived(isHome && ($upNextBooks.length > 0 || trying.length > 0 || Object.keys($progressByBook).some((id) => $shownLibrary.books[id] && !isReset($progressByBook[id]))));
+const shelves = $derived(played ? homeShelves(libState, cont?.id, today, $library, $upNextBooks, trying) : []);
 const seriesIds = $derived(choice.series ? chosenSeries(libState, choice, $librarySearch) : undefined);
 const counted = (n: number, what: string): string => `${n} ${what}`;
 const result = $derived(seriesIds ? counted(seriesIds.length, 'series') : counted(visible.length, visible.length === 1 ? 'book' : 'books'));
@@ -290,6 +295,9 @@ async function forget(id: string): Promise<void> {
         {#if $platformHas.downloads}{@render chip('Downloaded', choice.downloaded, () => choose({ ...choice, downloaded: !choice.downloaded }))}{/if}
         {#if !seriesApart}{@render chip('Series', choice.series, () => choose({ ...choice, series: !choice.series }))}{/if}
       </div>
+      {#if canSearchInside($librarySearch)}
+        <button class="chip inside-too" onclick={() => searchInside($librarySearch)}><Icon name="search" size={16} /><span>Search inside your books for “{$librarySearch.trim()}”</span></button>
+      {/if}
       {#if filtered || sortName}
         <div class="library-chosen">
           <span role="status">{[result, sortName].filter(Boolean).join(' · ')}</span>
