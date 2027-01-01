@@ -3085,6 +3085,19 @@ input[type='range'] {
   }
 }
 
+/* On the second screen it is a part of the page. */
+.maps-panel.inside {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 1;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
 .drawer-backdrop {
   position: fixed;
   inset: 0;
@@ -7316,4 +7329,11 @@ a.button.hc-main {
 .moved-bar .moved-close {
   padding: 0;
   color: var(--text-dim);
+}
+
+/* A phone's small screen is for carrying on; what it can show is offered in Settings. */
+@media (max-width: 559px) {
+  html:not(.e-ink) .carry-bar .carry-show {
+    display: none;
+  }
 }

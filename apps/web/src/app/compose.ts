@@ -154,6 +154,9 @@ import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
 import { createFollowing } from './following';
+import { createVoiceSource } from './voiceSource';
+import { nameOfDevice } from '../ui/linked';
+import { readerHash, screenHash } from '../ui/router';
 import { cardBox, createLinks } from './links';
 import { createCarryOn } from './carryOn';
 import { createTeller } from './teller';
@@ -1074,16 +1077,6 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       },
     });
   replaceDisposer('marks', () => stopMarks?.());
-  const following = platform.phone && createFollowing({
-    own: voice,
-    link: platform.phone,
-    phone: voicePhone,
-    reading: ctx.reading,
-    plays: () => get(controllerState)?.playing === true,
-    pauseOwn: () => void controller.pausePlaying().catch(() => {}),
-  });
-  if (following) ctx.voice = following;
-  replaceDisposer('following', () => following?.stop());
   const { links: parts } = platform;
   if (parts) {
     const links = (ctx.links = createLinks({
@@ -1108,6 +1101,32 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       },
     });
   }
+  const source = (platform.phone || ctx.links) && createVoiceSource({ links: ctx.links, nameOf: nameOfDevice, phone: platform.phone, paired: voicePhone });
+  const following = source && createFollowing({
+    own: voice,
+    link: source.link,
+    phone: source.device,
+    reading: ctx.reading,
+    plays: () => get(controllerState)?.playing === true,
+    pauseOwn: () => void controller.pausePlaying().catch(() => {}),
+  });
+  if (following) ctx.voice = following;
+  if (ctx.links) {
+    ctx.showHere = ({ device: { id }, book }) => {
+      if (!isEbook(book)) return void (location.hash = screenHash(id));
+      source?.want(id);
+      following?.phone?.want();
+      location.hash = readerHash(book.id);
+    };
+    ctx.learnBook = async (bookId) => {
+      const raw = books.rawBook(bookId);
+      if (raw) books.addEntry(await index.ensure(raw));
+    };
+  }
+  replaceDisposer('following', () => {
+    following?.stop();
+    source?.stop();
+  });
   replaceDisposer('carryOn', () => ctx.carryOn?.stop());
   replaceDisposer('links', () => ctx.links?.stop());
   if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });

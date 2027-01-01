@@ -86,7 +86,7 @@ import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { TriedStore } from '../../core/sync/triedStore';
 import type { SettledStore } from '../../core/sync/settledStore';
 import type { Links } from '../../app/links';
-import type { CarryOn } from '../../app/carryOn';
+import type { CarryOn, Playing } from '../../app/carryOn';
 import type { SeriesBooks } from '../../app/seriesBooks';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { Adding } from '../../app/adding';
@@ -468,6 +468,10 @@ export interface AppContext {
   linkPermission?: LinkParts['permission'];
   /** What plays on one of them, here. */
   carryOn?: CarryOn;
+  /** This screen goes along with what plays there: the page of an ebook, or the screen of `SecondScreen.svelte`. */
+  showHere?(playing: Playing): void;
+  /** Its chapters and lengths, read from its files where this device doesn't know them yet. */
+  learnBook?(bookId: string): Promise<void>;
   /** Only in an app of its own (Android, Windows). */
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */

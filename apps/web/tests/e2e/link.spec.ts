@@ -2,6 +2,7 @@
  * Two browsers with Bard in them, really connected (WebRTC), that meet at one place as at the hidden folder of one Drive.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { openEbook, showBars } from './readerHelpers';
 
 // A browser hides the address of this computer behind a name that only the network's own service knows.
 test.use({ launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'] } });
@@ -58,5 +59,72 @@ test('what one device plays carries on at the other, at the same moment', async 
   await expect(pc.page.locator('.carry-bar')).toContainText('iPad is playing');
   await pc.context.close();
   await expect(pad.page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+  await pad.context.close();
+});
+
+test('an iPad shows the text and maps of what the PC plays', async ({ browser }) => {
+  test.skip(test.info().project.name !== 'desktop', 'One size is enough for two devices.');
+  test.setTimeout(60_000);
+  const files: Files = new Map();
+  const pc = await open(browser, files, '&demo=spoken', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  const pad = await open(browser, files, '&demo=spoken', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/605.1', viewport: { width: 1180, height: 820 } });
+  await link(pc.page);
+  await link(pad.page);
+  await expect(pad.page.locator('.set-dict', { hasText: 'Your PC' })).toBeVisible({ timeout: 20_000 });
+  await pad.page.evaluate(() => (location.hash = '#/'));
+  const play = async (id: string) => {
+    await pc.page.evaluate((id) => (location.hash = `#/book/${id}`), id);
+    await pc.page.locator('.under').getByRole('button', { name: /^(Continue|Resume|Play|Listen|Start)/ }).first().click();
+  };
+  const shot = async (page: Page, name: string) => void (process.env.SHOTS && (await page.waitForTimeout(600), await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` })));
+
+  await play('demo-lantern-m4b');
+  await pad.page.locator('.carry-bar').getByRole('button', { name: 'Show here' }).click({ timeout: 15_000 });
+  await expect(pad.page).toHaveURL(/#\/screen\//);
+  const now = pad.page.locator('.spoken-page .is-now');
+  await expect(now).toBeVisible({ timeout: 15_000 });
+  await shot(pad.page, 'second-text');
+  const first = await now.textContent();
+  await expect(now).not.toHaveText(first!, { timeout: 15_000 });
+  // A tap on a sentence moves the voice there, on the PC.
+  const ms = () => pc.page.evaluate(() => (window as unknown as { __demo: { player: { where(): { offsetMs: number } } } }).__demo.player.where().offsetMs);
+  const before = await ms();
+  await pad.page.locator('.spoken-page .spoken-line:not(.is-past)').last().click();
+  await expect.poll(async () => Math.abs((await ms()) - before)).toBeGreaterThan(4_000);
+  await pad.page.getByRole('button', { name: 'Pause' }).click();
+  await expect(pad.page.getByText('Paused on your PC')).toBeVisible();
+  await pad.page.setViewportSize({ width: 620, height: 820 });
+  await shot(pad.page, 'second-narrow');
+  await pad.page.setViewportSize({ width: 1180, height: 820 });
+
+  await play('demo-quiet');
+  await expect(pad.page.locator('.maps-panel.inside')).toBeVisible({ timeout: 15_000 });
+  await shot(pad.page, 'second-maps');
+  await pc.context.close();
+  await expect(pad.page.getByText('Bard can’t hear your PC any more')).toBeVisible({ timeout: 30_000 });
+  await pad.page.getByRole('button', { name: 'Close' }).click();
+  await expect(pad.page).not.toHaveURL(/#\/screen\//);
+  await pad.context.close();
+});
+
+test('the page of an ebook that the PC reads aloud goes along on the iPad', async ({ browser }) => {
+  test.skip(test.info().project.name !== 'desktop', 'One size is enough for two devices.');
+  test.setTimeout(60_000);
+  const files: Files = new Map();
+  const pc = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  const pad = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/605.1', viewport: { width: 820, height: 1180 } });
+  await link(pc.page);
+  await link(pad.page);
+  await expect(pad.page.locator('.set-dict', { hasText: 'Your PC' })).toBeVisible({ timeout: 20_000 });
+  await pad.page.evaluate(() => (location.hash = '#/'));
+  await openEbook(pc.page, 'Tidewater');
+  await pc.page.getByRole('button', { name: 'Play narration', exact: true }).click();
+  await pad.page.locator('.carry-bar').getByRole('button', { name: 'Show here' }).click({ timeout: 15_000 });
+  await expect(pad.page).toHaveURL(/#\/read\/demo-tidewater/);
+  await expect(pad.page.getByRole('button', { name: 'Pause narration' })).toBeAttached({ timeout: 15_000 });
+  await showBars(pad.page);
+  await expect(pad.page.getByRole('status').filter({ hasText: 'The voice is on your PC' })).toBeVisible({ timeout: 15_000 });
+  if (process.env.SHOTS) await pad.page.screenshot({ path: `${process.env.SHOTS}/second-ebook.png` });
+  await pc.context.close();
   await pad.context.close();
 });
