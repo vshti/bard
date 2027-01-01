@@ -1988,8 +1988,8 @@ const CHECKS = {
         return notice ? /android\.title=String \((.*)\)/.exec(notice)?.[1] : null;
       };
       const first = await until('the card', 20 * SECOND, sent, 200);
-      await shot('lock-lines-closed');
       const next = await until('the next line', 20 * SECOND, async () => { const now = await sent(); return now && now !== first ? now : null; }, 200);
+      await shot('lock-lines-closed');
       note(`"${first}", then "${next}"`);
       await key('HEADSETHOOK');
       await untilPaused();
