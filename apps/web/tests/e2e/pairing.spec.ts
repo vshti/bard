@@ -62,3 +62,30 @@ test('an audiobook that is not written down waits for its text, and the pair can
   await both(page).getByRole('button', { name: "Don't pair them" }).click();
   await expect(page.getByRole('dialog', { name: 'Pair with an ebook' })).toBeVisible();
 });
+
+test('a phone writes down the text itself, without a PC, and then the two are one book', async ({ page }) => {
+  await gotoDemo(page, { scenario: 'phone-writes', hash: '#/library' });
+  await pairFrom(page, 'Pair with an ebook');
+  await page.getByRole('dialog', { name: 'Pair with an ebook' }).locator('.series-row').first().click();
+  await expect(both(page)).toContainText('This device can write it down itself, without a PC.');
+  await shot(page, '6-phone-can');
+  await both(page).getByRole('button', { name: 'Write down the text' }).click();
+  const text = page.getByRole('dialog', { name: 'Text of this audiobook' });
+  await expect(text).toContainText('Bard loads 488.1 MB for it.');
+  await shot(page, '7-phone-text');
+  // The PC can still be asked, and that can be called off.
+  await text.getByRole('button', { name: 'Ask my PC instead' }).click();
+  await text.getByRole('button', { name: 'Call it off' }).click();
+  await text.getByRole('button', { name: 'Write down the text' }).click();
+  await expect(text.getByRole('progressbar')).toBeVisible();
+  await shot(page, '8-phone-writes');
+  await expect(text).toContainText('This book is written down', { timeout: 15_000 });
+  await page.goBack();
+  await expect(text).toHaveCount(0);
+  await expect(tiles(page)).toHaveCount(1, { timeout: 15_000 });
+
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await expect(page.getByLabel('Write down every audiobook')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Remove what Bard needs for listening' }).click();
+  await expect(page.getByText('Text of audiobooks')).toHaveCount(0);
+});

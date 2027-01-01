@@ -1,4 +1,4 @@
-import type { Along } from '../../../src/platform/types';
+import type { Along, Ears } from '../../../src/platform/types';
 import { vi } from 'vitest';
 import type { BardPlugin, NativeDownloads, NativeEvent, NativeNap } from '../../../src/platform/capacitor/bridge';
 
@@ -39,6 +39,12 @@ export function fakePlugin() {
     closePdf: done(),
     putFile: done(),
     saveFile: vi.fn(async () => ({ saved: true })),
+    scribe: vi.fn(async (): Promise<Ears> => ({ card: null, ears: [{ name: 'parakeet', bytes: 488, room: 670, isHere: true }] })),
+    loadModel: vi.fn(async (_options: object, _cb: Parameters<BardPlugin['loadModel']>[1]) => 'callback'),
+    writeDown: vi.fn(async (_options: Parameters<BardPlugin['writeDown']>[0], _cb: Parameters<BardPlugin['writeDown']>[1]) => 'callback'),
+    stopWriting: done(),
+    restScribe: done(),
+    removeModel: done(),
     download: done(),
     cancelDownload: done(),
     removeDownload: done(),

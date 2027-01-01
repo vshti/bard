@@ -30,6 +30,8 @@ class Drive implements AppDataStore {
 /** Says two sentences in each file, one in each piece; stops before a piece when it is told to. */
 class FakeScribe implements Scribe {
   here = new Set<EarName>();
+  isMobile?: true;
+  can: EarName[] = ['card', 'processor', 'parakeet'];
   card: string | null = null;
   with: EarName[] = [];
   wrote: Array<{ fileId: string; fromMs: number }> = [];
@@ -44,7 +46,7 @@ class FakeScribe implements Scribe {
   constructor() {
     newest = this;
   }
-  state = async () => ({ card: this.card, ears: (['card', 'processor', 'parakeet'] as const).map((name) => ({ name, bytes: 490, room: 600, isHere: this.here.has(name) })) });
+  state = async () => ({ card: this.card, ears: this.can.map((name) => ({ name, bytes: 490, room: 600, isHere: this.here.has(name) })) });
   loadModel = vi.fn(async (ear: EarName, came: (part: number) => void) => {
     came(0.5);
     if (this.loadTrouble) throw this.loadTrouble;
@@ -153,6 +155,33 @@ it('writes down every audiobook, the one that was asked for first', async () => 
   await settled(pc);
   expect(scribe.wrote.map((w) => w.fileId)).toEqual(['b1', 'c1', 'b1', 'b2']); // no ebook, and c only once
   expect(get(pc.writer!.failed)).toEqual({ c: 'unknown' });
+});
+
+it('on a phone it waits for Wi-Fi, and one that is too weak offers nothing', async () => {
+  const scribe = new FakeScribe();
+  scribe.isMobile = true;
+  scribe.can = ['parakeet'];
+  scribe.loadTrouble = 'wifi';
+  const phone = device({ scribe });
+  expect(get(phone.writer!.isAble)).toBe(false); // not known yet
+  phone.start();
+  await vi.waitFor(() => expect(get(phone.writer!.isAble)).toBe(true));
+  await phone.writer!.add('c');
+  await vi.waitFor(() => expect(get(phone.writer!.step)).toEqual({ is: 'waiting', why: 'wifi' }));
+  scribe.loadTrouble = null;
+  scribe.rest.mockClear();
+  phone.writer!.again();
+  await settled(phone);
+  expect(await said(phone, 'c')).toHaveLength(2);
+
+  const weak = new FakeScribe();
+  weak.isMobile = true;
+  weak.can = [];
+  const old = device({ scribe: weak });
+  old.start();
+  await vi.waitFor(() => expect(weak.rest).toHaveBeenCalled());
+  expect(get(old.writer!.isAble)).toBe(false);
+  expect(get(old.writer!.ears)).toBe(null);
 });
 
 it('waits without a connection, and does not load a bad model over and over', async () => {

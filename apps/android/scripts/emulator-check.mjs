@@ -2320,6 +2320,44 @@ const CHECKS = {
     },
   },
 
+  'phone-writes': {
+    title: 'The phone writes down what is said in an audiobook, with the screen off, and gives the memory back',
+    async run(note) {
+      const LOOMINGS = { id: 'demo-loomings', title: 'Loomings' };
+      const ears = () => shell(`pidof ${APP}:ear || true`).then((out) => out.trim());
+      undoCheck.push(async () => {
+        for (const { id, name } of await appFiles()) if (name.startsWith('transcripts/')) await drive(`/${id}`, { method: 'DELETE' });
+      });
+      await show();
+      await pressInMenu(LOOMINGS, 'Text of this audiobook');
+      let began = Date.now();
+      await press('Write down the text');
+      await until('the loading of what listens', 30 * SECOND, async () => (await text()).includes('Loading what Bard needs for listening'));
+      await screenOff();
+      // Half a gigabyte, and unpacking it.
+      await until('the one that listens', 12 * MINUTE, ears, SECOND);
+      note(`it listens after ${clock(Date.now() - began)}`);
+      began = Date.now();
+      let most = 0;
+      const written = await until('the text in Drive', 6 * MINUTE, async () => {
+        const memory = Number(/TOTAL PSS:\s+(\d+)/.exec(await shell(`dumpsys meminfo ${APP}:ear || true`))?.[1] ?? 0);
+        most = Math.max(most, memory);
+        const file = (await appFiles()).find(({ name }) => name === `transcripts/${LOOMINGS.id}.json`);
+        const it = file && JSON.parse(await textOf(file.id));
+        return it?.parts[0]?.whole ? it : null;
+      }, 2 * SECOND);
+      note(`38 seconds of speech written in ${clock(Date.now() - began)}, with ${mb(most * 1024)} at most`);
+      const said = written.parts[0].lines.map(([, , line]) => line).join(' ');
+      expect(/call me ishmael/i.test(said) && /whenever it is a damp,? drizzly november in my soul/i.test(said), `it heard: ${said.slice(0, 200)}`);
+      await until('its memory given back', 30 * SECOND, async () => !(await ears()));
+      const services = await shell(`dumpsys activity services ${APP}`);
+      expect(!services.includes('WriteService'), 'its notification is still there');
+      await show();
+      await until('the page saying so', 20 * SECOND, async () => (await text()).includes('This book is written down'));
+      await key('BACK');
+    },
+  },
+
   'word-google': {
     folder: 'Ebooks',
     title: "Google's results for a held word lie over the lower part of the book",

@@ -8,7 +8,7 @@
  * One for each page, on the one `FakeNative` of the phone.
  */
 import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeHeard, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
-import type { Along, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble } from '../../src/platform/types';
+import type { Along, Ears, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble } from '../../src/platform/types';
 import type { FakeNative } from './fakeNative';
 
 /** What is the phone's, and outlives a page. */
@@ -222,6 +222,22 @@ export class FakeBard implements BardPlugin {
   setDownloads({ wifiOnly }: { wifiOnly: boolean }): Promise<void> {
     return this.call('setDownloads', () => void (this.account.wifiOnly = wifiOnly));
   }
+  /** What can listen on this phone: nothing, as long as a test doesn't say so. */
+  ears: Ears['ears'] = [];
+  scribe(): Promise<Ears> {
+    return Promise.resolve({ card: null, ears: this.ears });
+  }
+  loadModel(_options: object, cb: Parameters<BardPlugin['loadModel']>[1]): Promise<string> {
+    cb({ over: true, why: 'failed' });
+    return Promise.resolve('1');
+  }
+  writeDown(_options: object, cb: Parameters<BardPlugin['writeDown']>[1]): Promise<string> {
+    cb({ over: true, why: 'failed' });
+    return Promise.resolve('1');
+  }
+  stopWriting = (): Promise<void> => Promise.resolve();
+  restScribe = (): Promise<void> => Promise.resolve();
+  removeModel = (): Promise<void> => Promise.resolve();
   downloads(): Promise<NativeDownloads> {
     return this.call('downloads', () => ({
       whole: [...this.account.whole].map(([bookId, w]) => ({ bookId, ...w })),

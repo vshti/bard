@@ -1,16 +1,15 @@
 <script lang="ts">
   /** Where Bard can't write down an audiobook itself: asks the Windows app for it, and says how far that is. */
   import { onMount } from 'svelte';
-  import { historyStep } from '../../historyStep';
   import { bookTotalMs } from '../../libraryView';
-  import { returnFocus } from '../../returnFocus';
   import { askedText } from '../../spokenText';
-  import { getAppContext, indexEntries, library, spokenOf } from '../../stores/app';
+  import { getAppContext, indexEntries, library } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
   import FoundChapters from './FoundChapters.svelte';
 
-  let { bookId }: { bookId: string } = $props();
+  let { bookId, close }: { bookId: string; close: () => void } = $props();
   const { spoken, spokenAsks: asks } = getAppContext()!;
+  const writer = spoken.writer;
   const { books } = spoken;
   const { all } = asks;
 
@@ -36,19 +35,11 @@
     const look = (): void => void Promise.all([spoken.sync(), asks.sync()]);
     look();
     const timer = setInterval(look, LOOK_AGAIN_MS);
-    const closed = historyStep('spokenSheet', close);
-    return () => {
-      clearInterval(timer);
-      closed();
-    };
+    return () => clearInterval(timer);
   });
   $effect(() => {
     if (!book) close();
   });
-  function close(): void {
-    spokenOf.set(null);
-    void returnFocus();
-  }
 
   const hours = $derived(Math.round(bookTotalMs({ index: $indexEntries }, bookId) / 3_600_000));
   const isOver = $derived(!!ask?.answer?.isOver);
@@ -72,7 +63,7 @@
     {:else if looked}
       <p>Bard on your PC can listen to this book once and write down what is said. Then you can read what was just said, search for a spoken line, and have it explained, on all your devices. A book without chapters gets them too, if they are announced in it.</p>
       {#if isFar}<p class="sheet-note">This book may be written down already, but Bard can’t reach Google Drive now.</p>{/if}
-      <p class="sheet-note">This needs Bard’s Windows app. It costs nothing, and the book is sent to nobody.{hours > 1 ? ` A book of ${hours} hours takes roughly ${Math.max(10, Math.round((hours * 1.5) / 5) * 5)} minutes on a fast PC, and up to three times as long on an older one.` : ''} The very first time, the PC also loads up to 2.4 GB for it.</p>
+      <p class="sheet-note">This needs Bard’s Windows app{writer?.isMobile ? '' : ', or Bard’s Android app on a phone that is strong enough: open this there'}. It costs nothing, and the book is sent to nobody.{hours > 1 ? ` A book of ${hours} hours takes roughly ${Math.max(10, Math.round((hours * 1.5) / 5) * 5)} minutes on a fast PC, and up to three times as long on an older one.` : ''} The very first time, the PC also loads up to 2.4 GB for it.</p>
       <div class="spoken-ways"><button class="primary" onclick={() => void asks.ask(bookId)}>Ask my PC</button></div>
     {:else}
       <p role="status">Looking…</p>
