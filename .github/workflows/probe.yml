@@ -8,22 +8,21 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - run: |
-          for m in cohere-transcribe-2.0-GGUF/cohere-transcribe-2-q8_0.gguf cohere-transcribe-2.0-nano-GGUF/cohere-transcribe-2-nano-q8_0.gguf; do
-            echo "== $m"; curl -sI "https://huggingface.co/cstr/$m" | head -1
-            curl -sI "https://huggingface.co/cstr/$m/../../resolve/main/x" >/dev/null
-            r=${m%/*}; f=${m##*/}
-            curl -sI "https://huggingface.co/cstr/$r/resolve/main/$f" | grep -i -E '^(HTTP|x-repo-commit|x-linked|accept-ranges|location)' | cut -c1-200
-          done
-          curl -s "https://huggingface.co/api/models?author=cstr&search=cohere" | head -c 3000
-      - run: |
           cd "$RUNNER_TEMP"
-          for z in cpu vulkan; do curl -sLO "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-windows-x86_64-$z.zip"; sha256sum crispasr-windows-x86_64-$z.zip; stat -c %s crispasr-windows-x86_64-$z.zip; unzip -l crispasr-windows-x86_64-$z.zip; mkdir $z; unzip -q -d $z crispasr-windows-x86_64-$z.zip; done
+          for z in cpu vulkan; do curl -sLO "https://github.com/CrispStrobe/CrispASR/releases/download/v0.8.61/crispasr-windows-x86_64-$z.zip"; sha256sum crispasr-windows-x86_64-$z.zip; stat -c %s crispasr-windows-x86_64-$z.zip; 7z l crispasr-windows-x86_64-$z.zip | tail -n +18; mkdir $z; 7z x -y -o$z crispasr-windows-x86_64-$z.zip >/dev/null; done
           f=cstr/cohere-transcribe-2.0-nano-GGUF
           curl -sL -o nano.gguf "https://huggingface.co/$f/resolve/main/cohere-transcribe-2-nano-q8_0.gguf"; stat -c %s nano.gguf; sha256sum nano.gguf
           curl -sL -o s.wav https://github.com/ggml-org/whisper.cpp/raw/master/samples/jfk.wav
           exe=$(find cpu -name crispasr.exe | head -1); echo $exe
-          CRISPASR_API_KEYS=abc "$exe" --server -m nano.gguf --host 127.0.0.1 --port 8123 --no-gpu -t 4 -l en > log.txt 2>&1 & 
+          CRISPASR_API_KEYS=abc "$exe" --server -m nano.gguf --host 127.0.0.1 --port 8123 --no-gpu -t 4 > log.txt 2>&1 & 
           for i in $(seq 60); do sleep 1; curl -s http://127.0.0.1:8123/health && break; done; echo " ready after $i"
           curl -s -i -X POST http://127.0.0.1:8123/v1/audio/transcriptions -F file=@s.wav | head -5
           time curl -s -X POST -H 'Authorization: Bearer abc' http://127.0.0.1:8123/v1/audio/transcriptions -F file=@s.wav -F response_format=verbose_json -F hotwords=Americans,Zorbl -F hotwords_boost=3
-          tail -40 log.txt
+          echo; echo == auto and silence
+          python - <<'P'
+          import wave; w=wave.open('q.wav','wb'); w.setparams((1,2,24000,0,'NONE','')); w.writeframes(bytes(24000*2*8)); w.close()
+          P
+          curl -s -X POST -H 'Authorization: Bearer abc' http://127.0.0.1:8123/v1/audio/transcriptions -F file=@q.wav -F response_format=verbose_json
+          curl -s -X POST -H 'Authorization: Bearer abc' http://127.0.0.1:8123/v1/audio/transcriptions -F file=@s.wav -F response_format=verbose_json -F language=auto | head -c 300
+          tail -60 log.txt
+          ls -R vulkan | head -40
