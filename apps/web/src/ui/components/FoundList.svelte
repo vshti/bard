@@ -2,7 +2,7 @@
   /** What the search found, for the title bar and for `SearchPanel`. The field beside it keeps the focus and has the keys. */
   import type { Finder, Hit } from '../finder.svelte';
   import { bookStatusText, seriesCountText, seriesSummary } from '../libraryView';
-  import { indexEntries, progressByBook, shownLibrary } from '../stores/app';
+  import { indexEntries, countedProgress, shownLibrary } from '../stores/app';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
 
@@ -42,7 +42,7 @@
       {:else}
         <span class="hit-icon"><CoverArt bookId={hit.book.id} title={hit.book.title} class="hit-cover" /></span>
         <span class="hit-name">{hit.book.title}{#if $indexEntries[hit.book.id]?.meta?.author}<small>{$indexEntries[hit.book.id]!.meta!.author}</small>{/if}</span>
-        <span class="hit-more">{bookStatusText({ index: $indexEntries, progress: $progressByBook }, hit.book)}</span>
+        <span class="hit-more">{bookStatusText({ index: $indexEntries, progress: $countedProgress }, hit.book)}</span>
       {/if}
     </div>
   {:else}

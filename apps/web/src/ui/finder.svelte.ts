@@ -8,7 +8,7 @@ import { isHeard } from '../core/reading/units';
 import { isEbook } from '../core/types';
 import { bookmarkHits, quickSearch, type MarkHit } from './libraryView';
 import { EVERYTHING } from './libraryChoice';
-import { downloadedIds, getAppContext, indexEntries, markToShow, openAndShow, progressByBook, shownLibrary, type Book } from './stores/app';
+import { downloadedIds, getAppContext, indexEntries, markToShow, openAndShow, countedProgress, shownLibrary, type Book } from './stores/app';
 import { libraryChoice, librarySearch } from './stores/libraryChoice';
 
 export type Hit = { key: string } & (
@@ -21,7 +21,7 @@ export type Hit = { key: string } & (
 
 const library = fromStore(shownLibrary);
 const index = fromStore(indexEntries);
-const progress = fromStore(progressByBook);
+const progress = fromStore(countedProgress);
 const downloaded = fromStore(downloadedIds);
 
 export class Finder {

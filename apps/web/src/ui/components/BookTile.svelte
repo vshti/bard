@@ -6,7 +6,7 @@
     downloadedIds,
     indexEntries,
     platformHas,
-    progressByBook,
+    countedProgress,
   } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { ownShape } from '../coverLook';
@@ -46,10 +46,10 @@
   let tileEl = $state<HTMLElement | null>(null);
 
   const ebook = $derived(isEbook(book));
-  const rec = $derived($progressByBook[book.id]);
+  const rec = $derived($countedProgress[book.id]);
   const progress = $derived(rec && progressOf($indexEntries[book.id], rec));
   const pct = $derived(progress && progress.totalMs > 0 ? Math.min(1, Math.max(0, progress.ms / progress.totalMs)) : 0);
-  const caption = $derived(bookStatusText({ index: $indexEntries, progress: $progressByBook }, book));
+  const caption = $derived(bookStatusText({ index: $indexEntries, progress: $countedProgress }, book));
   const downloaded = $derived($downloadedIds.has(book.id));
   const dl = $derived($downloadStates[book.id]);
 

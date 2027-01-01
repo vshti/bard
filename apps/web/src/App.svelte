@@ -42,6 +42,7 @@ import EndingHost from './ui/components/EndingHost.svelte';
 import StoryHost from './ui/components/StoryHost.svelte';
 import { ending } from './ui/bookEnd.svelte';
 import AwayBar from './ui/components/AwayBar.svelte';
+import TryBar from './ui/components/TryBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -345,7 +346,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><AwayBar /><JumpBar /></div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><AwayBar /><TryBar inPlayer={$phase === 'open'} /><JumpBar /></div>
       {/if}
     </div>
 

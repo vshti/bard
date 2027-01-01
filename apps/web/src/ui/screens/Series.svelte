@@ -3,7 +3,7 @@ import {
   downloadedIds,
   indexEntries,
   shownLibrary,
-  progressByBook,
+  countedProgress,
 } from '../stores/app';
 import SeriesView from '../components/book/SeriesView.svelte';
 import CoverGrid from '../components/CoverGrid.svelte';
@@ -16,7 +16,7 @@ import Icon from '../icons/Icon.svelte';
 // (`SeriesView`).
 let { seriesId = undefined }: { seriesId?: string } = $props();
 
-const libState = $derived({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds });
+const libState = $derived({ library: $shownLibrary, index: $indexEntries, progress: $countedProgress, downloaded: $downloadedIds });
 const allSeries = $derived(filterSeries(libState, ''));
 const series = $derived(seriesId ? $shownLibrary.series[seriesId] : undefined);
 

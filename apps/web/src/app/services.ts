@@ -39,6 +39,7 @@ import {
   justHidden,
   library,
   progressByBook,
+  triedBooks,
   resetDone,
   signOutState,
   upNextBooks,
@@ -164,6 +165,11 @@ export interface AppServices {
    * with nothing changed, when it can't be. One that plays is paused, as no control is left; `justHidden` offers Undo.
    */
   setHidden(bookIds: string[], hidden: boolean): Promise<void>;
+  /**
+   * From now on the book is only tried: its place is kept, but it doesn't count as started. `false`: it counts, from
+   * where it is. Resolves once that is stored on this device; rejects, with nothing changed, when it can't be.
+   */
+  setTried(bookId: string, tried: boolean): Promise<void>;
   /**
    * Puts books at the end of "Up next", but for those that show there already, or takes them off. Rejects, with nothing
    * changed, when this device can't store it.
@@ -296,6 +302,14 @@ export function createServices(ctx: AppContext): AppServices {
   };
   let roundBefore: number | null = null;
 
+  /** Begun anew, a book counts. Resolves to whether it was only tried; what can't be stored is no reason to stop. */
+  const endTrial = async (bookId: string): Promise<boolean> => {
+    if (!get(triedBooks).has(bookId)) return false;
+    await ctx.tried.change([bookId], false).catch((err: unknown) => console.warn('bard: could not store that a book counts again', err));
+    void ctx.syncEdits();
+    return true;
+  };
+
   /** What Bard knows of the reading that ends now. */
   const readingBefore = async (bookId: string, until: number): Promise<PastReading> => {
     await atMost(3000, ctx.stats.settle()).catch(() => {}); // what was just heard belongs to it
@@ -350,11 +364,12 @@ export function createServices(ctx: AppContext): AppServices {
         const before = await stopAndFind(bookId);
         if (!before) return;
         await goTo(bookId, { partFileId: '', partOffsetMs: 0, bookPositionMs: 0 }, false, true);
+        const tried = await endTrial(bookId);
         // From the start there is nothing to come back to, and an Undo that is still offered stays.
         if (!before.finished && before.place.bookPositionMs <= 0) return;
         roundBefore = await beginRound(bookId, Date.now());
         justHidden.set(null); // the bar tells of what was done last
-        resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before });
+        resetDone.set({ bookId, title: get(library).books[bookId]?.title ?? 'The book', ...before, ...(tried ? { tried } : {}) });
       }),
 
     readAgain: (bookId) =>
@@ -370,6 +385,7 @@ export function createServices(ctx: AppContext): AppServices {
           await ctx.readings.change((all, now) => dropReading(all, bookId, until, now)).catch(() => {});
           throw err;
         }
+        await endTrial(bookId);
         void ctx.readings.sync();
         roundBefore = await beginRound(bookId, until);
         justHidden.set(null);
@@ -391,6 +407,8 @@ export function createServices(ctx: AppContext): AppServices {
         // Begun again meanwhile, here or on another device: that place is newer, and stays.
         // One that is read again was opened with the same tap: it may have begun.
         if (done.again !== undefined || (now && !now.finished && now.place.bookPositionMs <= 0)) {
+          // First, or it would count as started for a moment, and be sent to Hardcover.
+          if (done.tried) await ctx.tried.change([done.bookId], true);
           await goTo(done.bookId, done.place, done.finished);
           if (done.again !== undefined) {
             await ctx.readings.change((all, at) => dropReading(all, done.bookId, done.again!, at));
@@ -601,6 +619,13 @@ export function createServices(ctx: AppContext): AppServices {
       const was = get(controllerState)?.speed ?? 1;
       ctx.controller.setSpeed(rate);
       if (bookId !== null) ctx.sound.chooseSpeed(bookId, rate, was);
+    },
+
+    async setTried(bookId, tried) {
+      await ctx.tried.change([bookId], tried);
+      const record = get(progressByBook)[bookId];
+      if (!tried && record) ctx.hardcover?.moved(record);
+      void ctx.syncEdits();
     },
 
     async setHidden(bookIds, hidden) {

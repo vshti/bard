@@ -10,7 +10,7 @@ import { WANT, READING, type Status } from '../core/hardcover/types';
 import { isEbook, type Book } from '../core/types';
 import type { Downloads, KeyValueStore } from '../platform/types';
 import { isUnderWay, type LibraryState } from '../ui/libraryView';
-import { authState, downloadStates, keptByItself, library, indexEntries, progressByBook, shownLibrary } from '../ui/stores/app';
+import { authState, downloadStates, keptByItself, library, indexEntries, countedProgress, shownLibrary } from '../ui/stores/app';
 import { keepCurrentDownloaded } from '../ui/stores/playerPrefs';
 
 const KEY = 'bard-kept-by-itself';
@@ -94,7 +94,7 @@ export function createKeepCurrent(deps: {
   /** Finished, here or elsewhere: it goes, if Bard brought it. */
   async function tidy(): Promise<void> {
     for (const [id, what] of Object.entries(asked)) {
-      const rec = get(progressByBook)[id];
+      const rec = get(countedProgress)[id];
       if (rec?.finished) {
         if (what !== 'left' && stateOf(id).state !== 'none') {
           if (deps.isOpen(id)) continue;
@@ -147,7 +147,7 @@ export function createKeepCurrent(deps: {
         again = false;
         await tidy();
         if (get(authState) !== 'signed-in' || navigator.onLine === false || mustWait()) break;
-        const state = { library: get(shownLibrary), index: get(indexEntries), progress: get(progressByBook) };
+        const state = { library: get(shownLibrary), index: get(indexEntries), progress: get(countedProgress) };
         for (const book of currentBooks(state, deps.statusOf, deps.now())) {
           if (stopped || again || !isOn() || mustWait()) break;
           await bring(book);
@@ -187,7 +187,7 @@ export function createKeepCurrent(deps: {
   connection?.addEventListener?.('change', onCostly);
 
   const stops = [
-    progressByBook.subscribe(soon),
+    countedProgress.subscribe(soon),
     library.subscribe(soon),
     indexEntries.subscribe(soon), // the lengths, which come later for a book that is new here
     downloadStates.subscribe((all) => {

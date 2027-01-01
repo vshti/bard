@@ -1,7 +1,7 @@
 <script lang="ts">
   /** Settings › Hidden books: what was put away, the way back, and a list to put several away at once. */
   import { onMount, tick } from 'svelte';
-  import { downloadedIds, getAppContext, hiddenBooks, indexEntries, justHidden, knownTitles, library, progressByBook, showDetails, shownLibrary } from '../stores/app';
+  import { countedProgress, downloadedIds, getAppContext, hiddenBooks, indexEntries, justHidden, knownTitles, library, progressByBook, showDetails, shownLibrary } from '../stores/app';
   import { isEbook, type Book } from '../../core/types';
   import { naturalCompare } from '../../core/library/naturalSort';
   import { dropLeftStep, historyStep } from '../historyStep';
@@ -38,7 +38,7 @@
       .sort((a, b) => naturalCompare(a.title, b.title)),
   );
   const toChoose = $derived(
-    choosing ? filterBooks({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query) : [],
+    choosing ? filterBooks({ library: $shownLibrary, index: $indexEntries, progress: $countedProgress, downloaded: $downloadedIds }, query) : [],
   );
   /** Another device may have hidden one meanwhile. */
   const picked = $derived(chosen.filter((id) => $shownLibrary.books[id]));

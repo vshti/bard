@@ -19,7 +19,7 @@
   import { keep, kept } from '../pageHistory';
   import { growFrom } from '../playerLayer';
   import { bookHash } from '../router';
-  import { downloadedIds, getAppContext, indexEntries, library, libraryStatus, openAndShow, progressByBook, readingsBefore, shownLibrary, upNextBooks } from '../stores/app';
+  import { downloadedIds, getAppContext, indexEntries, library, libraryStatus, openAndShow, countedProgress, readingsBefore, shownLibrary, upNextBooks } from '../stores/app';
   import { bookTags } from '../stores/bookTags';
   import { goBack } from '../stores/layout';
   import { statistics } from '../stores/statistics';
@@ -53,7 +53,7 @@
       library: $shownLibrary,
       whole: $library,
       index: $indexEntries,
-      progress: $progressByBook,
+      progress: $countedProgress,
       tags: $tags,
       listed: new Set($upNextBooks.map((b) => b.id)),
       isKnown: (id) => ($readingsBefore.books[id]?.past.length ?? 0) > 0,
@@ -201,7 +201,7 @@
 
 <PlayerMenu open={menu !== null && !!menuBook} anchor={menu?.anchor ?? null} title={menuBook?.title ?? ''} onClose={() => (menu = null)}>
   {#if menuBook}
-    <BookMenu book={menuBook} downloaded={$downloadedIds.has(menuBook.id)} finished={$progressByBook[menuBook.id]?.finished ?? false} onClose={() => (menu = null)} />
+    <BookMenu book={menuBook} downloaded={$downloadedIds.has(menuBook.id)} finished={$countedProgress[menuBook.id]?.finished ?? false} onClose={() => (menu = null)} />
   {/if}
 </PlayerMenu>
 

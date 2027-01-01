@@ -85,6 +85,8 @@ import {
   getAppContext,
   bookBackgrounds,
   hiddenBooks,
+  triedBooks,
+  countedProgress,
   settledProblems,
   upNext as upNextList,
   bookEdges,
@@ -125,6 +127,7 @@ import { loadCachedProgressView, loadProgressView, type KnownTitle } from './pro
 import { runPool } from './pool';
 import { createOpenings } from './openings';
 import { HiddenStore } from '../core/sync/hiddenStore';
+import { TriedStore } from '../core/sync/triedStore';
 import { SettledStore } from '../core/sync/settledStore';
 import { createSeriesBooks } from './seriesBooks';
 import { UpNextStore } from '../core/sync/upNextStore';
@@ -323,7 +326,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const keepCurrent = createKeepCurrent({
     local,
     downloads,
-    statusOf: (bookId) => ctx.hardcover?.stateOf(get(ctx.hardcover.links)[bookId], get(progressByBook)[bookId]).shelf?.status,
+    statusOf: (bookId) => ctx.hardcover?.stateOf(get(ctx.hardcover.links)[bookId], get(countedProgress)[bookId]).shelf?.status,
     isRead: async (bookId) => (await lastUsed(ctx, bookId)) === 'read',
     isOpen: (bookId) => controller.currentBookId === bookId || ctx.reading.isOpen(bookId),
     byDevice: !!platform.createHandover,
@@ -332,6 +335,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('keepCurrent', keepCurrent.stop);
   const edits = new EditStore({ remote, local, now: deps.now });
   const hidden = new HiddenStore({ remote, local, now: deps.now });
+  const tried = new TriedStore({ remote, local, now: deps.now });
+  triedBooks.set(new Set());
+  replaceDisposer('tried', tried.onChange((ids) => triedBooks.set(ids)));
   const upNext = new UpNextStore({ remote, local, now: deps.now });
   replaceDisposer('upNext', upNext.watch((all) => upNextList.set(all)));
   upNextList.set(NOTHING_NEXT);
@@ -551,7 +557,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // It shows there no more; gone for good, it doesn't come back when it is begun anew.
         if (isNewlyFinished && get(upNextList).books[c.record.bookId]) void upNext.change((all, now) => dropUpNext(all, [c.record.bookId], now)).catch(() => {});
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
-        ctx.hardcover?.moved(c.record);
+        if (get(countedProgress)[c.record.bookId]) ctx.hardcover?.moved(c.record);
       } else if (c.kind === 'forget') {
         progressByBook.update((m) => {
           if (!(c.bookId in m)) return m;
@@ -696,7 +702,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       now: deps.now ?? (() => new Date()),
       deviceId: device.id,
       hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
-      records: progressByBook,
+      records: countedProgress,
       library: shownLibrary, // it asks about books: not about these
       reached: (record) => {
         const entry = get(indexEntries)[record.bookId];
@@ -743,6 +749,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     voice: undefined as unknown as AppContext['voice'],
     edits,
     hidden,
+    tried,
     settled,
     upNext,
     readings,
@@ -754,7 +761,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), tried.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), stats.sync()]);
       // Large texts can take a while, and nothing else waits for them.
       void spoken.sync();
       books.retryCovers();
@@ -919,7 +926,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const cont = continueBook({
         library: get(shownLibrary),
         index: get(indexEntries),
-        progress: get(progressByBook),
+        progress: get(countedProgress),
         downloaded: get(downloadedIds),
       });
       // A8: continue-book first, then everything else, two at a time.
@@ -1217,6 +1224,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   void ctx.settled.load().catch((err: unknown) => console.warn('bard check-up: could not read what is fine:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
+  await ctx.tried.load().catch((err: unknown) => console.warn('bard: could not read which books are only tried:', err));
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));

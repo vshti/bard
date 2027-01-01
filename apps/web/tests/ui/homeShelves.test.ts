@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Book, ProgressRecord } from '../../src/ui/stores/app';
 import { withoutHidden } from '../../src/core/library/hidden';
-import { addedAt, homeShelves, nextInSeries } from '../../src/ui/homeShelves';
+import { addedAt, booksOnTrial, homeShelves, nextInSeries } from '../../src/ui/homeShelves';
 import type { LibraryState } from '../../src/ui/libraryView';
 import { nestedIndex, nestedLibrary, rec } from './nestedFixture';
 
@@ -37,6 +37,16 @@ describe('home shelves', () => {
     expect(shelves[0]).toMatchObject({ title: 'Up next', all: '#/up-next' });
     expect(shelves[0]!.books.map((b) => b.book.id)).toEqual(['flame', 'thaw']); // not the hero again
     expect(shelves[1]!.books.map((b) => b.book.id)).not.toContain('flame');
+  });
+
+  it('what is only tried has a shelf of its own, the last one first', () => {
+    const s = state([rec('kindling', 9, true)]);
+    const places = Object.fromEntries([rec('lantern', 9, false, day(5)), rec('thaw', 9, false, day(6)), rec('ash', 9, true)].map((r) => [r.bookId, r]));
+    const trying = booksOnTrial(s.library, places, new Set(['lantern', 'thaw', 'ash', 'frost', 'gone']));
+    expect(trying.map((b) => b.id)).toEqual(['thaw', 'lantern', 'frost']);
+    const shelves = homeShelves(s, undefined, 'today', s.library, [s.library.books.thaw!], trying);
+    expect(shelves[0]).toMatchObject({ id: 'trying', books: [{ book: { id: 'thaw' } }, { book: { id: 'lantern' } }, { book: { id: 'frost' } }] });
+    expect(JSON.stringify(shelves.slice(1))).not.toContain('"lantern"');
   });
 
   it('a hidden book stands nowhere, but finished it still tells which comes next', () => {
