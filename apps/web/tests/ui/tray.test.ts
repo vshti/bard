@@ -27,7 +27,7 @@ class FakeLine {
 }
 
 const controller = { togglePlay: vi.fn(async () => {}), skip: vi.fn(async () => {}), seekBook: vi.fn(async () => {}), setSleepTimer: vi.fn(), exactly: () => ({ partIndex: 0, offsetMs: (get(controllerState)?.bookMs ?? 0) }) };
-const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}), pinned: vi.fn(async () => false), setPinned: vi.fn(async (_: boolean) => {}), sizePlayer: vi.fn(async (_: boolean) => {}) };
+const shell = { actOnWindow: vi.fn(async () => {}), showBard: vi.fn(async () => {}), pinned: vi.fn(async () => false), setPinned: vi.fn(async (_: boolean) => {}), sizePlayer: vi.fn(async (_: boolean) => {}), playerSize: vi.fn(async () => 100), setPlayerSize: vi.fn(async (_: number) => {}) };
 const sayAgain = { saying: writable<number | null>(null), say: vi.fn(async (_: unknown) => {}), stop: vi.fn() };
 const play = (over: object = {}) =>
   controllerState.set({ bookId: 'b', bookMs: 130_000, totalMs: 300_000, chapterIndex: 1, playing: true, speed: 1, sleep: null, sleepRemainingMs: null, awaitingDecision: false, ...over } as never);
@@ -206,13 +206,13 @@ it('shows the current sentence alone, or no text at all and then fetches none', 
   play({ bookMs: 5_500 });
   const { container } = render(TrayPlayer, { shell });
   await screen.findByText('Line 5.');
-  await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Text and size' }));
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Three lines/, pressed: true })));
   await fireEvent.click(screen.getByRole('button', { name: /^Current sentence/ }));
   await screen.findByText('Line 5.');
   await vi.waitFor(() => expect(screen.queryByText('Line 4.')).toBeNull());
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Text in this player' }));
-  await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Text and size' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Text and size' }));
   await fireEvent.click(screen.getByRole('button', { name: /^Audiobook only/ }));
   await vi.waitFor(() => expect(container.querySelector('.lines')).toBeNull());
   expect(shell.sizePlayer.mock.calls).toEqual([[true], [false]]);
@@ -227,7 +227,7 @@ it('a book of sound alone has a low player, with no text to choose or to hear ag
   render(TrayPlayer, { shell });
   await screen.findByText('Emma');
   expect(shell.sizePlayer.mock.calls).toEqual([[false]]);
-  expect(screen.queryByRole('button', { name: 'Text in this player' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Text and size' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'What did they just say?' })).toBeNull();
 });
 
@@ -255,7 +255,7 @@ it('left open, a choice goes with the book it was for', async () => {
   reading.heard.mockReturnValue(narration);
   play();
   render(TrayPlayer, { shell });
-  await fireEvent.click(await screen.findByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Text and size' }));
   reading.heard.mockReturnValue(undefined);
   play({ bookMs: 131_000 });
   await screen.findByRole('slider');
@@ -272,7 +272,7 @@ it('behind lines it is plain, until the cover is chosen there too', async () => 
   await screen.findByText('Line 5.');
   expect(container.querySelectorAll('img')).toHaveLength(1);
   expect(container.querySelector('.behind')).toBeNull();
-  await fireEvent.click(screen.getByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Text and size' }));
   await fireEvent.click(screen.getByRole('button', { name: 'Cover', pressed: false }));
   await vi.waitFor(() => expect(container.querySelector('.behind')).toBeTruthy());
   await fireEvent.click(screen.getByRole('button', { name: 'Plain', pressed: false }));
@@ -304,7 +304,7 @@ it('text that is turned on does not make it low first', async () => {
   reading.heard.mockReturnValue(narration);
   play({ bookMs: 5_500 });
   render(TrayPlayer, { shell });
-  await fireEvent.click(await screen.findByRole('button', { name: 'Text in this player' }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Text and size' }));
   await fireEvent.click(screen.getByRole('button', { name: /^Three lines/ }));
   await screen.findByText('Line 5.');
   expect(shell.sizePlayer.mock.calls).toEqual([[false], [true]]);
@@ -337,4 +337,30 @@ it('says again what was just said, also when it shows no text, and is still when
   expect(await screen.findByText('Emma')).toBeTruthy();
   expect(container.querySelector('.lines')).toBeNull();
   sayAgain.saying.set(null);
+});
+
+it('its size is chosen with a slider, for a book of sound alone too, and it grows once that is let go', async () => {
+  shell.playerSize.mockResolvedValueOnce(130);
+  play();
+  render(TrayPlayer, { shell });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Size of this player' }));
+  const slider = screen.getByRole<HTMLInputElement>('slider', { name: 'Size of this player' });
+  expect(slider.value).toBe('130');
+  expect(document.activeElement).toBe(slider);
+  await fireEvent.input(slider, { target: { value: '180' } });
+  expect(screen.getByText('180%')).toBeTruthy();
+  expect(shell.setPlayerSize).not.toHaveBeenCalled();
+  await fireEvent.change(slider);
+  expect(shell.setPlayerSize).toHaveBeenCalledExactlyOnceWith(180);
+  // The low player has room for it.
+  expect(shell.sizePlayer.mock.calls).toEqual([[false]]);
+});
+
+it('with a book that has text, the size stands above the choice of text', async () => {
+  reading.heard.mockReturnValue(narration);
+  play({ bookMs: 5_500 });
+  render(TrayPlayer, { shell });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Text and size' }));
+  expect(screen.getByRole('slider', { name: 'Size of this player' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^Three lines/ })).toBe(document.activeElement);
 });

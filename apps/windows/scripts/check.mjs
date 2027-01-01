@@ -315,6 +315,20 @@ const checks = {
     await small.getByRole('button', { name: 'Sleep timer', exact: true }).waitFor();
     await small.screenshot({ path: join(LOGS, 'small-player.png') });
     await page.screenshot({ path: join(LOGS, 'bard.png') });
+    const width = async () => (await windows()).filter((w) => w.title === 'Bard, small player').map((w) => w.right - w.x)[0];
+    const before = await width();
+    await small.getByRole('button', { name: 'Size of this player' }).click();
+    const size = small.getByRole('slider', { name: 'Size of this player' });
+    await size.fill('150');
+    await until('it grows', async () => (await width()) > before * 1.4);
+    // What is in it has grown as much: it still has the same room.
+    await until('so does what is in it', async () => Math.abs((await small.evaluate(() => innerWidth)) - 380) < 3);
+    await small.screenshot({ path: join(LOGS, 'small-player-larger.png') });
+    await size.fill('100');
+    await until('it is as it was', async () => Math.abs((await width()) - before) < 3);
+    // It closes with the player, but not for a page that Playwright holds: that one believes it is always seen.
+    await small.getByRole('button', { name: 'Size of this player' }).click();
+    await size.waitFor({ state: 'detached' });
     await small.getByRole('button', { name: 'Open Bard' }).click();
     await until('it goes', async () => !(await isOpen()));
     await sleep(500); // the same click would not open it again
@@ -392,18 +406,18 @@ const checks = {
     await until('the next line', async () => (await line()) !== first, 30_000);
     await small.screenshot({ path: join(LOGS, 'lines.png') });
     const choose = async (text) => {
-      await small.getByRole('button', { name: 'Text in this player' }).click();
+      await small.getByRole('button', { name: 'Text and size' }).click();
       await small.getByRole('button', { name: new RegExp(`^${text}`) }).click();
     };
     await choose('Current sentence');
     await small.locator('.lines.one .now').waitFor();
     await small.screenshot({ path: join(LOGS, 'one-line.png') });
-    await small.getByRole('button', { name: 'Text in this player' }).click();
+    await small.getByRole('button', { name: 'Text and size' }).click();
     await small.getByRole('button', { name: 'Cover', exact: true }).click();
     await small.locator('.behind').waitFor();
     await small.getByRole('button', { name: 'Plain', exact: true }).click();
     await small.locator('.behind').waitFor({ state: 'detached' });
-    await small.getByRole('button', { name: 'Text in this player' }).click();
+    await small.getByRole('button', { name: 'Text and size' }).click();
     await choose('Audiobook only');
     await small.locator('.lines').waitFor({ state: 'detached' });
     await until('it shrinks, and stands where it stood', async () => (await edges()).height < tall.height - 80 && Math.abs((await edges()).bottom - tall.bottom) < 3);

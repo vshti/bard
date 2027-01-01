@@ -53,6 +53,9 @@ export interface Shell {
   setPinned(on: boolean): Promise<void>;
   /** The small player has room for text or a choice above its controls. */
   sizePlayer(tall: boolean): Promise<void>;
+  /** How large it is, in percent: 100 to 200. */
+  playerSize(): Promise<number>;
+  setPlayerSize(size: number): Promise<void>;
   version(): Promise<string>;
   /** The newer version there is, or null. Rejects with an `UpdateTrouble`, as the next two. */
   checkUpdate(): Promise<string | null>;
@@ -98,6 +101,8 @@ export const shell: Shell = {
   pinned: () => invoke('pinned'),
   setPinned: (on) => invoke('set_pinned', { on }),
   sizePlayer: (tall) => invoke('size_player', { tall }),
+  playerSize: () => invoke('player_size'),
+  setPlayerSize: (size) => invoke('set_player_size', { size }),
   version: () => invoke('version'),
   checkUpdate: () => invoke('check_update'),
   loadUpdate: (came) => invoke('load_update', { came: new Channel<number>(came) }),

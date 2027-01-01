@@ -1,4 +1,5 @@
-//! Whether the small player is pinned: it then stays when something else is clicked, and opens where it was left.
+//! Whether the small player is pinned: it then stays when something else is clicked, and opens where it was left. And how
+//! large it is, pinned or not.
 use serde::{Deserialize, Serialize};
 use std::{
     fs, io,
@@ -17,7 +18,13 @@ struct Kept {
     /// It grew upwards to that.
     #[serde(default)]
     upwards: Option<bool>,
+    /// In percent. 0: nobody chose one.
+    #[serde(default)]
+    size: u32,
 }
+
+/// In percent: as it was made, and twice that.
+const SIZES: (u32, u32) = (100, 200);
 
 pub struct Pin {
     file: PathBuf,
@@ -41,6 +48,16 @@ impl Pin {
         if kept.on { (kept.tall, kept.upwards) } else { (false, None) }
     }
 
+    /// In percent.
+    pub fn size(&self) -> u32 {
+        self.kept.lock().unwrap().size.clamp(SIZES.0, SIZES.1)
+    }
+
+    pub fn set_size(&self, size: u32) -> io::Result<()> {
+        let kept = *self.kept.lock().unwrap();
+        self.keep(Kept { size: size.clamp(SIZES.0, SIZES.1), ..kept })
+    }
+
     /// Only of a pinned one.
     pub fn place(&self) -> Option<(i32, i32)> {
         let kept = self.kept.lock().unwrap();
@@ -49,11 +66,13 @@ impl Pin {
 
     pub fn set(&self, on: bool) -> io::Result<()> {
         // It is pinned where it stands, not where it once was.
-        self.keep(Kept { on, at: None, tall: false, upwards: None })
+        let size = self.size();
+        self.keep(Kept { on, at: None, tall: false, upwards: None, size })
     }
 
     pub fn moved_to(&self, at: (i32, i32), (tall, upwards): (bool, Option<bool>)) -> io::Result<()> {
-        if self.is_on() { self.keep(Kept { on: true, at: Some(at), tall, upwards }) } else { Ok(()) }
+        let kept = *self.kept.lock().unwrap();
+        if kept.on { self.keep(Kept { at: Some(at), tall, upwards, ..kept }) } else { Ok(()) }
     }
 
     fn keep(&self, new: Kept) -> io::Result<()> {
@@ -88,8 +107,15 @@ mod tests {
         // Of a Bard before there were two heights.
         fs::write(folder.join("small-player.json"), r#"{"on":true,"at":[5,6]}"#).unwrap();
         assert_eq!((pin().place(), pin().shape()), (Some((5, 6)), (false, None)));
+        // Its size stays, pinned or not.
+        assert_eq!(pin().size(), 100);
+        pin().set_size(150).unwrap();
+        assert_eq!((pin().place(), pin().size()), (Some((5, 6)), 150));
+        pin().moved_to((7, 8), (false, None)).unwrap();
         pin().set(false).unwrap();
-        assert_eq!(pin().place(), None);
+        assert_eq!((pin().place(), pin().size()), (None, 150));
+        pin().set_size(900).unwrap();
+        assert_eq!(pin().size(), 200);
         fs::write(folder.join("small-player.json"), "no json").unwrap();
         assert!(!pin().is_on());
         fs::remove_dir_all(folder).unwrap();
