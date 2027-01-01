@@ -52,8 +52,6 @@ export function createCarryOn(deps: {
   entry(bookId: string): IndexEntry | undefined;
   /** This device plays. */
   plays: Readable<boolean>;
-  /** The page goes along with it already. */
-  follows?: Readable<string | null>;
   open(book: Book, at: Place): Promise<ControllerOpenResult>;
   play(bookId: string): Promise<void>;
   show(book: Book): void;

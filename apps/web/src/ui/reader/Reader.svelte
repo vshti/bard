@@ -5,6 +5,7 @@
    */
   import type { PageCount } from '../../app/stats';
   import { unitsAt } from '../../core/stats/heardText';
+  import { inSentence } from '../linked';
   import { bookKeys } from '../bookKeys';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { get, readable } from 'svelte/store';
@@ -643,7 +644,7 @@
   /** The voice can be that of a paired phone. */
   let phone = $state.raw<PhoneState | null>(null);
   $effect(() => ctx.voice?.phone?.state.subscribe((s) => (phone = s)));
-  const phoneName = $derived(phone?.name || 'your phone');
+  const phoneName = $derived(phone?.name || 'Your phone');
 
   /** The voice went on while nobody looked, and the page didn't turn along. */
   let behind = false;
@@ -876,7 +877,7 @@
     switch (said.status) {
       case 'ready': case 'getting': return null;
       case 'changed': return 'This book has a newer version in Drive. Close it and open it again to listen.';
-      case 'phone': return `Bard can't reach ${phoneName}. Open Bard on it, and try again.`;
+      case 'phone': return `Bard can't reach ${inSentence(phoneName)}. Open Bard on it, and try again.`;
       case 'over': return 'Nothing more is read aloud from here on.';
       case 'offline': return 'Listening to this book needs a connection the first time.';
       case 'sound': return navigator.onLine === false ? 'The narration needs a connection.' : "Bard couldn't play the narration.";
@@ -1395,7 +1396,7 @@
           </div>
         {:else if phone?.follows && (controls || phone.lost)}
           <div class="reader-bar">
-            <span>{phone.lost ? `Bard can't hear ${phoneName} any more. It keeps trying.` : `The voice is on ${phoneName}`}</span>
+            <span>{phone.lost ? `Bard can't hear ${inSentence(phoneName)} any more. It keeps trying.` : `The voice is on ${inSentence(phoneName)}`}</span>
             <button onclick={() => answer(() => ctx.voice.phone?.leave())}>Stop following</button>
           </div>
         {/if}

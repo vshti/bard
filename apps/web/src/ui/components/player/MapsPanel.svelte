@@ -11,7 +11,7 @@
   import { getAppContext } from '../../stores/app';
   import { isWide } from '../../stores/layout';
 
-  let { extras, playing, onClose }: { extras: Extra[]; playing: boolean; onClose: () => void } = $props();
+  let { extras, playing, inside = false, onClose = () => {} }: { extras: Extra[]; playing: boolean; /** A part of a screen, not over it. */ inside?: boolean; onClose?: () => void } = $props();
 
   const ctx = getAppContext();
   /** Sharp also when it is enlarged a little. */
@@ -51,7 +51,7 @@
   const driveUrl = $derived(`https://drive.google.com/file/d/${encodeURIComponent(id)}/view`);
 
   const close = (): void => onClose();
-  $effect(() => openLayer(close));
+  $effect(() => (inside ? undefined : openLayer(close)));
   $effect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
@@ -59,7 +59,7 @@
     };
   });
   $effect(() => {
-    if (!$isWide) closeButton?.focus({ preventScroll: true });
+    if (!$isWide && !inside) closeButton?.focus({ preventScroll: true });
   });
 
   function show(of: string, blob: Blob): void {
@@ -128,7 +128,7 @@
   }
   function onKeydown(e: KeyboardEvent): void {
     if (isOurs && !e.defaultPrevented) return close();
-    if (e.key !== 'Tab' || $isWide || !panel || !isTopLayer(close)) return;
+    if (e.key !== 'Tab' || $isWide || inside || !panel || !isTopLayer(close)) return;
     const items = [...panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], iframe')];
     const [first, last] = [items[0], items.at(-1)];
     const now = document.activeElement;
@@ -142,9 +142,9 @@
 
 <svelte:window onkeydowncapture={beforeKeydown} onkeydown={onKeydown} />
 
-<div class="maps-panel" role={$isWide ? 'region' : 'dialog'} aria-modal={$isWide ? undefined : 'true'} aria-label="Maps and PDFs" bind:this={panel}>
+<div class={['maps-panel', { inside }]} role={$isWide || inside ? 'region' : 'dialog'} aria-modal={$isWide || inside ? undefined : 'true'} aria-label="Maps and PDFs" bind:this={panel}>
   <header class="maps-head">
-    {#if !$isWide}
+    {#if !$isWide && !inside}
       <button class="maps-icon" aria-label={playing ? 'Pause' : 'Play'} onclick={() => void ctx?.controller.togglePlay()}><Icon name={playing ? 'pause' : 'play'} size={22} /></button>
     {/if}
     <div class="maps-names">
@@ -152,7 +152,7 @@
         <button aria-pressed={e.fileId === id} onclick={() => (chosen = e.fileId)}>{e.name}</button>
       {/each}
     </div>
-    <button class="maps-icon" aria-label="Close maps" bind:this={closeButton} onclick={close}><Icon name="close" size={20} /></button>
+    {#if !inside}<button class="maps-icon" aria-label="Close maps" bind:this={closeButton} onclick={close}><Icon name="close" size={20} /></button>{/if}
   </header>
   <div class="maps-view">
     {#if problem}
