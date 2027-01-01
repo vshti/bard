@@ -18,6 +18,12 @@ const place = (page: Page): Promise<number> =>
   });
 const middle = (page: Page) => page.locator('.wheel-row.now');
 
+/** With its text in sight the title and the author aren't shown; a screen reader still has the title. */
+async function untitled(page: Page): Promise<void> {
+  await expect(page.locator('.player-title, .player-author')).toHaveCount(0);
+  await expect(page.locator('.player').getByRole('heading', { name: 'The Lantern Road', level: 1 })).toHaveCount(1);
+}
+
 async function openBeside(page: Page): Promise<void> {
   await gotoDemo(page, { scenario: 'spoken' });
   await openBook(page, 'The Lantern Road');
@@ -38,8 +44,7 @@ test('the cover stands left of the text, with lines before and after, and it is 
   expect(wheel.x).toBeGreaterThan(cover.x + cover.width);
   expect(wheel.x + wheel.width).toBeLessThanOrEqual(size.width);
   expect(Math.abs(cover.y + cover.height / 2 - wheel.y - wheel.height / 2)).toBeLessThan(2);
-  const title = (await page.locator('.player-title').boundingBox())!;
-  expect(title.y).toBeGreaterThanOrEqual(wheel.y + wheel.height);
+  await untitled(page);
   // Two before and two after, flat, smaller and dimmer than the one that is read.
   const lines = await page.locator('.wheel-row').evaluateAll((all) =>
     all.map((el) => ({ isNow: el.classList.contains('now'), height: el.getBoundingClientRect().height, light: Number(getComputedStyle(el).opacity), flat: new DOMMatrix(getComputedStyle(el).transform).is2D })));
@@ -61,6 +66,7 @@ test('the cover stands left of the text, with lines before and after, and it is 
   await wakePhone(page);
   await chooseText(page, 'No text');
   await expect(page.locator('.wheel')).toHaveCount(0);
+  await expect(page.locator('.player-title')).toHaveText('The Lantern Road');
 });
 
 test('it turns with the voice', async ({ page }) => {
@@ -119,17 +125,18 @@ test('a narrated ebook has it too, with its own text', async ({ page }) => {
   expect(wheel.x + wheel.width).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
-/** The lines under the cover, all in the window and clear of the title. */
+/** The lines under the cover, all in the window and clear of what is below. */
 async function under(page: Page): Promise<void> {
   await page.waitForTimeout(800);
   const cover = (await page.locator('.player-cover-wrap').boundingBox())!;
   const wheel = (await page.locator('.wheel').boundingBox())!;
-  const title = (await page.locator('.player-title').boundingBox())!;
   const size = page.viewportSize()!;
   expect(cover.y).toBeGreaterThanOrEqual(0);
   expect(cover.height).toBeGreaterThan(70);
   expect(wheel.y).toBeGreaterThan(cover.y + cover.height);
-  expect(title.y).toBeGreaterThan(wheel.y + wheel.height);
+  const below = (await page.locator('.player.rest, .player.resting').count()) ? '.fi-chapter' : '.ctl-group';
+  expect((await page.locator(below).boundingBox())!.y).toBeGreaterThanOrEqual(wheel.y + wheel.height);
+  await untitled(page);
   expect(wheel.x).toBeGreaterThanOrEqual(0);
   expect(wheel.x + wheel.width).toBeLessThanOrEqual(size.width);
   expect(Math.abs(cover.x + cover.width / 2 - wheel.x - wheel.width / 2)).toBeLessThan(2);
@@ -156,8 +163,7 @@ test('the text can stand under the cover, and it is remembered', async ({ page }
   await under(page);
 });
 
-test('to fit the screen: under the cover when it is upright, beside it when it is wide', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('bard-text-beside-cover', 'auto'));
+test('from the start it fits the screen: under the cover when it is upright, beside it when it is wide', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });
   await gotoDemo(page, { scenario: 'spoken' });
   await openBook(page, 'The Lantern Road');

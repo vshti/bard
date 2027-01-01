@@ -91,10 +91,10 @@ export type TextPlace = 'off' | 'beside' | 'under' | 'auto';
 
 const VALID_PLACES: ReadonlySet<string> = new Set(['off', 'beside', 'under', 'auto']);
 
-/** At first it was only on or off, and on was beside the cover. */
-const parsePlace = (raw: string): TextPlace | null => (raw === 'true' ? 'beside' : VALID_PLACES.has(raw) ? (raw as TextPlace) : null);
+/** At first it was only on or off: on was beside the cover, and off was chosen, as what nobody chose isn't written. */
+const parsePlace = (raw: string): TextPlace | null => (raw === 'true' ? 'beside' : raw === 'false' ? 'off' : VALID_PLACES.has(raw) ? (raw as TextPlace) : null);
 
-export const textPlace: Writable<TextPlace> = persistedStore<TextPlace>(TEXT_BESIDE_KEY, 'off', parsePlace);
+export const textPlace: Writable<TextPlace> = persistedStore<TextPlace>(TEXT_BESIDE_KEY, 'auto', parsePlace);
 
 /** How much larger the player is while its controls are hidden: 0 as with them, 100 as large as fits. */
 export const restSize: Writable<number> = persistedStore<number>(REST_SIZE_KEY, 0, (raw) => {

@@ -3556,7 +3556,7 @@ input[type='range'] {
 
   .player.with-text {
     --column: calc(100vw - 2 * var(--rail) - 48px);
-    --most: min(clamp(220px, 100vh - 450px, clamp(520px, 29vw, 720px)), var(--column) * 0.46);
+    --most: min(clamp(220px, 100vh - 410px, clamp(520px, 29vw, 720px)), var(--column) * 0.46);
     --wheel-gap: clamp(20px, 3vw, 48px);
     --wheel: min(var(--column) - var(--most) - var(--wheel-gap), clamp(420px, 32vw, 860px));
     --wheel-font: clamp(20px, 1.5vw, 36px);
@@ -3574,6 +3574,7 @@ input[type='range'] {
   .with-text .player-main > .player-cover-wrap {
     height: var(--most);
     min-height: min(220px, var(--most));
+    margin-bottom: 20px;
   }
 }
 
@@ -3604,7 +3605,7 @@ input[type='range'] {
   }
 
   .with-text:not(.rest) .player-cover-wrap {
-    margin: calc(max(6px, (100dvh - 390px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover) - 2 * var(--over)) / 2) + var(--over)) auto
+    margin: calc(max(6px, (100dvh - 330px - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--cover) - 2 * var(--over)) / 2) + var(--over)) auto
       calc(14px + var(--over));
   }
 
@@ -3661,13 +3662,9 @@ input[type='range'] {
   }
 
   .text-under .player-main > .player-cover-wrap {
-    height: clamp(120px, 100vh - 450px - var(--text), clamp(520px, 29vw, 720px));
+    height: clamp(120px, 100vh - 390px - var(--text), clamp(520px, 29vw, 720px));
     min-height: 0;
     margin-bottom: var(--text);
-  }
-
-  .text-under .player-main > .player-title {
-    margin-top: 0;
   }
 }
 
@@ -3700,19 +3697,15 @@ input[type='range'] {
     --row: calc(clamp(33px, 9vw, 52px) * (1 + 0.3 * var(--rest-size)));
   }
 
-  /* About 250 px stay for the top, the title and the chapter; they grow with the size that is chosen. */
+  /* About 190 px stay for the top and the chapter; they grow with the size that is chosen. */
   .player.text-under.rest .player-cover-wrap {
-    --cover: min(84vw / var(--shape), 420px + 100px * var(--rest-size), max(90px, 100dvh - var(--safe) - 250px - 70px * var(--rest-size) - var(--text)), 42dvh);
+    --cover: min(84vw / var(--shape), 420px + 100px * var(--rest-size), max(90px, 100dvh - var(--safe) - 190px - 30px * var(--rest-size) - var(--text)), 42dvh);
     margin: max(6px, 9dvh - 40px) auto var(--text);
   }
 
   .player.text-under:not(.rest) .player-cover-wrap {
-    --cover: min(79vw / var(--shape), 400px, max(72px, 100dvh - 420px - var(--safe) - var(--text)));
-    margin: max(6px, (100dvh - 390px - var(--safe) - var(--cover) - var(--text)) / 2) auto var(--text);
-  }
-
-  .text-under .player-main > .player-title {
-    margin-top: 0;
+    --cover: min(79vw / var(--shape), 400px, max(72px, 100dvh - 360px - var(--safe) - var(--text)));
+    margin: max(6px, (100dvh - 330px - var(--safe) - var(--cover) - var(--text)) / 2) auto var(--text);
   }
 }
 
