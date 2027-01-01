@@ -48,6 +48,9 @@ import io.github.vshti.bard.drive.startSignInWait
 import io.github.vshti.bard.drive.stopSignInWait
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.sharedKeep
+import io.github.vshti.bard.listen.NotHeard
+import io.github.vshti.bard.listen.Trouble
+import io.github.vshti.bard.listen.sharedScribe
 import io.github.vshti.bard.play.ExoClips
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedHeardLog
@@ -189,6 +192,7 @@ class BardPlugin : Plugin() {
             override fun onPageStarted(webView: WebView) {
                 pageKeys.on = false // until the new page asks
                 clips.stop()
+                scribe.rest()
                 caller.stop()
                 light(-1f)
                 screen.pageStarted()
@@ -250,6 +254,7 @@ class BardPlugin : Plugin() {
         screen.end()
         scope.cancel()
         clips.release()
+        scribe.rest()
         CoroutineScope(Dispatchers.IO).launch { pdf.clear() }
     }
 
@@ -339,6 +344,42 @@ class BardPlugin : Plugin() {
             if (it.getString("what") == "bluetooth") Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
             else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
         )
+    }
+
+    // ---- the text of audiobooks
+
+    private val scribe by lazy { sharedScribe(context.applicationContext) }
+    @PluginMethod fun scribe(call: PluginCall) = answerOnDisk(call) { scribe.state() }
+    @PluginMethod fun stopWriting(call: PluginCall) = carryOut(call) { scribe.stop() }
+    @PluginMethod fun restScribe(call: PluginCall) = carryOut(call) { scribe.rest() }
+    @PluginMethod fun removeModel(call: PluginCall) = carryOut(call) { scribe.remove() }
+    @PluginMethod(returnType = PluginMethod.RETURN_CALLBACK)
+    fun loadModel(call: PluginCall) = tellOf(call) { tell -> scribe.load { tell(JSONObject().put("part", it)) } }
+    @PluginMethod(returnType = PluginMethod.RETURN_CALLBACK)
+    fun writeDown(call: PluginCall) = tellOf(call) { tell -> notifications.onUse(); scribe.write(call.data, tell) }
+
+    /** Tells the page one thing after another, and at the end `over`, with what went wrong. */
+    private fun tellOf(call: PluginCall, work: suspend (tell: (JSONObject) -> Unit) -> Unit) {
+        call.setKeepAlive(true)
+        // A child of the plugin's: with the page's screen it ends, too.
+        scope.launch {
+            val why = try {
+                work { scope.launch { call.resolve(JSObject.fromJSONObject(it)) } }
+                null
+            } catch (e: NotHeard) {
+                e.why
+            } catch (_: CancellationException) {
+                scope.launch { call.end("stopped") }
+                return@launch
+            } catch (_: Exception) {
+                Trouble.Failed
+            }
+            scope.launch { call.end(why?.name?.lowercase()) }
+        }
+    }
+    private fun PluginCall.end(why: String?) {
+        setKeepAlive(false)
+        resolve(JSObject().put("over", true).put("why", why ?: JSONObject.NULL))
     }
 
     // ---- outside of Bard

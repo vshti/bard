@@ -46,4 +46,7 @@
     <string name="widget_button_muted">Muted</string>
     <string name="widget_button_clear">Icon only</string>
     <string name="widget_done">Done</string>
+    <string name="channel_writing">Writing down audiobooks</string>
+    <string name="writing">Writing down the text</string>
+    <string name="writing_prepares">Getting ready to listen</string>
 </resources>
