@@ -12,6 +12,8 @@ import {
   previousChapterTarget,
   rewindAmountMs,
   toSentence,
+  sceneEnd,
+  sceneStart,
   untilSentenceEnd,
   type Settings,
   type SleepTimer,
@@ -33,6 +35,28 @@ describe('untilSentenceEnd', () => {
     expect(untilSentenceEnd(10_000, 9_500, 14_000)).toBe(0);
     expect(untilSentenceEnd(10_000, 6_000, 30_001)).toBe(0);
     expect(untilSentenceEnd(10_000, 6_000, null)).toBe(0);
+  });
+});
+
+describe('scenes', () => {
+  const scenes = [0, 300_000, 900_000, 2_000_000];
+
+  it('a timer waits for the next end, if that is no more than ten minutes late', () => {
+    expect(sceneEnd(scenes, 310_000, 60_000)).toBe(900_000);
+    expect(sceneEnd(scenes, 899_000, 60_000)).toBe(900_000);
+    expect(sceneEnd(scenes, 900_000, 60_000)).toBeNull();
+    expect(sceneEnd(scenes, 1_340_000, 60_000)).toBe(2_000_000);
+    expect(sceneEnd(scenes, 2_000_001, 60_000)).toBeNull();
+    expect(sceneEnd([], 0, 60_000)).toBeNull();
+  });
+
+  it('after days it starts with the scene, but not at one that has just begun or is over, nor far back', () => {
+    expect(sceneStart(scenes, 500_000)).toBe(300_000);
+    expect(sceneStart(scenes, 200_000)).toBe(0);
+    expect(sceneStart(scenes, 320_000)).toBeNull();
+    expect(sceneStart(scenes, 898_000)).toBeNull();
+    expect(sceneStart(scenes, 1_600_000)).toBeNull();
+    expect(sceneStart([], 1_000)).toBeNull();
   });
 });
 

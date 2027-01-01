@@ -1,7 +1,7 @@
 <script lang="ts">
   /** While several books are being chosen: how many, and what can be done with them. On a phone it takes the menu's place. */
   import { openLayer } from '../openLayers';
-  import { formatBytes, downloadedIds, downloadStates, getAppContext, platformHas, progressByBook } from '../stores/app';
+  import { formatBytes, downloadedIds, downloadStates, getAppContext, platformHas, countedProgress } from '../stores/app';
   import { selectedBooks, selection, stopSelecting } from '../stores/selection';
   import { countText, downloadSeveral, finishSeveral, removeSeveral, toDownload, usable } from '../severalBooks';
   import Icon from '../icons/Icon.svelte';
@@ -21,7 +21,7 @@
   const removes = $derived(missing.length === 0 && here.length > 0);
   /** Audio only: of an ebook's text nobody knows the size yet, and it is small. */
   const bytes = $derived(missing.reduce((n, b) => n + b.parts.reduce((m, p) => m + p.size, 0), 0));
-  const allFinished = $derived(able.length > 0 && able.every((b) => $progressByBook[b.id]?.finished));
+  const allFinished = $derived(able.length > 0 && able.every((b) => $countedProgress[b.id]?.finished));
 
   $effect(() => openLayer(stopSelecting));
   $effect(() => {

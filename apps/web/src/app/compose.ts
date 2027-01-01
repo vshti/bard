@@ -16,7 +16,7 @@ import { createExtras } from './extras';
 import { createBackups } from './backup';
 import { createNaps, type NapElsewhere } from './naps';
 import { dueBedtime, endOfNight, isNight } from './bedtime';
-import { bedtime, bedtimeOffUntil, voicePhone } from '../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, sleepAtScene, voicePhone } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createAdding } from './adding';
 import { createRemoving } from './removing';
@@ -91,6 +91,8 @@ import {
   getAppContext,
   bookBackgrounds,
   hiddenBooks,
+  triedBooks,
+  countedProgress,
   settledProblems,
   upNext as upNextList,
   bookEdges,
@@ -131,7 +133,9 @@ import { installLifecycle, recheckOpenBook, startAutoRefresh } from './lifecycle
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
 import { createOpenings } from './openings';
+import { createInside } from './inside';
 import { HiddenStore } from '../core/sync/hiddenStore';
+import { TriedStore } from '../core/sync/triedStore';
 import { SettledStore } from '../core/sync/settledStore';
 import { createSeriesBooks } from './seriesBooks';
 import { UpNextStore } from '../core/sync/upNextStore';
@@ -341,7 +345,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const keepCurrent = createKeepCurrent({
     local,
     downloads,
-    statusOf: (bookId) => ctx.hardcover?.stateOf(get(ctx.hardcover.links)[bookId], get(progressByBook)[bookId]).shelf?.status,
+    statusOf: (bookId) => ctx.hardcover?.stateOf(get(ctx.hardcover.links)[bookId], get(countedProgress)[bookId]).shelf?.status,
     isRead: async (bookId) => (await lastUsed(ctx, bookId)) === 'read',
     isOpen: (bookId) => controller.currentBookId === bookId || ctx.reading.isOpen(bookId),
     byDevice: !!platform.createHandover,
@@ -350,6 +354,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('keepCurrent', keepCurrent.stop);
   const edits = new EditStore({ remote, local, now: deps.now });
   const hidden = new HiddenStore({ remote, local, now: deps.now });
+  const tried = new TriedStore({ remote, local, now: deps.now });
+  triedBooks.set(new Set());
+  replaceDisposer('tried', tried.onChange((ids) => triedBooks.set(ids)));
   const upNext = new UpNextStore({ remote, local, now: deps.now });
   replaceDisposer('upNext', upNext.watch((all) => upNextList.set(all)));
   upNextList.set(NOTHING_NEXT);
@@ -429,6 +436,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     onExtended: (leftMs) => sleepExtended.set(leftMs),
     onSlept: (nap) => naps.ranOut(nap),
     bedtime: () => dueBedtime(get(bedtime), get(bedtimeOffUntil), clock()),
+    waitsForScene: () => get(sleepAtScene),
+    onSceneStart: (from) => jumps.toScene(from),
     onSleepOff: () => {
       const [night, at] = [get(bedtime), clock()];
       if (night.isOn && isNight(night, at)) bedtimeOffUntil.set(endOfNight(night, at));
@@ -545,6 +554,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     // Only a PC does what others ask for, not every device that could write a text.
     writer: platform.answersAsks ? spoken.writer : undefined,
   });
+  replaceDisposer(
+    'scenes',
+    spoken.now.subscribe((now) => now && controller.setScenes(now.bookId, now.scenes)),
+  );
   replaceDisposer('spokenAsks', spokenAsks.stop);
   const chapterFinder = createChapterFinder({
     store: foundStore,
@@ -559,6 +572,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
   });
   replaceDisposer('spoken', spoken.stop);
+  const inside = createInside({
+    local,
+    reading: { textOf: (bookId, how) => ctx.reading.textOf(bookId, how) },
+    spoken,
+    shown: shownLibrary,
+    entries: indexEntries,
+    lastUsed: (bookId) => get(progressByBook)[bookId]?.updatedAt ?? '',
+  });
+  replaceDisposer('inside', inside.stop);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -612,7 +634,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // It shows there no more; gone for good, it doesn't come back when it is begun anew.
         if (isNewlyFinished && get(upNextList).books[c.record.bookId]) void upNext.change((all, now) => dropUpNext(all, [c.record.bookId], now)).catch(() => {});
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
-        ctx.hardcover?.moved(c.record);
+        if (get(countedProgress)[c.record.bookId]) ctx.hardcover?.moved(c.record);
       } else if (c.kind === 'forget') {
         progressByBook.update((m) => {
           if (!(c.bookId in m)) return m;
@@ -757,7 +779,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       now: deps.now ?? (() => new Date()),
       deviceId: device.id,
       hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
-      records: progressByBook,
+      records: countedProgress,
       library: shownLibrary, // it asks about books: not about these
       reached: (record) => {
         const entry = get(indexEntries)[record.bookId];
@@ -771,6 +793,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     stats,
     sayAgain,
     spoken,
+    scenes: derived(spoken.now, ($now) => ($now?.scenes.length ?? 0) > 1),
     spokenAsks,
     chapterFinder,
     foundStore,
@@ -806,7 +829,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,
+    inside,
     hidden,
+    tried,
     settled,
     upNext,
     readings,
@@ -818,7 +843,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), foundStore.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), tried.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), foundStore.sync(), stats.sync()]);
       // Large texts can take a while, and nothing else waits for them.
       void spoken.sync().then(() => {
         void spokenAsks.sync();
@@ -986,7 +1011,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const cont = continueBook({
         library: get(shownLibrary),
         index: get(indexEntries),
-        progress: get(progressByBook),
+        progress: get(countedProgress),
         downloaded: get(downloadedIds),
       });
       // A8: continue-book first, then everything else, two at a time.
@@ -1310,6 +1335,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.loadEdits().catch((err: unknown) => console.warn('bard edits: could not read them:', err));
   void ctx.settled.load().catch((err: unknown) => console.warn('bard check-up: could not read what is fine:', err));
   await ctx.hidden.load().catch((err: unknown) => console.warn('bard hidden: could not read which books are:', err));
+  await ctx.tried.load().catch((err: unknown) => console.warn('bard: could not read which books are only tried:', err));
   await ctx.upNext.load().catch((err: unknown) => console.warn('bard up next: could not read the list:', err));
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));

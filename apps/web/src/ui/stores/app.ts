@@ -70,7 +70,9 @@ import type { FoundStore } from '../../core/sync/foundStore';
 import type { ChapterFinder } from '../../app/chapterFinder';
 import type { SpokenAsks } from '../../app/spokenAsks';
 import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
+import type { Inside } from '../../app/inside';
 import { withoutHidden } from '../../core/library/hidden';
+import { countedOnly } from '../../core/library/tried';
 import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
 import { upNextBooks as upNextOf } from '../upNext';
 import type { KeepCurrent } from '../../app/keepCurrent';
@@ -80,6 +82,7 @@ import type { ReadingsStore } from '../../core/sync/readingsStore';
 import { NO_READINGS, type Readings } from '../../core/library/readings';
 import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
+import type { TriedStore } from '../../core/sync/triedStore';
 import type { SettledStore } from '../../core/sync/settledStore';
 import type { Links } from '../../app/links';
 import type { CarryOn } from '../../app/carryOn';
@@ -187,11 +190,16 @@ export const justHidden: Writable<{ ids: string[]; what: string } | null> = writ
 /** What was done to several books a moment ago, for the bar that says so. */
 export const severalDone: Writable<{ text: string; undo?: () => Promise<void> } | null> = writable(null);
 export const indexEntries: Writable<Record<string, IndexEntry>> = writable({});
+/** Where the listener is in each book, the tried ones too: what opens a book or keeps its place needs them. */
 export const progressByBook: Writable<Record<string, ProgressRecord>> = writable({});
+/** The ids of the books that are only tried. */
+export const triedBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
+/** The places without those: whatever lists, counts or suggests books takes this one. */
+export const countedProgress: Readable<Record<string, ProgressRecord>> = derived([progressByBook, triedBooks], ([$progress, $tried]) => countedOnly($progress, $tried));
 /** The "Up next" list as it is stored. */
 export const upNext: Writable<UpNext> = writable(NOTHING_NEXT);
 /** Its books that show, in the listener's order. */
-export const upNextBooks: Readable<Book[]> = derived([shownLibrary, indexEntries, progressByBook, upNext], ([$library, $index, $progress, $upNext]) =>
+export const upNextBooks: Readable<Book[]> = derived([shownLibrary, indexEntries, countedProgress, upNext], ([$library, $index, $progress, $upNext]) =>
   upNextOf({ library: $library, index: $index, progress: $progress }, $upNext),
 );
 /** When books were gone through before they were read again. */
@@ -221,8 +229,8 @@ export function showDetails(bookId: string): void {
   if (name === 'player' || name === 'read') detailsOf.set(bookId);
   else location.hash = bookHash(bookId);
 }
-/** The book that was reset last, and its place before that, for the bar with Undo. `again`: it is read again, and that reading was kept with this `until`. */
-export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean; again?: number } | null> = writable(null);
+/** The book that was reset last, and its place before that, for the bar with Undo. `tried`: it was only tried. `again`: it is read again, and that reading was kept with this `until`. */
+export const resetDone: Writable<{ bookId: string; title: string; place: FilePlace; finished: boolean; tried?: boolean; again?: number } | null> = writable(null);
 /** The book that may be deleted from Drive, once the listener has said yes. */
 export const deleteOf: Writable<string | null> = writable(null);
 /** The audiobook whose text is asked about: whether it is written down, and how far. */
@@ -233,8 +241,8 @@ export const spokenExplained: Writable<{ explaining: Explaining | null; isRecap:
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);
-/** The bookmark that the reader goes to once its book is open. */
-export const markToShow: Writable<{ bookId: string; mark: Bookmark } | null> = writable(null);
+/** The place that the reader goes to once its book is open: a bookmark, or what was found there, which goes so many `units` far. */
+export const markToShow: Writable<{ bookId: string; mark: Place; units?: number } | null> = writable(null);
 /** Plan 4.3: the narrated ebook that was tapped for the first time (`AskHow`), or null. */
 export const askedHow: Writable<string | null> = writable(null);
 /** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
@@ -413,6 +421,8 @@ export interface AppContext {
   sayAgain: SayAgain;
   /** The text of audiobooks. */
   spoken: Spoken;
+  /** Whether the scenes of the audiobook in the player are known. */
+  scenes: Readable<boolean>;
   spokenAsks: SpokenAsks;
   chapterFinder: ChapterFinder;
   foundStore: FoundStore;
@@ -505,7 +515,9 @@ export interface AppContext {
   requestFlush(): Promise<void>;
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
+  inside: Inside;
   hidden: HiddenStore;
+  tried: TriedStore;
   /** What is fine in the library check-up, whatever Bard finds. */
   settled: SettledStore;
   seriesBooks?: SeriesBooks;
@@ -518,7 +530,7 @@ export interface AppContext {
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;
   /**
-   * Exchanges the edits, the hidden books, what books sound like, their openings, the "Up next" list and the earlier readings with Drive, if signed in. Never rejects. Don't wait
+   * Exchanges the edits, the hidden and the tried books, what books sound like, their openings, the "Up next" list and the earlier readings with Drive, if signed in. Never rejects. Don't wait
    * for it: it lasts as long as its uploads.
    */
   syncEdits(): Promise<void>;

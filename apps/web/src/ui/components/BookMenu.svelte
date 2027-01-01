@@ -19,7 +19,9 @@
     openAndShow,
     showDetails,
     platformHas,
+    countedProgress,
     progressByBook,
+    triedBooks,
     spokenOf,
     statusOf,
     upNextBooks,
@@ -182,6 +184,21 @@
   /** The Windows app writes it down; the others ask that for it. */
   const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
 
+  let tryFailed = $state(false);
+  /** Without counting as started, and for one that is tried already: it counts from now on. */
+  async function setTried(on: boolean): Promise<void> {
+    if (!book) return;
+    const shown = book;
+    tryFailed = false;
+    try {
+      await getAppContext()?.services.setTried(shown.id, on);
+      if (on) await leave(() => void openAndShow(shown));
+      else done();
+    } catch {
+      tryFailed = true;
+    }
+  }
+
   let upNextFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
   async function setUpNext(ids: string[], on: boolean): Promise<void> {
@@ -198,7 +215,7 @@
     series && !book
       ? allSeriesBooks($shownLibrary, series.id)
           .map((b) => b.id)
-          .filter((id) => !isBegun($progressByBook[id]) && !$indexEntries[id]?.ebook?.locked && !$upNextBooks.some((b) => b.id === id))
+          .filter((id) => !isBegun($countedProgress[id]) && !$indexEntries[id]?.ebook?.locked && !$upNextBooks.some((b) => b.id === id))
       : [],
   );
 
@@ -271,6 +288,15 @@
     <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="undo" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
     {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
   {/if}
+{/snippet}
+
+{#snippet tryItem()}
+  {#if book && $triedBooks.has(book.id) && !finished}
+    <button class="bm-item" onclick={() => void setTried(false)}><span class="bm-icon"><Icon name="play" size={18} /></span>Count as started</button>
+  {:else if book && !playerControls && canReset && !isBegun($progressByBook[book.id])}
+    <button class="bm-item" onclick={() => void setTried(true)}><span class="bm-icon"><Icon name="eye" size={18} /></span>Try without starting</button>
+  {/if}
+  {#if tryFailed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 {/snippet}
 
 {#snippet upNextItem()}
@@ -409,7 +435,7 @@
         <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
       {/if}
-      {#if !only}{@render downloadItems()}{/if}
+      {#if !only}{@render tryItem()}{@render downloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
     {/if}
@@ -419,7 +445,7 @@
     {@render deleteItem(book.id)}
   {:else}
     {#if book}
-      {#if !only}{@render audioDownloadItems()}{/if}
+      {#if !only}{@render tryItem()}{@render audioDownloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
       {@render textItem(book.id)}

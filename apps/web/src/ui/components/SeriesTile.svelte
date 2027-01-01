@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { coverLooks, coverUrls, indexEntries, library, progressByBook, shownLibrary } from '../stores/app';
+  import { coverLooks, coverUrls, indexEntries, library, countedProgress, shownLibrary } from '../stores/app';
   import { isEbook } from '../../core/types';
   import { ownShape } from '../coverLook';
   import { seriesProgress, seriesProgressText } from '../libraryView';
@@ -41,7 +41,7 @@
   /** The stack has the shape of the cover on it. */
   const shape = $derived(ownShape(coverBookId ? $coverLooks[coverBookId] : null, ebook));
 
-  const progress = $derived(rows ? seriesProgress({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook }, id) : null);
+  const progress = $derived(rows ? seriesProgress({ library: $shownLibrary, index: $indexEntries, progress: $countedProgress }, id) : null);
 
   let tileEl = $state<HTMLElement | null>(null);
 

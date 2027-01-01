@@ -89,3 +89,35 @@ test('chapters are found in the text, and can be removed', async ({ page }) => {
   await expect(rows).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Find chapters' })).toBeVisible();
 });
+
+test('after days it starts with the scene, and the sleep timer can wait for its end', async ({ page }) => {
+  await gotoDemo(page);
+  await written(page);
+  await openChapters(page);
+  await page.getByRole('button', { name: 'Find chapters' }).click();
+  await expect(page.locator('.chapter-row')).toHaveCount(4);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.chapter-row')).toHaveCount(0);
+  // As if it had been left in the second chapter four days ago.
+  await page.evaluate(async () => {
+    const path = '/src/ui/stores/app.ts';
+    const { getAppContext } = (await import(/* @vite-ignore */ path)) as typeof import('../../src/ui/stores/app');
+    const { controller } = getAppContext()!;
+    await controller.seekBook(125_000);
+    controller.setScenes('demo-quiet', [0, 43_000, 150_000]);
+    (controller as unknown as { pausedAtMs: number }).pausedAtMs = Date.now() - 4 * 24 * 3_600_000;
+    await controller.togglePlay();
+  });
+  await expect(page.getByText('From the start of the scene')).toBeVisible();
+  const back = page.getByRole('button', { name: 'Back to 2:05' });
+  await expect(back).toBeVisible();
+  await page.screenshot({ path: `test-results/scene-${page.viewportSize()!.width}.png` });
+  await back.click();
+  await expect(back).toHaveCount(0);
+  await wakePhone(page);
+  await page.getByRole('button', { name: /^Sleep timer/ }).first().click();
+  const waits = page.getByRole('checkbox', { name: 'Wait for the end of the scene' });
+  await expect(waits).toBeChecked();
+  await page.screenshot({ path: `test-results/scene-timer-${page.viewportSize()!.width}.png` });
+  await page.getByRole('button', { name: '15 min', exact: true }).click();
+});

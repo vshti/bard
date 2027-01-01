@@ -83,6 +83,26 @@ fun nextSleep(now: Sleep?, nowMs: Long): Sleep? {
 fun untilSentenceEnd(offsetMs: Long, startMs: Long, nextMs: Long?): Long =
     if (nextMs == null || offsetMs - startMs < JUST_BEGUN_MS || nextMs - offsetMs > MOST_TO_LAST_WORDS_MS) 0 else nextMs - offsetMs
 
+/** As in `rules.ts`: in its last minute a timer of minutes looks for the end of the scene, and may end so much later for it. */
+const val SCENE_LOOK_MS = 60_000L
+const val MOST_TO_SCENE_MS = 10 * MINUTE_MS
+
+/** Away for so long, a listener starts at the beginning of the scene. */
+const val TO_SCENE_FROM_MS = 3 * 24 * 60 * MINUTE_MS
+private const val SCENE_BEGUN_MS = 30_000L
+private const val SCENE_OVER_MS = 3_000L
+
+/** Where the scene ends that a timer should wait for. [scenes]: where they begin. [leftMs]: the sound until the timer ends. */
+fun sceneEnd(scenes: List<Long>, bookMs: Long, leftMs: Long): Long? =
+    scenes.firstOrNull { it > bookMs && it <= bookMs + leftMs + MOST_TO_SCENE_MS }
+
+/** Where the scene begins that was heard last; null when it is no help, or too far back. */
+fun sceneStart(scenes: List<Long>, bookMs: Long): Long? {
+    val start = scenes.lastOrNull { it <= bookMs } ?: return null
+    if (bookMs - start < SCENE_BEGUN_MS || bookMs - start > MOST_TO_SCENE_MS) return null
+    return start.takeUnless { scenes.any { it > bookMs && it - bookMs < SCENE_OVER_MS } }
+}
+
 /** The timer that starts by itself now. As `dueBedtime` in the web app. */
 fun Bedtime.due(nowMs: Long, zone: ZoneId): Sleep.Minutes? {
     val minute = Instant.ofEpochMilli(nowMs).atZone(zone).run { hour * 60 + minute }

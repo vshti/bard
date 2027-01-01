@@ -1,5 +1,6 @@
 /** Plan 7: what Home offers below the book to go on with. Pure, like `libraryView`. */
-import { isEbook, type Book } from '../core/types';
+import type { ProgressRecord } from '../core/sync/records';
+import { isEbook, type Book, type Library } from '../core/types';
 import { orderedSeriesBooks, type LibraryState } from './libraryView';
 
 export interface ShelfBook {
@@ -9,7 +10,7 @@ export interface ShelfBook {
 }
 
 export interface Shelf {
-  id: 'upNext' | 'reading' | 'next' | 'added' | 'fresh' | 'finished';
+  id: 'upNext' | 'reading' | 'trying' | 'next' | 'added' | 'fresh' | 'finished';
   title: string;
   books: ShelfBook[];
   /** Where all of them are. */
@@ -44,12 +45,19 @@ export function nextInSeries({ library, progress, index }: Omit<LibraryState, 'd
   return later.find((b) => library.books[b.id] && !progress[b.id]?.finished && !index[b.id]?.ebook?.locked) ?? null;
 }
 
+/** The books that are only tried, the last one first. `progress`: with theirs. */
+export function booksOnTrial(library: Library, progress: Record<string, ProgressRecord>, tried: ReadonlySet<string>): Book[] {
+  const isOn = ({ id }: Book): boolean => tried.has(id) && !progress[id]?.finished;
+  const at = ({ id }: Book): string => progress[id]?.updatedAt ?? '';
+  return Object.values(library.books).filter(isOn).sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
+}
+
 /**
  * Each book stands on one shelf at most, and a shelf without books isn't there. `hero` stands above them. `whole` is the
  * library with the hidden books: they stand nowhere, but one that was finished still tells which comes next. `upNext`:
- * the listener's own list, in its order.
+ * the listener's own list, in its order. `trying`: those that are only tried.
  */
-export function homeShelves(state: LibraryState, hero: string | undefined, today: string, whole = state.library, upNext: Book[] = []): Shelf[] {
+export function homeShelves(state: LibraryState, hero: string | undefined, today: string, whole = state.library, upNext: Book[] = [], trying: Book[] = []): Shelf[] {
   const { library, progress, index } = state;
   const all = Object.values(library.books);
   const canOpen = (b: Book): boolean => !index[b.id]?.ebook?.locked;
@@ -70,6 +78,7 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
   };
   const byAuthor = (book: Book): ShelfBook => ({ book, note: index[book.id]?.meta.author });
 
+  const onTrial = take(trying);
   const listed = take(upNext);
   const reading = take(all.filter(isUnderWay).sort(lastFirst));
 
@@ -111,6 +120,7 @@ export function homeShelves(state: LibraryState, hero: string | undefined, today
   };
   const shelves: Shelf[] = [
     { id: 'reading', title: 'Also in progress', books: reading.map((book) => ({ book })) },
+    { id: 'trying', title: 'Trying out', books: onTrial.map(byAuthor) },
     { id: 'upNext', title: 'Up next', books: listed.map(byAuthor), all: '#/up-next' },
     { id: 'next', title: 'Next in your series', books: nextBooks.map(seriesNote), all: '#/series' },
     { id: 'added', title: 'Recently added', books: added.map(byAuthor) },
