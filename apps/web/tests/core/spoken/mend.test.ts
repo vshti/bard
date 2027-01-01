@@ -73,11 +73,24 @@ it('hears when two words sound alike', () => {
 it('reads the text of an EPUB, and its names', async () => {
   const body = BOOK.map((p) => `<p>${p.replace('Maravel', '<i>M</i>aravel')}</p>`).join('').repeat(5);
   const file = async (o: object = {}): Promise<Blob> => new Blob([(await makeEpub({ title: 'The Tenth Boat', author: 'A', chapters: [{ path: 'one.xhtml', title: 'One', body }], ...o } as never)) as Uint8Array<ArrayBuffer>]);
-  const text = await readEbook(await file());
+  const { text } = await readEbook(await file());
   expect(text).toContain('So Maravel took the lantern');
   expect(namesIn(text)).toEqual(['Oshun', 'Teskarin', 'Quellenmoor', 'Maravel', 'Ferrywight']);
   await expect(readEbook(await file({ drm: true }))).rejects.toEqual(new EbookError('protected'));
   await expect(readEbook(new Blob(['no book']))).rejects.toMatchObject({ why: 'damaged' });
+});
+
+it('knows where its contents lead to, by chapter and within one', async () => {
+  const chapters = [
+    { path: 'one.xhtml', title: 'The Boat', body: `<h1>1</h1>${BOOK.map((p) => `<p>${p}</p>`).join('').repeat(4)}` },
+    { path: 'two.xhtml', title: 'The Lamp', body: `<p>A lamp was lit.</p><h2 id="later">Later</h2><p>It went out.</p>` },
+  ];
+  const nav = '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="one.xhtml">The <b>Boat</b></a></li><li><a href="two.xhtml#later">Later</a></li><li><a href="none.xhtml">Nowhere</a></li></ol></nav></body></html>';
+  const bytes = (await makeEpub({ title: 'T', chapters, files: { 'nav.xhtml': nav } } as never)) as Uint8Array<ArrayBuffer>;
+  const { text, chapters: found } = await readEbook(new Blob([bytes]));
+  expect(found.map((c) => c.title)).toEqual(['The Boat', 'Later']);
+  expect(found[0]!.at).toBe(0);
+  expect(text.slice(found[1]!.at)).toMatch(/^\s*Later\s+It went out/);
 });
 
 it('knows the same title', () => {

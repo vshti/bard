@@ -14,7 +14,7 @@ import { rootIdsOf, withRoots } from './library/roots';
 import { isGone, joinMarks, NO_MARKS, parseMarks, type Marks } from './stats/marks';
 import { joinLogs, logText, NO_LOG, parseLog } from './stats/stretch';
 import { listenedAtOf, mergeBookmarks, timeOf, type Bookmark, type ProgressRecord } from './sync/records';
-import { SPOKEN_FOLDER } from './spoken/record';
+import { ASKS_FOLDER, SPOKEN_FOLDER } from './spoken/record';
 import { DEFAULT_SETTINGS, type Settings } from './sync/settingsStore';
 import type { Overrides } from './types';
 
@@ -36,11 +36,13 @@ const READINGS_FILE = 'readings.json';
 const SOUND_FILE = 'sound.json';
 /** The openings and credits that are left out: `{ books: { <id>: { <which>: { at, to } } } }`. */
 const EDGES_FILE = 'edges.json';
+/** The chapters that were found, or taken away: `{ books: { <id>: { at, … } } }`. */
+const FOUND_FILE = 'found-chapters.json';
 const EDIT_COVERS = 'edit-covers/';
 
-/** Not what Bard makes anew from the books, nor the notes that a font was removed. The text of audiobooks would make it many times as large. */
+/** Not what Bard makes anew from the books, nor the notes that a font was removed. The text of audiobooks would make it many times as large, and nobody waits any more for one that was asked for then. */
 export const isKept = (name: string): boolean =>
-  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.startsWith(SPOKEN_FOLDER) && !name.endsWith('.gone');
+  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.startsWith(SPOKEN_FOLDER) && !name.startsWith(ASKS_FOLDER) && !name.endsWith('.gone');
 
 export const writeBackup = ({ madeAt, device, files }: Backup): string => JSON.stringify({ app: 'bard', kind: 'backup', v: 1, madeAt, device, files });
 
@@ -204,7 +206,7 @@ export function joined(name: string, kept: string, there: string | null, { here,
     return changed(JSON.stringify(mergeHidden(now ?? NONE_HIDDEN, old)), JSON.stringify(now ?? NONE_HIDDEN));
   }
 
-  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE || name === SETTLED_FILE) return isNewer(kept) ? null : laterWords(kept, there);
+  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE || name === FOUND_FILE || name === SETTLED_FILE) return isNewer(kept) ? null : laterWords(kept, there);
 
   if (name === 'overrides.json') {
     const [old, now] = [overrides(kept), overrides(there)];
@@ -273,7 +275,7 @@ const some = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 export function toldOf(names: Iterable<string>): string[] {
   const books = { progress: new Set<string>(), bookmarks: new Set<string>(), edits: new Set<string>(), hardcover: new Set<string>(), explain: new Set<string>() };
   let fonts = 0;
-  let [stats, hidden, upNext, readings, sound, edges, settings, other] = [false, false, false, false, false, false, false, false];
+  let [stats, hidden, upNext, readings, sound, edges, chapters, settings, other] = [false, false, false, false, false, false, false, false, false];
   for (const name of names) {
     const folder = name.slice(0, name.indexOf('/') + 1);
     // `<book>!details`, `<book>!audio`, and `<book>-<time>.jpg` of a picture.
@@ -290,6 +292,7 @@ export function toldOf(names: Iterable<string>): string[] {
     else if (name === READINGS_FILE) readings = true;
     else if (name === SOUND_FILE) sound = true;
     else if (name === EDGES_FILE) edges = true;
+    else if (name === FOUND_FILE) chapters = true;
     else if (name === SETTINGS_FILE) settings = true;
     else other = true;
   }
@@ -305,6 +308,7 @@ export function toldOf(names: Iterable<string>): string[] {
     ...(upNext ? ['Up next'] : []),
     ...(sound ? ['Sound settings of single books'] : []),
     ...(edges ? ['Openings and credits to skip'] : []),
+    ...(chapters ? ['Chapters found in audiobooks'] : []),
     ...(hidden ? ['Hidden books'] : []),
     ...(fonts > 0 ? [some(fonts, 'font file')] : []),
     ...(settings ? ['Settings and library folders'] : []),

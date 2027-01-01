@@ -178,7 +178,7 @@
   const askToDelete = (id: string): Promise<void> => leave(() => deleteOf.set(id));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
-  /** Only the Windows app can write one down; elsewhere there is nothing to ask. */
+  /** The Windows app writes it down; the others ask that for it. */
   const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
 
   let upNextFailed = $state(false);
@@ -326,7 +326,7 @@
 {/snippet}
 
 {#snippet textItem(id: string)}
-  {#if getAppContext()?.spoken?.writer}
+  {#if getAppContext()?.spoken}
     <button class="bm-item" onclick={() => void showText(id)}><span class="bm-icon"><Icon name="said" size={18} /></span>Text of this audiobook</button>
   {/if}
 {/snippet}
