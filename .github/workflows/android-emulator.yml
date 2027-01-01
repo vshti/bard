@@ -160,13 +160,18 @@ jobs:
         run: |
           { echo '```'; tail -n +1 .superpowers/logs/emulator-check/*/results.txt || echo 'No check has run: see the log.'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       # `node apps/android/scripts/emulator-logs.mjs <run>` reads it from here.
+      # When checks were asked for by name, also the pictures of those that passed.
       - name: What the checks that failed left, for scripts
         if: always()
+        env:
+          CHECKS: ${{ inputs.checks }}
         run: |
           cd .superpowers/logs
           bad=$(grep -LE '"result": "PASS"' emulator-check/*/*.json 2>/dev/null | grep -v settings-before || true)
-          if [ -z "$bad" ] && [ "${{ job.status }}" = success ]; then exit 0; fi
-          files="emulator.log $(ls emulator-check/*/results.txt emulator-check/*/fake-drive.log 2>/dev/null || true) $(for one in $bad; do ls "${one%.json}".*; done)"
+          pictures=''
+          case "$CHECKS" in '' | quick) ;; *) pictures=$(ls emulator-check/*/*.png 2>/dev/null || true) ;; esac
+          if [ -z "$bad$pictures" ] && [ "${{ job.status }}" = success ]; then exit 0; fi
+          files="emulator.log $(ls emulator-check/*/results.txt emulator-check/*/fake-drive.log 2>/dev/null || true) $(for one in $bad; do ls "${one%.json}".*; done) $pictures"
           tar -czf /tmp/logs.tgz $files
           [ "$(stat -c %s /tmp/logs.tgz)" -lt 40000000 ] || tar -czf /tmp/logs.tgz --exclude='*.mp4' $files
           echo '-----BEGIN BARD LOGS-----'
