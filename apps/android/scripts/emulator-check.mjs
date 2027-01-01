@@ -1711,7 +1711,7 @@ const CHECKS = {
       await pc.locator('.under').getByRole('button', { name: /^(Play|Continue|Resume|Listen|Start)/ }).first().click();
       await until('the offer on the phone', 30 * SECOND, async () => (await text()).includes(`Your PC is playing “${LONG.title}”`));
       await sleep(6 * SECOND);
-      const { atMs } = await session();
+      const { atMs } = watch.looks.at(-1); // nothing has played here yet
       await press('Carry on here');
       const { from } = await untilPlaying();
       const pcMs = () => pc.evaluate(() => window.__demo.player.where().offsetMs);
