@@ -757,6 +757,19 @@ select {
 
 /* ---------------------------------------------------------------- chips + search */
 
+.chip.inside-too {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  margin: 0 0 14px;
+}
+
+.chip.inside-too span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -1524,6 +1537,7 @@ input.search {
 }
 
 .series-row .row-cover,
+.inside .row-cover,
 .stat-book .row-cover,
 .stats-books .row-cover {
   width: 44px;
@@ -1534,12 +1548,14 @@ input.search {
 
 /* In the middle of its place, so that the text of all rows begins in one line. */
 .series-row .row-cover.own,
+.inside .row-cover.own,
 .stat-book .row-cover.own,
 .stats-books .row-cover.own {
   width: calc(44px * var(--shape));
   margin-inline: calc(22px * (1 - var(--shape)));
 }
 
+.inside .row-text,
 .series-row .row-text {
   flex: 1;
   min-width: 0;

@@ -8,7 +8,7 @@
 
   let { finder, id, onChoose }: { finder: Finder; id: string; onChoose: (hit: Hit) => void } = $props();
 
-  const GROUPS: Record<Hit['kind'], string> = { series: 'Series', author: 'Authors', book: 'Books', all: 'Books', mark: 'Bookmarks' };
+  const GROUPS: Record<Hit['kind'], string> = { series: 'Series', author: 'Authors', book: 'Books', all: 'Books', mark: 'Bookmarks', inside: 'Inside your books' };
   const groupOf = (hit: Hit): string => (hit.kind === 'book' && !finder.query.trim() ? 'Recently played' : GROUPS[hit.kind]);
   const books = (n: number): string => `${n} ${n === 1 ? 'book' : 'books'}`;
 
@@ -19,7 +19,7 @@
   });
 </script>
 
-{#snippet line(icon: 'series' | 'edit' | 'library' | 'bookmark', name: string, more: string, small = '')}
+{#snippet line(icon: 'series' | 'edit' | 'library' | 'bookmark' | 'search', name: string, more: string, small = '')}
   <span class="hit-icon"><Icon name={icon} size={20} /></span>
   <span class="hit-name">{name}{#if small}<small>{small}</small>{/if}</span>
   <span class="hit-more">{more}</span>
@@ -37,6 +37,8 @@
         {@render line('edit', hit.name, books(hit.count))}
       {:else if hit.kind === 'all'}
         {@render line('library', `Show all ${books(hit.count)}`, '')}
+      {:else if hit.kind === 'inside'}
+        {@render line('search', `Search their text for “${finder.query.trim()}”`, '')}
       {:else if hit.kind === 'mark'}
         {@render line('bookmark', hit.name, hit.where, hit.book.title)}
       {:else}

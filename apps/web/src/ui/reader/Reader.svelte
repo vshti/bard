@@ -15,7 +15,7 @@
   import type { Hit } from '../../core/reading/bookText';
   import type { Note } from '../../core/reading/notes';
   import { PAGE_UNITS, pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
-  import type { FilePlace } from '../../core/sync/place';
+  import type { FilePlace, Place } from '../../core/sync/place';
   import ReadListen from '../components/ReadListen.svelte';
   import HardcoverMark from '../components/hardcover/HardcoverMark.svelte';
   import Sheet from '../components/Sheet.svelte';
@@ -1189,7 +1189,7 @@
     if (list && !gone) unsorted = list;
   };
 
-  const placeOfMark = (m: Bookmark): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
+  const placeOfMark = (m: Place): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
   /** By their place in the text: what they say of the whole book may come from before it was counted. */
   // Chosen in the search from anywhere: a jump like one from the list, once the first page is there.
   $effect(() => {
@@ -1198,7 +1198,8 @@
     void ready.then(() => {
       if (gone || !opened || get(markToShow) !== asked) return;
       markToShow.set(null);
-      void jump(placeOfMark(asked.mark), { isMark: true });
+      const at = placeOfMark(asked.mark);
+      void jump(at, { isMark: true }).then(() => void (asked.units && view?.mark(at, asked.units)));
     });
   });
   const marks = $derived.by((): Bookmark[] => {

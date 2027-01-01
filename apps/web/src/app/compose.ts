@@ -126,6 +126,7 @@ import { installLifecycle, recheckOpenBook, startAutoRefresh } from './lifecycle
 import { loadCachedProgressView, loadProgressView, type KnownTitle } from './progressView';
 import { runPool } from './pool';
 import { createOpenings } from './openings';
+import { createInside } from './inside';
 import { HiddenStore } from '../core/sync/hiddenStore';
 import { TriedStore } from '../core/sync/triedStore';
 import { SettledStore } from '../core/sync/settledStore';
@@ -504,6 +505,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
   });
   replaceDisposer('spoken', spoken.stop);
+  const inside = createInside({
+    local,
+    reading: { textOf: (bookId, how) => ctx.reading.textOf(bookId, how) },
+    spoken,
+    shown: shownLibrary,
+    entries: indexEntries,
+    lastUsed: (bookId) => get(progressByBook)[bookId]?.updatedAt ?? '',
+  });
+  replaceDisposer('inside', inside.stop);
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -748,6 +758,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     // Below: it opens books.
     voice: undefined as unknown as AppContext['voice'],
     edits,
+    inside,
     hidden,
     tried,
     settled,

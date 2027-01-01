@@ -83,8 +83,8 @@ export interface Reading {
    * Resolves with which version it was, and its size. Rejects with `UnreadableError`, `NoRoomError`, and the signal's reason.
    */
   keep(bookId: string, how: { signal: AbortSignal; narration: boolean; onProgress(done: number, total: number): void }): Promise<{ key: string; bytes: number }>;
-  /** The text of a book that isn't opened, with its chapters and their names: for the story of an earlier one. Rejects with `UnreadableError`. */
-  textOf(bookId: string): Promise<BookToTell>;
+  /** The text of a book that isn't opened, with its chapters and their names: for the story of an earlier one. Rejects with `UnreadableError`. `aside`: as for `openEbookFiles`. */
+  textOf(bookId: string, how?: { aside?: boolean }): Promise<BookToTell>;
   /** How much that would be, if Drive or this device can say it. */
   sizeOf(bookId: string): Promise<number>;
   isOpen(bookId: string): boolean;
@@ -164,7 +164,7 @@ export function createReading(deps: ReadingDeps): Reading {
     return driveRangeReader(drive, { id: fileId, size: Number(size ?? 0) });
   };
 
-  async function find(bookId: string): Promise<Found> {
+  async function find(bookId: string, aside = false): Promise<Found> {
     const book = deps.rawBook(bookId);
     if (!book?.epub) throw new UnreadableError('gone');
     if (deps.rawEntry(bookId)?.ebook?.locked === 'protected') throw new UnreadableError('protected');
@@ -176,6 +176,7 @@ export function createReading(deps: ReadingDeps): Reading {
       files = await openEbookFiles(
         { local: deps.local, reader: readerOf(fileId), now: deps.now },
         { id: bookId, key: partsKeyOf(book) },
+        { aside },
       );
       engine = await new EPUB(bookSource(files)).init();
     } catch (err) {
@@ -345,8 +346,8 @@ export function createReading(deps: ReadingDeps): Reading {
     }
   }
 
-  async function textOf(bookId: string): Promise<BookToTell> {
-    const found = await find(bookId);
+  async function textOf(bookId: string, { aside = false } = {}): Promise<BookToTell> {
+    const found = await find(bookId, aside);
     const { book, files, engine, sections, placeOf } = found;
     try {
       let list = keptChapters(found);

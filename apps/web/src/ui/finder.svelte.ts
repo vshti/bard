@@ -17,12 +17,20 @@ export type Hit = { key: string } & (
   | { kind: 'book'; book: Book }
   | { kind: 'all'; count: number }
   | ({ kind: 'mark' } & MarkHit)
+  | { kind: 'inside' }
 );
 
 const library = fromStore(shownLibrary);
 const index = fromStore(indexEntries);
 const progress = fromStore(countedProgress);
 const downloaded = fromStore(downloadedIds);
+
+/** Whether the text of any book can be searched for that. */
+export const canSearchInside = (query: string): boolean => query.trim().length > 1 && !!getAppContext()?.inside?.hasBooks();
+export function searchInside(query: string): void {
+  getAppContext()?.inside?.type(query.trim());
+  location.hash = '#/inside';
+}
 
 export class Finder {
   open = $state(false);
@@ -40,6 +48,7 @@ export class Finder {
       ...found.books.map((book) => ({ key: book.id, kind: 'book' as const, book })),
       ...(found.more ? [{ key: 'all', kind: 'all' as const, count: found.more }] : []),
       ...bookmarkHits(state, this.marks, this.query).map((m) => ({ key: `mark:${m.mark.id}`, kind: 'mark' as const, ...m })),
+      ...(canSearchInside(this.query) ? [{ key: 'inside', kind: 'inside' as const }] : []),
     ];
   });
   readonly active = $derived(this.hits[Math.min(this.at, this.hits.length - 1)]);
@@ -75,6 +84,7 @@ export class Finder {
     if (hit.kind === 'series') location.hash = `#/series/${encodeURIComponent(hit.id)}`;
     else if (hit.kind === 'book') void openAndShow(hit.book);
     else if (hit.kind === 'mark') this.goToMark(hit);
+    else if (hit.kind === 'inside') searchInside(query);
     else {
       libraryChoice.set(EVERYTHING);
       librarySearch.set(hit.kind === 'author' ? hit.name : query.trim());

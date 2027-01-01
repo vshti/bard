@@ -4,6 +4,7 @@
  * action has one tested path.
  */
 import { setDeviceName, type DeviceIdentity } from './device';
+import { WORDS_PREFIX } from './inside';
 import { get } from 'svelte/store';
 import { edgesIdOf, type Edges } from '../core/library/edges';
 import type { Effects } from '../core/library/bookSound';
@@ -71,7 +72,7 @@ function atMost(ms: number, p: Promise<void>): Promise<void> {
 
 /** Keys `clearCache` removes, beside the scanner's: rebuildable library data only (M9). */
 const CACHE_KEYS = ['library-index', OVERRIDES_KEY, COVER_LOOKS_KEY, EXTRAS_KEY, SERIES_BOOKS_KEY];
-const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EXTRA_PREFIX];
+const CACHE_PREFIXES = [COVER_KEY_PREFIX, 'progressview/', EXTRA_PREFIX, WORDS_PREFIX];
 
 export interface BookMark {
   bookId: string;
@@ -494,6 +495,7 @@ export function createServices(ctx: AppContext): AppServices {
           if (key.startsWith(prefix)) await ctx.local.del(key);
         }
       }
+      ctx.inside?.leave();
       await dropUnpinned(ctx.local);
       try {
         await ctx.refreshLibrary();

@@ -65,6 +65,7 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import { NO_EDGES, type AllEdges } from '../../core/library/edges';
 import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
+import type { Inside } from '../../app/inside';
 import { withoutHidden } from '../../core/library/hidden';
 import { countedOnly } from '../../core/library/tried';
 import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
@@ -231,8 +232,8 @@ export const spokenExplained: Writable<{ explaining: Explaining | null; isRecap:
 export const statusOf: Writable<{ bookId: string; status?: Status } | null> = writable(null);
 /** Plan 4.1 Task 6: the ebook in the sheet that a tap opens (`EbookSheet`), or null while it is closed. */
 export const shownEbook: Writable<string | null> = writable(null);
-/** The bookmark that the reader goes to once its book is open. */
-export const markToShow: Writable<{ bookId: string; mark: Bookmark } | null> = writable(null);
+/** The place that the reader goes to once its book is open: a bookmark, or what was found there, which goes so many `units` far. */
+export const markToShow: Writable<{ bookId: string; mark: Place; units?: number } | null> = writable(null);
 /** Plan 4.3: the narrated ebook that was tapped for the first time (`AskHow`), or null. */
 export const askedHow: Writable<string | null> = writable(null);
 /** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
@@ -495,6 +496,7 @@ export interface AppContext {
   requestFlush(): Promise<void>;
   /** Plan 1.6 Task 3: the book edits, and the books with and without them. */
   edits: EditStore;
+  inside: Inside;
   hidden: HiddenStore;
   tried: TriedStore;
   /** What is fine in the library check-up, whatever Bard finds. */

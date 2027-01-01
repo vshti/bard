@@ -127,6 +127,8 @@ export interface Spoken {
   before: Readable<{ bookId: string; heardAt: number; bookMs: number } | null>;
   /** From this device or from Drive. Null: there is none. Rejects without a connection. */
   textOf(bookId: string): Promise<Written | null>;
+  /** Those of them that are on this device, and need no connection. */
+  here(): Promise<Set<string>>;
   /** For Explain. The same one for the same text. */
   asBook(bookId: string, text: SpokenText): BookToTell;
   sync(): Promise<void>;
@@ -595,6 +597,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
       const text = await load(bookId);
       return text && writtenOf(text);
     },
+    here: async () => new Set((await local.keys(KEPT)).map((key) => key.slice(KEPT.length))),
     asBook(bookId, text) {
       let it = asBooks.get(text);
       if (!it) {

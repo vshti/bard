@@ -120,6 +120,34 @@ function fold(text: string): { folded: string; from: number[] } {
   return { folded, from };
 }
 
+/** What is looked for, in the form that `hitsIn` takes. Empty: nothing. */
+export const wantedIn = (query: string): string => fold(query.replace(/\s+/g, ' ').trim()).folded;
+
+/** The same as `fold` does, for a long text at once. Only tells whether something is in it, not where. */
+const MARKS = /\p{M}/gu;
+export const mayHold = (text: string, wanted: string): boolean =>
+  text.normalize('NFD').replace(MARKS, '').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\u00ad/g, '').toLowerCase().replaceAll('ς', 'σ').includes(wanted.replaceAll('ς', 'σ'));
+
+/** In the text of one chapter. `unitAt`: the unit of a character of it. `around`: so many characters show on each side. */
+export function hitsIn(chapter: number, text: string, unitAt: (at: number) => number, wanted: string, most: number, around = AROUND): Hit[] {
+  const { folded, from } = fold(text);
+  const hits: Hit[] = [];
+  const shown = (s: string): string => s.replaceAll(BORDER, ' ');
+  for (let at = folded.indexOf(wanted); at >= 0 && hits.length < most; at = folded.indexOf(wanted, at + wanted.length)) {
+    const start = from[at]!;
+    let end = from[at + wanted.length]!;
+    if (end <= start) end = start + 1;
+    hits.push({
+      place: { chapter, unit: unitAt(start) },
+      units: unitAt(end - 1) - unitAt(start) + 1,
+      before: shown(text.slice(Math.max(0, start - around), start)).trimStart(),
+      match: text.slice(start, end),
+      after: shown(text.slice(end, end + around)).trimEnd(),
+    });
+  }
+  return hits;
+}
+
 /**
  * Looks through the book, chapter by chapter in reading order. Chapters without a hit aren't
  * named, but those that aren't on this device are (`notHere`). Ends after `MOST_HITS`.
@@ -130,7 +158,7 @@ export async function* searchBook(
   query: string,
   signal: AbortSignal,
 ): AsyncGenerator<{ chapter: number; hits: Hit[]; notHere?: true }> {
-  const { folded: wanted } = fold(query.replace(/\s+/g, ' ').trim());
+  const wanted = wantedIn(query);
   if (!wanted) return;
   let room = MOST_HITS;
   for (const [chapter, { path }] of chapters.entries()) {
@@ -145,21 +173,7 @@ export async function* searchBook(
       continue; // the others can still be searched
     }
     const { text, units } = plainText(body);
-    const { folded, from } = fold(text);
-    const hits: Hit[] = [];
-    for (let at = folded.indexOf(wanted); at >= 0 && hits.length < Math.min(room, MOST_IN_CHAPTER); at = folded.indexOf(wanted, at + wanted.length)) {
-      const start = from[at]!;
-      let end = from[at + wanted.length]!;
-      if (end <= start) end = start + 1;
-      const shown = (s: string): string => s.replaceAll(BORDER, ' ');
-      hits.push({
-        place: { chapter, unit: units[start]! },
-        units: units[end - 1]! - units[start]! + 1,
-        before: shown(text.slice(Math.max(0, start - AROUND), start)).trimStart(),
-        match: text.slice(start, end),
-        after: shown(text.slice(end, end + AROUND)).trimEnd(),
-      });
-    }
+    const hits = hitsIn(chapter, text, (at) => units[at]!, wanted, Math.min(room, MOST_IN_CHAPTER));
     if (signal.aborted) return;
     if (hits.length) yield { chapter, hits };
     room -= hits.length;

@@ -36,6 +36,7 @@ import {
   type LibraryChoice,
   type ReadingStatus,
 } from '../libraryChoice';
+import { canSearchInside, searchInside } from '../finder.svelte';
 import { libraryChoice, librarySearch, librarySort } from '../stores/libraryChoice';
 import { isWide, searchOpen } from '../stores/layout';
 import { bookTags } from '../stores/bookTags';
@@ -294,6 +295,9 @@ async function forget(id: string): Promise<void> {
         {#if $platformHas.downloads}{@render chip('Downloaded', choice.downloaded, () => choose({ ...choice, downloaded: !choice.downloaded }))}{/if}
         {#if !seriesApart}{@render chip('Series', choice.series, () => choose({ ...choice, series: !choice.series }))}{/if}
       </div>
+      {#if canSearchInside($librarySearch)}
+        <button class="chip inside-too" onclick={() => searchInside($librarySearch)}><Icon name="search" size={16} /><span>Search inside your books for “{$librarySearch.trim()}”</span></button>
+      {/if}
       {#if filtered || sortName}
         <div class="library-chosen">
           <span role="status">{[result, sortName].filter(Boolean).join(' · ')}</span>
