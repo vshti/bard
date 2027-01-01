@@ -8,15 +8,16 @@
   import { plainText } from '../../../core/hardcover/details';
   import { isEbook, type Book } from '../../../core/types';
   import { bookBackdrop } from '../../bookBackdrop.svelte';
-  import { fileFacts, pathIn, placeText, relatedBooks, saidOf } from '../../bookFacts';
+  import { findPath } from '../../drivePath';
+  import { fileFacts, placeText, relatedBooks, saidOf } from '../../bookFacts';
   import { ownShape } from '../../coverLook';
   import { finishText } from '../../finishDay';
   import { statusName } from '../../hardcoverText';
   import Icon from '../../icons/Icon.svelte';
-  import { progressOf } from '../../libraryView';
+  import { isBegun, progressOf } from '../../libraryView';
   import { againName, pastText } from '../../readAgain';
   import { similarBooks, type SimilarBook } from '../../similarBooks';
-  import { coverLooks, getAppContext, hiddenBooks, indexEntries, progressByBook, readingsBefore, shownLibrary } from '../../stores/app';
+  import { countedProgress, coverLooks, getAppContext, hiddenBooks, indexEntries, progressByBook, readingsBefore, shownLibrary, triedBooks } from '../../stores/app';
   import { statistics } from '../../stores/statistics';
   import { hasStory } from '../../stores/storySoFar';
   import CoverArt from '../CoverArt.svelte';
@@ -59,6 +60,8 @@
   const isNarrated = $derived(ebook && !!entry?.ebook?.narrated);
   const record = $derived($progressByBook[book.id]);
   const isHidden = $derived($hiddenBooks.has(book.id));
+  /** Its place is kept, and it doesn't count as started. */
+  const isTried = $derived($triedBooks.has(book.id) && !record?.finished);
   /** 0 to 1; null unless it is under way. */
   const part = $derived.by(() => {
     if (!record || record.finished || record.bookPositionMs <= 0) return null;
@@ -67,7 +70,7 @@
   });
   const finishedAt = $derived($statistics?.lists.finished.filter((f) => f.book === book.id).at(-1)?.at);
   const place = $derived(placeText(book, entry, record, finishedAt));
-  const finish = $derived(finishText($statistics, book, entry, record));
+  const finish = $derived(finishText($statistics, book, entry, $countedProgress[book.id]));
   const before = $derived(pastText($readingsBefore.books[book.id]?.past));
   const story = $derived(hasStory(book.id));
   const series = $derived(book.seriesId ? $shownLibrary.series[book.seriesId] : undefined);
@@ -76,7 +79,7 @@
   // ---- what Hardcover says
   const hardcover = getAppContext()?.hardcover;
   const links = hardcover?.links ?? readable<Record<string, Link>>({});
-  const there = $derived(hardcover?.stateOf($links[book.id], record));
+  const there = $derived(hardcover?.stateOf($links[book.id], $countedProgress[book.id]));
   const said = $derived(saidOf(entry, there?.details));
   /** Its series and narrator stand under the title. */
   const details = $derived.by(() => {
@@ -105,23 +108,6 @@
     path = '';
     void findPath(asked).then((found) => void (id === asked && (path = found)));
   });
-  async function findPath(bookId: string): Promise<string> {
-    const ctx = getAppContext();
-    if (!ctx) return '';
-    try {
-      const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
-      const isOld = (treeId: string): boolean => old.includes(treeId);
-      // Of a folder that is gone, only where nothing else has the book.
-      for (const tree of [...trees.filter((t) => !isOld(t.id)), ...trees.filter((t) => isOld(t.id))]) {
-        const names = pathIn(tree, bookId);
-        if (names) return names.join(' / ');
-      }
-    } catch {
-      // It is left out then.
-    }
-    return '';
-  }
-
   let failed = $state(false);
   let isAgain = $state(false);
   $effect(() => {
@@ -140,6 +126,16 @@
       failed = true;
     } finally {
       isAgain = false;
+    }
+  }
+  /** Opens it without counting it as started, or counts it from where it is. */
+  async function setTried(on: boolean): Promise<void> {
+    failed = false;
+    try {
+      await getAppContext()?.services.setTried(book.id, on);
+      if (on) onStart();
+    } catch {
+      failed = true;
     }
   }
   /** One brought back can be played at once. */
@@ -207,10 +203,18 @@
         {:else}
           <button class="primary" onclick={() => onStart()}><Icon name={ebook ? 'book' : 'play'} size={18} /> {ebook ? 'Read' : part === null ? 'Play' : place.left ? `Resume, ${place.left}` : 'Resume'}</button>
         {/if}
+        {#if isHidden || isLocked}
+          <!-- First it has to be there. -->
+        {:else if isTried}
+          <button class="book-try" onclick={() => void setTried(false)}>Count as started</button>
+        {:else if !isUnder && !isBegun(record)}
+          <button class="book-try" onclick={() => void setTried(true)}>Try without starting</button>
+        {/if}
       </div>
       {#if part !== null}
         <div class="hero-line book-line" role="img" aria-label={`${Math.floor(part * 100)}% done`}><span style:width={`${(part * 100).toFixed(1)}%`}></span></div>
       {/if}
+      {#if isTried}<p class="book-place">You're only trying this book. It doesn't count as started.</p>{/if}
       {#if place.text}<p class="book-place">{isUnder && place.left ? `${place.left}, ${place.text}` : place.text}</p>{/if}
       {#if finish}<p class="book-place">{finish} at your usual pace</p>{/if}
       {#if before}<p class="book-place">{before}</p>{/if}

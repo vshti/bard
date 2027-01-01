@@ -35,7 +35,7 @@
   import ChapterDrawer from '../components/player/ChapterDrawer.svelte';
   import Icon from '../icons/Icon.svelte';
   import MapsPanel from '../components/player/MapsPanel.svelte';
-  import { isUpright, isWide, mapsOpen, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
+  import { isLow, isUpright, isWide, mapsOpen, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
   import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, restSize, tapHintCount, textPlace } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get, readable } from 'svelte/store';
@@ -110,7 +110,7 @@
   const spoken = ctx?.spoken?.now ?? readable(null);
   const written = $derived($spoken && $spoken.bookId === st?.bookId ? $spoken.text : null);
   const hasText = $derived($textPlace !== 'off' && !!st?.bookId && (!!written || !!entry?.ebook?.narrated));
-  const under = $derived(hasText && ($textPlace === 'under' || ($textPlace === 'auto' && $isUpright)));
+  const under = $derived(hasText && !$isLow && ($textPlace === 'under' || ($textPlace === 'auto' && $isUpright)));
   const beside = $derived(hasText && !under);
 
   // ---- Plan 1.3 Task 7: auto-hiding controls -------------------------------
@@ -275,7 +275,7 @@
 
   // ---- larger without the controls: wide screens (a phone's is in the styles)
 
-  const grows = $derived(opened && resting && $isWide && !$eInk && $restSize > 0);
+  const grows = $derived(opened && resting && $isWide && !$isLow && !$eInk && $restSize > 0);
   /** What stays free around it, and below the buttons that stay in `hide` mode. */
   const EDGE = 24;
   const BELOW_TOP = 60;
@@ -552,6 +552,7 @@
     coverUrl !== undefined ? 'player-tinted' : '',
     resting ? ($isWide ? 'resting' : 'rest') : '',
     $controlsMode === 'hide' ? 'hidemode' : '',
+    $controlsMode === 'pin' || $eInk ? 'pinned' : '',
     $eInk || $playerBackground === 'minimal' || !hasBook ? 'flat' : '',
     opened ? '' : 'moving',
     phase === 'settling' ? 'settling' : '',

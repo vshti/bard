@@ -2,7 +2,7 @@
 import { derived, get, type Readable } from 'svelte/store';
 import type { Book } from '../core/types';
 import type { ProgressRecord } from '../core/sync/records';
-import { coverUrls, progressByBook, shownLibrary, type AppContext } from './stores/app';
+import { coverUrls, countedProgress, shownLibrary, type AppContext } from './stores/app';
 
 const MOST = 3;
 /** Covers and places come one after the other: they go in one piece. */
@@ -21,7 +21,7 @@ export function lastBooks(books: Record<string, Book>, progress: Record<string, 
 export function installLastBooks(ctx: AppContext): () => void {
   const put = ctx.putLastBooks;
   if (!put) return () => {};
-  const now: Readable<Array<{ bookId: string; title: string; cover: string | null }> | null> = derived([shownLibrary, progressByBook, coverUrls], ([$library, $progress, $covers]) =>
+  const now: Readable<Array<{ bookId: string; title: string; cover: string | null }> | null> = derived([shownLibrary, countedProgress, coverUrls], ([$library, $progress, $covers]) =>
     // Not before the library is there: what the phone has is from the last time.
     Object.keys($library.books).length === 0 ? null : lastBooks($library.books, $progress).map((b) => ({ bookId: b.id, title: b.title, cover: $covers[b.id] ?? null })),
   );

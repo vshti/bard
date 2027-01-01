@@ -75,12 +75,12 @@ html.e-ink :is(*, *::before, *::after) {
   text-shadow: none !important;
 }
 
-html.e-ink :is(button, a, input, select, [tabindex]):focus-visible {
+html.e-ink :is(button, a, input, select, [tabindex]:not([tabindex='-1'])):focus-visible {
   outline: 3px solid var(--e-ink) !important;
   outline-offset: 2px;
 }
 /* The one field of the search: all the while in use, with a line under it. */
-html.e-ink .search-head input:focus-visible {
+html.e-ink .search-head input[type='text']:focus-visible {
   outline: none !important;
 }
 
@@ -128,7 +128,7 @@ html.e-ink :is(button.primary, .hero-play, .conflict-primary, .reader-strong) {
 }
 
 /* A button that is there has an edge. In rows of signs it is the sign alone. */
-html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome, .checkup-screen) button:not(.primary, .active, [aria-pressed='true'], .link, .set-link-row, .look, .back) {
+html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome, .checkup-screen, .inside, .acts, .spoken-ways, .wn-acts, .wn-again) button:not(.primary, .wn-more, .active, [aria-pressed='true'], .link, .set-link-row, .look, .back, .about, .place) {
   border-color: var(--e-ink);
 }
 html.e-ink :is(input[type='text'], input[type='number'], input[type='time'], input[type='password'], input[type='search'], select) {
@@ -177,8 +177,18 @@ html.e-ink .set-check input:checked::before {
 }
 html.e-ink .chips .chip:not(.active),
 html.e-ink .said-ways button,
-html.e-ink .set-dict > button {
+html.e-ink .set-dict > button,
+html.e-ink .link-pills a,
+html.e-ink .acts a.button,
+html.e-ink .bm-modes > div {
   border: 1px solid var(--e-ink);
+}
+html.e-ink .bm-modes label:has(:checked) {
+  background: var(--e-ink);
+  color: var(--e-paper);
+}
+html.e-ink .search-head input[type='text'] {
+  border: 0;
 }
 /* Chosen. */
 html.e-ink :is(.sheet-actions, .look-group) button:is(.active, [aria-pressed='true']) {
@@ -228,6 +238,9 @@ html.e-ink .in-order .stop::before {
 html.e-ink .book-acts button.on {
   background: var(--e-ink);
   color: var(--e-paper);
+}
+html.e-ink .book-acts button.on small {
+  color: inherit;
 }
 html.e-ink .under-bars::before {
   height: calc(40px + env(safe-area-inset-bottom, 0px));

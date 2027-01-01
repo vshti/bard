@@ -1986,6 +1986,48 @@ class PlaybackTest {
         assertEquals(Sleep.Minutes(clock.nowMs() + 30 * MIN), playback.sleep)
     }
 
+    private fun JSONObject.scenes(vararg starts: Long) { getJSONObject("book").put("scenes", JSONArray(starts.toList())) }
+
+    @Test fun aTimerOfMinutesWaitsForTheEndOfTheScene() = bard {
+        plays {
+            scenes(0, 5 * MIN, START + 4 * MIN, START + 9 * MIN)
+            put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 2 * MIN))
+        }
+        pass(3 * MIN)
+        assertEquals(PlayState.Playing, state)
+        val left = (playback.sleep as Sleep.Minutes).endsAtMs - clock.nowMs()
+        assertTrue("$left", left in MIN - SECOND..MIN + SECOND)
+        pass(50 * SECOND)
+        assertEquals(1f, engine.volume, 0.1f)
+        pass(12 * SECOND)
+        assertEquals(PlayState.Paused, state)
+        assertNull(playback.sleep)
+        assertEquals(1f, engine.volume)
+        assertKept("f1", START + 4 * MIN)
+    }
+
+    @Test fun orEndsByTheClockWhenNobodyWantsToWait() = bard {
+        plays {
+            scenes(0, START + 4 * MIN)
+            settings("waitForScene", false)
+            put("sleep", JSONObject().put("kind", "minutes").put("endsAtMs", NOON + 2 * MIN))
+        }
+        pass(2 * MIN + SECOND)
+        assertEquals(PlayState.Paused, state)
+    }
+
+    @Test fun afterDaysItStartsWithTheScene() = bard {
+        plays { scenes(0, 8 * MIN, 30 * MIN) }
+        pass(5 * MIN)
+        session.pause()
+        now()
+        pass(3 * 24 * HOUR)
+        session.play()
+        pass(engine.opensInMs + 100)
+        assertEquals(PlayState.Playing, state)
+        assertAt("f1", 8 * MIN)
+    }
+
     // ---- "Fell asleep?"
 
     private fun Bard.assertNap(set: Long, touched: Long, stopped: Long, file: String = "f1") {

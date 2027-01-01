@@ -1,5 +1,6 @@
 /** What the Windows app says about writing down audiobooks. */
 import type { WriterStep } from '../app/spoken';
+import type { Ask } from '../app/spokenAsks';
 import type { EarName, ScribeTrouble } from '../platform/types';
 
 export const percent = (part: number): string => `${Math.floor(part * 100)} %`;
@@ -30,3 +31,16 @@ export const FAILED: Partial<Record<ScribeTrouble, string>> = {
 };
 export const failedText = (why: ScribeTrouble): string => FAILED[why] ?? 'Something went wrong with this book. What was written so far is kept.';
 export const STUCK = "Bard couldn't set up what it needs for listening. Try again.";
+
+/** Of a book that the PC was asked for, on the device that asked. */
+export function askedText({ answer }: Pick<Ask, 'answer'>): string {
+  if (!answer) return 'Asked. Your PC begins when it looks the next time, every few minutes.';
+  const { device, part, why, isOver } = answer;
+  if (isOver) return `${device} couldn’t write this book down. ${why ? failedText(why) : ''}`.trim();
+  if (why === 'offline') return `${device} waits for a connection, and goes on by itself.`;
+  if (why === 'signin') return `${device} has to be signed in to Google again. Open Bard there.`;
+  if (why === 'full') return `${device} has too little free space.`;
+  if (why === 'card') return `The graphics card of ${device} is busy, or its driver is too old. Bard tries again by itself.`;
+  if (why) return `${device} couldn’t set up what it needs for listening. Open Bard there and try again.`;
+  return part === null ? `${device} has it on its list, and begins soon.` : `${device} is writing it down: ${percent(part)}`;
+}

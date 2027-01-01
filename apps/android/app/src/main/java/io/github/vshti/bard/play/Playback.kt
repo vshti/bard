@@ -219,6 +219,8 @@ class Playback(
     private var touchedAt: FileSpot? = null
     /** The timer of minutes that ends with a sentence already. */
     private var lastWords: Sleep? = null
+    /** Where in the book the timer of minutes ends, once it waits for a scene. */
+    private var sceneEndMs: Long? = null
     /** Somebody wants no timer tonight. */
     private var noNightUntilMs = 0L
     /** The hand-off came in this process, and not from the disk. */
@@ -1078,7 +1080,7 @@ class Playback(
         dropOldTimer()
         val to = when {
             atEnd -> onceMore(at.partIndex)
-            rewinds -> pausedAtMs?.let { rewindMs(clock.nowMs() - it) }?.takeIf { it > 0 }?.let(::rewound)
+            rewinds -> pausedAtMs?.let { clock.nowMs() - it }?.let { away -> startOfScene(away) ?: rewindMs(away).takeIf { it > 0 }?.let(::rewound) }
             else -> null
         }.let { afterOpening(it ?: at) ?: it }
         // The audio can stand where nothing finds it again: then it goes on right there.
@@ -1095,6 +1097,12 @@ class Playback(
             opened = false
             engine.load(fileIds, at, play = true)
         }
+    }
+
+    /** After days away: where the scene begins that was heard last. */
+    private fun startOfScene(pausedMs: Long): Spot? {
+        if (pausedMs < TO_SCENE_FROM_MS) return null
+        return sceneStart(playedBook?.scenes ?: return null, bookMs)?.let { spotAt(it, files.parts) }
     }
 
     private val playedBook get() = keep.state?.handoff?.book?.takeIf(::isLoaded)
@@ -1265,8 +1273,27 @@ class Playback(
         keep.state?.onPhone?.bedtime?.due(clock.nowMs(), ZoneId.systemDefault())?.let(::startSleep)
     }
 
+    /** As in `controller.ts`: in its last minute a timer of minutes becomes one that ends with the scene, if that is over soon. */
+    private fun endWithScene() {
+        val timer = sleepTimer.sleep as? Sleep.Minutes ?: return
+        if (!sounding) return
+        val leftMs = timer.endsAtMs - clock.nowMs()
+        val isNew = sceneEndMs == null
+        if (isNew && leftMs <= SCENE_LOOK_MS && timer !== lastWords && keep.state?.handoff?.settings?.waitForScene == true) {
+            sceneEndMs = sceneEnd(playedBook?.scenes.orEmpty(), bookMs, (maxOf(0, leftMs) * speed).toLong())
+        }
+        val ahead = (sceneEndMs ?: return) - bookMs
+        if (ahead < -MOST_BETWEEN_MS || ahead > MOST_TO_SCENE_MS + SCENE_LOOK_MS * speed) {
+            sceneEndMs = null // the listener went past it, or far back
+            return
+        }
+        sleepTimer.set(Sleep.Minutes(clock.nowMs() + (maxOf(0, ahead) / speed).toLong()), 0)
+        if (isNew) changed()
+    }
+
     /** In a narrated ebook a timer of minutes ends a little later, with the sentence that is spoken then. */
     private fun endWithSentence() {
+        if (sceneEndMs != null) return
         val timer = sleepTimer.sleep as? Sleep.Minutes ?: return
         val leftMs = timer.endsAtMs - clock.nowMs()
         if (!sounding || timer === lastWords || leftMs > SLEEP_FADE_MS) return
@@ -1278,6 +1305,7 @@ class Playback(
     }
 
     private fun startSleep(sleep: Sleep?) {
+        sceneEndMs = null
         sleepTimer.set(sleep, endOf(sleep))
         forgetTouches()
         touched()
@@ -1292,6 +1320,7 @@ class Playback(
     private fun takeSleep(handoff: Handoff) {
         if (sleepFrom === handoff) return
         sleepFrom = handoff
+        sceneEndMs = null
         // The screens may have been in the middle of the fade: their volume is not the listener's then.
         val sleep = when (val s = handoff.sleep) {
             is Sleep.Minutes -> s.takeIf { it.endsAtMs > clock.nowMs() - if (handedHere) STALE_SLEEP_MS else 0 }
@@ -1322,6 +1351,7 @@ class Playback(
     private fun sleepEnds(): Boolean {
         // On the way to the sound there is nothing to end yet: [makeSound] drops one that runs out meanwhile.
         if (!isNative || (starting != null && !sounding)) return false
+        endWithScene()
         endWithSentence()
         setLoudness()
         if (!sleepTimer.isOver(clock.nowMs(), bookMs)) return false

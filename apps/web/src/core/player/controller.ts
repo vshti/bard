@@ -62,6 +62,11 @@ import {
   previousChapterTarget,
   rewindAmountMs,
   toSentence,
+  sceneEnd,
+  sceneStart,
+  MOST_TO_SCENE_MS,
+  SCENE_LOOK_MS,
+  TO_SCENE_FROM_MS,
   untilSentenceEnd,
   type Settings,
   type SleepTimer,
@@ -96,6 +101,7 @@ const FRESH_MS = 60_000;
 
 /** Plan 3.1: a native player as it is found. */
 type Live = NonNullable<NativeReturn['live']>;
+const NO_SCENES: readonly number[] = [];
 
 /** Plan 3.1: what the native part needs to know of the open book, besides its record. */
 export interface Session {
@@ -105,6 +111,8 @@ export interface Session {
   book: BookParts;
   sources: PlaySource[];
   chapters: BookChapter[];
+  /** Where its scenes begin, as time in the book. Empty when that isn't known. */
+  scenes: readonly number[];
   speed: number;
   sleep: Live['sleep'];
   awake: Pick<Nap, 'set' | 'touched'> | null;
@@ -166,6 +174,8 @@ export interface ControllerState {
   sleepRemainingMs: number | null;
   /** Plan 1.2 Task 9 (M4): the active sleep timer, so the sheet can mark it. */
   sleep?: SleepTimer;
+  /** The timer of minutes waits for the end of the scene. */
+  sleepsAtScene?: true;
   /**
    * Plan 1.1 Task 3: an other-device/conflict prompt is pending. No position
    * is known yet, so play and saving are refused until the user chooses.
@@ -274,6 +284,10 @@ export interface ControllerDeps {
   bedtime?: () => number | null;
   /** The listener wants no sleep timer. */
   onSleepOff?: () => void;
+  /** Whether a timer of minutes waits for the end of the scene. Absent: it does. */
+  waitsForScene?: () => boolean;
+  /** After days away it starts at the beginning of the scene, and not here any more. */
+  onSceneStart?: (from: { bookMs: number; place: FilePlace }) => void;
   /** Plan 1.1 Task 7: lock-screen artwork (`CoverCache.getCoverUrl`). */
   artworkFor?: (bookId: string) => Promise<string | null>;
   /**
@@ -372,6 +386,8 @@ export class PlayerController {
   private readonly onFinished?: (bookId: string) => void;
   private readonly bedtime?: () => number | null;
   private readonly onSleepOff?: () => void;
+  private readonly waitsForScene: () => boolean;
+  private readonly onSceneStart?: (from: { bookMs: number; place: FilePlace }) => void;
   private readonly onStored?: (isStored: boolean) => void;
   private readonly onExtended?: (leftMs: number) => void;
   private readonly onSlept?: (nap: Nap) => void;
@@ -482,6 +498,9 @@ export class PlayerController {
   private sleepTicker: ReturnType<typeof setInterval> | null = null;
   /** The timer of minutes ends with a sentence already. */
   private endsWithSentence = false;
+  /** Where in the book the timer of minutes ends, once it waits for a scene. */
+  private sceneEndMs: number | null = null;
+  private known: { bookId: string; scenes: readonly number[] } | null = null;
   private sleptAtMs = NEVER;
   /** Plan 6.2: with a timer, where it was set and where the listener last did something. */
   private awake: Pick<Nap, 'set' | 'touched'> | null = null;
@@ -504,6 +523,8 @@ export class PlayerController {
     this.onSlept = deps.onSlept;
     this.bedtime = deps.bedtime;
     this.onSleepOff = deps.onSleepOff;
+    this.waitsForScene = deps.waitsForScene ?? (() => true);
+    this.onSceneStart = deps.onSceneStart;
     this.artworkFor = deps.artworkFor;
     this.lookAgain = deps.lookAgain?.bind(deps);
     this.ownsPlace = deps.ownsPlace;
@@ -844,6 +865,15 @@ export class PlayerController {
     if (play !== undefined && play !== this.playing) void this.togglePlay().catch(() => {});
   }
 
+  /** Where the scenes of a book begin, as time in it. */
+  setScenes(bookId: string, scenes: readonly number[]): void {
+    this.known = { bookId, scenes };
+    if (bookId === this.bookId) this.pushState();
+  }
+  private get scenes(): readonly number[] {
+    return this.known && this.known.bookId === this.bookId ? this.known.scenes : NO_SCENES;
+  }
+
   /** The sleep timer as it runs natively. */
   private takeSleep({ sleep, awake, nightOff }: Live, bookMs: number): void {
     if (nightOff) this.onSleepOff?.();
@@ -853,6 +883,7 @@ export class PlayerController {
     this.sleepEndsAtMs = null;
     this.sleepEndMs = null;
     this.endsWithSentence = false;
+    this.sceneEndMs = null;
     if (awake) this.awake = { set: placeIn(awake.set), touched: placeIn(awake.touched) };
     if (!sleep) this.awake = null;
     if (!sleep) return;
@@ -890,7 +921,7 @@ export class PlayerController {
     if (this.sleep?.kind === 'endOfChapter') sleep = this.sleep;
     else if (this.sleep && sleepEndsAtMs !== null) sleep = { kind: 'minutes', endsAtMs: sleepEndsAtMs };
     const undecided = !(this.hold?.known ?? this.positionKnown);
-    return { bookId, title, author, book, sources: this.sources, chapters, speed, sleep, awake: this.awake, played: this.played, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
+    return { bookId, title, author, book, sources: this.sources, chapters, scenes: this.scenes, speed, sleep, awake: this.awake, played: this.played, undecided, sent: this.sent, goTo: this.parked ? this.goToOfPage() : this.goTo };
   }
 
   private goToOfPage(): FilePlace | null {
@@ -1150,6 +1181,7 @@ export class PlayerController {
 
     if (this.bookId !== book.id) {
       this.goTo = null; // else it ends when the player is loaded
+      this.sceneEndMs = null;
       if (this.sleep?.kind === 'endOfChapter') this.sleep = { kind: 'endOfChapter' }; // the other book's chapter means nothing here
     }
     this.bookId = book.id;
@@ -1261,6 +1293,27 @@ export class PlayerController {
     this.publishMetadata();
     this.pushState(); // plan 3.1: the names are handed over too
     await this.loadArtwork(book.id);
+  }
+
+  /**
+   * The open book has other chapters now, in the same files: some were found in it, or taken away. Takes over those and
+   * nothing else. Ignored for any other book, and for other files.
+   */
+  renewChapters(book: Book, entry: IndexEntry): void {
+    const isSame = (parts: Array<{ fileId: string; durationMs: number }>): boolean =>
+      parts.length === entry.parts.length && parts.every((p, i) => p.fileId === entry.parts[i]!.fileId && p.durationMs === entry.parts[i]!.durationMs);
+    const { incoming } = this;
+    if (incoming?.book.id === book.id && isSame(incoming.entry.parts)) incoming.entry = { ...incoming.entry, chapters: entry.chapters };
+    if (this.bookId !== book.id || !this.timeline || !isSame(this.book.parts)) return;
+    this.setNames(book, entry);
+    this.timeline = new Timeline(entry.parts, entry.chapters);
+    this.chapters = entry.chapters;
+    // Not a change of the chapter: nothing is saved for it.
+    this.chapterIndex = this.timeline.chapterAt(this.currentBookMs).index;
+    // Its number was one of the old list. Where it ends stays.
+    if (this.sleep?.kind === 'endOfChapter') this.sleep = { kind: 'endOfChapter' };
+    this.publishMetadata();
+    this.pushState();
   }
 
   /**
@@ -2106,7 +2159,10 @@ export class PlayerController {
       const pausedMs = this.now() - this.pausedAtMs;
       this.pausedAtMs = null;
       const rewind = rewindAmountMs(pausedMs);
-      if (rewind > 0) await this.moveTo(this.rewound(rewind), this.rewoundFrom ?? this.at);
+      const scene = pausedMs >= TO_SCENE_FROM_MS && this.timeline ? sceneStart(this.scenes, from) : null;
+      const place = scene === null ? null : this.place();
+      if (rewind > 0) await this.moveTo(scene === null ? this.rewound(rewind) : this.timeline!.locate(scene), this.rewoundFrom ?? this.at);
+      if (place && bookId === this.bookId && this.currentBookMs === scene) this.onSceneStart?.({ bookMs: from, place });
     }
     // Without one, no wait: the sound has to start inside the tap.
     const passes = this.passOpening(from);
@@ -2350,6 +2406,7 @@ export class PlayerController {
     this.sleepEndsAtMs = null;
     this.sleepEndMs = null;
     this.endsWithSentence = false;
+    this.sceneEndMs = null;
     this.awake = null;
     this.touched();
     if (t?.kind === 'minutes') {
@@ -2370,9 +2427,21 @@ export class PlayerController {
     this.sleepEndMs = last > index ? (this.chapters[last + 1]?.startMs ?? this.timeline.totalMs) : endMs;
   }
 
+  /** In its last minute a timer of minutes becomes one that ends with the scene, if that is over soon. Then the book says what is left, not the clock. */
+  private endWithScene(leftMs: number): void {
+    if (!this.playing || this.sleepEndsAtMs === null) return;
+    if (this.sceneEndMs === null && leftMs <= SCENE_LOOK_MS && !this.endsWithSentence && this.waitsForScene())
+      this.sceneEndMs = sceneEnd(this.scenes, this.currentBookMs, Math.max(0, leftMs) * this.speed);
+    if (this.sceneEndMs === null) return;
+    const ahead = this.sceneEndMs - this.currentBookMs;
+    // The listener went past it, or far back.
+    if (ahead < -MOST_BETWEEN_MS || ahead > MOST_TO_SCENE_MS + SCENE_LOOK_MS * this.speed) this.sceneEndMs = null;
+    else this.sleepEndsAtMs = this.now() + Math.max(0, ahead) / this.speed;
+  }
+
   /** In a narrated ebook a timer of minutes ends a little later, with the sentence that is spoken then. */
   private endWithSentence(leftMs: number): void {
-    if (this.endsWithSentence || !this.playing || this.sleepEndsAtMs === null) return;
+    if (this.endsWithSentence || this.sceneEndMs !== null || !this.playing || this.sleepEndsAtMs === null) return;
     this.endsWithSentence = true;
     const { sentenceStart, nextSentence, parts } = this.book;
     const file = parts[this.at.partIndex]?.fileId;
@@ -2399,6 +2468,7 @@ export class PlayerController {
     this.restoreVolume();
     this.sleepEndsAtMs += minutes * 60_000;
     this.endsWithSentence = false;
+    this.sceneEndMs = null;
     this.touched();
     this.pushState();
   }
@@ -2418,7 +2488,7 @@ export class PlayerController {
   }
 
   private readonly sleepTick = (): void => {
-    const due = this.sleepEndsAtMs !== null && this.sleepEndsAtMs - this.now() <= SLEEP_FADE_MS;
+    const due = this.sleepEndsAtMs !== null && this.sleepEndsAtMs - this.now() <= SCENE_LOOK_MS;
     if (!this.mayCommand || !due) return this.sleepStep();
     // Late, it could stop what plays natively, with a timer that was set anew there.
     void this.mayCommand().then((may) => {
@@ -2428,12 +2498,14 @@ export class PlayerController {
 
   private readonly sleepStep = (): void => {
     if (this.sleep?.kind !== 'minutes' || this.sleepEndsAtMs === null) return;
+    this.endWithScene(this.sleepEndsAtMs - this.now());
     if (this.sleepEndsAtMs - this.now() <= SLEEP_FADE_MS) this.endWithSentence(this.sleepEndsAtMs - this.now());
     const remaining = this.sleepEndsAtMs - this.now();
     if (remaining <= 0) {
       this.stopSleepTicker();
       this.sleep = null;
       this.sleepEndsAtMs = null;
+      this.sceneEndMs = null;
       this.slept();
       this.player.pause();
       this.restoreVolume(); // A12: back to the user level after the pause
@@ -2793,6 +2865,7 @@ export class PlayerController {
       speed: this.speed,
       sleepRemainingMs: this.sleepRemainingMs(),
       sleep: this.sleep,
+      ...(this.sceneEndMs !== null ? { sleepsAtScene: true as const } : {}),
       awaitingDecision: this.bookId !== null && !(this.hold?.known ?? this.positionKnown),
       ...(stuck ? { stuck } : {}),
       ...(this.positionKnown && !this.shownPlaying && !this.parked && this.isPastSound ? { over: true as const } : {}),

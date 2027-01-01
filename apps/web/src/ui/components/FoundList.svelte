@@ -1,16 +1,20 @@
 <script lang="ts">
   /** What the search found, for the title bar and for `SearchPanel`. The field beside it keeps the focus and has the keys. */
+  import type { Book } from '../../core/types';
   import type { Finder, Hit } from '../finder.svelte';
   import { bookStatusText, seriesCountText, seriesSummary } from '../libraryView';
-  import { indexEntries, progressByBook, shownLibrary } from '../stores/app';
+  import { indexEntries, countedProgress, shownLibrary } from '../stores/app';
   import Icon from '../icons/Icon.svelte';
   import CoverArt from './CoverArt.svelte';
 
   let { finder, id, onChoose }: { finder: Finder; id: string; onChoose: (hit: Hit) => void } = $props();
 
-  const GROUPS: Record<Hit['kind'], string> = { series: 'Series', author: 'Authors', book: 'Books', all: 'Books', mark: 'Bookmarks' };
+  const GROUPS: Record<Hit['kind'], string> = { series: 'Series', author: 'Authors', book: 'Books', all: 'Books', mark: 'Bookmarks', inside: 'Inside your books' };
   const groupOf = (hit: Hit): string => (hit.kind === 'book' && !finder.query.trim() ? 'Recently played' : GROUPS[hit.kind]);
   const books = (n: number): string => `${n} ${n === 1 ? 'book' : 'books'}`;
+
+  /** Whose it is, and of which series: the title alone can be no more than "Book 1". */
+  const byWhom = (book: Book): string => [$indexEntries[book.id]?.meta?.author, $shownLibrary.series[book.seriesId ?? '']?.title].filter(Boolean).join(' · ');
 
   /** Reached by the arrows, it comes into sight. */
   let list = $state<HTMLElement | null>(null);
@@ -19,7 +23,7 @@
   });
 </script>
 
-{#snippet line(icon: 'series' | 'edit' | 'library' | 'bookmark', name: string, more: string, small = '')}
+{#snippet line(icon: 'series' | 'edit' | 'library' | 'bookmark' | 'search', name: string, more: string, small = '')}
   <span class="hit-icon"><Icon name={icon} size={20} /></span>
   <span class="hit-name">{name}{#if small}<small>{small}</small>{/if}</span>
   <span class="hit-more">{more}</span>
@@ -37,12 +41,14 @@
         {@render line('edit', hit.name, books(hit.count))}
       {:else if hit.kind === 'all'}
         {@render line('library', `Show all ${books(hit.count)}`, '')}
+      {:else if hit.kind === 'inside'}
+        {@render line('search', `Search their text for “${finder.query.trim()}”`, '')}
       {:else if hit.kind === 'mark'}
         {@render line('bookmark', hit.name, hit.where, hit.book.title)}
       {:else}
         <span class="hit-icon"><CoverArt bookId={hit.book.id} title={hit.book.title} class="hit-cover" /></span>
-        <span class="hit-name">{hit.book.title}{#if $indexEntries[hit.book.id]?.meta?.author}<small>{$indexEntries[hit.book.id]!.meta!.author}</small>{/if}</span>
-        <span class="hit-more">{bookStatusText({ index: $indexEntries, progress: $progressByBook }, hit.book)}</span>
+        <span class="hit-name">{hit.book.title}{#if byWhom(hit.book)}<small>{byWhom(hit.book)}</small>{/if}</span>
+        <span class="hit-more">{bookStatusText({ index: $indexEntries, progress: $countedProgress }, hit.book)}</span>
       {/if}
     </div>
   {:else}

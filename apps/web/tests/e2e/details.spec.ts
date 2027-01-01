@@ -23,7 +23,7 @@ test('from Home: a page with what the book is, and Back leads to where Home was'
   await expect(book(page).getByRole('img', { name: /^\d+% done$/ })).toBeAttached();
   await expect(book(page).getByRole('button', { name: /^Resume, \d+m left$/ })).toBeInViewport();
   await expect(book(page).locator('.book-glow')).toHaveAttribute('style', /--glow-1/);
-  for (const name of ['Download', 'Finished', 'Actions for The Lantern Road']) {
+  for (const name of ['Download', 'Mark finished', 'Actions for The Lantern Road']) {
     const box = (await book(page).getByRole('button', { name, exact: name !== 'Download' }).boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
@@ -52,12 +52,12 @@ test('Finished, a download, Edit, the reading status and Play from it', async ({
   await gotoDemo(page);
   await detailsFromMenu(page, 'Book 1 - Kindling');
   const finished = book(page).getByRole('button', { name: 'Finished' });
-  await expect(finished).toHaveAttribute('aria-pressed', 'false');
+  await expect(finished).toHaveText('Mark finished'); // it isn't yet
   await finished.click();
   await expect(finished).toHaveAttribute('aria-pressed', 'true');
   await expect(book(page).locator('.book-place')).toContainText('Finished');
   await finished.click();
-  await expect(finished).toHaveAttribute('aria-pressed', 'false');
+  await expect(finished).toHaveText('Mark finished');
 
   await book(page).getByRole('button', { name: /^Download / }).click();
   const here = book(page).getByRole('button', { name: 'Downloaded' });
@@ -67,7 +67,7 @@ test('Finished, a download, Edit, the reading status and Play from it', async ({
 
   const more = book(page).getByRole('button', { name: 'Actions for Book 1 - Kindling' });
   await more.click();
-  expect(await page.locator('.book-menu .bm-item').allInnerTexts()).toEqual(['Add to Up next', 'Edit book', 'Hide from Bard', 'Delete from Google Drive', 'Merge into one book']);
+  expect(await page.locator('.book-menu .bm-item').allInnerTexts()).toEqual(['Add to Up next', 'Text of this audiobook', 'Edit book', 'Hide from Bard', 'Delete from Google Drive', 'Merge into one book']);
   await page.getByRole('button', { name: 'Edit book' }).click();
   const edit = page.getByRole('dialog', { name: 'Edit book' });
   await edit.getByLabel('Title').first().fill('Kindling');

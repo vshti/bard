@@ -19,7 +19,9 @@
     openAndShow,
     showDetails,
     platformHas,
+    countedProgress,
     progressByBook,
+    triedBooks,
     spokenOf,
     statusOf,
     upNextBooks,
@@ -30,6 +32,7 @@
   import { allSeriesBooks, isBegun } from '../libraryView';
   import { againName } from '../readAgain';
   import { select } from '../stores/selection';
+  import { eInk } from '../stores/eInk';
   import { controlsMode } from '../stores/playerPrefs';
   import Icon from '../icons/Icon.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
@@ -178,8 +181,23 @@
   const askToDelete = (id: string): Promise<void> => leave(() => deleteOf.set(id));
   const showStatus = (id: string): Promise<void> => leave(() => statusOf.set({ bookId: id }));
 
-  /** Only the Windows app can write one down; elsewhere there is nothing to ask. */
+  /** The Windows app writes it down; the others ask that for it. */
   const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
+
+  let tryFailed = $state(false);
+  /** Without counting as started, and for one that is tried already: it counts from now on. */
+  async function setTried(on: boolean): Promise<void> {
+    if (!book) return;
+    const shown = book;
+    tryFailed = false;
+    try {
+      await getAppContext()?.services.setTried(shown.id, on);
+      if (on) await leave(() => void openAndShow(shown));
+      else done();
+    } catch {
+      tryFailed = true;
+    }
+  }
 
   let upNextFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
@@ -197,7 +215,7 @@
     series && !book
       ? allSeriesBooks($shownLibrary, series.id)
           .map((b) => b.id)
-          .filter((id) => !isBegun($progressByBook[id]) && !$indexEntries[id]?.ebook?.locked && !$upNextBooks.some((b) => b.id === id))
+          .filter((id) => !isBegun($countedProgress[id]) && !$indexEntries[id]?.ebook?.locked && !$upNextBooks.some((b) => b.id === id))
       : [],
   );
 
@@ -243,6 +261,12 @@
     await applyOverride('merge', series.id);
   }
 
+  const MODES = [
+    ['auto', 'Auto-hide'],
+    ['pin', 'Always show'],
+    ['hide', 'Hidden'],
+  ] as const;
+
   // ---- derived detail lines -------------------------------------------------
   const seriesCountText = $derived(
     series ? `${series.bookIds.length} ${series.bookIds.length === 1 ? 'book' : 'books'}` : '',
@@ -264,6 +288,15 @@
     <button class="bm-item" disabled={resetting} onclick={() => void reset()}><span class="bm-icon"><Icon name="undo" size={18} /></span>{resetting ? 'Resetting…' : 'Reset progress'}</button>
     {#if resetError}<p class="notice error" role="alert">{resetError}</p>{/if}
   {/if}
+{/snippet}
+
+{#snippet tryItem()}
+  {#if book && $triedBooks.has(book.id) && !finished}
+    <button class="bm-item" onclick={() => void setTried(false)}><span class="bm-icon"><Icon name="play" size={18} /></span>Count as started</button>
+  {:else if book && !playerControls && canReset && !isBegun($progressByBook[book.id])}
+    <button class="bm-item" onclick={() => void setTried(true)}><span class="bm-icon"><Icon name="eye" size={18} /></span>Try without starting</button>
+  {/if}
+  {#if tryFailed}<p class="notice error" role="alert">Bard couldn't store that on this device. Try again.</p>{/if}
 {/snippet}
 
 {#snippet upNextItem()}
@@ -326,7 +359,7 @@
 {/snippet}
 
 {#snippet textItem(id: string)}
-  {#if getAppContext()?.spoken?.writer}
+  {#if getAppContext()?.spoken}
     <button class="bm-item" onclick={() => void showText(id)}><span class="bm-icon"><Icon name="said" size={18} /></span>Text of this audiobook</button>
   {/if}
 {/snippet}
@@ -352,33 +385,30 @@
   {/if}
 {/snippet}
 
-{#snippet controlsItems()}
-  {#if onEdges}
-    <button class="bm-item" onclick={onEdges}><span class="bm-icon"><Icon name="next" size={18} /></span>Skip opening and credits</button>
-  {/if}
-  {#if onBackground}
-    <button class="bm-item" onclick={onBackground}><span class="bm-icon"><Icon name="picture" size={18} /></span>Player background</button>
-  {/if}
-  {#if playerControls}
-    <!-- Plan 1.3 Task 7: the ⋮ menu opened from the player carries the
-         controls-mode choice. Selecting keeps the menu open so the user can
-         watch the controls change behind it. -->
-    <p class="bm-sub">Player controls</p>
-    <label class="bm-radio">
-      <input type="radio" name="controls-mode" value="auto" checked={$controlsMode === 'auto'} onchange={() => controlsMode.set('auto')} />
-      Auto-hide
-    </label>
-    <label class="bm-radio">
-      <input type="radio" name="controls-mode" value="pin" checked={$controlsMode === 'pin'} onchange={() => controlsMode.set('pin')} />
-      Always show
-    </label>
-    <label class="bm-radio">
-      <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
-      Hidden
-    </label>
-    {#if onSize}
-      <button class="bm-item" onclick={onSize}><span class="bm-icon"><Icon name="letters" size={18} /></span>Size without controls</button>
+{#snippet playerItems()}
+  {#if playerControls && (!$eInk || onEdges)}
+    <!-- First: in the player it is mostly this that is looked for. -->
+    <h3 class="bm-sub">Player</h3>
+    {#if onBackground}
+      <button class="bm-item" onclick={onBackground}><span class="bm-icon"><Icon name="picture" size={18} /></span>Player background</button>
     {/if}
+    {#if onSize}
+      <button class="bm-item" onclick={onSize}><span class="bm-icon"><Icon name="grow" size={18} /></span>Size without controls</button>
+    {/if}
+    {#if onEdges}
+      <button class="bm-item" onclick={onEdges}><span class="bm-icon"><Icon name="next" size={18} /></span>Skip opening and credits</button>
+    {/if}
+    <!-- Plan 1.3 Task 7: selecting keeps the menu open so the user can
+         watch the controls change behind it. -->
+    {#if !$eInk}<fieldset class="bm-modes">
+      <legend>Player controls</legend>
+      <div>
+        {#each MODES as [value, name] (value)}
+          <label><input type="radio" name="controls-mode" {value} checked={$controlsMode === value} onchange={() => controlsMode.set(value)} />{name}</label>
+        {/each}
+      </div>
+    </fieldset>{/if}
+    <h3 class="bm-sub bm-next">Book</h3>
   {/if}
 {/snippet}
 
@@ -396,6 +426,7 @@
 
 <nav class="book-menu" aria-label={book ? `Actions for ${book.title}` : `Actions for ${series?.title ?? 'series'}`}>
   <!-- Plan 1.2 Task 13 (L5): the sheet's header carries the title; actions get icons. -->
+  {@render playerItems()}
   {#if book && only === 'download'}
     {#if isEbook(book)}{@render downloadItems()}{:else}{@render audioDownloadItems()}{/if}
   {:else if book && isEbook(book)}
@@ -404,7 +435,7 @@
         <button class="bm-item" onclick={() => open('read')}><span class="bm-icon"><Icon name="book" size={18} /></span>Read</button>
         <button class="bm-item" onclick={() => open('listen')}><span class="bm-icon"><Icon name="headphones" size={18} /></span>Listen</button>
       {/if}
-      {#if !only}{@render downloadItems()}{/if}
+      {#if !only}{@render tryItem()}{@render downloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
     {/if}
@@ -412,10 +443,9 @@
     {@render selectItem([book.id])}
     {@render hideItem([book.id], 'Hide from Bard')}
     {@render deleteItem(book.id)}
-    {@render controlsItems()}
   {:else}
     {#if book}
-      {#if !only}{@render audioDownloadItems()}{/if}
+      {#if !only}{@render tryItem()}{@render audioDownloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
       {@render textItem(book.id)}
@@ -431,6 +461,5 @@
       {@render hideItem(allSeriesBooks($shownLibrary, series.id).map((b) => b.id), 'Hide series from Bard')}
     {/if}
     {@render applyItems()}
-    {@render controlsItems()}
   {/if}
 </nav>

@@ -8,7 +8,7 @@
   import type { Link } from '../../app/hardcover';
   import { WANT } from '../../core/hardcover/types';
   import { isEbook, type Book } from '../../core/types';
-  import { downloadedIds, getAppContext, indexEntries, openAndShow, progressByBook, shownLibrary, upNextBooks } from '../stores/app';
+  import { downloadedIds, getAppContext, indexEntries, openAndShow, countedProgress, shownLibrary, upNextBooks } from '../stores/app';
   import { goBack } from '../stores/layout';
   import { bookStatusText, filterBooks, isUnderWay } from '../libraryView';
   import BookMenu from '../components/BookMenu.svelte';
@@ -22,13 +22,13 @@
   /** As it was just put, until the store says the same. */
   let ahead = $state.raw<Book[] | null>(null);
   const books = $derived(ahead ?? $upNextBooks);
-  const about = (book: Book): string => [$indexEntries[book.id]?.meta.author, bookStatusText({ index: $indexEntries, progress: $progressByBook }, book)].filter(Boolean).join(' · ');
+  const about = (book: Book): string => [$indexEntries[book.id]?.meta.author, bookStatusText({ index: $indexEntries, progress: $countedProgress }, book)].filter(Boolean).join(' · ');
 
   const wanted = $derived.by(() => {
     const listed = new Set($upNextBooks.map((b) => b.id));
-    const state = { library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: new Set<string>() };
+    const state = { library: $shownLibrary, index: $indexEntries, progress: $countedProgress, downloaded: new Set<string>() };
     return filterBooks(state, '').filter((b) => {
-      const rec = $progressByBook[b.id];
+      const rec = $countedProgress[b.id];
       if (listed.has(b.id) || rec?.finished || isUnderWay($indexEntries[b.id], rec)) return false;
       return ctx?.hardcover?.stateOf($links[b.id], rec).shelf?.status === WANT;
     });
@@ -201,7 +201,7 @@
     </ol>
   {/if}
 
-  <p class="dim"><a href="#/what-next">Help me pick a book</a></p>
+  <p class="link-pills"><a href="#/what-next">Help me pick a book <Icon name="chevron-right" size={14} /></a></p>
 
   {#if wanted.length > 0}
     <section aria-labelledby="want-to-read">
@@ -236,7 +236,7 @@
     <BookMenu
       book={menuBook}
       downloaded={$downloadedIds.has(menuBook.id)}
-      finished={$progressByBook[menuBook.id]?.finished ?? false}
+      finished={$countedProgress[menuBook.id]?.finished ?? false}
       onClose={() => (menu = null)}
     />
   {/if}
