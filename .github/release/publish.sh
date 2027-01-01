@@ -37,11 +37,22 @@ node -e '
 # Whole or not at all: the apps see a release only once it is no draft any more.
 old=$(gh release list --limit 1000 --json tagName,isDraft -q ".[] | select(.isDraft and .tagName == \"$tag\") | .tagName")
 [ -z "$old" ] || gh release delete "$tag" --yes # half of it, from a run that failed
-gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Bard $version" \
-  --notes "Bard for Android (\`Bard.apk\`) and Windows (\`Bard-setup.exe\`). Once installed, it brings its new versions itself." \
+# What it is called and what it says. A release without that is better than none.
+node "$here/notes.mjs" "$latest" "$tag" "$GITHUB_SHA" > notes.json || {
+  echo '::warning title=No text::The release only says its version'
+  echo "{\"title\":\"Bard $version\",\"text\":\"Bard for Android (\`Bard.apk\`) and Windows (\`Bard-setup.exe\`).\"}" > notes.json
+}
+title=$(node -p 'JSON.parse(require("fs").readFileSync("notes.json", "utf8")).title')
+node -p 'JSON.parse(require("fs").readFileSync("notes.json", "utf8")).text' > notes.md
+gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md \
   Bard.apk android.json Bard-setup.exe windows.json
 gh release edit "$tag" --draft=false --latest
 
-# The newest ten stay. Only those named as above: another release is somebody's own.
-gh release list --exclude-drafts --limit 1000 --json tagName -q '.[].tagName' | { grep -E '^v[0-9]{2}\.[0-9]{3,4}\.[0-9]{1,4}$' || true; } | sort -rV | tail -n +11 |
-  while read -r one; do gh release delete "$one" --yes --cleanup-tag; done
+# Every release keeps its page, but only the newest ten keep their files. Only those named as above: another release is
+# somebody's own.
+gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.draft | not) and (.assets | length > 0)) | .tag_name' |
+  { grep -E '^v[0-9]{2}\.[0-9]{3,4}\.[0-9]{1,4}$' || true; } | sort -rV | tail -n +11 |
+  while read -r one; do
+    gh release view "$one" --json assets -q '.assets[].name' < /dev/null |
+      while read -r file; do gh release delete-asset "$one" "$file" --yes < /dev/null; done
+  done
