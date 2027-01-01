@@ -12,6 +12,7 @@ import StatisticsScreen from './ui/screens/Statistics.svelte';
 import SettingsScreen from './ui/screens/Settings.svelte';
 import FoldersScreen from './ui/screens/Folders.svelte';
 import UpNextScreen from './ui/screens/UpNext.svelte';
+import InsideScreen from './ui/screens/Inside.svelte';
 import WhatNextScreen from './ui/screens/WhatNext.svelte';
 import HiddenScreen from './ui/screens/Hidden.svelte';
 import CheckupScreen from './ui/screens/Checkup.svelte';
@@ -42,6 +43,7 @@ import EndingHost from './ui/components/EndingHost.svelte';
 import StoryHost from './ui/components/StoryHost.svelte';
 import { ending } from './ui/bookEnd.svelte';
 import AwayBar from './ui/components/AwayBar.svelte';
+import TryBar from './ui/components/TryBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
 import BardMark from './ui/components/BardMark.svelte';
@@ -94,7 +96,7 @@ const SEARCH_KEYS = /Mac|iP/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 /** The entry of the menu that a screen belongs to. */
 const menuName = (r: Route): Route['name'] =>
-  r.name === 'folders' || r.name === 'hidden' || r.name === 'checkup' ? 'settings' : r.name === 'upNext' || r.name === 'whatNext' ? 'home' : r.name === 'book' ? 'library' : r.name;
+  r.name === 'folders' || r.name === 'hidden' || r.name === 'checkup' ? 'settings' : r.name === 'upNext' || r.name === 'whatNext' ? 'home' : r.name === 'book' || r.name === 'inside' ? 'library' : r.name;
 
 /** The phone has no entry for these; they are the Library's. */
 const OF_LIBRARY: ReadonlyArray<Route['name']> = ['finished', 'series', 'downloads'];
@@ -345,7 +347,7 @@ $effect(() => {
       <!-- Plan 1.5 Task 3: takes no space. Here, so that on the player it hangs
            under the header, whatever the banners above take. -->
       {#if !booting && !alone}
-        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><AwayBar /><JumpBar /></div>
+        <div class="moved-slot"><MovedBar /><ResetBar /><NapBar /><HiddenBar /><SeveralBar /><AwayBar /><TryBar inPlayer={$phase === 'open'} /><JumpBar /></div>
       {/if}
     </div>
 
@@ -370,6 +372,8 @@ $effect(() => {
         <UpNextScreen />
       {:else if under.name === 'whatNext'}
         <WhatNextScreen />
+      {:else if under.name === 'inside'}
+        <InsideScreen />
       {:else if under.name === 'statistics'}
         <StatisticsScreen />
       {:else if under.name === 'downloads'}

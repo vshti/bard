@@ -206,7 +206,7 @@ export function joined(name: string, kept: string, there: string | null, { here,
     return changed(JSON.stringify(mergeHidden(now ?? NONE_HIDDEN, old)), JSON.stringify(now ?? NONE_HIDDEN));
   }
 
-  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE || name === FOUND_FILE || name === SETTLED_FILE) return isNewer(kept) ? null : laterWords(kept, there);
+  if (name === UP_NEXT_FILE || name === READINGS_FILE || name === SOUND_FILE || name === EDGES_FILE || name === FOUND_FILE || name === SETTLED_FILE || name === 'tried.json') return isNewer(kept) ? null : laterWords(kept, there);
 
   if (name === 'overrides.json') {
     const [old, now] = [overrides(kept), overrides(there)];
@@ -275,7 +275,7 @@ const some = (n: number, one: string, more = `${one}s`): string => `${n} ${n ===
 export function toldOf(names: Iterable<string>): string[] {
   const books = { progress: new Set<string>(), bookmarks: new Set<string>(), edits: new Set<string>(), hardcover: new Set<string>(), explain: new Set<string>() };
   let fonts = 0;
-  let [stats, hidden, upNext, readings, sound, edges, chapters, settings, other] = [false, false, false, false, false, false, false, false, false];
+  let [stats, tried, hidden, upNext, readings, sound, edges, chapters, settings, other] = [false, false, false, false, false, false, false, false, false, false];
   for (const name of names) {
     const folder = name.slice(0, name.indexOf('/') + 1);
     // `<book>!details`, `<book>!audio`, and `<book>-<time>.jpg` of a picture.
@@ -288,6 +288,7 @@ export function toldOf(names: Iterable<string>): string[] {
     else if (folder === 'fonts/') fonts++;
     else if (folder === 'stats/' || name === MARKS_FILE) stats = true;
     else if (name === 'hidden.json') hidden = true;
+    else if (name === 'tried.json') tried = true;
     else if (name === UP_NEXT_FILE) upNext = true;
     else if (name === READINGS_FILE) readings = true;
     else if (name === SOUND_FILE) sound = true;
@@ -309,6 +310,7 @@ export function toldOf(names: Iterable<string>): string[] {
     ...(sound ? ['Sound settings of single books'] : []),
     ...(edges ? ['Openings and credits to skip'] : []),
     ...(chapters ? ['Chapters found in audiobooks'] : []),
+    ...(tried ? ['Books you only try'] : []),
     ...(hidden ? ['Hidden books'] : []),
     ...(fonts > 0 ? [some(fonts, 'font file')] : []),
     ...(settings ? ['Settings and library folders'] : []),

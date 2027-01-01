@@ -134,6 +134,8 @@ export interface Spoken {
   before: Readable<{ bookId: string; heardAt: number; bookMs: number } | null>;
   /** From this device or from Drive. Null: there is none. Rejects without a connection. */
   textOf(bookId: string): Promise<Written | null>;
+  /** Those of them that are on this device, and need no connection. */
+  here(): Promise<Set<string>>;
   /** As it is kept, with the ebook that helped; to look for chapters. Null: it isn't written down to its end. Rejects as above. */
   wholeOf(bookId: string): Promise<Heard | null>;
   /** For Explain. The same one for the same text. */
@@ -617,6 +619,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
       const text = await load(bookId);
       return text && writtenOf(text);
     },
+    here: async () => new Set((await local.keys(KEPT)).map((key) => key.slice(KEPT.length))),
     async wholeOf(bookId) {
       const text = await load(bookId);
       const files = filesOf(bookOf(bookId));

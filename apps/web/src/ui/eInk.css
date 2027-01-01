@@ -128,7 +128,7 @@ html.e-ink :is(button.primary, .hero-play, .conflict-primary, .reader-strong) {
 }
 
 /* A button that is there has an edge. In rows of signs it is the sign alone. */
-html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome, .checkup-screen, .acts, .spoken-ways, .wn-acts, .wn-again) button:not(.primary, .wn-more, .active, [aria-pressed='true'], .link, .set-link-row, .look, .back) {
+html.e-ink :is(.card, .library-sheet-end, .book-start, .book-acts, .series-go, .stat-acts, .set-advanced-actions, .notices, .unavailable, .sheet-actions, .sleep-state, .sleep-own, .welcome, .checkup-screen, .inside, .acts, .spoken-ways, .wn-acts, .wn-again) button:not(.primary, .wn-more, .active, [aria-pressed='true'], .link, .set-link-row, .look, .back, .about, .place) {
   border-color: var(--e-ink);
 }
 html.e-ink :is(input[type='text'], input[type='number'], input[type='time'], input[type='password'], input[type='search'], select) {

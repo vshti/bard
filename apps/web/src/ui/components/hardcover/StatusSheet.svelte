@@ -8,7 +8,7 @@
   import { historyStep } from '../../historyStep';
   import { bookTotalMs } from '../../libraryView';
   import { returnFocus } from '../../returnFocus';
-  import { indexEntries, library, progressByBook, statusOf } from '../../stores/app';
+  import { indexEntries, library, countedProgress, statusOf } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
   import BookDetails from './BookDetails.svelte';
   import Connect from './Connect.svelte';
@@ -19,7 +19,7 @@
 
   const book = $derived($library.books[bookId]);
   const entry = $derived($indexEntries[bookId]);
-  const now = $derived(hardcover.stateOf($links[bookId], $progressByBook[bookId]));
+  const now = $derived(hardcover.stateOf($links[bookId], $countedProgress[bookId]));
 
   let changing = $state(false);
   let status = $state<Status | null>(null);
@@ -228,7 +228,7 @@
               <span>Send my progress while I read it</span>
             </label>
             <div class="hc-actions">
-              <button disabled={busy || !$progressByBook[bookId]} onclick={() => void send()}>Send progress now</button>
+              <button disabled={busy || !$countedProgress[bookId]} onclick={() => void send()}>Send progress now</button>
               <button disabled={busy} onclick={() => void act(async () => (await hardcover.removeMatch(bookId), ''))}>Remove match</button>
             </div>
           </section>
