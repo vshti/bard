@@ -35,6 +35,8 @@ export function fakeShell(): { shell: { [K in keyof Shell]: Mock<Shell[K]> }; sa
       pinned: vi.fn(async () => false),
       setPinned: nothing(),
       sizePlayer: nothing(),
+      playerSize: vi.fn(async () => 100),
+      setPlayerSize: nothing(),
       version: vi.fn(async () => '26.1231.525'),
       checkUpdate: vi.fn(async () => null),
       loadUpdate: nothing(),

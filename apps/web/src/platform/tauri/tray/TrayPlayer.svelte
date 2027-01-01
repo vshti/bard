@@ -12,7 +12,7 @@
   import type { Shell } from '../bridge';
   import { callBard } from './line';
 
-  let { shell }: { shell: Pick<Shell, 'actOnWindow' | 'showBard' | 'pinned' | 'setPinned' | 'sizePlayer'> } = $props();
+  let { shell }: { shell: Pick<Shell, 'actOnWindow' | 'showBard' | 'pinned' | 'setPinned' | 'sizePlayer' | 'playerSize' | 'setPlayerSize'> } = $props();
 
   const TIMERS: Array<{ label: string; timer: SleepTimer }> = [
     ...[15, 30, 45, 60].map((minutes) => ({ label: `${minutes} min`, timer: { kind: 'minutes' as const, minutes } })),
@@ -32,6 +32,8 @@
   /** While the thumb is held: where in the chapter that played when it was taken. */
   let dragged = $state<{ bookId: string; startMs: number; at: number } | null>(null);
   let pinned = $state(false);
+  /** In percent. The player takes it on once the thumb is let go: growing under it, it would run away from the pointer. */
+  let size = $state(100);
   let main = $state<HTMLElement | null>(null);
   let box = $state<HTMLElement | null>(null);
   let line = $state<HTMLElement | null>(null);
@@ -42,6 +44,7 @@
 
   onMount(() => {
     void shell.pinned().then((on) => (pinned = on), () => {});
+    void shell.playerSize().then((percent) => (size = percent), () => {});
     const bard = callBard((n) => (now = n));
     ask = bard.ask;
     const onSeen = (): void => void (document.visibilityState === 'hidden' && ((picks = null), (dragged = null)));
@@ -68,12 +71,15 @@
   });
 
   // A pinned player is still there when the book goes, or another comes.
+  let hadText = false;
   $effect(() => {
-    if (!now || (!now.text && (picks === 'text' || picks === 'said'))) picks = null;
+    if (!now || (!now.text && (picks === 'said' || (picks === 'text' && hadText)))) picks = null;
+    hadText = !!now?.text;
   });
 
   // Before the first word from Bard it stays as it was left.
-  const tall = $derived(now ? withText || !!picks : null);
+  // The size alone has room in the low one.
+  const tall = $derived(now ? withText || (!!picks && (picks !== 'text' || !!now.text)) : null);
   $effect(() => {
     if (tall !== null) void shell.sizePlayer(tall).catch(() => {});
   });
@@ -149,9 +155,10 @@
   /** The button with the focus goes with what it was in: the focus stays with the choice. */
   async function show(next: typeof picks): Promise<void> {
     const button = next ? '.pane .chosen' : `.${picks}`;
+    const other = next ? '.pane input' : '';
     picks = next;
     await tick();
-    main?.querySelector<HTMLElement>(button)?.focus();
+    (main?.querySelector<HTMLElement>(button) ?? (other ? main?.querySelector<HTMLElement>(other) : null))?.focus();
   }
 
   async function pin(on: boolean): Promise<void> {
@@ -204,12 +211,17 @@
       </div>
     {:else if picks === 'text'}
       <div class="pane">
-        <h1>In this player</h1>
-        <div class="texts">
+        {#if !now.text}<h1>Size of this player</h1>{/if}
+        <label class={['size', { pinned }]}>
+          {#if now.text}<span>Size</span>{/if}
+          <input type="range" aria-label="Size of this player" aria-valuetext={`${size}%`} min="100" max="200" step="10" bind:value={size} style:--f={(size - 100) / 100} onchange={() => void shell.setPlayerSize(size).catch(() => {})} />
+          <span class="percent">{size}%</span>
+        </label>
+        {#if now.text}<div class="texts">
           {#each TEXTS as { label, note, show: text } (text)}
             <button class={{ chosen: text === now.text }} aria-pressed={text === now.text} onclick={() => pick({ do: 'text', show: text })}><span>{label}</span><small>{note}</small></button>
           {/each}
-        </div>
+        </div>{/if}
         {#if withText}
           <div class="under" role="group" aria-label="Behind the text">
             <span>Behind the text</span>
@@ -275,7 +287,7 @@
       <span class="bar"></span>
       {#if now.text}{@render opens('said', 'What did they just say?', 'said')}{/if}
       {@render opens('sleep', sleepText ? `Sleep timer, ${sleepText}` : 'Sleep timer', 'moon', sleepText)}
-      {#if now.text}{@render opens('text', 'Text in this player', 'letters')}{/if}
+      {@render opens('text', now.text ? 'Text and size' : 'Size of this player', 'letters')}
     </div>
   {/if}
 </main>
@@ -612,6 +624,32 @@
     padding: 0 14px;
     border-radius: 12px;
     background: var(--well);
+  }
+
+  .size {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 20px;
+  }
+
+  /* Beside the buttons in the corner. */
+  .size:first-child {
+    padding-right: 58px;
+  }
+
+  .size:first-child.pinned {
+    padding-right: 86px;
+  }
+
+  h1 + .size {
+    margin: auto 0;
+  }
+
+  .percent {
+    min-width: 36px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 
   .under {

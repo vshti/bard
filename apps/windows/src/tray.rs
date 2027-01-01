@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, WindowEvent, Wry,
+    AppHandle, Manager, PhysicalPosition, PhysicalRect, PhysicalSize, Rect, WindowEvent, Wry,
     menu::{MenuBuilder, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -55,6 +55,21 @@ impl Shape {
         let more = if self.tall.load(Ordering::Relaxed) { MORE } else { 0.0 };
         PhysicalSize::new((SIZE.0 * scale) as i32, ((SIZE.1 + more) * scale) as i32)
     }
+}
+
+/// How much larger it is than it was made: as was chosen, as long as it fits the screen with its text. `room`: width and
+/// height of the screen, `scale` that of Windows.
+fn larger(percent: u32, scale: f64, room: Option<(i32, i32)>) -> f64 {
+    let chosen = f64::from(percent) / 100.0;
+    let fits = room.map_or(chosen, |(width, height)| (f64::from(width) / (SIZE.0 * scale)).min(f64::from(height) / ((SIZE.1 + MORE) * scale)));
+    chosen.min(fits).max(1.0)
+}
+
+/// What is in it grows with it, and it becomes as large as that.
+fn zoom(player: &tauri::WebviewWindow, scale: f64, area: Option<PhysicalRect<i32, u32>>) -> tauri::Result<PhysicalSize<i32>> {
+    let by = larger(player.state::<Pin>().size(), scale, area.map(|a| (a.size.width as i32, a.size.height as i32)));
+    player.set_zoom(by)?;
+    Ok(player.state::<Shape>().size(scale * by))
 }
 
 /// What is only there with a book.
@@ -173,7 +188,7 @@ fn open_player(app: &AppHandle, icon: Rect) -> tauri::Result<()> {
     let monitor = app.monitor_from_point(f64::from(at.x), f64::from(at.y))?.or(app.primary_monitor()?);
     if let Some(monitor) = monitor {
         let area = monitor.work_area();
-        let own = app.state::<Shape>().size(monitor.scale_factor());
+        let own = zoom(&window, monitor.scale_factor(), Some(*area))?;
         let (x, y) = beside((at.x, at.y, size.width, size.height), (area.position.x, area.position.y, area.size.width as i32, area.size.height as i32), (own.width, own.height));
         window.set_position(PhysicalPosition::new(x, y))?;
         window.set_size(own)?;
@@ -188,7 +203,7 @@ fn pinned_place(app: &AppHandle, window: &tauri::WebviewWindow) -> tauri::Result
     let middle = (f64::from(at.0) + f64::from(whole.width) / 2.0, f64::from(at.1) + f64::from(whole.height) / 2.0);
     let Some(monitor) = app.monitor_from_point(middle.0, middle.1)? else { return Ok(None) };
     let (area, scale) = (monitor.work_area(), monitor.scale_factor());
-    let own = app.state::<Shape>().size(scale);
+    let own = zoom(window, scale, Some(*area))?;
     // Around what is seen of it, Windows keeps an edge for the shadow: that may be beyond the screen.
     let edge = window.inner_position()?.x - window.outer_position()?.x;
     let (x, y) = (within(at.0 + edge, area.position.x, area.size.width as i32, own.width, 0) - edge, within(at.1, area.position.y, area.size.height as i32, own.height, 0));
@@ -260,22 +275,43 @@ pub fn size_player(player: &tauri::WebviewWindow, tall: bool) -> tauri::Result<(
     if shape.tall.swap(tall, Ordering::Relaxed) == tall {
         return Ok(());
     }
-    let (at, whole, own) = (player.outer_position()?, player.outer_size()?, player.inner_size()?);
-    let new = shape.size(player.scale_factor()?);
-    let more = new.height - own.height as i32;
-    let area = player.current_monitor()?.map(|m| *m.work_area());
-    let more_above = area.is_none_or(|a| at.y - a.position.y > a.position.y + a.size.height as i32 - at.y - whole.height as i32);
-    let mut upwards = shape.upwards.lock().unwrap();
     if tall {
-        *upwards = None;
+        *shape.upwards.lock().unwrap() = None;
     }
-    let mut y = if *upwards.get_or_insert(more_above) { at.y - more } else { at.y };
-    drop(upwards);
+    resize(player)
+}
+
+/// Asked by its page. In percent.
+pub fn set_player_size(player: &tauri::WebviewWindow, percent: u32) -> tauri::Result<()> {
+    player.state::<Pin>().set_size(percent)?;
+    resize(player)
+}
+
+fn resize(player: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let shape = player.state::<Shape>();
+    let (at, whole, own) = (player.outer_position()?, player.outer_size()?, player.inner_size()?);
+    let area = player.current_monitor()?.map(|m| *m.work_area());
+    let new = zoom(player, player.scale_factor()?, area)?;
+    let (wider, higher) = (new.width - own.width as i32, new.height - own.height as i32);
+    let (more_left, more_above) = area.map_or((true, true), |a| {
+        let before = |at: i32, from: i32, room: u32, own: u32| at - from > from + room as i32 - at - own as i32;
+        (before(at.x, a.position.x, a.size.width, whole.width), before(at.y, a.position.y, a.size.height, whole.height))
+    });
+    let upwards = {
+        let mut known = shape.upwards.lock().unwrap();
+        if shape.tall.load(Ordering::Relaxed) { *known.get_or_insert(more_above) } else { known.unwrap_or(more_above) }
+    };
+    let mut x = if more_left { at.x - wider } else { at.x };
+    let mut y = if upwards { at.y - higher } else { at.y };
     if let Some(area) = area {
         // Of what is seen: the edge for the shadow may be beyond the screen.
+        if wider != 0 {
+            let edge = player.inner_position()?.x - at.x;
+            x = within(x + edge, area.position.x, area.size.width as i32, new.width, 0) - edge;
+        }
         y = within(y, area.position.y, area.size.height as i32, new.height, 0);
     }
-    place(player, (at.x, y), (whole.width as i32, whole.height as i32 + more))?;
+    place(player, (x, y), (whole.width as i32 + wider, whole.height as i32 + higher))?;
     keep_place(player);
     Ok(())
 }
@@ -355,6 +391,16 @@ mod tests {
         assert_eq!(beside((1880, 1040, 24, 32), screen, own).0, 1920 - 340 - GAP);
         // The taskbar at the top, and on a second screen to the left.
         assert_eq!(beside((-300, 4, 24, 32), (-1920, 48, 1920, 1032), own), (-458, 56));
+    }
+
+    #[test]
+    fn the_small_player_grows_only_as_far_as_the_screen() {
+        assert_eq!(larger(100, 1.0, Some((1920, 1032))), 1.0);
+        assert_eq!(larger(200, 1.5, Some((1920, 1032))), 2.0);
+        assert_eq!(larger(200, 2.0, Some((1920, 1032))), 1032.0 / 616.0);
+        assert_eq!(larger(150, 1.0, None), 1.5);
+        // Never smaller than it was made.
+        assert_eq!(larger(200, 1.0, Some((300, 200))), 1.0);
     }
 
     #[test]

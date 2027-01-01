@@ -219,6 +219,17 @@ pub fn size_player(window: WebviewWindow, tall: bool) -> tauri::Result<()> {
     crate::tray::size_player(&window, tall)
 }
 
+/// In percent.
+#[tauri::command]
+pub fn player_size(pin: Kept<'_, Pin>) -> u32 {
+    pin.size()
+}
+
+#[tauri::command]
+pub fn set_player_size(window: WebviewWindow, size: u32) -> tauri::Result<()> {
+    crate::tray::set_player_size(&window, size)
+}
+
 #[tauri::command]
 pub fn set_pinned(pin: Kept<'_, Pin>, on: bool) -> Result<(), String> {
     pin.set(on).map_err(|e| e.to_string())
