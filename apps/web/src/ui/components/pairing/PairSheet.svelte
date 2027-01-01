@@ -3,6 +3,7 @@
   import { onMount, untrack } from 'svelte';
   import { isSameTitle } from '../../../core/spoken/ebook';
   import { isEbook, type Book } from '../../../core/types';
+  import { askedText } from '../../spokenText';
   import { historyStep } from '../../historyStep';
   import { filterBooks } from '../../libraryView';
   import { returnFocus } from '../../returnFocus';
@@ -12,7 +13,8 @@
 
   let { bookId }: { bookId: string } = $props();
   const ctx = getAppContext()!;
-  const { pairing, spoken } = ctx;
+  const { pairing, spoken, spokenAsks } = ctx;
+  const { all: asks } = spokenAsks;
   const { pairs } = pairing;
 
   /** Once they are one book, the sheet is about the ebook. */
@@ -22,6 +24,9 @@
   const pair = $derived(ebookId === null ? undefined : $pairs[ebookId]);
   const ebook = $derived($library.books[ebookId ?? '']);
   const audio = $derived($library.books[pair?.audioId ?? '']);
+
+  /** The PC was asked for the text. */
+  const asked = $derived($asks[audio?.id ?? '']);
 
   let query = $state('');
   const MOST = 40;
@@ -90,7 +95,7 @@
           <p>Bard is looking for the ebook's sentences in the audiobook. This takes a moment the first time. You can close this.</p>
         {:else if pair.step === 'text'}
           <p>Bard needs the text of the audiobook first, to know when each sentence is spoken. As soon as it is written down, the two become one book by themselves, on all your devices.</p>
-          {#if !spoken.writer}<p>The Bard app on your Windows PC can write it down. Once that is done, no PC is needed any more.</p>{/if}
+          {#if asked}<p>{askedText(asked)}</p>{:else if !spoken.writer}<p>The Bard app on your Windows PC can write it down. Once that is done, no PC is needed any more.</p>{/if}
         {:else if pair.step === 'other'}
           <p>These seem to be two different books, or two languages: what the audiobook says isn't what is in the ebook. They stay as they were.</p>
         {:else if pair.step === 'offline'}
@@ -103,8 +108,8 @@
         {#if pair.step === 'ready'}
           <button class="primary" onclick={() => open('read')}>Read</button>
           <button onclick={() => open('listen')}>Listen</button>
-        {:else if pair.step === 'text' && spoken.writer}
-          <button class="primary" onclick={write}>Write down the text</button>
+        {:else if pair.step === 'text'}
+          <button class="primary" onclick={write}>{spoken.writer ? 'Write down the text' : asked ? 'How far it is' : 'Ask my PC'}</button>
         {/if}
         <button disabled={busy} onclick={() => void part()}>{pair.step === 'ready' ? 'Make them two books again' : pair.step === 'other' ? 'Choose another one' : "Don't pair them"}</button>
       </div>

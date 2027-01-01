@@ -125,4 +125,4 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
   };
 }
 
-export const desktopPlatform = (): PlatformImpl => ({ ...createDesktopPlatform(rust), scribe });
+export const desktopPlatform = (): PlatformImpl => ({ ...createDesktopPlatform(rust), scribe, answersAsks: true });

@@ -55,6 +55,10 @@ test('an audiobook that is not written down waits for its text, and the pair can
   await page.getByRole('dialog', { name: 'Pair with an ebook' }).getByRole('button', { name: /The Paper Compass/ }).click();
   await expect(both(page)).toContainText('Bard needs the text of the audiobook first');
   await shot(page, '5-waits');
+  await both(page).getByRole('button', { name: 'Ask my PC' }).click();
+  await expect(page.getByRole('dialog', { name: 'Text of this audiobook' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await pairFrom(page, 'Ebook and audiobook');
   await both(page).getByRole('button', { name: "Don't pair them" }).click();
   await expect(page.getByRole('dialog', { name: 'Pair with an ebook' })).toBeVisible();
 });

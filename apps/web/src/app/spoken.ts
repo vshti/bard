@@ -9,11 +9,13 @@ import type { IndexEntry } from '../core/library/index';
 import { LineMaker, type Word } from '../core/spoken/lines';
 import { fitted, further, isWhole, parseTranscript, SPOKEN_FOLDER, type Line, type SpokenPart, type Transcript } from '../core/spoken/record';
 import { EbookError, namesIn, readEbook } from '../core/spoken/ebook';
+import type { EbookContents } from '../core/spoken/headings';
 import { bookWords, Mender } from '../core/spoken/mend';
 import { SpokenText } from '../core/spoken/text';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import { isEbook, type Book, type Library } from '../core/types';
 import type { Ear, EarName, Ears, KeyValueStore, Scribe, ScribeTrouble } from '../platform/types';
+import type { Heard } from './chapterFinder';
 import type { BookToTell } from './explain';
 
 export type { SpokenHit, SpokenText } from '../core/spoken/text';
@@ -53,6 +55,8 @@ interface List {
 interface Ebook {
   name: string;
   text: string;
+  /** Missing in what an older Bard kept. */
+  chapters?: EbookContents['chapters'];
 }
 /** The ebook that helps with a book. `isOwn`: one of the library. */
 export interface Helper {
@@ -127,8 +131,8 @@ export interface Spoken {
   before: Readable<{ bookId: string; heardAt: number; bookMs: number } | null>;
   /** From this device or from Drive. Null: there is none. Rejects without a connection. */
   textOf(bookId: string): Promise<Written | null>;
-  /** The same as it is stored, if it is of the book's files as they are now and there is all of it. */
-  wholeOf(bookId: string): Promise<Transcript | null>;
+  /** As it is kept, with the ebook that helped; to look for chapters. Null: it isn't written down to its end. Rejects as above. */
+  wholeOf(bookId: string): Promise<Heard | null>;
   /** For Explain. The same one for the same text. */
   asBook(bookId: string, text: SpokenText): BookToTell;
   sync(): Promise<void>;
@@ -153,7 +157,9 @@ export interface SpokenDeps {
   now(): Date;
   scribe?: Scribe;
   /** The ebook of the same book in the library, if there is one. */
-  ebookOf?(bookId: string): { name: string; text(): Promise<string> } | null;
+  ebookOf?(bookId: string): { name: string; text(): Promise<string>; contents?(): Promise<EbookContents> } | null;
+  /** A book is written down to its end here, or was corrected with its ebook. */
+  onWhole?(bookId: string, heard: Heard): void;
 }
 
 const troubleOf = (err: unknown): ScribeTrouble => (typeof err === 'string' ? (err as ScribeTrouble) : 'failed');
@@ -344,6 +350,13 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     return text ? { names: namesIn(text), mender: new Mender(bookWords(text)) } : null;
   }
 
+  /** Null: there is no ebook, or it is of another book. */
+  async function contentsFor(bookId: string): Promise<EbookContents | null> {
+    const own = await given(bookId);
+    if (own) return { text: own.text, chapters: own.chapters ?? [] };
+    return (await deps.ebookOf?.(bookId)?.contents?.().catch(() => null)) ?? null;
+  }
+
   /** What is written down already, with the words of this ebook. Null: it is of another book. */
   function mendAll(t: Transcript, text: string): Transcript | null {
     const mender = new Mender(bookWords(text));
@@ -487,6 +500,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
         text = textNow();
       }
       done.add(bookId);
+      if (deps.onWhole) deps.onWhole(bookId, { text, ebook: help && isMended() ? await contentsFor(bookId) : null });
       await local.del(EBOOK + bookId).catch(() => {});
     } finally {
       if (isNew() || done.has(bookId)) {
@@ -541,7 +555,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     },
     strangers: readonly(strangers),
     async giveEbook(bookId, file) {
-      const text = await readEbook(file);
+      const { text, chapters } = await readEbook(file);
       strangers.update((s) => new Set([...s].filter((id) => id !== bookId)));
       const isNow = writing === bookId;
       const mine = isNow ? null : await load(bookId);
@@ -554,9 +568,12 @@ export function createSpoken(deps: SpokenDeps): Spoken {
         });
         if (current === bookId) shownNow.set({ bookId, text: better });
         void send(bookId).catch(() => {});
-        if (isWhole(better, filesOf(bookOf(bookId)))) return;
+        if (isWhole(better, filesOf(bookOf(bookId)))) {
+          deps.onWhole?.(bookId, { text: fitted(better, filesOf(bookOf(bookId))), ebook: { text, chapters } });
+          return;
+        }
       }
-      await local.set(EBOOK + bookId, { name: file.name, text } satisfies Ebook);
+      await local.set(EBOOK + bookId, { name: file.name, text, chapters } satisfies Ebook);
       // It begins again where it is, with the ebook.
       if (isNow) restart();
     },
@@ -598,9 +615,9 @@ export function createSpoken(deps: SpokenDeps): Spoken {
       return text && writtenOf(text);
     },
     async wholeOf(bookId) {
-      const files = filesOf(bookOf(bookId));
       const text = await load(bookId);
-      return text && isWhole(text, files) ? fitted(text, files) : null;
+      const files = filesOf(bookOf(bookId));
+      return text && isWhole(text, files) ? { text: fitted(text, files), ebook: text.mended ? await contentsFor(bookId) : null } : null;
     },
     asBook(bookId, text) {
       let it = asBooks.get(text);

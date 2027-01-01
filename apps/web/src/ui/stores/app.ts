@@ -65,6 +65,10 @@ import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import { NO_EDGES, type AllEdges } from '../../core/library/edges';
 import type { Pairing } from '../../app/pairing';
+import { NONE_FOUND, type AllFound } from '../../core/library/foundChapters';
+import type { FoundStore } from '../../core/sync/foundStore';
+import type { ChapterFinder } from '../../app/chapterFinder';
+import type { SpokenAsks } from '../../app/spokenAsks';
 import { effectsOf, type Effects, type OwnSound } from '../../core/library/bookSound';
 import { withoutHidden } from '../../core/library/hidden';
 import { NOTHING_NEXT, type UpNext } from '../../core/library/upNext';
@@ -178,6 +182,8 @@ export const shownLibrary: Readable<Library> = derived([library, hiddenBooks, pa
 export const bookSounds: Writable<Record<string, OwnSound>> = writable({});
 /** The openings and credits that the player leaves out, by series or book. */
 export const bookEdges: Writable<AllEdges> = writable(NO_EDGES);
+/** The chapters that were found in audiobooks without any. `indexEntries` has them already. */
+export const foundChapters: Writable<AllFound> = writable(NONE_FOUND);
 /** What was hidden a moment ago, for the bar with Undo. */
 export const justHidden: Writable<{ ids: string[]; what: string } | null> = writable(null);
 /** What was done to several books a moment ago, for the bar that says so. */
@@ -412,6 +418,9 @@ export interface AppContext {
   sayAgain: SayAgain;
   /** The text of audiobooks. */
   spoken: Spoken;
+  spokenAsks: SpokenAsks;
+  chapterFinder: ChapterFinder;
+  foundStore: FoundStore;
   /** Plan 6.4: maps and booklets beside an audiobook. */
   extras: Extras;
   /** Plan 6.4: only on Android, whose web view shows no PDF. */

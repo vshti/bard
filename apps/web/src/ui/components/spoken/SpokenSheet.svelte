@@ -9,6 +9,7 @@
   import { failedText, leftText, percent, STUCK, WAITS } from '../../spokenText';
   import { formatBytes, getAppContext, indexEntries, library, spokenOf } from '../../stores/app';
   import Sheet from '../Sheet.svelte';
+  import FoundChapters from './FoundChapters.svelte';
 
   let { writer, bookId }: { writer: Writer; bookId: string } = $props();
   const { step, queue, failed, ears, strangers } = $derived(writer);
@@ -111,6 +112,7 @@
       <p>This book is written down. On all your devices, the player now has “Just said”: read what was said, search for a line and jump to it, or have it explained.</p>
       {#if written.mended}<p role="status">{isMended ? 'Done: names and spelling now come from the ebook.' : 'Names and spelling come from the ebook.'} What the audiobook says in other words stays as Bard heard it.</p>
       {:else}{@render ebook('Speech recognition made this text, so invented names can be misspelt. With the ebook, Bard corrects it.')}{/if}
+      <FoundChapters {bookId} />
       {#if isSure}
         <p>Delete the text on all devices? The audiobook itself stays.</p>
         <div class="spoken-ways">

@@ -121,12 +121,12 @@ export function createPairing(deps: PairingDeps): Pairing {
         const offline = (): never => {
           throw new UnreadableError('offline');
         };
-        let text = await spoken.wholeOf(book.id).catch(offline);
+        let text = (await spoken.wholeOf(book.id).catch(offline))?.text;
         if (!text) {
           // New on this device: it doesn't know yet what Drive has.
           if (!deps.hasDrive()) return offline();
           await spoken.sync();
-          text = await spoken.wholeOf(book.id).catch(offline);
+          text = (await spoken.wholeOf(book.id).catch(offline))?.text;
         }
         if (!text) throw new UnreadableError('silent');
         const entry = await deps.entryOf(book).catch(offline);

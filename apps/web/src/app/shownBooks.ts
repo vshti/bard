@@ -14,6 +14,7 @@ import type { CoverCache } from '../core/library/covers';
 import { applyToEntry, applyToLibrary, audioCoverId, coverOwner, editedCover, editsOfBook, type BookEdits } from '../core/library/edits';
 import { hasOwnNames, partsKeyOf, type IndexEntry } from '../core/library/index';
 import { joinPairs, readyPairs, soundKeyOf, type AllPairs } from '../core/pairing/pairs';
+import { withFound, type AllFound } from '../core/library/foundChapters';
 import type { EditStore } from '../core/sync/editStore';
 import { isEbook, type Book, type Library } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
@@ -51,6 +52,8 @@ export function createShownBooks(deps: {
   square?: (image: Blob) => Promise<Blob | null>;
   /** Resolves when nothing more important than the covers is under way. */
   ready: () => Promise<void>;
+  /** The chapters that were found in books without any. */
+  found?: () => AllFound;
   /** A cover came or went, other than those this device had all along. */
   onCover: (bookId: string) => void;
   /** The ebooks with an audiobook for their voice. */
@@ -102,10 +105,13 @@ export function createShownBooks(deps: {
     };
   }
 
+  /** With the chapters that were found in it, if it has none of its own. */
+  const named = (raw: IndexEntry): IndexEntry => withFound(raw, deps.found?.().books[raw.bookId]);
+
   function withEdits(found: IndexEntry, e: BookEdits | undefined): IndexEntry {
     const narration = found.ebook && narrations.get(found.bookId);
     const voiced = withVoice(found);
-    const raw = narration ? { ...voiced, ...narration } : voiced;
+    const raw = named(narration ? { ...voiced, ...narration } : voiced);
     if (!e) return raw;
     const entry = applyToEntry(raw, e, rawLibrary?.books[raw.bookId]?.title);
     if (e.series && 'value' in e.series && e.series.value) {
@@ -366,6 +372,10 @@ export function createShownBooks(deps: {
     soundKey,
     /** A raw entry as it shows, with the edits laid over. */
     shown: (raw: IndexEntry): IndexEntry => withEdits(raw, editsOf(raw.bookId)),
+    /** As it is without the edits, but with the chapters that were found. */
+    named,
+    /** Chapters were found, or taken away. */
+    foundChanged: showEntries,
     setTitles(raw: Record<string, KnownTitle>): void {
       rawTitles = raw;
       showTitles();
