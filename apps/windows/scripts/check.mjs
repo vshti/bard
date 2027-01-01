@@ -326,6 +326,9 @@ const checks = {
     await small.screenshot({ path: join(LOGS, 'small-player-larger.png') });
     await size.fill('100');
     await until('it is as it was', async () => Math.abs((await width()) - before) < 3);
+    // It closes with the player, but not for a page that Playwright holds: that one believes it is always seen.
+    await small.getByRole('button', { name: 'Size of this player' }).click();
+    await size.waitFor({ state: 'detached' });
     await small.getByRole('button', { name: 'Open Bard' }).click();
     await until('it goes', async () => !(await isOpen()));
     await sleep(500); // the same click would not open it again
