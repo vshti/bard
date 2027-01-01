@@ -48,6 +48,8 @@ export const TRAY_TEXT_KEY = 'bard-tray-text';
 export const TRAY_COVER_KEY = 'bard-tray-cover';
 /** Whether the player shows what is being said beside the cover. */
 export const TEXT_BESIDE_KEY = 'bard-text-beside-cover';
+/** How much larger the player is while its controls are hidden: 0 to 100. */
+export const REST_SIZE_KEY = 'bard-player-rest-size';
 /** Plan 1.5 Task 4: whether the player keeps this device's screen on. */
 export const KEEP_SCREEN_ON_KEY = 'bard-keep-screen-on';
 /** Plan 3.1 Task 11: what the sound on this phone does when headphones go, and after a call. */

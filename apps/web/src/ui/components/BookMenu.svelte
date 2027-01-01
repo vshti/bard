@@ -43,6 +43,8 @@
     playerControls = false,
     /** From the player: chooses what is behind it. */
     onBackground = undefined,
+    /** From the player: how large it is without its controls. */
+    onSize = undefined,
     /** From the player: sets how long the opening and the credits are. */
     onEdges = undefined,
     /** Of a book's own page, which has the most used ones in sight: the rest of them, or its downloads. */
@@ -60,6 +62,7 @@
     finished?: boolean;
     playerControls?: boolean;
     onBackground?: () => void;
+    onSize?: () => void;
     onEdges?: () => void;
     only?: 'more' | 'download';
     canReset?: boolean;
@@ -373,6 +376,9 @@
       <input type="radio" name="controls-mode" value="hide" checked={$controlsMode === 'hide'} onchange={() => controlsMode.set('hide')} />
       Hidden
     </label>
+    {#if onSize}
+      <button class="bm-item" onclick={onSize}><span class="bm-icon"><Icon name="letters" size={18} /></span>Size without controls</button>
+    {/if}
   {/if}
 {/snippet}
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * What is being said, right of the cover, with the lines before and after it: it turns as the wheel for the time of an
-   * alarm does. A finger or the mouse wheel turns it too, to look back or ahead, and then a tap on a line plays from
+   * What is being said, right of the cover, with the lines before and after it: it goes up line by line, as the
+   * wheel for the time of an alarm does, but flat. A finger or the mouse wheel turns it too, to look back or ahead, and then a tap on a line plays from
    * there. Left alone, it goes back to the voice. The text of an audiobook is what Bard wrote down; an ebook that is
    * narrated has its own, which is fetched some sentences at a time.
    */
@@ -28,8 +28,7 @@
 
   const ctx = getAppContext();
   /** Rows on either side of the middle one. */
-  const AROUND = 3;
-  const DEGREES = 21;
+  const AROUND = 2;
   const LOOK_EVERY_MS = 200;
   const BACK_AFTER_MS = 5_000;
   const SLOP_PX = 8;
@@ -43,6 +42,8 @@
   let box = $state<HTMLElement | null>(null);
   let width = $state(0);
   let height = $state(0);
+  /** Of a hundred letters' height: larger letters break the lines elsewhere. */
+  let letters = $state(0);
   /** The letters are here only after a while, and each has its own width. */
   let fonts = $state(0);
   onMount(() => {
@@ -106,7 +107,7 @@
   });
 
   const rows = $derived.by(() => {
-    void fonts;
+    void [fonts, letters];
     if (!source || !box || width < 40) return null;
     const style = getComputedStyle(box);
     const pen = document.createElement('canvas').getContext('2d');
@@ -170,16 +171,15 @@
     return Array.from({ length: 2 * AROUND + 3 }, (_, i) => rows.row(middle - AROUND - 1 + i)).filter((r) => r !== null);
   });
 
-  /** On the rim of a wheel; flat on an e-ink screen. */
+  /** All flat, one under the other. Only the middle one has its full size and light; the outer ones fade away. */
   function place(row: Row): string {
     const off = row.at - at.current;
     const far = Math.abs(off);
-    const fade = Math.max(0, 1 - far / (AROUND + 0.6));
-    if ($eInk) return `transform: translateY(${off * height}px); visibility: ${far > 2 ? 'hidden' : 'visible'}`;
-    const angle = (off * DEGREES * Math.PI) / 180;
-    const radius = height / ((DEGREES * Math.PI) / 180);
-    const bright = (row.index === said?.index ? 1 : 0.75) * fade;
-    return `transform: translateY(${(Math.sin(angle) * radius).toFixed(2)}px) translateZ(${((Math.cos(angle) - 1) * radius).toFixed(2)}px) rotateX(${(-off * DEGREES).toFixed(2)}deg); opacity: ${(far < 1 ? 1 - far * (1 - bright) : bright).toFixed(3)}`;
+    const near = Math.min(1, far);
+    const moved = `transform: translateY(${(off * height).toFixed(2)}px) scale(${(1 - 0.1 * near).toFixed(4)})`;
+    if ($eInk) return `${moved}; visibility: ${far > 2 ? 'hidden' : 'visible'}`;
+    const light = far < 1 ? 1 - 0.6 * far : Math.max(0, 0.4 - 0.18 * (far - 1) - Math.max(0, far - 2) * 0.04);
+    return `${moved}; opacity: ${light.toFixed(3)}`;
   }
 
   // ---- turned by hand
@@ -282,9 +282,9 @@
 <div class={['wheel', { looks }]} role="group" aria-label="Text of the book" data-no-drag {@attach turnable}>
   <div class="wheel-rows" bind:this={box} bind:clientWidth={width}>
     <!-- As high as a row, which the style decides. -->
-    <span class="wheel-size" aria-hidden="true" bind:clientHeight={height}></span>
+    <span class="wheel-size" aria-hidden="true" bind:clientHeight={height} bind:clientWidth={letters}></span>
     {#each shown as row (row.at)}
-      <p class={['wheel-row', { now: row.at === Math.round(at.current), being: row.index === said?.index }]} data-at={row.at} style={place(row)}>{row.text}</p>
+      <p class={['wheel-row', { now: row.at === Math.round(at.current) }]} data-at={row.at} style={place(row)}>{row.text}</p>
     {/each}
     {#if !said && (isAhead || problem)}<p class="wheel-none" role="status">{problem || 'This part of the book isn’t written down yet.'}</p>{/if}
   </div>

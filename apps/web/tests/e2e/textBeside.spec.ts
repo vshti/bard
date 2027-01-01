@@ -23,6 +23,7 @@ async function openBeside(page: Page): Promise<void> {
   await openBook(page, 'The Lantern Road');
   await playerSettled(page, 'open');
   await wakePhone(page);
+  await page.mouse.move(300, 300); // on a slow start they hide again before the click
   await page.getByRole('button', { name: 'Text beside the cover' }).click();
   await expect(middle(page)).toBeVisible();
   await page.waitForTimeout(800); // the cover goes to the left in 600 ms
@@ -39,7 +40,18 @@ test('the cover stands left of the text, with lines before and after, and it is 
   expect(Math.abs(cover.y + cover.height / 2 - wheel.y - wheel.height / 2)).toBeLessThan(2);
   const title = (await page.locator('.player-title').boundingBox())!;
   expect(title.y).toBeGreaterThanOrEqual(wheel.y + wheel.height);
-  expect(await page.locator('.wheel-row').count()).toBeGreaterThanOrEqual(7);
+  // Two before and two after, flat, smaller and dimmer than the one that is read.
+  const lines = await page.locator('.wheel-row').evaluateAll((all) =>
+    all.map((el) => ({ isNow: el.classList.contains('now'), height: el.getBoundingClientRect().height, light: Number(getComputedStyle(el).opacity), flat: new DOMMatrix(getComputedStyle(el).transform).is2D })));
+  const seen = lines.filter((l) => l.light > 0.1);
+  expect(seen).toHaveLength(5);
+  expect(seen.every((l) => l.flat)).toBe(true);
+  const now = seen.find((l) => l.isNow)!;
+  for (const other of seen.filter((l) => !l.isNow)) {
+    expect(other.height).toBeLessThan(now.height);
+    expect(other.height).toBeGreaterThan(now.height * 0.85);
+    expect(other.light).toBeLessThan(now.light * 0.5);
+  }
   // Every line is whole.
   expect(await page.locator('.wheel-row').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
 
