@@ -79,3 +79,19 @@ it('keep the screen on works in memory when storage fails (plan 1.5 Task 4)', as
     spies.forEach((s) => s.mockRestore());
   }
 });
+
+it('the text in the player fits the screen until something else is chosen, and a choice stays', async () => {
+  const load = async () => {
+    vi.resetModules();
+    return (await import('../../src/ui/stores/playerPrefs')).textPlace;
+  };
+  const first = await load();
+  expect(get(first)).toBe('auto');
+  expect(localStorage.getItem('bard-text-beside-cover')).toBeNull();
+  first.set('off');
+  expect(get(await load())).toBe('off');
+  for (const [was, now] of [['false', 'off'], ['true', 'beside'], ['under', 'under'], ['nonsense', 'auto']] as const) {
+    localStorage.setItem('bard-text-beside-cover', was);
+    expect(get(await load())).toBe(now);
+  }
+});

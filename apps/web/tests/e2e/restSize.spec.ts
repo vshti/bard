@@ -50,13 +50,16 @@ async function fits(page: Page): Promise<void> {
     expect(b.top, b.name).toBeGreaterThanOrEqual(0);
     expect(b.bottom, b.name).toBeLessThanOrEqual(height);
   }
-  const of = (name: string) => boxes.find((b) => b.name.includes(name))!;
-  expect(of('player-title').top).toBeGreaterThanOrEqual(of('player-cover-wrap').bottom - 1);
-  expect(of('focus-info').top).toBeGreaterThanOrEqual(of('player-title').bottom - 1);
+  const of = (name: string) => boxes.find((b) => b.name.includes(name));
+  // The title isn't shown with the text, and only what is under the cover has to clear it.
+  const title = of('player-title');
+  if (title) expect(title.top).toBeGreaterThanOrEqual(of('player-cover-wrap')!.bottom - 1);
+  expect(of('focus-info')!.top).toBeGreaterThanOrEqual((title ?? of('wheel') ?? of('player-cover-wrap'))!.bottom - 1);
   expect(await page.locator('.player-scene').evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
 }
 
 test('the cover and the title grow with the slider, stay in the window, and it is remembered', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('bard-text-beside-cover', 'off'));
   await open(page);
   await openSize(page);
   const cover = await heightOf(page, '.player-cover-wrap');

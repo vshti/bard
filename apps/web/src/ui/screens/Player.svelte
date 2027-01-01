@@ -589,7 +589,7 @@
               {#if canRead && book}
                 <div class="player-switch"><ReadListen mode="listen" onRead={() => swapLayer(readerHash(book.id))} /></div>
               {:else}
-              <span class="player-series">{series ? `${series.title} · Book ${bookNumber}` : (book?.title ?? '')}</span>
+              <span class="player-series">{series ? `${series.title} · Book ${bookNumber}` : hasText ? '' : (book?.title ?? '')}</span>
               {/if}
               {#if book}
                 {@render chapterListButton()}
@@ -610,8 +610,9 @@
               {#if hasText}{#key st.bookId}<TextWheel bookId={st.bookId} text={written} isHeld={() => sideTaps.holding} onUse={() => (press = null)} />{/key}{/if}
             </div>
 
-            <h1 class="player-title">{book?.title ?? ''}</h1>
-            {#if author || (book && $syncSigns[book.id])}
+            <!-- With its text in sight the title and the author aren't shown. -->
+            <h1 class={hasText ? 'visually-hidden' : 'player-title'}>{book?.title ?? ''}</h1>
+            {#if !hasText && (author || (book && $syncSigns[book.id]))}
               <p class="player-author">{author}{#if book}<HardcoverMark bookId={book.id} class="player-mark" />{/if}</p>
             {/if}
 
