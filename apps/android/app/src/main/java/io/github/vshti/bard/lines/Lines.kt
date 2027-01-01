@@ -51,7 +51,7 @@ class Lines private constructor(val book: String, val key: String, private val f
             Reader(JSONObject(text)).run {
                 if (number("v") != 1.0) bad("v")
                 Lines(id("book"), id("key"), list("files") {
-                    val (begin, end) = times("begin") to times("end")
+                    val (begin, end) = numbers("begin") to numbers("end")
                     val words = json.opt("text") as? JSONArray ?: bad("text")
                     val said = List(words.length()) { words.opt(it) as? String ?: bad("text") }
                     if (begin.size != said.size || end.size != said.size) bad("text")
@@ -64,7 +64,7 @@ class Lines private constructor(val book: String, val key: String, private val f
             throw Unusable("lines")
         }
 
-        private fun Reader.times(name: String): LongArray {
+        private fun Reader.numbers(name: String): LongArray {
             val all = json.opt(name) as? JSONArray ?: bad(name)
             return LongArray(all.length()) { (all.opt(it) as? Number ?: bad(name)).toLong() }
         }

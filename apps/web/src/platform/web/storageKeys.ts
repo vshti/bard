@@ -63,6 +63,8 @@ export const KEEP_CURRENT_KEY = 'bard-keep-current-downloaded';
 export const SHAKE_TO_EXTEND_KEY = 'bard-shake-to-extend';
 /** Whether what is being said is on the lock screen of this phone. */
 export const LOCK_LINES_KEY = 'bard-lock-lines';
+/** Whether a sleep timer of minutes waits for the end of the scene. */
+export const SLEEP_AT_SCENE_KEY = 'bard-sleep-at-scene';
 /** The last lengths of the sleep timer on this device, when it starts by itself, and until when it doesn't. */
 export const SLEEP_LENGTHS_KEY = 'bard-sleep-lengths';
 export const BEDTIME_KEY = 'bard-bedtime';

@@ -42,6 +42,8 @@ export interface Handoff {
     narration: string | null;
     parts: { fileId: string; durationMs: number; inside?: Inside; uneven?: Uneven }[];
     chapters: { title: string; startMs: number; endMs: number }[];
+    /** Where its scenes begin, in the book's time. Empty when that isn't known. */
+    scenes?: number[];
     /** Without the opening and the credits, in the book's time (`PlayedPart`). Null: from its start, and to its end. */
     fromMs?: number | null;
     toMs?: number | null;
@@ -117,6 +119,8 @@ export interface Handoff {
     skipSilence: boolean;
     volumeBoost: boolean;
     calmLoud: boolean;
+    /** A sleep timer of minutes ends with the scene. */
+    waitForScene?: boolean;
     followLastPosition: boolean;
   } & Omit<PhoneSettings, 'shake' | 'bedtime' | 'lines'>; // these count only until `setPhone` was heard once
 }

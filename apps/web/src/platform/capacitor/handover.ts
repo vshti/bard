@@ -20,7 +20,7 @@ import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenRes
 import { isEbook } from '../../core/types';
 import { effectsOf } from '../../core/library/bookSound';
 import { bookEdges, bookSounds, controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
-import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend, lockLines } from '../../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend, sleepAtScene, lockLines } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot, PhoneSettings } from './bridge';
 import { codeOf } from './nativeLink';
@@ -383,6 +383,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
           startMs,
           endMs: all[i + 1]?.startMs ?? totalMs,
         })),
+        scenes: [...session.scenes],
         ...played,
       },
       record,
@@ -401,6 +402,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
         skipSilence,
         volumeBoost,
         calmLoud,
+        waitForScene: get(sleepAtScene),
         followLastPosition,
         // Of this phone, so not in the synced settings; `tellPhone` brings their changes.
         resumeAfterCall: get(resumeAfterCall),
@@ -940,6 +942,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     settings.subscribe(refresh),
     bookSounds.subscribe(refresh),
     bookEdges.subscribe(refresh),
+    sleepAtScene.subscribe(refresh),
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
     shakeToExtend.subscribe(() => void tellPhone()),

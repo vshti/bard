@@ -58,6 +58,26 @@ export function untilSentenceEnd(offsetMs: number, startMs: number, nextMs: numb
   return nextMs - offsetMs;
 }
 
+/** In its last minute a timer of minutes looks for the end of the scene, and may end so much later for it. `SleepTimer.kt` has the same rules. */
+export const SCENE_LOOK_MS = 60_000;
+export const MOST_TO_SCENE_MS = 10 * 60_000;
+/** Away for so long, a listener starts at the beginning of the scene. */
+export const TO_SCENE_FROM_MS = 3 * DAY_MS;
+/** Of a scene that has only just begun, the end of the one before says more. So near its end it is over. */
+const SCENE_BEGUN_MS = 30_000;
+const SCENE_OVER_MS = 3_000;
+
+/** Where the scene ends that a timer should wait for. `scenes`: where they begin. `leftMs`: the sound until the timer ends. */
+export const sceneEnd = (scenes: readonly number[], bookMs: number, leftMs: number): number | null =>
+  scenes.find((s) => s > bookMs && s <= bookMs + leftMs + MOST_TO_SCENE_MS) ?? null;
+
+/** Where the scene begins that was heard last; null when it is no help, or too far back. */
+export function sceneStart(scenes: readonly number[], bookMs: number): number | null {
+  const start = scenes.filter((s) => s <= bookMs).at(-1);
+  if (start === undefined || bookMs - start < SCENE_BEGUN_MS || bookMs - start > MOST_TO_SCENE_MS) return null;
+  return scenes.some((s) => s > bookMs && s - bookMs < SCENE_OVER_MS) ? null : start;
+}
+
 /**
  * Target for "previous chapter" navigation: if more than 3 s have elapsed
  * in the current chapter, restart it; otherwise jump to the previous
