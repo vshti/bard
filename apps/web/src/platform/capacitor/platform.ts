@@ -178,6 +178,13 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       allow: async (code) => (await plugin.allowWatch({ code })).allowed,
       forget: () => plugin.forgetWatches(),
     },
+    voiceCommands: {
+      look: () => plugin.voice(),
+      set: (on) => plugin.setVoice({ on }),
+      learn: () => plugin.learnPress(),
+      allow: async () => (await plugin.allowMicrophone()).allowed,
+      openSettings: (what) => plugin.openAndroid({ what }),
+    },
     createHandover: (ctx: AppContext) => {
       const handover = createHandover({ ctx, native: theLink() });
       const stop = tellLockLines(ctx, plugin);

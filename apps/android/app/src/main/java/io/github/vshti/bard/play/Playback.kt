@@ -416,6 +416,14 @@ class Playback(
         fun back() = byOwner(Action.Back) { settings?.let { skipFromSession(-it.skipBackMs) } }
         fun forward() = byOwner(Action.Forward) { settings?.let { skipFromSession(it.skipForwardMs) } }
 
+        /** By so much, as the listener said it. Negative is back. */
+        fun skipBy(deltaMs: Long) {
+            val isScreens = keep.mayWebWrite() && fileIds.isNotEmpty()
+            if (isScreens && listeners.any { it.action(Action.Seek(skipSpot(deltaMs))) }) return
+            touched()
+            skipFromSession(deltaMs)
+        }
+
         /** To a time in the chapter that is [shown]. */
         fun seekInChapter(positionMs: Long) {
             val (book, spot) = shown ?: return

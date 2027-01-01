@@ -2690,6 +2690,69 @@ const CHECKS = {
     },
   },
 
+  voice: {
+    title: 'A press on a headset and a spoken command: a bookmark, back, a pause, with Bard off the screen and the phone locked',
+    async run(note) {
+      // The emulator has no speech recognition, so Bard is told what was said. The microphone and Android's rules for it are real.
+      const says = (words) => door(`says --ei ms 1500 --es json '${words}'`);
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await says('bookmark');
+      await setSwitch('Voice commands from glasses or headphones', true);
+      await until('the wait for a press', 10 * SECOND, async () => (await text()).includes('Then make the press'));
+      await native();
+      await key('MEDIA_PLAY');
+      await untilPlaying();
+      const press = () => key('MEDIA_PREVIOUS');
+      /** Presses, and waits until the book goes on. */
+      const asks = async (words) => {
+        await says(words);
+        const before = await session();
+        const began = Date.now();
+        await press();
+        await untilPaused(5 * SECOND);
+        await sleep(SECOND);
+        note(`${words}: ${(await shell('dumpsys audio')).split('\n').filter((l) => /session:.*(silenced|source client)/i.test(l) && l.includes(APP)).slice(0, 1).join('').trim().slice(0, 160) || 'no recording is listed'}`);
+        const then = await untilPlaying();
+        note(`${words}: it plays again after ${((Date.now() - began) / SECOND).toFixed(1)} s`);
+        return { before, then };
+      };
+      await asks('bookmark');
+      await until('what was heard', 10 * SECOND, async () => (await text()).includes('I heard “bookmark”. Bookmark set.'));
+      await shot('voice-heard');
+
+      await key('HOME');
+      await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+      await screenOff();
+      await playsFor(20 * SECOND);
+      await asks('bookmark');
+      const { before, then } = await asks('go back ten seconds');
+      const back = before.ms - then.ms;
+      expect(back > 3 * SECOND && back < 13 * SECOND, `"go back ten seconds" went from ${clock(before.ms)} to ${clock(then.ms)}`);
+      watch.chose(LONG.id, then.ms, before.atMs);
+      await says('pause');
+      await press();
+      await sleep(12 * SECOND);
+      const end = await session();
+      expect(end?.state === 'PAUSED', 'it does not stay paused');
+      expect(!(await isInFront()), 'Bard has opened');
+
+      await show();
+      const file = await until('the bookmarks in Drive', 30 * SECOND, async () => (await appFiles()).find((f) => f.name === `bookmarks/${LONG.id}.json`));
+      await until('both bookmarks', 30 * SECOND, async () => JSON.parse(await textOf(file.id)).bookmarks.length === 2);
+      note(await inDrive(LONG, end.ms));
+      await setSwitch('Voice commands from glasses or headphones', false);
+      await key('MEDIA_PLAY');
+      const plays = await untilPlaying();
+      await press();
+      await sleep(2 * SECOND);
+      expect(isPlaying(await session()), 'turned off, the press still pauses the book');
+      watch.chose(LONG.id, plays.ms);
+      await key('MEDIA_PAUSE');
+      await untilPaused();
+    },
+  },
+
   'icon-books': {
     title: "The last books on Bard's icon: one of them opens and plays, with Bard ended by Android",
     async run(note) {
@@ -3221,7 +3284,7 @@ async function fresh(folder = 'Audiobooks') {
   await fake('latency', { ms: 0 });
   await fake('speed', { bytesPerSecond: 0 });
   await calm();
-  await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+  await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS; pm grant ${APP} android.permission.RECORD_AUDIO`);
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
   await fake('replace-file', { fileId: `${LONG.id}-audio`, from: 'demo-frost-audio', times: LONG_COPIES });
   await show();

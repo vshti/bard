@@ -12,7 +12,7 @@ declare const phone: PagePhone;
 
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
-  'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'marks', 'dropMarks', 'watch', 'setWatch', 'allowWatch', 'forgetWatches', 'mayWrite', 'putHandoff', 'putProgress',
+  'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'marks', 'dropMarks', 'watch', 'setWatch', 'allowWatch', 'forgetWatches', 'voice', 'setVoice', 'learnPress', 'allowMicrophone', 'mayWrite', 'putHandoff', 'putProgress',
   'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'setGoogleKey', 'googleKey', 'openSignInAgain', 'giveUpSignIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys', 'screenLight', 'setScreenLight',
   'along', 'setTells', 'callPhone', 'leavePhone', 'askPhone', 'allowPaired', 'openAndroid', 'putLastBooks', 'addPlayButton', 'version', 'checkUpdate', 'loadUpdate', 'installUpdate', 'sharedFiles', 'readShared', 'dropShared',
 ];
@@ -402,4 +402,32 @@ test('a Garmin watch is let in by its code, and its bookmark is in the list', as
   expect(await page.evaluate(() => phone.bard.marksThere)).toEqual([]);
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.getByText('Open Bard on your watch now.')).toBeVisible();
+});
+
+test('commands by voice: the microphone is asked for, a press is learnt, and what was heard is shown', async ({ page }) => {
+  await gotoLibrary(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  const box = page.getByRole('checkbox', { name: 'Voice commands from glasses or headphones' });
+  await page.evaluate(() => (phone.bard.allowsMicrophone = false));
+  await box.click();
+  await expect(page.getByText('Android doesn’t let Bard use the microphone.')).toBeVisible();
+  await expect(box).not.toBeChecked();
+  await page.evaluate(() => (phone.bard.allowsMicrophone = true));
+  await box.click();
+  await expect(box).toBeChecked();
+  await expect(page.getByText('Then make the press that should start a command')).toBeVisible();
+  await page.evaluate(() => Object.assign(phone.bard.ear, { learns: false, key: 'previous', device: 'Adventurer', listens: true }));
+  await expect(page.getByText('Listening…')).toBeVisible();
+  const last = { atMs: 1, words: 'bookmark', understood: true, did: 'Bookmark set.', trouble: null, microphone: 'Adventurer', loudest: 60 };
+  await page.evaluate((last) => Object.assign(phone.bard.ear, { listens: false, last }), last);
+  await expect(page.getByText('I heard “bookmark”. Bookmark set.')).toBeVisible();
+  await expect(page.getByText('On Adventurer. It no longer skips there.')).toBeVisible();
+  await page.evaluate((last) => Object.assign(phone.bard.ear, { last: { ...last, words: null, understood: false, did: null, trouble: 'noMicrophone' } }), last);
+  await expect(page.getByText('turn on calls')).toBeVisible();
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await expect(page.getByText('Then make the press that should start a command')).toBeVisible();
+  await page.evaluate(() => Object.assign(phone.bard.ear, { learns: false }));
+  await expect(page.getByText('No press arrived.')).toBeVisible();
+  await box.click();
+  await expect(page.getByText('No press arrived.')).toBeHidden();
 });

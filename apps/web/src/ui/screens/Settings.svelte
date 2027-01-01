@@ -19,6 +19,7 @@
   import HardcoverSettings from './HardcoverSettings.svelte';
   import PhoneSettings from './PhoneSettings.svelte';
   import WatchSettings from './WatchSettings.svelte';
+  import VoiceSettings from './VoiceSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
 
   const ctx = getAppContext();
@@ -196,6 +197,7 @@
       <p class="set-note" id="lock-lines-note">For narrated ebooks, and audiobooks that have their text. Anyone who sees your phone can read them, also while it's locked.</p>
     {/if}
     {#if ctx?.phone}<PhoneSettings link={ctx.phone} />{/if}
+    {#if ctx?.voiceCommands}<VoiceSettings link={ctx.voiceCommands} />{/if}
     {#if ctx?.watch}<WatchSettings link={ctx.watch} />{/if}
     {#if ctx?.spoken?.writer}<SpokenSettings writer={ctx.spoken.writer} />{/if}
   </section>

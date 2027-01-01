@@ -16,11 +16,13 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.Process
+import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -51,6 +53,8 @@ import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.lines.LockLines
+import io.github.vshti.bard.voice.takesPress
+import io.github.vshti.bard.voice.hostVoice
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.watch.hostWatch
 import io.github.vshti.bard.widget.WidgetPainter
@@ -115,6 +119,7 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
         hostAlong(app, it, MainScope())
         val marks = MarkLog(File(app.noBackupFilesDir, "marks.jsonl"), it, PhoneClock).also { log -> markLog = log }
         hostWatch(app, it, marks, MainScope())
+        hostVoice(app, it, marks, MainScope())
     }
 }
 
@@ -361,6 +366,12 @@ class BardService : MediaLibraryService(), PlaybackListener {
             return ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailableSessionCommands(usual.availableSessionCommands.buildUpon().add(SLEEP).build())
                 .build()
+        }
+
+        /** A press on a headset. That of the lock screen or of the notification comes as a command, and not here. */
+        override fun onMediaButtonEvent(session: MediaSession, controllerInfo: ControllerInfo, intent: Intent): Boolean {
+            val press = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            return press != null && takesPress(this@BardService, press) || super.onMediaButtonEvent(session, controllerInfo, intent)
         }
 
         override fun onCustomCommand(

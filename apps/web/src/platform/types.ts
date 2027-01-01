@@ -549,6 +549,39 @@ export interface WatchLink {
   forget(): Promise<void>;
 }
 
+/** Why nothing was understood: `Deaf` in `PhoneEar.kt` says what each means. */
+export type VoiceTrouble = 'closed' | 'noMicrophone' | 'quiet' | 'noWords' | 'noSpeech';
+
+/** Commands by voice, which a press on glasses or headphones begins. */
+export interface Voice {
+  /** This Android is new enough. */
+  can: boolean;
+  on: boolean;
+  /** Android lets Bard record. */
+  allowed: boolean;
+  /** Bard waits for the press that it should know from now on. */
+  learns: boolean;
+  /** Whether the phone turns speech into words by itself. `unknown` shows at the first try. */
+  speech: 'unknown' | 'ready' | 'loads' | 'missing';
+  /** The press it knows, and on what. */
+  key: 'previous' | 'next' | 'rewind' | 'forward' | null;
+  device: string | null;
+  /** Right now. */
+  listens: boolean;
+  /** What came of the last time. `did` is what Bard answered; null where one hears it by itself. */
+  last: { atMs: number; words: string | null; understood: boolean; did: string | null; trouble: VoiceTrouble | null; microphone: string | null; loudest: number } | null;
+}
+
+/** Only on Android. */
+export interface VoiceLink {
+  look(): Promise<Voice>;
+  set(on: boolean): Promise<void>;
+  learn(): Promise<void>;
+  /** Android asks the listener. False when it doesn't let Bard. */
+  allow(): Promise<boolean>;
+  openSettings(what: 'bluetooth' | 'app'): Promise<void>;
+}
+
 /** Only on Android: the page here goes along with the voice on a paired phone, over Bluetooth and without a network. */
 export interface PhoneLink {
   look(): Promise<Along>;

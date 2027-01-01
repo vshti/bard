@@ -4,7 +4,7 @@ import type { Uneven } from '../../core/media/uneven';
 import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, Watch } from '../types';
+import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, Voice, Watch } from '../types';
 import type { MarkThere } from '../../app/marksElsewhere';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
@@ -447,6 +447,10 @@ export interface BardPlugin {
   setWatch(options: { on: boolean }): Promise<void>;
   allowWatch(options: { code: string }): Promise<{ allowed: boolean }>;
   forgetWatches(): Promise<void>;
+  voice(): Promise<Voice>;
+  setVoice(options: { on: boolean }): Promise<void>;
+  learnPress(): Promise<void>;
+  allowMicrophone(): Promise<{ allowed: boolean }>;
   setVolume(options: { volume: number }): Promise<void>;
   setEffects(options: { skipSilence: boolean; volumeBoost: boolean; calmLoud: boolean }): Promise<void>;
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;

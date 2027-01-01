@@ -12,6 +12,11 @@
     <!-- Stays there for a watch that is its remote, once the listener has turned that on. Android wants the second one with it. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Commands by voice, once the listener has turned them on: the microphone of their glasses or headphones. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- The short answer to a shake. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Downloads that the listener asked for go on with Bard closed, without a limit of minutes. -->
@@ -30,8 +35,14 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
-    <!-- To see which browsers can lie over the page (WebPanel.kt). -->
+    <!-- To see which browsers can lie over the page (WebPanel.kt), and for Android's own speech. -->
     <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>
@@ -146,6 +157,12 @@
             android:name=".watch.WatchWait"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+
+        <!-- Keeps Bard able to hear a command. -->
+        <service
+            android:name=".voice.VoiceWait"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".keep.RetryJob"
