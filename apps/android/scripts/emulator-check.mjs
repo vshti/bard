@@ -2515,7 +2515,7 @@ const CHECKS = {
         const before = (await asks(look)).p;
         const began = Date.now();
         const said = await asks({ do: 'play' });
-        expect(said.g === 1 && !said.o && !said.t, `${when}: Play did nothing`);
+        expect(said.g === 1 && !said.o && !said.t, `${when}: Play did nothing: ${JSON.stringify({ ...said, b: '', c: '' })}`);
         await untilPlaying();
         note(`${when}: it plays ${((Date.now() - began) / SECOND).toFixed(1)} s after the button`);
         await playsFor(6 * SECOND);

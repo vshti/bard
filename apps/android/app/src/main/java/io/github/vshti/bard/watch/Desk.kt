@@ -45,10 +45,18 @@ class Desk(
         var isShut = false
         var isMarked: Boolean? = null
         if (!isSignedOut()) when (ask.optString("do")) {
-            "pause" -> session.pause()
+            "pause" -> {
+                session.pause()
+                shows(SKIP_SHOWS_MS) { !playback.wantsSound }
+            }
             "play" -> if (canPlay) {
                 session.play()
-                shows(PLAY_SHOWS_MS) { playback.hasSound || !playback.wantsSound }
+                // The page may still have the player, and then it takes a moment until the sound is wanted at all.
+                var wasWanted = false
+                shows(PLAY_SHOWS_MS) {
+                    wasWanted = wasWanted || playback.wantsSound
+                    playback.hasSound || wasWanted && !playback.wantsSound
+                }
                 // Android didn't let it, as Bard was not in front when it started for the watch.
                 isShut = !playback.wantsSound && playback.problem == null
             } else isShut = true

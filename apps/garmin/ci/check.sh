@@ -21,13 +21,13 @@ tail -n 1 /tmp/tests.log | grep -q '^PASSED' || { echo '::error::the tests of th
 echo '{"v":1,"ask":"4821"}' > /tmp/says.json
 touch /tmp/asked.log
 python3 ci/phone.py /tmp/says.json /tmp/asked.log &
-find / -name "simulator*" -not -path "/proc/*" 2>/dev/null | head
 (timeout 100 monkeydo "$out/Bard-garmin.prg" $device > /tmp/app.log 2>&1) &
 picture() { import -window root "/tmp/$1.png"; convert "/tmp/$1.png" -trim +repage "$out/$1.png"; }
+window=$(xdotool search --name 'CIQ Simulator' | tail -1)
+xdotool getwindowgeometry "$window"; xdotool mousemove --window "$window" 73 12 click 1; sleep 1; picture menu; xdotool key Escape
 sleep 8; picture code
 echo '{"v":1,"b":"The Fellowship of the Ring","c":"Chapter 4: A Short Cut to Mushrooms","p":610,"l":2400,"r":61300,"x":100,"g":1,"n":1,"kb":10,"kf":30,"z":1260}' > /tmp/says.json
 sleep 5; picture playing
-window=$(xdotool search --name . | tail -1); xdotool search --name . | while read -r w; do echo "$w $(xdotool getwindowname "$w")"; done
 xdotool mousemove 640 500 click 1; xdotool key Return; sleep 2; picture pressed
 cat /tmp/asked.log /tmp/app.log; tail -20 /tmp/simulator.log
 find / -newer /tmp/says.json -name "*.ini" -not -path "/proc/*" 2>/dev/null
