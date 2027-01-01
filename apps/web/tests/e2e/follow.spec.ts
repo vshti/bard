@@ -220,7 +220,9 @@ test('an open sheet lies over the bar', async ({ page }) => {
   expect(await onTop(bar(page))).toBe(false);
   await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   for (const button of await sheet.getByRole('button').all()) {
-    if (await button.isVisible()) expect(await onTop(button)).toBe(true);
+    if (!(await button.isVisible())) continue;
+    await button.scrollIntoViewIfNeeded(); // the menu of a book can be longer than the sheet
+    expect(await onTop(button)).toBe(true);
   }
 });
 

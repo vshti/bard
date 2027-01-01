@@ -18,6 +18,7 @@ import {
   REST_SIZE_KEY,
   RESUME_AFTER_CALL_KEY,
   SHAKE_TO_EXTEND_KEY,
+  SLEEP_AT_SCENE_KEY,
   SLEEP_LENGTHS_KEY,
   TAP_HINT_KEY,
   TEXT_BESIDE_KEY,
@@ -111,6 +112,8 @@ export const keepScreenOn: Writable<boolean> = persistedStore<boolean>(KEEP_SCRE
 export const pauseOnUnplug: Writable<boolean> = persistedStore<boolean>(PAUSE_ON_UNPLUG_KEY, true, parseBoolean);
 export const resumeAfterCall: Writable<boolean> = persistedStore<boolean>(RESUME_AFTER_CALL_KEY, true, parseBoolean);
 /** Plan 3.2: a shake of the phone adds to the sleep timer. */
+/** A sleep timer of minutes waits for the end of the scene, in a book whose scenes are known. */
+export const sleepAtScene: Writable<boolean> = persistedStore<boolean>(SLEEP_AT_SCENE_KEY, true, parseBoolean);
 export const shakeToExtend: Writable<boolean> = persistedStore<boolean>(SHAKE_TO_EXTEND_KEY, true, parseBoolean);
 /** Plan 3.2: of the phone too; the downloads tell it to the part that makes them. */
 export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOWNLOAD_ON_WIFI_ONLY_KEY, true, parseBoolean);

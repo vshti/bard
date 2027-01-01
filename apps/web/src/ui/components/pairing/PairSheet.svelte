@@ -7,7 +7,7 @@
   import { historyStep } from '../../historyStep';
   import { filterBooks } from '../../libraryView';
   import { returnFocus } from '../../returnFocus';
-  import { downloadedIds, getAppContext, indexEntries, library, openAndShow, pairingOf, progressByBook, shownLibrary, spokenOf } from '../../stores/app';
+  import { downloadedIds, getAppContext, indexEntries, library, openAndShow, pairingOf, countedProgress, shownLibrary, spokenOf } from '../../stores/app';
   import CoverArt from '../CoverArt.svelte';
   import Sheet from '../Sheet.svelte';
 
@@ -38,7 +38,7 @@
       const its = $indexEntries[b.id]?.ebook;
       return !its?.locked && !its?.narrated;
     };
-    const all = filterBooks({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook, downloaded: $downloadedIds }, query).filter(fits);
+    const all = filterBooks({ library: $shownLibrary, index: $indexEntries, progress: $countedProgress, downloaded: $downloadedIds }, query).filter(fits);
     const same = all.filter((b) => isSameTitle(b.title, start.title));
     return [...same, ...all.filter((b) => !same.includes(b))].slice(0, MOST);
   });

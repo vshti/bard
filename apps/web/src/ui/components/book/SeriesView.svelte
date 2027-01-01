@@ -7,7 +7,7 @@
   import { allSeriesBooks, bookStatusText, formatLength, orderedSeriesBooks, progressOf, seriesProgress, seriesProgressText, seriesSummary } from '../../libraryView';
   import { growFrom } from '../../playerLayer';
   import { isEbook } from '../../../core/types';
-  import { coverLooks, downloadedIds, indexEntries, openAndShow, progressByBook, shownLibrary, type Book, type Series } from '../../stores/app';
+  import { coverLooks, downloadedIds, indexEntries, openAndShow, countedProgress, shownLibrary, type Book, type Series } from '../../stores/app';
   import { statistics } from '../../stores/statistics';
   import BookMenu from '../BookMenu.svelte';
   import NotOwned from './NotOwned.svelte';
@@ -16,7 +16,7 @@
 
   let { series }: { series: Series } = $props();
 
-  const libState = $derived({ library: $shownLibrary, index: $indexEntries, progress: $progressByBook });
+  const libState = $derived({ library: $shownLibrary, index: $indexEntries, progress: $countedProgress });
   const books = $derived(orderedSeriesBooks($shownLibrary, series.id));
   const children = $derived(
     series.childSeriesIds.flatMap((id) => {
@@ -57,16 +57,16 @@
   const finishedAt = $derived(new Map(($statistics?.lists.finished ?? []).map((f) => [f.book, f.at])));
   /** 0 to 1; null unless it is under way. */
   function partOf(book: Book): number | null {
-    const rec = $progressByBook[book.id];
+    const rec = $countedProgress[book.id];
     if (!rec || rec.finished || rec.bookPositionMs <= 0) return null;
     const { ms, totalMs } = progressOf($indexEntries[book.id], rec);
     return totalMs > 0 ? Math.min(1, ms / totalMs) : null;
   }
   function textOf(book: Book): string {
     // An ebook that isn't begun says what it is, as in the library.
-    const done = $progressByBook[book.id]?.finished;
+    const done = $countedProgress[book.id]?.finished;
     const isNew = isEbook(book) && !done && partOf(book) === null;
-    const place = placeText(book, $indexEntries[book.id], $progressByBook[book.id], finishedAt.get(book.id));
+    const place = placeText(book, $indexEntries[book.id], $countedProgress[book.id], finishedAt.get(book.id));
     return [isNew ? bookStatusText(libState, book) : place.left || (done ? place.text.split(' · ')[0] : place.text), $downloadedIds.has(book.id) && 'downloaded'].filter(Boolean).join(' · ');
   }
 
@@ -113,8 +113,8 @@
 {#if books.length > 0}
   <ol class="stops in-order" aria-label="Books">
     {#each books.map((b) => ({ book: b, part: partOf(b) })) as { book, part } (book.id)}
-      <li class={['stop', $progressByBook[book.id]?.finished && 'done', current?.id === book.id && 'now']} style:--shape={ownShape($coverLooks[book.id], isEbook(book)).toFixed(4)}>
-        <span class="stop-number" aria-hidden="true">{#if $progressByBook[book.id]?.finished}<Icon name="check" size={15} />{:else}{book.seriesIndex ?? ''}{/if}</span>
+      <li class={['stop', $countedProgress[book.id]?.finished && 'done', current?.id === book.id && 'now']} style:--shape={ownShape($coverLooks[book.id], isEbook(book)).toFixed(4)}>
+        <span class="stop-number" aria-hidden="true">{#if $countedProgress[book.id]?.finished}<Icon name="check" size={15} />{:else}{book.seriesIndex ?? ''}{/if}</span>
         <button class="stop-open" aria-label={[book.seriesIndex !== null && `Book ${book.seriesIndex}`, book.title, textOf(book)].filter(Boolean).join(', ')} onclick={(e) => open(book, e.currentTarget)}>
           <CoverArt bookId={book.id} title={book.title} ebook={isEbook(book)} class="stop-cover" />
           <span class="stop-text">
@@ -132,7 +132,7 @@
 
 <PlayerMenu open={menu !== null} {anchor} title={menuBook?.title ?? series.title} onClose={() => (menu = null)}>
   {#if menuBook}
-    <BookMenu book={menuBook} {series} downloaded={$downloadedIds.has(menuBook.id)} finished={$progressByBook[menuBook.id]?.finished ?? false} onClose={() => (menu = null)} />
+    <BookMenu book={menuBook} {series} downloaded={$downloadedIds.has(menuBook.id)} finished={$countedProgress[menuBook.id]?.finished ?? false} onClose={() => (menu = null)} />
   {:else if menu}
     <BookMenu {series} onClose={() => (menu = null)} />
   {/if}

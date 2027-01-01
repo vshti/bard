@@ -15,7 +15,7 @@
   import type { Hit } from '../../core/reading/bookText';
   import type { Note } from '../../core/reading/notes';
   import { PAGE_UNITS, pageOf, toFilePlace, toTextPlace, UNIT_MS, type Chapter, type TextPlace } from '../../core/reading/units';
-  import type { FilePlace } from '../../core/sync/place';
+  import type { FilePlace, Place } from '../../core/sync/place';
   import ReadListen from '../components/ReadListen.svelte';
   import HardcoverMark from '../components/hardcover/HardcoverMark.svelte';
   import Sheet from '../components/Sheet.svelte';
@@ -26,7 +26,7 @@
   import Icon from '../icons/Icon.svelte';
   import { openLayer } from '../openLayers';
   import { bookPosition, bookUnits, placeAt } from './position';
-  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, markToShow, noteUse, progressByBook, statusOf, type Bookmark } from '../stores/app';
+  import { authState, detailsOf, editingBookId, getAppContext, indexEntries, library, libraryStatus, markToShow, noteUse, progressByBook, statusOf, triedBooks, type Bookmark } from '../stores/app';
   import type { BookView, Slide, createBookView, Shown, Why } from './bookView';
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
@@ -802,6 +802,16 @@
     isStoryOffered = $story;
   });
 
+  // ---- only tried, without counting as started
+  let isTrySaid = $state(false);
+  let tryFailed = $state(false);
+  const isTried = $derived($triedBooks.has(bookId) && !$progressByBook[bookId]?.finished);
+  async function countIt(): Promise<void> {
+    tryFailed = false;
+    await ctx.services.setTried(bookId, false).catch(() => (tryFailed = true));
+    host.focus({ preventScroll: true });
+  }
+
   async function tellWhereIWas(): Promise<void> {
     const { place } = offer!;
     explaining = null;
@@ -1179,7 +1189,7 @@
     if (list && !gone) unsorted = list;
   };
 
-  const placeOfMark = (m: Bookmark): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
+  const placeOfMark = (m: Place): TextPlace => text({ partFileId: m.partFileId ?? '', partOffsetMs: m.partOffsetMs ?? 0, bookPositionMs: m.bookPositionMs });
   /** By their place in the text: what they say of the whole book may come from before it was counted. */
   // Chosen in the search from anywhere: a jump like one from the list, once the first page is there.
   $effect(() => {
@@ -1188,7 +1198,8 @@
     void ready.then(() => {
       if (gone || !opened || get(markToShow) !== asked) return;
       markToShow.set(null);
-      void jump(placeOfMark(asked.mark), { isMark: true });
+      const at = placeOfMark(asked.mark);
+      void jump(at, { isMark: true }).then(() => void (asked.units && view?.mark(at, asked.units)));
     });
   });
   const marks = $derived.by((): Bookmark[] => {
@@ -1395,6 +1406,13 @@
           <span>{offer.says}</span>
           <button class="reader-strong" aria-haspopup="dialog" onclick={() => void tellWhereIWas()}>Where was I?</button>
           <button aria-label="Dismiss" onclick={() => answer(() => { offer = null; host.focus({ preventScroll: true }); })}><Icon name="close" size={18} /></button>
+        </div>
+      {/if}
+      {#if isTried && !isTrySaid && controls && !skim && !placeState.bar && !offer}
+        <div class="reader-bar" role="group" aria-label="Only trying">
+          <span>{tryFailed ? "Couldn't store it. Try again." : "Only trying: this book doesn't count as started"}</span>
+          <button class="reader-strong" onclick={() => answer(() => void countIt())}>Count it</button>
+          <button aria-label="Dismiss" onclick={() => answer(() => { isTrySaid = true; host.focus({ preventScroll: true }); })}><Icon name="close" size={18} /></button>
         </div>
       {/if}
       {#if isStoryOffered && $earlier.length && controls && !said.playing && !skim && !placeState.bar}

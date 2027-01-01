@@ -13,12 +13,16 @@ const SHOWS_MS = 20_000;
 export interface JumpOffer {
   toMs: number;
   backMs: number;
+  /** Bard went there by itself, to the beginning of the scene. */
+  isScene?: true;
 }
 
 export interface Jumps {
   offer: Readable<JumpOffer | null>;
   /** Everything that takes the listener elsewhere in the open book goes through here. */
   by(move: () => Promise<unknown>): Promise<void>;
+  /** Play has just started at the beginning of the scene, and not where the listener was. */
+  toScene(from: { bookMs: number; place: FilePlace }): void;
   goBack(): Promise<void>;
   dismiss(): void;
   stop(): void;
@@ -36,7 +40,7 @@ export function createJumps({ controller, state, isFinished }: {
   state: Readable<ControllerState>;
   isFinished(bookId: string): boolean;
 }): Jumps {
-  const made = writable<{ from: Origin; toMs: number } | null>(null);
+  const made = writable<{ from: Origin; toMs: number; isScene?: true } | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Where the jumps that are under way began. */
   let leaving: Origin | null = null;
@@ -52,7 +56,7 @@ export function createJumps({ controller, state, isFinished }: {
   }
 
   const offer = derived([made, state], ([$made, $state]): JumpOffer | null =>
-    $made && $made.from.bookId === $state.bookId && !$state.awaitingDecision ? { toMs: $made.toMs, backMs: $made.from.ms } : null,
+    $made && $made.from.bookId === $state.bookId && !$state.awaitingDecision ? { toMs: $made.toMs, backMs: $made.from.ms, ...($made.isScene ? { isScene: true as const } : {}) } : null,
   );
 
   return {
@@ -73,6 +77,12 @@ export function createJumps({ controller, state, isFinished }: {
       if (now.bookId !== bookId) return;
       if (Math.abs(now.bookMs - from.ms) < FAR_MS) return clear();
       made.set({ from, toMs: now.bookMs });
+      showForAWhile();
+    },
+    toScene({ bookMs: ms, place }) {
+      const { bookId, bookMs } = get(state);
+      if (bookId === null || ms - bookMs < FAR_MS) return;
+      made.set({ from: { bookId, ms, place, wasFinished: isFinished(bookId) }, toMs: bookMs, isScene: true });
       showForAWhile();
     },
     async goBack() {
