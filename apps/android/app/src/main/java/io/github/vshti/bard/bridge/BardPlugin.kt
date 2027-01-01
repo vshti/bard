@@ -351,7 +351,7 @@ class BardPlugin : Plugin() {
     private val scribe by lazy { sharedScribe(context.applicationContext) }
     @PluginMethod fun scribe(call: PluginCall) = answerOnDisk(call) { scribe.state() }
     @PluginMethod fun stopWriting(call: PluginCall) = carryOut(call) { scribe.stop() }
-    @PluginMethod fun restScribe(call: PluginCall) = carryOut(call) { scribe.rest() }
+    @PluginMethod fun restScribe(call: PluginCall) = carryOut(call) { scribe.finish() }
     @PluginMethod fun removeModel(call: PluginCall) = carryOut(call) { scribe.remove() }
     @PluginMethod(returnType = PluginMethod.RETURN_CALLBACK)
     fun loadModel(call: PluginCall) = tellOf(call) { tell -> scribe.load { tell(JSONObject().put("part", it)) } }

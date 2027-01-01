@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import io.github.vshti.bard.books.sharedDownloads
 import io.github.vshti.bard.books.sharedShelf
 import io.github.vshti.bard.drive.isSignedOut
@@ -18,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
@@ -33,8 +35,12 @@ private const val READ_MS = 30_000
 /** With less memory (a phone "with 4 GB" says 3.6 or so) Android would end the one that listens again and again. */
 private const val LEAST_MEMORY = 3_400_000_000L
 
-/** A piece takes seconds. */
+/** A piece takes seconds, and unpacking the model a minute or two. */
 private const val AWAKE_MS = 10 * 60_000L
+
+/** Without a connection it tries again so often, and for so long. */
+private const val AGAIN_MS = 10_000L
+private const val PATIENT_MS = 8 * 60_000L
 
 /** Files of a model don't ask who wants them: a plain address, without anything of Bard's or the listener's. */
 private fun openAt(url: String, from: Long) = (URL(url).openConnection() as HttpURLConnection).run {
@@ -87,9 +93,13 @@ class Scribe(private val app: Context) {
     }
 
     suspend fun load(came: (Double) -> Unit) = alone {
-        withContext(Dispatchers.IO) {
+        working(null) { went ->
             if (!model.isHere && isHeldBack()) throw NotHeard(Trouble.Wifi)
-            working(null) { model.load(came) }
+            model.load {
+                went()
+                if (isHeldBack()) throw NotHeard(Trouble.Wifi)
+                came(it)
+            }
         }
     }
 
@@ -101,19 +111,21 @@ class Scribe(private val app: Context) {
     /** Tells each piece as it is done, to the end of the file. */
     suspend fun write(task: JSONObject, tell: (JSONObject) -> Unit) = alone {
         val (fileId, fromMs, title) = Reader(task).run { Triple(id("fileId"), ms("fromMs"), orNull("title") { text(it) }) }
-        withContext(Dispatchers.IO) {
+        var at = fromMs
+        working(title) { went ->
             if (isSignedOut(app)) throw NotHeard(Trouble.Signin)
             if (!model.isHere) throw NotHeard(Trouble.Model)
-            if (sharedShelf(app).wholeFile(fileId) == null && isHeldBack()) throw NotHeard(Trouble.Wifi)
-            working(title) {
-                runInterruptible { Sound(app, fileId, fromMs) }.use { sound ->
-                    while (true) {
-                        awake.acquire(AWAKE_MS)
-                        val piece = runInterruptible { sound.next() } ?: break
-                        val words = JSONArray()
-                        for ((ms, text) in hear(piece)) words.put(JSONArray().put(piece.fromMs + ms).put(text).put(100))
-                        tell(JSONObject().put("toMs", piece.toMs).put("words", words))
-                    }
+            fun check() = if (sharedShelf(app).wholeFile(fileId) == null && isHeldBack()) throw NotHeard(Trouble.Wifi) else Unit
+            check()
+            runInterruptible { Sound(app, fileId, at) }.use { sound ->
+                while (true) {
+                    val piece = runInterruptible { sound.next() } ?: break
+                    val words = JSONArray()
+                    for ((ms, text) in hear(piece)) words.put(JSONArray().put(piece.fromMs + ms).put(text).put(100))
+                    at = piece.toMs
+                    tell(JSONObject().put("toMs", at).put("words", words))
+                    went()
+                    check()
                 }
             }
         }
@@ -137,16 +149,34 @@ class Scribe(private val app: Context) {
         ear = null
     }
 
-    private suspend fun working(title: String?, work: suspend () -> Unit) {
+    /**
+     * With a notification, and awake. A connection that is gone for a while is waited for here: from the background the
+     * notification couldn't come back, and without it nothing would go on. Anything else gives the memory back.
+     * [work] begins again where it was, and calls what it gets each time that it got further.
+     */
+    private suspend fun working(title: String?, work: suspend (went: () -> Unit) -> Unit) = withContext(Dispatchers.IO) {
+        var last = SystemClock.elapsedRealtime()
+        fun went() {
+            last = SystemClock.elapsedRealtime()
+            awake.acquire(AWAKE_MS)
+        }
         startWriting(app, title)
         awake.acquire(AWAKE_MS)
         try {
-            work()
-        } catch (e: NotHeard) {
-            // An interrupt ends a wait for Drive, too, and that is no trouble.
-            currentCoroutineContext().ensureActive()
-            stopWriting(app)
-            throw e
+            while (true) {
+                try {
+                    return@withContext work(::went)
+                } catch (e: NotHeard) {
+                    // An interrupt ends a wait for Drive, too, and that is no trouble.
+                    currentCoroutineContext().ensureActive()
+                    if (e.why != Trouble.Offline || SystemClock.elapsedRealtime() - last > PATIENT_MS) {
+                        dropEar()
+                        stopWriting(app)
+                        throw e
+                    }
+                    delay(AGAIN_MS)
+                }
+            }
         } finally {
             awake.release()
         }
@@ -154,6 +184,12 @@ class Scribe(private val app: Context) {
 
     fun stop() {
         now?.cancel()
+    }
+
+    /** As [rest], and nothing is asked for: a model that came only in part isn't needed either. */
+    fun finish() {
+        rest()
+        CoroutineScope(Dispatchers.IO).launch { turn.withLock { model.giveUp() } }
     }
 
     /** Nothing more to write for now: its memory is given back. */

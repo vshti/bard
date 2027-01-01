@@ -76,6 +76,14 @@ class ModelTest {
         assertEquals(listOf(0L, 200L), asked)
     }
 
+    @Test fun `what came of it goes once nobody wants it`() = runTest {
+        val model = model()
+        answer = { PACKED.inputStream(it.toInt(), 200) to true }
+        why(model)
+        model.giveUp()
+        assertEquals(0, folder.root.listFiles()!!.size)
+    }
+
     @Test fun `begins again where all of it comes`() = runTest {
         answer = { PACKED.inputStream(0, 200) to true }
         why(model())

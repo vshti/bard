@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
 import io.github.vshti.bard.R
 import io.github.vshti.bard.bridge.MainActivity
 
@@ -39,7 +38,8 @@ class WriteService : Service() {
             else -> 0
         }
         try {
-            ServiceCompat.startForeground(this, NOTICE_ID, notice, type)
+            // Not through ServiceCompat: it takes away the types it doesn't know, and this one is among them.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTICE_ID, notice, type) else startForeground(NOTICE_ID, notice)
         } catch (_: IllegalStateException) {
             stopSelf() // Bard has left the screen already, or the hours of today are used up
         }

@@ -43,13 +43,13 @@ class Model(
     private val open: (url: String, from: Long) -> Pair<InputStream, Boolean>,
 ) {
     val folder = File(home, "parakeet-tdt-0.6b-v3-int8")
+    private val part = File(home, "${parcel.sha256.take(16)}.part")
     private val turn = Mutex()
     val isHere get() = FILES.all { File(folder, it).isFile }
 
     /** What was loaded before stays. [came] hears how much is here, 0 to 1, two hundred times at most. */
     suspend fun load(came: (Double) -> Unit) = turn.withLock {
         if (isHere) return@withLock
-        val part = File(home, "${parcel.sha256.take(16)}.part")
         val new = File(home, "unpacking")
         new.deleteRecursively()
         if (freeBytes() < parcel.bytes - part.length() + parcel.room + KEEP_FREE) throw NotHeard(Trouble.Full)
@@ -131,6 +131,9 @@ class Model(
             }
         }
     }
+
+    /** Nobody wants it any more: what was loaded of it goes. */
+    suspend fun giveUp() = turn.withLock { part.delete() }
 
     suspend fun remove() = turn.withLock { if (folder.exists() && !folder.deleteRecursively()) throw NotHeard(Trouble.Failed) }
 }
