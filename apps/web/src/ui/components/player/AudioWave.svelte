@@ -2,15 +2,21 @@
   // Plan 1.3 Task 5: audio wave visualizer using Web Audio API.
   // Calls setVisualizer(true) on mount when animated, releases it on unmount.
   // Uses readFrequency → binsForVoice → smoothLevels to draw the wave.
-  import { onMount, onDestroy } from 'svelte';
+  //
+  // There is one line, and it is the wave: it follows the sound, and lies flat
+  // along the bottom edge when the book is paused or silent. While a book plays
+  // and its sound can't be followed (animation off, reduced motion, an element
+  // outside Web Audio) there is no line at all: a flat one would say "silent".
+  import { onMount, onDestroy, untrack } from 'svelte';
   import { getAppContext } from '../../stores/app';
   import { binsForVoice, smoothLevels } from '../../waveLevels';
 
   interface Props {
     animated: boolean;
+    playing: boolean;
     color: string;
   }
-  let { animated, color }: Props = $props();
+  let { animated, playing, color }: Props = $props();
 
   const ctx = getAppContext();
   let canvas: HTMLCanvasElement;
@@ -24,6 +30,7 @@
   let freqData = new Uint8Array(256); // 256 bytes is enough; voice band fits in first ~190 bins.
   let levels = new Float32Array(NUM_BINS);
   let prevLevels = new Float32Array(NUM_BINS);
+  let shown = 1; // how much of the line there is, 0 to 1; it fades rather than blinks
 
   // Cached resolved color (rgb string for canvas), keyed on the raw variable
   // value so a tint change (or the 600ms cover-tint transition) re-resolves.
@@ -53,90 +60,90 @@
     return cachedColor ?? 'rgb(139, 127, 240)';
   }
 
-  // Draw the wave on the canvas.
+  // One frame of the moving wave.
   function drawWave(): void {
     if (!canvas || !ctx?.controller) return;
+    const sampleRate = ctx.controller.readFrequency(freqData);
+    if (sampleRate > 0) binsForVoice(freqData, sampleRate, FFT_SIZE, levels);
+    else levels.fill(0);
+    smoothLevels(prevLevels, levels);
+    shown += ((sampleRate > 0 || !playing ? 1 : 0) - shown) * 0.15;
+    paint();
+  }
 
-    const c = canvas.getContext('2d');
+  // The wave at a standstill: flat when paused. While playing, a wave caught
+  // in motion stays as it was (the player is being dragged), else no line.
+  function drawStill(): void {
+    if (!playing) {
+      prevLevels.fill(0);
+      shown = 1;
+    } else if (!hasSignal()) {
+      shown = 0;
+    }
+    paint();
+  }
+
+  function hasSignal(): boolean {
+    return prevLevels.some((level) => level > 0.01);
+  }
+
+  // Draw the line through the smoothed levels, with a soft light under it.
+  function paint(): void {
+    const c = canvas?.getContext('2d');
     if (!c) return;
-
     const w = canvas.width;
     const h = canvas.height;
-
-    // Clear the canvas.
     c.clearRect(0, 0, w, h);
+    if (shown < 0.01) return;
 
-    // Read frequency data from the controller.
-    const sampleRate = ctx.controller.readFrequency(freqData);
-    if (sampleRate === 0) {
-      // Silent or no audio: draw only the base line.
-      drawBaseLine(c, w, h);
-      return;
-    }
-
-    // Map frequency data to display bins using the correct fftSize.
-    binsForVoice(freqData, sampleRate, FFT_SIZE, levels);
-
-    // Apply smoothing (modifies prevLevels in place).
-    smoothLevels(prevLevels, levels);
-
-    // Check if any smoothed levels are non-zero.
-    let hasSignal = false;
-    for (let i = 0; i < NUM_BINS; i++) {
-      if (prevLevels[i] > 0.01) {
-        hasSignal = true;
-        break;
-      }
-    }
-    if (!hasSignal) {
-      drawBaseLine(c, w, h);
-      return;
-    }
-
-    // Draw the filled curve with gradient using smoothed levels.
-    const resolvedColor = resolveColor();
-
-    c.beginPath();
-    c.moveTo(0, h);
+    const rgb = resolveColor();
+    const tint = (alpha: number): string => rgb.replace('rgb', 'rgba').replace(')', `, ${(alpha * shown).toFixed(3)})`);
+    const thick = Math.max(3, 2 * devicePixelRatio);
 
     // Edge to edge, each bin the control point between two midpoints (as in
     // the mockup): that joins the bins without corners.
     const xAt = (i: number): number => (i / (NUM_BINS - 1)) * w;
-    const yAt = (i: number): number => h - 3 - prevLevels[i] * h * 0.8;
-    c.lineTo(xAt(0), yAt(0));
-    for (let i = 1; i < NUM_BINS; i++) {
-      c.quadraticCurveTo(xAt(i - 1), yAt(i - 1), (xAt(i - 1) + xAt(i)) / 2, (yAt(i - 1) + yAt(i)) / 2);
+    const yAt = (i: number): number => h - thick / 2 - prevLevels[i] * h * 0.8;
+    const trace = (): void => {
+      c.beginPath();
+      c.moveTo(0, yAt(0));
+      for (let i = 1; i < NUM_BINS; i++) {
+        c.quadraticCurveTo(xAt(i - 1), yAt(i - 1), (xAt(i - 1) + xAt(i)) / 2, (yAt(i - 1) + yAt(i)) / 2);
+      }
+      c.lineTo(w, yAt(NUM_BINS - 1));
+    };
+
+    if (hasSignal()) {
+      trace();
+      c.lineTo(w, h - thick / 2); // no lower: a strip under a flat stretch would be a line again
+      c.lineTo(0, h - thick / 2);
+      c.closePath();
+      const gradient = c.createLinearGradient(0, 0, 0, h);
+      gradient.addColorStop(0, tint(0));
+      gradient.addColorStop(1, tint(0.18));
+      c.fillStyle = gradient;
+      c.fill();
     }
-    c.lineTo(w, yAt(NUM_BINS - 1));
 
-    c.lineTo(w, h);
-    c.closePath();
-
-    // Create vertical gradient: transparent at top, color at bottom.
-    const gradient = c.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, resolvedColor.replace('rgb', 'rgba').replace(')', ', 0)'));
-    gradient.addColorStop(1, resolvedColor.replace('rgb', 'rgba').replace(')', ', 0.18)'));
-
-    c.fillStyle = gradient;
-    c.fill();
-
-    // Draw the base line with glow.
-    drawBaseLine(c, w, h);
-  }
-
-  // Draw the static base line at the bottom.
-  function drawBaseLine(c: CanvasRenderingContext2D, w: number, h: number): void {
-    const resolvedColor = resolveColor();
-
+    trace();
+    c.lineWidth = thick;
+    c.lineJoin = 'round';
+    // While there is sound, the line fades where the wave touches the bottom,
+    // so that no flat stretch stays there; in silence all of it comes back.
+    const silence = 1 - Math.min(1, Math.max(...prevLevels) / 0.08);
+    const along = c.createLinearGradient(0, 0, w, 0);
+    for (let i = 0; i < NUM_BINS; i++) {
+      along.addColorStop(i / (NUM_BINS - 1), tint(0.45 * Math.max(silence, Math.min(1, prevLevels[i] / 0.05))));
+    }
+    c.strokeStyle = along;
     c.shadowBlur = 10;
-    c.shadowColor = resolvedColor.replace('rgb', 'rgba').replace(')', ', 0.7)');
-    c.fillStyle = resolvedColor.replace('rgb', 'rgba').replace(')', ', 0.45)');
-    c.fillRect(0, h - 3, w, 3);
+    c.shadowColor = tint(0.7);
+    c.stroke();
     c.shadowBlur = 0;
   }
 
   // Match the bitmap to the box. Setting either size clears the canvas, so a
-  // static wave (reduced motion, animation off) redraws its base line.
+  // still wave (reduced motion, animation off) is drawn again.
   function fitCanvas(): void {
     const rect = canvas.getBoundingClientRect();
     const w = Math.round(rect.width * devicePixelRatio);
@@ -144,8 +151,7 @@
     if (canvas.width === w && canvas.height === h) return;
     canvas.width = w;
     canvas.height = h;
-    const c = shouldAnimate() ? null : canvas.getContext('2d');
-    if (c) drawBaseLine(c, w, h);
+    if (!shouldAnimate()) drawStill();
   }
 
   // Animation loop.
@@ -175,16 +181,14 @@
   function handleReducedMotionChange(e: MediaQueryListEvent): void {
     reducedMotion = e.matches;
     if (!shouldAnimate()) {
-      // Stop the loop and draw static base line once.
+      // Stop the loop; no half-finished wave stays behind.
       if (animationId !== null) {
         cancelAnimationFrame(animationId);
         animationId = null;
       }
       ctx?.controller.setVisualizer(false);
-      if (canvas) {
-        const c = canvas.getContext('2d');
-        if (c) drawBaseLine(c, canvas.width, canvas.height);
-      }
+      prevLevels.fill(0);
+      drawStill();
     } else if (isVisible) {
       // Restart the loop.
       ctx?.controller.setVisualizer(true);
@@ -199,7 +203,7 @@
     if (shouldAnimate()) {
       ctx.controller.setVisualizer(true);
       if (isVisible && animationId === null) {
-        animate();
+        untrack(animate); // its frames read `playing`; only a still wave waits for it
       }
     } else {
       // Stop the loop and release visualizer.
@@ -208,9 +212,7 @@
         animationId = null;
       }
       ctx.controller.setVisualizer(false);
-      // Draw static base line once.
-      const c = canvas.getContext('2d');
-      if (c) drawBaseLine(c, canvas.width, canvas.height);
+      drawStill();
     }
   }
 
