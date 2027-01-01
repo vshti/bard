@@ -430,6 +430,9 @@ class Playback(
 
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { chooseSleep(it) } }
 
+        /** The listener chose that one on another device. */
+        fun setSleep(sleep: Sleep?) = byOwner(Action.SetSleep(sleep)) { chooseSleep(sleep) }
+
         /** The phone was shaken. False when that means nothing now. */
         fun extendSleep(): Boolean {
             if (!feelsShakes) return false

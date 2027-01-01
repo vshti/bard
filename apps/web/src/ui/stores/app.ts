@@ -42,6 +42,7 @@ import type {
   Silence,
   AddPlayButton,
   PhoneLink,
+  WatchLink,
   AppUpdates,
   PutLastBooks,
   SharedFiles,
@@ -438,6 +439,8 @@ export interface AppContext {
   addPlayButton?: AddPlayButton;
   /** Only on Android: reading along with a paired phone. */
   phone?: PhoneLink;
+  /** Only on Android: a watch as a remote. */
+  watch?: WatchLink;
   /** Only in an app of its own (Android, Windows). */
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */

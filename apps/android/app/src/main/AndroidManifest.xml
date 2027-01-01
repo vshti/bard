@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Stays there for a watch that is its remote, once the listener has turned that on. Android wants the second one with it. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- The short answer to a shake. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Downloads that the listener asked for go on with Bard closed, without a limit of minutes. -->
@@ -135,6 +138,12 @@
             android:name=".drive.SignInWait"
             android:exported="false"
             android:foregroundServiceType="shortService" />
+
+        <!-- Keeps Bard there for the watch. -->
+        <service
+            android:name=".watch.WatchWait"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <service
             android:name=".keep.RetryJob"

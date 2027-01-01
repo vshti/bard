@@ -51,6 +51,7 @@ import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.play.ExoClips
 import io.github.vshti.bard.play.putCover
 import io.github.vshti.bard.play.sharedHeardLog
+import io.github.vshti.bard.play.sharedMarkLog
 import io.github.vshti.bard.play.sharedPlayback
 import io.github.vshti.bard.quick.OPEN_BOOK
 import io.github.vshti.bard.quick.askForTile
@@ -67,6 +68,11 @@ import io.github.vshti.bard.update.installSwitch
 import io.github.vshti.bard.update.mayInstall
 import io.github.vshti.bard.update.sharedUpdates
 import io.github.vshti.bard.update.versionName
+import io.github.vshti.bard.watch.allowWatch
+import io.github.vshti.bard.watch.forgetWatches
+import io.github.vshti.bard.watch.setWatch
+import io.github.vshti.bard.watch.stayForWatch
+import io.github.vshti.bard.watch.watchOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -172,8 +178,9 @@ class BardPlugin : Plugin() {
         screen = (shared ?: Stage(playback, PhoneClock, MainScope()).also { shared = it }).Screen()
         calls = Calls(
             screen, playback, { isSignedOut(app) }, { id, image, tint -> putCover(app, id, image, tint) }, tokens::signOut,
-            { signOutIsOnDisk(app) }, { downloads.forgetQueue(); forgetLastBooks(app) }, sharedHeardLog(app),
+            { signOutIsOnDisk(app) }, { downloads.forgetQueue(); forgetLastBooks(app) }, sharedHeardLog(app), sharedMarkLog(app),
         )
+        sharedMarkLog(app).onNew = { screen.marks() }
         downloads = sharedDownloads(app)
         downloadCalls = DownloadCalls(downloads, sharedShelf(app), app.noBackupFilesDir::getUsableSpace) { isSignedOut(app) }
         downloads.add(hearDownload)
@@ -235,6 +242,7 @@ class BardPlugin : Plugin() {
 
     override fun handleOnStart() {
         screen.start()
+        stayForWatch(context.applicationContext)
         scope.launch(Dispatchers.IO) { downloads.resume() }
     }
 
@@ -340,6 +348,18 @@ class BardPlugin : Plugin() {
             else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
         )
     }
+
+    // ---- a watch as a remote
+
+    @PluginMethod fun watch(call: PluginCall) = answer(call) { watchOf(context.applicationContext) }
+    @PluginMethod fun setWatch(call: PluginCall) = carryOut(call) {
+        setWatch(context.applicationContext, it.getBoolean("on"))
+        if (it.getBoolean("on")) notifications.onUse()
+    }
+    @PluginMethod fun allowWatch(call: PluginCall) = answer(call) { JSONObject().put("allowed", allowWatch(context.applicationContext, it.getString("code"))) }
+    @PluginMethod fun forgetWatches(call: PluginCall) = carryOut(call) { forgetWatches(context.applicationContext) }
+    @PluginMethod fun marks(call: PluginCall) = answer(call) { calls.marks() }
+    @PluginMethod fun dropMarks(call: PluginCall) = carryOut(call, calls::dropMarks)
 
     // ---- outside of Bard
 

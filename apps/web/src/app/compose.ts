@@ -21,6 +21,7 @@ import { createJumps } from './jumps';
 import { createAdding } from './adding';
 import { createRemoving } from './removing';
 import { createStats, type HeardElsewhere } from './stats';
+import { takeMarks, type MarksElsewhere } from './marksElsewhere';
 import { createSayAgain } from './sayAgain';
 import { listenedAtOf } from '../core/sync/records';
 import { createSpoken } from './spoken';
@@ -62,6 +63,7 @@ import type {
   ScreenLock,
   AddPlayButton,
   PhoneLink,
+  WatchLink,
   AppUpdates,
   PutLastBooks,
   SharedFiles,
@@ -76,6 +78,7 @@ import {
   oldSignIn,
   desktop,
   signInError,
+  bookmarksRev,
   controllerState,
   downloadStates,
   downloadedIds,
@@ -184,6 +187,8 @@ export interface PlatformImpl {
   naps?: NapElsewhere;
   /** Plan 9: where another part of Bard plays, and counts, while Bard is off the screen. */
   heard?: HeardElsewhere;
+  /** Only on Android: bookmarks that were set without a page. */
+  marks?: MarksElsewhere;
   /** Where the cover goes as it is, and the lock screen's square is made there: the widget has the cover's own shape. */
   makesSquareCover?: boolean;
   /** Plan 6.4: only where no page can show a PDF by itself (Android). */
@@ -212,6 +217,8 @@ export interface PlatformImpl {
   addPlayButton?: AddPlayButton;
   /** Only on Android. */
   phone?: PhoneLink;
+  /** Only on Android. */
+  watch?: WatchLink;
   /** Only in an app of its own (Android, Windows). */
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
@@ -785,6 +792,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     }),
     addPlayButton: platform.addPlayButton,
     phone: platform.phone,
+    watch: platform.watch,
     appUpdates: platform.appUpdates,
     desktop: platform.desktop,
     prepareCover: platform.prepareCover,
@@ -962,6 +970,18 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     ...(ctx.handover ? { away: { isAway: () => !ctx.handover!.isReady(), back: () => ctx.handover!.ready() } } : {}),
   }));
   replaceDisposer('voice', voice.stop);
+  const stopMarks =
+    platform.marks &&
+    takeMarks({
+      elsewhere: platform.marks,
+      load: (bookId) => sync.loadBookmarks(bookId),
+      save: (bookId, list) => sync.saveBookmarks(bookId, list),
+      onAdded: () => {
+        bookmarksRev.update((n) => n + 1);
+        void requestFlush();
+      },
+    });
+  replaceDisposer('marks', () => stopMarks?.());
   const following = platform.phone && createFollowing({
     own: voice,
     link: platform.phone,

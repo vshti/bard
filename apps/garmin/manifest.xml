@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
+  <iq:application id="8f2b6c1d94e74a5fb3d07e61c2a95d48" type="watch-app" name="@Strings.Name" entry="BardApp" launcherIcon="@Drawables.Launcher" minApiLevel="5.0.0">
+    <iq:products>
+      <iq:product id="fenixe"/>
+    </iq:products>
+    <iq:permissions>
+      <iq:uses-permission id="Communications"/>
+    </iq:permissions>
+    <iq:languages>
+      <iq:language>eng</iq:language>
+    </iq:languages>
+    <iq:barrels/>
+  </iq:application>
+</iq:manifest>

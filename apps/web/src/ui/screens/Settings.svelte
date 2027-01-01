@@ -17,6 +17,7 @@
   import SpokenSettings from './SpokenSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
   import PhoneSettings from './PhoneSettings.svelte';
+  import WatchSettings from './WatchSettings.svelte';
   import UpdateSettings from './UpdateSettings.svelte';
 
   const ctx = getAppContext();
@@ -188,6 +189,7 @@
       </label>
     {/if}
     {#if ctx?.phone}<PhoneSettings link={ctx.phone} />{/if}
+    {#if ctx?.watch && !$eInk}<WatchSettings link={ctx.watch} />{/if}
     {#if ctx?.spoken?.writer}<SpokenSettings writer={ctx.spoken.writer} />{/if}
   </section>
 

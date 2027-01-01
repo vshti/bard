@@ -66,7 +66,7 @@ private class Window(private val bard: Bard, val stage: Stage) {
         { id, image, tint -> covers += id to image; tints += tint },
         { signedOut = true; steps += "signed out, ${bard.state}"; tokenGone.await() },
         { markWaits.await(); marked().also { steps += "on disk: $it, ${if (bard.keep.state?.handoff == null) "empty" else "a book"}" } },
-        { queueGone++ }, bard.heardLog,
+        { queueGone++ }, bard.heardLog, bard.markLog,
     )
     /** Everything the page heard, in order. */
     val heard = mutableListOf<JSONObject>()
@@ -493,6 +493,22 @@ class CallsTest {
         pass(10 * SECOND)
         assertEquals(0, left)
         assertFalse(page.acts(0))
+    }
+
+    @Test fun bookmarksFromAWatchWaitForThePage() = bard { page ->
+        ready()
+        assertTrue(markLog.add())
+        assertEquals("not-on-screen", code { page.calls.marks() })
+        assertEquals("not-on-screen", code { page.calls.dropMarks(JSONObject().put("upTo", 1)) })
+        page.opens()
+        assertEquals("bad-call", code { page.calls.dropMarks(JSONObject()) })
+        val said = page.calls.marks()
+        assertEquals("f1", said.getJSONArray("marks").getJSONObject(0).getString("file"))
+        page.calls.dropMarks(JSONObject().put("upTo", said.getLong("upTo")))
+        assertEquals(0, page.calls.marks().getJSONArray("marks").length())
+        markLog.add()
+        page.calls.signOut()
+        assertEquals(0, markLog.all().first.size)
     }
 
     // ---- the settings of the phone

@@ -1,0 +1,29 @@
+# The app for a Garmin watch: built, its tests, and a look at its screens in Garmin's simulator, with a made-up Bard
+# beside it. Garmin's tools come in an image that others made (https://github.com/matco/connectiq-tester), always the
+# same one. The pictures are in the job's log, in base64, for who can't fetch an artifact.
+name: garmin
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-b2u4az]
+  pull_request:
+    paths:
+      - 'apps/garmin/**'
+      - '.github/workflows/garmin.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: garmin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/bard" -v "$PWD/out:/out" --entrypoint bash ghcr.io/matco/connectiq-tester@sha256:f383d71404f76b8803a5dcd5db292b3b2f8c9b7b90f620ee81fb1bd54f4a30df /bard/apps/garmin/ci/check.sh /out
