@@ -2474,6 +2474,92 @@ const CHECKS = {
     },
   },
 
+  watch: {
+    title: 'A Garmin watch as a remote: let in by its code, then it plays, skips, bookmarks and stops, with Bard off the screen',
+    async run(note) {
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      const port = (await adb('forward', 'tcp:0', 'tcp:27315')).trim();
+      undoCheck.push(() => adb('forward', '--remove', `tcp:${port}`));
+      const secret = '48210123456789abcdef01234567';
+      /** As Garmin Connect asks for the watch. By hand, as `fetch` names the port of this PC. */
+      const asks = (what, more = `Bard-Watch: ${secret}`) => new Promise((done, failed) => {
+        const body = JSON.stringify(what);
+        const socket = connect({ host: '127.0.0.1', port: Number(port) }, () => socket.write(`POST /v1 HTTP/1.1\r\nHost: 127.0.0.1:27315\r\n${more}\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
+        let all = '';
+        socket.setTimeout(15 * SECOND, () => socket.destroy(new Error('the watch gets no answer')));
+        socket.on('data', (part) => (all += part)).on('error', failed).on('close', () => {
+          const [head, said] = all.split('\r\n\r\n');
+          if (!head.startsWith('HTTP/1.1 200')) done(head.split('\r\n')[0]);
+          else done(JSON.parse(said));
+        });
+      });
+      const look = { do: 'look' };
+      expect((await asks(look)) === '', 'it answers although the setting is off');
+      await setSwitch('Garmin watch as a remote', true);
+      await until('an answer', 15 * SECOND, () => asks(look));
+      expect(String(await asks(look, 'X: y')).includes('403'), 'it answers who has no secret');
+      expect(String(await asks(look, `Bard-Watch: ${secret}\r\nOrigin: https://example.com`)).includes('403'), 'it answers a page in a browser');
+      const stranger = await asks({ do: 'play' });
+      expect(stranger.ask === '4821' && Object.keys(stranger).length === 2, 'a watch that was not let in is told more than its code');
+      await until('the code in Bard', 10 * SECOND, async () => (await text()).includes('A watch shows 4821'));
+      await shot('watch-code');
+      await press('Allow');
+      const first = await until('the book on the watch', 10 * SECOND, async () => { const said = await asks(look); return said.b && said; });
+      expect(first.b === LONG.title && first.g === 0 && Math.abs(first.r + ms / SECOND - LONG_MS / SECOND) <= 3, `the watch shows ${JSON.stringify({ ...first, b: '', c: '' })}`);
+      await shot('watch-in');
+
+      /** What Android says of Bard's sound: muted or not. */
+      const sound = async () => (await shell('dumpsys audio')).split('\n').filter((line) => /AudioPlaybackConfiguration/.test(line) && /state:started/.test(line)).join(' | ');
+      const plays = async (when) => {
+        const before = (await asks(look)).p;
+        const began = Date.now();
+        const said = await asks({ do: 'play' });
+        expect(said.g === 1 && !said.o && !said.t, `${when}: Play did nothing`);
+        await untilPlaying();
+        note(`${when}: it plays ${((Date.now() - began) / SECOND).toFixed(1)} s after the button`);
+        await playsFor(6 * SECOND);
+        const heard = await sound();
+        expect(/muted/i.test(heard) ? /mutedState:(none|0|\[\])|muted:false/i.test(heard) : heard !== '', `${when}: Android mutes it: ${heard}`);
+        expect(!(await isInFront()), `${when}: Bard has opened`);
+        const then = await asks({ do: 'pause' });
+        expect(then.g === 0 && then.p > before, `${when}: Pause did nothing`);
+        return (await untilPaused()).ms;
+      };
+      await key('HOME');
+      await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+      await screenOff();
+      const asleep = await plays('locked');
+      const skipped = await asks({ do: 'skip', n: 2 });
+      await sleep(SECOND);
+      const now = (await asks(look)).p * SECOND;
+      expect(Math.abs(now - asleep % CHAPTER_ENDS_MS - 2 * skipped.kf * SECOND) % CHAPTER_ENDS_MS <= NEAR_MS, `skipped twice from ${clock(asleep)} it is at ${clock(now)} of the chapter`);
+      expect((await asks({ do: 'sleep', min: 15 })).z > 890 && (await asks({ do: 'sleep', min: 0 })).z === undefined, 'the sleep timer is not set, or not taken away');
+      expect((await asks({ do: 'mark' })).m === 1, 'no bookmark');
+      // As ten minutes after a pause, when Bard's player has gone to sleep.
+      await ask(`am stopservice -n ${APP}/io.github.vshti.bard.play.BardService`);
+      await sleep(3 * SECOND);
+      note(`its player ${(await hasService()) ? 'is still there' : 'is gone'}`);
+      const last = await plays('after a long pause');
+
+      await show();
+      note(await onPage(last));
+      const marks = async () => (await appFiles()).find((f) => f.name === `bookmarks/${LONG.id}.json`);
+      const file = await until('the bookmark in Drive', 30 * SECOND, marks);
+      expect(JSON.parse(await textOf(file.id)).bookmarks.length === 1, 'not one bookmark');
+      await key('HOME');
+      const old = await pid();
+      await ask(`run-as ${APP} kill -9 ${old}`);
+      const again = await until('', 40 * SECOND, async () => (await asks(look).catch(() => '')) || null, SECOND).catch(() => null);
+      note(again ? 'ended by Android, it is back by itself' : 'ended by Android, it stays away until Bard is opened');
+      if (again) note(`then Play says ${JSON.stringify({ ...(await asks({ do: 'play' })), b: '', c: '' })}; ${await sound()}`);
+      await asks({ do: 'pause' }).catch(() => {});
+      await openBard();
+      await setSwitch('Garmin watch as a remote', false);
+      expect((await asks(look).catch(() => '')) === '', 'it still answers, turned off');
+    },
+  },
+
   'icon-books': {
     title: "The last books on Bard's icon: one of them opens and plays, with Bard ended by Android",
     async run(note) {
