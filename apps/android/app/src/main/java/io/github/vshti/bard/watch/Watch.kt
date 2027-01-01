@@ -67,7 +67,7 @@ fun watchOf(app: Context): JSONObject =
 fun setWatch(app: Context, on: Boolean) {
     notes(app).edit(commit = true) { putBoolean(ON, on) }
     server?.open(on)
-    if (on) stayForWatch(app) else app.stopService(Intent(app, WatchWait::class.java))
+    if (on) stayForWatch(app) else waiting?.end()
 }
 
 fun allowWatch(app: Context, code: String): Boolean = sharedGuests(app).allow(code)
@@ -83,8 +83,24 @@ fun stayForWatch(app: Context) {
     }
 }
 
+/** None yet when it was only just asked for: then it sees itself that it is not wanted any more. */
+private var waiting: WatchWait? = null
+
 /** Keeps Bard there, so that the watch finds it. It waits without using anything. */
 class WatchWait : Service() {
+    override fun onCreate() {
+        waiting = this
+    }
+
+    override fun onDestroy() {
+        waiting = null
+    }
+
+    fun end() {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -102,7 +118,7 @@ class WatchWait : Service() {
             // Started again by Android, with Bard off the screen.
         }
         if (!isOn(this)) {
-            stopSelf()
+            end()
             return START_NOT_STICKY
         }
         sharedPlayback(this) // which opens the server

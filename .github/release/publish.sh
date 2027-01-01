@@ -44,8 +44,10 @@ node "$here/notes.mjs" "$latest" "$tag" "$GITHUB_SHA" > notes.json || {
 }
 title=$(node -p 'JSON.parse(require("fs").readFileSync("notes.json", "utf8")).title')
 node -p 'JSON.parse(require("fs").readFileSync("notes.json", "utf8")).text' > notes.md
+watch=()
+[ ! -f Bard-garmin.prg ] || watch=(Bard-garmin.prg) # it is not always there
 gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$title" --notes-file notes.md \
-  Bard.apk android.json Bard-setup.exe windows.json
+  Bard.apk android.json Bard-setup.exe windows.json "${watch[@]}"
 gh release edit "$tag" --draft=false --latest
 
 # Every release keeps its page, but only the newest ten keep their files. Only those named as above: another release is

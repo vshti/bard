@@ -15,8 +15,8 @@ function itCountsOnBetweenTheAnswers(logger as Logger) as Boolean {
   Test.assert(remote.hears(aBook(), 1000));
   Test.assertEqual(remote.inChapter(1000), 100);
   Test.assertEqual(remote.inChapter(11000), 115);
-  Test.assertEqual(remote.chapterLeft(11000), 485);
-  Test.assertEqual(remote.bookLeft(11000), 4985);
+  Test.assertEqual(remote.chapterLeft(11000) as Number, 485);
+  Test.assertEqual(remote.bookLeft(11000) as Number, 4985);
   Test.assertEqual(remote.inChapter(9999000), 600);
   Test.assert(remote.bookLeft(9999000) == null);
   return true;
@@ -28,7 +28,7 @@ function aPressShowsAtOnce(logger as Logger) as Boolean {
   remote.hears(aBook(), 0);
   remote.shows({ "do" => "skip", "n" => 2 }, 10000);
   Test.assertEqual(remote.inChapter(10000), 175);
-  Test.assertEqual(remote.bookLeft(10000), 4925);
+  Test.assertEqual(remote.bookLeft(10000) as Number, 4925);
   remote.shows({ "do" => "skip", "n" => -50 }, 10000);
   Test.assertEqual(remote.inChapter(10000), 0);
   remote.shows({ "do" => "pause" }, 20000);
@@ -45,11 +45,11 @@ function theSleepTimerCountsDown(logger as Logger) as Boolean {
   remote.hears(aBook(), 0);
   Test.assert(remote.sleepLeft(0) == null);
   remote.shows({ "do" => "sleep", "min" => 15 }, 0);
-  Test.assertEqual(remote.sleepLeft(60000), 840);
+  Test.assertEqual(remote.sleepLeft(60000) as Number, 840);
   remote.shows({ "do" => "pause" }, 60000);
-  Test.assertEqual(remote.sleepLeft(60000), 840);
+  Test.assertEqual(remote.sleepLeft(60000) as Number, 840);
   remote.shows({ "do" => "sleep", "min" => -1 }, 0);
-  Test.assertEqual(remote.sleepLeft(60000), -1);
+  Test.assertEqual(remote.sleepLeft(60000) as Number, -1);
   remote.shows({ "do" => "sleep", "min" => 0 }, 0);
   Test.assert(remote.sleepLeft(0) == null);
   return true;

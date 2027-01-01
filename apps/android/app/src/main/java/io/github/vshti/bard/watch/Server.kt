@@ -90,17 +90,19 @@ class WatchServer(private val port: Int, private val scope: CoroutineScope, priv
 
     private suspend fun serve(): Unit = supervisorScope {
         while (true) {
+            // Known out here, so that it is closed too when this is called off while it opens.
+            var door: ServerSocket? = null
             try {
-                val door = withContext(Dispatchers.IO) { ServerSocket(port, MOST_AT_ONCE, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) }
+                withContext(Dispatchers.IO) { door = ServerSocket(port, MOST_AT_ONCE, InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))) }
                 socket = door
-                door.use {
-                    while (true) {
-                        val caller = withContext(Dispatchers.IO) { door.accept() }
-                        if (talks < MOST_AT_ONCE) launch { talk(caller) } else caller.close()
-                    }
+                while (true) {
+                    val caller = withContext(Dispatchers.IO) { door!!.accept() }
+                    if (talks < MOST_AT_ONCE) launch { talk(caller) } else caller.close()
                 }
             } catch (_: IOException) {
                 // Closed, or another app has the port.
+            } finally {
+                door?.close()
             }
             delay(AGAIN_MS)
         }
