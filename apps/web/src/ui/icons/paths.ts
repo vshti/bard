@@ -68,6 +68,7 @@ export type IconName =
   | 'eye-off'
   | 'up-next'
   | 'up-next-off'
+  | 'grow'
   | 'grip';
 
 /** Every name in the union, for tests and iteration. */
@@ -144,6 +145,7 @@ export const ICON_PATHS: Record<IconName, string[]> = {
   // A list, with a plus or a minus at its end.
   'up-next': ['M4 6h16', 'M4 12h16', 'M4 18h7', 'M18 15v6', 'M15 18h6'],
   'up-next-off': ['M4 6h16', 'M4 12h16', 'M4 18h7', 'M15 18h6'],
+  grow: ['M4.5 9 V4.5 H9', 'M4.5 4.5 L10 10', 'M19.5 15 V19.5 H15', 'M19.5 19.5 L14 14'],
   grip: ['M5 9h14', 'M5 15h14'],
   home: [
     'M4 11 L12 4 L20 11',

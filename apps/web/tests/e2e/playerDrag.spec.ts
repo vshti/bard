@@ -412,7 +412,8 @@ for (const way of WAYS) {
 
     test('a low window scrolls; only from its top does a drag collapse it', async ({ page }) => {
       await openPlayer(page);
-      await page.setViewportSize(way === 'touch' ? { width: 844, height: 390 } : { width: page.viewportSize()!.width, height: 390 });
+      // Low and not wide: with the phone on its side it all fits beside the cover (lowWindow.spec.ts).
+      await page.setViewportSize({ width: 390, height: 390 });
       const scene = page.locator('.player-scene');
       // The controls showing, where they need the most room.
       await page.mouse.click(Math.round(page.viewportSize()!.width / 2), 100);

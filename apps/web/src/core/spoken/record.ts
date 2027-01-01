@@ -2,6 +2,8 @@
 
 /** In Drive: `<book id>.json`. */
 export const SPOKEN_FOLDER = 'transcripts/';
+/** In Drive, too: what another device asks the Windows app to write down. */
+export const ASKS_FOLDER = 'transcript-asks/';
 
 /** When it begins and ends in its file, and its words. */
 export type Line = [beginMs: number, endMs: number, text: string];

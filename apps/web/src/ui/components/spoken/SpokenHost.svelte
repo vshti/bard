@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { dropLeftStep } from '../../historyStep';
   import { getAppContext, spokenExplained, spokenOf } from '../../stores/app';
+  import AskSheet from './AskSheet.svelte';
   import SpokenSheet from './SpokenSheet.svelte';
 
   const writer = getAppContext()?.spoken?.writer;
@@ -12,8 +13,10 @@
   });
 </script>
 
-{#if writer && $spokenOf}
-  {#key $spokenOf}<SpokenSheet {writer} bookId={$spokenOf} />{/key}
+{#if $spokenOf && getAppContext()?.spoken}
+  {#key $spokenOf}
+    {#if writer}<SpokenSheet {writer} bookId={$spokenOf} />{:else}<AskSheet bookId={$spokenOf} />{/if}
+  {/key}
 {/if}
 {#if $spokenExplained}
   <!-- Late, as the reader is, whose look it has. -->

@@ -23,7 +23,7 @@ test('from Home: a page with what the book is, and Back leads to where Home was'
   await expect(book(page).getByRole('img', { name: /^\d+% done$/ })).toBeAttached();
   await expect(book(page).getByRole('button', { name: /^Resume, \d+m left$/ })).toBeInViewport();
   await expect(book(page).locator('.book-glow')).toHaveAttribute('style', /--glow-1/);
-  for (const name of ['Download', 'Finished', 'Actions for The Lantern Road']) {
+  for (const name of ['Download', 'Mark finished', 'Actions for The Lantern Road']) {
     const box = (await book(page).getByRole('button', { name, exact: name !== 'Download' }).boundingBox())!;
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
@@ -52,12 +52,12 @@ test('Finished, a download, Edit, the reading status and Play from it', async ({
   await gotoDemo(page);
   await detailsFromMenu(page, 'Book 1 - Kindling');
   const finished = book(page).getByRole('button', { name: 'Finished' });
-  await expect(finished).toHaveAttribute('aria-pressed', 'false');
+  await expect(finished).toHaveText('Mark finished'); // it isn't yet
   await finished.click();
   await expect(finished).toHaveAttribute('aria-pressed', 'true');
   await expect(book(page).locator('.book-place')).toContainText('Finished');
   await finished.click();
-  await expect(finished).toHaveAttribute('aria-pressed', 'false');
+  await expect(finished).toHaveText('Mark finished');
 
   await book(page).getByRole('button', { name: /^Download / }).click();
   const here = book(page).getByRole('button', { name: 'Downloaded' });

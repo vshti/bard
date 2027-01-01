@@ -38,7 +38,7 @@
       ? $clockText($drawnState?.sleepRemainingMs ?? st.sleepRemainingMs)
       : st?.sleep?.kind === 'endOfChapter'
         ? 'Ch. end'
-        : 'Off',
+        : 'Sleep',
   );
   const sleepOn = $derived(st?.sleepRemainingMs != null || st?.sleep?.kind === 'endOfChapter');
 
@@ -49,7 +49,7 @@
     return ctx?.controller.volume ?? 1;
   });
   const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost || $effectsNow.calmLoud);
-  const volumeLabel = $derived(canSetVolume ? `${Math.round(volume * 100)}%` : 'Volume');
+  const volumeLabel = $derived(canSetVolume && volume !== 1 ? `${Math.round(volume * 100)}%` : 'Volume');
 
   function open(kind: 'speed' | 'sleep' | 'volume' | 'said' | 'text', el: HTMLElement): void {
     sheetAnchor.set(el);
