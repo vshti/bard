@@ -231,6 +231,8 @@ export const askedHow: Writable<string | null> = writable(null);
 /** Plan 4.3: the ebook that is getting ready to be heard, or why it can't be. */
 export const listenNotice: Writable<{ book: Book; what: 'getting' | Unreadable } | null> = writable(null);
 export const authState: Writable<AuthState> = writable('no-credentials');
+/** Signed in on Android as before Bard took keys of the listener's own there (`Auth.isOldWay`). */
+export const oldSignIn: Writable<boolean> = writable(false);
 export const controllerState: Writable<ControllerState | null> = writable(null);
 export const settings: Writable<Settings> = writable({ ...DEFAULT_SETTINGS });
 /** As one number, which is told only when it changes: the player's state changes all the time. */

@@ -8,6 +8,7 @@
     controllerState,
     getAppContext,
     library,
+    oldSignIn,
     openAndShow,
     openFailed,
     placeAway,
@@ -75,7 +76,7 @@
 
   /** Android before 2027: signed in without a key of their own. */
   let isLater = $state(untilLater());
-  const asksKey = $derived(!isLater && !alone && $authState === 'signed-in' && ctx()?.auth.isOldWay?.() === true);
+  const asksKey = $derived(!isLater && !alone && $authState === 'signed-in' && $oldSignIn);
   const ownKey: Notice = {
     text: 'Bard now signs in with your own Google key. Add it once on this device; your books, places and downloads stay.',
     button: 'Add key',

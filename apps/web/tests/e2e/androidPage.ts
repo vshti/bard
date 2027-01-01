@@ -41,11 +41,12 @@ export async function startPhone(signedIn: boolean, ebooks = false) {
 
   const native = new FakeNative(new SharedPlayer(), { appData: (name) => drive.appData(name), putAppData });
   // The app starts anew after a sign-in, and the phone still knows of it then.
-  const account = Object.defineProperty(newAccount(), 'signedIn', {
-    get: () => (sessionStorage.getItem('signed-in') ?? String(signedIn)) === 'true',
-    set: (now: boolean) => sessionStorage.setItem('signed-in', String(now)),
+  const kept = (name: string, first: boolean) => ({
+    get: () => (sessionStorage.getItem(name) ?? String(first)) === 'true',
+    set: (now: boolean) => sessionStorage.setItem(name, String(now)),
   });
-  if (!signedIn) account.key = null;
+  const account = Object.defineProperties(newAccount(), { signedIn: kept('signed-in', signedIn), old: kept('old', false) });
+  if (!signedIn || account.old) account.key = null;
   const bard = new FakeBard(native, account);
   /** What the app asks of the address of the fake Drive. */
   const request = (url: string, init?: RequestInit): Promise<Response> =>

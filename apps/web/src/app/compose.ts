@@ -73,6 +73,7 @@ import type {
 import { continueBook, narrationSources, progressOf, sourcesFor } from '../ui/libraryView';
 import {
   authState,
+  oldSignIn,
   desktop,
   signInError,
   controllerState,
@@ -994,8 +995,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('reading', () => ctx.reading.close());
 
   // Auth state → store (covers the auth ctor's initial reload()).
-  authState.set(auth.state());
-  auth.subscribe((s) => authState.set(s));
+  const tellAuth = (): void => {
+    authState.set(auth.state());
+    oldSignIn.set(auth.isOldWay?.() === true);
+  };
+  tellAuth();
+  auth.subscribe(tellAuth);
 
   // Download status → stores.
   downloads.subscribe((bookId, s) => {
@@ -1200,6 +1205,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
     }
   }
   authState.set(ctx.auth.state());
+  oldSignIn.set(ctx.auth.isOldWay?.() === true);
   libraryStatus.set('ok');
   replaceDisposer('lifecycle', installLifecycle(ctx));
   if (ctx.handover) replaceDisposer('handover', () => ctx.handover?.dispose());

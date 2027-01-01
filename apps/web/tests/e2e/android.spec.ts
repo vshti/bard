@@ -74,6 +74,20 @@ test('the first start: the key, the sign-in, the folder', async ({ page }) => {
   await chooseFolder(page);
 });
 
+test('signed in as before 2027: Bard goes on, and asks for a key that can be added there', async ({ page }) => {
+  await gotoLibrary(page);
+  await page.evaluate(() => sessionStorage.setItem('old', 'true'));
+  await page.goto('/');
+  await expect(page.getByText('Bard now signs in with your own Google key')).toBeVisible();
+  await page.getByRole('button', { name: 'Add key' }).click();
+  await expect(page.getByText('Step 1 of 2')).toBeVisible();
+  await page.getByLabel('Client ID').fill('12-abc.apps.googleusercontent.com GOCSPX-a-made-up-secret');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('button', { name: 'Sign in with Google' }).click();
+  await expect(page.getByRole('button', { name: 'Resume' }).or(page.getByRole('button', { name: /^The Lantern Road,/ })).first()).toBeVisible();
+  await expect(page.getByText('your own Google key')).toHaveCount(0);
+});
+
 test('Bard reaches the edges of the screen, and nothing to press or read lies under Android’s bars', async ({ page }) => {
   const [top, bottom] = [40, 24];
   const { width, height } = page.viewportSize()!;
