@@ -66,8 +66,8 @@ const AROUND = 40;
 /** Between two blocks: no word goes across. */
 const BORDER = '\n';
 
-/** The text as it reads, with the unit of each of its characters. */
-export function plainText(body: Element): { text: string; units: number[] } {
+/** The text as it reads, with the unit of each of its characters. `onElement`: hears where each element begins in it. */
+export function plainText(body: Element, onElement?: (element: Element, at: number) => void): { text: string; units: number[] } {
   const parts: string[] = [];
   const units: number[] = [];
   let unit = 0;
@@ -98,6 +98,7 @@ export function plainText(body: Element): { text: string; units: number[] } {
     }
     const block = BLOCKS.has(name);
     if (block) add(BORDER);
+    onElement?.(node as Element, parts.length);
     node.childNodes.forEach(walk);
     if (block) add(BORDER);
   };

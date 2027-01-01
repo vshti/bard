@@ -2103,6 +2103,25 @@ input.search {
   margin-top: 16px;
 }
 
+.found-chapters {
+  margin-block: var(--space-4, 16px);
+}
+.found-chapters p {
+  margin: 0 0 10px;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.found-chapters button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+}
+.spoken-sheet .found-chapters p {
+  color: inherit;
+  font-size: inherit;
+}
+
 .spoken-ebook {
   margin-block: var(--space-4, 16px);
 }

@@ -557,7 +557,8 @@ export function createServices(ctx: AppContext): AppServices {
       // a guess will be replaced, and a name given to one would go with it. An
       // open book still shows its guess when the files have been read.
       const shows = books.rawEntry(bookId);
-      const entry = shows && needsReading(shows) && found ? found : shows;
+      const bare = shows && needsReading(shows) && found ? found : shows;
+      const entry = bare && books.named(bare);
       const provisional = !!entry && needsReading(entry);
       const raw = books.unedited(); // now: it may have changed meanwhile
       if (!raw?.books[bookId]) throw new Error(`${bookId} is not in the library`);

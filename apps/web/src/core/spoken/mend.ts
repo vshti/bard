@@ -29,6 +29,8 @@ const ALIKE = 0.6;
 /** A dash between two words is where one ends. */
 const wordsIn = (text: string): string[] => text.replace(/([—–]+|\.\.\.|…)(?=[\p{L}\p{N}])/gu, '$1 ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
 const bareOf = (word: string): string => word.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '');
+/** The words as they are compared, each of them one of `bookWords`. */
+export const bareWords = (text: string): string[] => wordsIn(text).map(bareOf);
 
 export function bookWords(text: string): BookWords {
   const words = wordsIn(text);
