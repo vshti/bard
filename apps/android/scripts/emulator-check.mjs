@@ -2391,6 +2391,12 @@ const CHECKS = {
       undoCheck.push(async () => {
         for (const { id, name } of await appFiles()) if (name === 'pairs.json' || name.startsWith('transcripts/')) await drive(`/${id}`, { method: 'DELETE' });
       });
+      // The audiobook is in the other folder.
+      await go('#/settings/folders');
+      await press('Add a folder');
+      await press('Audiobooks', 30 * SECOND);
+      await press('Use “Audiobooks”');
+      await until('both folders', 30 * SECOND, async () => { await go('#/library'); return isThere(HARBOUR); }, 2 * SECOND);
       await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
       await show();
       await pressInMenu(HARBOUR, 'Pair with an ebook');
