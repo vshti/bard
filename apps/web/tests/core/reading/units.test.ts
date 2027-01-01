@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { samePlace } from '../../../src/core/sync/place';
 import {
-  chapterFileId, countUnits, pageOf, partsOf, rangeAt, textIn, toFilePlace, toTextPlace, unitsBefore, visibleAt, type Chapter,
+  chapterFileId, countUnits, pageOf, partsOf, rangeAt, textIn, textsIn, toFilePlace, toTextPlace, unitsBefore, visibleAt, type Chapter,
 } from '../../../src/core/reading/units';
 
 const body = (html: string): HTMLElement =>
@@ -26,6 +26,13 @@ describe('units', () => {
     expect(textIn(root, 0, at(' Fo'))).toBe('One two three.');
     expect(textIn(root, at('Fo'), at('Five'))).toBe('Four.');
     expect(textIn(root, at('Five'), 9999)).toBe('Five.');
+  });
+
+  it('gives the words of many at once as it does one by one', () => {
+    const root = body('<p>One <b>two</b>\n  three. Fo\u00adur.</p><img/><p>Five <i>six</i>.</p>');
+    const units = countUnits(root);
+    const spans = [0, 5, 14, 24, 500, units - 10].flatMap((from) => [3, 12, 1100].map((n) => ({ from, to: Math.min(units, from + n) })));
+    expect(textsIn(root, spans)).toEqual(spans.map(({ from, to }) => textIn(root, from, to)));
   });
 
   it('comes back to every point of the text', () => {

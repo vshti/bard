@@ -20,7 +20,7 @@ import { entryOf, isReset, listenedAtOf, type ConflictEntry, type PendingOpenRes
 import { isEbook } from '../../core/types';
 import { effectsOf } from '../../core/library/bookSound';
 import { bookEdges, bookSounds, controllerState, indexEntries, library, openResult, placeAway, placeHeld, positionMove, settings, type AppContext } from '../../ui/stores/app';
-import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend, sleepAtScene } from '../../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, pauseOnUnplug, resumeAfterCall, shakeToExtend, sleepAtScene, lockLines } from '../../ui/stores/playerPrefs';
 import type { Handover } from '../types';
 import type { BardNative, GivenBack, Handoff, NativeAwake, NativeReturn, NativeSpot, PhoneSettings } from './bridge';
 import { codeOf } from './nativeLink';
@@ -422,7 +422,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     let failed = false;
     // Off screen another try can wait: `tellPhone` runs again when Bard is back.
     while (!disposed && (shown || !failed)) {
-      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend), bedtime: nightOf(get(bedtime), get(bedtimeOffUntil)) };
+      const phone = { resumeAfterCall: get(resumeAfterCall), pauseOnUnplug: get(pauseOnUnplug), shake: get(shakeToExtend), bedtime: nightOf(get(bedtime), get(bedtimeOffUntil)), lines: get(lockLines) };
       const text = JSON.stringify(phone);
       if (text === toldPhone) break;
       try {
@@ -946,6 +946,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     pauseOnUnplug.subscribe(() => void tellPhone()),
     resumeAfterCall.subscribe(() => void tellPhone()),
     shakeToExtend.subscribe(() => void tellPhone()),
+    lockLines.subscribe(() => void tellPhone()),
     bedtime.subscribe(() => void tellPhone()),
     bedtimeOffUntil.subscribe(() => void tellPhone()),
     sync.onDriveSeen(() => {

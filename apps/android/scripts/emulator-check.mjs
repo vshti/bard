@@ -1985,6 +1985,56 @@ const CHECKS = {
     },
   },
 
+  'lock-lines': {
+    folder: 'Ebooks',
+    title: 'What is said, on a card on the lock screen, and only there',
+    async run(note) {
+      await setSwitch('Spoken lines on the lock screen', true);
+      await openTide('Listen');
+      await untilPlaying();
+      await screenOff();
+      await playsFor(20 * SECOND);
+      await wake();
+      // Android's own player moves on this screen, and nothing can be read off it until it is paused. So first by what Bard sent.
+      const sent = async () => {
+        const notice = (await shell('dumpsys notification --noredact')).split('NotificationRecord(').find((one) => one.includes('channel=lines'));
+        return notice ? /android\.title=String \((.*)\)/.exec(notice)?.[1] : null;
+      };
+      const first = await until('the card', 20 * SECOND, sent, 200);
+      const next = await until('the next line', 20 * SECOND, async () => { const now = await sent(); return now && now !== first ? now : null; }, 200);
+      await shot('lock-lines-closed');
+      note(`"${first}", then "${next}"`);
+      await key('HEADSETHOOK');
+      await untilPaused();
+      const rows = async () => {
+        const nodes = await onScreen();
+        return ['line_5', 'line_4', 'line_3', 'line_2', 'line_1', 'line_now'].flatMap((id) => nodes.filter((n) => n.id === id && n.text));
+      };
+      const closed = await until('the card while it is paused', 20 * SECOND, async () => { const all = await rows(); return all.length > 1 ? all : null; });
+      expect(closed.length === 2 && closed[1].text === (await sent()), `closed it shows "${closed.map((n) => n.text).join(' / ')}"`);
+      // Opened by its arrow, it has more of what came before.
+      const away = (n) => Math.abs(n.box[1] - closed[0].box[1]);
+      const [arrow] = (await onScreen()).filter((n) => n.about === 'Expand' || n.id === 'expand_button').sort((a, b) => away(a) - away(b));
+      expect(arrow, 'the card has no arrow');
+      await shell(`input tap ${middle(arrow.box)}`);
+      const open = await until('the card open', 20 * SECOND, async () => { const all = await rows(); return all.length > 2 ? all : null; });
+      await key('MEDIA_PLAY');
+      await untilPlaying();
+      await until('a line after that', 20 * SECOND, async () => (await sent()) !== open.at(-1).text, 200);
+      await shot('lock-lines-open');
+      await key('MEDIA_PAUSE');
+      await untilPaused();
+      const last = await until('the last line', 20 * SECOND, async () => (await rows()).at(-1)?.text);
+      await show();
+      await until('no card once it is unlocked', 10 * SECOND, async () => !(await sent()));
+      await press('What did they just say?');
+      const said = await until('the sentences', 20 * SECOND, async () => (await page(`[...document.querySelectorAll('.just-said .said')].map((e) => e.innerText).join(' ').replace(/\\s+/g, ' ')`)) || null);
+      expect(said.includes(last), `the card said "${last}", the book "${said}"`);
+      note(`open it had ${open.length} rows, and the last is what the book says there`);
+      note(await inDrive(TIDE, (await untilPaused()).ms));
+    },
+  },
+
   'ebook-killed': {
     folder: 'Ebooks',
     title: 'The process killed while it reads an ebook aloud, then a headset key',

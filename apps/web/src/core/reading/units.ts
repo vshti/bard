@@ -171,6 +171,14 @@ export function textIn(root: Node, from: number, to: number): string {
   return range.toString().replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
 }
 
+/** What `textIn` says of each of these, in one walk: for all the sentences of a chapter. */
+export function textsIn(root: Node, spans: Array<{ from: number; to: number }>): string[] {
+  let all = '';
+  // For a picture something that goes again.
+  for (const { node, units, text } of atomsOf(root)) all += text ? node.nodeValue! : '\u00ad'.repeat(units);
+  return spans.map(({ from, to }) => all.slice(from, to).replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim());
+}
+
 function setTo(range: Range, { node, text }: Atom, offset: number): void {
   if (!text) range.setStartBefore(node);
   else {
