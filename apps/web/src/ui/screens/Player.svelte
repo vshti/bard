@@ -653,7 +653,7 @@
       </div>
 
       <!-- Plan 1.3 Task 5: audio wave visualizer -->
-      {#if $platformHas.wave && !$eInk}<AudioWave animated={$animatedPlayer && opened} color="var(--book-accent)" />{/if}
+      {#if $platformHas.wave && !$eInk}<AudioWave animated={$animatedPlayer && opened} {playing} color="var(--book-accent)" />{/if}
     {/if}
   </div>
 
