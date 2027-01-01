@@ -18,6 +18,8 @@
     shownLibrary,
     openAndShow,
     showDetails,
+    pairedBooks,
+    pairingOf,
     platformHas,
     progressByBook,
     spokenOf,
@@ -26,6 +28,7 @@
     type Book,
     type Series,
   } from '../stores/app';
+  import { soundBytesOf } from '../../core/pairing/pairs';
   import { isEbook } from '../../core/types';
   import { allSeriesBooks, isBegun } from '../libraryView';
   import { againName } from '../readAgain';
@@ -103,6 +106,7 @@
 
   const bookBytes = $derived(book ? book.parts.reduce((n, p) => n + p.size, 0) : 0);
   const narrated = $derived(!!book && !!$indexEntries[book.id]?.ebook?.narrated);
+  const isPaired = $derived(!!book && $pairedBooks.has(book.id));
   const dlState = $derived(book ? $downloadStates[book.id] : undefined);
 
   async function doRemoveDownload(): Promise<void> {
@@ -180,6 +184,8 @@
 
   /** Only the Windows app can write one down; elsewhere there is nothing to ask. */
   const showText = (id: string): Promise<void> => leave(() => spokenOf.set(id));
+
+  const pairIt = (id: string): Promise<void> => leave(() => pairingOf.set(id));
 
   let upNextFailed = $state(false);
   /** One that can't be stored leaves the menu open, to say so. */
@@ -306,9 +312,9 @@
         <span class="bm-icon"><Icon name="download" size={18} /></span>Download{narrated ? ' text only' : ''}{textBytes === null ? '' : ` (${formatBytes(textBytes)})`}
       </button>
     {/if}
-    {#if narrated && $platformHas.ebookSound && (!downloaded || (dlState?.state === 'done' && dlState.textOnly))}
+    {#if narrated && ($platformHas.ebookSound || isPaired) && (!downloaded || (dlState?.state === 'done' && dlState.textOnly))}
       <button class="bm-item" onclick={() => doDownload(true)}>
-        <span class="bm-icon"><Icon name="download" size={18} /></span>Download {downloaded ? 'narration' : 'text and narration'} ({formatBytes((book?.epub?.size ?? 0) + (textBytes ?? 0))})
+        <span class="bm-icon"><Icon name="download" size={18} /></span>Download {downloaded ? 'narration' : 'text and narration'} ({formatBytes((book ? soundBytesOf(book, $library, $pairedBooks) : 0) + (textBytes ?? 0))})
       </button>
     {/if}
     {#if downloaded}
@@ -328,6 +334,13 @@
 {#snippet textItem(id: string)}
   {#if getAppContext()?.spoken?.writer}
     <button class="bm-item" onclick={() => void showText(id)}><span class="bm-icon"><Icon name="said" size={18} /></span>Text of this audiobook</button>
+  {/if}
+{/snippet}
+
+{#snippet pairItem(id: string)}
+  <!-- One with a voice inside needs no other. -->
+  {#if getAppContext()?.pairing && (isPaired || !narrated)}
+    <button class="bm-item" onclick={() => void pairIt(id)}><span class="bm-icon"><Icon name="merge" size={18} /></span>{isPaired ? 'Ebook and audiobook' : narrated || (book && isEbook(book)) ? 'Pair with an audiobook' : 'Pair with an ebook'}</button>
   {/if}
 {/snippet}
 
@@ -407,6 +420,7 @@
       {#if !only}{@render downloadItems()}{/if}
       {@render upNextItem()}
       {@render finishItem()}
+      {@render pairItem(book.id)}
     {/if}
     {@render editItem(book.id)}
     {@render selectItem([book.id])}
@@ -419,6 +433,7 @@
       {@render upNextItem()}
       {@render finishItem()}
       {@render textItem(book.id)}
+      {@render pairItem(book.id)}
       {@render editItem(book.id)}
       {@render selectItem([book.id])}
       {@render hideItem([book.id], 'Hide from Bard')}

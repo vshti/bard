@@ -7,10 +7,11 @@
  */
 import { get } from 'svelte/store';
 import { WANT, READING, type Status } from '../core/hardcover/types';
+import { soundBytesOf } from '../core/pairing/pairs';
 import { isEbook, type Book } from '../core/types';
 import type { Downloads, KeyValueStore } from '../platform/types';
 import { isUnderWay, type LibraryState } from '../ui/libraryView';
-import { authState, downloadStates, keptByItself, library, indexEntries, progressByBook, shownLibrary } from '../ui/stores/app';
+import { authState, downloadStates, keptByItself, library, indexEntries, pairedBooks, progressByBook, shownLibrary } from '../ui/stores/app';
 import { keepCurrentDownloaded } from '../ui/stores/playerPrefs';
 
 const KEY = 'bard-kept-by-itself';
@@ -120,7 +121,7 @@ export function createKeepCurrent(deps: {
     const before = asked[id];
     if (before === 'left') return;
     /** Of its sound; 0 when there is none that can be had. */
-    const epubBytes = (downloads.narration && get(indexEntries)[id]?.ebook?.narrated && book.epub?.size) || 0;
+    const epubBytes = ((downloads.narration || get(pairedBooks).has(id)) && get(indexEntries)[id]?.ebook?.narrated && soundBytesOf(book, get(library), get(pairedBooks))) || 0;
     const what: Asked = isEbook(book) && (epubBytes === 0 || (await deps.isRead(id))) ? 'text' : 'all';
     const isMissing = s.state === 'none' || (before === 'text' && what === 'all' && s.state === 'done' && !!s.textOnly);
     if (!isMissing || fresh.has(id)) return;

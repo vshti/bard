@@ -44,6 +44,7 @@ import { ending } from './ui/bookEnd.svelte';
 import AwayBar from './ui/components/AwayBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
+  import PairHost from './ui/components/pairing/PairHost.svelte';
 import BardMark from './ui/components/BardMark.svelte';
 import TintHost from './ui/components/TintHost.svelte';
 import TabBar from './ui/components/TabBar.svelte';
@@ -413,7 +414,7 @@ $effect(() => {
   {/if}
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><ConflictHost /><TintHost />
+  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><PairHost /><ConflictHost /><TintHost />
   {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}
   <DeleteHost />
   {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}{/if}

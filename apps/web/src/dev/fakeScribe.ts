@@ -1,4 +1,5 @@
 /** The demo's: it hears made-up words in any file, a minute of them in each half second. */
+import type { EpubOptions } from './makeEpub';
 import type { EarName, Ears, Scribe, ScribeTrouble } from '../platform/types';
 
 /** What is "said" in a file of the demo. Every eighth of these is the first again, with another number. */
@@ -23,6 +24,12 @@ export const demoTranscript = (bookId: string, fileId: string, size: number): ob
   updatedAt: new Date(0).toISOString(),
   parts: [{ fileId, size, toMs: FILE_MS, whole: true, lines: saidIn(0, FILE_MS).map(({ beginMs, text }) => [beginMs, beginMs + LINE_MS - 400, text]) }],
 });
+
+/** The ebook that the audiobook is read from. */
+export const saidBook = (): Pick<EpubOptions, 'chapters'> => {
+  const all = saidIn(0, FILE_MS).map(({ text }) => text);
+  return { chapters: ['The Missing Glass', 'A Grey Feather', 'The Old Road'].map((title, c) => ({ title, body: `<h1>${title}</h1>${all.slice(c * 15, c * 15 + 15).map((t) => `<p>${t}</p>`).join('')}` })) };
+};
 
 const PIECE_MS = 20_000;
 export class FakeScribe implements Scribe {

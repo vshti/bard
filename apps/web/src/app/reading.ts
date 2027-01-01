@@ -4,10 +4,12 @@
  * `ui/reader/bookView.ts`.
  */
 import { get, readable, writable, type Readable } from 'svelte/store';
-import { chapterBody, countChapters, guessChapters } from '../core/reading/bookText';
+import { chapterBody, countChapters, guessChapters, idle, plainText } from '../core/reading/bookText';
 import { bookSource } from '../core/reading/bookSource';
 import { dropEbook, NoRoomError, NotOnDeviceError, openEbookFiles, sizeOfTexts, type EbookFiles } from '../core/reading/ebookFiles';
 import { buildNarration, Narration, type NarrationTable, type Sentence } from '../core/reading/narration';
+import { pairedTable, withLengths, type SoundFile } from '../core/pairing/table';
+import type { ChapterText } from '../core/pairing/align';
 import { heldIn, ReadingPlace } from '../core/reading/readingPlace';
 import { partsOf, textIn, UNIT_MS, unitsBefore, type Chapter, type TextPlace } from '../core/reading/units';
 import { noteFrom, type Note } from '../core/reading/notes';
@@ -54,8 +56,18 @@ export interface OpenedBook {
   close(): void;
 }
 
-/** Why a book can't be opened. */
-export type Unreadable = 'offline' | 'damaged' | 'fixed' | 'protected' | 'gone' | 'silent';
+/** An audiobook that is the voice of an ebook. */
+export interface OtherVoice {
+  /** Another one when its files are others, or are put together in another way. */
+  key: string;
+  /** How long its files are, as far as this is known. */
+  parts(): ReadonlyArray<{ fileId: string; durationMs: number }>;
+  /** What is said in it. Rejects with `UnreadableError`: `offline`, or `silent` when nobody has written it down. */
+  sounds(): Promise<SoundFile[]>;
+}
+
+/** Why a book can't be opened. `other`: the audiobook that shall be its voice says something else. */
+export type Unreadable = 'offline' | 'damaged' | 'fixed' | 'protected' | 'gone' | 'silent' | 'other';
 export class UnreadableError extends Error {
   constructor(readonly why: Unreadable) {
     super(`This book can't be read: ${why}`);
@@ -131,6 +143,8 @@ export interface ReadingDeps {
   /** Plan 4.5: a page is held on this device, or no longer. */
   onHeld?(): void;
   onClosed?(): void;
+  /** The audiobook that is its voice, of an ebook that has none inside. */
+  voiceOf?(bookId: string): OtherVoice | null;
   /** A narration was read. */
   onNarration?(bookId: string, narration: Narration): void;
 }
@@ -309,9 +323,14 @@ export function createReading(deps: ReadingDeps): Reading {
 
   // ---- the narration (plan 4.3): of the book asked for last, and of the one that plays
   const narrated = new Map<string, { key: string; at: Narration | null; coming: Promise<Narration> }>();
-  const keyOf = (bookId: string): string => {
+  const versionOf = (bookId: string): string => {
     const book = deps.rawBook(bookId);
     return book ? partsKeyOf(book) : '';
+  };
+  /** Of its text and its voice. */
+  const keyOf = (bookId: string): string => {
+    const voice = deps.voiceOf?.(bookId);
+    return voice ? `${versionOf(bookId)} ${voice.key}` : versionOf(bookId);
   };
   const heard = (bookId: string): Narration | undefined => {
     const n = narrated.get(bookId);
@@ -329,7 +348,7 @@ export function createReading(deps: ReadingDeps): Reading {
         await files.rememberChapters(chapters);
         tellLength(book, chapters);
       }
-      if (narration && deps.rawEntry(bookId)?.ebook?.narrated) {
+      if (narration && (deps.rawEntry(bookId)?.ebook?.narrated || deps.voiceOf?.(bookId))) {
         await readNarration(bookId).catch((err: unknown) => {
           // It can be read all the same.
           if (!(err instanceof UnreadableError) || err.why === 'offline') throw err;
@@ -373,13 +392,14 @@ export function createReading(deps: ReadingDeps): Reading {
 
   async function readNarration(bookId: string): Promise<Narration> {
     const isOpen = open?.bookId === bookId ? open.found : null;
-    const found = isOpen && partsKeyOf(isOpen.book) === keyOf(bookId) ? isOpen : await find(bookId);
+    const found = isOpen && partsKeyOf(isOpen.book) === versionOf(bookId) ? isOpen : await find(bookId);
+    const voice = deps.voiceOf?.(bookId) ?? null;
     const { book, files, engine, sections, placeOf } = found;
     try {
       // Its sound would be looked for at the places of the older version.
       if (files.isOld) throw new NotOnDeviceError();
       let table: NarrationTable | null | undefined = await files.narration();
-      const isFit = table?.chapters.length === sections.length && table.chapters.every((c, i) => c.path === sections[i]!.path);
+      const isFit = table?.of === voice?.key && table?.chapters.length === sections.length && table.chapters.every((c, i) => c.path === sections[i]!.path);
       if (!isFit) {
         const { signal } = new AbortController();
         let chapters = keptChapters(found);
@@ -391,13 +411,24 @@ export function createReading(deps: ReadingDeps): Reading {
         for (const { title, href, place } of tocOf(engine, sections.length)) {
           toc.push({ title, place: href.includes('#') ? ((await placeOf(href)) ?? place) : place });
         }
-        const smils = engine.sections.flatMap((s) => (s.mediaOverlay ? [s.mediaOverlay.href] : []));
-        table = await buildNarration({ files, chapters, smils, toc, signal });
+        if (voice) {
+          const sounds = await voice.sounds();
+          const texts: Array<ChapterText | null> = [];
+          for (const { path, units } of chapters) {
+            await idle();
+            texts.push(units ? await chapterBody(files, path).then(plainText, orNone) : null);
+          }
+          table = pairedTable({ chapters, texts, sounds, toc, of: voice.key });
+          if (!table) throw new UnreadableError('other');
+        } else {
+          const smils = engine.sections.flatMap((s) => (s.mediaOverlay ? [s.mediaOverlay.href] : []));
+          table = await buildNarration({ files, chapters, smils, toc, signal });
+        }
         if (table) await files.rememberNarration(table);
         tellLength(book, chapters);
       }
       if (!table) throw new UnreadableError('silent');
-      return new Narration(book.epub!.fileId, table);
+      return new Narration(book.epub!.fileId, voice ? withLengths(table, voice.parts()) : table);
     } catch (err) {
       if (err instanceof UnreadableError) throw err;
       throw new UnreadableError(err instanceof NotOnDeviceError ? 'offline' : 'damaged');
@@ -438,7 +469,7 @@ export function createReading(deps: ReadingDeps): Reading {
     try {
       const key = `${bookId} ${keyOf(bookId)}`;
       if (said?.key !== key) {
-        const mine = open?.bookId === bookId && partsKeyOf(open.found.book) === keyOf(bookId) ? open.found.files : null;
+        const mine = open?.bookId === bookId && partsKeyOf(open.found.book) === versionOf(bookId) ? open.found.files : null;
         const files = mine ?? openEbookFiles({ local: deps.local, reader: readerOf(book.epub.fileId), now: deps.now }, { id: bookId, key: partsKeyOf(book) });
         said = { key, files: Promise.resolve(files), bodies: new Map() };
       }
@@ -476,7 +507,7 @@ export function createReading(deps: ReadingDeps): Reading {
       return sizeOfTexts({ local: deps.local, reader: readerOf(book.epub.fileId) }, { id: bookId, key: partsKeyOf(book) });
     },
     isOpen: (bookId) => open?.bookId === bookId,
-    showsOlder: (bookId) => open?.bookId === bookId && (open.found.files.isOld || partsKeyOf(open.found.book) !== keyOf(bookId)),
+    showsOlder: (bookId) => open?.bookId === bookId && (open.found.files.isOld || partsKeyOf(open.found.book) !== versionOf(bookId)),
     partsOf: (bookId) => heard(bookId)?.parts ?? (open?.bookId === bookId ? open.parts() : undefined),
     woke() {
       open?.place.woke();
@@ -499,6 +530,12 @@ export function createReading(deps: ReadingDeps): Reading {
     close: () => open?.close(),
   };
 }
+
+/** A damaged chapter has no words. Without a connection it can be tried again. */
+const orNone = (err: unknown): null => {
+  if (err instanceof NotOnDeviceError) throw err;
+  return null;
+};
 
 /** A book's EPUB, opened. */
 interface Found {

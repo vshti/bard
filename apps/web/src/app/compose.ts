@@ -88,6 +88,7 @@ import {
   settledProblems,
   upNext as upNextList,
   bookEdges,
+  pairedBooks,
   readingsBefore,
   resetDone,
   bookSounds,
@@ -134,6 +135,9 @@ import { dropUpNext, NOTHING_NEXT } from '../core/library/upNext';
 import { createKeepCurrent } from './keepCurrent';
 import { EdgeStore } from '../core/sync/edgeStore';
 import { edgesOf, NO_EDGES } from '../core/library/edges';
+import { PairStore } from '../core/sync/pairStore';
+import { NO_PAIRS, type AllPairs } from '../core/pairing/pairs';
+import { createPairing } from './pairing';
 import { SoundStore } from '../core/sync/soundStore';
 import type { Effects } from '../core/library/bookSound';
 import { createBookSound } from './bookSound';
@@ -318,6 +322,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     local,
     reading: () => ctx.reading,
     byHand: (bookId, what) => keepCurrent.byHand(bookId, what),
+    paired: pairedBooks,
   });
   replaceDisposer('ebookDownloads', () => downloads.stopAll());
   const keepCurrent = createKeepCurrent({
@@ -364,6 +369,10 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const edges = new EdgeStore({ remote, local, now: deps.now });
   bookEdges.set(NO_EDGES);
   replaceDisposer('edges', edges.watch((all) => bookEdges.set(all)));
+  const pairStore = new PairStore({ remote, local, now: deps.now });
+  let pairs: AllPairs = NO_PAIRS;
+  pairedBooks.set(new Map());
+  replaceDisposer('pairs', pairStore.watch((all) => (pairs = all)));
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -377,7 +386,18 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       if (!book) return [];
       if (book.epub) {
         const audio = ctx.reading.heard(bookId)?.table.audio ?? [];
-        return (platform.narrationSources ?? narrationSources)(book.epub, audio);
+        const sources = (platform.narrationSources ?? narrationSources)(book.epub, audio);
+        // The files of an audiobook that is its voice, which can be here.
+        const voice = get(library).books[books.voiceOf(bookId) ?? ''];
+        if (!voice) return sources;
+        const here = get(downloadedIds).has(voice.id) ? (platform.sourcesFor ?? sourcesFor)(voice, true) : [];
+        const entry = get(indexEntries)[voice.id];
+        return sources.map((source, i) => {
+          const fileId = audio[i]!.fileId!;
+          const uneven = entry?.parts.find((p) => p.fileId === fileId)?.uneven;
+          const url = downloads.hasPart(voice.id, fileId) ? here.find((s) => s.fileId === fileId)?.url : undefined;
+          return { ...source, ...(url ? { url } : {}), ...(isUneven(uneven) ? { uneven } : {}) };
+        });
       }
       const sources = platform.sourcesFor ?? sourcesFor;
       const streamed = sources(book, false);
@@ -428,7 +448,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
-  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onCover: tellPlayer, pairs: () => pairs });
   const showBackgrounds = (): void => bookBackgrounds.set(backgroundsOf(edits.all()));
   bookBackgrounds.set({});
   replaceDisposer(
@@ -484,7 +504,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     scribe: platform.scribe,
     ebookOf: (bookId) => {
       const { books } = get(library);
-      const ebook = books[bookId] && Object.values(books).find((b) => isEbook(b) && isSameTitle(b.title, books[bookId]!.title));
+      const own = books[pairing.ebookFor(bookId) ?? ''];
+      const ebook = own ?? (books[bookId] && Object.values(books).find((b) => isEbook(b) && isSameTitle(b.title, books[bookId]!.title)));
       if (!ebook) return null;
       return {
         name: ebook.title,
@@ -498,6 +519,41 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     },
   });
   replaceDisposer('spoken', spoken.stop);
+  const pairing = createPairing({
+    store: pairStore,
+    books,
+    library,
+    progress: progressByBook,
+    spoken,
+    reading: () => ctx.reading,
+    sync,
+    entryOf: async (book) => {
+      const entry = await index.ensure(books.rawBook(book.id) ?? book);
+      books.addEntry(entry);
+      return entry;
+    },
+    hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+    current: () => {
+      const st = get(controllerState);
+      return st?.bookId ? { bookId: st.bookId, playing: st.playing || ctx.handover?.isReady() === false } : null;
+    },
+    rest: async () => {
+      await controller.pausePlaying();
+      await controller.savesDone();
+    },
+    open: (book) => ctx.openBook(book),
+    onPaired: (ebook, audiobook) => {
+      if (downloads.isDownloaded(audiobook.id)) void downloads.download(ebook, { narration: true, byItself: true }).catch(() => {});
+      if (get(upNextList).books[audiobook.id]) void upNext.change((all, now) => dropUpNext(all, [audiobook.id], now)).catch(() => {});
+    },
+  });
+  replaceDisposer('pairing', pairing.stop);
+  /** A place that waits for its audiobook to stop. */
+  let played = false;
+  replaceDisposer('pairing-rest', controller.state.subscribe((s) => {
+    if (played && !s.playing) pairing.soon();
+    played = s.playing;
+  }));
   // Plan 1.1 Task 3: a flush that records a conflict for the open book
   // pauses it and raises the (modal) prompt right away.
   replaceDisposer(
@@ -547,7 +603,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
         // Undo of a reset only brings back when it was finished.
         const undone = get(resetDone);
         const isBack = undone?.bookId === c.record.bookId && undone.finished && undone.place.bookPositionMs === c.record.bookPositionMs;
-        if (isNewlyFinished && isOurs && !isBack) stats.finished(c.record.bookId);
+        if (isNewlyFinished && isOurs && !isBack && !pairing.isCarrying(c.record.bookId)) stats.finished(c.record.bookId);
         // It shows there no more; gone for good, it doesn't come back when it is begun anew.
         if (isNewlyFinished && get(upNextList).books[c.record.bookId]) void upNext.change((all, now) => dropUpNext(all, [c.record.bookId], now)).catch(() => {});
         progressByBook.update((m) => ({ ...m, [c.record.bookId]: c.record }));
@@ -676,6 +732,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       },
       onClosed: () => downloads.renew(),
       onHeld: () => ctx.handover?.pageHeld(),
+      voiceOf: (bookId) => pairing.voiceOf(bookId),
       onNarration: (bookId, { parts, chapters }) => books.setNarration(bookId, { parts: parts.parts, chapters }),
     }),
     fonts: createOwnFonts({ local, remote, mayAsk: () => auth.state() === 'signed-in' && navigator.onLine !== false }),
@@ -749,14 +806,15 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     keepCurrent,
     sound,
     edges,
+    pairing,
     books,
     loadEdits,
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), pairStore.sync(), upNext.sync(), readings.sync(), stats.sync()]);
       // Large texts can take a while, and nothing else waits for them.
-      void spoken.sync();
+      void spoken.sync().then(pairing.soon);
       books.retryCovers();
       showBackgrounds();
     },
@@ -1221,6 +1279,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   await ctx.edges.load().catch((err: unknown) => console.warn('bard: could not read the openings and credits:', err));
+  await ctx.pairing.load().catch((err: unknown) => console.warn('bard: could not read which books are paired:', err));
   void ctx.explain?.load();
   void ctx.seriesBooks?.load().catch(() => {}); // asked again
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));

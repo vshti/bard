@@ -4,7 +4,7 @@
   import { isEbook, type Book } from '../../../core/types';
   import Icon from '../../icons/Icon.svelte';
   import { formatBytes } from '../../libraryView';
-  import { downloadStates, downloadedIds, getAppContext, indexEntries, platformHas, progressByBook } from '../../stores/app';
+  import { downloadStates, downloadedIds, getAppContext, indexEntries, pairedBooks, platformHas, progressByBook } from '../../stores/app';
 
   let {
     book,
@@ -29,7 +29,7 @@
   const isHere = $derived($downloadedIds.has(book.id));
   const download = $derived($downloadStates[book.id]);
   const isComing = $derived(download?.state === 'downloading');
-  const hasChoice = $derived(isHere || (isEbook(book) && !!ebook?.narrated && $platformHas.ebookSound));
+  const hasChoice = $derived(isHere || (isEbook(book) && !!ebook?.narrated && ($platformHas.ebookSound || $pairedBooks.has(book.id))));
   const bytes = $derived(isEbook(book) ? 0 : book.parts.reduce((sum, p) => sum + p.size, 0));
   const downloadText = $derived.by(() => {
     if (download?.state === 'downloading') return download.bytesTotal > 0 ? `${Math.floor((download.bytesDone / download.bytesTotal) * 100)}%` : 'Downloading';

@@ -127,6 +127,8 @@ export interface Spoken {
   before: Readable<{ bookId: string; heardAt: number; bookMs: number } | null>;
   /** From this device or from Drive. Null: there is none. Rejects without a connection. */
   textOf(bookId: string): Promise<Written | null>;
+  /** The same as it is stored, if it is of the book's files as they are now and there is all of it. */
+  wholeOf(bookId: string): Promise<Transcript | null>;
   /** For Explain. The same one for the same text. */
   asBook(bookId: string, text: SpokenText): BookToTell;
   sync(): Promise<void>;
@@ -594,6 +596,11 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     async textOf(bookId) {
       const text = await load(bookId);
       return text && writtenOf(text);
+    },
+    async wholeOf(bookId) {
+      const files = filesOf(bookOf(bookId));
+      const text = await load(bookId);
+      return text && isWhole(text, files) ? fitted(text, files) : null;
     },
     asBook(bookId, text) {
       let it = asBooks.get(text);
