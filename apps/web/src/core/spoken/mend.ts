@@ -1,0 +1,181 @@
+/**
+ * Puts the ebook's own words where the audiobook says the same. What was added, left out or said in another way stays as it
+ * was heard: a dramatized book is not its ebook word for word.
+ */
+
+/** Words as they stand in the book, in its order: with capitals, and with the marks around them. */
+export interface BookWords {
+  words: string[];
+  /** The same as they are compared. */
+  bare: string[];
+  /** Where a row of words stands, if it stands there only once. */
+  places: Map<string, number>;
+}
+
+/** So many words in a row tell a place in a book. */
+const ROW = 5;
+/** Between two places that are sure, no more words are compared one by one. */
+const MOST_BETWEEN = 600;
+/** What may be one and the same said and misheard. */
+const MOST_MISHEARD = 5;
+/** 0: nothing alike, 1: the same. */
+const ALIKE = 0.6;
+
+/** A dash between two words is where one ends. */
+const wordsIn = (text: string): string[] => text.replace(/([—–]+|\.\.\.|…)(?=[\p{L}\p{N}])/gu, '$1 ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+const bareOf = (word: string): string => word.toLowerCase().normalize('NFD').replace(/[^\p{L}\p{N}]/gu, '');
+
+export function bookWords(text: string): BookWords {
+  const words = wordsIn(text);
+  const bare = words.map(bareOf);
+  const places = new Map<string, number>();
+  for (let i = 0; i + ROW <= bare.length; i++) {
+    const row = bare.slice(i, i + ROW).join(' ');
+    places.set(row, places.has(row) ? -1 : i);
+  }
+  return { words, bare, places };
+}
+
+/** Letters that sound alike become one. */
+const soundOf = (word: string): string =>
+  word
+    .replace(/ph/g, 'f')
+    .replace(/[sc]h/g, 's')
+    .replace(/ck|[cqx]/g, 'k')
+    .replace(/z/g, 's')
+    .replace(/[jy]/g, 'i')
+    .replace(/w/g, 'v')
+    .replace(/h/g, '')
+    .replace(/(.)\1+/g, '$1');
+const VOWEL = /[aeiou]/;
+
+/** How much two words, or a few without the spaces, sound the same. */
+export function alike(a: string, b: string): number {
+  const [x, y] = [soundOf(a), soundOf(b)];
+  if (x === y) return 1;
+  if (!x || !y) return 0;
+  let row = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= y.length; j++) {
+      const [p, q] = [x[i - 1]!, y[j - 1]!];
+      const other = p === q ? 0 : VOWEL.test(p) && VOWEL.test(q) ? 0.4 : 1;
+      next.push(Math.min(row[j - 1]! + other, row[j]! + (VOWEL.test(p) ? 0.6 : 1), next[j - 1]! + (VOWEL.test(q) ? 0.6 : 1)));
+    }
+    row = next;
+  }
+  return 1 - row[y.length]! / Math.max(x.length, y.length);
+}
+
+/** Of pairs in the order of `i`, the most whose `j` grows too. */
+function rising(pairs: Array<[i: number, j: number]>): Array<[i: number, j: number]> {
+  const ends: number[] = [];
+  const before: number[] = [];
+  pairs.forEach(([, j], k) => {
+    let [lo, hi] = [0, ends.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pairs[ends[mid]!]![1] < j) lo = mid + 1;
+      else hi = mid;
+    }
+    before[k] = lo ? ends[lo - 1]! : -1;
+    ends[lo] = k;
+  });
+  const out: Array<[number, number]> = [];
+  for (let k = ends.at(-1) ?? -1; k >= 0; k = before[k]!) out.push(pairs[k]!);
+  return out.reverse();
+}
+
+/** The equal words between two places, as many as there can be in order. */
+function between(a: string[], b: string[], a0: number, a1: number, b0: number, b1: number, into: Int32Array): void {
+  const [n, m] = [a1 - a0, b1 - b0];
+  if (!n || !m || n > MOST_BETWEEN || m > MOST_BETWEEN) return;
+  const wide = m + 1;
+  const best = new Uint16Array((n + 1) * wide);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) {
+      const at = i * wide + j;
+      best[at] = a[a0 + i] === b[b0 + j] ? best[at + wide + 1]! + 1 : Math.max(best[at + wide]!, best[at + 1]!);
+    }
+  for (let i = 0, j = 0; i < n && j < m; ) {
+    if (a[a0 + i] === b[b0 + j]) into[a0 + i++] = b0 + j++;
+    else if (best[(i + 1) * wide + j]! >= best[i * wide + j + 1]!) i++;
+    else j++;
+  }
+}
+
+/** For each word that was heard, the place of the same one in the book, or -1. */
+export function matched(heard: string[], { bare, places }: BookWords): Int32Array {
+  const at = new Int32Array(heard.length).fill(-1);
+  const pairs: Array<[number, number]> = [];
+  for (let i = 0; i + ROW <= heard.length; i++) {
+    const j = places.get(heard.slice(i, i + ROW).join(' ')) ?? -1;
+    if (j >= 0) pairs.push([i, j]);
+  }
+  for (const [i, j] of rising(pairs)) for (let k = 0; k < ROW; k++) at[i + k] = j + k;
+  // Now from both ends of each, and what lies between them.
+  let [lastI, lastJ] = [-1, -1];
+  for (let i = 0; i <= heard.length; i++) {
+    if (i < heard.length && at[i]! < 0) continue;
+    const isEnd = i === heard.length;
+    const isStart = lastI < 0;
+    if (isStart && isEnd) return at;
+    let [i0, i1] = [lastI + 1, i];
+    let j0 = lastJ + 1;
+    let j1 = isEnd ? Math.min(bare.length, j0 + (i1 - i0) * 2) : at[i]!;
+    if (isStart) j0 = Math.max(0, j1 - (i1 - i0) * 2);
+    while (!isStart && i0 < i1 && j0 < j1 && heard[i0] === bare[j0]) at[i0++] = j0++;
+    while (!isEnd && i1 > i0 && j1 > j0 && heard[i1 - 1] === bare[j1 - 1]) at[--i1] = --j1;
+    between(heard, bare, i0, i1, j0, j1, at);
+    [lastI, lastJ] = [i, isEnd ? lastJ : at[i]!];
+  }
+  return at;
+}
+
+export interface Mended {
+  /** As many as there were. */
+  lines: string[];
+  /** So many of the words that were heard are in the book too, 0 to 1. */
+  fits: number;
+}
+
+/** The lines again, with the book's words. */
+export function mend(lines: string[], book: BookWords): Mended {
+  const heard: string[] = [];
+  const bare: string[] = [];
+  const lineOf: number[] = [];
+  lines.forEach((line, l) =>
+    wordsIn(line).forEach((word) => {
+      heard.push(word);
+      bare.push(bareOf(word));
+      lineOf.push(l);
+    }),
+  );
+  const at = matched(bare, book);
+  /** The words of a line: each takes the place of one that was heard, or of more. */
+  // One small word alone can stand in both by chance.
+  const isIn = (i: number): boolean => at[i]! >= 0 && ((i > 0 && at[i - 1] === at[i]! - 1) || (i + 1 < at.length && at[i + 1] === at[i]! + 1));
+  const said: Array<string[] | null> = heard.map((word, i) => [isIn(i) ? book.words[at[i]!]! : word]);
+  for (let i = 0; i < heard.length; ) {
+    if (at[i]! >= 0) {
+      i++;
+      continue;
+    }
+    let end = i;
+    while (end < heard.length && at[end]! < 0) end++;
+    const [from, to] = [i ? at[i - 1]! + 1 : -1, end < heard.length ? at[end]! : -1];
+    const [n, m] = [end - i, to - from];
+    if (from >= 0 && to >= 0 && m > 0 && n <= MOST_MISHEARD && m <= MOST_MISHEARD) {
+      const [mine, its] = [bare.slice(i, end).join(''), book.bare.slice(from, to).join('')];
+      if (alike(mine, its) >= ALIKE) {
+        // One for one as far as it goes; the last takes the rest.
+        for (let k = 0; k < n; k++) said[i + k] = k < m ? book.words.slice(from + k, k === n - 1 ? to : from + k + 1) : null;
+      }
+    }
+    i = end;
+  }
+  const out: string[][] = lines.map(() => []);
+  said.forEach((words, i) => words && out[lineOf[i]!]!.push(...words));
+  const count = at.reduce((sum, j) => sum + (j >= 0 ? 1 : 0), 0);
+  return { lines: out.map((words, l) => (words.length ? words.join(' ') : lines[l]!)), fits: heard.length ? count / heard.length : 0 };
+}
