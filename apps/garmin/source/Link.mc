@@ -2,7 +2,7 @@ import Toybox.Application.Storage;
 import Toybox.Communications;
 import Toybox.Cryptography;
 import Toybox.Lang;
-import Toybox.Math;
+import Toybox.PersistedContent;
 import Toybox.System;
 import Toybox.WatchUi;
 
