@@ -23,6 +23,7 @@
   import CoverArt from '../components/CoverArt.svelte';
   import { bookBackdrop } from '../bookBackdrop.svelte';
   import EdgesPanel from '../components/player/EdgesPanel.svelte';
+  import RestSizePanel from '../components/player/RestSizePanel.svelte';
   import BackgroundPanel from '../components/player/BackgroundPanel.svelte';
   import PlayerBackdrop from '../components/player/PlayerBackdrop.svelte';
   import AudioWave from '../components/player/AudioWave.svelte';
@@ -35,7 +36,7 @@
   import Icon from '../icons/Icon.svelte';
   import MapsPanel from '../components/player/MapsPanel.svelte';
   import { isWide, mapsOpen, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
-  import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, tapHintCount, textBeside } from '../stores/playerPrefs';
+  import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, restSize, tapHintCount, textBeside } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get, readable } from 'svelte/store';
   import { isEbook } from '../../core/types';
@@ -134,7 +135,8 @@
 
   const shown = $derived(!hasBook || $eInk || controlsShown($controlsMode, idleVis));
   /** Resting: wide screens use `resting`, the phone scene uses `rest` (Task 8). */
-  const resting = $derived(!shown);
+  // While its size is chosen, the player shows what it will be.
+  const resting = $derived(!shown || (hasBook && !$eInk && sheet === 'size'));
 
   // Plan 1.3 Task 8: the "tap to show controls" hint shows while the user has
   // opened the player fewer than three times. The count increments once per
@@ -174,7 +176,7 @@
 
   // The sidebar fades with the controls, but only on the player route.
   $effect(() => {
-    playerChromeHidden.set($isWide && !shown);
+    playerChromeHidden.set($isWide && resting);
     return () => playerChromeHidden.set(false);
   });
 
@@ -259,6 +261,7 @@
   let playerEl = $state<HTMLElement | null>(null);
   let sceneEl = $state<HTMLElement | null>(null);
   let coverEl = $state<HTMLElement | null>(null);
+  let mainEl = $state<HTMLElement | null>(null);
   /** Where things are, measured once per movement: the scene's way, and the cover's two places. */
   let distance = 0;
   let cover: { own: DOMRect; small: DOMRect } | null = null;
@@ -266,6 +269,59 @@
   // The page may be scrolled, and stays so: the player's own box is where the window is.
   onMount(() => {
     if (playerEl) playerEl.style.top = `${window.scrollY}px`;
+  });
+
+  // ---- larger without the controls: wide screens (a phone's is in the styles)
+
+  const grows = $derived(opened && resting && $isWide && !$eInk && $restSize > 0);
+  /** What stays free around it, and below the buttons that stay in `hide` mode. */
+  const EDGE = 24;
+  const BELOW_TOP = 60;
+
+  /**
+   * Cover, text, title and chapter grow as one, around their middle, which goes to the middle of the window.
+   * They are scaled and not laid out anew: the lines break the same, and nothing else moves.
+   */
+  function grow(): void {
+    const main = mainEl;
+    const wrap = coverEl;
+    if (!main || !wrap) return;
+    const info = main.querySelector<HTMLElement>('.focus-info');
+    const rows = [...main.querySelectorAll<HTMLElement>(':scope > :is(.player-title, .player-author)'), ...(info ? [info] : [])];
+    if (!grows || !info) {
+      for (const el of [wrap, ...rows]) el.style.translate = el.style.scale = '';
+      return;
+    }
+    const topOf = (el: HTMLElement): number => el.offsetTop + (el === info ? (el.offsetParent as HTMLElement).offsetTop : 0);
+    const wheel = wrap.querySelector<HTMLElement>('.wheel');
+    const text = wheel ? wheel.offsetLeft + wheel.offsetWidth - wrap.offsetWidth : 0;
+    const top = wrap.offsetTop;
+    const height = topOf(info) + info.offsetHeight - top;
+    const room = (maps ? main.clientWidth : window.innerWidth) - 2 * EDGE;
+    const from = $controlsMode === 'hide' ? BELOW_TOP : EDGE;
+    const to = main.clientHeight - EDGE;
+    const part = $restSize / 100;
+    const most = Math.max(1, Math.min(room / (wrap.offsetWidth + text), (to - from) / height));
+    const by = 1 + (most - 1) * part;
+    const middle = top + height / 2;
+    const newMiddle = middle + ((from + to) / 2 - middle) * part;
+    for (const el of [wrap, ...rows]) {
+      const own = topOf(el) + el.offsetHeight / 2;
+      const x = el === wrap ? (-text / 2) * by : 0;
+      el.style.translate = `${x.toFixed(2)}px ${(newMiddle + (own - middle) * by - own).toFixed(2)}px`;
+      el.style.scale = (el === wrap ? by : Math.max(1, Math.min(by, room / el.offsetWidth))).toFixed(4);
+    }
+  }
+  // Before the way to the small player is measured, which starts at the usual size.
+  $effect(() => {
+    void [grows, $restSize, $controlsMode, beside, coverShape, maps, author, book?.title, chapterLine];
+    grow();
+  });
+  $effect(() => {
+    if (!grows || !mainEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(grow);
+    for (const el of [mainEl, ...mainEl.querySelectorAll('.player-cover-wrap, .wheel, .player-title, .focus-info')]) observer.observe(el);
+    return () => observer.disconnect();
   });
 
   function measure(): void {
@@ -500,6 +556,7 @@
     maps && $isWide ? 'with-maps' : '',
     beside ? 'with-text' : '',
   ].join(' ')}
+  style:--rest-size={$restSize / 100}
   tabindex="-1"
   bind:this={playerEl}
   onpointerdown={pressed}
@@ -523,7 +580,7 @@
         {/if}
 
         <div class="player-grid">
-          <section class="player-main">
+          <section class="player-main" bind:this={mainEl}>
             <header class={['player-top', resting ? 'ctl-hidden' : ''].join(' ')}>
               {@render collapseButton()}
               {#if canRead && book}
@@ -616,9 +673,14 @@
           playerControls
           onEdges={isEbook(book) ? undefined : () => playerSheet.set('edges')}
           onBackground={$eInk ? undefined : () => playerSheet.set('background')}
+          onSize={$eInk ? undefined : () => playerSheet.set('size')}
           onClose={closeSheet}
         />
       {/if}
+    </PlayerMenu>
+
+    <PlayerMenu open={sheet === 'size'} anchor={moreBtnEl} title="Size without controls" clear onClose={closeSheet}>
+      <RestSizePanel />
     </PlayerMenu>
 
     <PlayerMenu open={sheet === 'background'} anchor={moreBtnEl} title="Player background" clear onClose={closeSheet}>

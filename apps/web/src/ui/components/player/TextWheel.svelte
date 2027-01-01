@@ -42,6 +42,8 @@
   let box = $state<HTMLElement | null>(null);
   let width = $state(0);
   let height = $state(0);
+  /** Of a hundred letters' height: larger letters break the lines elsewhere. */
+  let letters = $state(0);
   /** The letters are here only after a while, and each has its own width. */
   let fonts = $state(0);
   onMount(() => {
@@ -105,7 +107,7 @@
   });
 
   const rows = $derived.by(() => {
-    void fonts;
+    void [fonts, letters];
     if (!source || !box || width < 40) return null;
     const style = getComputedStyle(box);
     const pen = document.createElement('canvas').getContext('2d');
@@ -176,7 +178,7 @@
     const near = Math.min(1, far);
     const moved = `transform: translateY(${(off * height).toFixed(2)}px) scale(${(1 - 0.1 * near).toFixed(4)})`;
     if ($eInk) return `${moved}; visibility: ${far > 2 ? 'hidden' : 'visible'}`;
-    const light = far < 1 ? 1 - 0.28 * far : Math.max(0, 0.72 - 0.14 * (far - 1) - Math.max(0, far - 2) * 0.44);
+    const light = far < 1 ? 1 - 0.6 * far : Math.max(0, 0.4 - 0.18 * (far - 1) - Math.max(0, far - 2) * 0.04);
     return `${moved}; opacity: ${light.toFixed(3)}`;
   }
 
@@ -280,7 +282,7 @@
 <div class={['wheel', { looks }]} role="group" aria-label="Text of the book" data-no-drag {@attach turnable}>
   <div class="wheel-rows" bind:this={box} bind:clientWidth={width}>
     <!-- As high as a row, which the style decides. -->
-    <span class="wheel-size" aria-hidden="true" bind:clientHeight={height}></span>
+    <span class="wheel-size" aria-hidden="true" bind:clientHeight={height} bind:clientWidth={letters}></span>
     {#each shown as row (row.at)}
       <p class={['wheel-row', { now: row.at === Math.round(at.current) }]} data-at={row.at} style={place(row)}>{row.text}</p>
     {/each}

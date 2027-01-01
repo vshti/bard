@@ -23,6 +23,7 @@ async function openBeside(page: Page): Promise<void> {
   await openBook(page, 'The Lantern Road');
   await playerSettled(page, 'open');
   await wakePhone(page);
+  await page.mouse.move(300, 300); // on a slow start they hide again before the click
   await page.getByRole('button', { name: 'Text beside the cover' }).click();
   await expect(middle(page)).toBeVisible();
   await page.waitForTimeout(800); // the cover goes to the left in 600 ms
@@ -49,9 +50,7 @@ test('the cover stands left of the text, with lines before and after, and it is 
   for (const other of seen.filter((l) => !l.isNow)) {
     expect(other.height).toBeLessThan(now.height);
     expect(other.height).toBeGreaterThan(now.height * 0.85);
-    expect(other.light).toBeLessThan(now.light * 0.8);
-    // Dimmer, but not so dim that it looks switched off.
-    expect(other.light).toBeGreaterThan(0.5);
+    expect(other.light).toBeLessThan(now.light * 0.5);
   }
   // Every line is whole.
   expect(await page.locator('.wheel-row').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).length)).toBe(0);
