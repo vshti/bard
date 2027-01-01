@@ -8,7 +8,8 @@
   import { plainText } from '../../../core/hardcover/details';
   import { isEbook, type Book } from '../../../core/types';
   import { bookBackdrop } from '../../bookBackdrop.svelte';
-  import { fileFacts, pathIn, placeText, relatedBooks, saidOf } from '../../bookFacts';
+  import { findPath } from '../../drivePath';
+  import { fileFacts, placeText, relatedBooks, saidOf } from '../../bookFacts';
   import { ownShape } from '../../coverLook';
   import { finishText } from '../../finishDay';
   import { statusName } from '../../hardcoverText';
@@ -105,23 +106,6 @@
     path = '';
     void findPath(asked).then((found) => void (id === asked && (path = found)));
   });
-  async function findPath(bookId: string): Promise<string> {
-    const ctx = getAppContext();
-    if (!ctx) return '';
-    try {
-      const { trees, old } = await ctx.scanner.cached(ctx.getRootIds());
-      const isOld = (treeId: string): boolean => old.includes(treeId);
-      // Of a folder that is gone, only where nothing else has the book.
-      for (const tree of [...trees.filter((t) => !isOld(t.id)), ...trees.filter((t) => isOld(t.id))]) {
-        const names = pathIn(tree, bookId);
-        if (names) return names.join(' / ');
-      }
-    } catch {
-      // It is left out then.
-    }
-    return '';
-  }
-
   let failed = $state(false);
   let isAgain = $state(false);
   $effect(() => {

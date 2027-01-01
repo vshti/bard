@@ -1,5 +1,6 @@
 <script lang="ts">
   /** Where the text stands in the player. It changes at once, so this stays open. */
+  import { isLow } from '../../stores/layout';
   import { textPlace, type TextPlace } from '../../stores/playerPrefs';
 
   const CHOICES: [TextPlace, string][] = [
@@ -18,6 +19,8 @@
     </label>
   {/each}
 </div>
-{#if $textPlace === 'auto'}
+{#if $isLow && $textPlace === 'under'}
+  <p class="sheet-note">This screen is too low for that now, so the text stands beside the cover.</p>
+{:else if $textPlace === 'auto'}
   <p class="sheet-note">Under the cover while the screen is upright, beside it while it is wide.</p>
 {/if}

@@ -37,13 +37,13 @@
       />
     </label>
   {/if}
-  <label class="vol-row vol-boost">
+  <label class="set-check vol-boost">
     <input type="checkbox" checked={$effectsNow.volumeBoost} onchange={(e) => choose({ volumeBoost: e.currentTarget.checked })} />
     <span>Boost quiet narration</span>
   </label>
-  <label class="vol-row vol-boost">
-    <input type="checkbox" checked={$effectsNow.calmLoud} onchange={(e) => choose({ calmLoud: e.currentTarget.checked })} />
-    <span>Calm loud scenes</span>
+  <label class="set-check vol-boost">
+    <input type="checkbox" aria-label="Calm loud scenes" aria-describedby="vol-calm" checked={$effectsNow.calmLoud} onchange={(e) => choose({ calmLoud: e.currentTarget.checked })} />
+    <span>Calm loud scenes<small id="vol-calm">Loud battles and music play quieter</small></span>
   </label>
-  <p class="sheet-note">Loud battles and music play quieter, speech stays as it is. Both switches are saved for this book only</p>
+  <p class="sheet-note">Both are saved for this book only</p>
 </div>

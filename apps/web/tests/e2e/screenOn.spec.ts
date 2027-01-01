@@ -213,7 +213,7 @@ for (const width of [360, 390, 1180, 1280]) {
       document.querySelector('[aria-label="Speed"] .tb-label')!.textContent = '1.25×';
     });
     const tools = page.locator('.tool-row .tb');
-    await expect(tools.locator('.tb-label')).toHaveText([/^1:\d\d:\d\d$/, '1.25×', 'Mark', /ilence$/, '100%', LABELS[phone ? 'phone' : 'desktop']]);
+    await expect(tools.locator('.tb-label')).toHaveText([/^1:\d\d:\d\d$/, '1.25×', 'Mark', /ilence$/, 'Volume', LABELS[phone ? 'phone' : 'desktop']]);
     const row = await boxOf(page.locator('.tool-row'));
     const boxes = await Promise.all((await tools.all()).map(boxOf));
     boxes.forEach((b, i) => {
