@@ -316,7 +316,7 @@ test('an unsaved edit sheet opened in the player outlives it', async ({ page }) 
 
 test('too low a window scrolls the scene, whose background goes along', async ({ page }) => {
   await libraryWithSmallPlayer(page);
-  await page.setViewportSize({ width: page.viewportSize()!.width, height: 380 });
+  await page.setViewportSize({ width: 390, height: 380 }); // wider, it all fits beside the cover (lowWindow.spec.ts)
   await openButton(page).click();
   await playerSettled(page, 'open');
   await wakePhone(page);

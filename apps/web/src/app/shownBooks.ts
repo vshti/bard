@@ -12,6 +12,7 @@
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
 import { applyToEntry, applyToLibrary, audioCoverId, coverOwner, editedCover, editsOfBook, type BookEdits } from '../core/library/edits';
+import { withFound, type AllFound } from '../core/library/foundChapters';
 import { hasOwnNames, type IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
 import { isEbook, type Book, type Library } from '../core/types';
@@ -50,6 +51,8 @@ export function createShownBooks(deps: {
   square?: (image: Blob) => Promise<Blob | null>;
   /** Resolves when nothing more important than the covers is under way. */
   ready: () => Promise<void>;
+  /** The chapters that were found in books without any. */
+  found?: () => AllFound;
   /** A cover came or went, other than those this device had all along. */
   onCover: (bookId: string) => void;
 }) {
@@ -84,9 +87,12 @@ export function createShownBooks(deps: {
   /** Plan 4.3: what an ebook has to play, once this device knows it. Not in its index entry, which all devices share. */
   const narrations = new Map<string, Pick<IndexEntry, 'parts' | 'chapters'>>();
 
+  /** With the chapters that were found in it, if it has none of its own. */
+  const named = (raw: IndexEntry): IndexEntry => withFound(raw, deps.found?.().books[raw.bookId]);
+
   function withEdits(found: IndexEntry, e: BookEdits | undefined): IndexEntry {
     const narration = found.ebook && narrations.get(found.bookId);
-    const raw = narration ? { ...found, ...narration } : found;
+    const raw = named(narration ? { ...found, ...narration } : found);
     if (!e) return raw;
     const entry = applyToEntry(raw, e, rawLibrary?.books[raw.bookId]?.title);
     if (e.series && 'value' in e.series && e.series.value) {
@@ -324,6 +330,10 @@ export function createShownBooks(deps: {
     },
     /** A raw entry as it shows, with the edits laid over. */
     shown: (raw: IndexEntry): IndexEntry => withEdits(raw, editsOf(raw.bookId)),
+    /** As it is without the edits, but with the chapters that were found. */
+    named,
+    /** Chapters were found, or taken away. */
+    foundChanged: showEntries,
     setTitles(raw: Record<string, KnownTitle>): void {
       rawTitles = raw;
       showTitles();

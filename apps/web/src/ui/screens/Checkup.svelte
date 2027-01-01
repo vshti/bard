@@ -6,6 +6,7 @@
   import { needsReading } from '../../core/library/index';
   import { isEbook, type Book } from '../../core/types';
   import { lengthText } from '../bookFacts';
+  import { findPath } from '../drivePath';
   import { whyOf } from '../hardcoverText';
   import Icon from '../icons/Icon.svelte';
   import { formatBytes } from '../libraryView';
@@ -66,6 +67,12 @@
     const entry = $indexEntries[book.id];
     return [entry?.meta.author, isEbook(book) ? 'Ebook' : lengthText(entry), files.length > 1 && `${files.length} files`, size > 0 && formatBytes(size)].filter(Boolean).join(' · ');
   };
+  /** Copies look the same: where each is in Drive tells them apart. */
+  let paths = $state.raw<Record<string, string>>({});
+  $effect(() => {
+    const ids = shown.doubles.flatMap((d) => d.books.map((b) => b.id));
+    void Promise.all(ids.map(async (id) => [id, await findPath(id)] as const)).then((found) => (paths = Object.fromEntries(found)));
+  });
   function holesText(holes: Hole[]): string {
     const numbers = numbersText(holes.map((h) => h.number));
     const titles = holes.flatMap((h) => (h.title ? [h.title] : []));
@@ -77,9 +84,9 @@
 {#snippet ignore(key: string, name: string)}
   <button class="ignore" aria-label={fine ? `Look at ${name} again` : `Ignore ${name}`} onclick={() => void settle(key, name)}>{fine ? 'Bring back' : 'Ignore'}</button>
 {/snippet}
-{#snippet names(book: Book, text: string)}
+{#snippet names(book: Book, text: string, where = '')}
   <CoverArt bookId={book.id} title={book.title} ebook={isEbook(book)} class="row-cover" />
-  <span class="row-text">{book.title}{#if text}<small>{text}</small>{/if}</span>
+  <span class="row-text">{book.title}{#if text}<small>{text}</small>{/if}{#if where}<small>{where}</small>{/if}</span>
 {/snippet}
 
 {#snippet lists(p: Problems)}
@@ -104,7 +111,7 @@
         {#each p.doubles as { key, books } (key)}
           <li class="series-row">
             <div class="copies">
-              {#each books as book (book.id)}<button class="look" onclick={() => showDetails(book.id)}>{@render names(book, about(book))}</button>{/each}
+              {#each books as book (book.id)}<button class="look" onclick={() => showDetails(book.id)}>{@render names(book, about(book), paths[book.id])}</button>{/each}
             </div>
             {@render ignore(key, books[0]!.title)}
           </li>

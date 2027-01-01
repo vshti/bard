@@ -154,6 +154,7 @@ describe('buttons', () => {
     render(BookMenu, { ...props, playerControls: true } as never);
     expect(screen.queryByRole('button', { name: 'Listen' })).toBeNull();
     expect(screen.getByText('Player controls')).toBeVisible();
+    expect(screen.getAllByRole('heading').map((h) => h.textContent)).toEqual(['Player', 'Book']);
   });
 });
 

@@ -54,10 +54,10 @@
     </button>
   {/if}
   {#if !isLocked}
-    <button class={[isFinished && 'on']} aria-pressed={isFinished} onclick={() => void ctx?.services.markFinished(book.id, !isFinished)}><Icon name="check" size={22} /><span>Finished</span></button>
+    <button class={[isFinished && 'on']} aria-pressed={isFinished || undefined} onclick={() => void ctx?.services.markFinished(book.id, !isFinished)}><Icon name="check" size={22} /><span>{isFinished ? 'Finished' : 'Mark finished'}</span></button>
   {/if}
   {#if ctx?.hardcover}
-    <button class={[status && 'on']} aria-label={`Reading status${status ? `: ${status}` : ''}`} aria-haspopup="dialog" onclick={onStatus}><Icon name="status" size={22} /><span>{status || 'Status'}</span></button>
+    <button class={[status && 'on']} aria-label={`Reading status${status ? `: ${status}` : ''}`} aria-haspopup="dialog" onclick={onStatus}><Icon name="status" size={22} /><span>{status || 'Status'}</span><small>Hardcover</small></button>
   {/if}
   {@render children?.()}
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { waits } from '../returnFocus';
   // Plan 1.3 Task 2: a position:fixed popover anchored to an element.
   import { tick } from 'svelte';
   import { openLayer } from '../openLayers';
@@ -67,7 +68,7 @@
       // Focus the first focusable element inside the panel.
       const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
       const items = panel ? [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)] : [];
-      items[0]?.focus();
+      (items.find((el) => !waits(el)) ?? items[0])?.focus();
     });
 
     const onResize = () => measure();

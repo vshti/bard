@@ -24,6 +24,11 @@ import { createStats, type HeardElsewhere } from './stats';
 import { createSayAgain } from './sayAgain';
 import { listenedAtOf } from '../core/sync/records';
 import { createSpoken } from './spoken';
+import type { EbookContents } from '../core/spoken/headings';
+import { createSpokenAsks } from './spokenAsks';
+import { createChapterFinder } from './chapterFinder';
+import { FoundStore } from '../core/sync/foundStore';
+import { NONE_FOUND } from '../core/library/foundChapters';
 import { chapterBody, plainText } from '../core/reading/bookText';
 import { isSameTitle } from '../core/spoken/ebook';
 import { createOwnFonts } from './ownFonts';
@@ -89,6 +94,7 @@ import {
   settledProblems,
   upNext as upNextList,
   bookEdges,
+  foundChapters,
   readingsBefore,
   resetDone,
   bookSounds,
@@ -226,6 +232,8 @@ export interface PlatformImpl {
   desktop?: Desktop;
   /** Only on Windows: writes down what is said in an audiobook. */
   scribe?: Scribe;
+  /** It does what other devices ask for: the text of an audiobook (`spokenAsks.ts`). */
+  answersAsks?: true;
   /** Gives the listener a file to keep, where they choose. False: they chose nothing. */
   saveFile: (name: string, file: Blob) => Promise<boolean>;
 }
@@ -374,6 +382,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   const edges = new EdgeStore({ remote, local, now: deps.now });
   bookEdges.set(NO_EDGES);
   replaceDisposer('edges', edges.watch((all) => bookEdges.set(all)));
+  const foundStore = new FoundStore({ remote, local, now: deps.now });
+  foundChapters.set(NONE_FOUND);
   const settingsSync = createSettingsSync({ remote, local, settings });
 
   const player: AppPlayer = deps.player ?? platform.createPlayer();
@@ -438,7 +448,17 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   };
   const openings = createOpenings();
   replaceDisposer('openings', openings.stop);
-  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onCover: tellPlayer });
+  const books = createShownBooks({ edits, covers, local, look: coverLook, square: platform.makesSquareCover ? undefined : squareCover, ready: openings.over, onCover: tellPlayer, found: () => get(foundChapters) });
+  replaceDisposer(
+    'found-chapters',
+    foundStore.watch((all) => {
+      foundChapters.set(all);
+      books.foundChanged();
+      const { currentBookId: bookId } = controller;
+      const [book, entry] = bookId === null ? [] : [get(library).books[bookId], get(indexEntries)[bookId]];
+      if (book && entry && !isEbook(book)) controller.renewChapters(book, entry);
+    }),
+  );
   const showBackgrounds = (): void => bookBackgrounds.set(backgroundsOf(edits.all()));
   bookBackgrounds.set({});
   replaceDisposer(
@@ -496,15 +516,46 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       const { books } = get(library);
       const ebook = books[bookId] && Object.values(books).find((b) => isEbook(b) && isSameTitle(b.title, books[bookId]!.title));
       if (!ebook) return null;
-      return {
-        name: ebook.title,
-        async text() {
-          const { files, chapters } = await ctx.reading.textOf(ebook.id);
-          const texts: string[] = [];
-          for (const { path, units } of get(chapters).list) if (units) texts.push(plainText(await chapterBody(files, path)).text);
-          return texts.join('\n');
-        },
+      const contents = async (): Promise<EbookContents> => {
+        const { files, chapters, toc } = await ctx.reading.textOf(ebook.id);
+        const texts: string[] = [];
+        const named: EbookContents['chapters'] = [];
+        let length = 0;
+        for (const [i, { path, units: count }] of get(chapters).list.entries()) {
+          if (!count) continue;
+          const { text, units } = plainText(await chapterBody(files, path));
+          for (const { title, place } of get(toc)) if (place.chapter === i) named.push({ title, at: length + Math.max(0, units.findIndex((unit) => unit >= place.unit)) });
+          texts.push(text);
+          length += text.length + 1;
+        }
+        return { text: texts.join('\n'), chapters: named };
       };
+      return { name: ebook.title, contents, text: async () => (await contents()).text };
+    },
+    onWhole: (bookId, heard) => void chapterFinder.heard(bookId, heard),
+  });
+  const spokenAsks = createSpokenAsks({
+    local,
+    remote,
+    hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
+    now: deps.now ?? (() => new Date()),
+    device,
+    library,
+    isWhole: async (bookId) => (await spoken.textOf(bookId).catch(() => null))?.whole === true,
+    // Only a PC does what others ask for, not every device that could write a text.
+    writer: platform.answersAsks ? spoken.writer : undefined,
+  });
+  replaceDisposer('spokenAsks', spokenAsks.stop);
+  const chapterFinder = createChapterFinder({
+    store: foundStore,
+    found: foundChapters,
+    entry: (bookId) => books.rawEntry(bookId),
+    entries: indexEntries,
+    isNamed: (bookId) => Object.values(edits.all()[bookId]?.chapters ?? {}).some((name) => 'value' in name),
+    textOf: (bookId) => spoken.wholeOf(bookId),
+    written: spoken.books,
+    send: () => {
+      if (auth.state() === 'signed-in') void foundStore.sync();
     },
   });
   replaceDisposer('spoken', spoken.stop);
@@ -720,6 +771,9 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     stats,
     sayAgain,
     spoken,
+    spokenAsks,
+    chapterFinder,
+    foundStore,
     extras: createExtras({ local, drive }),
     readPdf: platform.readPdf,
     backups: createBackups({
@@ -764,9 +818,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     syncEdits: async () => {
       if (auth.state() !== 'signed-in') return;
       await loadEdits().catch(() => {});
-      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), stats.sync()]);
+      await Promise.all([edits.sync(), hidden.sync(), settled.sync(), sounds.sync(), edges.sync(), upNext.sync(), readings.sync(), foundStore.sync(), stats.sync()]);
       // Large texts can take a while, and nothing else waits for them.
-      void spoken.sync();
+      void spoken.sync().then(() => {
+        void spokenAsks.sync();
+        if (platform.scribe) void chapterFinder.catchUp();
+      });
       books.retryCovers();
       showBackgrounds();
     },
@@ -1257,6 +1314,7 @@ export async function startAppWith(opts: StartAppOptions): Promise<AppContext> {
   await ctx.readings.load().catch((err: unknown) => console.warn('bard: could not read when books were read before:', err));
   await ctx.sound.load().catch((err: unknown) => console.warn('bard: could not read what books sound like:', err));
   await ctx.edges.load().catch((err: unknown) => console.warn('bard: could not read the openings and credits:', err));
+  await ctx.foundStore.load().catch((err: unknown) => console.warn('bard: could not read which chapters were found:', err));
   void ctx.explain?.load();
   void ctx.seriesBooks?.load().catch(() => {}); // asked again
   void ctx.hardcover?.load().catch((err: unknown) => console.warn('bard hardcover: could not read what is known:', err));

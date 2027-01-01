@@ -1264,6 +1264,27 @@ export class PlayerController {
   }
 
   /**
+   * The open book has other chapters now, in the same files: some were found in it, or taken away. Takes over those and
+   * nothing else. Ignored for any other book, and for other files.
+   */
+  renewChapters(book: Book, entry: IndexEntry): void {
+    const isSame = (parts: Array<{ fileId: string; durationMs: number }>): boolean =>
+      parts.length === entry.parts.length && parts.every((p, i) => p.fileId === entry.parts[i]!.fileId && p.durationMs === entry.parts[i]!.durationMs);
+    const { incoming } = this;
+    if (incoming?.book.id === book.id && isSame(incoming.entry.parts)) incoming.entry = { ...incoming.entry, chapters: entry.chapters };
+    if (this.bookId !== book.id || !this.timeline || !isSame(this.book.parts)) return;
+    this.setNames(book, entry);
+    this.timeline = new Timeline(entry.parts, entry.chapters);
+    this.chapters = entry.chapters;
+    // Not a change of the chapter: nothing is saved for it.
+    this.chapterIndex = this.timeline.chapterAt(this.currentBookMs).index;
+    // Its number was one of the old list. Where it ends stays.
+    if (this.sleep?.kind === 'endOfChapter') this.sleep = { kind: 'endOfChapter' };
+    this.publishMetadata();
+    this.pushState();
+  }
+
+  /**
    * Plan 1.2 Task 2: the "which position?" question for the open book. A
    * result for any other book (a late conflict, a stale re-check) is ignored.
    *
