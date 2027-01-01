@@ -41,6 +41,9 @@ it('leaves what is said in another way, or only there', () => {
   const mended = heard(lines);
   expect(mended[1]).toBe(lines[1]);
   expect(mended[2]).toContain('Teskarin sighed at that');
+  // A thought that is said aloud.
+  const thought = bookWords('The bell rang again at noon. She wanted to know where the boat had gone, and who had taken it. I want nothing else, she thought, and the words were hers.');
+  expect(mend(['The bell rang again at noon. I want to know where the boat had gone, and who has taken it.'], thought).lines).toEqual(['The bell rang again at noon. I want to know where the boat had gone, and who has taken it.']);
 });
 
 it('finds another book out', () => {

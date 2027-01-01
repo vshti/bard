@@ -1,5 +1,5 @@
 /** The demo's: it hears made-up words in any file, a minute of them in each half second. */
-import type { Scribe, ScribeTrouble } from '../platform/types';
+import type { EarName, Ears, Scribe, ScribeTrouble } from '../platform/types';
 
 /** What is "said" in a file of the demo. Every eighth of these is the first again, with another number. */
 const SAID = [
@@ -26,7 +26,7 @@ export const demoTranscript = (bookId: string, fileId: string, size: number): ob
 
 const PIECE_MS = 20_000;
 export class FakeScribe implements Scribe {
-  private hasModel = false;
+  private here = new Set<EarName>();
   private turn = 0;
   /** In real time, for a piece. */
   pace = 170;
@@ -35,17 +35,21 @@ export class FakeScribe implements Scribe {
     await new Promise((done) => setTimeout(done, ms));
     if (mine !== this.turn) throw 'stopped' satisfies ScribeTrouble;
   }
-  state = (): Promise<{ hasModel: boolean; modelBytes: number }> => Promise.resolve({ hasModel: this.hasModel, modelBytes: 488_140_948 });
-  async loadModel(came: (part: number) => void): Promise<void> {
+  state = (): Promise<Ears> =>
+    Promise.resolve({
+      card: 'NVIDIA GeForce RTX 5090',
+      ears: ([['card', 2_352_080_673, 2_400_000_000], ['processor', 514_555_811, 530_000_000], ['parakeet', 488_140_948, 670_000_000]] as const).map(([name, bytes, room]) => ({ name, bytes, room, isHere: this.here.has(name) })),
+    });
+  async loadModel(ear: EarName, came: (part: number) => void): Promise<void> {
     const mine = this.turn;
     for (let i = 1; i <= 5; i++) {
       await this.wait(mine, this.pace);
       came(i / 5);
     }
-    this.hasModel = true;
+    this.here.add(ear);
   }
-  removeModel(): Promise<void> {
-    this.hasModel = false;
+  removeModel(ear: EarName): Promise<void> {
+    this.here.delete(ear);
     return Promise.resolve();
   }
   async writeDown({ fromMs }: { fromMs: number }, heard: Parameters<Scribe['writeDown']>[1]): Promise<void> {

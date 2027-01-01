@@ -13,7 +13,7 @@ import { bookWords, Mender } from '../core/spoken/mend';
 import { SpokenText } from '../core/spoken/text';
 import type { AppDataStore } from '../core/sync/syncEngine';
 import { isEbook, type Book, type Library } from '../core/types';
-import type { KeyValueStore, Scribe, ScribeTrouble } from '../platform/types';
+import type { Ear, EarName, Ears, KeyValueStore, Scribe, ScribeTrouble } from '../platform/types';
 import type { BookToTell } from './explain';
 
 export type { SpokenHit, SpokenText } from '../core/spoken/text';
@@ -24,6 +24,8 @@ const LIST = 'spoken-list';
 const QUEUE = 'spoken-queue';
 /** The text of an ebook that was added for a book. Only here, and only until the book is written down. */
 const EBOOK = 'spoken-ebook/';
+/** Which one listens, once that was chosen. */
+const EAR = 'spoken-ear';
 const READ_LIMIT_MS = 60_000;
 const WRITE_LIMIT_MS = 120_000;
 /** While a book is written down. More often would only cost. */
@@ -73,7 +75,7 @@ export type WriterStep =
   /** The model could not be set up. Only asking again helps. */
   | { is: 'stuck' }
   /** It goes on by itself. */
-  | { is: 'waiting'; why: Extract<ScribeTrouble, 'offline' | 'signin' | 'full'> };
+  | { is: 'waiting'; why: Extract<ScribeTrouble, 'offline' | 'signin' | 'full' | 'card'> };
 
 export interface Writer {
   step: Readable<WriterStep>;
@@ -82,8 +84,10 @@ export interface Writer {
   all: Readable<boolean>;
   /** Until Bard is closed. */
   failed: Readable<Record<string, ScribeTrouble>>;
-  /** Null: not known yet. */
-  model: Readable<{ isHere: boolean; bytes: number } | null>;
+  /** What can listen on this PC, and which one does. Null: not known yet. */
+  ears: Readable<(Ears & { now: Ear }) | null>;
+  /** Goes on with this one; what is written stays. */
+  setEar(name: EarName): Promise<void>;
   add(bookId: string): Promise<void>;
   /** What is written of it stays. */
   drop(bookId: string): Promise<void>;
@@ -102,8 +106,8 @@ export interface Writer {
   strangers: Readable<ReadonlySet<string>>;
   /** When it is stuck or waits. */
   again(): void;
-  /** Everything stops, and the space is free again. */
-  removeModel(): Promise<void>;
+  /** The space is free again. Without the one that listens, everything stops. */
+  removeEar(name: EarName): Promise<void>;
 }
 
 /** The text of a book so far. */
@@ -291,17 +295,23 @@ export function createSpoken(deps: SpokenDeps): Spoken {
   const queue = writable<Queue>({ bookIds: [], all: false, without: [] });
   const step = writable<WriterStep>({ is: 'rest' });
   const failed = writable<Record<string, ScribeTrouble>>({});
-  const model = writable<{ isHere: boolean; bytes: number } | null>(null);
+  const ears = writable<(Ears & { now: Ear }) | null>(null);
+  let chosen: EarName | null = null;
+  const readEar = scribe ? local.get<EarName>(EAR).then((name) => void (chosen = name ?? null)).catch(() => {}) : Promise.resolve();
   const readQueue = scribe ? local.get<Queue>(QUEUE).then((q) => q && queue.set({ bookIds: q.bookIds ?? [], all: q.all === true, without: q.without ?? [] })).catch(() => {}) : Promise.resolve();
   const changeQueue = async (change: (q: Queue) => Queue): Promise<void> => {
     await readQueue;
     queue.update(change);
     await local.set(QUEUE, get(queue)).catch(() => {});
   };
-  const learnModel = async (): Promise<boolean> => {
-    const { hasModel, modelBytes } = await scribe!.state();
-    model.set({ isHere: hasModel, bytes: modelBytes });
-    return hasModel;
+  /** The one that was chosen; else one that is here already; else the best for this PC. */
+  const learnEars = async (): Promise<Ear> => {
+    await readEar;
+    const { ears: all, card } = await scribe!.state();
+    const can = all.filter((e) => e.name !== 'card' || card !== null);
+    const now = can.find((e) => e.name === chosen) ?? can.find((e) => e.isHere) ?? can[0]!;
+    ears.set({ ears: all, card, now });
+    return now;
   };
 
   /** Books whose text is whole, as far as this was looked up. */
@@ -363,16 +373,18 @@ export function createSpoken(deps: SpokenDeps): Spoken {
         const book = await nextBook();
         if (stopped || !book) break;
         try {
-          if (!(await learnModel())) {
+          let ear = await learnEars();
+          if (!ear.isHere) {
             step.set({ is: 'model', part: 0 });
-            await scribe.loadModel((part) => mine === turn && step.set({ is: 'model', part }));
-            if (!(await learnModel())) throw 'model' satisfies ScribeTrouble;
+            await scribe.loadModel(ear.name, (part) => mine === turn && step.set({ is: 'model', part }));
+            ear = await learnEars();
+            if (!ear.isHere) throw (mine === turn ? 'model' : 'stopped') satisfies ScribeTrouble;
           }
-          if (mine === turn) await write(book, () => mine === turn && !stopped);
+          if (mine === turn) await write(book, ear.name, () => mine === turn && !stopped);
         } catch (err) {
           const why = troubleOf(err);
           if (why === 'stopped' || mine !== turn) continue;
-          if (why === 'offline' || why === 'signin' || why === 'full') {
+          if (why === 'offline' || why === 'signin' || why === 'full' || why === 'card') {
             step.set({ is: 'waiting', why });
             again = setTimeout(() => void run(), AGAIN_MS);
             return;
@@ -397,7 +409,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     if (!stopped && get(queue).bookIds.some((id) => canBeHeard(bookOf(id)))) void run();
   }
 
-  async function write(book: Book, isWanted: () => boolean): Promise<void> {
+  async function write(book: Book, ear: EarName, isWanted: () => boolean): Promise<void> {
     const bookId = book.id;
     writing = bookId;
     const files = filesOf(book);
@@ -453,7 +465,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
           strangers.update((s) => new Set([...s, bookId]));
           return lines;
         };
-        await scribe!.writeDown({ fileId, ext, fromMs: part.toMs, names: help?.names ?? [] }, (piece: { toMs: number; words: Word[] }) => {
+        await scribe!.writeDown({ fileId, ext, fromMs: part.toMs, names: help?.names ?? [], ear }, (piece: { toMs: number; words: Word[] }) => {
           if (!isWanted()) return;
           const more = maker.hear(piece.words, piece.toMs);
           toMs = piece.toMs;
@@ -497,7 +509,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     queue: derived(queue, (q) => q.bookIds),
     all: derived(queue, (q) => q.all),
     failed: readonly(failed),
-    model: readonly(model),
+    ears: readonly(ears),
     async add(bookId) {
       failed.update(({ [bookId]: _, ...f }) => f);
       await changeQueue((q) => ({ ...q, bookIds: [...q.bookIds.filter((id) => id !== bookId), bookId], without: q.without.filter((id) => id !== bookId) }));
@@ -557,11 +569,19 @@ export function createSpoken(deps: SpokenDeps): Spoken {
       return there ? { name: there.name, isOwn: true } : null;
     },
     again: () => void run(),
-    async removeModel() {
-      await changeQueue((q) => ({ ...q, bookIds: [], all: false }));
-      restart();
-      await scribe.removeModel();
-      await learnModel();
+    async setEar(name) {
+      chosen = name;
+      await local.set(EAR, name).catch(() => {});
+      await learnEars();
+      if (get(step).is !== 'rest') restart();
+    },
+    async removeEar(name) {
+      if (name === get(ears)?.now.name) {
+        await changeQueue((q) => ({ ...q, bookIds: [], all: false }));
+        restart();
+      }
+      await scribe.removeModel(name);
+      await learnEars();
     },
   };
 
@@ -598,7 +618,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     writer,
     start() {
       if (!scribe) return;
-      void learnModel().catch(() => {});
+      void learnEars().catch(() => {});
       void run();
     },
     stop() {

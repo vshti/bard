@@ -9,7 +9,7 @@ import type { AppDataStore } from '../../src/core/sync/syncEngine';
 import type { Book, Library } from '../../src/core/types';
 import { makeEpub } from '../../src/dev/makeEpub';
 import { Kv } from '../fakes/kv';
-import type { Scribe, ScribeTrouble } from '../../src/platform/types';
+import type { EarName, Scribe, ScribeTrouble } from '../../src/platform/types';
 
 const book = (id: string, files: string[]): Book => ({ id, kind: 'file', title: id, seriesId: null, seriesIndex: null, sidecars: {}, parts: files.map((fileId) => ({ fileId, name: fileId, ext: 'mp3', size: 5 })) }) as unknown as Book;
 const books = { b: book('b', ['b1', 'b2']), c: book('c', ['c1']), ebook: { ...book('ebook', []), epub: { fileId: 'ebook', name: '', size: 1 } } as Book };
@@ -29,7 +29,9 @@ class Drive implements AppDataStore {
 }
 /** Says two sentences in each file, one in each piece; stops before a piece when it is told to. */
 class FakeScribe implements Scribe {
-  hasModel = false;
+  here = new Set<EarName>();
+  card: string | null = null;
+  with: EarName[] = [];
   wrote: Array<{ fileId: string; fromMs: number }> = [];
   trouble: Record<string, ScribeTrouble> = {};
   loadTrouble: ScribeTrouble | null = null;
@@ -42,17 +44,18 @@ class FakeScribe implements Scribe {
   constructor() {
     newest = this;
   }
-  state = async () => ({ hasModel: this.hasModel, modelBytes: 490 });
-  loadModel = vi.fn(async (came: (part: number) => void) => {
+  state = async () => ({ card: this.card, ears: (['card', 'processor', 'parakeet'] as const).map((name) => ({ name, bytes: 490, room: 600, isHere: this.here.has(name) })) });
+  loadModel = vi.fn(async (ear: EarName, came: (part: number) => void) => {
     came(0.5);
     if (this.loadTrouble) throw this.loadTrouble;
-    this.hasModel = true;
+    this.here.add(ear);
   });
-  removeModel = vi.fn(async () => void (this.hasModel = false));
-  async writeDown({ fileId, fromMs, names }: { fileId: string; fromMs: number; names: string[] }, heard: Parameters<Scribe['writeDown']>[1]): Promise<void> {
+  removeModel = vi.fn(async (ear: EarName) => void this.here.delete(ear));
+  async writeDown({ fileId, fromMs, names, ear }: Parameters<Scribe['writeDown']>[0], heard: Parameters<Scribe['writeDown']>[1]): Promise<void> {
     const mine = ++this.turn;
     this.wrote.push({ fileId, fromMs });
     this.names = names;
+    this.with.push(ear);
     if (this.trouble[fileId]) throw this.trouble[fileId];
     for (const [i, text] of (this.says[fileId] ?? []).entries()) heard({ toMs: (i + 1) * 20, words: text.split(' ').map((w, k) => [i * 20 + k, w, 90]) });
     if (this.says[fileId]) return;
@@ -282,4 +285,38 @@ it('leaves the text as it was heard when the ebook is of another book', async ()
   expect(get(pc.writer!.strangers).has('b')).toBe(true);
   expect(await said(pc, 'b')).toEqual(misheard);
   expect((await pc.textOf('b'))!.mended).toBe(false);
+});
+
+it('listens with the graphics card where there is one, with what is here already, or with what was chosen', async () => {
+  const first = new FakeScribe();
+  const plain = device({ scribe: first });
+  await plain.writer!.add('b');
+  await settled(plain);
+  expect(first.with).toEqual(['processor', 'processor']);
+
+  const scribe = new FakeScribe();
+  scribe.card = 'A card';
+  const local = new Kv();
+  const pc = device({ scribe, local });
+  await pc.writer!.add('c');
+  await settled(pc);
+  expect(scribe.with).toEqual(['card']);
+  expect(get(pc.writer!.ears)).toMatchObject({ card: 'A card', now: { name: 'card', isHere: true } });
+  await pc.writer!.setEar('parakeet');
+  expect(scribe.here.has('parakeet')).toBe(false); // it comes when it is needed
+  await pc.writer!.add('b');
+  await settled(pc);
+  expect(scribe.with.slice(1)).toEqual(['parakeet', 'parakeet']);
+  await pc.writer!.removeEar('card');
+  expect(get(pc.writer!.ears)!.now.name).toBe('parakeet');
+
+  const kept = new FakeScribe();
+  kept.card = 'A card';
+  kept.here.add('parakeet');
+  drive = new Drive();
+  const old = device({ scribe: kept });
+  await old.writer!.add('c');
+  await settled(old);
+  expect(kept.loadModel).not.toHaveBeenCalled();
+  expect(kept.with).toEqual(['parakeet']);
 });

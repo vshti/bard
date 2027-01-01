@@ -13,6 +13,8 @@ export interface BookWords {
   /** Where a row of words stands, if it stands there only once. */
   places: Map<string, number>;
   known: Set<string>;
+  /** Those that stand there without a capital. */
+  small: Set<string>;
 }
 
 /** So many words in a row tell a place in a book. */
@@ -23,8 +25,6 @@ const MOST_BETWEEN = 600;
 const MOST_MISHEARD = 5;
 /** 0: nothing alike, 1: the same. */
 const ALIKE = 0.6;
-/** For ordinary words, which can also have been said instead of one another. */
-const ALIKE_ORDINARY = 0.8;
 
 /** A dash between two words is where one ends. */
 const wordsIn = (text: string): string[] => text.replace(/([—–]+|\.\.\.|…)(?=[\p{L}\p{N}])/gu, '$1 ').split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
@@ -38,8 +38,14 @@ export function bookWords(text: string): BookWords {
     const row = bare.slice(i, i + ROW).join(' ');
     places.set(row, places.has(row) ? -1 : i);
   }
-  return { words, bare, places, known: new Set(bare) };
+  return { words, bare, places, known: new Set(bare), small: new Set(bare.filter((_, i) => !CAPITAL.test(words[i]!))) };
 }
+
+const CAPITAL = /^[^\p{L}]*\p{Lu}/u;
+/** I, I'm, I'd. */
+const SELF = /^[^\p{L}]*I(?![\p{L}])/u;
+/** With a capital wherever it stands. */
+const isName = (word: string, bare: string, { small }: BookWords): boolean => CAPITAL.test(word) && !SELF.test(word) && !small.has(bare);
 
 /** Letters that sound alike become one. */
 const soundOf = (word: string): string =>
@@ -171,12 +177,18 @@ export function mend(lines: string[], book: BookWords): Mended {
     const [from, to] = [i ? at[i - 1]! + 1 : -1, end < heard.length ? at[end]! : -1];
     const [n, m] = [end - i, to - from];
     if (from >= 0 && to >= 0 && m > 0 && n <= MOST_MISHEARD && m <= MOST_MISHEARD) {
-      const [mine, its] = [bare.slice(i, end).join(''), book.bare.slice(from, to).join('')];
-      const isOrdinary = bare.slice(i, end).every((w) => book.known.has(w)) && !book.words.slice(from, to).some((w) => /\p{Lu}/u.test(w));
-      if (alike(mine, its) >= (isOrdinary ? ALIKE_ORDINARY : ALIKE)) {
-        // One for one as far as it goes; the last takes the rest.
-        for (let k = 0; k < n; k++) said[i + k] = k < m ? book.words.slice(from + k, k === n - 1 ? to : from + k + 1) : null;
-      }
+      /**
+       * Names, and what is no word of the book at all, were misheard. Ordinary words that differ were most likely said:
+       * "I want" where the book has "she wanted".
+       */
+      const isMisheard = (i0: number, i1: number, j0: number, j1: number): boolean => {
+        const [mine, its] = [bare.slice(i0, i1).join(''), book.bare.slice(j0, j1).join('')];
+        const how = alike(mine, its);
+        return how === 1 || (how >= ALIKE && (bare.slice(i0, i1).some((w) => !book.known.has(w)) || book.bare.slice(j0, j1).some((w, k) => isName(book.words[j0 + k]!, w, book))));
+      };
+      // Word for word where there are as many, else all of them as one.
+      if (n === m) for (let k = 0; k < n; k++) isMisheard(i + k, i + k + 1, from + k, from + k + 1) && (said[i + k] = [book.words[from + k]!]);
+      else if (isMisheard(i, end, from, to)) for (let k = 0; k < n; k++) said[i + k] = k < m ? book.words.slice(from + k, k === n - 1 ? to : from + k + 1) : null;
     }
     i = end;
   }
@@ -199,7 +211,10 @@ export class Mender {
   private done = 0;
   private words = 0;
   private fitting = 0;
-  constructor(private readonly book: BookWords) {}
+  private readonly book: BookWords;
+  constructor(book: BookWords) {
+    this.book = book;
+  }
 
   /** The lines with what is new among them mended. Those it returned before are not looked at again, but for the last ones. */
   mend(lines: Line[]): Line[] {

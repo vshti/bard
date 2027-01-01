@@ -361,17 +361,34 @@ export interface Desktop {
 }
 
 /** Why the text of an audiobook isn't written down. */
-export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'gone' | 'full' | 'unknown' | 'model' | 'failed';
+export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'gone' | 'full' | 'unknown' | 'model' | 'card' | 'failed';
+
+/** What listens: on the graphics card, or on the processor. */
+export type EarName = 'card' | 'processor' | 'parakeet';
+export interface Ear {
+  name: EarName;
+  /** What is loaded for it, and what it takes on this PC then. */
+  bytes: number;
+  room: number;
+  isHere: boolean;
+}
+export interface Ears {
+  ears: Ear[];
+  /** The graphics card, if it is strong enough. */
+  card: string | null;
+}
 
 /** Only on Windows: listens to a book and says what words are in it. All of it rejects with a `ScribeTrouble`. */
 export interface Scribe {
-  state(): Promise<{ hasModel: boolean; modelBytes: number }>;
+  state(): Promise<Ears>;
   /** What was loaded before stays. `came`: how much is here, 0 to 1. */
-  loadModel(came: (part: number) => void): Promise<void>;
-  removeModel(): Promise<void>;
-  /** Resolves at the end of the file, after the last `heard`. One at a time: the one before stops. */
-  /** `names`: those it may hear, the most frequent first. */
-  writeDown(file: { fileId: string; ext: string; fromMs: number; names: string[] }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
+  loadModel(ear: EarName, came: (part: number) => void): Promise<void>;
+  removeModel(ear: EarName): Promise<void>;
+  /**
+   * Resolves at the end of the file, after the last `heard`. One at a time: the one before stops.
+   * `names`: those it may hear, the most frequent first.
+   */
+  writeDown(file: { fileId: string; ext: string; fromMs: number; names: string[]; ear: EarName }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
   /** The one that loads or writes rejects soon. */
   stop(): void;
   /** Gives the memory back. */

@@ -11,7 +11,7 @@
   import Sheet from '../Sheet.svelte';
 
   let { writer, bookId }: { writer: Writer; bookId: string } = $props();
-  const { step, queue, failed, model, strangers } = $derived(writer);
+  const { step, queue, failed, ears, strangers } = $derived(writer);
   const spoken = getAppContext()!.spoken;
   const { books } = spoken;
 
@@ -119,7 +119,7 @@
       {/if}
     {:else if isAsked}
       <p role="status">
-        {#if $step.is === 'model'}Loading what Bard needs for listening, once: {percent($step.part)} of {formatBytes($model?.bytes ?? 0)}
+        {#if $step.is === 'model'}Loading what Bard needs for listening, once: {percent($step.part)} of {formatBytes($ears?.now.bytes ?? 0)}
         {:else if $step.is === 'waiting'}{WAITS[$step.why]}
         {:else if $step.is === 'stuck'}{STUCK}
         {:else if isWriting && $step.is === 'writing'}Writing down the text: {percent($step.part)}{$step.leftMs === null ? '' : `, ${leftText($step.leftMs)}`}
@@ -137,7 +137,7 @@
       {@render ebook('Do you have the ebook too? With it, Bard spells the names right.')}
       {#if $failed[bookId]}<p class="notice error" role="alert">{failedText($failed[bookId]!)}</p>{/if}
       <p class="sheet-note">
-        It costs nothing, and the book is sent to nobody.{takes}{$model?.isHere === false ? ` The first time, Bard loads ${formatBytes($model.bytes)} for it.` : ''}
+        It costs nothing, and the book is sent to nobody.{takes}{$ears && !$ears.now.isHere ? ` The first time, Bard loads ${formatBytes($ears.now.bytes)} for it.` : ''}
       </p>
       <div class="spoken-ways">
         <button class="primary" disabled={isReading} onclick={() => void act(writer.add(bookId), '')}>{written ? 'Go on writing' : 'Write down the text'}</button>

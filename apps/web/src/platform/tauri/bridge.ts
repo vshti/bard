@@ -109,8 +109,8 @@ export const shell: Shell = {
 /** `scribe.rs`: the text of an audiobook. */
 export const scribe: Scribe = {
   state: () => invoke('scribe'),
-  loadModel: (came) => invoke('load_model', { came: new Channel<number>(came) }),
-  removeModel: () => invoke('remove_model'),
+  loadModel: (ear, came) => invoke('load_model', { ear, came: new Channel<number>(came) }),
+  removeModel: (ear) => invoke('remove_model', { ear }),
   async writeDown(task, heard) {
     // The answer can be here before the last words are: null ends them.
     let over = (): void => {};
