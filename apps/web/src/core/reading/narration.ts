@@ -268,6 +268,10 @@ export class Narration {
     return this.sentence(list[Math.max(0, countUntil(list, (i) => this.table.begin[i]! <= ms) - 1)]!);
   }
 
+  bookMsOf(s: Sentence): number {
+    return bookMsAt(s.file, s.beginMs, this.parts.parts);
+  }
+
   /** When the next words after this moment begin in the same file. */
   nextIn(file: number, ms: number): number | null {
     const list = this.inFile[file] ?? [];

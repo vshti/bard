@@ -19,6 +19,7 @@ import {
   SHAKE_TO_EXTEND_KEY,
   SLEEP_LENGTHS_KEY,
   TAP_HINT_KEY,
+  TEXT_BESIDE_KEY,
   TRAY_COVER_KEY,
   TRAY_TEXT_KEY,
   VOICE_PHONE_KEY,
@@ -83,6 +84,9 @@ export const trayText: Writable<TrayText> = persistedStore<TrayText>(TRAY_TEXT_K
 
 /** The small player's cover also stands dimmed behind its lines. */
 export const trayCover: Writable<boolean> = persistedStore<boolean>(TRAY_COVER_KEY, false, parseBoolean);
+
+/** The cover stands at the left and the text turns beside it, where a book has text. */
+export const textBeside: Writable<boolean> = persistedStore<boolean>(TEXT_BESIDE_KEY, false, parseBoolean);
 
 export const animatedPlayer: Writable<boolean> = persistedStore<boolean>(ANIMATED_PLAYER_KEY, true, parseBoolean);
 
