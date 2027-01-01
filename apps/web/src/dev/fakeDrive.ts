@@ -113,6 +113,8 @@ export class FakeDrive {
   offline = false;
   /** Plan 1.2 Task 13: when set, the authorization-code grant fails with this OAuth error. */
   tokenError: string | null = null;
+  /** The true time, where devices go by it (`core/link/meeting.ts`). */
+  clock: (() => number) | null = null;
   /** Demo mode: delay every response by this many ms (0 = answer at once). */
   latencyMs = 0;
 
@@ -141,7 +143,7 @@ export class FakeDrive {
 
   private stamp(): string {
     this.timeSeq += 1;
-    return new Date(BASE_TIME_MS + this.timeSeq * 1000).toISOString();
+    return new Date(this.clock?.() ?? BASE_TIME_MS + this.timeSeq * 1000).toISOString();
   }
 
   private nextId(prefix: string): string {
@@ -342,7 +344,8 @@ export class FakeDrive {
     let files: FakeFile[];
     if (spaces === 'appDataFolder') {
       // `appDataList` filters by prefix client-side; the API returns the space.
-      files = [...this.files.values()].filter((f) => f.parents.includes('appDataFolder') && !f.trashed);
+      const part = /^name contains '([^']+)'$/.exec(parsed.searchParams.get('q') ?? '')?.[1] ?? '';
+      files = [...this.files.values()].filter((f) => f.parents.includes('appDataFolder') && !f.trashed && f.name.startsWith(part));
     } else {
       const q = parsed.searchParams.get('q') ?? '';
       const parentMatch = /'([^']+)' in parents/.exec(q);

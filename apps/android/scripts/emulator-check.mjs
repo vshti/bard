@@ -27,6 +27,7 @@ import { execFile, fork, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { connect, createServer as createPort } from 'node:net';
 import { availableParallelism, constants, freemem, homedir, setPriority } from 'node:os';
 import { join } from 'node:path';
@@ -844,6 +845,43 @@ async function findFakeDrive() {
   });
 }
 
+/**
+ * A PC with Bard: the demo website in a Chrome of this computer, which has books and places of its own, and meets the
+ * phone in the phone's Drive.
+ */
+async function pcWithBard() {
+  const web = at('../../web/');
+  const site = `http://127.0.0.1:${DRIVE_PORT + 100}`;
+  const log = openSync(join(LOGS, 'pc.log'), 'w');
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--mode', 'demo', '--host', '127.0.0.1', '--port', String(DRIVE_PORT + 100), '--strictPort'], { cwd: web, stdio: ['ignore', log, log], windowsHide: true });
+  undoCheck.push(() => server.kill());
+  closeSync(log);
+  await until('the website', MINUTE, () => fetch(site).then((answer) => answer.ok, () => false));
+  const { chromium } = createRequire(join(web, 'package.json'))('@playwright/test');
+  // As the Windows app does: a browser hides the computer's address.
+  const browser = await chromium.launch({ channel: 'chrome', args: ['--disable-features=WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks,LocalNetworkAccessChecksWebRTC', '--autoplay-policy=no-user-gesture-required'] });
+  undoCheck.push(() => browser.close());
+  const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0', viewport: { width: 1280, height: 800 } });
+  const cards = async () => (await appFiles()).filter((file) => file.name.startsWith('bardlink-'));
+  const boundary = 'of-the-checks';
+  await context.exposeFunction('meetAt', async (what, name, body) => {
+    const all = await cards();
+    if (what === 'list') return all.map((file) => ({ name: file.name, version: file.modifiedTime }));
+    const file = all.find((one) => one.name === name);
+    if (what === 'get') return file ? { text: await textOf(file.id), version: file.modifiedTime } : null;
+    if (what === 'del') return null;
+    const headers = { Authorization: 'Bearer check', 'Content-Type': file ? 'application/json' : `multipart/related; boundary=${boundary}` };
+    const parts = `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${boundary}--`;
+    const answer = await fetch(`${DRIVE}/upload/drive/v3/files${file ? `/${file.id}?uploadType=media` : '?uploadType=multipart'}&fields=id,modifiedTime`, { method: file ? 'PATCH' : 'POST', headers, body: file ? body : parts });
+    if (!answer.ok) throw new Error(`the fake Drive answers ${answer.status}`);
+    return { version: (await answer.json()).modifiedTime };
+  });
+  const pc = await context.newPage();
+  await pc.goto(`${site}/?latency=0#/settings`);
+  await pc.getByLabel('Link my devices').check();
+  return pc;
+}
+
 // ---- what was heard, and what came to Drive
 
 /** Of the check that runs. */
@@ -1658,6 +1696,41 @@ const CHECKS = {
       await show();
       await until('still signed in', 20 * SECOND, async () => !(await page('location.hash')).includes('setup') && (await text()).includes(LONG.title));
       note(`${mb(bytes)} of downloads stayed, and a new start needs no sign-in`);
+    },
+  },
+
+  link: {
+    title: 'Linked with a PC: a book goes on at the phone, and with the phone locked at the PC again, at the same moment',
+    async run(note) {
+      await setSwitch('Link my devices', true);
+      const pc = await pcWithBard();
+      await until('the PC in the list', MINUTE, async () => (await text()).includes('Your PC'));
+      note('the two found each other');
+      await go('#/library');
+      await pc.evaluate((id) => { location.hash = `#/book/${id}`; }, LONG.id);
+      await pc.locator('.under').getByRole('button', { name: /^(Play|Continue|Resume|Listen|Start)/ }).first().click();
+      await until('the offer on the phone', 30 * SECOND, async () => (await text()).includes(`Your PC is playing “${LONG.title}”`));
+      await sleep(6 * SECOND);
+      const { atMs } = watch.looks.at(-1); // nothing has played here yet
+      await press('Carry on here');
+      const { from } = await untilPlaying();
+      const pcMs = () => pc.evaluate(() => window.__demo.player.where().offsetMs);
+      const stopped = await pcMs();
+      expect(Math.abs(from - stopped) <= NEAR_MS, `the phone plays from ${clock(from)}, but the PC was at ${clock(stopped)}`);
+      watch.chose(LONG.id, stopped, atMs);
+      await until('the PC paused', 5 * SECOND, async () => (await pc.locator('.carry-bar').count()) === 1);
+      note(`the PC stopped at ${clock(stopped)}, and the phone plays from there`);
+      await screenOff();
+      const gone = await playsFor(45 * SECOND);
+      await pc.locator('.carry-bar').getByRole('button', { name: 'Carry on here' }).click();
+      const { ms } = await untilPaused(10 * SECOND);
+      expect(ms >= gone - SECOND, `the phone paused at ${clock(ms)}, before ${clock(gone)}`);
+      await until('sound on the PC', 20 * SECOND, async () => (await pcMs()) > ms + SECOND);
+      const on = await pcMs();
+      expect(on < ms + 20 * SECOND, `the PC plays at ${clock(on)}, but the phone stopped at ${clock(ms)}`);
+      note(`with the phone locked, the PC goes on from ${clock(ms)}; ${await inDrive(LONG, ms)}`);
+      await show();
+      note(await onPage(ms));
     },
   },
 

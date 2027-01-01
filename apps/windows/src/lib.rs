@@ -40,12 +40,13 @@ fn is_page(url: &url::Url) -> bool {
 }
 
 /// What WebView2 is started with. The first three are its usual ones here; the media keys are Bard's own (`media.rs`).
+/// The last three: linked devices talk directly in the home's own network. So this PC tells them its address there, which
+/// a browser hides from pages of others; and nobody has to be asked first, as the page is Bard's own.
 fn browser_args() -> String {
-    let mut args = String::from("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling");
-    // The demo's page asks the fake Drive on this PC, for which a browser now wants leave.
-    if cfg!(feature = "demo") {
-        args += ",LocalNetworkAccessChecks";
-    }
+    let mut args = String::from(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,\
+         WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks,LocalNetworkAccessChecksWebRTC",
+    );
     args += " --autoplay-policy=no-user-gesture-required";
     #[cfg(feature = "demo")]
     if let Ok(port) = std::env::var("BARD_DEBUG_PORT") {

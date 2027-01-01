@@ -67,6 +67,7 @@ import type {
   ScreenLock,
   AddPlayButton,
   PhoneLink,
+  LinkParts,
   AppUpdates,
   PutLastBooks,
   SharedFiles,
@@ -150,6 +151,11 @@ import { createBookSound } from './bookSound';
 import { createShownBooks, type ShownBooks } from './shownBooks';
 import { inTime } from '../core/drive/timeLimit';
 import { createFollowing } from './following';
+import { cardBox, createLinks } from './links';
+import { createCarryOn } from './carryOn';
+import { createTeller } from './teller';
+import type { CardBox } from '../core/link/meeting';
+import { eInk } from '../ui/stores/eInk';
 import { createVoice, heldPage, takeHeldPage } from './voice';
 import { ensureServiceWorker, streamingAvailable, StreamingUnavailableError, type SwResult } from './serviceWorker';
 import { createSettingsSync, OVERRIDES_KEY, SETTINGS_KEY } from './settingsSync';
@@ -222,6 +228,8 @@ export interface PlatformImpl {
   addPlayButton?: AddPlayButton;
   /** Only on Android. */
   phone?: PhoneLink;
+  /** Absent where the browser can't talk to other devices. */
+  links?: LinkParts;
   /** Only in an app of its own (Android, Windows). */
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
@@ -254,6 +262,8 @@ export interface AppDeps {
   hardcoverFetch?: typeof fetch;
   /** Plan 8: the network for Gemini and Claude (default: the browser's `fetch`). */
   aiFetch?: typeof fetch;
+  /** Where linked devices find each other (default: Drive's hidden folder). */
+  cards?: CardBox;
   /** Clock for sync record timestamps (default: system clock). */
   now?: () => Date;
 }
@@ -1054,6 +1064,32 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   });
   if (following) ctx.voice = following;
   replaceDisposer('following', () => following?.stop());
+  const { links: parts } = platform;
+  if (parts) {
+    const links = (ctx.links = createLinks({
+      box: deps.cards ?? cardBox(drive),
+      device,
+      makePeer: parts.makePeer,
+      teller: parts.teller ?? createTeller({ controller, state: controller.state, silence, deviceId: device.id }),
+      wanted: derived(settings, (s) => s.linkDevices),
+      auth: authState,
+      eInk,
+    }));
+    ctx.linkPermission = parts.permission;
+    ctx.carryOn = createCarryOn({
+      links,
+      library,
+      entry: (bookId) => get(indexEntries)[bookId],
+      plays: derived(controllerState, (s) => s?.playing === true),
+      open: (book, at) => ctx.openBook(book, { at }),
+      play: (bookId) => controller.playOpened(bookId),
+      show: () => {
+        if (!location.hash.startsWith('#/read/')) location.hash = '#/player';
+      },
+    });
+  }
+  replaceDisposer('carryOn', () => ctx.carryOn?.stop());
+  replaceDisposer('links', () => ctx.links?.stop());
   if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });
   replaceDisposer('hardcover', () => ctx.hardcover?.stop());
   replaceDisposer('adding', () => ctx.adding?.stop());

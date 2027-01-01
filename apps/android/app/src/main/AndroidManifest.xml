@@ -23,6 +23,8 @@
          devices, and so needs neither the permission for that nor the one for the location. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Linked devices talk directly in the home's own network. Asked for only when the listener turns that on. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
     <!-- To see which browsers can lie over the page (WebPanel.kt). -->

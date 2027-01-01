@@ -12,6 +12,7 @@
   import { countOf, watchProblems } from '../stores/checkup';
   import Icon from '../icons/Icon.svelte';
   import BackupSettings from './BackupSettings.svelte';
+  import DeviceSettings from './DeviceSettings.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
   import SpokenSettings from './SpokenSettings.svelte';
@@ -262,6 +263,13 @@
     </div>
     {#if ctx?.hardcover}<HardcoverSettings hardcover={ctx.hardcover} />{/if}
   </section>
+
+  {#if ctx?.links}
+    <section class="card">
+      <h2>Your devices</h2>
+      <DeviceSettings links={ctx.links} />
+    </section>
+  {/if}
 
   {#if ctx?.backups}<BackupSettings backups={ctx.backups} />{/if}
 

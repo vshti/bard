@@ -1,0 +1,62 @@
+/**
+ * Two browsers with Bard in them, really connected (WebRTC), that meet at one place as at the hidden folder of one Drive.
+ */
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+
+// A browser hides the address of this computer behind a name that only the network's own service knows.
+test.use({ launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'] } });
+
+type Files = Map<string, { text: string; version: string }>;
+
+async function open(browser: Browser, files: Files, hash: string, options: Parameters<Browser['newContext']>[0] = {}): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: test.info().project.use.viewport, ...options });
+  let last = 0;
+  await context.exposeFunction('meetAt', (what: string, name: string, text: string) => {
+    if (what === 'list') return [...files].map(([name, { version }]) => ({ name, version }));
+    if (what === 'get') return files.get(name) ?? null;
+    if (what === 'del') return void files.delete(name);
+    last = Math.max(last + 1, Date.now());
+    const version = new Date(last).toISOString();
+    files.set(name, { text, version });
+    return { version };
+  });
+  const page = await context.newPage();
+  await page.goto(`/?latency=0${hash}`);
+  return { context, page };
+}
+
+async function link(page: Page): Promise<void> {
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await page.getByLabel('Link my devices').check();
+}
+
+test('what one device plays carries on at the other, at the same moment', async ({ browser }) => {
+  const files: Files = new Map();
+  const pc = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  const pad = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/605.1' });
+  await link(pc.page);
+  await link(pad.page);
+  await expect(pad.page.locator('.set-dict', { hasText: 'Your PC' })).toContainText('Linked', { timeout: 20_000 });
+  await expect(pc.page.locator('.set-dict', { hasText: 'iPad' })).toBeVisible();
+
+  await pc.page.evaluate(() => (location.hash = '#/'));
+  await pad.page.evaluate(() => (location.hash = '#/'));
+  await pc.page.getByRole('button', { name: /^Continue|^Resume|^Play/ }).first().click();
+  const bar = pad.page.locator('.carry-bar');
+  await expect(bar).toContainText('Your PC is playing “', { timeout: 15_000 });
+  await pad.page.waitForTimeout(1_500);
+  if (process.env.SHOTS) await pad.page.screenshot({ path: `${process.env.SHOTS}/carry-${test.info().project.name}.png` });
+
+  await bar.getByRole('button', { name: 'Carry on here' }).click();
+  await expect(pad.page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+  const ms = (page: Page) => page.evaluate(() => (window as unknown as { __demo: { player: { where(): { offsetMs: number } } } }).__demo.player.where().offsetMs);
+  const ahead = (await ms(pad.page)) - (await ms(pc.page));
+  expect(ahead).toBeGreaterThanOrEqual(0);
+  expect(ahead).toBeLessThan(5_000);
+  await expect(pad.page).toHaveURL(/#\/player/);
+  await expect(bar).toHaveCount(0);
+  await expect(pc.page.locator('.carry-bar')).toContainText('iPad is playing');
+  await pc.context.close();
+  await expect(pad.page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+  await pad.context.close();
+});

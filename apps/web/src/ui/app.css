@@ -7244,6 +7244,11 @@ a.button.hc-main {
   }
 }
 
+/* What another device plays can wait until this one has said its own. */
+.moved-slot:has(.moved-bar:not(.carry-bar)) .carry-bar {
+  display: none;
+}
+
 /* Plan 6.2: "Fell asleep?" has two ways to go, under the question. */
 .moved-bar.nap-bar {
   flex-wrap: wrap;

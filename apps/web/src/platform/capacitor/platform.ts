@@ -5,6 +5,7 @@ import type { Nap } from '../../core/player/nap';
 import type { FilePlace } from '../../core/sync/place';
 import type { OutsideTaps } from '../types';
 import { prepareCover } from '../web/coverImage';
+import { hasPeers, webPeer } from '../web/peer';
 import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { NativeAuth } from './auth';
@@ -18,6 +19,7 @@ import { nativePicture } from './pictures';
 import { pdfReader } from './pdf';
 import { NativePlayer, readImage } from './player';
 import { sharedFiles } from './shared';
+import { nativeTeller } from './teller';
 import { fileSaver } from './saveFile';
 
 /** Back to the plain address, so that the start decides which screen comes. */
@@ -141,6 +143,17 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       onSpeech: (cb) => theLink().on('phone', ({ said }) => cb(said)),
       openSettings: (what) => plugin.openAndroid({ what }),
     },
+    links: hasPeers()
+      ? {
+          makePeer: webPeer,
+          teller: nativeTeller(plugin, theLink),
+          permission: {
+            isAllowed: async () => (await plugin.nearby()).allowed,
+            ask: async () => (await plugin.allowNearby()).allowed,
+            openSettings: () => plugin.openAndroid({ what: 'app' }),
+          },
+        }
+      : undefined,
     addPlayButton: async () => (await plugin.addPlayButton()).added ?? null,
     naps: {
       take: async () => napOf((await plugin.takeNap()).nap),

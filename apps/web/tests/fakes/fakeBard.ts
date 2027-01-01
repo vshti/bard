@@ -479,6 +479,20 @@ export class FakeBard implements BardPlugin {
     this.bluetooth.asked.push(copy(what));
     return { asked: this.bluetooth.called !== null };
   }
+  /** Linked devices: what was asked of the player here, and whether Android lets Bard talk to them. */
+  readonly nearbyDevices = { hears: false, asked: [] as PhoneAsk[], isAllowed: true };
+  async hearVoice({ on }: { on: boolean }): Promise<void> {
+    this.nearbyDevices.hears = on;
+  }
+  async askVoice(what: PhoneAsk): Promise<void> {
+    this.nearbyDevices.asked.push(copy(what));
+  }
+  async nearby(): Promise<{ allowed: boolean }> {
+    return { allowed: this.nearbyDevices.isAllowed };
+  }
+  async allowNearby(): Promise<{ allowed: boolean }> {
+    return this.nearby();
+  }
   async allowPaired(): Promise<{ allowed: boolean }> {
     if (this.bluetooth.state === 'not-allowed' && this.bluetooth.allows) this.bluetooth.state = 'on';
     return { allowed: this.bluetooth.state !== 'not-allowed' };
