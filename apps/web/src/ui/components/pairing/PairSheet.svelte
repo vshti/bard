@@ -66,8 +66,11 @@
   }
   function write(): void {
     const id = audio?.id ?? null;
+    const go = (): void => spokenOf.set(id);
+    // This one's step of the history goes first, or it would take the next sheet with it.
+    if (history.state?.pairSheet) window.addEventListener('popstate', () => setTimeout(go), { once: true });
+    else go();
     pairingOf.set(null);
-    spokenOf.set(id);
   }
 
   onMount(() => historyStep('pairSheet', close));

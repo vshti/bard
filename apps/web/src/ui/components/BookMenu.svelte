@@ -5,6 +5,7 @@
   // rebuild the library from the cached Drive tree — no network needed.
   // Plan 4.1 Task 6: an ebook's has only what goes for one.
   import { onMount, tick } from 'svelte';
+  import { readable } from 'svelte/store';
   import {
     controllerState,
     deleteOf,
@@ -108,6 +109,9 @@
   const bookBytes = $derived(book ? book.parts.reduce((n, p) => n + p.size, 0) : 0);
   const narrated = $derived(!!book && !!$indexEntries[book.id]?.ebook?.narrated);
   const isPaired = $derived(!!book && $pairedBooks.has(book.id));
+  /** Also those that still wait for something. */
+  const pairs = getAppContext()?.pairing?.pairs ?? readable<Record<string, { audioId: string }>>({});
+  const isPutTogether = $derived(!!book && (book.id in $pairs || Object.values($pairs).some((p) => p.audioId === book.id)));
   const dlState = $derived(book ? $downloadStates[book.id] : undefined);
 
   async function doRemoveDownload(): Promise<void> {
@@ -347,7 +351,7 @@
 {#snippet pairItem(id: string)}
   <!-- One with a voice inside needs no other. -->
   {#if getAppContext()?.pairing && (isPaired || (!narrated && !$indexEntries[id]?.ebook?.locked))}
-    <button class="bm-item" onclick={() => void pairIt(id)}><span class="bm-icon"><Icon name="merge" size={18} /></span>{isPaired ? 'Ebook and audiobook' : (book && isEbook(book)) ? 'Pair with an audiobook' : 'Pair with an ebook'}</button>
+    <button class="bm-item" onclick={() => void pairIt(id)}><span class="bm-icon"><Icon name="merge" size={18} /></span>{isPutTogether ? 'Ebook and audiobook' : (book && isEbook(book)) ? 'Pair with an audiobook' : 'Pair with an ebook'}</button>
   {/if}
 {/snippet}
 
