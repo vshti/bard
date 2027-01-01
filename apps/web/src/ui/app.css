@@ -6112,6 +6112,31 @@ i.rest {
   border: 0;
 }
 
+.set-ears .set-check input {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--text-dim);
+  background: none;
+}
+
+.set-ears .set-check input::before {
+  inset: 4px;
+  width: auto;
+  height: auto;
+  transform: none;
+  background: none;
+}
+
+.set-ears .set-check input:checked {
+  background: none;
+  border-color: var(--accent);
+}
+
+.set-ears .set-check input:checked::before {
+  background: var(--accent);
+  transform: none;
+}
+
 .set-ears .set-check:has(:disabled) {
   opacity: 0.6;
   cursor: default;

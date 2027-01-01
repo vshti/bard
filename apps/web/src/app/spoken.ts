@@ -85,7 +85,7 @@ export interface Writer {
   /** Until Bard is closed. */
   failed: Readable<Record<string, ScribeTrouble>>;
   /** What can listen on this PC, and which one does. Null: not known yet. */
-  ears: Readable<(Ears & { now: Ear }) | null>;
+  ears: Readable<(Ears & { now: Ear; isChosen: boolean }) | null>;
   /** Goes on with this one; what is written stays. */
   setEar(name: EarName): Promise<void>;
   add(bookId: string): Promise<void>;
@@ -295,7 +295,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
   const queue = writable<Queue>({ bookIds: [], all: false, without: [] });
   const step = writable<WriterStep>({ is: 'rest' });
   const failed = writable<Record<string, ScribeTrouble>>({});
-  const ears = writable<(Ears & { now: Ear }) | null>(null);
+  const ears = writable<(Ears & { now: Ear; isChosen: boolean }) | null>(null);
   let chosen: EarName | null = null;
   const readEar = scribe ? local.get<EarName>(EAR).then((name) => void (chosen = name ?? null)).catch(() => {}) : Promise.resolve();
   const readQueue = scribe ? local.get<Queue>(QUEUE).then((q) => q && queue.set({ bookIds: q.bookIds ?? [], all: q.all === true, without: q.without ?? [] })).catch(() => {}) : Promise.resolve();
@@ -310,7 +310,7 @@ export function createSpoken(deps: SpokenDeps): Spoken {
     const { ears: all, card } = await scribe!.state();
     const can = all.filter((e) => e.name !== 'card' || card !== null);
     const now = can.find((e) => e.name === chosen) ?? can.find((e) => e.isHere) ?? can[0]!;
-    ears.set({ ears: all, card, now });
+    ears.set({ ears: all, card, now, isChosen: now.name === chosen });
     return now;
   };
 

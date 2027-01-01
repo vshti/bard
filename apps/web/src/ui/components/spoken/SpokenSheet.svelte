@@ -35,6 +35,9 @@
   });
   const learnHelper = async (): Promise<void> => void (helper = await writer.helperOf(bookId));
 
+  /** Parakeet was here before there was a choice. */
+  const better = $derived($ears?.card && !$ears.isChosen && $ears.now.name !== 'card' ? $ears.ears.find((e) => e.name === 'card') : undefined);
+
   const NO_EBOOK: Record<EbookTrouble, string> = {
     protected: 'This ebook has a copy protection, so Bard can’t read it.',
     damaged: 'Bard can’t read this file. It needs an ebook of the kind EPUB.',
@@ -139,6 +142,10 @@
       <p class="sheet-note">
         It costs nothing, and the book is sent to nobody.{takes}{$ears && !$ears.now.isHere ? ` The first time, Bard loads ${formatBytes($ears.now.bytes)} for it.` : ''}
       </p>
+      {#if better}
+        <p>Your graphics card can do this with fewer mistakes, and faster. Bard loads {formatBytes(better.bytes)} for it, once.</p>
+        <div class="spoken-ways"><button onclick={() => void writer.setEar('card')}>Use the graphics card</button></div>
+      {/if}
       <div class="spoken-ways">
         <button class="primary" disabled={isReading} onclick={() => void act(writer.add(bookId), '')}>{written ? 'Go on writing' : 'Write down the text'}</button>
       </div>

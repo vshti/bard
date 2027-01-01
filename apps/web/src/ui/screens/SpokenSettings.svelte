@@ -36,7 +36,7 @@
 {/if}
 {#if $ears}
   <fieldset class="set-ears">
-    <legend>What listens</legend>
+    <legend>How Bard listens</legend>
     {#each $ears.ears as { name, bytes, room, isHere } (name)}
       {@const isOut = name === 'card' && $ears.card === null}
       <div class="set-dict">
