@@ -31,6 +31,7 @@
     swallowSecondTap(e);
     carryOn?.dismiss();
   }
+  const showHere = getAppContext()?.showHere;
   const quiet = (e: Event): void => e.stopPropagation();
   const shown = $derived(busy ?? $offer);
 </script>
@@ -42,6 +43,7 @@
     {:else if shown}
       <span class="moved-text">{nameOfDevice(shown.device)} is playing “{shown.book.title}”</span>
       <button class="moved-undo" disabled={!!busy} onclick={(e) => void here(e, shown)}>{busy ? 'One moment…' : 'Carry on here'}</button>
+      {#if showHere && !busy}<button class="moved-undo carry-show" onclick={(e) => (swallowSecondTap(e), showHere(shown))}>Show here</button>{/if}
       <button class="moved-close" aria-label="Dismiss" onclick={dismiss}><Icon name="close" size={18} /></button>
     {/if}
   </div>

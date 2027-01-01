@@ -1,6 +1,7 @@
 /**
  * The voice of a paired phone, and the page here: the phone reads a narrated ebook aloud, and this device, an e-reader
- * most of the time, shows the page that is spoken. The two talk over Bluetooth, so without a network too.
+ * most of the time, shows the page that is spoken. The two talk over Bluetooth, so without a network too. "Phone" here is
+ * also any other device that is linked (`voiceSource.ts`).
  *
  * It lies around the voice of this device (`voice.ts`) and looks the same to the reader. While the page goes along with
  * the phone, the place in the book is the phone's, which stores it, and the buttons here are the phone's too.
@@ -15,7 +16,7 @@ import { isOn, type PhoneState, type Voice, type VoiceState } from './voice';
 
 export interface FollowingDeps {
   own: Voice;
-  link: PhoneLink;
+  link: Pick<PhoneLink, 'call' | 'leave' | 'ask' | 'onSpeech'>;
   /** The phone that was chosen on this device; null without one. */
   phone: Readable<PairedDevice | null>;
   reading: Pick<Reading, 'narrationOf' | 'heard'>;
@@ -35,6 +36,8 @@ const JUMP_MS = 1500;
 const NEAR_MS = 3000;
 /** So far into a sentence, "previous" says it again. */
 const AGAIN_MS = 1500;
+/** A page that was opened to go along waits this long for the voice. */
+const WISH_MS = 15_000;
 
 type Page = { place: TextPlace; end: TextPlace };
 
@@ -71,6 +74,8 @@ export function createFollowing(deps: FollowingDeps): Voice & { stop(): void } {
   let asking: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let isCalling = false;
+  /** The page is opened to go along with the voice, whatever it was at before. */
+  let wishUntil = 0;
 
   let ownState: VoiceState = get(own.state);
   let theirs: Pick<VoiceState, 'playing' | 'sentence' | 'status' | 'speed'> = { playing: false, sentence: null, status: 'ready', speed: 1 };
@@ -129,6 +134,7 @@ export function createFollowing(deps: FollowingDeps): Voice & { stop(): void } {
   function go(): void {
     if (!at || !said) return;
     answered();
+    wishUntil = 0;
     going = joined = true;
     refused = lost = false;
     void at.opened.place.spoken();
@@ -237,7 +243,7 @@ export function createFollowing(deps: FollowingDeps): Voice & { stop(): void } {
       if (theirs.speed !== next.rate || theirs.status !== 'ready') set({ speed: next.rate, status: 'ready' });
       return follow();
     }
-    if (next.plays && (asking || mayGo(n, next))) return go();
+    if (next.plays && (asking || Date.now() < wishUntil || mayGo(n, next))) return go();
     if (joined && next.plays && !was?.plays) {
       // It reads on, and the reader has gone on by themselves since: they are asked.
       joined = false;
@@ -377,6 +383,7 @@ export function createFollowing(deps: FollowingDeps): Voice & { stop(): void } {
 
   function leave(): void {
     refused = true;
+    wishUntil = 0;
     part();
   }
 
@@ -407,6 +414,10 @@ export function createFollowing(deps: FollowingDeps): Voice & { stop(): void } {
         refused = false;
         if (deps.plays()) deps.pauseOwn();
         go();
+      },
+      want() {
+        wishUntil = Date.now() + WISH_MS;
+        if (deps.plays()) deps.pauseOwn();
       },
       leave,
     },
