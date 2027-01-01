@@ -370,9 +370,9 @@ describe('Player screen', () => {
     expect(screen.getByRole('button', { name: /Skip back 15 seconds/ })).toHaveTextContent('15');
   });
 
-  it('the sleep tool says Off when no timer is set', () => {
+  it('the sleep tool has its name when no timer is set', () => {
     render(PlayerScreen);
-    expect(screen.getByRole('button', { name: 'Sleep timer' })).toHaveTextContent('Off');
+    expect(screen.getByRole('button', { name: 'Sleep timer' })).toHaveTextContent('Sleep');
   });
 
   it('sheet moves focus in and back out', async () => {

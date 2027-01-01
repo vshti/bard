@@ -47,6 +47,7 @@ test('each kind of problem has its list, and leads to where it is put right', as
   const screen = page.locator('.checkup-screen');
   await expect(screen.getByText("The file couldn't be read as sound, so it may not play.")).toBeVisible({ timeout: 15_000 });
   await expect(screen.getByRole('listitem').filter({ hasText: 'Salt and Starlight' }).first().getByRole('button', { name: /^Salt and Starlight/ })).toHaveCount(2);
+  await expect(screen.getByText(/^Audiobooks \/ .*Salt and Starlight/)).toHaveCount(2); // which copy is which
   await expect(screen.getByRole('link', { name: /The Ember Trilogy.*Book 2 is missing/ })).toBeVisible();
   expect(await fits(page)).toBe(true);
   await screen.getByRole('button', { name: 'Add a cover to Lost Harbour' }).click();

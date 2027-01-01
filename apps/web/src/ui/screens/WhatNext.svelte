@@ -82,7 +82,8 @@
   const lengthOf = ({ book, length }: Candidate): string =>
     length === null ? '' : isEbook(book) ? `about ${length < 3600 ? formatLength(length * 1000) : times(Math.round(length / 3600), 'hour')} to read` : formatLength(length * 1000);
   const facts = (c: Candidate): string => [lengthOf(c), daysText(c)].filter(Boolean).join(', ');
-  const authorOf = (book: Book): string => $indexEntries[book.id]?.meta.author ?? '';
+  /** With its series: the title alone can be no more than "Book 1". */
+  const byWhom = (book: Book): string => [$indexEntries[book.id]?.meta.author, $shownLibrary.series[book.seriesId ?? '']?.title].filter(Boolean).join(' · ');
 
   // ---- what Hardcover's readers say of them
   const hardcover = getAppContext()?.hardcover;
@@ -166,7 +167,7 @@
         <div class="wn-text">
           {#if reasonOf(first, want)}<p class="wn-reason">{reasonOf(first, want)}</p>{/if}
           <h2 id="wn-title" bind:this={heading} tabindex="-1"><a href={bookHash(first.book.id)}>{first.book.title}</a></h2>
-          {#if authorOf(first.book)}<p>{authorOf(first.book)}</p>{/if}
+          {#if byWhom(first.book)}<p>{byWhom(first.book)}</p>{/if}
           {#if facts(first)}<p>{facts(first)}</p>{/if}
           {#if about}<p class="wn-about">{about}</p>{/if}
           <div class="wn-acts">
@@ -183,7 +184,7 @@
             <li class="series-row">
               <a class="wn-open" href={bookHash(c.book.id)}>
                 <CoverArt bookId={c.book.id} title={c.book.title} ebook={isEbook(c.book)} class="row-cover" />
-                <span>{c.book.title}<small>{[authorOf(c.book), facts(c)].filter(Boolean).join(' · ')}</small>{#if reasonOf(c, want)}<small>{reasonOf(c, want)}</small>{/if}</span>
+                <span>{c.book.title}<small>{[byWhom(c.book), facts(c)].filter(Boolean).join(' · ')}</small>{#if reasonOf(c, want)}<small>{reasonOf(c, want)}</small>{/if}</span>
               </a>
               <button class="wn-more" aria-label={`Actions for ${c.book.title}`} aria-haspopup="dialog" onclick={(e) => (menu = { id: c.book.id, anchor: e.currentTarget })}><Icon name="more" size={18} /></button>
             </li>
@@ -349,6 +350,11 @@
     margin: 20px 0 0;
   }
 
+  @media (min-width: 1600px) {
+    .what-next {
+      max-width: 1320px;
+    }
+  }
   /* The questions take a line each, so that the answer is in sight. */
   @media (max-width: 899px) {
     .wn-ask .chips {
