@@ -2602,21 +2602,7 @@ const CHECKS = {
     async run(note) {
       const { ms } = await pausedFor(LONG);
       note(await inDrive(LONG, ms));
-      const port = (await adb('forward', 'tcp:0', 'tcp:27315')).trim();
-      undoCheck.push(() => adb('forward', '--remove', `tcp:${port}`));
-      const secret = '48210123456789abcdef01234567';
-      /** As Garmin Connect asks for the watch. By hand, as `fetch` names the port of this PC. */
-      const asks = (what, more = `Bard-Watch: ${secret}`) => new Promise((done, failed) => {
-        const body = JSON.stringify(what);
-        const socket = connect({ host: '127.0.0.1', port: Number(port) }, () => socket.write(`POST /v1 HTTP/1.1\r\nHost: 127.0.0.1:27315\r\n${more}\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
-        let all = '';
-        socket.setTimeout(15 * SECOND, () => socket.destroy(new Error('the watch gets no answer')));
-        socket.on('data', (part) => (all += part)).on('error', failed).on('close', () => {
-          const [head, said] = all.split('\r\n\r\n');
-          if (!head.startsWith('HTTP/1.1 200')) done(head.split('\r\n')[0]);
-          else done(JSON.parse(said));
-        });
-      });
+      const asks = await watchAsks();
       const look = { do: 'look' };
       expect((await asks(look)) === '', 'it answers although the setting is off');
       await setSwitch('Garmin watch as a remote', true);
@@ -2687,6 +2673,45 @@ const CHECKS = {
       await openBard();
       await setSwitch('Garmin watch as a remote', false);
       expect((await asks(look).catch(() => '')) === '', 'it still answers, turned off');
+    },
+  },
+
+  'watch-restart': {
+    title: 'The phone restarted: the watch finds Bard without Bard being opened, and Play has sound or says why not',
+    async run(note) {
+      await setSwitch('Garmin watch as a remote', true);
+      const look = { do: 'look' };
+      const before = await watchAsks();
+      await until('an answer', 15 * SECOND, () => before(look));
+      await before({ do: 'play' });
+      await until('the code in Bard', 10 * SECOND, async () => (await text()).includes('A watch shows 4821'));
+      await press('Allow');
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await key('HOME');
+      await restart();
+      const asks = await watchAsks();
+      const began = Date.now();
+      const first = await until('the book on the watch', MINUTE, async () => { const said = await asks(look).catch(() => ''); return said?.b && said; }, SECOND);
+      note(`found ${((Date.now() - began) / SECOND).toFixed(0)} s after the restart: ${JSON.stringify(first)}`);
+      const state = async (what) => {
+        await sleep(4 * SECOND);
+        const audio = await shell('dumpsys audio');
+        note(`${what}: ${JSON.stringify(await asks(look))}; ${audio.split('\n').filter((l) => /AudioPlaybackConfiguration/.test(l) && /state:started/.test(l)).join(' | ') || 'no sound'}; hardening: ${(audio + await shell('logcat -d')).split('\n').filter((l) => /hardening/i.test(l)).slice(-3).join(' | ')}; services: ${(await shell(`dumpsys activity services ${APP}`)).split('\n').filter((l) => /ServiceRecord|[wW]hileInUse|isForeground/.test(l)).map((l) => l.trim()).join(' ')}`);
+      };
+      await asks({ do: 'play' });
+      await state('Play');
+      await asks({ do: 'pause' });
+      await asks({ do: 'tryKey' });
+      await state('a media key from Bard itself');
+      await asks({ do: 'pause' });
+      await key('MEDIA_PLAY');
+      await state('a media key from outside');
+      await asks({ do: 'pause' });
+      await sleep(2 * SECOND);
+      await asks({ do: 'play' });
+      await state('Play again');
+      await asks({ do: 'pause' });
     },
   },
 
@@ -3067,6 +3092,24 @@ async function tapEmpty() {
   }
   expect((await lastSound()) === before, 'there was sound');
   return 'the widget is empty, and a tap opens Bard, without a service, a notification or sound';
+}
+
+/** Asks Bard as Garmin Connect asks for the watch. By hand, as `fetch` names the port of this PC. */
+async function watchAsks() {
+  const port = (await adb('forward', 'tcp:0', 'tcp:27315')).trim();
+  undoCheck.push(() => adb('forward', '--remove', `tcp:${port}`));
+  const secret = '48210123456789abcdef01234567';
+  return (what, more = `Bard-Watch: ${secret}`) => new Promise((done, failed) => {
+    const body = JSON.stringify(what);
+    const socket = connect({ host: '127.0.0.1', port: Number(port) }, () => socket.write(`POST /v1 HTTP/1.1\r\nHost: 127.0.0.1:27315\r\n${more}\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
+    let all = '';
+    socket.setTimeout(15 * SECOND, () => socket.destroy(new Error('the watch gets no answer')));
+    socket.on('data', (part) => (all += part)).on('error', failed).on('close', () => {
+      const [head, said] = all.split('\r\n\r\n');
+      if (!head.startsWith('HTTP/1.1 200')) done(head.split('\r\n')[0]);
+      else done(JSON.parse(said));
+    });
+  });
 }
 
 /** Restarts Android, and waits until it can be used. The emulator itself runs on. */
