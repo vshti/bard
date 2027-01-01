@@ -18,6 +18,7 @@ import {
   REST_SIZE_KEY,
   RESUME_AFTER_CALL_KEY,
   SHAKE_TO_EXTEND_KEY,
+  LOCK_LINES_KEY,
   SLEEP_AT_SCENE_KEY,
   SLEEP_LENGTHS_KEY,
   TAP_HINT_KEY,
@@ -115,6 +116,8 @@ export const resumeAfterCall: Writable<boolean> = persistedStore<boolean>(RESUME
 /** A sleep timer of minutes waits for the end of the scene, in a book whose scenes are known. */
 export const sleepAtScene: Writable<boolean> = persistedStore<boolean>(SLEEP_AT_SCENE_KEY, true, parseBoolean);
 export const shakeToExtend: Writable<boolean> = persistedStore<boolean>(SHAKE_TO_EXTEND_KEY, true, parseBoolean);
+/** What is being said, on the lock screen. Off from the start: there everybody can read it. */
+export const lockLines: Writable<boolean> = persistedStore<boolean>(LOCK_LINES_KEY, false, parseBoolean);
 /** Plan 3.2: of the phone too; the downloads tell it to the part that makes them. */
 export const downloadOnWifiOnly: Writable<boolean> = persistedStore<boolean>(DOWNLOAD_ON_WIFI_ONLY_KEY, true, parseBoolean);
 

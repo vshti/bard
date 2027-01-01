@@ -13,6 +13,7 @@ import { createBarsOver } from './barsOver';
 import { Bard, hideBars, setBarStyle, type BardPlugin, type NativeNap, type NativeSpot } from './bridge';
 import { NativeDownloads } from '../nativeDownloads';
 import { createHandover } from './handover';
+import { tellLockLines } from './lockLines';
 import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';
 import { pdfReader } from './pdf';
@@ -163,7 +164,17 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       drop: (upTo) => plugin.dropHeard({ upTo }),
       onBack: (cb) => theLink().on('taken', cb),
     },
-    createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
+    createHandover: (ctx: AppContext) => {
+      const handover = createHandover({ ctx, native: theLink() });
+      const stop = tellLockLines(ctx, plugin);
+      return {
+        ...handover,
+        dispose() {
+          stop();
+          handover.dispose();
+        },
+      };
+    },
   };
 }
 

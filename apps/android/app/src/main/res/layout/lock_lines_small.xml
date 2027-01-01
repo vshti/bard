@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same while the card is closed: Android gives it two rows. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/line_1"
+        style="@style/LockLine"
+        android:alpha="0.6" />
+
+    <TextView
+        android:id="@+id/line_now"
+        style="@style/LockLine.Now" />
+</LinearLayout>
