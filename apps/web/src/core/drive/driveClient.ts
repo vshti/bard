@@ -511,8 +511,12 @@ export class DriveClient {
    * name comes once: of several files of one name the newest counts.
    */
   async appDataList(prefix: string): Promise<Array<{ name: string; version: string }>> {
+    return this.newestOf(await this.listAppFolder(), prefix);
+  }
+
+  private newestOf(files: ListedFile[], prefix: string): Array<{ name: string; version: string }> {
     const newest = new Map<string, ListedFile>();
-    for (const f of await this.listAppFolder()) {
+    for (const f of files) {
       const other = newest.get(f.name);
       if (!other || byAge(f, other) > 0) newest.set(f.name, f);
     }
@@ -522,8 +526,16 @@ export class DriveClient {
       .map((f) => ({ name: f.name, version: f.modifiedTime }));
   }
 
+  /**
+   * As `appDataList`, for what is looked at again and again: Drive itself leaves the other files out. `prefix` has to be
+   * a whole word, or the start of one, as Drive looks for those.
+   */
+  async appDataFind(prefix: string): Promise<Array<{ name: string; version: string }>> {
+    return this.newestOf(await this.listAppFolder(`name contains '${prefix}'`), prefix);
+  }
+
   /** Every file in the app folder, all pages. */
-  private async listAppFolder(): Promise<ListedFile[]> {
+  private async listAppFolder(q?: string): Promise<ListedFile[]> {
     const out: ListedFile[] = [];
     let pageToken: string | undefined;
     do {
@@ -531,6 +543,7 @@ export class DriveClient {
         spaces: 'appDataFolder',
         pageSize: '1000',
         fields: 'nextPageToken,files(id,name,modifiedTime)',
+        ...(q ? { q } : {}),
       });
       if (pageToken) params.set('pageToken', pageToken);
       const page = await this.json<{ files?: ListedFile[]; nextPageToken?: string }>(`${FILES_URL}?${params}`);

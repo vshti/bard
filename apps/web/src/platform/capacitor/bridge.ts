@@ -349,6 +349,8 @@ export type NativeEvent =
   | { type: 'screen'; shown: boolean; atMs: number }
   /** What the phone says that `callPhone` called. Null: it is gone. */
   | { type: 'phone'; said: PhoneSpeech | null }
+  /** What `hearVoice` asked for. */
+  | { type: 'voice'; said: PhoneSpeech }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
   | { type: 'position'; partIndex: number; offsetMs: number; atMs: number }
   /** `wants`: Play was asked for, and no pause since; also while it loads. */
@@ -505,6 +507,13 @@ export interface BardPlugin {
   leavePhone(): Promise<void>;
   askPhone(options: PhoneAsk): Promise<{ asked: boolean }>;
   allowPaired(): Promise<{ allowed: boolean }>;
+  /** Events of the type `voice`, at once and until it is off, also while Bard is off the screen. */
+  hearVoice(options: { on: boolean }): Promise<void>;
+  /** As from a button of the notification. The next `voice` tells what became of it. */
+  askVoice(options: PhoneAsk): Promise<void>;
+  /** Whether Bard may talk to other devices in the same network. Asks the listener, once or twice. */
+  nearby(): Promise<{ allowed: boolean }>;
+  allowNearby(): Promise<{ allowed: boolean }>;
   openAndroid(options: { what: 'bluetooth' | 'app' }): Promise<void>;
 
   /** Who made this device, as Android says it. */

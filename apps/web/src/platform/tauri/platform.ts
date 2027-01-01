@@ -5,6 +5,7 @@ import { narrationSources, sourcesFor } from '../../ui/libraryView';
 import type { NativeLink } from '../capacitor/nativeLink';
 import { NativeDownloads } from '../nativeDownloads';
 import { prepareCover } from '../web/coverImage';
+import { hasPeers, webPeer } from '../web/peer';
 import { IdbStore } from '../web/storage';
 import { createScreenLock } from '../web/wakeLock';
 import { DesktopAuth } from './auth';
@@ -87,6 +88,7 @@ export function createDesktopPlatform(shell: Shell, restart: () => void = startA
     usesServiceWorker: false,
     createScreenLock,
     prepareCover,
+    ...(hasPeers() ? { links: { makePeer: webPeer } } : {}),
     nativePicture: nativePicture(shell),
     saveFile: async (name, file) => shell.saveFile(name, new Uint8Array(await file.arrayBuffer())),
     systemBarsOver: (dark) => document.documentElement.classList.toggle('title-on-light', !dark),

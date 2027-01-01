@@ -3,6 +3,7 @@
  * adds: of each thing the later one stays, so a place never goes back, and what was deleted since stays deleted.
  * Pure functions.
  */
+import { CARD_PREFIX } from './link/card';
 import { mergeExplained, parseExplained } from './explain/records';
 import { mergeLinks, parseLink, type Link } from './hardcover/records';
 import { COVER_APPDATA_PREFIX } from './library/covers';
@@ -38,9 +39,9 @@ const SOUND_FILE = 'sound.json';
 const EDGES_FILE = 'edges.json';
 const EDIT_COVERS = 'edit-covers/';
 
-/** Not what Bard makes anew from the books, nor the notes that a font was removed. The text of audiobooks would make it many times as large. */
+/** Not what Bard makes anew from the books, nor the notes that a font was removed, nor how devices found each other. The text of audiobooks would make it many times as large. */
 export const isKept = (name: string): boolean =>
-  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.startsWith(SPOKEN_FOLDER) && !name.endsWith('.gone');
+  name !== INDEX_FILE && !name.startsWith(COVER_APPDATA_PREFIX) && !name.startsWith(SPOKEN_FOLDER) && !name.startsWith(CARD_PREFIX) && !name.endsWith('.gone');
 
 export const writeBackup = ({ madeAt, device, files }: Backup): string => JSON.stringify({ app: 'bard', kind: 'backup', v: 1, madeAt, device, files });
 
