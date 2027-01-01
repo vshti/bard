@@ -46,7 +46,7 @@ export const PLAYER_BACKGROUND_KEY = 'bard-player-background';
 /** Plan 2.4: how much text of a narrated ebook the small player at the tray shows. */
 export const TRAY_TEXT_KEY = 'bard-tray-text';
 export const TRAY_COVER_KEY = 'bard-tray-cover';
-/** Whether the player shows what is being said beside the cover. */
+/** Whether the player shows what is being said, and where: beside the cover or under it. */
 export const TEXT_BESIDE_KEY = 'bard-text-beside-cover';
 /** How much larger the player is while its controls are hidden: 0 to 100. */
 export const REST_SIZE_KEY = 'bard-player-rest-size';

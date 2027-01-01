@@ -35,8 +35,8 @@
   import ChapterDrawer from '../components/player/ChapterDrawer.svelte';
   import Icon from '../icons/Icon.svelte';
   import MapsPanel from '../components/player/MapsPanel.svelte';
-  import { isWide, mapsOpen, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
-  import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, restSize, tapHintCount, textBeside } from '../stores/playerPrefs';
+  import { isUpright, isWide, mapsOpen, playerChromeHidden, playerSheet, sheetAnchor } from '../stores/layout';
+  import { animatedPlayer, controlsMode, keepScreenOn, playerBackground, restSize, tapHintCount, textPlace } from '../stores/playerPrefs';
   import { onDestroy, onMount } from 'svelte';
   import { get, readable } from 'svelte/store';
   import { isEbook } from '../../core/types';
@@ -106,10 +106,12 @@
   /** The cover's own, for the place it stands in and moves with. */
   const coverShape = $derived(ownShape(coverId ? $coverLooks[coverId] : null, ebook && coverId === st?.bookId));
 
-  /** What is said stands beside the cover: an audiobook's text that is written down, or that of a narrated ebook. */
+  /** What is said stands beside the cover or under it: an audiobook's text that is written down, or that of a narrated ebook. */
   const spoken = ctx?.spoken?.now ?? readable(null);
   const written = $derived($spoken && $spoken.bookId === st?.bookId ? $spoken.text : null);
-  const beside = $derived($textBeside && !!st?.bookId && (!!written || !!entry?.ebook?.narrated));
+  const hasText = $derived($textPlace !== 'off' && !!st?.bookId && (!!written || !!entry?.ebook?.narrated));
+  const under = $derived(hasText && ($textPlace === 'under' || ($textPlace === 'auto' && $isUpright)));
+  const beside = $derived(hasText && !under);
 
   // ---- Plan 1.3 Task 7: auto-hiding controls -------------------------------
 
@@ -294,14 +296,14 @@
     }
     const topOf = (el: HTMLElement): number => el.offsetTop + (el === info ? (el.offsetParent as HTMLElement).offsetTop : 0);
     const wheel = wrap.querySelector<HTMLElement>('.wheel');
-    const text = wheel ? wheel.offsetLeft + wheel.offsetWidth - wrap.offsetWidth : 0;
+    const text = wheel && !under ? wheel.offsetLeft + wheel.offsetWidth - wrap.offsetWidth : 0;
     const top = wrap.offsetTop;
     const height = topOf(info) + info.offsetHeight - top;
     const room = (maps ? main.clientWidth : window.innerWidth) - 2 * EDGE;
     const from = $controlsMode === 'hide' ? BELOW_TOP : EDGE;
     const to = main.clientHeight - EDGE;
     const part = $restSize / 100;
-    const most = Math.max(1, Math.min(room / (wrap.offsetWidth + text), (to - from) / height));
+    const most = Math.max(1, Math.min(room / (under && wheel ? Math.max(wrap.offsetWidth, wheel.offsetWidth) : wrap.offsetWidth + text), (to - from) / height));
     const by = 1 + (most - 1) * part;
     const middle = top + height / 2;
     const newMiddle = middle + ((from + to) / 2 - middle) * part;
@@ -314,7 +316,7 @@
   }
   // Before the way to the small player is measured, which starts at the usual size.
   $effect(() => {
-    void [grows, $restSize, $controlsMode, beside, coverShape, maps, author, book?.title, chapterLine];
+    void [grows, $restSize, $controlsMode, beside, under, coverShape, maps, author, book?.title, chapterLine];
     grow();
   });
   $effect(() => {
@@ -555,6 +557,7 @@
     phase === 'settling' ? 'settling' : '',
     maps && $isWide ? 'with-maps' : '',
     beside ? 'with-text' : '',
+    under ? 'text-under' : '',
   ].join(' ')}
   style:--rest-size={$restSize / 100}
   tabindex="-1"
@@ -604,7 +607,7 @@
                   <span>{book?.title ?? ''}</span>
                 </div>
               {/if}
-              {#if beside}{#key st.bookId}<TextWheel bookId={st.bookId} text={written} isHeld={() => sideTaps.holding} onUse={() => (press = null)} />{/key}{/if}
+              {#if hasText}{#key st.bookId}<TextWheel bookId={st.bookId} text={written} isHeld={() => sideTaps.holding} onUse={() => (press = null)} />{/key}{/if}
             </div>
 
             <h1 class="player-title">{book?.title ?? ''}</h1>

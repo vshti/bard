@@ -86,8 +86,15 @@ export const trayText: Writable<TrayText> = persistedStore<TrayText>(TRAY_TEXT_K
 /** The small player's cover also stands dimmed behind its lines. */
 export const trayCover: Writable<boolean> = persistedStore<boolean>(TRAY_COVER_KEY, false, parseBoolean);
 
-/** The cover stands at the left and the text turns beside it, where a book has text. */
-export const textBeside: Writable<boolean> = persistedStore<boolean>(TEXT_BESIDE_KEY, false, parseBoolean);
+/** Where the text of a book that has one stands in the player: `auto` is under the cover on an upright screen, and beside it otherwise. */
+export type TextPlace = 'off' | 'beside' | 'under' | 'auto';
+
+const VALID_PLACES: ReadonlySet<string> = new Set(['off', 'beside', 'under', 'auto']);
+
+/** At first it was only on or off, and on was beside the cover. */
+const parsePlace = (raw: string): TextPlace | null => (raw === 'true' ? 'beside' : VALID_PLACES.has(raw) ? (raw as TextPlace) : null);
+
+export const textPlace: Writable<TextPlace> = persistedStore<TextPlace>(TEXT_BESIDE_KEY, 'off', parsePlace);
 
 /** How much larger the player is while its controls are hidden: 0 as with them, 100 as large as fits. */
 export const restSize: Writable<number> = persistedStore<number>(REST_SIZE_KEY, 0, (raw) => {
