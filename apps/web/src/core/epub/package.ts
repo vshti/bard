@@ -6,7 +6,7 @@
  * ("1984" is a title, not a number) and element prefixes vary between books.
  */
 import { XMLParser } from 'fast-xml-parser';
-import { clockMs, resolvePath as resolve } from './smil';
+import { clockMs, decodedPath, resolvePath as resolve } from './smil';
 import { BadZipError, type ZipFile } from './zip';
 
 export interface EpubPackage {
@@ -87,6 +87,38 @@ export async function textPaths(zip: ZipFile): Promise<string[]> {
     const file = href && attr(ref, 'linear') !== 'no' ? resolve(path, href) : '';
     return file && zip.has(file) ? [file] : [];
   });
+}
+
+/** What its contents name, in their order, and the file and the element they lead to. Empty when it has none that can be read. */
+export async function readContents(zip: ZipFile): Promise<Array<{ title: string; path: string; id: string }>> {
+  const { path, root } = await readRoot(zip);
+  const items = nodes(nodes(root['manifest'])[0]?.['item']);
+  const fileOf = (item: Node | undefined): string | null => {
+    const file = resolve(path, attr(item, 'href') ?? '');
+    return item && zip.has(file) ? file : null;
+  };
+  const found: Array<{ title: string; path: string; id: string }> = [];
+  const add = (from: string, title: string, href: string | null | undefined): void => {
+    const name = title.replace(/\s+/g, ' ').trim();
+    if (name && href) found.push({ title: name, path: resolve(from, href), id: decodedPath(href.split('#')[1] ?? '') });
+  };
+  const nav = fileOf(items.find((i) => attr(i, 'properties')?.split(/\s+/).includes('nav')));
+  const ncx = fileOf(items.find((i) => attr(i, 'media-type') === 'application/x-dtbncx+xml'));
+  for (const file of [nav, ncx]) {
+    if (!file || found.length) continue;
+    const doc = new DOMParser().parseFromString(new TextDecoder().decode(await zip.read(file, MOST_XML)), file === nav ? 'text/html' : 'text/xml');
+    if (file === ncx) {
+      for (const point of doc.getElementsByTagNameNS('*', 'navPoint')) {
+        const own = (name: string): Element | undefined => [...point.children].find((c) => c.localName === name);
+        add(file, own('navLabel')?.textContent ?? '', own('content')?.getAttribute('src'));
+      }
+    } else {
+      const navs = [...doc.querySelectorAll('nav')];
+      const toc = navs.find((n) => n.getAttribute('epub:type') === 'toc' || n.getAttribute('role') === 'doc-toc') ?? navs[0];
+      toc?.querySelectorAll('a[href]').forEach((a) => add(file, a.textContent ?? '', a.getAttribute('href')));
+    }
+  }
+  return found;
 }
 
 /** BadZipError when it is no EPUB. */
