@@ -52,7 +52,7 @@ class BardView extends WatchUi.View {
     if (_remote.trouble == Remote.NO_PHONE) {
       says(dc, "No phone", "Your watch isn't connected to your phone.");
     } else if (_remote.trouble == Remote.NO_BARD) {
-      says(dc, "No answer", "Open Bard on your phone and turn on the watch in Settings.");
+      says(dc, "No answer", "Open Bard on your phone and check its Settings.");
     } else if (code != null) {
       says(dc, code, "Allow this code in Bard's Settings on your phone.");
     } else if (!_remote.isKnown()) {

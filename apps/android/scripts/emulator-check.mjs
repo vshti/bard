@@ -2531,6 +2531,7 @@ const CHECKS = {
       await screenOff();
       const asleep = await plays('locked');
       const skipped = await asks({ do: 'skip', n: 2 });
+      watch.chose(LONG.id, asleep + 2 * skipped.kf * SECOND);
       await sleep(SECOND);
       const now = (await asks(look)).p * SECOND;
       expect(Math.abs(now - asleep % CHAPTER_ENDS_MS - 2 * skipped.kf * SECOND) % CHAPTER_ENDS_MS <= NEAR_MS, `skipped twice from ${clock(asleep)} it is at ${clock(now)} of the chapter`);
@@ -2543,7 +2544,9 @@ const CHECKS = {
       const last = await plays('after a long pause');
 
       await show();
+      await go('#/player');
       note(await onPage(last));
+      note(await inDrive(LONG, last));
       const marks = async () => (await appFiles()).find((f) => f.name === `bookmarks/${LONG.id}.json`);
       const file = await until('the bookmark in Drive', 30 * SECOND, marks);
       expect(JSON.parse(await textOf(file.id)).bookmarks.length === 1, 'not one bookmark');
@@ -2552,8 +2555,12 @@ const CHECKS = {
       await ask(`run-as ${APP} kill -9 ${old}`);
       const again = await until('', 40 * SECOND, async () => (await asks(look).catch(() => '')) || null, SECOND).catch(() => null);
       note(again ? 'ended by Android, it is back by itself' : 'ended by Android, it stays away until Bard is opened');
-      if (again) note(`then Play says ${JSON.stringify({ ...(await asks({ do: 'play' })), b: '', c: '' })}; ${await sound()}`);
-      await asks({ do: 'pause' }).catch(() => {});
+      if (again) {
+        note(`then Play says ${JSON.stringify({ ...(await asks({ do: 'play' })), b: '', c: '' })}; ${await sound()}`);
+        await sleep(3 * SECOND);
+        const end = await asks({ do: 'pause' });
+        note(await inDrive(LONG, LONG_MS - end.r * SECOND));
+      }
       await openBard();
       await setSwitch('Garmin watch as a remote', false);
       expect((await asks(look).catch(() => '')) === '', 'it still answers, turned off');
