@@ -10,6 +10,7 @@
   const title = (id: string): string => $library.books[id]?.title ?? 'a book';
   const later = $derived($queue.filter((id) => !($step.is === 'writing' && $step.bookId === id)).length);
   let failed = $state(false);
+  const isOut = (name: EarName): boolean => name === 'card' && $ears?.card === null;
   async function remove(name: EarName): Promise<void> {
     failed = false;
     await writer.removeEar(name).catch(() => (failed = true));
@@ -38,11 +39,10 @@
   <fieldset class="set-ears">
     <legend>How Bard listens</legend>
     {#each $ears.ears as { name, bytes, room, isHere } (name)}
-      {@const isOut = name === 'card' && $ears.card === null}
       <div class="set-dict">
         <label class="set-check">
-          <input type="radio" name="ear" value={name} checked={$ears.now.name === name} disabled={isOut} onchange={() => void writer.setEar(name)} />
-          <span>{EAR_TEXT[name].name}<small class="set-small">{#if isOut}This PC has no graphics card that is strong enough.{:else}{EAR_TEXT[name].note} {isHere ? `Takes ${formatBytes(room)} on this PC.` : `Bard loads ${formatBytes(bytes)} for it.`}{/if}</small></span>
+          <input type="radio" name="ear" value={name} checked={$ears.now.name === name} disabled={isOut(name)} onchange={() => void writer.setEar(name)} />
+          <span>{EAR_TEXT[name].name}<small class="set-small">{#if isOut(name)}This PC has no graphics card that is strong enough.{:else}{EAR_TEXT[name].note} {isHere ? `Takes ${formatBytes(room)} on this PC.` : `Bard loads ${formatBytes(bytes)} for it.`}{/if}</small></span>
         </label>
         {#if isHere}<button aria-label={`Remove: ${EAR_TEXT[name].name}`} onclick={() => void remove(name)}>Remove</button>{/if}
       </div>
