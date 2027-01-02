@@ -208,12 +208,14 @@ describe('nothing takes one for an audiobook', () => {
     expect(next).not.toHaveTextContent(NAMES.narrated);
   });
 
-  it('a tap opens the reader, or the sheet of one that no reader can open; nothing is played', async () => {
+  it('a tap shows its page; opened, one that no reader can open has a sheet; nothing is played', async () => {
     render(LibraryScreen, { mode: 'library' });
     await fireEvent.click(tile(NAMES.plain));
+    expect([get(shownEbook), location.hash]).toEqual([null, '#/book/plain']);
+    await openAndShow(get(library).books.plain!);
     expect([get(shownEbook), location.hash]).toEqual([null, '#/read/plain']);
     location.hash = '#/library';
-    await fireEvent.click(tile(NAMES.locked));
+    await openAndShow(get(library).books.locked!);
     expect([get(shownEbook), location.hash]).toEqual(['locked', '#/library']);
     expect(openBook).not.toHaveBeenCalled();
     await openAndShow(LANTERN);
@@ -250,7 +252,7 @@ describe('in a series', () => {
     cleanup();
     render(SeriesScreen, { seriesId: 'ember' });
     await fireEvent.click(screen.getByRole('button', { name: 'Book 0, Tidewater, Ebook with narration' }));
-    await vi.waitFor(() => expect(get(askedHow)).toBe('narrated'));
+    expect([get(askedHow), location.hash]).toEqual([null, '#/book/narrated']);
     expect(openBook).not.toHaveBeenCalled();
   });
 });

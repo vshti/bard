@@ -1,6 +1,6 @@
 /** The page of one series. */
 import { expect, test } from '@playwright/test';
-import { gotoDemo, hush, playerSettled } from './helpers';
+import { begin, gotoDemo, hush, playerSettled } from './helpers';
 
 const page_ = (page: import('@playwright/test').Page) => page.locator('.series-screen');
 
@@ -30,7 +30,7 @@ test('a series in another one, a book of it by a tap, its page, and the way back
   await expect(page.getByRole('heading', { level: 1, name: 'Book 2 - Thaw' })).toBeVisible();
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page_(page).getByRole('heading', { level: 1, name: 'Winter Cycle' })).toBeVisible();
-  await page_(page).getByRole('button', { name: /^Book 2, Book 2 - Thaw/ }).click();
+  await begin(page, page_(page).getByRole('button', { name: /^Book 2, Book 2 - Thaw/ }));
   await playerSettled(page, 'open');
 });
 

@@ -8,7 +8,7 @@
   import type { Link } from '../../app/hardcover';
   import { WANT } from '../../core/hardcover/types';
   import { isEbook, type Book } from '../../core/types';
-  import { downloadedIds, getAppContext, indexEntries, openAndShow, countedProgress, shownLibrary, upNextBooks } from '../stores/app';
+  import { downloadedIds, getAppContext, indexEntries, countedProgress, showDetails, shownLibrary, upNextBooks } from '../stores/app';
   import { goBack } from '../stores/layout';
   import { bookStatusText, filterBooks, isUnderWay } from '../libraryView';
   import BookMenu from '../components/BookMenu.svelte';
@@ -191,7 +191,7 @@
               else menu = { kind: 'move', id: book.id, anchor: e.currentTarget };
             }}><Icon name="grip" size={20} /></button
           >
-          <button class="open" onclick={() => void openAndShow(book)}>
+          <button class="open" data-book={book.id} onclick={() => showDetails(book.id)}>
             <CoverArt bookId={book.id} title={book.title} ebook={isEbook(book)} class="row-cover" />
             <span class="row-text">{book.title}<small>{about(book)}</small></span>
           </button>

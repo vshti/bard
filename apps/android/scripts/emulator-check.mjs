@@ -561,6 +561,9 @@ async function open(book) {
   if (book.series && book !== FROST) await press(`Open series ${book.series}`);
   if (book === FROST) await press(book.series);
   await press(book.title);
+  await until(`the page of ${book.title}`, 15 * SECOND, () => page(`location.hash === ${JSON.stringify(`#/book/${book.id}`)}`));
+  // A finished one begins again by its large button.
+  await until('the button that begins it', 15 * SECOND, () => page(`(() => { const b = document.querySelector('.book-start .book-open') ?? document.querySelector('.book-start .primary'); b?.click(); return !!b; })()`));
   opened = book;
   await untilInPlayer(book);
   await sleep(SECOND); // the player takes no press before it has the book's place
@@ -589,17 +592,15 @@ async function readTide(book = TIDE) {
 }
 const isNarrationKnown = () => page(`!!document.querySelector('.tile .ebook-kind svg:nth-of-type(2)')`);
 const hasReader = () => page(`!!document.querySelector('.reader .reader-line') && !document.querySelector('.reader').innerText.includes('Opening')`);
-/** `as`: Read or Listen. The first tap on it asks, and a later one opens it as it was used last. */
+/** `as`: Read or Listen, each with a button on its page. */
 async function openTide(as) {
   await go('#/library');
-  await until('the narration known', 30 * SECOND, isNarrationKnown); // until then a tap opens the page
+  await until('the narration known', 30 * SECOND, isNarrationKnown); // until then there is only Read
   await press(TIDE.title);
   opened = TIDE;
   const isThere = as === 'Read' ? hasReader : () => page(`!!document.querySelector('.app-shell.player-open')`);
-  await until(`${TIDE.title}, to ${as}`, 30 * SECOND, async () => {
-    if (await page(`!!document.querySelector('.ask-how')`)) await press(as, SECOND).catch(() => {});
-    return isThere();
-  });
+  await press(as, 15 * SECOND, '.book-start');
+  await until(`${TIDE.title}, to ${as}`, 30 * SECOND, isThere);
   await sleep(SECOND);
   if (as === 'Listen') await readTide();
 }
@@ -1271,6 +1272,7 @@ const CHECKS = {
         await sleep(SECOND);
       };
       await step('#/player');
+      await step(`#/book/${LONG.id}`);
       await step('#/series/demo-ember');
       await step('#/library'); // a series goes back to where it was opened
       await step('#/');

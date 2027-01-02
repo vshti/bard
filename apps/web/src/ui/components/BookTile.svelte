@@ -12,7 +12,6 @@
   import { ownShape } from '../coverLook';
   import { bookStatusText, isBegun, progressOf } from '../libraryView';
   import Icon from '../icons/Icon.svelte';
-  import { growFrom } from '../playerLayer';
   import CoverArt from './CoverArt.svelte';
   import HardcoverMark from './hardcover/HardcoverMark.svelte';
   import { syncSigns } from '../stores/syncSigns';
@@ -72,11 +71,9 @@
 <div class={['tile-cell', chosen !== null && 'choosing', chosen && 'chosen']} style:--shape={ownShape($coverLooks[book.id], ebook).toFixed(4)}>
 <button
   class="tile"
+  data-book={book.id}
   bind:this={tileEl}
-  onclick={(e) => {
-    if (chosen === null) growFrom(e.currentTarget.querySelector('.cover'));
-    onOpen(book);
-  }}
+  onclick={() => onOpen(book)}
   oncontextmenu={(e) => {
     e.preventDefault();
     onMenu(book, tileEl ?? undefined, 'pointerType' in e && e.pointerType === 'touch');

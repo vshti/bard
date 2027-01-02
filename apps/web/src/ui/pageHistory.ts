@@ -11,9 +11,14 @@ interface Left {
 const MOST = 50;
 let pages: Left[] = [{ hash: '#/', y: 0, kept: {} }];
 
+let isReturn = false;
+/** Whether the page that shows is one that was left for the last. */
+export const isBack = (): boolean => isReturn;
+
 /** The address names another page. `y`: how far the last one is scrolled. Returns how far to scroll the new one. */
 export function turnPage(hash: string, y: number): number {
-  if (pages.at(-2)?.hash === hash) {
+  isReturn = pages.at(-2)?.hash === hash;
+  if (isReturn) {
     pages.pop();
     return pages.at(-1)!.y;
   }

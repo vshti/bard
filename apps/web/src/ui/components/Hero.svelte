@@ -83,7 +83,7 @@ function listen(): Promise<void> {
   {:else if back.glow}
     <span class="hero-glow" aria-hidden="true" style:--glow-1={back.glow[0]} style:--glow-2={back.glow[1] ?? back.glow[0]} style:--glow-3={back.glow[2] ?? back.glow[0]}></span>
   {/if}
-  <button bind:this={coverEl} class="hero-cover" onclick={resume} aria-label={`${isNarrated ? 'Go on with' : ebook ? 'Read' : 'Resume'} ${book.title}`}>
+  <button bind:this={coverEl} class="hero-cover" onclick={() => showDetails(book.id)} aria-label={book.title}>
     <CoverArt bookId={book.id} title={book.title} {ebook} class="hero-art" />
   </button>
   <div class="hero-text">

@@ -1,6 +1,6 @@
 /** The opening and the credits of a series, said in one book and left out in all of them. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, hush, playerSettled, wakePhone } from './helpers';
+import { begin, gotoDemo, hush, playerSettled, wakePhone } from './helpers';
 
 /** To so long after the start of the book, or before its end; gives where it is. */
 const goTo = (page: Page, ms: number | null = null): Promise<number> => page.evaluate(async (ms) => {
@@ -18,7 +18,7 @@ test('said in the first book, the second begins after its opening and ends at it
   await gotoDemo(page);
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-  await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click();
+  await begin(page, page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }));
   await playerSettled(page, 'open');
   await hush(page);
   await wakePhone(page);

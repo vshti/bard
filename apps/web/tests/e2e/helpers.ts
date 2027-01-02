@@ -10,20 +10,31 @@ export async function gotoDemo(page: Page, opts: { scenario?: Scenario; latency?
   await expect(page.locator('#demo-badge')).toBeAttached();
 }
 
+/** A tap on a book shows its page, and the button there begins it: `how` where there is one for each. */
+export async function begin(page: Page, tile: Locator, how?: 'Read' | 'Listen'): Promise<void> {
+  await tile.click();
+  await page.locator('.under .book-start').getByRole('button', { name: how ?? /^(Play|Resume|Read|Listen)/ }).first().click();
+}
+
 /**
- * Opens a book from its Library tile, paused, and waits for the full player. Plan 1.2
- * Task 10: tiles are named "{title}, {status}, {downloaded|streaming}", and
- * Home shows only recent books, so this goes through Library.
+ * Opens a book over Library, as Resume does over Home: what these tests are about is the player, and the page under it
+ * has tiles then. `begin` goes the listener's way. Waits for the full player, and pauses it.
  */
 export async function openBook(page: Page, title: string, opts: { plays?: boolean } = {}): Promise<void> {
   await page.evaluate(() => (location.hash = '#/library'));
-  await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
+  await expect(page.getByRole('button', { name: new RegExp(`^${title},`) }).first()).toBeVisible();
+  await page.evaluate(async (title) => {
+    const { library, openAndShow } = (await import(/* @vite-ignore */ '/src/ui/stores/app.ts' as string)) as typeof import('../../src/ui/stores/app');
+    let found: import('../../src/core/types').Book | undefined;
+    library.subscribe((lib) => (found = Object.values(lib.books).find((b) => b.title === title)))();
+    void openAndShow(found!);
+  }, title);
   await playerSettled(page, 'open');
   if (opts.plays !== false) await hush(page);
 }
 
 /**
- * A tap on a book plays it: pauses it again, without a click that would wake the player or take the focus.
+ * A book that is begun plays: pauses it again, without a click that would wake the player or take the focus.
  * Nothing plays while Bard asks for the place.
  */
 export async function hush(page: Page): Promise<void> {

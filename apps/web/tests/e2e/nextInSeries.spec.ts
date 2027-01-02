@@ -1,13 +1,13 @@
 /** The next book of the series, offered as one ends: in the player, and on an ebook's last page. */
 import { expect, test } from '@playwright/test';
-import { gotoDemo, playerSettled } from './helpers';
+import { begin, gotoDemo, playerSettled } from './helpers';
 import { closeSide, openEbook, showBars } from './readerHelpers';
 
 test('a book plays to its end, and the next one of the series plays with one tap', async ({ page }) => {
   await gotoDemo(page);
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-  await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click();
+  await begin(page, page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }));
   await playerSettled(page, 'open');
   await page.evaluate(async () => {
     const path = '/src/ui/stores/app.ts';

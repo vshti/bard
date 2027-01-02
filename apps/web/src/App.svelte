@@ -70,7 +70,7 @@ import { installPlayerKeys } from './ui/playerKeys';
 import { appDark, appInkNight, eInk, eInkNews, setAppInkNight, meetDevice, setEInk } from './ui/stores/eInk';
 import { keepFieldInView } from './ui/keyboard';
 import { doForTray, trayNow } from './ui/tray';
-import { turnPage } from './ui/pageHistory';
+import { isBack, turnPage } from './ui/pageHistory';
 import { guardRedirect, parseRoute, type Route } from './ui/router';
 import { notePlayerEntry, playerLayer, setUnder, swapLayer, type LayerPhase } from './ui/playerLayer';
 
@@ -141,10 +141,15 @@ function follow(): void {
   // The page under the player keeps its place: the browser must not put it where it was the last time.
   history.scrollRestoration = over ? 'manual' : 'auto';
   if (!over && location.hash !== underHash) {
+    const left = parseRoute(underHash);
     const y = turnPage(location.hash, window.scrollY);
     under = route;
     underHash = location.hash;
-    void tick().then(() => window.scrollTo(0, y));
+    void tick().then(() => {
+      window.scrollTo(0, y);
+      // Back from a book's page: on with the book it was opened by, for the keyboard.
+      if (left.name === 'book' && isBack()) document.querySelector<HTMLElement>(`.under [data-book="${CSS.escape(left.bookId)}"]`)?.focus({ preventScroll: true });
+    });
   } else if (over && standsAlone(under)) {
     under = { name: 'home' };
     underHash = '#/';

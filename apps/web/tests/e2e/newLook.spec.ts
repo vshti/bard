@@ -89,10 +89,9 @@ test('Escape closes the player, after the sheet over it', async ({ page }) => {
   await expect(page).toHaveURL(/#\/library$/);
 });
 
-test('the cover grows out of the one that was tapped', async ({ page }) => {
-  await gotoDemo(page, { hash: '#/library' });
-  const tile = page.getByRole('button', { name: /^The Lantern Road,/ });
-  const from = (await tile.locator('.cover').boundingBox())!;
+test('the cover grows out of the one on the page of the book', async ({ page }) => {
+  await gotoDemo(page, { hash: '#/book/demo-lantern-m4b' });
+  const from = (await page.locator('.book-cover').boundingBox())!;
   // The first place of the player's cover, as it is drawn.
   const first = page.evaluate(
     () =>
@@ -106,7 +105,7 @@ test('the cover grows out of the one that was tapped', async ({ page }) => {
         look();
       }),
   );
-  await tile.click();
+  await page.getByRole('button', { name: /^Resume/ }).click();
   const at = await first;
   expect(Math.abs(at.x + at.width / 2 - (from.x + from.width / 2))).toBeLessThan(80);
   expect(Math.abs(at.width - from.width)).toBeLessThan(80);

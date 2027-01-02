@@ -165,9 +165,11 @@ const playButton = () => page.locator('.player .ctl-play').getAttribute('aria-la
 const plays = () => until('it plays', async () => (await playButton()) === 'Pause');
 const stops = () => until('it stops', async () => (await playButton()) === 'Play');
 
+/** By the button on its page. */
 async function openBook(book = /^The Lantern Road,/) {
   await page.evaluate(() => (location.hash = '#/library'));
   await page.getByRole('button', { name: book }).first().click();
+  await page.locator('.book-start .primary').first().click();
   await page.locator('.app-shell.player-open').waitFor();
 }
 
@@ -383,8 +385,8 @@ const checks = {
     await page.getByRole('button', { name: 'Use “Ebooks”' }).click();
     await page.evaluate(() => (location.hash = '#/library'));
     await page.getByRole('button', { name: /^Tidewater,/ }).first().click();
-    // A first look at an ebook opens its text.
-    await page.getByRole('button', { name: 'Listen' }).click();
+    await page.locator('.book-start').getByRole('button', { name: 'Read' }).click();
+    await page.locator('.reader').getByRole('button', { name: 'Listen' }).click();
     await page.locator('.app-shell.player-open').waitFor();
     // From a page that nobody read aloud, Listen doesn't start by itself.
     await sleep(1000);
@@ -458,9 +460,7 @@ const checks = {
     await stops();
   },
   async 'a book downloads into the folder of downloads'() {
-    await page.evaluate(() => (location.hash = '#/library'));
-    await page.getByRole('button', { name: /^Salt and Starlight,/ }).first().click();
-    await page.locator('.app-shell.player-open').waitFor();
+    await openBook(/^Salt and Starlight,/);
     await plays();
     await tray('toggle');
     await stops();
@@ -477,9 +477,7 @@ const checks = {
     await fakeDrive('offline', { offline: true });
     await quit();
     await start();
-    await page.evaluate(() => (location.hash = '#/library'));
-    await page.getByRole('button', { name: /^Salt and Starlight,/ }).first().click();
-    await page.locator('.app-shell.player-open').waitFor();
+    await openBook(/^Salt and Starlight,/);
     await plays();
     const from = await place();
     await until('it goes on', async () => (await place()) >= from + 3);

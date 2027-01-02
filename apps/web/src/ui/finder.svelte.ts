@@ -8,7 +8,7 @@ import { isHeard } from '../core/reading/units';
 import { isEbook } from '../core/types';
 import { bookmarkHits, quickSearch, type MarkHit } from './libraryView';
 import { EVERYTHING } from './libraryChoice';
-import { downloadedIds, getAppContext, indexEntries, markToShow, openAndShow, countedProgress, shownLibrary, type Book } from './stores/app';
+import { downloadedIds, getAppContext, indexEntries, markToShow, openAndShow, countedProgress, showDetails, shownLibrary, type Book } from './stores/app';
 import { libraryChoice, librarySearch } from './stores/libraryChoice';
 
 export type Hit = { key: string } & (
@@ -82,7 +82,7 @@ export class Finder {
   /** Close the search first: it has the focus. */
   choose(hit: Hit, query = this.query): void {
     if (hit.kind === 'series') location.hash = `#/series/${encodeURIComponent(hit.id)}`;
-    else if (hit.kind === 'book') void openAndShow(hit.book);
+    else if (hit.kind === 'book') showDetails(hit.book.id);
     else if (hit.kind === 'mark') this.goToMark(hit);
     else if (hit.kind === 'inside') searchInside(query);
     else {

@@ -1,6 +1,6 @@
 /** Plan 4.2 Task 9: the reader as a whole: without a connection, for long, and at rest. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo } from './helpers';
+import { begin, gotoDemo } from './helpers';
 import { kept, openEbook, pageText, showBars, still } from './readerHelpers';
 
 const setOffline = (page: Page, offline: boolean): Promise<void> =>
@@ -32,7 +32,7 @@ test('a book never opened here says that it needs a connection, and opens when t
   await page.evaluate(() => (location.hash = '#/library'));
   await expect(page.getByRole('button', { name: /^The Glass Orchard, Protected/ })).toBeVisible();
   await setOffline(page, true);
-  await page.getByRole('button', { name: /^The Paper Compass,/ }).click();
+  await begin(page, page.getByRole('button', { name: /^The Paper Compass,/ }));
   await expect(page.getByRole('alert')).toContainText('This book needs a connection the first time you open it.');
   await setOffline(page, false);
   await page.getByRole('button', { name: 'Try again' }).click();

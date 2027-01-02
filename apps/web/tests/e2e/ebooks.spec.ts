@@ -1,6 +1,6 @@
 /** Plan 4.1 Task 6: ebooks in the library of the demo, in a real layout and with a real Back. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo } from './helpers';
+import { begin, gotoDemo } from './helpers';
 import { openEbook, pageText } from './readerHelpers';
 
 const tile = (page: Page, title: string) => page.getByRole('button', { name: new RegExp(`^${title},`) });
@@ -17,24 +17,23 @@ test('Ebooks filter, a tap, the page; Back closes it, and nothing is played', as
   const cover = (await tile(page, 'Tidewater').locator('.cover').boundingBox())!;
   expect(cover.height / cover.width).toBeCloseTo(1.5, 1);
 
-  await tile(page, 'Tidewater').click();
+  await begin(page, tile(page, 'Tidewater'), 'Read');
   const reader = page.getByRole('region', { name: 'Reading Tidewater' });
   await expect(reader.locator('.reader-line').first()).toContainText('chapter');
 
   await page.goBack();
   await expect(reader).toHaveCount(0);
+  await expect(page.locator('.book-title')).toHaveText('Tidewater');
+  await page.goBack();
   expect(new URL(page.url()).hash).toBe('#/library');
   await expect(page.getByRole('button', { name: 'Ebooks', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(tile(page, 'Tidewater')).toBeFocused();
 
-  // Closed by its button, it leaves no step in the history: Back goes to the screen before.
   await expect(page.getByRole('button', { name: /^The Glass Orchard, Protected/ })).toBeVisible(); // its file was read
   await tile(page, 'The Glass Orchard').click();
-  const locked = page.getByRole('dialog', { name: 'The Glass Orchard' });
-  await expect(locked).toContainText("Protected, can't be opened");
-  await locked.getByRole('button', { name: 'Close' }).click();
-  await expect(locked).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => history.state)).toBeNull();
+  await expect(page.locator('.book-screen')).toContainText("Protected, can't be opened");
+  await expect(page.locator('.book-start button')).toHaveCount(0);
+  await page.goBack();
   await page.goBack();
   await expect(page).toHaveURL(/#\/settings$/);
 

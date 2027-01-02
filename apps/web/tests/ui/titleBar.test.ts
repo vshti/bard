@@ -58,7 +58,7 @@ it('the bar moves the window, twice fills the screen; its buttons and the field 
   expect(desktop.actOnWindow).not.toHaveBeenCalled();
 });
 
-it.each(['k', 'f'])('Ctrl+%s asks for the search; the arrows and Enter open a book', async (key) => {
+it.each(['k', 'f'])('Ctrl+%s asks for the search; the arrows and Enter show a book', async (key) => {
   show();
   await fireEvent.keyDown(window, { key, ctrlKey: true });
   await vi.waitFor(() => expect(document.activeElement).toBe(field()));
@@ -67,7 +67,7 @@ it.each(['k', 'f'])('Ctrl+%s asks for the search; the arrows and Enter open a bo
   expect(options()).toEqual(['Emma and others', 'Emma', 'The Long Emma']);
   await fireEvent.keyDown(field(), { key: 'ArrowDown' });
   await fireEvent.keyDown(field(), { key: 'Enter' });
-  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }));
+  expect(location.hash).toBe('#/book/a');
   await tick();
   expect(options()).toEqual([]);
   expect(field().value).toBe('');
