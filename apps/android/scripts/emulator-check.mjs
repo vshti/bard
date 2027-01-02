@@ -2719,7 +2719,8 @@ const CHECKS = {
       };
       await asks('bookmark');
       await until('what was heard', 10 * SECOND, async () => (await text()).includes('I heard “bookmark”. Bookmark set.'));
-      await page(`[...document.querySelectorAll('p')].find((p) => p.textContent.includes('I heard')).scrollIntoView({ block: 'center' })`);
+      await page(`[...document.querySelectorAll('p')].find((p) => p.textContent.includes('I heard')).scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await sleep(SECOND);
       await shot('voice-heard');
 
       await key('HOME');
@@ -2751,7 +2752,7 @@ const CHECKS = {
       expect(isPlaying(skipped) && skipped.ms < plays.ms, 'turned off, the press does not skip back');
       watch.chose(LONG.id, skipped.ms, plays.atMs);
       await key('MEDIA_PAUSE');
-      await untilPaused();
+      note(await inDrive(LONG, (await untilPaused()).ms));
     },
   },
 
