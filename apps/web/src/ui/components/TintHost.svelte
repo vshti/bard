@@ -1,14 +1,14 @@
 <script lang="ts">
   // Plan 1.3 Task 0: the open book's tint goes to --book-* (player-scoped),
   // not --tint-*. The app-wide --tint-* keep their defaults (fixed Bard palette).
-  import { continueBook, controllerState, coverUrls, downloadedIds, heardCover, indexEntries, shownLibrary, countedProgress } from '../stores/app';
+  import { continueBook, controllerState, coverUrls, downloadedIds, heardCover, indexEntries, shownLibrary, countedProgress, pairedBooks } from '../stores/app';
   import { applyBookTint, applyBookTintFromBlob, placeholderTint } from '../theme/coverTint';
 
   const bookId = $derived(
     $controllerState?.bookId ??
       continueBook({ library: $shownLibrary, index: $indexEntries, progress: $countedProgress, downloaded: $downloadedIds })?.id,
   );
-  const url = $derived(bookId ? ($coverUrls[heardCover($coverUrls, bookId)] as string | undefined) : undefined);
+  const url = $derived(bookId ? ($coverUrls[heardCover($coverUrls, bookId, $pairedBooks)] as string | undefined) : undefined);
 
   let generation = 0;
 

@@ -6,7 +6,7 @@
   // A frame of the shape `own` follows the cover: `--shape` is its width by its height.
   import type { Snippet } from 'svelte';
   import { isWide, ownShape, SAME_SHAPE, type CoverLook } from '../coverLook';
-  import { coverLooks, coverUrls, heardCover, placeholderGradient } from '../stores/app';
+  import { coverLooks, coverUrls, heardCover, pairedBooks, placeholderGradient } from '../stores/app';
 
   let {
     bookId,
@@ -34,7 +34,7 @@
     children?: Snippet;
   } = $props();
 
-  const id = $derived(voice ? heardCover($coverUrls, bookId) : bookId);
+  const id = $derived(voice ? heardCover($coverUrls, bookId, $pairedBooks) : bookId);
   const url = $derived(picture === undefined ? $coverUrls[id] : picture?.url);
   const look = $derived(picture === undefined ? $coverLooks[id] : picture?.look);
   const frameShape = $derived(shape === 'tall' ? 2 / 3 : ownShape(look, ebook && id === bookId));

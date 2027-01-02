@@ -4,7 +4,7 @@ import type { TrayAsk, TrayLines, TrayNow } from '../platform/types';
 import { linesOf, trayLines, type TrayWords } from './trayLines';
 import { chapterBounds } from './progress';
 import { playerBackground, trayCover, trayText } from './stores/playerPrefs';
-import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, settings, type AppContext } from './stores/app';
+import { controllerState, coverUrls, heardCover, hiddenBooks, indexEntries, library, pairedBooks, settings, type AppContext } from './stores/app';
 
 /** The small player shows what was just said. */
 const saidOpen = writable(false);
@@ -21,7 +21,7 @@ export const trayBook: Readable<Omit<TrayNow, 'text' | 'lines' | 'said' | 'backg
     title: book.title,
     author: entries[book.id]?.meta?.author ?? '',
     chapter: chapters[st.chapterIndex]?.title ?? '',
-    cover: covers[heardCover(covers, book.id)] ?? null,
+    cover: covers[heardCover(covers, book.id, get(pairedBooks))] ?? null,
     startMs,
     endMs,
     bookMs: st.bookMs,

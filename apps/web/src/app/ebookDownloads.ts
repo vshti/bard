@@ -2,9 +2,10 @@
  * Plan 4.5 Task 6: ebooks kept on the device. The page keeps the texts, fonts and pictures, on every platform; the
  * narration is the whole EPUB, which only the native part can load. Audiobooks go to `base` as they are.
  */
-import { get } from 'svelte/store';
+import { get, type Readable } from 'svelte/store';
 import { partsKeyOf } from '../core/library/index';
 import { dropEbook, EBOOK_PIN_PREFIX, isPin, keptKeyOf, NoRoomError, type EbookPin } from '../core/reading/ebookFiles';
+import { soundBytesOf } from '../core/pairing/pairs';
 import { isEbook, type Book } from '../core/types';
 import type { DownloadStatus, Downloads, KeyValueStore } from '../platform/types';
 import { library } from '../ui/stores/app';
@@ -35,6 +36,8 @@ export class EbookDownloads implements Downloads {
     private readonly deps: {
       local: KeyValueStore;
       reading(): Reading;
+      /** By ebook: the audiobook that is its voice. What that one keeps is the ebook's sound then, on every platform. */
+      paired?: Readable<ReadonlyMap<string, string>>;
       /** The listener asked for this book, or took it away or cancelled it. */
       byHand?(bookId: string, what: 'asked' | 'left'): void;
     },
@@ -46,9 +49,57 @@ export class EbookDownloads implements Downloads {
         this.asked.delete(bookId);
         if (this.pins.has(bookId)) this.tell(bookId);
         else for (const fn of [...this.subscribers]) fn(bookId, s);
+        const ebook = this.ebookOf(bookId);
+        if (ebook === undefined) return;
+        this.asked.delete(ebook);
+        if (s.state === 'done') this.adopt(ebook);
+        if (this.pins.has(ebook)) this.tell(ebook);
       }),
       library.subscribe(() => this.renew()),
+      deps.paired?.subscribe(() => {
+        this.pins.forEach((_, id) => this.tell(id));
+        this.adoptAll();
+      }) ?? (() => {}),
     ];
+  }
+
+  private isReady = false;
+  private adoptAll(): void {
+    for (const ebook of this.deps.paired ? get(this.deps.paired).keys() : []) this.adopt(ebook);
+  }
+  /** Its audiobook is here, or on its way, from before they were one book: the ebook is kept with it, or nothing would lead to it without a connection. */
+  private adopt(id: string): void {
+    const pin = this.pins.get(id);
+    if (!this.isReady || pin?.narration || !['done', 'downloading'].includes(this.stateOf(id).state)) return;
+    this.pins.set(id, { ...(pin ?? { v: 1 }), narration: true });
+    void this.save(id).catch(() => {});
+    if (pin?.key === undefined && !this.runs.has(id)) void this.keepText(id);
+    this.tell(id);
+  }
+
+  private voiceOf(ebookId: string): string | undefined {
+    return this.deps.paired && get(this.deps.paired).get(ebookId);
+  }
+  private ebookOf(audioId: string): string | undefined {
+    return this.deps.paired && [...get(this.deps.paired)].find(([, audio]) => audio === audioId)?.[0];
+  }
+  /** Whether the sound of this ebook can be kept. */
+  private hasSound(id: string): boolean {
+    return this.voiceOf(id) === undefined ? this.narration : this.available;
+  }
+  /** What `base` knows its sound by. */
+  private soundOf(id: string): string {
+    return this.voiceOf(id) ?? id;
+  }
+  /** How its sound is getting on. After a start the web has no status, but knows what is here. */
+  private stateOf(id: string): DownloadStatus {
+    const sound = this.soundOf(id);
+    const status = this.base.status(sound);
+    return status.state === 'none' && this.base.isDownloaded(sound) ? { state: 'done', bytes: this.soundBytes(id) } : status;
+  }
+  private soundBytes(bookId: string): number {
+    const book = get(library).books[bookId];
+    return book ? soundBytesOf(book, get(library), this.deps.paired ? get(this.deps.paired) : new Map()) : 0;
   }
 
   async download(book: Book, { narration, byItself }: { narration?: boolean; byItself?: boolean } = {}): Promise<void> {
@@ -56,14 +107,15 @@ export class EbookDownloads implements Downloads {
     if (!isEbook(book)) return this.base.download(book, { byItself });
     const { id } = book;
     const before = this.pins.get(id);
-    const whole = this.narration && (narration ?? before?.narration ?? false);
+    const whole = this.hasSound(id) && (narration ?? before?.narration ?? false);
+    const voice = this.voiceOf(id);
     this.pins.set(id, { ...(before ?? { v: 1 }), narration: whole });
     if (before?.key !== partsKeyOf(book) && !this.runs.has(id)) void this.keepText(id);
     if (whole) this.asked.add(id);
     this.tell(id);
     try {
       await this.save(id);
-      if (whole) await this.base.download(book, { byItself });
+      if (whole) await this.base.download((voice !== undefined && get(library).books[voice]) || book, { byItself });
     } catch (err) {
       this.asked.delete(id);
       this.tell(id);
@@ -74,7 +126,7 @@ export class EbookDownloads implements Downloads {
   /** Texts that were here before stay, unless the ones of a newer version have taken their place already. */
   cancel(bookId: string): void {
     this.deps.byHand?.(bookId, 'left');
-    this.base.cancel(bookId);
+    this.base.cancel(this.soundOf(bookId));
     const pin = this.pins.get(bookId);
     if (!pin) return;
     this.asked.delete(bookId);
@@ -101,7 +153,7 @@ export class EbookDownloads implements Downloads {
   async remove(bookId: string): Promise<void> {
     this.deps.byHand?.(bookId, 'left');
     if (!this.pins.has(bookId)) return this.base.remove(bookId);
-    if (this.narration) await this.base.remove(bookId); // first: if that fails all goes on as it was
+    if (this.hasSound(bookId)) await this.base.remove(this.soundOf(bookId)); // first: if that fails all goes on as it was
     this.stop(bookId);
     this.asked.delete(bookId);
     await this.unpin(bookId);
@@ -114,10 +166,10 @@ export class EbookDownloads implements Downloads {
     const pin = this.pins.get(bookId);
     if (!pin) return this.base.status(bookId);
     const text = this.texts.get(bookId);
-    const sound = pin.narration ? this.base.status(bookId) : NONE;
+    const sound = pin.narration ? this.stateOf(bookId) : NONE;
     if (sound.state === 'error') return sound;
     if (text?.state === 'failed') return { state: 'error', message: 'The text could not be kept', ...(text.full ? { why: 'full' } : {}) };
-    const size = (pin.narration && get(library).books[bookId]?.epub?.size) || 0;
+    const size = pin.narration ? this.soundBytes(bookId) : 0;
     if (text || sound.state === 'downloading' || this.asked.has(bookId)) {
       const [done, total] = text ? [text.done, text.total] : [pin.bytes ?? 0, pin.bytes ?? 0];
       const ofSound = sound.state === 'downloading' ? sound : { bytesDone: sound.state === 'done' ? sound.bytes : 0, bytesTotal: size, waits: undefined };
@@ -149,6 +201,12 @@ export class EbookDownloads implements Downloads {
       perBook[id] = (perBook[id] ?? 0) + bytes;
       texts += bytes;
     }
+    for (const [ebook, audio] of this.deps.paired ? get(this.deps.paired) : []) {
+      // One without the ebook's text stays to be removed by itself.
+      if (perBook[audio] === undefined || !this.pins.has(ebook)) continue;
+      perBook[ebook] = (perBook[ebook] ?? 0) + perBook[audio];
+      delete perBook[audio];
+    }
     return { perBook, totalBytes: totalBytes + texts, quotaBytes };
   }
 
@@ -163,6 +221,8 @@ export class EbookDownloads implements Downloads {
     this.renew();
     for (const id of this.pins.keys()) this.tell(id);
     await this.base.hydrate();
+    this.isReady = true;
+    this.adoptAll();
     if (!this.narration) return;
     // The phone has its sound, but the page's own store was emptied.
     for (const [id, book] of Object.entries(get(library).books)) {
@@ -219,7 +279,7 @@ export class EbookDownloads implements Downloads {
     try {
       const { key, bytes } = await this.deps.reading().keep(id, {
         signal,
-        narration: this.narration,
+        narration: this.hasSound(id),
         onProgress: (done, total) => {
           if (!signal.aborted) say({ state: 'going', done, total });
         },

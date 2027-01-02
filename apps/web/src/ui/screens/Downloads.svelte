@@ -14,6 +14,7 @@
     indexEntries,
     keptByItself,
     library,
+    pairedBooks,
     platformHas,
     settings,
     type Settings,
@@ -78,8 +79,10 @@
     return `Using ${formatBytes(usage.totalBytes)}${available}`;
   }
 
+  /** The audiobook of an ebook that is here too: the ebook's line says it all. */
+  const isVoice = (id: string): boolean => [...$pairedBooks].some(([ebook, audio]) => audio === id && ($downloadStates[ebook]?.state ?? 'none') !== 'none');
   const active = $derived(
-    Object.entries($downloadStates).filter(([, s]) => s.state === 'downloading' || s.state === 'error'),
+    Object.entries($downloadStates).filter(([id, s]) => (s.state === 'downloading' || s.state === 'error') && !isVoice(id)),
   );
   const activeIds = $derived(new Set(active.map(([id]) => id)));
   const completed = $derived(usage ? Object.entries(usage.perBook).filter(([id]) => !activeIds.has(id)) : []);

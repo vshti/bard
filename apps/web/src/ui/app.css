@@ -2140,6 +2140,35 @@ input.search {
   line-height: 1.5;
 }
 
+/* The two books that are one, side by side. */
+.pair-two {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.pair-two .row-cover {
+  width: 84px;
+  height: 84px;
+  flex: none;
+  border-radius: 6px;
+}
+.pair-two .row-cover.own {
+  width: calc(84px * var(--shape));
+}
+.pair-sheet .search {
+  width: 100%;
+  max-width: none;
+}
+.pair-sheet .series-rows {
+  margin-top: 12px;
+}
+.pair-sheet .row-text small {
+  display: block;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+
 .spoken-sheet progress {
   width: 100%;
   accent-color: var(--accent);

@@ -67,6 +67,7 @@ import type { LibraryIndex } from '../../core/library/index';
 import type { CoverCache } from '../../core/library/covers';
 import { DEFAULT_SETTINGS } from '../../core/sync/settingsStore';
 import { NO_EDGES, type AllEdges } from '../../core/library/edges';
+import type { Pairing } from '../../app/pairing';
 import { NONE_FOUND, type AllFound } from '../../core/library/foundChapters';
 import type { FoundStore } from '../../core/sync/foundStore';
 import type { ChapterFinder } from '../../app/chapterFinder';
@@ -180,8 +181,12 @@ export const library: Writable<Library> = writable(EMPTY_LIBRARY);
 export const settledProblems: Writable<ReadonlySet<string>> = writable(new Set<string>());
 /** The ids of the books that the listener hid. */
 export const hiddenBooks: Writable<ReadonlySet<string>> = writable(new Set<string>());
-/** The library without them: whatever lists, finds or suggests books takes this one. */
-export const shownLibrary: Readable<Library> = derived([library, hiddenBooks], ([$library, $hidden]) => withoutHidden($library, $hidden));
+/** The ebooks that have an audiobook for their voice, and which: the two are one book, the ebook. */
+export const pairedBooks: Writable<ReadonlyMap<string, string>> = writable(new Map<string, string>());
+/** The library without them, and without the audiobooks that are the voice of an ebook: whatever lists, finds or suggests books takes this one. */
+export const shownLibrary: Readable<Library> = derived([library, hiddenBooks, pairedBooks], ([$library, $hidden, $paired]) =>
+  withoutHidden($library, $paired.size > 0 ? new Set([...$hidden, ...$paired.values()]) : $hidden),
+);
 /** What was chosen for single books: skip silence, the boost, calmer loud scenes, and the two speeds of narrated ebooks. */
 export const bookSounds: Writable<Record<string, OwnSound>> = writable({});
 /** The openings and credits that the player leaves out, by series or book. */
@@ -238,6 +243,8 @@ export const resetDone: Writable<{ bookId: string; title: string; place: FilePla
 export const deleteOf: Writable<string | null> = writable(null);
 /** The audiobook whose text is asked about: whether it is written down, and how far. */
 export const spokenOf: Writable<string | null> = writable(null);
+/** The book that gets an ebook, or an audiobook, to go with it. */
+export const pairingOf: Writable<string | null> = writable(null);
 /** A line of an audiobook that is explained, or where the story was. Null inside: on its way. */
 export const spokenExplained: Writable<{ explaining: Explaining | null; isRecap: boolean; isMissing: boolean } | null> = writable(null);
 /** Plan 5: the book whose status is shown, and the status that is proposed. */
@@ -264,7 +271,8 @@ const effectsBits = derived([settings, bookSounds, controllerState], ([$settings
 export const effectsNow: Readable<Effects> = derived(effectsBits, (bits) => ({ skipSilence: (bits & 1) > 0, volumeBoost: (bits & 2) > 0, calmLoud: (bits & 4) > 0 }));
 export const coverUrls: Writable<Record<string, string>> = writable({});
 /** Plan 4.3 Task 8: the id of the cover that shows while the book is heard. */
-export const heardCover = (urls: Record<string, string>, bookId: string): string => (urls[audioCoverId(bookId)] ? audioCoverId(bookId) : bookId);
+export const heardCover = (urls: Record<string, string>, bookId: string, paired?: ReadonlyMap<string, string>): string =>
+  [audioCoverId(bookId), paired?.get(bookId)].find((id) => id !== undefined && urls[id]) ?? bookId;
 /** Plan 4.1 Task 5: set together with `coverUrls` when it is known, else a little later. */
 export const coverLooks: Writable<Record<string, CoverLook>> = writable({});
 /** The books with a background of the user's own, for Home. A new object also when a picture may be there now that wasn't. */
@@ -539,6 +547,8 @@ export interface AppContext {
   keepCurrent: KeepCurrent;
   sound: BookSound;
   edges: EdgeStore;
+  /** Audiobooks with the ebooks of the same books. */
+  pairing: Pairing;
   books: ShownBooks;
   /** Reads this device's edits and shows them. Rejects when storage fails. */
   loadEdits(): Promise<void>;

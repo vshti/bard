@@ -359,7 +359,7 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       const narration = ctx.reading.heard(bookId);
       const raw = ctx.books.rawBook(bookId);
       if (narration?.parts !== book || !raw) return 'none';
-      narrated = { of: book, narration, key: partsKeyOf(raw) };
+      narrated = { of: book, narration, key: [partsKeyOf(raw), ...(narration.table.of ? [narration.table.of] : [])].join(' ') };
     }
     const { narration, key } = narrated;
     if (tableThere !== key) {

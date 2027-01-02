@@ -12,13 +12,14 @@
 import { get } from 'svelte/store';
 import type { CoverCache } from '../core/library/covers';
 import { applyToEntry, applyToLibrary, audioCoverId, coverOwner, editedCover, editsOfBook, type BookEdits } from '../core/library/edits';
+import { hasOwnNames, partsKeyOf, type IndexEntry } from '../core/library/index';
+import { joinPairs, readyPairs, soundKeyOf, type AllPairs } from '../core/pairing/pairs';
 import { withFound, type AllFound } from '../core/library/foundChapters';
-import { hasOwnNames, type IndexEntry } from '../core/library/index';
 import type { EditStore } from '../core/sync/editStore';
 import { isEbook, type Book, type Library } from '../core/types';
 import type { KeyValueStore } from '../platform/types';
 import type { CoverLook } from '../ui/coverLook';
-import { coverUrls, indexEntries, knownTitles, library, replaceDisposer } from '../ui/stores/app';
+import { coverUrls, indexEntries, knownTitles, library, pairedBooks, replaceDisposer } from '../ui/stores/app';
 import { createKeptLooks } from './keptLooks';
 import type { KnownTitle } from './progressView';
 
@@ -55,6 +56,8 @@ export function createShownBooks(deps: {
   found?: () => AllFound;
   /** A cover came or went, other than those this device had all along. */
   onCover: (bookId: string) => void;
+  /** The ebooks with an audiobook for their voice. */
+  pairs?: () => AllPairs;
 }) {
   const { edits, covers, ready } = deps;
   const looks = createKeptLooks(deps);
@@ -87,12 +90,28 @@ export function createShownBooks(deps: {
   /** Plan 4.3: what an ebook has to play, once this device knows it. Not in its index entry, which all devices share. */
   const narrations = new Map<string, Pick<IndexEntry, 'parts' | 'chapters'>>();
 
+  /** As one book with the audiobook that is its voice. */
+  function withVoice(found: IndexEntry): IndexEntry {
+    const audioId = found.ebook && paired.get(found.bookId);
+    if (!audioId) return found;
+    const voice = rawEntries[audioId];
+    const its = editsOf(audioId);
+    const narrator = (voice && its ? applyToEntry(voice, its) : voice)?.meta.narrator;
+    const narrationMs = voice?.parts.reduce((sum, p) => sum + p.durationMs, 0);
+    return {
+      ...found,
+      meta: { ...found.meta, ...(narrator && !found.meta.narrator ? { narrator } : {}) },
+      ebook: { ...found.ebook!, narrated: true, ...(narrationMs ? { narrationMs } : {}) },
+    };
+  }
+
   /** With the chapters that were found in it, if it has none of its own. */
   const named = (raw: IndexEntry): IndexEntry => withFound(raw, deps.found?.().books[raw.bookId]);
 
   function withEdits(found: IndexEntry, e: BookEdits | undefined): IndexEntry {
     const narration = found.ebook && narrations.get(found.bookId);
-    const raw = named(narration ? { ...found, ...narration } : found);
+    const voiced = withVoice(found);
+    const raw = named(narration ? { ...voiced, ...narration } : voiced);
     if (!e) return raw;
     const entry = applyToEntry(raw, e, rawLibrary?.books[raw.bookId]?.title);
     if (e.series && 'value' in e.series && e.series.value) {
@@ -102,6 +121,20 @@ export function createShownBooks(deps: {
       if (series) entry.meta.series = series.title;
     }
     return entry;
+  }
+
+  /** By ebook: the audiobook that is its voice. */
+  let paired: ReadonlyMap<string, string> = new Map();
+  const soundKey = (bookId: string): string => {
+    const book = rawLibrary?.books[bookId];
+    return book ? soundKeyOf(partsKeyOf(book)) : '';
+  };
+  function pairUp(): void {
+    // One with a voice of its own needs none.
+    const ready = [...readyPairs(deps.pairs?.() ?? { schemaVersion: 1, books: {} }, rawLibrary, soundKey)].filter(([id]) => !rawEntries[id]?.ebook?.narrated);
+    if (ready.length === paired.size && ready.every(([ebook, audio]) => paired.get(ebook) === audio)) return;
+    paired = new Map(ready);
+    pairedBooks.set(paired);
   }
 
   function noneUnshown(): void {
@@ -148,7 +181,8 @@ export function createShownBooks(deps: {
     clearTimeout(titlesTimer);
     titlesTimer = undefined;
     const lib = unedited();
-    if (lib) library.set(applyToLibrary(lib, edits.all()));
+    pairUp();
+    if (lib) library.set(joinPairs(applyToLibrary(lib, edits.all()), paired));
     showEntries();
   }
 
@@ -328,6 +362,14 @@ export function createShownBooks(deps: {
       const raw = rawEntries[bookId];
       if (raw) indexEntries.update((m) => ({ ...m, [bookId]: withEdits(raw, editsOf(bookId)) }));
     },
+    /** The list of pairs has changed. */
+    pairsChanged(): void {
+      if (rawLibrary) showLibrary();
+    },
+    /** The audiobook that is the voice of this ebook. */
+    voiceOf: (ebookId: string): string | undefined => paired.get(ebookId),
+    /** As its pair has it: another one when a file of the audiobook is another. */
+    soundKey,
     /** A raw entry as it shows, with the edits laid over. */
     shown: (raw: IndexEntry): IndexEntry => withEdits(raw, editsOf(raw.bookId)),
     /** As it is without the edits, but with the chapters that were found. */
@@ -373,7 +415,8 @@ export function createShownBooks(deps: {
     async coverUrl(bookId: string): Promise<string | null> {
       const book = rawLibrary?.books[bookId];
       const audio = audioCoverId(bookId);
-      const id = book && isEbook(book) && wantedCover(audio) ? audio : bookId;
+      const voice = paired.get(bookId);
+      const id = book && isEbook(book) && wantedCover(audio) ? audio : (voice ?? bookId);
       if (wantedCover(id) || coverShown.get(id)) await showCover(id);
       if (id !== bookId && !get(coverUrls)[id]) await showCover(bookId); // not to be had now
       const url = get(coverUrls)[id] ?? get(coverUrls)[bookId] ?? (await covers.getCoverUrl(bookId));
