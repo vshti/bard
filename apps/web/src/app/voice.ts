@@ -59,8 +59,8 @@ export interface Voice {
   back(): Promise<void>;
   /** The sentence spoken now, while this book plays. */
   spokenNow(bookId: string): Sentence | null;
-  /** Only where a paired phone can be the voice (`following.ts`). */
-  phone?: { state: Readable<PhoneState>; follow(): void; leave(): void };
+  /** Only where another device can be the voice (`following.ts`). `want`: the book that is opened next goes along at once. */
+  phone?: { state: Readable<PhoneState>; follow(): void; want(): void; leave(): void };
 }
 
 export interface PhoneState {

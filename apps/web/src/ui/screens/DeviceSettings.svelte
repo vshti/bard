@@ -56,7 +56,7 @@
   <input type="checkbox" aria-describedby="link-note" checked={$settings.linkDevices} onchange={(e) => void change(e.currentTarget.checked)} />
   <span>Link my devices</span>
 </label>
-<p class="set-note" id="link-note">Devices with Bard open in the same Wi-Fi find each other, and a book that plays on one can carry on here with a tap. It counts for all your devices. They talk directly, and only Drive’s hidden folder helps them to meet.</p>
+<p class="set-note" id="link-note">Devices with Bard open in the same Wi-Fi find each other, and a book that plays on one can carry on at another with a tap, or show its page, text and maps there. It counts for all your devices. They talk directly, and only Drive’s hidden folder helps them to meet.</p>
 
 {#if $settings.linkDevices}
   {#if !isAllowed}
@@ -69,6 +69,7 @@
     {@const book = bookOf(device)}
     <div class="set-dict">
       <span class="set-label">{nameOfDevice(device)}<small class="set-small">{book ? `${device.said?.plays ? 'Playing' : 'Paused'}: ${book.title}` : 'Linked'}</small></span>
+      {#if book && device.said?.plays && ctx.showHere}<button onclick={() => ctx.showHere!({ device, book })}>Show here</button>{/if}
       {#if book}<button disabled={busy !== ''} onclick={() => void here(device)}>{busy === device.id ? 'One moment…' : 'Carry on here'}</button>{/if}
     </div>
   {:else}
