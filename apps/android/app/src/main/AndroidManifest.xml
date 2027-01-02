@@ -12,6 +12,8 @@
     <!-- Stays there for a watch that is its remote, once the listener has turned that on. Android wants the second one with it. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- So that the watch finds Bard after a restart of the phone too. Asks the listener nothing. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The short answer to a shake. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Downloads that the listener asked for go on with Bard closed, without a limit of minutes. -->
@@ -172,6 +174,16 @@
             android:name=".update.Updated"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Only Android itself sends it these. -->
+        <receiver
+            android:name=".watch.WatchAgain"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
