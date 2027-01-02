@@ -189,6 +189,18 @@ test.describe('desktop', () => {
   });
 });
 
+test('a playing wave is faint behind the controls, and all there without them', async ({ page }) => {
+  await gotoDemo(page);
+  await openBook(page, BOOK, { plays: false });
+  await wakePhone(page);
+  await page.mouse.move(300, 300);
+  const wave = page.locator('.audio-wave');
+  await expect(page.locator('.ctl-group')).not.toHaveClass(/ctl-hidden/);
+  await expect(wave).toHaveCSS('opacity', '0.35');
+  await expect(page.locator('.ctl-group')).toHaveClass(/ctl-hidden/, { timeout: 8000 });
+  await expect(wave).toHaveCSS('opacity', '1');
+});
+
 test('progress labels sit under full-width bars (F9)', async ({ page }) => {
   await openPlayer(page);
   await wakePhone(page);
