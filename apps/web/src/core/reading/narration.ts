@@ -16,6 +16,8 @@ export interface AudioFile extends Located {
   path: string;
   /** To the end of the last words in it. */
   durationMs: number;
+  /** A file of its own in Drive, of the audiobook that is paired with the ebook; else it is inside the EPUB. */
+  fileId?: string;
 }
 
 /** Kept on the device. One number per sentence in each list, in the order they are spoken. */
@@ -31,6 +33,8 @@ export interface NarrationTable {
   end: Uint32Array;
   /** The book's contents, by the first sentence of each entry. */
   contents: Array<{ title: string; sentence: number }>;
+  /** Of an ebook with an audiobook for its voice: which one, and how the two were put together. */
+  of?: string;
 }
 
 export interface Sentence {
@@ -42,7 +46,7 @@ export interface Sentence {
   endMs: number;
 }
 
-interface Row {
+export interface Row {
   chapter: number;
   from: number;
   to: number;
@@ -54,13 +58,14 @@ interface Row {
 /** So many files are read at a time. */
 const AT_ONCE = 8;
 /** A sentence ends here, whatever it says. */
-const MOST_UNITS = 600;
+export const MOST_UNITS = 600;
 /** Words without an end, before the last pause of their file. */
 const NO_END_MS = 1000;
 /** So much of a book may come after its narration, as thanks and a page about the author do, and hearing it all still finishes it. */
 const MOST_UNSPOKEN = 0.05;
-const ENDS = /[.!?…。！？]["'”’»)\]」』]*\s*$/;
-const SHORT = /(?:^|[\s"'“‘«([])(?:Mr|Mrs|Ms|Dr|St|Prof)\.\s*$/;
+/** The end of a sentence, and what only looks like one. */
+export const ENDS = /[.!?…。！？]["'”’»)\]」』]*\s*$/;
+export const SHORT = /(?:^|[\s"'“‘«([])(?:Mr|Mrs|Ms|Dr|St|Prof)\.\s*$/;
 
 async function inTurns<T, R>(items: T[], work: (item: T) => Promise<R>, signal: AbortSignal): Promise<R[]> {
   const out: R[] = new Array<R>(items.length);
@@ -158,28 +163,33 @@ export async function buildNarration({ files, chapters, smils, toc, signal }: Na
   if (rows.length === 0) return null;
 
   const order = [...new Set(rows.map((r) => r.audio))];
+  const durations = new Map(order.map((path) => [path, 0]));
+  for (const r of rows) durations.set(r.audio, Math.max(durations.get(r.audio)!, r.end));
+  return tableOf(chapters, rows, order.map((path) => ({ path, durationMs: durations.get(path)!, ...located.get(path)! })), contentsOf(toc, rows));
+}
+
+/** `audio`: every sound that the rows name. */
+export function tableOf(chapters: Chapter[], rows: Row[], audio: AudioFile[], contents: NarrationTable['contents']): NarrationTable {
   const numbers = (of: (r: Row) => number): Uint32Array => Uint32Array.from(rows, of);
-  const fileAt = new Map(order.map((path, i) => [path, i]));
-  const durations = order.map(() => 0);
-  for (const r of rows) durations[fileAt.get(r.audio)!] = Math.max(durations[fileAt.get(r.audio)!]!, r.end);
+  const fileAt = new Map(audio.map((a, i) => [a.path, i]));
   return {
     v: 1,
     chapters,
-    audio: order.map((path, i) => ({ path, durationMs: durations[i]!, ...located.get(path)! })),
+    audio,
     chapter: numbers((r) => r.chapter),
     from: numbers((r) => r.from),
     to: numbers((r) => r.to),
     file: numbers((r) => fileAt.get(r.audio)!),
     begin: numbers((r) => r.begin),
     end: numbers((r) => r.end),
-    contents: contentsOf(toc, rows),
+    contents,
   };
 }
 
 const compare = (a: TextPlace, b: TextPlace): number => a.chapter - b.chapter || a.unit - b.unit;
 
 /** Entries nobody speaks a word of are left out, and of two at one sentence the first stays. */
-function contentsOf(toc: NarrationInput['toc'], rows: Row[]): NarrationTable['contents'] {
+export function contentsOf(toc: NarrationInput['toc'], rows: Row[]): NarrationTable['contents'] {
   const starts = rows.map((r, i) => ({ place: { chapter: r.chapter, unit: r.from }, i })).sort((a, b) => compare(a.place, b.place));
   const out: NarrationTable['contents'] = [];
   const used = new Set<number>();
@@ -222,7 +232,7 @@ export class Narration {
       translate: (p) => this.toAudio(p),
       stored: (p) => ({ ...p, bookPositionMs: this.toText(p).bookPositionMs }),
       sentenceStart: (fileId, ms) => {
-        const start = this.at(this.parts.parts.findIndex((p) => p.fileId === fileId), ms)?.beginMs ?? 0;
+        const start = this.within(this.parts.parts.findIndex((p) => p.fileId === fileId), ms)?.beginMs ?? 0;
         return start <= ms ? start : 0;
       },
       nextSentence: (fileId, ms) => {
@@ -261,8 +271,15 @@ export class Narration {
     return { index, place: this.startOf(index), units: t.to[index]! - t.from[index]!, file: t.file[index]!, beginMs: t.begin[index]!, endMs: t.end[index]! };
   }
 
-  /** What is spoken then: in a pause what was spoken last, before the first word that one. */
+  /** What is spoken then: in a pause what was spoken last, before the first word that one. In a file without any words of the book, as a paired audiobook can have, the last one before it. */
   at(file: number, ms: number): Sentence | null {
+    const list = this.inFile[file];
+    if (!list) return null;
+    return list.length ? this.within(file, ms) : this.sentence(Math.max(0, countUntil(this.table.file, (f) => f < file) - 1));
+  }
+
+  /** The same, but only of this file. */
+  private within(file: number, ms: number): Sentence | null {
     const list = this.inFile[file];
     if (!list?.length) return null;
     return this.sentence(list[Math.max(0, countUntil(list, (i) => this.table.begin[i]! <= ms) - 1)]!);
@@ -281,7 +298,7 @@ export class Narration {
 
   /** See `BookParts.skipTo`. */
   private skipTo(file: number, toMs: number, after: number | null): number {
-    const start = this.at(file, toMs)?.beginMs;
+    const start = this.within(file, toMs)?.beginMs;
     if (start !== undefined && start <= toMs && toMs - start <= MOST_TO_SENTENCE_MS && (after === null || start > after)) return start;
     const next = after === null ? null : this.nextIn(file, toMs);
     return next !== null && next - toMs <= MOST_TO_SENTENCE_MS ? next : toMs;
@@ -339,7 +356,7 @@ export class Narration {
 }
 
 /** How many from the start on pass, in a list whose passing ones all come first. */
-function countUntil(list: number[], passes: (i: number) => boolean): number {
+function countUntil(list: ArrayLike<number>, passes: (i: number) => boolean): number {
   let low = 0;
   let high = list.length;
   while (low < high) {

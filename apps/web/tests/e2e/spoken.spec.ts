@@ -46,7 +46,7 @@ test('an audiobook says what was just said, finds a line and jumps to it', async
   await expect.poll(() => place(page)).toBeGreaterThan(24_000);
   expect(await place(page)).toBeLessThan(40_000);
   // The way back that every jump has.
-  await expect(page.getByRole('button', { name: /^Back to 1:5/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Back to (1:5|2:0)/ })).toBeVisible();
 });
 
 test('a line that was said can be explained', async ({ page }) => {

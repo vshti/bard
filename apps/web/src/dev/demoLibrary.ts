@@ -132,11 +132,16 @@ export function buildDemoTree(audioSizes: Record<DemoAudio, number>, coverSize: 
 /** The ebooks of the `sequel` scenario, in their order. */
 export const DEMO_SERIES = ['demo-harbour-1', 'demo-harbour-2', 'demo-harbour-3'];
 
+/** In the `paired` scenario. */
+export const DEMO_LANTERN_EBOOK = 'demo-lantern-ebook';
+
 /** The folder with the three ebooks, and with `series` a series of three more; puts their files into `bytes`. */
 export async function buildDemoEbooks(
   bytes: Map<string, Uint8Array>,
   makeCover: (hue: number, shape: 'tall') => Promise<Uint8Array>,
   series = false,
+  /** The text of the first audiobook, as an ebook beside it. */
+  lantern?: Pick<EpubOptions, 'chapters'>,
 ): Promise<DriveNode> {
   const add = async (id: string, hue: number, epub: EpubOptions): Promise<DriveNode> => {
     const data = await makeEpub({ ...epub, cover: { mime: 'image/png', bytes: await makeCover(hue, 'tall') } });
@@ -152,6 +157,7 @@ export async function buildDemoEbooks(
     await add(DEMO_IDS.ebook, 300, { title: 'The Paper Compass', author: 'Ida Marlow', ...PAPER_COMPASS }),
     await add(DEMO_IDS.narrated, 175, { title: 'Tidewater', author: 'Jonas Reed', narrationMs: (8 * 60 + 10) * 60_000, ...TIDEWATER() }),
     await add(DEMO_IDS.locked, 50, { title: 'The Glass Orchard', author: 'Mira Holt', drm: true }),
+    ...(lantern ? [await add(DEMO_LANTERN_EBOOK, 28, { title: 'The Lantern Road', author: 'Edda Vane', ...lantern })] : []),
     ...(series ? [folder('demo-harbour', 'The Harbour Books', DEMO_EBOOKS_ROOT, books)] : []),
   ]);
 }

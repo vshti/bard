@@ -34,7 +34,7 @@ import { startAppWith, type AppPlayer, type PlatformImpl } from '../app/compose'
 import type { AppContext } from '../ui/stores/app';
 import { FakeDrive } from './fakeDrive';
 import { FakeAi } from './fakeAi';
-import { demoTranscript, FakeScribe } from './fakeScribe';
+import { demoTranscript, FakeScribe, saidBook } from './fakeScribe';
 import { FakeHardcover } from './fakeHardcover';
 import { MemFs } from './memFs';
 import {
@@ -53,8 +53,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup' | 'spoken';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup', 'spoken'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup' | 'spoken' | 'paired';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup', 'spoken', 'paired'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -110,9 +110,10 @@ const demoAudioByFile = new Map<string, DemoAudio>();
 export function demoSourcesFor(book: Book, base: string = import.meta.env.BASE_URL): PlaySource[] {
   return book.parts.map((part) => ({
     fileId: part.fileId,
-    url: `${base}demo/audio/${demoAudioByFile.get(part.fileId) ?? 'chapters.m4b'}`,
+    url: demoUrlOf(part.fileId, base),
   }));
 }
+const demoUrlOf = (fileId: string, base: string = import.meta.env.BASE_URL): string => `${base}demo/audio/${demoAudioByFile.get(fileId) ?? 'chapters.m4b'}`;
 
 /** The demo's ebooks as they are in its Drive. */
 const demoEbooks = new Map<string, Uint8Array>();
@@ -120,8 +121,9 @@ const demoSounds = new Map<string, string>();
 
 /** The sound inside an ebook, taken out of it: the demo has no service worker that could. */
 function demoNarration({ fileId: epubId }: EpubFile, audio: AudioFile[]): PlaySource[] {
-  return audio.map(({ path, at, size }) => {
+  return audio.map(({ path, at, size, fileId: own }) => {
     const fileId = chapterFileId(epubId, path);
+    if (own !== undefined) return { fileId, url: demoUrlOf(own) };
     let url = demoSounds.get(fileId);
     if (!url) {
       const bytes = demoEbooks.get(epubId)?.slice(at, at + size) ?? new Uint8Array();
@@ -221,7 +223,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
-    const ebooks = await buildDemoEbooks(bytes, makeCover, opts.scenario === 'sequel');
+    const ebooks = await buildDemoEbooks(bytes, makeCover, opts.scenario === 'sequel', opts.scenario === 'paired' ? saidBook() : undefined);
     walk(ebooks, ({ id, isFolder }) => void (!isFolder && demoEbooks.set(id, bytes.get(id)!)));
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
@@ -310,7 +312,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       }
 
       // An audiobook that is written down, and was left five weeks ago; and the Windows app's part, which writes others.
-      if (opts.scenario === 'spoken') {
+      if (opts.scenario === 'spoken' || opts.scenario === 'paired') {
         putAppData(drive, `transcripts/${DEMO_IDS.partial}.json`, demoTranscript(DEMO_IDS.partial, DEMO_IDS.partial, bytes.get(DEMO_IDS.partial)!.length));
       }
 
