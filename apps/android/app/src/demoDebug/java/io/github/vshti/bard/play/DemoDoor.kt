@@ -17,6 +17,9 @@ import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.handoffOf
 import io.github.vshti.bard.keep.sharedKeep
+import io.github.vshti.bard.voice.Recognised
+import io.github.vshti.bard.voice.Recogniser
+import io.github.vshti.bard.voice.standIn
 import io.github.vshti.bard.widget.BardWidget
 import io.github.vshti.bard.widget.DEFAULT_TINT
 import io.github.vshti.bard.widget.fullFor
@@ -25,6 +28,7 @@ import io.github.vshti.bard.widget.widgetState
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -77,6 +81,8 @@ class DemoDoor : BroadcastReceiver() {
             "no-cover" -> putCover(context, "", null)
             // The launcher asks whether it may, but only while Bard is on the screen.
             "pin-widget" -> AppWidgetManager.getInstance(context).requestPinAppWidget(ComponentName(context, BardWidget::class.java), null, null)
+            // What somebody says to the next commands by voice.
+            "says" -> intent.getStringExtra("json")!!.let { words -> standIn = Recogniser { _, _, _ -> delay(ms); Recognised(listOf(words), null) } }
             "sign-out" -> sharedTokens(context).signOut()
             "sign-in" -> sharedTokens(context).signedIn(adds = false)
         }

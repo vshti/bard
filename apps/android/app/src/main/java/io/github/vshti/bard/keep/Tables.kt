@@ -18,8 +18,8 @@ interface Tables {
     /** Throws [Unusable], and then has changed nothing. False: only in memory, as the disk is full or fails. */
     fun put(text: String): Boolean
 
-    /** Only the one of the hand-off, and the one that came last, as its hand-off may still be on the way. */
-    fun keep(key: String?)
+    /** Only the one of the hand-off, and the one that came last, as its hand-off may still be on the way; and on disk, [others]. */
+    fun keep(key: String?, others: List<String> = emptyList())
 
     /** Throws IOException when one may still be on disk. */
     fun drop()
@@ -28,7 +28,7 @@ interface Tables {
 object NoTables : Tables {
     override fun get(key: String): Narration? = null
     override fun put(text: String): Boolean = throw Unusable("table")
-    override fun keep(key: String?) = Unit
+    override fun keep(key: String?, others: List<String>) = Unit
     override fun drop() = Unit
 }
 
@@ -66,10 +66,10 @@ class FolderTables(private val dir: File, private val step: (String) -> Unit = {
         }
     }
 
-    override fun keep(key: String?) {
+    override fun keep(key: String?, others: List<String>) {
         val stay = setOfNotNull(key, last)
         known.keys.retainAll(stay)
-        val names = stay.map { fileOf(it).name }
+        val names = (stay + others).map { fileOf(it).name }
         dir.listFiles()?.filter { it.name !in names }?.forEach { it.delete() }
     }
 

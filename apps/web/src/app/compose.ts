@@ -69,6 +69,7 @@ import type {
   AddPlayButton,
   PhoneLink,
   WatchLink,
+  VoiceLink,
   LinkParts,
   AppUpdates,
   PutLastBooks,
@@ -240,6 +241,8 @@ export interface PlatformImpl {
   phone?: PhoneLink;
   /** Only on Android. */
   watch?: WatchLink;
+  /** Only on Android. */
+  voiceCommands?: VoiceLink;
   /** Absent where the browser can't talk to other devices. */
   links?: LinkParts;
   /** Only in an app of its own (Android, Windows). */
@@ -891,6 +894,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     addPlayButton: platform.addPlayButton,
     phone: platform.phone,
     watch: platform.watch,
+    voiceCommands: platform.voiceCommands,
     appUpdates: platform.appUpdates,
     desktop: platform.desktop,
     prepareCover: platform.prepareCover,

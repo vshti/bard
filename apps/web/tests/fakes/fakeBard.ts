@@ -8,7 +8,7 @@
  * One for each page, on the one `FakeNative` of the phone.
  */
 import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeHeard, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
-import type { Along, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble, Watch } from '../../src/platform/types';
+import type { Along, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble, Voice, Watch } from '../../src/platform/types';
 import type { MarkThere } from '../../src/app/marksElsewhere';
 import type { FakeNative } from './fakeNative';
 
@@ -168,6 +168,10 @@ export class FakeBard implements BardPlugin {
   /** One of the last books in the menu of Bard's icon was tapped. */
   tapLastBook(bookId: string): void {
     this.event({ type: 'openBook', bookId });
+  }
+  /** Somebody asked for that book by voice, while the page has the player. */
+  askFor(bookId: string): void {
+    this.event({ type: 'startBook', bookId });
   }
   /** Shaken, while the page has the player. */
   shake(): void {
@@ -416,6 +420,22 @@ export class FakeBard implements BardPlugin {
   }
   async forgetWatches(): Promise<void> {
     this.garmin.watches = 0;
+  }
+  readonly ear: Voice = { can: true, on: false, allowed: false, learns: false, speech: 'ready', key: null, device: null, listens: false, last: null };
+  /** What the listener says when Android asks. */
+  allowsMicrophone = true;
+  async voice(): Promise<Voice> {
+    return copy(this.ear);
+  }
+  async setVoice({ on }: { on: boolean }): Promise<void> {
+    Object.assign(this.ear, { on, learns: on && this.ear.key === null, last: null });
+  }
+  async learnPress(): Promise<void> {
+    Object.assign(this.ear, { learns: true, last: null });
+  }
+  async allowMicrophone(): Promise<{ allowed: boolean }> {
+    this.ear.allowed = this.allowsMicrophone;
+    return { allowed: this.ear.allowed };
   }
   /** Plan 6.4: two pages of any PDF, each this small picture. */
   readonly pdf = { bytes: 0, open: false };
