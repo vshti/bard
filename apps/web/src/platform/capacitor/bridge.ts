@@ -4,7 +4,8 @@ import type { Uneven } from '../../core/media/uneven';
 import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence } from '../types';
+import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, Watch } from '../types';
+import type { MarkThere } from '../../app/marksElsewhere';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
 export interface ChosenPlace extends FilePlace {
@@ -355,6 +356,8 @@ export type NativeEvent =
   | { type: 'screen'; shown: boolean; atMs: number }
   /** What the phone says that `callPhone` called. Null: it is gone. */
   | { type: 'phone'; said: PhoneSpeech | null }
+  /** A watch has set a bookmark; `marks` has it. */
+  | { type: 'marks' }
   /** What `hearVoice` asked for. */
   | { type: 'voice'; said: PhoneSpeech }
   /** `atMs` is when that place was heard; 0 for one that was only gone to. */
@@ -437,6 +440,13 @@ export interface BardPlugin {
   /** All that is kept, the oldest first. It stays until `dropHeard` is called with `upTo`. */
   heard(): Promise<{ heard: NativeHeard[]; upTo: number }>;
   dropHeard(options: { upTo: number }): Promise<void>;
+  /** Bookmarks from a watch, which stay likewise. */
+  marks(): Promise<{ marks: MarkThere[]; upTo: number }>;
+  dropMarks(options: { upTo: number }): Promise<void>;
+  watch(): Promise<Watch>;
+  setWatch(options: { on: boolean }): Promise<void>;
+  allowWatch(options: { code: string }): Promise<{ allowed: boolean }>;
+  forgetWatches(): Promise<void>;
   setVolume(options: { volume: number }): Promise<void>;
   setEffects(options: { skipSilence: boolean; volumeBoost: boolean; calmLoud: boolean }): Promise<void>;
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;

@@ -10,6 +10,7 @@ import io.github.vshti.bard.keep.sleep
 import io.github.vshti.bard.keep.sliceOf
 import io.github.vshti.bard.keep.unevenOf
 import io.github.vshti.bard.play.HeardLog
+import io.github.vshti.bard.play.MarkLog
 import io.github.vshti.bard.play.Playback
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.widget.tintOf
@@ -50,6 +51,7 @@ class Calls(
     /** Downloads that are under way end, and leave nothing. Whole books stay. */
     private val forgetDownloads: () -> Unit,
     private val heardLog: HeardLog,
+    private val markLog: MarkLog,
 ) {
     // ---- the player
 
@@ -93,6 +95,19 @@ class Calls(
         val upTo = Reader(data).count("upTo")
         if (!screen.isFront) throw NotOnScreen()
         heardLog.drop(upTo)
+    }
+
+    /** Bookmarks from a watch. They stay until the page says that it has them. */
+    fun marks(): JSONObject {
+        if (!screen.isFront) throw NotOnScreen()
+        val (rows, upTo) = markLog.all()
+        return JSONObject().put("marks", JSONArray(rows)).put("upTo", upTo)
+    }
+
+    fun dropMarks(data: JSONObject) {
+        val upTo = Reader(data).count("upTo")
+        if (!screen.isFront) throw NotOnScreen()
+        markLog.drop(upTo)
     }
 
     private inline fun command(work: () -> Boolean) {
@@ -189,7 +204,11 @@ class Calls(
             try {
                 heardLog.clear()
             } finally {
-                putCover("", null, null)
+                try {
+                    markLog.clear()
+                } finally {
+                    putCover("", null, null)
+                }
             }
         }
     }

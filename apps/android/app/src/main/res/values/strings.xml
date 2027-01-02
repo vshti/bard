@@ -21,6 +21,8 @@
     <string name="channel_updates">New versions</string>
     <string name="updated">Bard is up to date</string>
     <string name="updated_open">Tap to open it again.</string>
+    <string name="channel_watch">Watch remote</string>
+    <string name="watch_waits">Ready for your watch</string>
     <string name="tile_name">Bard: play and pause</string>
     <string name="tile_playing">Playing</string>
     <string name="tile_paused">Paused</string>

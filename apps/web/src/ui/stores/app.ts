@@ -42,6 +42,7 @@ import type {
   Silence,
   AddPlayButton,
   PhoneLink,
+  WatchLink,
   AppUpdates,
   LinkParts,
   PutLastBooks,
@@ -460,6 +461,8 @@ export interface AppContext {
   addPlayButton?: AddPlayButton;
   /** Only on Android: reading along with a paired phone. */
   phone?: PhoneLink;
+  /** Only on Android: a watch as a remote. */
+  watch?: WatchLink;
   /** The listener's other devices. Absent where the browser can't talk to them. */
   links?: Links;
   linkPermission?: LinkParts['permission'];

@@ -16,6 +16,7 @@ CLAUDE.md
 docs/*
 # The setup guide is shown in the app; the lyre files are the icon sources
 !docs/google-cloud-setup.md
+!docs/garmin-watch.md
 !docs/brand/
 docs/brand/*.html
 docs/brand/bard-logo-*
