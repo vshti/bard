@@ -2369,6 +2369,8 @@ const CHECKS = {
       await press('Read');
       await until('the page', 20 * SECOND, hasReader);
       await key('BACK');
+      // Or Back comes only once the menu is open, and closes that.
+      await until('the library', 10 * SECOND, async () => !(await page(`!!document.querySelector('.reader')`)));
       await pressInMenu(COMPASS, 'Download text and narration');
       const { bytes, files } = await untilOnPhone('the audiobook on the phone', MINUTE, (now) => now.isWhole && now.files === 2);
       note(`${files} files, ${mb(bytes)}, on the phone`);
