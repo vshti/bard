@@ -45,8 +45,9 @@ click 377 648; picture 6-sleep # the moon
 click 331 440; click 331 440; sleep 1; picture 7-after
 click 443 507; click 219 507 # forward and back with a finger
 says "{$book,\"g\":1,\"n\":0,\"t\":\"No connection to Google Drive\"}"; click 331 507; sleep 1; picture 8-trouble
-kill $bard; click $start; sleep 2; picture 9-no-answer
+says "{$book,\"g\":0,\"n\":0,\"o\":1}"; click $start; sleep 1; picture 9-refused
+kill $bard; click $start; sleep 2; picture 10-no-answer
 python3 -c 'import json; [print(json.dumps(json.loads(line)["ask"])) for line in open("/tmp/asked.log")]' | uniq -c
 head -1 /tmp/asked.log; cat /tmp/app.log
-montage "$out"/*.png -tile 3x -geometry +4+4 "$out/all.png"
+montage $(ls -v "$out"/*.png) -tile 3x -geometry +4+4 "$out/all.png"
 echo "PICTURE all.png $(base64 -w0 "$out/all.png")"
