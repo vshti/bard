@@ -29,8 +29,8 @@ export interface HeardElsewhere {
 export interface PageCount {
   /** `isStep`: the reader went there, and neither the voice nor another size of the text did. */
   shown(from: number, to: number, isStep: boolean): void;
-  /** The narrator speaks this book: then it is listening. */
-  spoken(isOn: boolean): void;
+  /** The narrator speaks this book: then it is listening. `upTo`: where the sentence begins that was spoken last. */
+  spoken(isOn: boolean, upTo?: number): void;
   /** The page that shows was only looked at. */
   forget(): void;
   close(): void;
@@ -144,20 +144,34 @@ export function createStats(deps: StatsDeps): Stats {
     sending = setTimeout(() => void sync(), SEND_AFTER_MS);
   }
 
-  let wasPlaying = false;
+  /** Where the player stands in this book; null when it has another one, or its narration isn't known yet. */
+  let inPlayer: string | null = null;
+  function standsAt(bookId: string): number | null {
+    const n = deps.heard(bookId);
+    if (!n || inPlayer !== bookId) return null;
+    const { partIndex, offsetMs } = controller.exactly();
+    return heardUnit(n, partIndex, offsetMs);
+  }
+
+  /** The book that played at the last report. */
+  let wasPlaying: string | null = null;
   const stopWatching = deps.state.subscribe((s) => {
+    const book = (inPlayer = s?.bookId ?? null);
     // Android: from the moment Bard leaves the screen the native part counts.
-    const plays = !!s?.playing && s.bookId !== null && !(deps.isAway && (isHidden() || deps.isAway()));
-    if (plays) {
+    const isOurs = book !== null && (s!.playing || book === wasPlaying) && !(deps.isAway && (isHidden() || deps.isAway()));
+    const plays = isOurs && s!.playing;
+    // Once more as it stops: since the last report it may have played on for a second.
+    if (isOurs) {
       const { partIndex, offsetMs } = controller.exactly();
-      const parts = deps.heard(s.bookId!)?.parts.parts ?? deps.entry(s.bookId!)?.parts;
+      const parts = deps.heard(book)?.parts.parts ?? deps.entry(book)?.parts;
       const file = parts?.[partIndex]?.fileId;
-      listening.report(file === undefined ? null : { book: s.bookId!, file, ms: offsetMs, speed: s.speed }, nowMs());
-    } else if (wasPlaying) {
+      listening.report(file === undefined ? null : { book, file, ms: offsetMs, speed: s!.speed }, nowMs());
+    }
+    if (!plays && wasPlaying !== null) {
       listening.report(null, nowMs());
       sendSoon();
     }
-    wasPlaying = plays;
+    wasPlaying = plays ? book : null;
   });
 
   // ---- reading
@@ -169,9 +183,10 @@ export function createStats(deps: StatsDeps): Stats {
     });
     pages.add(pageOf);
     pageOf.rest('hidden', isHidden(), nowMs());
+    pageOf.heardUpTo(standsAt(bookId) ?? 0);
     return {
       shown: (from, to, isStep) => pageOf.show(from, to, nowMs(), isStep),
-      spoken: (isOn) => pageOf.rest('voice', isOn, nowMs()),
+      spoken: (isOn, upTo) => pageOf.rest('voice', isOn, nowMs(), standsAt(bookId) ?? upTo),
       forget: () => pageOf.forget(nowMs()),
       close: () => {
         if (!pages.delete(pageOf)) return;
