@@ -83,12 +83,6 @@ export class SpokenText implements Lines {
     return sentences.map((s) => this.words[s.index] ?? '');
   }
 
-  /** How far somebody has listened to a file. Null: to its end. */
-  heardTo(file: number): number | null {
-    const toMs = this.files[file]?.toMs ?? 0;
-    return toMs === Infinity ? null : toMs;
-  }
-
   /** What is said then, else what was said last. Null where nobody has listened yet. */
   at(file: number, ms: number): Sentence | null {
     const f = this.files[file];
