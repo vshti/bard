@@ -2677,7 +2677,7 @@ const CHECKS = {
   },
 
   'watch-restart': {
-    title: 'The phone restarted: the watch finds Bard without Bard being opened, and Play has sound or says why not',
+    title: 'The phone restarted: the watch finds Bard without Bard being opened, and plays from the first Play that Android lets through',
     async run(note) {
       await setSwitch('Garmin watch as a remote', true);
       const look = { do: 'look' };
@@ -2691,27 +2691,26 @@ const CHECKS = {
       await key('HOME');
       await restart();
       const asks = await watchAsks();
-      const began = Date.now();
       const first = await until('the book on the watch', MINUTE, async () => { const said = await asks(look).catch(() => ''); return said?.b && said; }, SECOND);
-      note(`found ${((Date.now() - began) / SECOND).toFixed(0)} s after the restart: ${JSON.stringify(first)}`);
-      const state = async (what) => {
-        await sleep(4 * SECOND);
-        const audio = await shell('dumpsys audio');
-        note(`${what}: ${JSON.stringify(await asks(look))}; ${audio.split('\n').filter((l) => /AudioPlaybackConfiguration/.test(l) && /state:started/.test(l)).join(' | ') || 'no sound'}; hardening: ${(audio + await shell('logcat -d')).split('\n').filter((l) => /hardening/i.test(l)).slice(-3).join(' | ')}; services: ${(await shell(`dumpsys activity services ${APP}`)).split('\n').filter((l) => /ServiceRecord|[wW]hileInUse|isForeground/.test(l)).map((l) => l.trim()).join(' ')}`);
-      };
-      await asks({ do: 'play' });
-      await state('Play');
+      expect(first.b === LONG.title && first.g === 0, `the watch shows ${JSON.stringify({ ...first, b: '', c: '' })}`);
+      expect(!(await isInFront()), 'Bard has opened');
+      // Android 17 keeps the sound from an app that started by itself. The watch has to say so.
+      const refused = await asks({ do: 'play' });
+      note(`Play on the watch: ${refused.g ? 'it plays' : 'Android refuses it'}`);
+      expect(refused.g === 1 || refused.o === 1, `Play did nothing, and the watch doesn't say why: ${JSON.stringify({ ...refused, b: '', c: '' })}`);
+      if (!refused.g) await key('MEDIA_PLAY'); // as headphones do, and the watch's own music controls
+      await untilPlaying();
+      await playsFor(6 * SECOND);
       await asks({ do: 'pause' });
-      await asks({ do: 'tryKey' });
-      await state('a media key from Bard itself');
+      note(await inDrive(LONG, (await untilPaused()).ms));
+      const again = await asks({ do: 'play' });
+      expect(again.g === 1 && !again.o, `after Play on headphones the watch still can't play: ${JSON.stringify({ ...again, b: '', c: '' })}`);
+      await untilPlaying();
+      await playsFor(6 * SECOND);
       await asks({ do: 'pause' });
-      await key('MEDIA_PLAY');
-      await state('a media key from outside');
-      await asks({ do: 'pause' });
-      await sleep(2 * SECOND);
-      await asks({ do: 'play' });
-      await state('Play again');
-      await asks({ do: 'pause' });
+      note(`then it plays from the watch: ${await inDrive(LONG, (await untilPaused()).ms)}`);
+      await openBard();
+      await setSwitch('Garmin watch as a remote', false);
     },
   },
 
@@ -3097,7 +3096,7 @@ async function tapEmpty() {
 /** Asks Bard as Garmin Connect asks for the watch. By hand, as `fetch` names the port of this PC. */
 async function watchAsks() {
   const port = (await adb('forward', 'tcp:0', 'tcp:27315')).trim();
-  undoCheck.push(() => adb('forward', '--remove', `tcp:${port}`));
+  undoCheck.push(() => adb('forward', '--remove', `tcp:${port}`).catch(() => {})); // a restart has ended it
   const secret = '48210123456789abcdef01234567';
   return (what, more = `Bard-Watch: ${secret}`) => new Promise((done, failed) => {
     const body = JSON.stringify(what);

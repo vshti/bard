@@ -55,11 +55,6 @@ fun hostWatch(app: Context, playback: Playback, marks: MarkLog, scope: Coroutine
     }
     server = WatchServer(WATCH_PORT, scope) { ask ->
         val guests = sharedGuests(app)
-        if (guests.isAllowed(ask.secret) && ask.body.optString("do") == "tryKey") { // EXPERIMENT
-            val audio = app.getSystemService(android.media.AudioManager::class.java)
-            for (way in 0..1) audio.dispatchMediaKeyEvent(android.view.KeyEvent(way, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
-            kotlinx.coroutines.delay(3_000)
-        }
         if (guests.isAllowed(ask.secret)) desk.answer(ask.body) else guests.asks(ask.secret)?.let { JSONObject().put("v", 1).put("ask", it) }
     }
     server?.open(isOn(app))
@@ -132,7 +127,11 @@ class WatchWait : Service() {
     }
 }
 
-/** The phone has restarted, or Bard was updated: the watch finds it again without Bard being opened first. */
+/**
+ * The phone has restarted, or Bard was updated: the watch finds it again without Bard being opened first. From here
+ * Android 17 refuses the sound until Bard was on the screen, or Play was pressed on headphones or in the watch's own music
+ * controls. A media key that Bard sends itself doesn't count (tried 2027-01-02).
+ */
 class WatchAgain : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) stayForWatch(context.applicationContext)
