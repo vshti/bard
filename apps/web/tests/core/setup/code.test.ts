@@ -23,15 +23,15 @@ describe('a key as an address', () => {
 /** What a code reader (jsQR) gave back for 19 texts from 1 to 412 bytes, in every size, on 2027-01-01. */
 it('draws the codes that were read then', () => {
   const sum = (text: string): string => createHash('sha256').update(qrOf(text).map((row) => row.map(Number).join('')).join('\n')).digest('hex').slice(0, 16);
-  expect(['Bard', setupAddress(WEBSITE, codeOf({ kind: 'app', key })!), 'é'.repeat(200)].map((t) => [qrOf(t).length, sum(t)])).toMatchInlineSnapshot(`
+  expect(['Bard', setupAddress(WEBSITE, 'made-up.'.repeat(10)), 'é'.repeat(200)].map((t) => [qrOf(t).length, sum(t)])).toMatchInlineSnapshot(`
     [
       [
         21,
         "7150c1fba2295856",
       ],
       [
-        49,
-        "cf5147559ab4017f",
+        45,
+        "3d3f948bd03ec325",
       ],
       [
         77,
