@@ -8,6 +8,7 @@ import { createTeller } from '../../src/app/teller';
 import type { ControllerState } from '../../src/core/player/controller';
 import type { Book, Library } from '../../src/core/types';
 import type { AuthState, PhoneAsk, Silence } from '../../src/platform/types';
+import { nameOfDevice } from '../../src/ui/linked';
 import { Box, Net } from '../core/link/fakes';
 
 const book = { id: 'B', title: 'The Long Hour', parts: [{ fileId: 'f1' }, { fileId: 'f2' }] } as unknown as Book;
@@ -52,11 +53,11 @@ function player() {
   };
 }
 
-function device(box: Box, net: Net, id: string, { eInk = false, silence = writable<Silence | null>(null) } = {}) {
+function device(box: Box, net: Net, id: string, { eInk = false, web = false, silence = writable<Silence | null>(null) } = {}) {
   const p = player();
   const [wanted, auth] = [writable(true), writable<AuthState>('signed-in')];
   const teller = createTeller({ controller: p.controller, state: p.state, silence, deviceId: id });
-  const links = createLinks({ box, device: { id, name: id.toUpperCase() }, makePeer: net.make, teller, wanted, auth, eInk: writable(eInk) });
+  const links = createLinks({ box, device: { id, name: id.toUpperCase() }, makePeer: net.make, teller, wanted, auth, eInk: writable(eInk), web });
   const shown: string[] = [];
   const carry = createCarryOn({
     links,
@@ -88,6 +89,20 @@ describe('linked devices', () => {
     expect(get(pad.links.devices)).toMatchObject([{ id: 'pc', name: 'PC' }]);
     return { box, net, pc, pad };
   }
+
+  it('the website on the PC is not taken for the app there, and only the one that plays is offered', async () => {
+    const { box, net, pc, pad } = await two();
+    const site = device(box, net, 'site', { web: true });
+    all.push(site);
+    await pass(60_000);
+    const seen = get(pad.links.devices);
+    expect(seen.map((d) => nameOfDevice({ ...d, name: 'Windows' })).sort()).toEqual(['A browser on your PC', 'Your PC']);
+    expect(get(pc.links.devices)).toHaveLength(2);
+    pc.open(0, 0);
+    await pc.controller.togglePlay();
+    await pass(2_000);
+    expect(pad.offer()).toMatchObject({ device: { id: 'pc' } });
+  });
 
   it('what plays is offered once, and goes on at the same moment', async () => {
     const { pc, pad } = await two();

@@ -40,12 +40,13 @@ fn is_page(url: &url::Url) -> bool {
 }
 
 /// What WebView2 is started with. The first three are its usual ones here; the media keys are Bard's own (`media.rs`).
-/// The last three: linked devices talk directly in the home's own network. So this PC tells them its address there, which
-/// a browser hides from pages of others; and nobody has to be asked first, as the page is Bard's own.
+/// The last two: linked devices talk directly in the home's own network, and nobody has to be asked first, as the page is
+/// Bard's own. Never WebRtcHideLocalIpsWithMdns here: without it WebView2 also can't look up the name that an iPad tells
+/// instead of its address. Then only the iPad could begin, and Windows' firewall lets nobody in who wasn't spoken to first.
 fn browser_args() -> String {
     let mut args = String::from(
         "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling,\
-         WebRtcHideLocalIpsWithMdns,LocalNetworkAccessChecks,LocalNetworkAccessChecksWebRTC",
+         LocalNetworkAccessChecks,LocalNetworkAccessChecksWebRTC",
     );
     args += " --autoplay-policy=no-user-gesture-required";
     #[cfg(feature = "demo")]
@@ -290,6 +291,12 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// WebView2 looks names of other devices up only with it, and an iPad tells nothing else.
+    #[test]
+    fn linked_devices_are_found_by_name() {
+        assert!(!super::browser_args().contains("WebRtcHideLocalIpsWithMdns"));
+    }
+
     #[test]
     fn only_the_page_itself_is_ours() {
         let ours = |url: &str| super::is_page(&url.parse().unwrap());

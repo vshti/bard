@@ -76,9 +76,12 @@
       {:else if book && device.said?.plays && !$controllerState?.playing}<button disabled={busy !== ''} onclick={() => void here(device, true)}>Play here too</button>{/if}
       {#if book}<button disabled={busy !== ''} onclick={() => void here(device)}>{busy === device.id ? 'One moment…' : 'Carry on here'}</button>{/if}
     </div>
-  {:else}
-    <p class="set-note" role="status">{$near > 0 ? 'Bard is open on another device, but can’t reach it yet. Both must be in the same Wi-Fi, and a VPN can be in the way.' : 'No other device has Bard open now.'}</p>
   {/each}
+  {#if $near > $devices.length}
+    <p class="set-note" role="status">Bard is open on {$devices.length ? 'one more' : 'another'} device, or was a few minutes ago, but this one can’t reach it. Both must be in the same Wi-Fi, and a VPN can be in the way.</p>
+  {:else if !$devices.length}
+    <p class="set-note" role="status">No other device has Bard open now.</p>
+  {/if}
   {#if ctx.keyShare && ctx.explain}<KeysFromDevices />{/if}
   {#if trouble}<p class="set-note" role="alert">{trouble}</p>{/if}
 {/if}

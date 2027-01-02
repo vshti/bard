@@ -1154,6 +1154,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       makePeer: parts.makePeer,
       teller,
       wanted: derived(settings, (s) => s.linkDevices),
+      web: parts.web,
       auth: authState,
       eInk,
     }));

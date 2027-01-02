@@ -14,6 +14,8 @@ export interface LinkedDevice {
   id: string;
   name: string;
   eInk: boolean;
+  /** Bard's website in a browser, not its app. */
+  web?: boolean;
   /** What its player does, as it said last, and when by this device's clock. */
   said: PhoneSpeech | null;
   heardAt: number;
@@ -43,6 +45,8 @@ export interface LinksDeps {
   wanted: Readable<boolean>;
   auth: Readable<AuthState>;
   eInk: Readable<boolean>;
+  /** This is the website. */
+  web?: boolean;
 }
 
 export const cardBox = (drive: DriveClient): CardBox => ({
@@ -80,7 +84,7 @@ export function createLinks(deps: LinksDeps): Links {
   let livelyUntil = 0;
 
   const say = (deviceId: string, word: Word): boolean => sends.get(deviceId)?.(JSON.stringify(word)) === true;
-  const here = (): Word => ({ t: 'here', name: device.name, eInk: get(deps.eInk) });
+  const here = (): Word => ({ t: 'here', name: device.name, eInk: get(deps.eInk), ...(deps.web ? { web: true } : {}) });
   const change = (id: string, next: Partial<LinkedDevice>): void => devices.update((all) => all.map((d) => (d.id === id ? { ...d, ...next } : d)));
 
   const meeting = createMeeting({
@@ -120,7 +124,7 @@ export function createLinks(deps: LinksDeps): Links {
   function hear(id: string, word: Word): void {
     switch (word.t) {
       case 'here':
-        if (typeof word.name === 'string') change(id, { name: word.name, eInk: word.eInk === true });
+        if (typeof word.name === 'string') change(id, { name: word.name, eInk: word.eInk === true, web: word.web === true });
         break;
       case 'said':
         if (word.said?.v === 1) change(id, { said: word.said, heardAt: Date.now() });
