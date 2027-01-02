@@ -53,8 +53,8 @@ import { demoStats } from './demoStats';
 
 export { DEMO_IDS };
 
-export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup' | 'spoken' | 'paired';
-const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup', 'spoken', 'paired'];
+export type DemoScenario = 'library' | 'empty' | 'first-run' | 'conflict' | 'follow' | 'gone' | 'offline' | 'chapters' | 'statistics' | 'away' | 'sequel' | 'checkup' | 'spoken' | 'paired' | 'phone-writes';
+const SCENARIOS: DemoScenario[] = ['library', 'empty', 'first-run', 'conflict', 'follow', 'gone', 'offline', 'chapters', 'statistics', 'away', 'sequel', 'checkup', 'spoken', 'paired', 'phone-writes'];
 
 export interface DemoOptions {
   scenario: DemoScenario;
@@ -223,7 +223,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
       demoAudioByFile.set(fileId, name);
     }
     for (const [fileId, hue] of coverHues) bytes.set(fileId, await makeCover(hue));
-    const ebooks = await buildDemoEbooks(bytes, makeCover, opts.scenario === 'sequel', opts.scenario === 'paired' ? saidBook() : undefined);
+    const ebooks = await buildDemoEbooks(bytes, makeCover, opts.scenario === 'sequel', opts.scenario === 'paired' || opts.scenario === 'phone-writes' ? saidBook() : undefined);
     walk(ebooks, ({ id, isFolder }) => void (!isFolder && demoEbooks.set(id, bytes.get(id)!)));
     if (opts.scenario === 'chapters') {
       const cover = await makeCover(330);
@@ -365,7 +365,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     sourcesFor: (book) => demoSourcesFor(book),
     narrationSources: demoNarration,
     ...(hasPeers() ? { links: { makePeer: webPeer } } : {}),
-    ...(opts.scenario === 'spoken' ? { scribe: new FakeScribe() } : {}),
+    ...(opts.scenario === 'spoken' ? { scribe: new FakeScribe() } : opts.scenario === 'phone-writes' ? { scribe: new FakeScribe(true) } : {}),
   };
   const ctx = await startAppWith({
     platform,

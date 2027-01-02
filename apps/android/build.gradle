@@ -19,5 +19,15 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    url = 'https://github.com/k2-fsa/sherpa-onnx/releases/download'
+                    patternLayout { artifact 'v[revision]/[module]-[revision].[ext]' }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule('k2-fsa', 'sherpa-onnx') }
+        }
     }
 }

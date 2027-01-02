@@ -253,7 +253,7 @@ export interface PlatformImpl {
   appUpdates?: AppUpdates;
   /** Plan 2.1: only on Windows. */
   desktop?: Desktop;
-  /** Only on Windows: writes down what is said in an audiobook. */
+  /** In the apps for Windows and Android: writes down what is said in an audiobook. */
   scribe?: Scribe;
   /** It does what other devices ask for: the text of an audiobook (`spokenAsks.ts`). */
   answersAsks?: true;
@@ -922,7 +922,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       void spoken.sync().then(() => {
         pairing.soon();
         void spokenAsks.sync();
-        if (platform.scribe) void chapterFinder.catchUp();
+        if (platform.scribe && !platform.scribe.isMobile) void chapterFinder.catchUp();
       });
       books.retryCovers();
       showBackgrounds();

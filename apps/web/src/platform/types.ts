@@ -362,7 +362,7 @@ export interface Desktop {
 }
 
 /** Why the text of an audiobook isn't written down. */
-export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'gone' | 'full' | 'unknown' | 'model' | 'card' | 'failed';
+export type ScribeTrouble = 'stopped' | 'offline' | 'signin' | 'wifi' | 'gone' | 'full' | 'unknown' | 'model' | 'card' | 'failed';
 
 /** What listens: on the graphics card, or on the processor. */
 export type EarName = 'card' | 'processor' | 'parakeet';
@@ -374,13 +374,25 @@ export interface Ear {
   isHere: boolean;
 }
 export interface Ears {
+  /** None: this device is too weak for it. */
   ears: Ear[];
   /** The graphics card, if it is strong enough. */
   card: string | null;
 }
 
-/** Only on Windows: listens to a book and says what words are in it. All of it rejects with a `ScribeTrouble`. */
+/** A file of an audiobook, to be heard from `fromMs` on. */
+export interface ToHear {
+  bookId: string;
+  title: string;
+  fileId: string;
+  size: number;
+  fromMs: number;
+}
+
+/** In the apps for Windows and Android: listens to a book and says what words are in it. All of it rejects with a `ScribeTrouble`. */
 export interface Scribe {
+  /** On a phone or a tablet, where one book after another would be too much. */
+  isMobile?: true;
   state(): Promise<Ears>;
   /** What was loaded before stays. `came`: how much is here, 0 to 1. */
   loadModel(ear: EarName, came: (part: number) => void): Promise<void>;
@@ -389,7 +401,12 @@ export interface Scribe {
    * Resolves at the end of the file, after the last `heard`. One at a time: the one before stops.
    * `names`: those it may hear, the most frequent first.
    */
-  writeDown(file: { fileId: string; ext: string; fromMs: number; names: string[]; ear: EarName }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]> }) => void): Promise<void>;
+  writeDown(file: { bookId: string; fileId: string; size: number; ext: string; title: string; fromMs: number; names: string[]; ear: EarName }, heard: (piece: { toMs: number; words: Array<[ms: number, word: string, sure: number]>; again?: true }) => void): Promise<void>;
+  /**
+   * All that will be asked for, in order. A phone halts the page soon after its screen goes off: then it goes on with
+   * these alone, and tells them at once, marked `again`, when they are asked for.
+   */
+  lineUp?(files: ToHear[]): void;
   /** The one that loads or writes rejects soon. */
   stop(): void;
   /** Gives the memory back. */

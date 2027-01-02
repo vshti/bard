@@ -49,7 +49,7 @@ test('an audiobook is told from its ebook, which may lie in another folder', () 
 
 test('what has no text is named', () => {
   const books = storyBefore(state([one, audio('two', 2), three], { progress: done('one', 'two') }), three);
-  expect(leftOut(books)).toEqual(['Bard has no text of Book 2 - two: it needs the ebook in your library, or the audiobook written down by the Windows app.']);
+  expect(leftOut(books)).toEqual(['Bard has no text of Book 2 - two: it needs the ebook in your library, or the audiobook written down by Bard’s app on a PC or a phone.']);
 });
 
 test('an audiobook that is written down is told from what was heard, but an ebook goes first', () => {
