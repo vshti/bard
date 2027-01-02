@@ -52,7 +52,7 @@ class Remote {
       notes(all["m"] == 1 ? "Bookmark set" : "No bookmark set", now);
     }
     if (all["o"] instanceof Number) {
-      notes("Press Play on the phone", now);
+      notes("Press Play on phone or headphones", now);
     }
   }
 

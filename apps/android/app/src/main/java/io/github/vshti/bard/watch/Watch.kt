@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -123,5 +124,16 @@ class WatchWait : Service() {
         }
         sharedPlayback(this) // which opens the server
         return START_STICKY
+    }
+}
+
+/**
+ * The phone has restarted, or Bard was updated: the watch finds it again without Bard being opened first. From here
+ * Android 17 refuses the sound until Bard was on the screen, or Play was pressed on headphones or in the watch's own music
+ * controls. A media key that Bard sends itself doesn't count (tried 2027-01-02).
+ */
+class WatchAgain : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) stayForWatch(context.applicationContext)
     }
 }
