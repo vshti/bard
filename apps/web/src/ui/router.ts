@@ -7,7 +7,7 @@ import type { AuthState } from '../platform/types';
 export type SetupStepName = 'key' | 'signin' | 'folder';
 
 export type Route =
-  | { name: 'setup'; step?: SetupStepName }
+  | { name: 'setup'; step?: SetupStepName; code?: string }
   | { name: 'guide' }
   | { name: 'home' }
   | { name: 'library'; filter?: 'notStarted' }
@@ -33,6 +33,7 @@ export function parseRoute(hash: string): Route {
   const parts = hash.replace(/^#/, '').split('/').filter(Boolean);
   switch (parts[0]) {
     case 'setup': {
+      if (parts[1] === 'with') return { name: 'setup', step: 'key', code: parts[2] ?? '' };
       const step = SETUP_STEPS.find((s) => s === parts[1]);
       return step ? { name: 'setup', step } : { name: 'setup' };
     }

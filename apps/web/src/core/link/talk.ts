@@ -9,7 +9,13 @@ export type Word =
   /** The answer to `ask`. `said`: how it stands after it. */
   | { t: 'done'; n: number; ok: boolean; said?: PhoneSpeech }
   /** A word that was held on an e-ink screen, to be seen here in colour. `language`: of its book. */
-  | { t: 'word'; word: string; language: string };
+  | { t: 'word'; word: string; language: string }
+  /** Which of its keys a device could give to another (`app/keyShare.ts`). */
+  | { t: 'has'; keys: string[] }
+  /** It wants some of them. The listener is asked there. */
+  | { t: 'keysAsk'; n: number; keys: string[] }
+  /** The answer. Null: no. */
+  | { t: 'keys'; n: number; keys: Record<string, string> | null };
 
 export type WordOf<T extends Word['t']> = Extract<Word, { t: T }>;
 

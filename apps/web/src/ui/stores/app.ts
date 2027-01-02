@@ -85,6 +85,7 @@ import type { BookSound } from '../../app/bookSound';
 import type { HiddenStore } from '../../core/sync/hiddenStore';
 import type { TriedStore } from '../../core/sync/triedStore';
 import type { SettledStore } from '../../core/sync/settledStore';
+import type { KeyShare } from '../../app/keyShare';
 import type { Links } from '../../app/links';
 import type { CarryOn, Playing } from '../../app/carryOn';
 import type { SeriesBooks } from '../../app/seriesBooks';
@@ -468,6 +469,8 @@ export interface AppContext {
   linkPermission?: LinkParts['permission'];
   /** What plays on one of them, here. */
   carryOn?: CarryOn;
+  /** Keys from one of them for another. */
+  keyShare?: KeyShare;
   /** This screen goes along with what plays there: the page of an ebook, or the screen of `SecondScreen.svelte`. */
   showHere?(playing: Playing): void;
   /** Its chapters and lengths, read from its files where this device doesn't know them yet. */

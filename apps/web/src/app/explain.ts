@@ -79,6 +79,8 @@ export interface Explain {
   /** From now on these are asked, if there is a key for them. */
   use(provider: Provider): Promise<void>;
   forgetKey(provider: Provider): Promise<void>;
+  /** The key itself, for another device of the listener's. */
+  keyText(provider: Provider): Promise<string | null>;
   /** At the sign-out. */
   forgetKeys(): Promise<void>;
   /** The sentence at this place. What is known of it shows at once; else they are asked. Rejects when the text isn't here. */
@@ -625,6 +627,7 @@ export function createExplain(deps: ExplainDeps): Explain {
       if (who === 'gemini') await local.del(USED_UP).catch(() => {}); // that was the other key
     },
     use: (who) => changeKeys((k) => (k[who] ? { ...k, use: who } : k)),
+    keyText: (who) => keyOfTheirs(who)(),
     forgetKey: (who) => changeKeys(({ [who]: _, ...k }) => k),
     forgetKeys() {
       signOuts++;

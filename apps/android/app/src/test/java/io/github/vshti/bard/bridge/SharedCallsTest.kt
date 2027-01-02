@@ -81,6 +81,16 @@ class SharedCallsTest {
         assertFalse(mayBeShared("content", null, own))
     }
 
+    @Test fun `only a whole code of Bard's own opens Setup`() {
+        val view = "android.intent.action.VIEW"
+        assertEquals("a.12-ab.GOCSPX-x", setupCodeOf(view, "bard", "setup", "a.12-ab.GOCSPX-x"))
+        assertEquals(null, setupCodeOf(view, "bard", "setup", null))
+        assertEquals(null, setupCodeOf(view, "bard", "setup", "a/b'"))
+        assertEquals(null, setupCodeOf(view, "https", "setup", "a.b.c"))
+        assertEquals(null, setupCodeOf(view, "bard", "other", "a.b.c"))
+        assertEquals(null, setupCodeOf("android.intent.action.MAIN", "bard", "setup", "a.b.c"))
+    }
+
     @Test fun `a name without an ending gets that of its type`() {
         assertEquals("Dune.m4b", namedLike("Dune.m4b", "m4a"))
         assertEquals("Vol. 1 Dune.mp3", namedLike("Vol. 1 Dune", "mp3"))

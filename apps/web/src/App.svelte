@@ -46,6 +46,7 @@ import AwayBar from './ui/components/AwayBar.svelte';
 import TryBar from './ui/components/TryBar.svelte';
 import JumpBar from './ui/components/JumpBar.svelte';
 import SecondScreen from './ui/screens/SecondScreen.svelte';
+import KeysAskHost from './ui/components/KeysAskHost.svelte';
 import LinkedWordHost from './ui/components/LinkedWordHost.svelte';
 import CarryBar from './ui/components/CarryBar.svelte';
 import SpokenHost from './ui/components/spoken/SpokenHost.svelte';
@@ -360,7 +361,7 @@ $effect(() => {
       {:else if bootError}
         <p class="notice error" role="alert">Something went wrong starting {APP_NAME}: {bootError}</p>
       {:else if under.name === 'setup'}
-        {#key under.step}<SetupScreen />{/key}
+        {#key `${under.step} ${under.code}`}<SetupScreen />{/key}
       {:else if under.name === 'guide'}
         <GuideScreen />
       {:else if under.name === 'screen'}
@@ -422,7 +423,7 @@ $effect(() => {
   {/if}
   {#if !$desktop}<SearchPanel canSearch={!booting && !bootError && !alone} />{/if}
   {#if !booting}<DetailsSheet />
-  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><LinkedWordHost /><ConflictHost /><TintHost />
+  <StoryHost /><EbookSheet /><AskHow /><EditHost /><StatusHost /><SpokenHost /><LinkedWordHost /><KeysAskHost /><ConflictHost /><TintHost />
   {#if !alone}<EndingHost {reading} inPlayer={$phase === 'open'} />{/if}
   <DeleteHost />
   {#if !bootError && getAppContext()?.adding}<AddBooks canDrop={!alone && !reading} />{/if}{/if}

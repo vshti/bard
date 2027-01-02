@@ -46,6 +46,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       link.on('openPlayer', ({ bookId }) => tap((on) => on.book(bookId)));
       link.on('openBook', ({ bookId }) => tap((on) => on.goOn(bookId)));
       link.on('openDownloads', () => tap((on) => on.downloads()));
+      link.on('openSetup', ({ code }) => tap((on) => on.setup(code)));
     }
     return link;
   };

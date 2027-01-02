@@ -39,7 +39,7 @@ test('what one device plays carries on at the other, at the same moment', async 
   await link(pc.page);
   await link(pad.page);
   await expect(pad.page.locator('.set-dict', { hasText: 'Your PC' })).toContainText('Linked', { timeout: 20_000 });
-  await expect(pc.page.locator('.set-dict', { hasText: 'iPad' })).toBeVisible();
+  await expect(pc.page.locator('.set-dict', { hasText: 'iPadLinked' })).toBeVisible();
 
   await pc.page.evaluate(() => (location.hash = '#/'));
   await pad.page.evaluate(() => (location.hash = '#/'));
@@ -162,4 +162,28 @@ test('a word that is held on an e-ink screen shows on the phone, with its pictur
   await expect(sheet).toHaveCount(0);
   await boox.context.close();
   await phone.context.close();
+});
+
+test('the Gemini key of the PC comes to the iPad after a yes', async ({ browser }) => {
+  test.skip(test.info().project.name !== 'desktop', 'One size is enough for two devices.');
+  test.setTimeout(60_000);
+  const files: Files = new Map();
+  const pc = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  const pad = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/605.1', viewport: { width: 820, height: 1180 } });
+  await link(pc.page);
+  await pc.page.getByLabel('Your Gemini key').fill('a-made-up-key-123');
+  await pc.page.getByLabel('Your Gemini key').press('Enter');
+  await expect(pc.page.getByText('Your Gemini key is on this device')).toBeVisible();
+  await link(pad.page);
+  const row = pad.page.locator('.set-dict', { hasText: 'Your PC has your Gemini key' });
+  await row.getByRole('button', { name: 'Get it' }).click({ timeout: 20_000 });
+  await expect(pad.page.getByText('Say yes on your PC.')).toBeVisible();
+  const ask = pc.page.getByRole('dialog', { name: 'Give your keys to iPad?' });
+  await expect(ask).toContainText('your Gemini key');
+  if (process.env.SHOTS) await pc.page.screenshot({ path: `${process.env.SHOTS}/keys-ask.png` });
+  await ask.getByRole('button', { name: 'Give it' }).click();
+  await expect(pad.page.getByText('Your Gemini key is on this device')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await pc.context.close();
+  await pad.context.close();
 });

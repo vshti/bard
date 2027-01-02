@@ -159,6 +159,7 @@ import { nameOfDevice } from '../ui/linked';
 import { readerHash, screenHash } from '../ui/router';
 import { cardBox, createLinks } from './links';
 import { createCarryOn } from './carryOn';
+import { createKeyShare, SHARED_KEYS } from './keyShare';
 import { createTeller } from './teller';
 import type { CardBox } from '../core/link/meeting';
 import { eInk } from '../ui/stores/eInk';
@@ -1101,6 +1102,17 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       },
     });
   }
+  if (ctx.links) {
+    const { auth, explain } = ctx;
+    // Only Bard's apps share one; the website's is of another type, and has its own way (`SetupCode.svelte`).
+    const hasGoogle = derived([authState, oldSignIn], ([state, isOld]) => !!auth.inBrowser && !!auth.keyText && state === 'signed-in' && !isOld);
+    ctx.keyShare = createKeyShare({
+      links: ctx.links,
+      has: derived([hasGoogle, explain!.keys], ([google, keys]) => SHARED_KEYS.filter((k) => (k === 'google' ? google : keys[k]))),
+      read: async (k) => (k === 'google' ? ((await auth.keyText?.()) ?? null) : explain!.keyText(k)),
+    });
+  }
+  replaceDisposer('keyShare', () => ctx.keyShare?.stop());
   const source = (platform.phone || ctx.links) && createVoiceSource({ links: ctx.links, nameOf: nameOfDevice, phone: platform.phone, paired: voicePhone });
   const following = source && createFollowing({
     own: voice,

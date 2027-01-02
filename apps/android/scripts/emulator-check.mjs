@@ -1677,8 +1677,14 @@ const CHECKS = {
       await key('MEDIA_PAUSE');
       const { ms: later } = await untilPaused();
       note(`without a key it goes on as before: ${await inDrive(LONG, later)}`);
+      // As Bard's website hands it over, after the camera found the code of another device.
+      await ask('am start -a android.intent.action.VIEW -d bard://setup/a.123456789012-handedover.GOCSPX-handed-over');
+      await until('the key from the website', 15 * SECOND, async () => (await page(`document.querySelector('.setup-screen input')?.value`)) === '123456789012-handedover.apps.googleusercontent.com');
+      expect(!(await page('location.href')).includes('handed'), 'the key stays in the address');
+      note('a key that the website hands over is filled in');
       await go('#/');
       await press('Add key');
+      await page(`document.querySelectorAll('.setup-screen input').forEach((i) => { i.value = ''; i.dispatchEvent(new Event('input')); })`);
       await signIn();
       await until('no more question', 15 * SECOND, async () => !(await text()).includes('with your own Google key'));
       expect((await page('location.hash')).replace('#/', '') === '', 'Bard asks for the folder again');

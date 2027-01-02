@@ -328,7 +328,7 @@ export async function startDemo(opts: DemoOptions): Promise<AppContext> {
     await tokens.clear();
   } else {
     await tokens.clear();
-    await tokens.setCredentials({ clientId: 'demo-client.apps.googleusercontent.com', clientSecret: 'demo-secret' });
+    await tokens.setCredentials({ clientId: 'demo-client.apps.googleusercontent.com', clientSecret: 'demo-secret-of-the-website' });
     await tokens.setTokens({
       accessToken: 'demo-access',
       expiresAt: Date.now() + 30 * DAY_MS,
