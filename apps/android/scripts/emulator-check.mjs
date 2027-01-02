@@ -676,12 +676,15 @@ async function onTidePage(ms) {
 /** From the menu that a long press on its tile opens. */
 async function pressInMenu(book, name) {
   await go('#/library');
-  await until('its menu', 15 * SECOND, () => page(`(() => {
-    const tile = [...document.querySelectorAll('.tile')].find((t) => t.ariaLabel.startsWith(${JSON.stringify(book.title)}));
-    tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    return !!tile;
-  })()`));
-  await press(name);
+  // What was pressed before may end only now, and close this menu, too: then it is opened again, as anyone would.
+  await until(`"${name}" in its menu`, 20 * SECOND, async () => {
+    const isThere = await page(`(() => {
+      const tile = [...document.querySelectorAll('.tile')].find((t) => t.ariaLabel.startsWith(${JSON.stringify(book.title)}));
+      tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      return !!tile;
+    })()`);
+    return isThere && press(name, 4 * SECOND).then(() => true, () => false);
+  });
 }
 
 /** Opens Settings, or another page, and sets one of its switches. */
