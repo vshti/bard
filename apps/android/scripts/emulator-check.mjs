@@ -2628,7 +2628,10 @@ const CHECKS = {
       }
       await openBard();
       await setSwitch('Garmin watch as a remote', false);
-      expect((await asks(look).catch(() => '')) === '', 'it still answers, turned off');
+      // The page hands the switch on to the phone's side, which takes a moment.
+      const since = Date.now();
+      await until('no more answer, turned off', 3 * SECOND, async () => (await asks(look).catch(() => '')) === '', 100);
+      note(`turned off, it is silent after ${Date.now() - since} ms`);
     },
   },
 
