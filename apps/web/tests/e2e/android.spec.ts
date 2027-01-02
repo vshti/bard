@@ -174,7 +174,7 @@ test('the switches of the phone', async ({ page }) => {
   const afterCall = page.getByLabel('Resume after a call');
   await expect(afterCall).toBeChecked();
   await afterCall.uncheck();
-  await expect.poll(() => page.evaluate(() => phone.native.phone)).toEqual({ pauseOnUnplug: true, resumeAfterCall: false, shake: true, bedtime: null, lines: false });
+  await expect.poll(() => page.evaluate(() => phone.native.phone)).toEqual({ pauseOnUnplug: true, resumeAfterCall: false, shake: true, bedtime: null });
   await page.getByLabel('Shake to extend sleep timer').uncheck();
   await expect.poll(() => page.evaluate(() => phone.native.phone?.shake)).toBe(false);
 });

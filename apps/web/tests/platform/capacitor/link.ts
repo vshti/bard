@@ -33,8 +33,6 @@ export function fakePlugin() {
     takeBack: vi.fn(async () => ({ id: 1, place: null })),
     returned: vi.fn(async (): Promise<{ back: { id: number; place: null } | null }> => ({ back: null })),
     putCover: done(),
-    hasLines: vi.fn(async () => ({ has: false })),
-    putLines: done(),
     putPdf: done(),
     openPdf: vi.fn(async () => ({ pages: 1 })),
     pdfPage: vi.fn(async () => ({ base64: '' })),
