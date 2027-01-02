@@ -6,7 +6,7 @@
    */
   import { onMount } from 'svelte';
   import { desktop, getAppContext, hiddenBooks, libraryFolders, platformHas, settings, signOutState, type Settings } from '../stores/app';
-  import { animatedPlayer, downloadOnWifiOnly, lockLines, shakeToExtend, pauseOnUnplug, resumeAfterCall } from '../stores/playerPrefs';
+  import { animatedPlayer, downloadOnWifiOnly, shakeToExtend, pauseOnUnplug, resumeAfterCall } from '../stores/playerPrefs';
   import { appInkNight, eInk, setAppInkNight, setEInk } from '../stores/eInk';
   import type { Habits } from '../../platform/types';
   import { countOf, watchProblems } from '../stores/checkup';
@@ -188,12 +188,6 @@
         <input type="checkbox" checked={$shakeToExtend} onchange={(e) => shakeToExtend.set(e.currentTarget.checked)} />
         <span>Shake to extend sleep timer</span>
       </label>
-
-      <label class="set-check">
-        <input type="checkbox" aria-describedby="lock-lines-note" checked={$lockLines} onchange={(e) => lockLines.set(e.currentTarget.checked)} />
-        <span>Spoken lines on the lock screen</span>
-      </label>
-      <p class="set-note" id="lock-lines-note">For narrated ebooks, and audiobooks that have their text. Anyone who sees your phone can read them, also while it's locked.</p>
     {/if}
     {#if ctx?.phone}<PhoneSettings link={ctx.phone} />{/if}
     {#if ctx?.watch}<WatchSettings link={ctx.watch} />{/if}

@@ -40,6 +40,6 @@ Skips are as long as you chose in Bard's settings.
 ## When it doesn't work
 
 - **“No phone”**: the watch has lost the phone. Check Bluetooth, and that Garmin Connect is running.
-- **“No answer”**: Bard isn't running on the phone, for example after a restart. Open it there once.
-- **“Press Play on the phone”**: Android didn't let Bard start by itself. Open Bard and press Play there.
+- **“No answer”**: Bard isn't running on the phone. Open it there once.
+- **“Press Play on phone or headphones”**: Android didn't let Bard start by itself. That happens after a restart of a phone with Android 17, or after an update of Bard. Press Play once on your headphones or in the watch's own music controls, or open Bard on the phone. From then on the watch can start the book again.
 - **The code doesn't show on the phone**: keep Bard open on the watch, and Bard's settings open on the phone.

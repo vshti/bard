@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Bard</string>
     <string name="channel_playing">Playing</string>
-    <string name="channel_lines">Spoken lines on the lock screen</string>
     <string name="channel_downloads">Downloads</string>
     <string name="downloading">Downloading %1$s</string>
     <string name="download_cancel">Cancel</string>
