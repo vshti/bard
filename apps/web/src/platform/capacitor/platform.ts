@@ -44,6 +44,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       });
       link.on('openPlayer', ({ bookId }) => tap((on) => on.book(bookId)));
       link.on('openBook', ({ bookId }) => tap((on) => on.goOn(bookId)));
+      link.on('startBook', ({ bookId }) => tap((on) => on.listen(bookId)));
       link.on('openDownloads', () => tap((on) => on.downloads()));
     }
     return link;
@@ -176,6 +177,13 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       set: (on) => plugin.setWatch({ on }),
       allow: async (code) => (await plugin.allowWatch({ code })).allowed,
       forget: () => plugin.forgetWatches(),
+    },
+    voiceCommands: {
+      look: () => plugin.voice(),
+      set: (on) => plugin.setVoice({ on }),
+      learn: () => plugin.learnPress(),
+      allow: async () => (await plugin.allowMicrophone()).allowed,
+      openSettings: (what) => plugin.openAndroid({ what }),
     },
     createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
   };

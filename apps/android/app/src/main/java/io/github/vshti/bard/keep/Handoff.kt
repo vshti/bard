@@ -262,8 +262,14 @@ data class NativeReturn(
         .put("moved", moved?.toJson().orNull()).put("live", live?.toJson().orNull())
 }
 
-data class GivenBack(val id: Long, val place: NativeReturn?) {
+/**
+ * [others]: places in books that native went on from to another one, since the screens owned the place. [shelf]: the books,
+ * by their ids, that native can go on with beside the one of [place].
+ */
+data class GivenBack(val id: Long, val place: NativeReturn?, val others: List<NativeReturn> = emptyList(), val shelf: List<String> = emptyList()) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("place", place?.toJson().orNull())
+        .also { json -> if (others.isNotEmpty()) json.put("others", JSONArray(others.map(NativeReturn::toJson))) }
+        .also { json -> if (shelf.isNotEmpty()) json.put("shelf", JSONArray(shelf)) }
 }
 
 /** It can't be used. The message names a field, never what is in it. */

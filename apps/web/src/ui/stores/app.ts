@@ -43,6 +43,7 @@ import type {
   AddPlayButton,
   PhoneLink,
   WatchLink,
+  VoiceLink,
   AppUpdates,
   LinkParts,
   PutLastBooks,
@@ -471,6 +472,8 @@ export interface AppContext {
   phone?: PhoneLink;
   /** Only on Android: a watch as a remote. */
   watch?: WatchLink;
+  /** Only on Android: commands by voice. */
+  voiceCommands?: VoiceLink;
   /** The listener's other devices. Absent where the browser can't talk to them. */
   links?: Links;
   linkPermission?: LinkParts['permission'];
