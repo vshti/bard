@@ -5,8 +5,8 @@ import { expect, test, type Browser, type BrowserContext, type Page } from '@pla
 import { firstCrossing, hold, openEbook, showBars } from './readerHelpers';
 import { wikimedia } from './wikimedia';
 
-// A browser hides the address of this computer behind a name that only the network's own service knows.
-test.use({ launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'] } });
+// As real browsers do, each tells a name for its address, and looks up the other's.
+test.use({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } });
 
 type Files = Map<string, { text: string; version: string }>;
 

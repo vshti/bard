@@ -265,6 +265,21 @@ describe('device identity', () => {
     expect(defaultDeviceName('')).toBe('Browser');
   });
 
+  it('knows an iPad, whose Safari says it is a Mac, also where it was taken for a browser before', async () => {
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/26.0 Safari/605.1.15';
+    const store = memStore();
+    const before = await loadDeviceIdentity(store, mac);
+    expect(before.name).toBe('Browser');
+    Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    try {
+      expect(await loadDeviceIdentity(store, mac)).toEqual({ id: before.id, name: 'iPad' });
+      await setDeviceName(store, 'Kitchen');
+      expect((await loadDeviceIdentity(store, mac)).name).toBe('Kitchen');
+    } finally {
+      delete (navigator as { maxTouchPoints?: number }).maxTouchPoints;
+    }
+  });
+
   it('loadDeviceIdentity creates once and reuses the id', async () => {
     const store = memStore();
     const first = await loadDeviceIdentity(store, 'Mozilla/5.0 (iPad; CPU OS 17_0)');
