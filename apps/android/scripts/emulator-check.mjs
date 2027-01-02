@@ -2756,6 +2756,49 @@ const CHECKS = {
     },
   },
 
+  'voice-book': {
+    title: 'A spoken command goes on with another book, with the phone locked and the page away: both places are right',
+    async run(note) {
+      const says = (words) => door(`says --ei ms 1500 --es json '${words}'`);
+      const ash = await pausedFor(SHORT);
+      note(await inDrive(SHORT, ash.ms));
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await says('never mind');
+      await setSwitch('Voice commands from glasses or headphones', true);
+      await key('MEDIA_PLAY');
+      await untilPlaying();
+      await key('MEDIA_PREVIOUS');
+      await untilPaused(5 * SECOND);
+      await untilPlaying();
+      await key('HOME');
+      await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+      await screenOff();
+      await playsFor(20 * SECOND);
+
+      await says('continue ash');
+      await key('MEDIA_PREVIOUS');
+      const first = await untilPaused(5 * SECOND);
+      const other = await until('the other book', 40 * SECOND, async () => { const s = await session(); return isPlaying(s) && s.bookId === SHORT.id ? s : null; });
+      expect(other.from <= ash.ms + SECOND && other.from >= ash.ms - 12 * SECOND, `it goes on from ${clock(other.from)}, not from ${clock(ash.ms)}`);
+      note(`"continue ash" goes on from ${clock(other.from)}; ${await inDrive(LONG, first.ms)}`);
+      await playsFor(15 * SECOND);
+      await key('MEDIA_PAUSE');
+      const end = await untilPaused();
+      note(await inDrive(SHORT, end.ms));
+      expect(!(await isInFront()), 'Bard has opened');
+
+      await show();
+      await until('the other book on the page', 20 * SECOND, async () => (await text()).includes(SHORT.title));
+      await sleep(5 * SECOND);
+      const now = await session();
+      expect(now?.bookId === SHORT.id && Math.abs(now.ms - end.ms) <= NEAR_MS, 'Bard opens with another book or place');
+      await shot('voice-book');
+      note(await inDrive(LONG, first.ms));
+      await setSwitch('Voice commands from glasses or headphones', false);
+    },
+  },
+
   'icon-books': {
     title: "The last books on Bard's icon: one of them opens and plays, with Bard ended by Android",
     async run(note) {

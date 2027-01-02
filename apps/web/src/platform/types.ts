@@ -257,10 +257,10 @@ export interface Share {
   drop(): void;
 }
 
-/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), the notification of a download (plan 3.2), and the menu of its icon. */
+/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), the notification of a download (plan 3.2), and the menu of its icon; and what is asked for by voice. */
 export interface OutsideTaps {
   /** `on` hears what to show, also of a tap from before, until what this returns is called. */
-  handle(on: { book: (bookId: string) => void; goOn: (bookId: string) => void; downloads: () => void }): () => void;
+  handle(on: { book: (bookId: string) => void; goOn: (bookId: string) => void; listen: (bookId: string) => void; downloads: () => void }): () => void;
 }
 export type UpdateTrouble = 'offline' | 'full' | 'not-allowed' | 'failed';
 /** An app that brings its own new versions. What goes wrong has an `UpdateTrouble` as its `code`, or is one. */

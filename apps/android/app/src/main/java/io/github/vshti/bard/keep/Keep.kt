@@ -76,6 +76,9 @@ class Keep(
     /** See [Ownership.forget] and [PlaceStore.forget]. */
     fun forget(last: HeardPlace?): Deferred<Unit> = inTurn { ownership.forget(last) }
 
+    /** See [Ownership.switchTo]. */
+    fun switchTo(bookId: String, sleep: Sleep?, limitMs: Long): Deferred<Boolean> = inTurn { ownership.switchTo(bookId, sleep, limitMs) }
+
     fun sendNow(): Deferred<Sent> = inTurn { sender.sendNow() }
     fun onPlayingTick(): Deferred<Sent?> = inTurn { sender.onPlayingTick() }
 }

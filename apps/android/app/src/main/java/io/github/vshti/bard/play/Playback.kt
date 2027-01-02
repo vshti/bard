@@ -79,6 +79,9 @@ const val REST_MS = 10 * 60_000L
 /** How long the end of the service waits for its one attempt to send. RetryJob goes on from there. */
 private const val LAST_SEND_MS = 8_000L
 
+/** So long it waits for a place on its way to Drive, before it goes on with another book. */
+private const val SWITCH_MS = 6_000L
+
 /** A timer of a hand-off that ran out longer ago than taking over takes has been dealt with. */
 private const val STALE_SLEEP_MS = TAKEOVER_MS + 5_000L
 
@@ -99,6 +102,9 @@ sealed interface Action {
 
     /** Ten minutes more on the timer. */
     data object ExtendSleep : Action
+
+    /** Another book, by its id. */
+    data class Start(val bookId: String) : Action
 }
 
 /** Called on the player's thread. */
@@ -307,6 +313,11 @@ class Playback(
     /** What is being said may be on the lock screen. */
     val showsLines: Boolean get() = keep.state?.onPhone?.lines == true
 
+    /** The books that can go on without the page, the last one first. Not one that is finished, or that has no sound from its place on. */
+    val books: List<HandedBook>
+        get() = keep.state?.takeUnless { it.forgets }?.let { now -> listOf(now) + now.shelf }.orEmpty()
+            .filter { it.handoff != null && !it.isPastSound && (it.kept?.finished ?: it.record?.finished) != true }.map { it.handoff!!.book }
+
     val settings: HandedSettings? get() = keep.state?.handoff?.settings
 
     /** The book to show and the place in it: what is loaded, else what Play would start with. */
@@ -442,6 +453,23 @@ class Playback(
                 callOffMoves()
                 move(looks = false) { to }
             }
+        }
+
+        /**
+         * Goes on with one of [books], from where the listener was in it. The sound of now stops, and its place is kept.
+         * False when that can't be: then it stays as it is, paused.
+         */
+        suspend fun start(bookId: String): Boolean {
+            if (keep.state?.handoff?.book?.id == bookId) return true.also { play() }
+            if (keep.mayWebWrite()) return listeners.any { it.action(Action.Start(bookId)) }
+            halt()
+            noticeOwner()
+            placeOnDisk()
+            if (!keep.switchTo(bookId, sleepTimer.sleep, SWITCH_MS).await()) return false
+            empty() // what was loaded is of the other book
+            if (keep.state?.run { isPastSound || handoff?.book?.isReady == false } == true) return false
+            resume()
+            return true
         }
 
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { chooseSleep(it) } }

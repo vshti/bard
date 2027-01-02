@@ -169,6 +169,10 @@ export class FakeBard implements BardPlugin {
   tapLastBook(bookId: string): void {
     this.event({ type: 'openBook', bookId });
   }
+  /** Somebody asked for that book by voice, while the page has the player. */
+  askFor(bookId: string): void {
+    this.event({ type: 'startBook', bookId });
+  }
   /** Shaken, while the page has the player. */
   shake(): void {
     this.event({ type: 'action', action: 'extendSleep', atMs: Date.now() });
