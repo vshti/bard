@@ -2441,6 +2441,9 @@ const CHECKS = {
       await pressInMenu(COMPASS, 'Remove download');
       await until('the files gone', 15 * SECOND, async () => !(await onPhone()).files);
       await pressInMenu(COMPASS, 'Ebook and audiobook');
+      // The audiobook gets the place of the two.
+      watch.chose(HARBOUR.id, ms, 0);
+      watch.expects(HARBOUR.id, ms);
       await press('Make them two books again', 15 * SECOND, '.pair-sheet');
       await until('two books', 30 * SECOND, () => isThere(HARBOUR));
       const place = await until('the place of the audiobook', 30 * SECOND, () => placeOf(HARBOUR));
