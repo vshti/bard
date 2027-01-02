@@ -148,7 +148,7 @@ data class Stored(
         .put("lastId", lastId)
         .put("acceptedId", acceptedId)
         .put("forgets", forgets)
-        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug).put("shake", shake).put("bedtime", bedtime?.toJson().orNull()).put("lines", lines) }.orNull())
+        .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug).put("shake", shake).put("bedtime", bedtime?.toJson().orNull()) }.orNull())
         .also { if (shelf.isNotEmpty()) it.put("shelf", JSONArray(shelf.map(Stored::toJson))) }
 
     /**

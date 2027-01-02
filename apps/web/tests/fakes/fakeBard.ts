@@ -353,15 +353,6 @@ export class FakeBard implements BardPlugin {
     return this.call('putCover', () => void this.account.covers.push(copy(o)));
   }
 
-  /** What the lock screen has: the words of one book. */
-  lines: { book: string; key: string } | null = null;
-  async hasLines({ bookId, key }: { bookId: string; key: string }): Promise<{ has: boolean }> {
-    return { has: this.lines?.book === bookId && this.lines.key === key };
-  }
-  async putLines({ lines }: { lines: string }): Promise<void> {
-    this.lines = JSON.parse(lines) as { book: string; key: string };
-  }
-
   /** Plan 4b. Not in `calls`: they have no part in what the player does. */
   maker = 'Google';
   takesPageKeys = false;

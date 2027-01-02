@@ -86,8 +86,6 @@ data class PhoneSettings(
     /** A shake adds to the sleep timer. */
     val shake: Boolean = true,
     val bedtime: Bedtime? = null,
-    /** What is being said is on the lock screen. */
-    val lines: Boolean = false,
 )
 
 /** At night a sleep timer of [minutes] starts by itself, [from] and [to] being minutes after midnight, once [notBeforeMs] is over. */
@@ -416,14 +414,9 @@ fun handoffOf(json: JSONObject): Handoff = Reader(json).run {
 // These throw [Unusable] too. They read what [PlaceStore] wrote, so they refuse nothing for its value: odd
 // ones can come from a record in Drive.
 
-/** What an older Bard stored has no `shake`, no `bedtime` and no `lines`. */
+/** What an older Bard stored has no `shake` and no `bedtime`. */
 internal fun phoneOf(from: Reader): PhoneSettings =
-    from.run {
-        PhoneSettings(
-            flag("resumeAfterCall"), flag("pauseOnUnplug"), orNull("shake") { flag(it) } ?: true, orNull("bedtime") { bedtime(it) },
-            orNull("lines") { flag(it) } ?: false,
-        )
-    }
+    from.run { PhoneSettings(flag("resumeAfterCall"), flag("pauseOnUnplug"), orNull("shake") { flag(it) } ?: true, orNull("bedtime") { bedtime(it) }) }
 
 private fun Reader.bedtime(name: String): Bedtime = inner(name).run {
     fun minuteOfDay(name: String) = count(name).also { if (it >= 24 * 60) bad(name) }.toInt()
