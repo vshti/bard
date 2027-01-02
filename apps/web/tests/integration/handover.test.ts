@@ -2885,3 +2885,66 @@ test('the page is ended at any moment of a return with something newer in it: no
     phone.kill();
   }
 }, 20_000); // 27 lives of a phone: a slow machine needs more than the usual 5 s
+
+describe('the native part goes on with another book by itself', () => {
+  const placeOf = (id: string): number => minOf(phone.kv.map.get(`progress/${id}`) as ProgressRecord);
+  const shelved = () => phone.native.shelf.map((b) => [b.handoff!.book.id, minOf(b.handoff!.record as never)]);
+
+  /** The first book to minute 12, then the other one, which plays on with Bard away. */
+  async function twoBooks(): Promise<void> {
+    await phone.boot();
+    await phone.open();
+    await phone.hear(12);
+    await phone.open(OTHER);
+    await phone.hear(15);
+    expect(shelved()).toEqual([[BOOK, 12]]);
+    await phone.leave();
+    await wait(1_000);
+    phone.native.play();
+    phone.native.hear(30 * MIN);
+  }
+
+  test('both places come back, and the last book is the open one', async () => {
+    await twoBooks();
+    phone.native.goOnWith(BOOK, 12 * MIN, 20 * MIN);
+    await phone.comeBack();
+    expect([placeOf(OTHER), placeOf(BOOK)]).toEqual([30, 20]);
+    expect(state()).toMatchObject({ bookId: BOOK, bookMs: 20 * MIN, playing: false });
+    await wait(3_000);
+    expect(shelved()).toEqual([[OTHER, 30]]);
+    expect(drivePlace()).toBe(20);
+    expect(minOf(JSON.parse(drive.appData(`progress/${OTHER}.json`)!.text))).toBe(30);
+    expect(phone.native.trespasses).toEqual([]);
+    // And the first one again, from the list: nothing is asked, and nothing was lost.
+    expect((await phone.open(OTHER)).kind).toBe('ok');
+    expect(state().bookMs).toBe(30 * MIN);
+  });
+
+  test('while it plays, the page goes along with it', async () => {
+    await twoBooks();
+    phone.native.goOnWith(BOOK, 12 * MIN, 20 * MIN, 'playing');
+    await phone.comeBack();
+    expect(state()).toMatchObject({ bookId: BOOK, playing: true });
+    expect([placeOf(OTHER), placeOf(BOOK)]).toEqual([30, 20]);
+  });
+
+  test('a page that starts anew gets both too, and again when its answer got lost', async () => {
+    await twoBooks();
+    phone.native.goOnWith(BOOK, 12 * MIN, 20 * MIN);
+    phone.kill();
+    phone.native.lostAnswers = 1;
+    phone.native.showAgain();
+    await phone.boot();
+    await wait(5_000);
+    expect([placeOf(OTHER), placeOf(BOOK)]).toEqual([30, 20]);
+    expect(get(positionMove)).toBeNull();
+  });
+
+  test('what becomes of a book here goes there too', async () => {
+    await twoBooks();
+    await phone.comeBack();
+    await phone.ctx.sync.forget(BOOK);
+    await wait(1_000);
+    expect(shelved()).toEqual([]);
+  });
+});

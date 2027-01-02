@@ -48,4 +48,22 @@
     <string name="widget_button_muted">Muted</string>
     <string name="widget_button_clear">Icon only</string>
     <string name="widget_done">Done</string>
+    <string name="channel_voice">Voice commands</string>
+    <string name="voice_waits">Ready for your voice</string>
+    <string name="voice_marked">Bookmark set.</string>
+    <string name="voice_not_marked">I couldn\'t set a bookmark.</string>
+    <plurals name="voice_sleeps">
+        <item quantity="one">Sleep timer set for one minute.</item>
+        <item quantity="other">Sleep timer set for %1$d minutes.</item>
+    </plurals>
+    <string name="voice_sleeps_at_chapter">I\'ll stop at the end of the chapter.</string>
+    <string name="voice_no_sleep">Sleep timer off.</string>
+    <string name="voice_sleep_how_long">For how long? Say, for example, sleep in 30 minutes.</string>
+    <string name="voice_no_book">I can\'t start that one. I can go on with the last few books you opened on this phone.</string>
+    <string name="voice_unknown">I heard: %1$s. I don\'t know that one.</string>
+    <string name="voice_closed">Open Bard on your phone once, so that I can listen.</string>
+    <string name="voice_no_microphone">I can\'t reach your microphone.</string>
+    <string name="voice_quiet">I didn\'t hear anything.</string>
+    <string name="voice_no_words">I didn\'t understand that.</string>
+    <string name="voice_no_speech">Your phone can\'t understand speech by itself yet.</string>
 </resources>

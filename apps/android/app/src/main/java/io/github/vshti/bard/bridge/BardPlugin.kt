@@ -1,6 +1,7 @@
 package io.github.vshti.bard.bridge
 
 import android.Manifest.permission.BLUETOOTH_CONNECT
+import android.Manifest.permission.RECORD_AUDIO
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -72,6 +73,11 @@ import io.github.vshti.bard.update.installSwitch
 import io.github.vshti.bard.update.mayInstall
 import io.github.vshti.bard.update.sharedUpdates
 import io.github.vshti.bard.update.versionName
+import io.github.vshti.bard.voice.learnPress
+import io.github.vshti.bard.voice.prepareSpeech
+import io.github.vshti.bard.voice.setVoice
+import io.github.vshti.bard.voice.stayForVoice
+import io.github.vshti.bard.voice.voiceOf
 import io.github.vshti.bard.watch.allowWatch
 import io.github.vshti.bard.watch.forgetWatches
 import io.github.vshti.bard.watch.setWatch
@@ -167,6 +173,8 @@ class BardPlugin : Plugin() {
     private var allowing: PluginCall? = null
     private lateinit var mayLink: ActivityResultLauncher<String>
     private var linking: PluginCall? = null
+    private lateinit var mayHear: ActivityResultLauncher<String>
+    private var hearing: PluginCall? = null
     private lateinit var teller: Teller
     private val hearVoice: (String) -> Unit = { screen.voice(JSONObject(it)) }
 
@@ -180,6 +188,10 @@ class BardPlugin : Plugin() {
         mayLink = bridge.registerForActivityResult(RequestPermission()) { allowed ->
             linking?.resolve(JSObject().put("allowed", allowed))
             linking = null
+        }
+        mayHear = bridge.registerForActivityResult(RequestPermission()) { allowed ->
+            hearing?.resolve(JSObject().put("allowed", allowed))
+            hearing = null
         }
         teller = sharedTeller(app)
         tokens = sharedTokens(app)
@@ -261,6 +273,7 @@ class BardPlugin : Plugin() {
     override fun handleOnStart() {
         screen.start()
         stayForWatch(context.applicationContext)
+        stayForVoice(context.applicationContext)
         scope.launch(Dispatchers.IO) { downloads.resume() }
     }
 
@@ -398,6 +411,22 @@ class BardPlugin : Plugin() {
     @PluginMethod fun forgetWatches(call: PluginCall) = carryOut(call) { forgetWatches(context.applicationContext) }
     @PluginMethod fun marks(call: PluginCall) = answer(call) { calls.marks() }
     @PluginMethod fun dropMarks(call: PluginCall) = carryOut(call, calls::dropMarks)
+
+    // ---- commands by voice
+
+    @PluginMethod fun voice(call: PluginCall) = answer(call) { voiceOf(context.applicationContext) }
+    @PluginMethod fun setVoice(call: PluginCall) = carryOut(call) { setVoice(context.applicationContext, it.getBoolean("on")) }
+    @PluginMethod fun learnPress(call: PluginCall) = carryOut(call) {
+        prepareSpeech(context.applicationContext)
+        learnPress()
+    }
+    /** As [allowPaired]. */
+    @PluginMethod fun allowMicrophone(call: PluginCall) {
+        if (context.checkSelfPermission(RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return call.resolve(JSObject().put("allowed", true))
+        hearing?.resolve(JSObject().put("allowed", false))
+        hearing = call
+        mayHear.launch(RECORD_AUDIO)
+    }
 
     // ---- outside of Bard
 

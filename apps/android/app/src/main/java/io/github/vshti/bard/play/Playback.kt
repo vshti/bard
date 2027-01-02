@@ -79,6 +79,9 @@ const val REST_MS = 10 * 60_000L
 /** How long the end of the service waits for its one attempt to send. RetryJob goes on from there. */
 private const val LAST_SEND_MS = 8_000L
 
+/** So long it waits for a place on its way to Drive, before it goes on with another book. */
+private const val SWITCH_MS = 6_000L
+
 /** A timer of a hand-off that ran out longer ago than taking over takes has been dealt with. */
 private const val STALE_SLEEP_MS = TAKEOVER_MS + 5_000L
 
@@ -99,6 +102,9 @@ sealed interface Action {
 
     /** Ten minutes more on the timer. */
     data object ExtendSleep : Action
+
+    /** Another book, by its id. */
+    data class Start(val bookId: String) : Action
 }
 
 /** Called on the player's thread. */
@@ -304,6 +310,11 @@ class Playback(
     /** A shake would do something: there is sound, and a timer that ends it. */
     val feelsShakes: Boolean get() = hasSound && sleep != null && keep.state?.onPhone?.shake != false
 
+    /** The books that can go on without the page, the last one first. Not one that is finished, or that has no sound from its place on. */
+    val books: List<HandedBook>
+        get() = keep.state?.takeUnless { it.forgets }?.let { now -> listOf(now) + now.shelf }.orEmpty()
+            .filter { it.handoff != null && !it.isPastSound && (it.kept?.finished ?: it.record?.finished) != true }.map { it.handoff!!.book }
+
     val settings: HandedSettings? get() = keep.state?.handoff?.settings
 
     /** The book to show and the place in it: what is loaded, else what Play would start with. */
@@ -410,6 +421,14 @@ class Playback(
         fun back() = byOwner(Action.Back) { settings?.let { skipFromSession(-it.skipBackMs) } }
         fun forward() = byOwner(Action.Forward) { settings?.let { skipFromSession(it.skipForwardMs) } }
 
+        /** By so much, as the listener said it. Negative is back. */
+        fun skipBy(deltaMs: Long) {
+            val isScreens = keep.mayWebWrite() && fileIds.isNotEmpty()
+            if (isScreens && listeners.any { it.action(Action.Seek(skipSpot(deltaMs))) }) return
+            touched()
+            skipFromSession(deltaMs)
+        }
+
         /** To a time in the chapter that is [shown]. */
         fun seekInChapter(positionMs: Long) {
             val (book, spot) = shown ?: return
@@ -428,6 +447,23 @@ class Playback(
                 callOffMoves()
                 move(looks = false) { to }
             }
+        }
+
+        /**
+         * Goes on with one of [books], from where the listener was in it. The sound of now stops, and its place is kept.
+         * False when that can't be: then it stays as it is, paused.
+         */
+        suspend fun start(bookId: String): Boolean {
+            if (keep.state?.handoff?.book?.id == bookId) return true.also { play() }
+            if (keep.mayWebWrite()) return listeners.any { it.action(Action.Start(bookId)) }
+            halt()
+            noticeOwner()
+            placeOnDisk()
+            if (!keep.switchTo(bookId, sleepTimer.sleep, SWITCH_MS).await()) return false
+            empty() // what was loaded is of the other book
+            if (keep.state?.run { isPastSound || handoff?.book?.isReady == false } == true) return false
+            resume()
+            return true
         }
 
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { chooseSleep(it) } }

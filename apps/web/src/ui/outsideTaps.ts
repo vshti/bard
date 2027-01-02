@@ -1,6 +1,6 @@
 /**
  * Plan 3.3: a tap on Android's widget shows its book in the player, playing or paused as it was. Plan 3.2: one on the
- * notification of a download shows the Downloads screen. A book in the menu of Bard's icon goes on, heard or read.
+ * notification of a download shows the Downloads screen. A book in the menu of Bard's icon goes on, heard or read, and one asked for by voice is heard.
  */
 import { get } from 'svelte/store';
 import { library, openAndShow, type AppContext } from './stores/app';
@@ -17,6 +17,10 @@ export function installOutsideTaps(ctx: AppContext): () => void {
       goOn: (bookId) => {
         const book = find(bookId);
         if (book) void openAndShow(book);
+      },
+      listen: (bookId) => {
+        const book = find(bookId);
+        if (book) void openAndShow(book, { as: 'listen' });
       },
       downloads: () => (location.hash = '#/downloads'),
     }) ?? (() => {})

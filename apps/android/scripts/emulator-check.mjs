@@ -2626,6 +2626,115 @@ const CHECKS = {
     },
   },
 
+  voice: {
+    title: 'A press on a headset and a spoken command: a bookmark, back, a pause, with Bard off the screen and the phone locked',
+    async run(note) {
+      // The emulator has no speech recognition, so Bard is told what was said. The microphone and Android's rules for it are real.
+      const says = (words) => door(`says --ei ms 1500 --es json '${words}'`);
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await says('bookmark');
+      await setSwitch('Voice commands from glasses or headphones', true);
+      await until('the wait for a press', 10 * SECOND, async () => (await text()).includes('Then make the press'));
+      await native();
+      await key('MEDIA_PLAY');
+      await untilPlaying();
+      const press = () => key('MEDIA_PREVIOUS');
+      /** Presses, and waits until the book goes on. */
+      const asks = async (words) => {
+        await says(words);
+        const before = await session();
+        const began = Date.now();
+        await press();
+        await untilPaused(5 * SECOND);
+        await sleep(SECOND);
+        note(`${words}: ${(await shell('dumpsys audio')).split('\n').filter((l) => /session:.*(silenced|source client)/i.test(l) && l.includes(APP)).slice(0, 1).join('').trim().slice(0, 160) || 'no recording is listed'}`);
+        const then = await untilPlaying();
+        note(`${words}: it plays again after ${((Date.now() - began) / SECOND).toFixed(1)} s`);
+        return { before, then };
+      };
+      await asks('bookmark');
+      await until('what was heard', 10 * SECOND, async () => (await text()).includes('I heard “bookmark”. Bookmark set.'));
+      await page(`[...document.querySelectorAll('p')].find((p) => p.textContent.includes('I heard')).scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      await sleep(SECOND);
+      await shot('voice-heard');
+
+      await key('HOME');
+      await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+      await screenOff();
+      await playsFor(20 * SECOND);
+      await asks('bookmark');
+      const { before, then } = await asks('go back ten seconds');
+      const back = before.ms - then.ms;
+      expect(back > 3 * SECOND && back < 13 * SECOND, `"go back ten seconds" went from ${clock(before.ms)} to ${clock(then.ms)}`);
+      watch.chose(LONG.id, then.ms, before.atMs);
+      await says('pause');
+      await press();
+      await sleep(12 * SECOND);
+      const end = await session();
+      expect(end?.state === 'PAUSED', 'it does not stay paused');
+      expect(!(await isInFront()), 'Bard has opened');
+
+      await show();
+      const file = await until('the bookmarks in Drive', 30 * SECOND, async () => (await appFiles()).find((f) => f.name === `bookmarks/${LONG.id}.json`));
+      await until('both bookmarks', 30 * SECOND, async () => JSON.parse(await textOf(file.id)).bookmarks.length === 2);
+      note(await inDrive(LONG, end.ms));
+      await setSwitch('Voice commands from glasses or headphones', false);
+      await key('MEDIA_PLAY');
+      const plays = await untilPlaying();
+      await press();
+      await sleep(2 * SECOND);
+      const skipped = await session();
+      expect(isPlaying(skipped) && skipped.ms < plays.ms, 'turned off, the press does not skip back');
+      watch.chose(LONG.id, skipped.ms, plays.atMs);
+      await key('MEDIA_PAUSE');
+      note(await inDrive(LONG, (await untilPaused()).ms));
+    },
+  },
+
+  'voice-book': {
+    title: 'A spoken command goes on with another book, with the phone locked and the page away: both places are right',
+    async run(note) {
+      const says = (words) => door(`says --ei ms 1500 --es json '${words}'`);
+      const ash = await pausedFor(SHORT);
+      note(await inDrive(SHORT, ash.ms));
+      const { ms } = await pausedFor(LONG);
+      note(await inDrive(LONG, ms));
+      await says('never mind');
+      await setSwitch('Voice commands from glasses or headphones', true);
+      await key('MEDIA_PLAY');
+      await untilPlaying();
+      await key('MEDIA_PREVIOUS');
+      await untilPaused(5 * SECOND);
+      await untilPlaying();
+      await key('HOME');
+      await until('Bard in the background', 10 * SECOND, async () => !(await isInFront()));
+      await screenOff();
+      await playsFor(20 * SECOND);
+
+      await says('continue ash');
+      await key('MEDIA_PREVIOUS');
+      const first = await untilPaused(5 * SECOND);
+      const other = await until('the other book', 40 * SECOND, async () => { const s = await session(); return isPlaying(s) && s.bookId === SHORT.id ? s : null; });
+      expect(other.from <= ash.ms + SECOND && other.from >= ash.ms - 12 * SECOND, `it goes on from ${clock(other.from)}, not from ${clock(ash.ms)}`);
+      note(`"continue ash" goes on from ${clock(other.from)}; ${await inDrive(LONG, first.ms)}`);
+      await playsFor(15 * SECOND);
+      await key('MEDIA_PAUSE');
+      const end = await untilPaused();
+      note(await inDrive(SHORT, end.ms));
+      expect(!(await isInFront()), 'Bard has opened');
+
+      await show();
+      await until('the other book on the page', 20 * SECOND, async () => (await text()).includes(SHORT.title));
+      await sleep(5 * SECOND);
+      const now = await session();
+      expect(now?.bookId === SHORT.id && Math.abs(now.ms - end.ms) <= NEAR_MS, 'Bard opens with another book or place');
+      await shot('voice-book');
+      note(await inDrive(LONG, first.ms));
+      await setSwitch('Voice commands from glasses or headphones', false);
+    },
+  },
+
   'watch-restart': {
     title: 'The phone restarted: the watch finds Bard without Bard being opened, and plays from the first Play that Android lets through',
     async run(note) {
@@ -3214,7 +3323,7 @@ async function fresh(folder = 'Audiobooks') {
   await fake('latency', { ms: 0 });
   await fake('speed', { bytesPerSecond: 0 });
   await calm();
-  await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS`);
+  await shell(`pm clear ${APP}; pm grant ${APP} android.permission.ACCESS_LOCAL_NETWORK; pm grant ${APP} android.permission.POST_NOTIFICATIONS; pm grant ${APP} android.permission.RECORD_AUDIO`);
   for (const file of await appFiles()) await drive(`/${file.id}`, { method: 'DELETE' });
   await fake('replace-file', { fileId: `${LONG.id}-audio`, from: 'demo-frost-audio', times: LONG_COPIES });
   await show();

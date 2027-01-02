@@ -4,7 +4,7 @@ import type { Uneven } from '../../core/media/uneven';
 import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, Watch } from '../types';
+import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, Voice, Watch } from '../types';
 import type { MarkThere } from '../../app/marksElsewhere';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
@@ -189,6 +189,16 @@ export interface NativeReturn {
 export interface GivenBack {
   id: number;
   place: NativeReturn | null;
+  /**
+   * The same for books that were the native part's before that one: it went on with another by itself, as somebody asked
+   * for it by voice. Never with a `live`. Absent when there are none.
+   */
+  others?: NativeReturn[];
+  /**
+   * The books, beside the one of `place`, that it can go on with by itself: the last few that were handed over. What
+   * becomes of their places here has to go there too, by `putProgress`. Absent when there are none.
+   */
+  shelf?: string[];
 }
 
 /**
@@ -376,6 +386,8 @@ export type NativeEvent =
   | { type: 'update'; part: number }
   /** One of the last books in the menu of Bard's icon was tapped: Bard is to go on with it. */
   | { type: 'openBook'; bookId: string }
+  /** Somebody asked for this book by voice, while the player is the screens': they are to play it. */
+  | { type: 'startBook'; bookId: string }
   /** Somebody pressed a button elsewhere, and the player is the screens'. */
   | { type: 'action'; action: 'play'; atMs: number }
   | { type: 'action'; action: 'pause'; atMs: number }
@@ -445,6 +457,10 @@ export interface BardPlugin {
   setWatch(options: { on: boolean }): Promise<void>;
   allowWatch(options: { code: string }): Promise<{ allowed: boolean }>;
   forgetWatches(): Promise<void>;
+  voice(): Promise<Voice>;
+  setVoice(options: { on: boolean }): Promise<void>;
+  learnPress(): Promise<void>;
+  allowMicrophone(): Promise<{ allowed: boolean }>;
   setVolume(options: { volume: number }): Promise<void>;
   setEffects(options: { skipSilence: boolean; volumeBoost: boolean; calmLoud: boolean }): Promise<void>;
   setSleep(options: { sleep: Handoff['sleep'] }): Promise<void>;

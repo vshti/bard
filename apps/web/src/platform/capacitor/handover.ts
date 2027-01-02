@@ -246,6 +246,22 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
   let last = '';
   /** The book of the hand-off that the native part had when it gave the place back. Once a book is open here, that one is handed over. */
   let handedBook: string | null = null;
+  /** The book that the native part goes on from: of the last hand-off that arrived, or of what it gave back. */
+  let theirBook: string | null = null;
+  /** Books that the native part can go on with by itself, each with what it knows of them: '' for what it was not told here. */
+  const shelf = new Map<string, string>();
+  /** What became of those here goes there too, as with a book that isn't open. */
+  async function deliverShelf(): Promise<void> {
+    for (const bookId of [...shelf.keys()]) {
+      if (bookId === theirBook) continue; // the hand-off has it
+      const progress = await sync.progressFor(bookId);
+      const text = JSON.stringify(progress);
+      if (!progress || text === shelf.get(bookId) || !(await owns())) continue;
+      await within(native.putProgress(bookId, progress), CALL_MS);
+      if (progress.record) shelf.set(bookId, text);
+      else shelf.delete(bookId); // forgotten there too
+    }
+  }
   /** The book whose `goTo` the native part has. */
   let headed: string | null = null;
 
@@ -272,11 +288,15 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
           const { goTo, record } = handoff;
           if (record) void markArrived(record);
           // Only when it is the stored place too: else a goTo that is withdrawn would take the choice with it.
+          if (theirBook && theirBook !== handoff.book.id) shelf.set(theirBook, '');
+          theirBook = handoff.book.id;
+          shelf.delete(theirBook);
           const arrived = !!goTo && !!record && equalPlace(goTo, record) && (await ask(OWNER_MS)) === true;
           headed = arrived ? handoff.book.id : null;
           if (arrived) markHanded(handoff.book.id);
           if (visit === visits) last = text;
         }
+        await deliverShelf();
         delivered = turn;
       } catch {
         report('a hand-off');
@@ -681,6 +701,11 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
       console.warn('bard handover: a part of what came back could not be read, and was set aside');
     }
     lastUnreadable = unread;
+    for (const other of back.others ?? []) {
+      await storeOther(other, again);
+      if (stale()) return again ? (await dropHold(), false) : false;
+    }
+    for (const bookId of back.shelf ?? []) shelf.set(bookId, '');
     const moved = JSON.stringify(place?.moved ?? null);
     const native = place && moveOf(place);
     const isSame = again && moved === lastMoved;
@@ -714,12 +739,31 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     if (anew) {
       rest = await attach(place);
       openThen = controller.currentBookId;
+      theirBook = place?.bookId ?? null;
     } else await controller.saveIfChanged(); // it hears the same player, and may be further
     if (stale()) return await dropHold(), false;
     const { done, shownMs } = (kept ?? {}) as Partial<KeptMove>;
     const shows = !!move && !!bar && sameMove(bar, move);
     if (move && !done && !shows) controller.showMove(move, shownMs);
     return true;
+  }
+
+  /** Places in a book that the native part went on from. It may be open here, but it is not in the player. */
+  async function storeOther(raw: unknown, again: boolean): Promise<void> {
+    const { place, unreadable } = readReturn(raw);
+    if (unreadable !== null && !again) await local.set(unreadableKey(Date.now()), unreadable);
+    if (!place) return;
+    const { bookId, kept, known, moved } = place;
+    await narrationHere(bookId);
+    const asks = kept && moved?.from ? (known ? timesOf(known.record).map((p) => p.listenedAt) : []) : undefined;
+    const move = moveOf(place);
+    if (move?.previous) await inMoves(() => keepMove(move, asks));
+    await sync.takeBack(place, {
+      again,
+      leaving: async (left, to) => {
+        await inMoves(() => keepMove({ bookId, toMs: shownMsOf(bookId, to), deviceName: ctx.device.name, previous: entryOf(left) }));
+      },
+    });
   }
 
   /** Whether a newer answer has a player the controller has not taken hold of, and the user has not opened another book since. */
@@ -759,7 +803,9 @@ export function createHandover({ ctx, native }: { ctx: AppContext; native: BardN
     const live = place?.live ?? null;
     // The open book, though the last hand-off that arrived was of the one before: then only the player knows its place.
     const later = live !== null && open !== null && open !== place!.bookId && controller.plays(live.fileIds);
-    const bookId = live && !later && (live.playing || open === null) ? place!.bookId : open;
+    // It had the open book, and went on with another one: that is the one the listener wants.
+    const switched = live !== null && open !== null && open === theirBook && open !== place!.bookId;
+    const bookId = live && !later && (live.playing || open === null || switched) ? place!.bookId : open;
     if (bookId === null) {
       controller.resume();
       return null;

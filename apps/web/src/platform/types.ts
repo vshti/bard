@@ -257,10 +257,10 @@ export interface Share {
   drop(): void;
 }
 
-/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), the notification of a download (plan 3.2), and the menu of its icon. */
+/** Taps on what Android shows of Bard outside of it: its widget (plan 3.3), the notification of a download (plan 3.2), and the menu of its icon; and what is asked for by voice. */
 export interface OutsideTaps {
   /** `on` hears what to show, also of a tap from before, until what this returns is called. */
-  handle(on: { book: (bookId: string) => void; goOn: (bookId: string) => void; downloads: () => void }): () => void;
+  handle(on: { book: (bookId: string) => void; goOn: (bookId: string) => void; listen: (bookId: string) => void; downloads: () => void }): () => void;
 }
 export type UpdateTrouble = 'offline' | 'full' | 'not-allowed' | 'failed';
 /** An app that brings its own new versions. What goes wrong has an `UpdateTrouble` as its `code`, or is one. */
@@ -547,6 +547,39 @@ export interface WatchLink {
   allow(code: string): Promise<boolean>;
   /** None is let in any more. */
   forget(): Promise<void>;
+}
+
+/** Why nothing was understood: `Deaf` in `PhoneEar.kt` says what each means. */
+export type VoiceTrouble = 'closed' | 'noMicrophone' | 'quiet' | 'noWords' | 'noSpeech';
+
+/** Commands by voice, which a press on glasses or headphones begins. */
+export interface Voice {
+  /** This Android is new enough. */
+  can: boolean;
+  on: boolean;
+  /** Android lets Bard record. */
+  allowed: boolean;
+  /** Bard waits for the press that it should know from now on. */
+  learns: boolean;
+  /** Whether the phone turns speech into words by itself. `unknown` shows at the first try. */
+  speech: 'unknown' | 'ready' | 'loads' | 'missing';
+  /** The press it knows, and on what. */
+  key: 'previous' | 'next' | 'rewind' | 'forward' | null;
+  device: string | null;
+  /** Right now. */
+  listens: boolean;
+  /** What came of the last time. `did` is what Bard answered; null where one hears it by itself. */
+  last: { atMs: number; words: string | null; understood: boolean; did: string | null; trouble: VoiceTrouble | null; microphone: string | null; loudest: number } | null;
+}
+
+/** Only on Android. */
+export interface VoiceLink {
+  look(): Promise<Voice>;
+  set(on: boolean): Promise<void>;
+  learn(): Promise<void>;
+  /** Android asks the listener. False when it doesn't let Bard. */
+  allow(): Promise<boolean>;
+  openSettings(what: 'bluetooth' | 'app'): Promise<void>;
 }
 
 /** Only on Android: the page here goes along with the voice on a paired phone, over Bluetooth and without a network. */
