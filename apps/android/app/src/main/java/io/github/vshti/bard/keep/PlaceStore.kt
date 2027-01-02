@@ -18,6 +18,7 @@ import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardOpenOption
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -56,7 +57,21 @@ data class Stored(
     val forgets: Boolean = false,
     /** Null until the screens said it once: then those of the hand-off count, and never again after that. */
     val phone: PhoneSettings? = null,
+    /**
+     * Books that were open before this one, the last one first, each with all that native knows of it: native can go on
+     * with one of them by itself. Of these only what is about the book counts, as [forBook] has it.
+     */
+    val shelf: List<Stored> = emptyList(),
 ) {
+    /** Places that the screens lack. */
+    val hasPlaces: Boolean get() = known != null || kept != null || moved != null
+
+    /** What is about the book. Its narration is read again when it is its turn. */
+    internal fun forBook() = Stored(
+        handoff?.run { copy(book = book.copy(files = book.files.copy(narration = null)), sleep = null, awake = null) },
+        known, kept, moved, sending, stopped, done, followed,
+    )
+
     /** The Drive version the next write builds on. */
     val base: String? get() = if (known != null) known.version else handoff?.base
 
@@ -117,7 +132,9 @@ data class Stored(
     /** After a move it is the other device's, as in the web app. */
     val speed: Double? get() = if (moved == null) handoff?.speed else kept?.speed ?: record?.speed
 
-    internal fun toText(): String = JSONObject()
+    internal fun toText(): String = toJson().toString()
+
+    private fun toJson(): JSONObject = JSONObject()
         .put("v", 1)
         .put("handoff", handoff?.toJson().orNull())
         .put("known", known?.toJson().orNull())
@@ -132,7 +149,7 @@ data class Stored(
         .put("acceptedId", acceptedId)
         .put("forgets", forgets)
         .put("thisDevice", phone?.run { JSONObject().put("resumeAfterCall", resumeAfterCall).put("pauseOnUnplug", pauseOnUnplug).put("shake", shake).put("bedtime", bedtime?.toJson().orNull()) }.orNull())
-        .toString()
+        .also { if (shelf.isNotEmpty()) it.put("shelf", JSONArray(shelf.map(Stored::toJson))) }
 
     /**
      * Without anything about an account or its books. The counters go on, as none may be used twice; and the
@@ -147,7 +164,10 @@ data class Stored(
 
     internal companion object {
         /** Throws [Unusable] or JSONException. What is left out has its first value. */
-        fun of(text: String): Stored = Reader(JSONObject(text)).run {
+        fun of(text: String): Stored = of(JSONObject(text))
+
+        // Not called `json`: inside a Reader that is its own.
+        private fun of(stored: JSONObject): Stored = Reader(stored).run {
             if (number("v") != 1.0) bad("v")
             Stored(
                 handoff = orNull("handoff") { handoffOf(inner(it).json) },
@@ -170,6 +190,7 @@ data class Stored(
                 acceptedId = orNull("acceptedId") { count(it) } ?: 0,
                 forgets = orNull("forgets") { flag(it) } ?: false,
                 phone = orNull("thisDevice") { phoneOf(inner(it)) },
+                shelf = orNull("shelf") { name -> list(name) { of(json) } }.orEmpty(),
             )
         }
     }
@@ -236,6 +257,9 @@ enum class Saving {
 /** How often a file that is there is tried, when the phone's storage doesn't answer well at first. */
 private const val READS = 3
 private const val READ_AGAIN_MS = 30L
+
+/** So many books beside the one that is open native can go on with. */
+private const val SHELF = 5
 
 /**
  * What native has, in memory and on disk, and each change to it as one step.
@@ -363,11 +387,50 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
                 known = null, kept = null, moved = null, sending = null, stopped = false, followed = false, forgets = false,
                 done = if (before != null && before != h.goTo?.n) maxOf(state.done, before) else state.done,
                 latest = state.latest.knowing(h.book.id, times),
+                shelf = shelfWithout(h.book.id),
             ),
         )
         // The table of the hand-off that is on disk stays until this one is.
-        if (onDisk) tables.keep(h.book.narration)
+        if (onDisk) keepTables()
         return onDisk
+    }
+
+    private fun keepTables() = tables.keep(state.handoff?.book?.narration, state.shelf.mapNotNull { it.handoff?.book?.narration })
+
+    /** With the book that native has now, when it is another one than [bookId]. What the screens lack is never dropped. */
+    private fun shelfWithout(bookId: String): List<Stored> {
+        val own = state.takeIf { it.handoff != null && it.handoff.book.id != bookId }?.forBook()
+        val others = state.shelf.filter { it.handoff!!.book.id.let { id -> id != bookId && id != own?.handoff?.book?.id } }
+        return (listOfNotNull(own) + others).let { all -> all.filterIndexed { i, book -> i < SHELF || book.hasPlaces } }
+    }
+
+    /**
+     * Native goes on with another book of the [shelf][Stored.shelf], as it was left. The one that it has now takes its
+     * place there, with all that is known of it, so the screens get that too. [sleep] goes along, if it is one of minutes.
+     * False when there is no such book, or nothing can be read; then nothing has changed.
+     */
+    @Synchronized
+    fun switchTo(bookId: String, sleep: Sleep?): Boolean {
+        if (!read() || state.forgets) return false
+        val now = state.handoff ?: return false
+        val next = state.shelf.find { it.handoff?.book?.id == bookId } ?: return false
+        val handed = next.handoff!!
+        val done = maxOf(state.done, next.done)
+        // A choice that still waits stays one: the numbers of the other book's choices may be higher.
+        val goTo = next.goTo?.let { it.copy(n = maxOf(it.n, done + 1)) } ?: handed.goTo
+        val of = handed.settings
+        change(
+            next.copy(
+                handoff = handed.copy(
+                    device = now.device, goTo = goTo, sleep = sleep as? Sleep.Minutes,
+                    // Of these the other ones are the book's own.
+                    settings = now.settings.copy(skipSilence = of.skipSilence, volumeBoost = of.volumeBoost, calmLoud = of.calmLoud),
+                ).withTable(),
+                done = done, latest = state.latest, lastId = state.lastId, acceptedId = state.acceptedId, phone = state.phone,
+                shelf = shelfWithout(bookId),
+            ),
+        )
+        return true
     }
 
     /** Says nothing of a place, so it changes none, and it doesn't matter who owns it. False: only in memory. */
@@ -383,7 +446,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
     @Synchronized
     fun update(bookId: String, progress: JSONObject, loaded: Boolean): Boolean {
         if (!read()) return false
-        val before = state.handoff?.takeIf { it.book.id == bookId } ?: return flush()
+        val before = state.handoff?.takeIf { it.book.id == bookId } ?: return updateShelf(bookId, progress)
         val next = before.with(progress).withTable()
         val theirs = next.record?.run { timeOf(listenedAtOf(record)) } ?: next.forgottenAt ?: throw Unusable("record")
         val mine = before.record?.record?.takeIf { before.unsent }
@@ -394,6 +457,26 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
         val (was, now) = listOf(before, next).map { it.record?.record }
         val stays = was?.partFileId == now?.partFileId && was?.partOffsetMs == now?.partOffsetMs
         return change(state.copy(handoff = next, latest = latest, stopped = false, followed = state.followed && stays))
+    }
+
+    /** As [update], for a book of the [shelf][Stored.shelf]. */
+    private fun updateShelf(bookId: String, progress: JSONObject): Boolean {
+        val old = state.shelf.find { it.handoff?.book?.id == bookId } ?: return flush()
+        if (old.hasPlaces) return flush()
+        val next = old.handoff!!.with(progress)
+        val (was, now) = listOf(old.handoff, next).map { it.record?.record }
+        val theirs = now?.let { timeOf(listenedAtOf(it)) } ?: next.forgottenAt ?: throw Unusable("record")
+        val isLost = was != null && old.handoff.unsent && timeOf(listenedAtOf(was)) > theirs && now?.isInConflictWith(was) != true
+        if (isLost) return flush()
+        val stays = was?.partFileId == now?.partFileId && was?.partOffsetMs == now?.partOffsetMs
+        // A choice from before says nothing of a place that came later.
+        val book = old.copy(handoff = if (stays) next else next.copy(goTo = null), stopped = false, followed = old.followed && stays)
+        return change(
+            state.copy(
+                shelf = state.shelf.mapNotNull { if (it !== old) it else book.takeIf { now != null } },
+                latest = state.latest.knowing(bookId, listOfNotNull(next.latestAt?.let(::timeOf))),
+            ),
+        )
     }
 
     /** Only times after 1970 count: a book that was never listened to has that one. */
@@ -569,7 +652,7 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
     @Synchronized
     fun forget() {
         if (!read()) throw IOException("not read yet")
-        val screensHaveAll = state.known == null && state.kept == null && state.moved == null
+        val screensHaveAll = !state.hasPlaces && state.shelf.none { it.hasPlaces }
         val onDisk = change(if (screensHaveAll) state.forgotten() else state.copy(forgets = true))
         disk.dropAside()
         tables.drop() // nothing is played any more
@@ -594,9 +677,11 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
     fun accept(id: Long) {
         if (!read()) throw IOException("not read yet")
         val next = if (state.forgets) state.forgotten().copy(acceptedId = id) else state.copy(
-            handoff = state.handoff?.let { accepted(it) },
+            handoff = state.handoff?.let { accepted(it, state) },
             known = null, kept = null, moved = null, sending = null,
             acceptedId = id,
+            shelf = state.shelf.map { if (it.hasPlaces) it.copy(handoff = accepted(it.handoff!!, it), known = null, kept = null, moved = null, sending = null) else it }
+                .take(SHELF),
         )
         onDisk = false
         disk.write(next.toText())
@@ -604,8 +689,8 @@ class PlaceStore(private val disk: Disk, private val clock: Clock, private val t
         onDisk = true
     }
 
-    private fun accepted(h: Handoff): Handoff {
-        val (_, known, kept) = state
+    private fun accepted(h: Handoff, stored: Stored): Handoff {
+        val (_, known, kept) = stored
         if (known == null && kept == null) return h
         val json = when {
             known != null -> JSONObject(known.record.toJson())

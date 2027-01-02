@@ -257,6 +257,10 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
 
     override fun action(action: Action): Boolean {
         if (front?.acts != true) return false
+        if (action is Action.Start) {
+            tell(JSONObject().put("type", "startBook").put("bookId", action.bookId))
+            return true
+        }
         val event = JSONObject().put("type", "action").put("atMs", clock.nowMs())
         when (action) {
             Action.Play -> event.put("action", "play")
@@ -266,6 +270,7 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             is Action.Seek -> event.put("action", "seek").putSpot(action.to)
             is Action.SetSleep -> event.put("action", "sleep").put("sleep", action.sleep.toJson())
             Action.ExtendSleep -> event.put("action", "extendSleep")
+            is Action.Start -> Unit
         }
         tell(event)
         return true
