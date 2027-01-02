@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Which ebook goes with an audiobook, or the other way round: choosing one, how far it is, and parting them again. */
   import { onMount, untrack } from 'svelte';
+  import { readable } from 'svelte/store';
   import { isSameTitle } from '../../../core/spoken/ebook';
   import { isEbook, type Book } from '../../../core/types';
   import { askedText } from '../../spokenText';
@@ -25,6 +26,11 @@
   const ebook = $derived($library.books[ebookId ?? '']);
   const audio = $derived($library.books[pair?.audioId ?? '']);
 
+  /** This device can write the text itself. */
+  const writer = spoken.writer;
+  const isAble = writer?.isAble ?? readable(false);
+  const queue = writer?.queue ?? readable<string[]>([]);
+  const isHere = $derived(!!audio && $queue.includes(audio.id));
   /** The PC was asked for the text. */
   const asked = $derived($asks[audio?.id ?? '']);
 
@@ -98,7 +104,7 @@
           <p>Bard is looking for the ebook's sentences in the audiobook. This takes a moment the first time. You can close this.</p>
         {:else if pair.step === 'text'}
           <p>Bard needs the text of the audiobook first, to know when each sentence is spoken. As soon as it is written down, the two become one book by themselves, on all your devices.</p>
-          {#if asked}<p>{askedText(asked)}</p>{:else if !spoken.writer}<p>The Bard app on your Windows PC can write it down. Once that is done, no PC is needed any more.</p>{/if}
+          {#if asked}<p>{askedText(asked)}</p>{:else if $isAble && writer?.isMobile}<p>This device can write it down itself, without a PC.</p>{:else if !$isAble}<p>Bard’s app on your Windows PC can write it down{writer?.isMobile ? '' : ', or the one on a strong Android phone'}. Once that is done, no PC is needed any more.</p>{/if}
         {:else if pair.step === 'other'}
           <p>These seem to be two different books, or two languages: what the audiobook says isn't what is in the ebook. They stay as they were.</p>
         {:else if pair.step === 'offline'}
@@ -112,7 +118,7 @@
           <button class="primary" onclick={() => open('read')}>Read</button>
           <button onclick={() => open('listen')}>Listen</button>
         {:else if pair.step === 'text'}
-          <button class="primary" onclick={write}>{spoken.writer ? 'Write down the text' : asked ? 'How far it is' : 'Ask my PC'}</button>
+          <button class="primary" onclick={write}>{asked || isHere ? 'How far it is' : $isAble ? 'Write down the text' : 'Ask my PC'}</button>
         {/if}
         <button disabled={busy} onclick={() => void part()}>{pair.step === 'ready' ? 'Make them two books again' : pair.step === 'other' ? 'Choose another one' : "Don't pair them"}</button>
       </div>

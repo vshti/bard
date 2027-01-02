@@ -1,4 +1,4 @@
-/** What the Windows app says about writing down audiobooks. */
+/** What the apps for Windows and Android say about writing down audiobooks. */
 import type { WriterStep } from '../app/spoken';
 import type { Ask } from '../app/spokenAsks';
 import type { EarName, ScribeTrouble } from '../platform/types';
@@ -15,7 +15,8 @@ export function leftText(ms: number | null): string {
 export const WAITS: Record<Extract<WriterStep, { is: 'waiting' }>['why'], string> = {
   offline: 'Waiting for a connection. Bard goes on by itself.',
   signin: 'Google asks you to sign in again. After that Bard goes on by itself.',
-  full: 'This PC has too little free space. Bard needs more while it sets this up, and tries again by itself.',
+  wifi: 'Waiting for Wi-Fi, as you chose it for downloads in Settings. Bard goes on by itself.',
+  full: 'There is too little free space on this device. Bard needs more while it sets this up, and tries again by itself.',
   card: 'The graphics card is busy with something else, or its driver is too old. Bard tries again by itself. In Settings, you can choose the processor instead.',
 };
 

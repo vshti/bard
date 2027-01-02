@@ -4,7 +4,7 @@ import type { Uneven } from '../../core/media/uneven';
 import type { Heard } from '../../core/stats/listening';
 import type { FilePlace } from '../../core/sync/place';
 import type { ProgressRecord } from '../../core/sync/records';
-import type { Along, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, Voice, Watch } from '../types';
+import type { Along, Ears, Inside, PhoneAsk, PhoneSpeech, PlayerState, PlayerTrouble, Silence, ToHear, Voice, Watch } from '../types';
 import type { MarkThere } from '../../app/marksElsewhere';
 
 /** A place to go to. `n` counts the choices made on this phone: it only goes up, and is in local storage. */
@@ -427,6 +427,14 @@ export type NativeHeard = Heard;
 /** Why the native part rejects a call, as the `code` of the error. It never says more. */
 export type NativeCode = 'refused' | 'not-on-screen' | 'disk' | 'bad-call' | 'failed' | 'needs-ui' | 'network';
 
+interface NotOver {
+  over?: undefined;
+}
+export interface IsOver {
+  over: true;
+  why: string | null;
+}
+
 /**
  * The plugin as it is; `Calls.kt` and `Stage.kt` are the other side, and `NativeLink` the only user. Every command
  * to the player rejects with `refused` while the player is not the page's.
@@ -547,6 +555,18 @@ export interface BardPlugin {
   nearby(): Promise<{ allowed: boolean }>;
   allowNearby(): Promise<{ allowed: boolean }>;
   openAndroid(options: { what: 'bluetooth' | 'app' }): Promise<void>;
+
+  /** `listen/Scribe.kt`: the text of an audiobook. Without any `ears` this device can't write it. */
+  scribe(): Promise<Ears>;
+  /** Both tell `cb` what comes, and then once `over`. `why`: a `ScribeTrouble`. The one before stops. */
+  loadModel(options: Record<string, never>, cb: (news: ({ part: number } & NotOver) | IsOver | null) => void): Promise<string>;
+  writeDown(options: ToHear, cb: (news: ({ toMs: number; words: Array<[ms: number, word: string, sure: number]>; again?: true } & NotOver) | IsOver | null) => void): Promise<string>;
+  /** What comes after these. It is heard without the page, and kept until `restScribe`. */
+  lineUp(options: { files: ToHear[] }): Promise<void>;
+  stopWriting(): Promise<void>;
+  /** Gives the memory back, too. */
+  restScribe(): Promise<void>;
+  removeModel(): Promise<void>;
 
   /** Who made this device, as Android says it. */
   device(): Promise<{ maker: string }>;

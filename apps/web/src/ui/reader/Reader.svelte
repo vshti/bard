@@ -660,7 +660,7 @@
   function hear(next: VoiceState): void {
     const before = said;
     said = next;
-    pageCount?.spoken(next.playing);
+    pageCount?.spoken(next.playing, next.sentence ? unitsAt(next.sentence.place, chapters.list) : undefined);
     if (next.status !== before.status) quiet = false;
     if (next.sentence !== before.sentence || next.playing !== before.playing) mark();
     if (before.playing && !next.playing && next.sentence) {

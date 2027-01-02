@@ -17,6 +17,7 @@ import { NativeLink } from './nativeLink';
 import { nativePicture } from './pictures';
 import { pdfReader } from './pdf';
 import { NativePlayer, readImage } from './player';
+import { nativeScribe } from './scribe';
 import { sharedFiles } from './shared';
 import { nativeTeller } from './teller';
 import { fileSaver } from './saveFile';
@@ -103,6 +104,7 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
     nativePicture,
     readPdf: pdfReader(plugin),
     saveFile: fileSaver(plugin),
+    scribe: nativeScribe(plugin),
     createClips: () => ({
       async play({ source: { fileId, inside }, ...clip }) {
         if (!inside) throw new Error('only a sound inside an ebook');

@@ -35,6 +35,8 @@ const PIECE_MS = 20_000;
 export class FakeScribe implements Scribe {
   private here = new Set<EarName>();
   private turn = 0;
+  /** As on a phone: one that listens, and no graphics card. */
+  constructor(readonly isMobile?: true) {}
   /** In real time, for a piece. */
   pace = 170;
 
@@ -44,8 +46,8 @@ export class FakeScribe implements Scribe {
   }
   state = (): Promise<Ears> =>
     Promise.resolve({
-      card: 'NVIDIA GeForce RTX 5090',
-      ears: ([['card', 2_352_080_673, 2_400_000_000], ['processor', 514_555_811, 530_000_000], ['parakeet', 488_140_948, 670_000_000]] as const).map(([name, bytes, room]) => ({ name, bytes, room, isHere: this.here.has(name) })),
+      card: this.isMobile ? null : 'NVIDIA GeForce RTX 5090',
+      ears: ([['card', 2_352_080_673, 2_400_000_000], ['processor', 514_555_811, 530_000_000], ['parakeet', 488_140_948, 670_000_000]] as const).filter(([name]) => !this.isMobile || name === 'parakeet').map(([name, bytes, room]) => ({ name, bytes, room, isHere: this.here.has(name) })),
     });
   async loadModel(ear: EarName, came: (part: number) => void): Promise<void> {
     const mine = this.turn;
