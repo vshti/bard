@@ -366,6 +366,7 @@ export class FakeNative implements BardNative {
     // As the native part checks it.
     for (const { inside: s } of handoff.book.parts) if (s && s.at + (s.packed ?? s.size) > s.of) throw new Error('at');
     if (this.handoff?.goTo?.n !== handoff.goTo?.n) this.settle();
+    this.shelve(handoff.book.id);
     this.handoff = structuredClone(handoff);
     this.followed = null;
     const { id } = handoff.book;
@@ -379,6 +380,11 @@ export class FakeNative implements BardNative {
   async putProgress(bookId: string, progress: Progress): Promise<void> {
     await this.answer('putProgress');
     const h = this.handoff;
+    const shelved = this.shelf.find((b) => b.handoff!.book.id === bookId);
+    if (!this.ownsPlace && shelved) {
+      if (progress.record) shelved.handoff = { ...shelved.handoff!, ...structuredClone(progress) };
+      else this.shelf = this.shelf.filter((b) => b !== shelved);
+    }
     if (this.ownsPlace || h?.book.id !== bookId) return;
     const { record, forgottenAt, latestAt } = progress;
     const mine = h.unsent ? h.record : null;
@@ -410,14 +416,35 @@ export class FakeNative implements BardNative {
     await this.answer('takeBack');
     return back;
   }
+  /** On disk: the books that were open before, the last one first. */
+  shelf: Array<Pick<FakeNative, 'handoff' | 'known' | 'kept' | 'moved'>> = [];
+  private shelve(next: string): void {
+    const { handoff, known, kept, moved } = this;
+    const others = this.shelf.filter((b) => b.handoff!.book.id !== next);
+    this.shelf = handoff && handoff.book.id !== next ? [{ handoff, known, kept, moved }, ...others] : others;
+  }
+  /** Somebody says "continue …" to the headset: it goes on with that book, as `PlaceStore.switchTo`, from one place to another. */
+  goOnWith(bookId: string, fromMs: number, toMs: number, state: 'playing' | 'paused' = 'paused'): void {
+    if (this.player.state === 'playing') this.stop();
+    const next = this.shelf.find((b) => b.handoff!.book.id === bookId)!;
+    this.shelve(bookId);
+    Object.assign(this, next);
+    this.player.loaded = { sources: this.handoff!.book.parts.map(({ fileId }) => ({ fileId })) as never, partIndex: 0, offsetMs: fromMs };
+    this.player.loaded.offsetMs = toMs;
+    this.save();
+    this.state(state);
+    this.pausedAtMs = state === 'paused' ? Date.now() : null;
+  }
   private held(): string {
-    return JSON.stringify([this.known, this.kept, this.moved]);
+    return JSON.stringify([this.known, this.kept, this.moved, this.shelf]);
   }
   private give(): GivenBack {
     const id = ++this.lastId;
     this.givenLast = { id, state: this.held() };
     const { handoff, known, kept, moved, player } = this;
     const { loaded } = player;
+    const others = this.shelf.flatMap(({ handoff: h, ...b }) => (b.known || b.kept || b.moved ? [{ bookId: h!.book.id, ...b, live: null }] : []));
+    const shelf = this.shelf.map((b) => b.handoff!.book.id);
     const place: NativeReturn | null = handoff && {
       bookId: handoff.book.id,
       known,
@@ -436,7 +463,7 @@ export class FakeNative implements BardNative {
       },
     };
     this.tell('given');
-    return structuredClone({ id, place });
+    return structuredClone({ id, place, ...(others.length > 0 ? { others } : {}), ...(shelf.length > 0 ? { shelf } : {}) });
   }
   /** The next calls of `returned` are carried out, but their answers get lost. */
   lostAnswers = 0;
@@ -455,14 +482,16 @@ export class FakeNative implements BardNative {
       this.given = true;
       return this.give();
     }
-    const { known, kept, handoff } = this;
-    if (handoff && (kept || known)) {
+    const accepted = ({ known, kept, handoff }: Pick<FakeNative, 'handoff' | 'known' | 'kept'>): Handoff | null => {
+      if (!handoff || (!kept && !known)) return handoff;
       const { device } = handoff;
       const { base, ...place } = kept ?? { base: known!.version };
       const record = known?.record ?? handoff.record ?? { schemaVersion: 1, bookId: handoff.book.id, updatedAt: kept!.listenedAt };
       const mine = kept ? { ...place, updatedAt: kept.listenedAt, deviceId: device.id, deviceName: device.name } : {};
-      this.handoff = { ...handoff, record: { ...record, ...mine } as ProgressRecord, base, unsent: false };
-    }
+      return { ...handoff, record: { ...record, ...mine } as ProgressRecord, base, unsent: false };
+    };
+    this.handoff = accepted(this);
+    this.shelf = this.shelf.map((b) => ({ handoff: accepted(b), known: null, kept: null, moved: null }));
     this.kept = this.known = this.moved = null;
     if (this.forgets) this.handoff = null;
     this.forgets = false;

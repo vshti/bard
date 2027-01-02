@@ -50,7 +50,7 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
     private data class Standing(val owner: Owner, val onScreen: Boolean, val given: Boolean, val visit: Int)
 
     /** What was given as the last id, to tell whether that is still all. */
-    private class Given(val id: Long, val known: Known?, val kept: KeptPlace?, val moved: Moved?)
+    private class Given(val id: Long, val known: Known?, val kept: KeptPlace?, val moved: Moved?, val shelf: List<Stored>)
 
     @Volatile
     private var standing = Standing(Owner.Native, onScreen = false, given = false, visit = 0)
@@ -177,8 +177,9 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
             val id = store.nextId()
             retry.cancel()
             val (handoff, known, kept, moved) = store.state
-            lastGiven = Given(id, known, kept, moved)
-            GivenBack(id, handoff?.let { NativeReturn(it.book.id, known, kept, moved, player) })
+            lastGiven = Given(id, known, kept, moved, store.state.shelf)
+            val others = store.state.shelf.filter { it.hasPlaces }.map { NativeReturn(it.handoff!!.book.id, it.known, it.kept, it.moved, null) }
+            GivenBack(id, handoff?.let { NativeReturn(it.book.id, known, kept, moved, player) }, others, store.state.shelf.map { it.handoff!!.book.id })
         }
     }
 
@@ -194,7 +195,7 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
             when {
                 owner != Owner.Native -> id == state.acceptedId
                 given?.id != id || !standing.given -> false
-                given.known != state.known || given.kept != state.kept || given.moved != state.moved -> false
+                given.known != state.known || given.kept != state.kept || given.moved != state.moved || given.shelf != state.shelf -> false
                 else -> {
                     store.accept(id)
                     lastGiven = null
@@ -204,6 +205,18 @@ class Ownership(private val store: PlaceStore, private val clock: Clock, private
             }
         }
         return if (accepted) null else takeBack(live)
+    }
+
+    /**
+     * See [PlaceStore.switchTo]. Nothing is being sent meanwhile, as its answer would be taken for one about the other
+     * book. False also when something still is after [limitMs], or when native doesn't own the place.
+     */
+    suspend fun switchTo(bookId: String, sleep: Sleep?, limitMs: Long): Boolean {
+        var isDone = false // the time can be over just when it is done
+        withTimeoutOrNull(limitMs) {
+            turn.withLock { synchronized(store) { isDone = maySend() && store.switchTo(bookId, sleep) } }
+        }
+        return isDone
     }
 
     /**

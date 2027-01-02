@@ -204,6 +204,15 @@ test('a book in the menu of the icon opens and plays, also when Bard starts with
   expect([location.hash, get(phase), state().bookId, state().playing]).toEqual(['#/player', 'open', BOOK, true]);
 });
 
+test('a book that somebody asks for by voice plays', async () => {
+  await phone.boot();
+  await show();
+  await wait(1_000);
+  phone.page.askFor(BOOK);
+  await wait(2_000);
+  expect([state().bookId, state().playing]).toEqual([BOOK, true]);
+});
+
 test('the phone gets the last books once one was begun', async () => {
   await phone.boot();
   await show();

@@ -60,7 +60,7 @@
     <string name="voice_sleeps_at_chapter">I\'ll stop at the end of the chapter.</string>
     <string name="voice_no_sleep">Sleep timer off.</string>
     <string name="voice_sleep_how_long">For how long? Say, for example, sleep in 30 minutes.</string>
-    <string name="voice_no_book">I can only continue the book that\'s open. Open the other one in Bard first.</string>
+    <string name="voice_no_book">I can\'t start that one. I can go on with the last few books you opened on this phone.</string>
     <string name="voice_unknown">I heard: %1$s. I don\'t know that one.</string>
     <string name="voice_closed">Open Bard on your phone once, so that I can listen.</string>
     <string name="voice_no_microphone">I can\'t reach your microphone.</string>

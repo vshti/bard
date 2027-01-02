@@ -86,8 +86,9 @@ fun hostVoice(app: Context, playback: Playback, marks: MarkLog, scope: Coroutine
         { notes(app).getBoolean(LENDS, false) }, isDemo(app), { waiting?.listens == true && mayRecord(app) },
     )
     val books = object : Books {
-        override suspend fun titles() = listOfNotNull(playback.lastBook?.first?.title)
-        override suspend fun start(index: Int) = false
+        private var ids = emptyList<String>()
+        override suspend fun titles() = playback.books.also { all -> ids = all.map { it.id } }.map { it.title }
+        override suspend fun start(index: Int) = playback.session.start(ids[index])
     }
     talk = Talk(playback, marks, PhoneClock, scope, ear, SpokenAnswers(app), books) { heardNow(app, it) }.also(playback::add)
 }
