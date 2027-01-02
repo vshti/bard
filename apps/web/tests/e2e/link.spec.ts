@@ -187,3 +187,49 @@ test('the Gemini key of the PC comes to the iPad after a yes', async ({ browser 
   await pc.context.close();
   await pad.context.close();
 });
+
+test('the same book plays in two rooms, in step', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const files: Files = new Map();
+  const pc = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
+  const pad = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) Safari/605.1' });
+  await link(pc.page);
+  await link(pad.page);
+  await expect(pad.page.locator('.set-dict', { hasText: 'Your PC' })).toContainText('Linked', { timeout: 20_000 });
+  await pc.page.evaluate(() => (location.hash = '#/'));
+  await pad.page.evaluate(() => (location.hash = '#/'));
+  await pc.page.getByRole('button', { name: /^Continue|^Resume|^Play/ }).first().click();
+  const bar = pad.page.locator('.carry-bar');
+  await expect(bar).toBeVisible({ timeout: 15_000 });
+  if (process.env.SHOTS) await pad.page.screenshot({ path: `${process.env.SHOTS}/step-bar-${test.info().project.name}.png` });
+  await bar.getByRole('button', { name: 'Play here too' }).click();
+  await expect(pad.page).toHaveURL(/#\/player/);
+
+  /** When the book's start would have been, by the one clock that both pages have here. */
+  const origin = (page: Page) => page.evaluate(() => Date.now() - (window as unknown as { __demo: { player: { where(): { offsetMs: number } } } }).__demo.player.where().offsetMs);
+  const apart = async () => {
+    const [a, b] = await Promise.all([origin(pc.page), origin(pad.page)]);
+    return Math.abs(a - b);
+  };
+  // Hidden controls come back with the first tap or movement.
+  await expect(async () => {
+    await pad.page.mouse.move(200, 200);
+    await pad.page.mouse.click(200, 220);
+    await pad.page.getByRole('button', { name: 'In step with another device' }).click({ timeout: 1_500 });
+  }).toPass({ timeout: 15_000 });
+  await expect(pad.page.getByText('Both play together.')).toBeVisible({ timeout: 30_000 });
+  if (process.env.SHOTS) await pad.page.screenshot({ path: `${process.env.SHOTS}/step-${test.info().project.name}.png` });
+  const later: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    await pad.page.waitForTimeout(1_000);
+    later.push(Math.round(await apart()));
+  }
+  // One look can be late on a busy computer.
+  expect(later.sort((a, b) => a - b)[3], `${later}`).toBeLessThan(80);
+
+  await pad.page.getByRole('button', { name: 'Stop here' }).click();
+  await expect(pad.page.getByRole('button', { name: 'Play', exact: true }).first()).toBeVisible();
+  await expect(pc.page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
+  await pc.context.close();
+  await pad.context.close();
+});

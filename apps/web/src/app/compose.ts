@@ -16,7 +16,7 @@ import { createExtras } from './extras';
 import { createBackups } from './backup';
 import { createNaps, type NapElsewhere } from './naps';
 import { dueBedtime, endOfNight, isNight } from './bedtime';
-import { bedtime, bedtimeOffUntil, sleepAtScene, voicePhone } from '../ui/stores/playerPrefs';
+import { bedtime, bedtimeOffUntil, sleepAtScene, soundDelay, voicePhone } from '../ui/stores/playerPrefs';
 import { createJumps } from './jumps';
 import { createAdding } from './adding';
 import { createRemoving } from './removing';
@@ -161,6 +161,7 @@ import { cardBox, createLinks } from './links';
 import { createCarryOn } from './carryOn';
 import { createKeyShare, SHARED_KEYS } from './keyShare';
 import { createTeller } from './teller';
+import { createTogether } from './together';
 import type { CardBox } from '../core/link/meeting';
 import { eInk } from '../ui/stores/eInk';
 import { createVoice, heldPage, takeHeldPage } from './voice';
@@ -501,7 +502,8 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     remote,
     deviceId: device.id,
     now: deps.now,
-    isOn: () => get(settings).countReading,
+    // In step with another device, that one counts what both play.
+    isOn: () => get(settings).countReading && !(ctx.together && get(ctx.together.state)),
     hasDrive: () => auth.state() === 'signed-in' && navigator.onLine !== false,
     book: (bookId) => get(library).books[bookId],
     entry: (bookId) => get(indexEntries)[bookId],
@@ -1080,11 +1082,12 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
   replaceDisposer('marks', () => stopMarks?.());
   const { links: parts } = platform;
   if (parts) {
+    const teller = parts.teller ?? createTeller({ controller, state: controller.state, silence, deviceId: device.id });
     const links = (ctx.links = createLinks({
       box: deps.cards ?? cardBox(drive),
       device,
       makePeer: parts.makePeer,
-      teller: parts.teller ?? createTeller({ controller, state: controller.state, silence, deviceId: device.id }),
+      teller,
       wanted: derived(settings, (s) => s.linkDevices),
       auth: authState,
       eInk,
@@ -1095,11 +1098,25 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
       library,
       entry: (bookId) => get(indexEntries)[bookId],
       plays: derived(controllerState, (s) => s?.playing === true),
-      open: (book, at) => ctx.openBook(book, { at }),
+      open: (book, at) => {
+        ctx.together?.leave();
+        return ctx.openBook(book, { at });
+      },
       play: (bookId) => controller.playOpened(bookId),
       show: () => {
         if (!location.hash.startsWith('#/read/')) location.hash = '#/player';
       },
+    });
+    ctx.together = createTogether({
+      links,
+      teller,
+      library,
+      entry: (bookId) => get(indexEntries)[bookId],
+      open: (book, at) => ctx.openBook(book, { at }),
+      play: (bookId) => controller.playOpened(bookId),
+      hurry: (rate) => controller.hurry(rate),
+      beGuest: (on) => controller.beGuest(on),
+      delayMs: soundDelay,
     });
   }
   if (ctx.links) {
@@ -1140,6 +1157,7 @@ async function bootstrap(deps: AppDeps, platform: PlatformImpl): Promise<AppCont
     source?.stop();
   });
   replaceDisposer('carryOn', () => ctx.carryOn?.stop());
+  replaceDisposer('together', () => ctx.together?.stop());
   replaceDisposer('links', () => ctx.links?.stop());
   if (ctx.hardcover) ctx.seriesBooks = createSeriesBooks({ ask: ctx.hardcover.ask, links: ctx.hardcover.links, library: shownLibrary, local, now: deps.now ?? (() => new Date()) });
   replaceDisposer('hardcover', () => ctx.hardcover?.stop());

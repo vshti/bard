@@ -26,6 +26,9 @@
   /** Plan 6.3: only where the words are at hand. */
   const hasWords = $derived(!!st?.bookId && (!!$indexEntries[st.bookId]?.ebook?.narrated || $spoken?.bookId === st.bookId));
 
+  /** With another device. */
+  const step = ctx?.together?.state ?? readable(null);
+
   /** Plan 6.4: pictures and PDFs in the folder of an audiobook. */
   const hasMaps = $derived(!!st?.bookId && !!$library.books[st.bookId]?.extras);
 
@@ -51,7 +54,7 @@
   const volumeOn = $derived((canSetVolume && volume !== 1) || $effectsNow.volumeBoost || $effectsNow.calmLoud);
   const volumeLabel = $derived(canSetVolume && volume !== 1 ? `${Math.round(volume * 100)}%` : 'Volume');
 
-  function open(kind: 'speed' | 'sleep' | 'volume' | 'said' | 'text', el: HTMLElement): void {
+  function open(kind: 'speed' | 'sleep' | 'volume' | 'said' | 'text' | 'step', el: HTMLElement): void {
     sheetAnchor.set(el);
     playerSheet.set(kind);
   }
@@ -73,6 +76,12 @@
 </script>
 
 <nav class={['tool-row', cls, compact ? 'compact' : ''].join(' ')} aria-label="Player options">
+  {#if $step}
+    <button class="tb on" aria-label="In step with another device" onclick={(e) => open('step', e.currentTarget)}>
+      <Icon name="headphones" />
+      <span class="tb-label">In step</span>
+    </button>
+  {/if}
   <button
     class={['tb', sleepOn ? 'on' : ''].join(' ')}
     aria-label="Sleep timer"

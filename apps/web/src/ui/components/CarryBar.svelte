@@ -9,19 +9,21 @@
 
   const SAID_MS = 6_000;
   const carryOn = getAppContext()?.carryOn;
+  const together = getAppContext()?.together;
   const offer = carryOn?.offer ?? readable(null);
   let busy = $state.raw<Playing | null>(null);
   let trouble = $state('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => () => clearTimeout(timer));
 
-  async function here(e: MouseEvent, playing: Playing): Promise<void> {
+  async function here(e: MouseEvent, playing: Playing, both = false): Promise<void> {
     swallowSecondTap(e);
     busy = playing;
     try {
-      await carryOn!.here(playing);
+      await (both ? together!.start(playing) : carryOn!.here(playing));
+      if (both && !location.hash.startsWith('#/read/')) location.hash = '#/player';
     } catch (err) {
-      trouble = err instanceof NoAnswerError ? `${nameOfDevice(playing.device)} doesn’t answer.` : 'It couldn’t go on here.';
+      trouble = err instanceof NoAnswerError ? `${nameOfDevice(playing.device)} doesn’t answer.` : 'It couldn’t play here.';
       clearTimeout(timer);
       timer = setTimeout(() => (trouble = ''), SAID_MS);
     }
@@ -43,6 +45,7 @@
     {:else if shown}
       <span class="moved-text">{nameOfDevice(shown.device)} is playing “{shown.book.title}”</span>
       <button class="moved-undo" disabled={!!busy} onclick={(e) => void here(e, shown)}>{busy ? 'One moment…' : 'Carry on here'}</button>
+      {#if together && !busy}<button class="moved-undo" aria-label="Play here too" onclick={(e) => void here(e, shown, true)}>Here too</button>{/if}
       {#if showHere && !busy}<button class="moved-undo carry-show" onclick={(e) => (swallowSecondTap(e), showHere(shown))}>Show here</button>{/if}
       <button class="moved-close" aria-label="Dismiss" onclick={dismiss}><Icon name="close" size={18} /></button>
     {/if}

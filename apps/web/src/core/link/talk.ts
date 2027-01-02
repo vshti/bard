@@ -15,7 +15,10 @@ export type Word =
   /** It wants some of them. The listener is asked there. */
   | { t: 'keysAsk'; n: number; keys: string[] }
   /** The answer. Null: no. */
-  | { t: 'keys'; n: number; keys: Record<string, string> | null };
+  | { t: 'keys'; n: number; keys: Record<string, string> | null }
+  /** What its clock says, for playing in step (`app/together.ts`), and the answer. */
+  | { t: 'time'; n: number }
+  | { t: 'timeIs'; n: number; at: number };
 
 export type WordOf<T extends Word['t']> = Extract<Word, { t: T }>;
 
