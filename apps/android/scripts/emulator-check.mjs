@@ -2608,7 +2608,7 @@ const CHECKS = {
       await setSwitch('Garmin watch as a remote', true);
       await until('an answer', 15 * SECOND, () => asks(look));
       expect(String(await asks(look, 'X: y')).includes('403'), 'it answers who has no secret');
-      expect(String(await asks(look, `Bard-Watch: ${secret}\r\nOrigin: https://example.com`)).includes('403'), 'it answers a page in a browser');
+      expect(String(await asks(look, `Bard-Watch: ${WATCH_SECRET}\r\nOrigin: https://example.com`)).includes('403'), 'it answers a page in a browser');
       const stranger = await asks({ do: 'play' });
       expect(stranger.ask === '4821' && Object.keys(stranger).length === 2, 'a watch that was not let in is told more than its code');
       await until('the code in Bard', 10 * SECOND, async () => (await text()).includes('A watch shows 4821'));
@@ -3093,12 +3093,13 @@ async function tapEmpty() {
   return 'the widget is empty, and a tap opens Bard, without a service, a notification or sound';
 }
 
+const WATCH_SECRET = '48210123456789abcdef01234567';
+
 /** Asks Bard as Garmin Connect asks for the watch. By hand, as `fetch` names the port of this PC. */
 async function watchAsks() {
   const port = (await adb('forward', 'tcp:0', 'tcp:27315')).trim();
   undoCheck.push(() => adb('forward', '--remove', `tcp:${port}`).catch(() => {})); // a restart has ended it
-  const secret = '48210123456789abcdef01234567';
-  return (what, more = `Bard-Watch: ${secret}`) => new Promise((done, failed) => {
+  return (what, more = `Bard-Watch: ${WATCH_SECRET}`) => new Promise((done, failed) => {
     const body = JSON.stringify(what);
     const socket = connect({ host: '127.0.0.1', port: Number(port) }, () => socket.write(`POST /v1 HTTP/1.1\r\nHost: 127.0.0.1:27315\r\n${more}\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
     let all = '';
