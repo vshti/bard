@@ -58,6 +58,6 @@ export function leftOut(books: EarlierBook[]): string[] {
   const silent = books.filter((b) => b.isDone && !b.textId).map((b) => b.title).reverse();
   return [
     ...(unread.length ? [`${listed(unread)} ${unread.length > 1 ? 'aren’t' : 'isn’t'} marked as finished, so Bard doesn’t tell what happens there.`] : []),
-    ...(silent.length ? [`Bard has no text of ${listed(silent)}: it needs the ebook in your library, or the audiobook written down by the Windows app.`] : []),
+    ...(silent.length ? [`Bard has no text of ${listed(silent)}: it needs the ebook in your library, or the audiobook written down by Bard’s app on a PC or a phone.`] : []),
   ];
 }

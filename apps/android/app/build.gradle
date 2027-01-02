@@ -22,10 +22,21 @@ android {
     productFlavors {
         normal {
             dimension = 'drive'
+            // What listens to audiobooks is machine code. Every phone and e-reader of the last ten years takes this kind.
+            ndk { abiFilters 'arm64-v8a' }
         }
         demo {
             dimension = 'drive'
             applicationIdSuffix = '.demo'
+            ndk { abiFilters 'arm64-v8a', 'x86_64' } // the emulator's
+        }
+    }
+    packaging {
+        jniLibs {
+            // Packed, a new version of Bard is 20 MB less to load.
+            useLegacyPackaging = true
+            // For programs in C and C++.
+            excludes += ['**/libsherpa-onnx-c-api.so', '**/libsherpa-onnx-cxx-api.so']
         }
     }
     // The version Capacitor is built with.
@@ -45,12 +56,29 @@ dependencies {
     implementation 'androidx.media3:media3-datasource:1.11.2'
     implementation 'androidx.media3:media3-exoplayer:1.11.2'
     implementation 'androidx.media3:media3-session:1.11.2'
+    implementation 'androidx.media3:media3-inspector:1.11.2'
+    // Hears what is said (Apache-2.0), from its makers' releases; the version that the Windows app has.
+    implementation 'k2-fsa:sherpa-onnx:2.0.4@aar'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2'
     // Android's own org.json is an empty stub in unit tests.
     testImplementation 'org.json:json:20250517'
 }
+
+// That one comes from no Maven repository, so its sum is looked at here.
+def listener = configurations.detachedConfiguration(dependencies.create('k2-fsa:sherpa-onnx:2.0.4@aar'))
+def checkListener = tasks.register('checkListener') {
+    inputs.files(listener)
+    def done = layout.buildDirectory.file('listener-checked')
+    outputs.file(done)
+    doLast {
+        def sum = java.security.MessageDigest.getInstance('SHA-256').digest(inputs.files.singleFile.bytes).encodeHex().toString()
+        if (sum != '1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc') throw new GradleException('sherpa-onnx is another file than expected')
+        done.get().asFile.text = sum
+    }
+}
+tasks.named('preBuild') { dependsOn checkListener }
 
 // The place rules are tested on the cases the web app runs; a changed case runs the tests again.
 tasks.withType(Test).configureEach {
@@ -62,6 +90,9 @@ tasks.withType(Test).configureEach {
     // More of the random stories, by hand: -Pbard.seeds=1000-9000
     def seeds = providers.gradleProperty('bard.seeds').getOrNull()
     if (seeds != null) systemProperty 'bard.seeds', seeds
+    // The model that listens, by hand: -Pbard.model=<its .tar.bz2>
+    def model = providers.gradleProperty('bard.model').getOrNull()
+    if (model != null) systemProperty 'bard.model', model
 }
 
 apply from: '../signing.gradle'
