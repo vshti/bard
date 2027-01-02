@@ -357,6 +357,8 @@ export type NativeEvent =
   | ({ type: 'download' } & NativeDownload)
   /** The notification of a download was tapped. */
   | { type: 'openDownloads' }
+  /** Bard's website handed over a Google key that was scanned (`core/setup/code.ts`). Anybody can have made it. */
+  | { type: 'openSetup'; code: string }
   /** Another app has shared files with Bard; `sharedFiles` has them. */
   | { type: 'shared' }
   /** A volume key, while `setPageKeys` is on: 1 is on, -1 is back. `hold`: it is held, said again and again, or no longer. */

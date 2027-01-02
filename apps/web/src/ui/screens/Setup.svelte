@@ -5,6 +5,8 @@ import { onMount } from 'svelte';
 import { folderProblems, getAppContext, library, signInError } from '../stores/app';
 import { describeSignInError } from '../signInErrors';
 import { parseRoute, setupStepFor } from '../router';
+import { APP_FILES, appAddress, readCode } from '../../core/setup/code';
+import KeysFromDevices from '../components/KeysFromDevices.svelte';
 import { splitKey } from '../../platform/keyText';
 import type { Credentials } from '../../platform/types';
 import FolderPicker from '../components/FolderPicker.svelte';
@@ -45,6 +47,9 @@ $effect(() => {
 
 const origin = typeof location !== 'undefined' ? location.origin : '';
 const redirectUri = `${origin}${import.meta.env.BASE_URL}`;
+/** A key that was scanned on another device (`core/setup/code.ts`), for the app or for this website. */
+let handed = $state('');
+const isAndroid = /Android/.test(navigator.userAgent);
 let copied = $state('');
 async function copy(label: string, text: string): Promise<void> {
   try {
@@ -172,6 +177,16 @@ onMount(() => {
   if (!ctx) return;
   const route = parseRoute(location.hash);
   const asked = route.name === 'setup' ? route.step : undefined;
+  if (route.name === 'setup' && route.code !== undefined) {
+    const given = readCode(route.code);
+    // It must not stay in the browser's history.
+    history.replaceState(history.state, '', '#/setup/key');
+    if (!given) error = 'This code isn’t whole. Scan it again, or type the key.';
+    else if (given.kind === 'app' && !inBrowser) handed = route.code;
+    else if (given.kind === 'web' && inBrowser) error = 'This is the key of Bard’s website. The app takes the one of a phone or PC with the app.';
+    else if (ctx.auth.state() === 'signed-in' && !isOldWay) return void (location.hash = '#/'); // it has one
+    else ({ clientId, clientSecret } = given.key);
+  }
   const start = setupStepFor(ctx.auth.state(), !!ctx.getRootId(), asked);
   step = start;
 });
@@ -199,7 +214,19 @@ onMount(() => {
     <p class="notice error" role="alert">{error}</p>
   {/if}
 
-  {#if step === 1}
+  {#if handed}
+    <section class="card">
+      <h1>Set up the Bard app</h1>
+      {#if isAndroid}
+        <p class="dim">Your other device gives its Google key to the app. Then you only sign in.</p>
+        <a class="hand-over" href={appAddress(handed)}>Open the Bard app</a>
+        <p class="dim small">Nothing happens? The app has to be on this device first: <a href={APP_FILES}>get it here</a>, then scan the code again.</p>
+      {:else}
+        <p class="dim">This code is for Bard’s app on Android, and this isn’t an Android device. Here, Bard’s website needs the key of the website: show its code in Settings where the website is open already.</p>
+        <button onclick={() => (handed = '')}>Type the key</button>
+      {/if}
+    </section>
+  {:else if step === 1}
     <section class="card">
       <h1>Connect your Google key</h1>
       <p class="dim">
@@ -213,8 +240,9 @@ onMount(() => {
         <p class="dim small">
           It takes a key of the type <b>Desktop app</b> (step 4a of the guide): the same one on Windows and Android. The one of the website doesn't work here.
         </p>
+        {#if isOldWay && getAppContext()?.keyShare}<KeysFromDevices only="google" />{/if}
         <p class="dim small">
-          Is Bard connected on another of these devices already? There, <b>Copy key</b> in Settings, under Accounts, copies both halves. Paste them into the first field.
+          Is Bard connected on another of these devices already? There, <b>Show code</b> in Settings, under Accounts, is for this device’s camera. <b>Copy key</b> copies both halves, for the first field here.
         </p>
       {:else}
       <p class="dim small">
@@ -333,6 +361,15 @@ onMount(() => {
     text-decoration: underline;
     cursor: pointer;
     padding: 0;
+  }
+  .hand-over {
+    display: inline-block;
+    padding: 12px 22px;
+    border-radius: 999px;
+    background: var(--tint-accent);
+    color: var(--tint-accent-on);
+    font-weight: 600;
+    text-decoration: none;
   }
   .scan-bar {
     height: 5px;

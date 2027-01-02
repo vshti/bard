@@ -83,6 +83,13 @@
                 <data android:mimeType="application/epub+zip" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
+            <!-- A Google key from another device of the listener's, by way of Bard's website (core/setup/code.ts). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="bard" android:host="setup" />
+            </intent-filter>
         </activity>
 
         <!-- Open to other apps, as Android's own controls are some. It says itself who may connect (`mayConnect`), so

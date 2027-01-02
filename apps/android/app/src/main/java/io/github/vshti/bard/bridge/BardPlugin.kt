@@ -266,6 +266,7 @@ class BardPlugin : Plugin() {
         }
         if (intent.action == OPEN_DOWNLOADS) scope.launch { screen.openDownloads() }
         if (intent.action == OPEN_BOOK && !isSignedOut(context)) scope.launch { bookOf(context, intent)?.let(screen::openBook) }
+        setupCodeOf(intent.action, intent.data?.scheme, intent.data?.host, intent.data?.lastPathSegment)?.let { scope.launch { screen.openSetup(it) } }
         if (intent.action != OPEN_PLAYER) return
         scope.launch {
             val keep = sharedKeep(context)

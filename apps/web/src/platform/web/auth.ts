@@ -10,6 +10,7 @@
  */
 import { AuthExpiredError } from '../../core/drive/driveClient';
 import { inTime } from '../../core/drive/timeLimit';
+import { joinKey } from '../keyText';
 import type { Auth, AuthState, Credentials } from '../../platform/types';
 import { TokenStore, type StoredTokens } from './tokenStore';
 
@@ -117,6 +118,11 @@ export class WebPkceAuth implements Auth {
   async setCredentials(c: Credentials): Promise<void> {
     await this.store.setCredentials(c);
     await this.reload();
+  }
+
+  async keyText(): Promise<string | null> {
+    const key = await this.store.getCredentials();
+    return joinKey(key ? { id: key.clientId, secret: key.clientSecret } : null);
   }
 
   async mayAdd(): Promise<boolean> {

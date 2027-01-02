@@ -181,6 +181,10 @@ export class FakeBard implements BardPlugin {
   tapDownload(): void {
     this.event({ type: 'openDownloads' });
   }
+  /** Bard's website handed over a key. */
+  openSetup(code: string): void {
+    this.event({ type: 'openSetup', code });
+  }
 
   // ---- downloads (plan 3.2): the test says how they go; with the page away it hears nothing of it
 

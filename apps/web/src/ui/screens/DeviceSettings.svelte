@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { NoAnswerError } from '../../app/carryOn';
   import type { LinkedDevice, Links } from '../../app/links';
+  import KeysFromDevices from '../components/KeysFromDevices.svelte';
   import { nameOfDevice } from '../linked';
   import { getAppContext, library, settings } from '../stores/app';
 
@@ -75,5 +76,6 @@
   {:else}
     <p class="set-note" role="status">{$near > 0 ? 'Bard is open on another device, but can’t reach it yet. Both must be in the same Wi-Fi, and a VPN can be in the way.' : 'No other device has Bard open now.'}</p>
   {/each}
+  {#if ctx.keyShare && ctx.explain}<KeysFromDevices />{/if}
   {#if trouble}<p class="set-note" role="alert">{trouble}</p>{/if}
 {/if}

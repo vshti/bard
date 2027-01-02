@@ -15,6 +15,13 @@ const val OPEN_PLAYER = "io.github.vshti.bard.OPEN_PLAYER"
 /** A tap on the notification of a download: Bard opens with its Downloads screen. */
 const val OPEN_DOWNLOADS = "io.github.vshti.bard.OPEN_DOWNLOADS"
 
+/**
+ * A Google key that was scanned with the camera, which opens Bard's website, and came from there. Any page can send one:
+ * the page shows it, and nothing is kept before the listener says so.
+ */
+fun setupCodeOf(action: String?, scheme: String?, host: String?, code: String?): String? =
+    code?.takeIf { action == Intent.ACTION_VIEW && scheme == "bard" && host == "setup" && Regex("[\\w.-]{1,260}").matches(it) }
+
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(BardPlugin::class.java)

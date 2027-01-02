@@ -15,6 +15,7 @@
   import DeviceSettings from './DeviceSettings.svelte';
   import DictionarySettings from './DictionarySettings.svelte';
   import ExplainSettings from './ExplainSettings.svelte';
+  import SetupCode from '../components/SetupCode.svelte';
   import SpokenSettings from './SpokenSettings.svelte';
   import HardcoverSettings from './HardcoverSettings.svelte';
   import PhoneSettings from './PhoneSettings.svelte';
@@ -65,6 +66,7 @@
   });
 
   const isOldWay = ctx?.auth.isOldWay?.() === true;
+  let codeOpen = $state(false);
   let keyCopied = $state<'' | 'yes' | 'no'>('');
   async function copyKey(): Promise<void> {
     keyCopied = '';
@@ -244,6 +246,13 @@
       <button class="set-link-row" aria-label={`Google key: ${keySuffix ? `…${keySuffix}` : 'set'}`} onclick={() => void signOutToSetup('#/setup/key')}><span>Google key</span><span class="set-value">{keySuffix ? `…${keySuffix}` : 'set'}</span><Icon name="chevron-right" size={16} /></button>
     {/if}
     {#if ctx?.auth.keyText && keySuffix && !isOldWay}
+      <div class="set-dict">
+        <span class="set-label">Set up another device<small class="set-small">{ctx.auth.inBrowser ? 'An Android phone or tablet: its camera takes your key from this screen.' : 'An iPad, iPhone or computer with Bard’s website: its camera takes your key from this screen.'}</small></span>
+        <button onclick={() => (codeOpen = true)}>Show code</button>
+      </div>
+      {#if codeOpen}<SetupCode onClose={() => (codeOpen = false)} />{/if}
+    {/if}
+    {#if ctx?.auth.inBrowser && ctx.auth.keyText && keySuffix && !isOldWay}
       <div class="set-dict">
         <span class="set-label">For Bard on your other Android and Windows devices<small class="set-small">It holds your key's secret. Keep it to yourself.</small></span>
         <button onclick={() => void copyKey()}>Copy key</button>

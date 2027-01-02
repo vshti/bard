@@ -125,6 +125,9 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
         /** The notification of a download was tapped. */
         fun openDownloads() = open(JSONObject().put("type", "openDownloads"))
 
+        /** Bard's website handed over a Google key. */
+        fun openSetup(code: String) = open(JSONObject().put("type", "openSetup").put("code", code))
+
         private fun open(event: JSONObject) {
             tapped = event.takeUnless { isFront }
             if (isFront) tell(event)
