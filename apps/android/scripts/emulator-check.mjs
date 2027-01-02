@@ -3552,6 +3552,11 @@ async function runCheck(name, check) {
     else {
       fail(error.message);
       await shot(`${name}.failed`).catch(() => {});
+      if (name === 'ebook-paired') {
+        console.log('hash', await page('location.hash').catch(String), 'text', (await text().catch(String)).slice(-900));
+        console.log('session', JSON.stringify(await session().catch(String)), 'native', JSON.stringify(await native().catch(String)).slice(0, 1500));
+        console.log(await shell(`logcat -d -t 30000 --pid=$(pidof ${APP}) | grep -vE 'adbd|HWUI|Davey|Choreo|InsetsC|Surface' | cut -c1-260 | tail -110`).catch(String));
+      }
       // Why Android doesn't let a download run is said nowhere else.
       await ask(`dumpsys jobscheduler ${APP}`).then((jobs) => writeFileSync(join(LOGS, `${name}.jobs.txt`), jobs)).catch(() => {});
     }
