@@ -26,7 +26,7 @@ export const webPlatform: PlatformImpl = {
   createScreenLock,
   prepareCover,
   saveFile: download,
-  ...(hasPeers() ? { links: { makePeer: webPeer } } : {}),
+  ...(hasPeers() ? { links: { makePeer: webPeer, web: true } } : {}),
 };
 
 /** Production entry point: real browser deps, `?code=` read from `location`. */

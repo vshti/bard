@@ -14,6 +14,8 @@ export function defaultDeviceName(userAgent: string): string {
   if (/iPhone|iPod/i.test(userAgent)) return 'iPhone';
   if (/Android/i.test(userAgent)) return 'Android';
   if (/Windows/i.test(userAgent)) return 'Windows';
+  // An iPad's Safari says that it is a Mac, but no Mac has a touch screen.
+  if (/Macintosh/.test(userAgent) && navigator.maxTouchPoints > 1) return 'iPad';
   return 'Browser';
 }
 
@@ -42,7 +44,11 @@ export async function loadDeviceIdentity(
     typeof existing.name === 'string' &&
     existing.name
   ) {
-    return existing;
+    // Earlier versions took an iPad for any browser.
+    if (existing.name !== 'Browser' || defaultDeviceName(userAgent) === 'Browser') return existing;
+    const known = { id: existing.id, name: defaultDeviceName(userAgent) };
+    await store.set(DEVICE_KEY, known);
+    return known;
   }
   const identity: DeviceIdentity = { id: newDeviceId(), name: defaultDeviceName(userAgent) };
   await store.set(DEVICE_KEY, identity);

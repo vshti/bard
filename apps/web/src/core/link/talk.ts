@@ -2,8 +2,8 @@
 import type { PhoneAsk, PhoneSpeech } from '../../platform/types';
 
 export type Word =
-  /** Nothing, but that it is there. Also the first one. `eInk`: no colours there, and a slow screen. */
-  | { t: 'here'; name: string; eInk: boolean }
+  /** Nothing, but that it is there. Also the first one. `eInk`: no colours there, and a slow screen. `web`: the website, not an app. */
+  | { t: 'here'; name: string; eInk: boolean; web?: boolean }
   | { t: 'said'; said: PhoneSpeech }
   | { t: 'ask'; n: number; what: PhoneAsk }
   /** The answer to `ask`. `said`: how it stands after it. */

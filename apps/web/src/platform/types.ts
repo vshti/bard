@@ -518,6 +518,8 @@ export type PhoneAsk = { do: 'pause' } | { do: 'play'; book: string } | { do: 's
 /** What a platform has for talking to the listener's other devices. */
 export interface LinkParts {
   makePeer: MakePeer;
+  /** Bard's website, not one of its apps. */
+  web?: boolean;
   /** Where another part of Bard plays and keeps the place while Bard is off the screen. */
   teller?: VoiceTeller;
   /** Only where the system has to be asked: may Bard talk to others in the same network? */
