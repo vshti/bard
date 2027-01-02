@@ -529,10 +529,11 @@ async function page(expression) {
 
 /** Presses what is called `name`, or begins with it, and can be reached. */
 /** The bar at the bottom shows a book's title too, and only opens the player: use its label for that. */
-async function press(name, ms = 15 * SECOND) {
+/** `within`: a name can be on the screen twice, as a book's in a sheet over the library. */
+async function press(name, ms = 15 * SECOND, within = '') {
   const press = `(() => {
     const name = ${JSON.stringify(name)};
-    const all = [...document.querySelectorAll('button, a, [role=button]')].filter((b) => b.getClientRects().length && !b.closest('[inert]') && !b.disabled);
+    const all = [...document.querySelectorAll('button, a, [role=button]')].filter((b) => b.getClientRects().length && !b.closest('[inert]') && !b.disabled && (!${JSON.stringify(within)} || b.closest(${JSON.stringify(within)})));
     const called = (b) => [b.getAttribute('aria-label'), !b.matches('.mini-open') && b.innerText.trim()].filter(Boolean);
     const found = all.find((b) => called(b).includes(name)) ?? all.find((b) => called(b).some((c) => c.startsWith(name)));
     found?.click();
@@ -2400,10 +2401,10 @@ const CHECKS = {
       await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
       await show();
       await pressInMenu(HARBOUR, 'Pair with an ebook');
-      await press(COMPASS.title);
+      await press(COMPASS.title, 15 * SECOND, '.pair-sheet');
       await until('one book of the two', MINUTE, async () => (await text()).includes('are one book now'));
       opened = COMPASS;
-      await press('Listen');
+      await press('Listen', 15 * SECOND, '.pair-sheet');
       await until(`${COMPASS.title} in the player`, 30 * SECOND, () => page(`!!document.querySelector('.app-shell.player-open')`));
       await readTide(COMPASS);
       expect(COMPASS.files.length === 2, `${COMPASS.files.length} sounds`);
@@ -2427,7 +2428,7 @@ const CHECKS = {
       await go('#/library');
       await until('its tile', 15 * SECOND, () => isThere(COMPASS));
       await pressInMenu(COMPASS, 'Ebook and audiobook');
-      await press('Listen');
+      await press('Listen', 15 * SECOND, '.pair-sheet');
       await until(`${COMPASS.title} in the player`, 30 * SECOND, () => page(`!!document.querySelector('.app-shell.player-open')`));
       await untilPlaying();
       await screenOff();
@@ -2440,7 +2441,7 @@ const CHECKS = {
       await pressInMenu(COMPASS, 'Remove download');
       await until('the files gone', 15 * SECOND, async () => !(await onPhone()).files);
       await pressInMenu(COMPASS, 'Ebook and audiobook');
-      await press('Make them two books again');
+      await press('Make them two books again', 15 * SECOND, '.pair-sheet');
       await until('two books', 30 * SECOND, () => isThere(HARBOUR));
       const place = await until('the place of the audiobook', 30 * SECOND, () => placeOf(HARBOUR));
       const has = bookMsOf(HARBOUR, place);
