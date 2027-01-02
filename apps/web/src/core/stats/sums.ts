@@ -63,7 +63,19 @@ export function listsOf(logs: DeviceLog[]): Lists {
 }
 
 export const secsOf = (list: Listed[], way?: Mode): number => list.reduce((sum, s) => sum + (way && s.way !== way ? 0 : s.secs), 0);
-export const unitsOf = (list: Listed[], way: Mode): number => list.reduce((sum, s) => sum + (s.way === way ? s.to - s.from : 0), 0);
+/** `list`: in order of time. A page that was put away half read, as when the screen went off, is in it again afterwards, and counts once. */
+export function unitsOf(list: Listed[], way: Mode): number {
+  const upTo = new Map<string, Listed>();
+  let units = 0;
+  for (const s of list) {
+    if (s.way !== way) continue;
+    const before = way === 'R' ? upTo.get(s.book) : undefined;
+    const twice = before && s.from >= before.from ? before.to - s.from : 0;
+    units += s.to - s.from - (twice > 0 && twice <= 2 * PAGE_UNITS ? Math.min(twice, s.to - s.from) : 0);
+    upTo.set(s.book, s);
+  }
+  return units;
+}
 
 // ---- days and hours
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { byHour, dateOf, dayNumber, dayOf, daysOf, listsOf, peakOf, secsOf, shareOf, sittingsOf, wholeParts, type Listed } from '../../../src/core/stats/sums';
+import { byHour, dateOf, dayNumber, dayOf, daysOf, listsOf, peakOf, secsOf, shareOf, sittingsOf, unitsOf, wholeParts, type Listed } from '../../../src/core/stats/sums';
 import type { Stretch, Way } from '../../../src/core/stats/stretch';
 
 const at = (hour: number, minute = 0, day = 5) => new Date(2026, 0, day, hour, minute).getTime() / 1000;
@@ -91,4 +91,15 @@ test('title pages, page edges and what comes after the end are no gaps', () => {
 test('whole percents add up', () => {
   expect(wholeParts([1, 1, 1])).toEqual([34, 33, 33]);
   expect(wholeParts([0, 0, 0])).toEqual([0, 0, 0]);
+});
+
+test('a page that was read in two goes, as the screen went off, is one page', () => {
+  const { all } = lists([
+    row('R', page(0), page(3), at(9), 300),
+    row('R', page(2), page(3), at(9, 20), 60), // again what was put away when the screen went off
+    row('R', page(2), page(5), at(9, 30), 200),
+    row('R', page(0), page(1), at(21), 100), // back at the beginning: read twice
+  ]);
+  expect(unitsOf(all, 'R')).toBe(6 * PAGE);
+  expect(secsOf(all, 'R')).toBe(660);
 });

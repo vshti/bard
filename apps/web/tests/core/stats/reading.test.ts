@@ -72,3 +72,53 @@ test('a page that was only looked at does not count, and the next begins anew', 
   pages.show(1200, 2400, 130 * SECOND, true);
   expect(given).toEqual([[0, 1200, 40], [0, 1200, 30]]);
 });
+
+test.each([['the voice goes on', 'voice'], ['the screen goes off', 'hidden']] as const)('a pause of the voice is not reading, when %s', (_, why) => {
+  pages.rest('voice', true, 5 * SECOND);
+  pages.rest('voice', false, 60 * SECOND, 500);
+  pages.rest(why, true, 110 * SECOND);
+  pages.rest(why, false, 200 * SECOND, 900);
+  pages.close(260 * SECOND);
+  expect(given).toEqual([]);
+});
+
+test('after the voice only the rest of its page is read, in the time that this needs', () => {
+  pages.rest('voice', true, 5 * SECOND);
+  pages.rest('voice', false, 60 * SECOND, 1000);
+  pages.show(1200, 2400, 63 * SECOND, true);
+  pages.show(2400, 3600, 93 * SECOND, true);
+  pages.close(133 * SECOND);
+  expect(given).toEqual([[1000, 1200, 3], [1200, 2400, 30], [2400, 3600, 40]]);
+});
+
+test('a look elsewhere after the voice stopped does not make its page a read one', () => {
+  pages.rest('voice', true, 5 * SECOND);
+  pages.rest('voice', false, 60 * SECOND, 300);
+  pages.show(9000, 10200, 100 * SECOND, true);
+  pages.forget(110 * SECOND);
+  expect(given).toEqual([]);
+});
+
+test('scrolled on after the voice, it counts from where that stopped', () => {
+  pages.rest('voice', true, 5 * SECOND);
+  pages.rest('voice', false, 60 * SECOND, 500);
+  for (let i = 1; i <= 12; i++) pages.show(i * 100, 1200 + i * 100, (60 + i * 3) * SECOND, true);
+  expect(given[0]![0]).toBe(500);
+  expect(given.at(-1)![1]).toBe(1200);
+  expect(given.reduce((sum, [, , secs]) => sum + secs, 0)).toBeCloseTo(36, 0);
+});
+
+test('opened from the player, the page counts from where that stands', () => {
+  pages.show(0, 0, 0, false);
+  pages.heardUpTo(700);
+  pages.show(0, 1200, 0, false);
+  pages.show(1200, 2400, 20 * SECOND, true);
+  expect(given).toEqual([[700, 1200, 20]]);
+});
+
+test('a place of the voice that is not on this page changes nothing', () => {
+  pages.rest('voice', true, 5 * SECOND);
+  pages.rest('voice', false, 60 * SECOND, 5000);
+  pages.show(1200, 2400, 90 * SECOND, true);
+  expect(given).toEqual([[0, 1200, 30]]);
+});
