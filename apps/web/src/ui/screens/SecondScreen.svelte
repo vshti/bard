@@ -111,6 +111,11 @@
   };
   const here = (): void => void ask(() => ctx.carryOn!.here({ device: device!, book: book! }));
 
+  const hereToo = (): void => void ask(async () => {
+    await ctx.together!.start({ device: device!, book: book! });
+    location.hash = '#/player';
+  });
+
   // Nobody touches a screen that only shows.
   const lock = ctx.createScreenLock?.({ onRefused: () => {} });
   $effect(() => lock?.set(plays));
@@ -147,6 +152,7 @@
         {:else}
           <button class="icon big" aria-label={plays ? 'Pause' : 'Play'} disabled={!isHere || busy} onclick={toggle}><Icon name={plays ? 'pause' : 'play'} size={28} /></button>
           <button disabled={!isHere || busy} onclick={here}>Carry on here</button>
+          {#if plays}<button disabled={busy} onclick={hereToo}>Play here too</button>{/if}
         {/if}
       </div>
       {#if trouble}<p class="trouble" role="alert">{trouble}</p>{/if}

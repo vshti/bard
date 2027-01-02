@@ -90,6 +90,7 @@ import type { SettledStore } from '../../core/sync/settledStore';
 import type { KeyShare } from '../../app/keyShare';
 import type { Links } from '../../app/links';
 import type { CarryOn, Playing } from '../../app/carryOn';
+import type { Together } from '../../app/together';
 import type { SeriesBooks } from '../../app/seriesBooks';
 import type { CoverImage, EditStore, PictureSize } from '../../core/sync/editStore';
 import type { Adding } from '../../app/adding';
@@ -480,6 +481,8 @@ export interface AppContext {
   linkPermission?: LinkParts['permission'];
   /** What plays on one of them, here. */
   carryOn?: CarryOn;
+  /** What another linked device plays, here as well and in step. */
+  together?: Together;
   /** Keys from one of them for another. */
   keyShare?: KeyShare;
   /** This screen goes along with what plays there: the page of an ebook, or the screen of `SecondScreen.svelte`. */

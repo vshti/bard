@@ -377,6 +377,7 @@ export class PlayerController {
   /** So too, while the question that is up was there. */
   private markedAsAsked = false;
 
+  private isGuest = false;
   private readonly player: PlatformPlayer;
   private readonly sync: SyncEngine;
   private readonly getSettings: () => Settings;
@@ -2380,6 +2381,11 @@ export class PlayerController {
     return true;
   }
 
+  /** In step with another device, which keeps the place of both (`app/together.ts`). */
+  beGuest(on: boolean): void {
+    this.isGuest = on;
+  }
+
   /** What the open book plays at, when its place says `recorded`. */
   private speedFor(recorded: number): number {
     return (this.bookId === null ? null : this.speedOf?.(this.bookId)) ?? recorded;
@@ -2554,7 +2560,7 @@ export class PlayerController {
     this.finishedHere = true;
     this.markedAsAsked = !!this.pendingDecision;
     // While a question is up no place is saved, but the mark must not wait for its answer.
-    if (!this.positionKnown && this.pendingDecision) await this.sync.setFinished(bookId, finished, firstPart);
+    if (this.isGuest || (!this.positionKnown && this.pendingDecision)) await this.sync.setFinished(bookId, finished, firstPart);
     else await this.saveNow();
     if (finished && this.onFinished) this.onFinished(bookId);
   }
@@ -2564,7 +2570,7 @@ export class PlayerController {
   /** Writes the current position to sync immediately (also used on a timer). */
   async saveNow(): Promise<void> {
     // Finding #6: never save a position the user didn't reach.
-    if (!this.positionKnown || this.parked) return;
+    if (!this.positionKnown || this.parked || this.isGuest) return;
     const save = this.currentPlace();
     if (!save) return;
     // Before the save: sync may learn of later listening elsewhere until it fails.

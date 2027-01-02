@@ -12,6 +12,7 @@
   import HistoryList from './player/HistoryList.svelte';
   import SleepPanel from './player/SleepPanel.svelte';
   import TextPanel from './player/TextPanel.svelte';
+  import StepPanel from './player/StepPanel.svelte';
   import JustSaid from './player/JustSaid.svelte';
   import { bookSounds, getAppContext } from '../stores/app';
   import { drawnState } from '../stores/drawnState';
@@ -111,6 +112,12 @@
   <PlayerMenu open={$playerSheet === 'volume'} anchor={anchor} title="Volume" onClose={closeSheet}>
     <VolumePanel />
   </PlayerMenu>
+
+  {#if ctx?.together}
+    <PlayerMenu open={$playerSheet === 'step'} anchor={anchor} title="In step" onClose={closeSheet}>
+      <StepPanel onDone={closeSheet} />
+    </PlayerMenu>
+  {/if}
 
   <PlayerMenu open={$playerSheet === 'said'} anchor={anchor} title="Just said" onClose={closeSheet}>
     <JustSaid />

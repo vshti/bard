@@ -7360,9 +7360,31 @@ a.button.hc-main {
   color: var(--text-dim);
 }
 
+@media (min-width: 900px) {
+  .moved-bar.carry-bar {
+    max-width: 640px;
+  }
+}
+
 /* A phone's small screen is for carrying on; what it can show is offered in Settings. */
 @media (max-width: 559px) {
   html:not(.e-ink) .carry-bar .carry-show {
     display: none;
+  }
+  .moved-bar.carry-bar {
+    flex-wrap: wrap;
+    width: calc(100% - 24px);
+    padding: 6px 6px 6px 18px;
+  }
+  .carry-bar .moved-text {
+    flex: 1 1 calc(100% - 60px);
+  }
+  .carry-bar .moved-close {
+    order: 1;
+  }
+  .carry-bar .moved-undo {
+    order: 2;
+    flex: 1 1 0;
+    border: 1px solid var(--glass-border);
   }
 }

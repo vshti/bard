@@ -131,6 +131,9 @@ export function createLinks(deps: LinksDeps): Links {
           () => say(id, { t: 'done', n: word.n, ok: false }),
         );
         break;
+      case 'time':
+        say(id, { t: 'timeIs', n: word.n, at: Date.now() });
+        break;
       case 'done':
         if (word.said?.v === 1) change(id, { said: word.said, heardAt: Date.now() });
         settle(word.n, { ok: word.ok === true, said: word.said });

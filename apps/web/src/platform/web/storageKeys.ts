@@ -83,3 +83,6 @@ export const ADDING_KEY = 'bard-adding';
 
 /** localStorage: when Bard for Android may ask again for the listener's own Google key. */
 export const ASK_KEY_AFTER_KEY = 'bard-ask-key-after';
+
+/** How late the sound of this device comes out, for playing in step with another (`app/together.ts`). */
+export const SOUND_DELAY_KEY = 'bard-sound-delay';

@@ -20,6 +20,7 @@ import {
   SHAKE_TO_EXTEND_KEY,
   SLEEP_AT_SCENE_KEY,
   SLEEP_LENGTHS_KEY,
+  SOUND_DELAY_KEY,
   TAP_HINT_KEY,
   TEXT_BESIDE_KEY,
   TRAY_COVER_KEY,
@@ -155,3 +156,6 @@ function parsePhone(raw: string): PairedDevice | null {
 }
 /** The paired phone whose voice the page here goes along with. */
 export const voicePhone: Writable<PairedDevice | null> = persistedStore<PairedDevice | null>(VOICE_PHONE_KEY, null, parsePhone, (v) => (v ? JSON.stringify(v) : ''));
+
+/** In step with another device: the sound of this one comes so late, in milliseconds. */
+export const soundDelay: Writable<number> = persistedStore<number>(SOUND_DELAY_KEY, 0, (raw) => (Number.isFinite(Number(raw)) ? Number(raw) : null));
