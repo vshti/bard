@@ -64,8 +64,10 @@ class Narration private constructor(
     fun toText(p: Place): Place {
         val name = p.partFileId ?: return p
         if (!isHeard(name)) return p
-        val list = inFile[fileAt[name] ?: return p]
-        if (list.isEmpty()) return p
+        val at = fileAt[name] ?: return p
+        val list = inFile[at]
+        // A paired audiobook can have a file without any words of the book: then what was spoken last before it.
+        if (list.isEmpty()) return placeInText(maxOf(0, file.indices.count { file[it] < at } - 1))
         val ms = p.partOffsetMs ?: 0
         // In a pause what was spoken last, before the first word that one.
         return placeInText(list[maxOf(0, countUntil(list) { begin[it] <= ms } - 1)])

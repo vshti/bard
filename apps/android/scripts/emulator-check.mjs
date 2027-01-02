@@ -77,7 +77,9 @@ const LANTERN = { id: 'demo-lantern-m4b', title: 'The Lantern Road', files: ['de
 const HARBOUR = { id: 'demo-harbour', title: 'Far Harbour', files: ['demo-harbour-1', 'demo-harbour-2'], lengths: [MINUTE, 3 * MINUTE], asks: true };
 /** An ebook with narration. `readTide` fills in the rest, from what Bard has read of it. */
 const TIDE = { id: 'demo-tidewater', title: 'Tidewater', files: [], lengths: [], texts: [], spoken: [], asks: true };
-const BOOKS = [LONG, SHORT, FROST, QUIET, LANTERN, HARBOUR, TIDE];
+/** An ebook without a voice, until a check pairs it with Far Harbour. Then `readTide` fills in the rest. */
+const COMPASS = { id: 'demo-paper-compass', title: 'The Paper Compass', files: [], lengths: [], texts: [], spoken: [], asks: true };
+const BOOKS = [LONG, SHORT, FROST, QUIET, LANTERN, HARBOUR, TIDE, COMPASS];
 /** Where the first chapter of the Lantern book ends. */
 const CHAPTER_ENDS_MS = MINUTE;
 /** Of the three minutes of the demo file: longer than every wait here. */
@@ -527,10 +529,11 @@ async function page(expression) {
 
 /** Presses what is called `name`, or begins with it, and can be reached. */
 /** The bar at the bottom shows a book's title too, and only opens the player: use its label for that. */
-async function press(name, ms = 15 * SECOND) {
+/** `within`: a name can be on the screen twice, as a book's in a sheet over the library. */
+async function press(name, ms = 15 * SECOND, within = '') {
   const press = `(() => {
     const name = ${JSON.stringify(name)};
-    const all = [...document.querySelectorAll('button, a, [role=button]')].filter((b) => b.getClientRects().length && !b.closest('[inert]') && !b.disabled);
+    const all = [...document.querySelectorAll('button, a, [role=button]')].filter((b) => b.getClientRects().length && !b.closest('[inert]') && !b.disabled && (!${JSON.stringify(within)} || b.closest(${JSON.stringify(within)})));
     const called = (b) => [b.getAttribute('aria-label'), !b.matches('.mini-open') && b.innerText.trim()].filter(Boolean);
     const found = all.find((b) => called(b).includes(name)) ?? all.find((b) => called(b).some((c) => c.startsWith(name)));
     found?.click();
@@ -576,13 +579,13 @@ const kept = (key, pick) => page(`new Promise((done, failed) => {
     got.onsuccess = () => { db.close(); done(got.result ? (${pick})(got.result) : null); };
   };
 })`);
-async function readTide() {
-  const { audio, texts, spoken } = await until('the narration read', 30 * SECOND, () => kept(`ebook/${TIDE.id}/narration`, `(t) => ({
+async function readTide(book = TIDE) {
+  const { audio, texts, spoken } = await until('the narration read', 30 * SECOND, () => kept(`ebook/${book.id}/narration`, `(t) => ({
     audio: t.audio.map((a) => [a.path, a.durationMs]), texts: t.chapters.map((c) => c.path),
     spoken: [...t.chapter].map((chapter, i) => ({ chapter, to: t.to[i], file: t.file[i], begin: t.begin[i] })),
   })`));
-  const inBook = (path) => `${TIDE.id}!${path}`;
-  Object.assign(TIDE, { files: audio.map(([path]) => inBook(path)), lengths: audio.map(([, ms]) => ms), texts: texts.map(inBook), spoken });
+  const inBook = (path) => `${book.id}!${path}`;
+  Object.assign(book, { files: audio.map(([path]) => inBook(path)), lengths: audio.map(([, ms]) => ms), texts: texts.map(inBook), spoken });
 }
 const isNarrationKnown = () => page(`!!document.querySelector('.tile .ebook-kind svg:nth-of-type(2)')`);
 const hasReader = () => page(`!!document.querySelector('.reader .reader-line') && !document.querySelector('.reader').innerText.includes('Opening')`);
@@ -668,6 +671,17 @@ async function onTidePage(ms) {
     throw new Error(`the page has ${has === null ? 'no place' : clock(has)}, not ${clock(ms)}`);
   });
   return `the page has ${clock(has)}`;
+}
+
+/** From the menu that a long press on its tile opens. */
+async function pressInMenu(book, name) {
+  await go('#/library');
+  await until('its menu', 15 * SECOND, () => page(`(() => {
+    const tile = [...document.querySelectorAll('.tile')].find((t) => t.ariaLabel.startsWith(${JSON.stringify(book.title)}));
+    tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    return !!tile;
+  })()`));
+  await press(name);
 }
 
 /** Opens Settings, or another page, and sets one of its switches. */
@@ -2286,15 +2300,7 @@ const CHECKS = {
     folder: 'Ebooks',
     title: 'An ebook kept with its narration, then read and heard in airplane mode',
     async run(note) {
-      const menu = async (name) => {
-        await go('#/library');
-        await until('its menu', 15 * SECOND, () => page(`(() => {
-          const tile = [...document.querySelectorAll('.tile')].find((t) => t.ariaLabel.startsWith(${JSON.stringify(TIDE.title)}));
-          tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-          return !!tile;
-        })()`));
-        await press(name);
-      };
+      const menu = (name) => pressInMenu(TIDE, name);
       await until('the narration known', 30 * SECOND, isNarrationKnown);
       await menu('Download text and narration');
       const { bytes } = await untilOnPhone('the EPUB on the phone', MINUTE, ({ isWhole }) => isWhole);
@@ -2324,6 +2330,76 @@ const CHECKS = {
       await key('BACK');
       await menu('Remove download');
       await until('the EPUB gone', 15 * SECOND, async () => !(await onPhone()).files);
+    },
+  },
+
+  'ebook-paired': {
+    folder: 'Ebooks',
+    title: 'An audiobook of two files as the voice of an ebook: under the lock, kept on the phone, and two books again',
+    async run(note) {
+      const isThere = (book) => page(`[...document.querySelectorAll('.tile')].some((t) => t.ariaLabel.startsWith(${JSON.stringify(book.title)}))`);
+      await fake('read-aloud', { bookId: HARBOUR.id, parts: HARBOUR.files.map((fileId, i) => ({ fileId, seconds: HARBOUR.lengths[i] / SECOND })) });
+      undoCheck.push(async () => {
+        for (const { id, name } of await appFiles()) if (name === 'pairs.json' || name.startsWith('transcripts/')) await drive(`/${id}`, { method: 'DELETE' });
+      });
+      // The audiobook is in the other folder.
+      await go('#/settings/folders');
+      await press('Add a folder');
+      await press('Audiobooks', 30 * SECOND);
+      await press('Use “Audiobooks”');
+      await until('both folders', 30 * SECOND, async () => { await go('#/library'); return isThere(HARBOUR); }, 2 * SECOND);
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      await show();
+      await pressInMenu(HARBOUR, 'Pair with an ebook');
+      await press(COMPASS.title, 15 * SECOND, '.pair-sheet');
+      await until('one book of the two', MINUTE, async () => (await text()).includes('are one book now'));
+      opened = COMPASS;
+      await press('Listen', 15 * SECOND, '.pair-sheet');
+      await until(`${COMPASS.title} in the player`, 30 * SECOND, () => page(`!!document.querySelector('.app-shell.player-open')`));
+      await readTide(COMPASS);
+      expect(COMPASS.files.length === 2, `${COMPASS.files.length} sounds`);
+      await untilPlaying();
+      await screenOff();
+      const heard = await playsFor(HARBOUR.lengths[0] + 15 * SECOND);
+      expect(heard > HARBOUR.lengths[0], `only up to ${clock(heard)}`);
+      await key('HEADSETHOOK');
+      let { ms } = await untilPaused();
+      note(`from one file into the next: ${await inDrive(COMPASS, ms)}`);
+      await show();
+      await press('Read');
+      await until('the page', 20 * SECOND, hasReader);
+      await key('BACK');
+      await pressInMenu(COMPASS, 'Download text and narration');
+      const { bytes, files } = await untilOnPhone('the audiobook on the phone', MINUTE, (now) => now.isWhole && now.files === 2);
+      note(`${files} files, ${mb(bytes)}, on the phone`);
+      await endBard(async () => { await key('HOME'); await sleep(3 * SECOND); });
+      await airplane(true);
+      await show();
+      await go('#/library');
+      await until('its tile', 15 * SECOND, () => isThere(COMPASS));
+      await pressInMenu(COMPASS, 'Ebook and audiobook');
+      await press('Listen', 15 * SECOND, '.pair-sheet');
+      await until(`${COMPASS.title} in the player`, 30 * SECOND, () => page(`!!document.querySelector('.app-shell.player-open')`));
+      await untilPlaying();
+      await screenOff();
+      await playsFor(15 * SECOND);
+      await key('HEADSETHOOK');
+      ({ ms } = await untilPaused());
+      await airplane(false);
+      note(`without a connection too, and back online: ${await inDrive(COMPASS, ms, 5 * MINUTE)}`);
+      await show();
+      await pressInMenu(COMPASS, 'Remove download');
+      await until('the files gone', 15 * SECOND, async () => !(await onPhone()).files);
+      await pressInMenu(COMPASS, 'Ebook and audiobook');
+      // The audiobook gets the place of the two.
+      watch.chose(HARBOUR.id, ms, 0);
+      watch.expects(HARBOUR.id, ms);
+      await press('Make them two books again', 15 * SECOND, '.pair-sheet');
+      await until('two books', 30 * SECOND, () => isThere(HARBOUR));
+      const place = await until('the place of the audiobook', 30 * SECOND, () => placeOf(HARBOUR));
+      const has = bookMsOf(HARBOUR, place);
+      expect(Math.abs(has - ms) < 5 * SECOND, `the audiobook has ${clock(has)}, not ${clock(ms)}`);
+      note(`two books again, the audiobook at ${clock(has)}`);
     },
   },
 

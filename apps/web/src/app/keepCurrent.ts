@@ -7,10 +7,11 @@
  */
 import { get } from 'svelte/store';
 import { WANT, READING, type Status } from '../core/hardcover/types';
+import { soundBytesOf } from '../core/pairing/pairs';
 import { isEbook, type Book } from '../core/types';
 import type { Downloads, KeyValueStore } from '../platform/types';
 import { isUnderWay, type LibraryState } from '../ui/libraryView';
-import { authState, downloadStates, keptByItself, library, indexEntries, countedProgress, shownLibrary } from '../ui/stores/app';
+import { authState, downloadStates, keptByItself, library, indexEntries, countedProgress, pairedBooks, shownLibrary } from '../ui/stores/app';
 import { keepCurrentDownloaded } from '../ui/stores/playerPrefs';
 
 const KEY = 'bard-kept-by-itself';
@@ -93,6 +94,13 @@ export function createKeepCurrent(deps: {
 
   /** Finished, here or elsewhere: it goes, if Bard brought it. */
   async function tidy(): Promise<void> {
+    // One book with an ebook by now: that is what gets finished.
+    for (const [ebook, audio] of get(pairedBooks)) {
+      const what = asked[audio];
+      if (!what) continue;
+      forget(audio);
+      asked[ebook] ??= what;
+    }
     for (const [id, what] of Object.entries(asked)) {
       const rec = get(countedProgress)[id];
       if (rec?.finished) {
@@ -120,7 +128,7 @@ export function createKeepCurrent(deps: {
     const before = asked[id];
     if (before === 'left') return;
     /** Of its sound; 0 when there is none that can be had. */
-    const epubBytes = (downloads.narration && get(indexEntries)[id]?.ebook?.narrated && book.epub?.size) || 0;
+    const epubBytes = ((downloads.narration || get(pairedBooks).has(id)) && get(indexEntries)[id]?.ebook?.narrated && soundBytesOf(book, get(library), get(pairedBooks))) || 0;
     const what: Asked = isEbook(book) && (epubBytes === 0 || (await deps.isRead(id))) ? 'text' : 'all';
     const isMissing = s.state === 'none' || (before === 'text' && what === 'all' && s.state === 'done' && !!s.textOnly);
     if (!isMissing || fresh.has(id)) return;

@@ -2,6 +2,9 @@ package io.github.vshti.bard.place
 
 import io.github.vshti.bard.keep.Unusable
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -86,6 +89,21 @@ class NarrationTest {
         assertFalse(samePlace(P("E1!OPS/one.xhtml", 18_000, 78_000), P("E1!OPS/a b.mp3", 60_000, 78_000), bare))
         val other = P("f1", 5, 5)
         assertSame(other, narration.toAudio(other))
+    }
+
+    @Test fun aPlaceInAFileWithoutAWordOfTheBookIsAtTheSentenceBeforeIt() {
+        val packed = JSONObject(shared.getJSONObject("packed").toString())
+        val bytes = Base64.getDecoder().decode(packed.getString("rows"))
+        val numbers = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+        val count = packed.getInt("count")
+        for (i in 2 * count until 3 * count) numbers.put(i, numbers.get(i) * 2 + 1)
+        packed.put("files", JSONArray(listOf("opening", "a", "between", "c", "credits").map { "E1!$it.mp3" }))
+        packed.put("rows", Base64.getEncoder().encodeToString(bytes))
+        val paired = Narration.of(packed.toString())
+        fun text(name: String) = paired.toText(P("E1!$name.mp3", 9_000, 0)).run { partFileId to partOffsetMs }
+        assertEquals("E1!OPS/one.xhtml" to 20 * UNIT_MS, text("opening"))
+        assertEquals("E1!OPS/two & three.xhtml" to 900 * UNIT_MS, text("between"))
+        assertEquals("E1!OPS/two & three.xhtml" to 9_000 * UNIT_MS, text("credits"))
     }
 
     @Test fun aTableThatCannotBeRightIsRefused() {

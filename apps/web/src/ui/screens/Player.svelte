@@ -56,6 +56,7 @@
     coverLooks,
     coverUrls,
     heardCover,
+    pairedBooks,
     downloadedIds,
     getAppContext,
     indexEntries,
@@ -100,7 +101,7 @@
   const chStart = $derived(chapters[chIndex]?.startMs ?? 0);
   const chEnd = $derived(chapters[chIndex + 1]?.startMs ?? st?.totalMs ?? 0);
   const chElapsed = $derived(Math.max(0, (st?.bookMs ?? 0) - chStart));
-  const coverId = $derived(st?.bookId ? heardCover($coverUrls, st.bookId) : undefined);
+  const coverId = $derived(st?.bookId ? heardCover($coverUrls, st.bookId, $pairedBooks) : undefined);
   const coverUrl = $derived(coverId ? $coverUrls[coverId] : undefined);
   const ebook = $derived(!!book && isEbook(book));
   /** The cover's own, for the place it stands in and moves with. */

@@ -3,13 +3,15 @@
  * emulator has a Drive to reach (`pnpm -C apps/web fake-drive`). It runs in the
  * Vite dev server of that mode only and is part of no build.
  *
- * Besides Drive's paths it has five routes for tests, all `POST` with JSON:
+ * Besides Drive's paths it has six routes for tests, all `POST` with JSON:
  *   /__test/offline         {"offline": true}  drops every Drive request
  *   /__test/latency         {"ms": 500}        delays every Drive answer
  *   /__test/speed           {"bytesPerSecond": n}  sends the bytes of files that slowly; 0 is at once
  *   /__test/write-progress  a progress record  writes it as another device would
  *   /__test/replace-file    {"fileId", "from"}  gives a file the bytes of another one, with "times"
  *                           that many copies of them: an MP3 goes on that much longer
+ *   /__test/read-aloud      {"bookId", "parts": [{"fileId", "seconds"}]}  writes the text of an audiobook, as if
+ *                           The Paper Compass were read in it
  *
  * For the demo Windows app (plan 2.1) it is Google's sign-in too: `/o/oauth2/v2/auth` allows everything at once, and
  * `/token` gives made-up tokens to anyone who has that code.
@@ -28,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Plugin } from 'vite';
 import { FakeDrive, MY_DRIVE_ID } from '../src/dev/fakeDrive';
+import { compassAloud } from '../src/dev/demoBooks';
 import { buildDemoEbooks, buildDemoTree, DEMO_AUDIO, DEMO_EBOOKS_ROOT, DEMO_ROOT, type DemoAudio } from '../src/dev/demoLibrary';
 
 const HOST = '127.0.0.1';
@@ -133,6 +136,22 @@ const TEST_ROUTES: Record<string, (drive: FakeDrive, input: Record<string, unkno
     if (drive.appData(name)) drive.writeAppData(name, text);
     else drive.addFile('appDataFolder', { name, text });
     return { version: drive.appData(name)!.version };
+  },
+  'read-aloud': (drive, { bookId, parts }) => {
+    if (typeof bookId !== 'string' || !SAFE_ID.test(bookId) || !Array.isArray(parts)) return undefined;
+    const files = (parts as Array<{ fileId: string; seconds: number }>).map(({ fileId, seconds }) => ({ file: drive.getFileRecord(fileId), seconds }));
+    if (files.some(({ file, seconds }) => !file || !(seconds > 0 && seconds < 3600))) return undefined;
+    const lines = compassAloud(files.map(({ seconds }) => seconds));
+    const text = JSON.stringify({
+      schemaVersion: 1,
+      bookId,
+      updatedAt: new Date(0).toISOString(),
+      parts: files.map(({ file, seconds }, i) => ({ fileId: file!.id, size: Number(file!.size), toMs: seconds * 1000, whole: true, lines: lines[i] })),
+    });
+    const name = `transcripts/${bookId}.json`;
+    if (drive.appData(name)) drive.writeAppData(name, text);
+    else drive.addFile('appDataFolder', { name, text });
+    return {};
   },
   'replace-file': (drive, { fileId, from, times = 1 }) => {
     const [file, other] = [fileId, from].map((id) => (typeof id === 'string' ? drive.getFileRecord(id) : undefined));
