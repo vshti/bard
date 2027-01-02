@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Writes down an audiobook with the screen off. The second is for Android before 15. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Stays there for a watch that is its remote, once the listener has turned that on. Android wants the second one with it. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
@@ -175,6 +178,16 @@
             android:name=".books.DownloadJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".listen.WriteService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
+        <!-- In a process of its own, for its memory. -->
+        <service
+            android:name=".listen.EarService"
+            android:exported="false"
+            android:process=":ear" />
 
         <!-- What Android says to a new version of Bard. -->
         <receiver

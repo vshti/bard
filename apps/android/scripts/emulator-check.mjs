@@ -676,12 +676,15 @@ async function onTidePage(ms) {
 /** From the menu that a long press on its tile opens. */
 async function pressInMenu(book, name) {
   await go('#/library');
-  await until('its menu', 15 * SECOND, () => page(`(() => {
-    const tile = [...document.querySelectorAll('.tile')].find((t) => t.ariaLabel.startsWith(${JSON.stringify(book.title)}));
-    tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    return !!tile;
-  })()`));
-  await press(name);
+  // What was pressed before may end only now, and close this menu, too: then it is opened again, as anyone would.
+  await until(`"${name}" in its menu`, 20 * SECOND, async () => {
+    const isThere = await page(`(() => {
+      const tile = [...document.querySelectorAll('.tile')].find((t) => t.ariaLabel.startsWith(${JSON.stringify(book.title)}));
+      tile?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      return !!tile;
+    })()`);
+    return isThere && press(name, 4 * SECOND).then(() => true, () => false);
+  });
 }
 
 /** Opens Settings, or another page, and sets one of its switches. */
@@ -2369,6 +2372,8 @@ const CHECKS = {
       await press('Read');
       await until('the page', 20 * SECOND, hasReader);
       await key('BACK');
+      // Or Back comes only once the menu is open, and closes that.
+      await until('the library', 10 * SECOND, async () => !(await page(`!!document.querySelector('.reader')`)));
       await pressInMenu(COMPASS, 'Download text and narration');
       const { bytes, files } = await untilOnPhone('the audiobook on the phone', MINUTE, (now) => now.isWhole && now.files === 2);
       note(`${files} files, ${mb(bytes)}, on the phone`);
@@ -2400,6 +2405,46 @@ const CHECKS = {
       const has = bookMsOf(HARBOUR, place);
       expect(Math.abs(has - ms) < 5 * SECOND, `the audiobook has ${clock(has)}, not ${clock(ms)}`);
       note(`two books again, the audiobook at ${clock(has)}`);
+    },
+  },
+
+  'phone-writes': {
+    title: 'The phone writes down what is said in an audiobook, with the screen off, and gives the memory back',
+    async run(note) {
+      const LOOMINGS = { id: 'demo-loomings', title: 'Loomings' };
+      const ears = () => shell(`pidof ${APP}:ear || true`).then((out) => out.trim());
+      undoCheck.push(async () => {
+        for (const { id, name } of await appFiles()) if (name.startsWith('transcripts/')) await drive(`/${id}`, { method: 'DELETE' });
+      });
+      await show();
+      await pressInMenu(LOOMINGS, 'Text of this audiobook');
+      let began = Date.now();
+      await press('Write down the text');
+      await until('the loading of what listens', 30 * SECOND, async () => (await text()).includes('Loading what Bard needs for listening'));
+      await screenOff();
+      // Half a gigabyte, and unpacking it. By then Android has halted the page, which nobody may need.
+      await until('the one that listens', 12 * MINUTE, ears, 2 * SECOND);
+      note(`it listens after ${clock(Date.now() - began)}`);
+      began = Date.now();
+      let most = 0;
+      await until('its memory given back', 6 * MINUTE, async () => {
+        const memory = Number(/TOTAL PSS:\s+(\d+)/.exec(await shell(`dumpsys meminfo ${APP}:ear || true`))?.[1] ?? 0);
+        most = Math.max(most, memory);
+        return !(await ears());
+      }, 2 * SECOND);
+      note(`38 seconds of speech written in ${clock(Date.now() - began)}, with ${mb(most * 1024)} at most`);
+      const services = await shell(`dumpsys activity services ${APP}`);
+      expect(!services.includes('WriteService'), 'its notification is still there');
+      await show();
+      const written = await until('the text in Drive', MINUTE, async () => {
+        const file = (await appFiles()).find(({ name }) => name === `transcripts/${LOOMINGS.id}.json`);
+        const it = file && JSON.parse(await textOf(file.id));
+        return it?.parts[0]?.whole ? it : null;
+      });
+      const said = written.parts[0].lines.map(([, , line]) => line).join(' ');
+      expect(/call me ishmael/i.test(said) && /whenever it is a damp,? drizzly november in my soul/i.test(said), `it heard: ${said.slice(0, 200)}`);
+      await until('the page saying so', 20 * SECOND, async () => (await text()).includes('This book is written down'));
+      await key('BACK');
     },
   },
 
@@ -2916,7 +2961,9 @@ const CHECKS = {
       note(await inDrive(LONG, ms));
       await new Promise((done, failed) => server.once('error', failed).listen(UPDATE_PORT, done));
       undoCheck.push(() => { server.close(); server.closeAllConnections(); });
+      let since = 0;
       const begin = async () => {
+        since = Date.now();
         await start(LONG);
         await go('#/settings');
         // Bard looks by itself too, soon after its start.
@@ -2942,6 +2989,7 @@ const CHECKS = {
       };
       const says = async () => (await shell('dumpsys notification --noredact')).includes('Bard is up to date');
       const holds = async (what) => {
+        const ended = Date.now();
         // Android 17 opens it again; an older one leaves that to the notice.
         await until('Bard again, or its notice', 30 * SECOND, async () => (await isInFront()) || (await says()), SECOND);
         const how = (await isInFront()) ? 'open again' : 'with its notice';
@@ -2952,7 +3000,9 @@ const CHECKS = {
         expect(!(await says()), 'the notice stays though Bard is open');
         await open(LONG);
         const s = await untilPlaying();
-        expect(Math.abs(s.from - place.partOffsetMs) <= NEAR_MS, `it plays from ${clock(s.from)}, not from ${clock(place.partOffsetMs)}`);
+        // It played on until Android put the new one in its place. The phone has that place, and Drive may not have it yet.
+        const ahead = s.from - place.partOffsetMs;
+        expect(ahead >= -NEAR_MS && ahead <= ended - since, `it plays from ${clock(s.from)}, not from ${clock(place.partOffsetMs)} or a little later`);
         await sleep(3 * SECOND);
         await key('MEDIA_PAUSE');
         note(`${what}, ${how}, signed in, and the book is where it was: ${await inDrive(LONG, (await untilPaused()).ms)}`);
