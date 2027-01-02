@@ -87,12 +87,14 @@ const target = Number(/:targetSdkVersion\([^)]*\)=(\d+)/.exec(manifest)?.[1]);
 const plainHttp = {
   'a network security config': manifest.includes(':networkSecurityConfig('),
   'leave for cleartext traffic': cleartext.length ? cleartext.some((value) => value !== 'false') : !(target >= 28),
-  'the local network permission': manifest.includes('android.permission.ACCESS_LOCAL_NETWORK'),
   'mixed content in the screens': settings.android?.allowMixedContent === true,
 };
 
+// Linked devices need it in the normal app, and the fake Drive on the PC in the demo app.
+if (!manifest.includes('android.permission.ACCESS_LOCAL_NETWORK')) fail(`the ${flavour} app lacks the local network permission`);
+
 if (demo) {
-  for (const what of ['a network security config', 'the local network permission', 'mixed content in the screens']) {
+  for (const what of ['a network security config', 'mixed content in the screens']) {
     if (!plainHttp[what]) fail(`the demo app lacks ${what}`);
   }
   if (!names.some((f) => f.endsWith('.dex'))) fail("the demo app's code does not name the fake Drive");

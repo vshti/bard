@@ -530,6 +530,25 @@ export interface Along {
   paired: PairedDevice[];
 }
 
+/** A Garmin watch that is Bard's remote. */
+export interface Watch {
+  on: boolean;
+  /** So many are let in. */
+  watches: number;
+  /** What a watch shows that asks to be let in. */
+  code: string | null;
+}
+
+/** Only on Android. */
+export interface WatchLink {
+  look(): Promise<Watch>;
+  set(on: boolean): Promise<void>;
+  /** The watch that shows `code`. False when it no longer asks. */
+  allow(code: string): Promise<boolean>;
+  /** None is let in any more. */
+  forget(): Promise<void>;
+}
+
 /** Only on Android: the page here goes along with the voice on a paired phone, over Bluetooth and without a network. */
 export interface PhoneLink {
   look(): Promise<Along>;

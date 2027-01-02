@@ -438,6 +438,11 @@ class Playback(
 
         fun nextSleep() = nextSleep(sleep, clock.nowMs()).let { byOwner(Action.SetSleep(it)) { chooseSleep(it) } }
 
+        /** The listener chose that one on another device. The book comes first, or its own timer would take the place of this. */
+        fun setSleep(sleep: Sleep?) = byOwner(Action.SetSleep(sleep)) {
+            if (toTake() == null) chooseSleep(sleep) else scope.launch { if (take()) chooseSleep(sleep) }
+        }
+
         /** The phone was shaken. False when that means nothing now. */
         fun extendSleep(): Boolean {
             if (!feelsShakes) return false

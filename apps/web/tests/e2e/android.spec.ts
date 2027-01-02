@@ -12,7 +12,7 @@ declare const phone: PagePhone;
 
 /** Every method of `BardPlugin`; `listen` is the only one with a callback. */
 const METHODS: Exclude<keyof BardPlugin, 'listen'>[] = [
-  'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'mayWrite', 'putHandoff', 'putProgress',
+  'load', 'play', 'pause', 'seek', 'setRate', 'setVolume', 'setEffects', 'setSleep', 'takeNap', 'heard', 'dropHeard', 'marks', 'dropMarks', 'watch', 'setWatch', 'allowWatch', 'forgetWatches', 'mayWrite', 'putHandoff', 'putProgress',
   'setPhone', 'letGo', 'leave', 'actOnBack', 'leaveScreen', 'takeBack', 'returned', 'putCover', 'putPdf', 'openPdf', 'pdfPage', 'closePdf', 'download', 'cancelDownload', 'removeDownload', 'setDownloads', 'downloads', 'isSignedIn', 'setGoogleKey', 'googleKey', 'openSignInAgain', 'giveUpSignIn', 'getToken', 'signIn', 'signOut', 'device', 'setPageKeys', 'screenLight', 'setScreenLight',
   'along', 'setTells', 'callPhone', 'leavePhone', 'askPhone', 'allowPaired', 'openAndroid', 'putLastBooks', 'addPlayButton', 'version', 'checkUpdate', 'loadUpdate', 'installUpdate', 'sharedFiles', 'readShared', 'dropShared',
 ];
@@ -385,4 +385,21 @@ test('reading along: the paired phone reads aloud, and the page here turns by it
   await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close book' }).click();
   await expect.poll(() => page.evaluate(() => phone.bard.bluetooth.called)).toBeNull();
+});
+
+test('a Garmin watch is let in by its code, and its bookmark is in the list', async ({ page }) => {
+  await gotoLibrary(page);
+  await page.evaluate(() => (location.hash = '#/settings'));
+  await page.getByRole('checkbox', { name: 'Garmin watch as a remote' }).click();
+  await expect(page.getByText('Open Bard on your watch now.')).toBeVisible();
+  await page.evaluate(() => (phone.bard.garmin.code = '4821'));
+  await expect(page.getByText('A watch shows 4821')).toBeVisible();
+  await page.getByRole('button', { name: 'Allow', exact: true }).click();
+  await expect(page.getByText('Your watch is connected')).toBeVisible();
+  await page.evaluate(() => phone.bard.watchMarks({ id: 7, book: 'demo-lantern-m4b', file: 'demo-lantern-m4b', ms: 61_000, bookMs: 61_000, at: Date.now() }));
+  const marks = () => page.evaluate(() => JSON.parse(phone.drive.appData('bookmarks/demo-lantern-m4b.json')?.text ?? '{}').bookmarks?.map((b: { partOffsetMs: number }) => b.partOffsetMs));
+  await expect.poll(marks).toEqual([61_000]);
+  expect(await page.evaluate(() => phone.bard.marksThere)).toEqual([]);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByText('Open Bard on your watch now.')).toBeVisible();
 });

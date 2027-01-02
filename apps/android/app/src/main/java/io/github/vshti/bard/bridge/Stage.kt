@@ -117,6 +117,11 @@ class Stage(private val playback: Playback, private val clock: Clock, private va
             if (isFront) tell(JSONObject().put("type", "shared"))
         }
 
+        /** A watch has set a bookmark. A page that is away asks for it when it is back. */
+        fun marks() {
+            if (isFront && shown) tell(JSONObject().put("type", "marks"))
+        }
+
         /** The notification of a download was tapped. */
         fun openDownloads() = open(JSONObject().put("type", "openDownloads"))
 

@@ -147,8 +147,30 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # With Garmin's tools in an image that others made, as in garmin.yml. It has no key, and without it the release goes
+  # out all the same.
+  watch:
+    needs: key
+    if: needs.key.outputs.fits == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/bard" --entrypoint bash ghcr.io/matco/connectiq-tester@sha256:f383d71404f76b8803a5dcd5db292b3b2f8c9b7b90f620ee81fb1bd54f4a30df /bard/apps/garmin/ci/build.sh /bard/Bard-garmin.prg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-watch
+          path: Bard-garmin.prg
+          if-no-files-found: error
+          retention-days: 3
+
   publish:
-    needs: [android, windows]
+    needs: [android, windows, watch]
+    # Also without the one for the watch.
+    if: ${{ !cancelled() && needs.android.result == 'success' && needs.windows.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: apps

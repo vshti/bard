@@ -56,7 +56,7 @@
   <input type="checkbox" aria-describedby="link-note" checked={$settings.linkDevices} onchange={(e) => void change(e.currentTarget.checked)} />
   <span>Link my devices</span>
 </label>
-<p class="set-note" id="link-note">Devices with Bard open in the same Wi-Fi find each other, and a book that plays on one can carry on at another with a tap, or show its page, text and maps there. It counts for all your devices. They talk directly, and only Drive’s hidden folder helps them to meet.</p>
+<p class="set-note" id="link-note">Devices with Bard open in the same Wi-Fi find each other, and a book that plays on one can carry on at another with a tap, or show its page, text and maps there. Hold a word on an e-ink screen, and its picture comes to your phone in colour. It counts for all your devices. They talk directly, and only Drive’s hidden folder helps them to meet.</p>
 
 {#if $settings.linkDevices}
   {#if !isAllowed}

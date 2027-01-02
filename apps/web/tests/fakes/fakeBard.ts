@@ -8,7 +8,8 @@
  * One for each page, on the one `FakeNative` of the phone.
  */
 import type { BardPlugin, CoverTint, DownloadWhy, GivenBack, Handoff, NativeCode, DownloadedPart, NativeDownload, NativeDownloads, NativeEvent, NativeHeard, NativeNap, PhoneSettings, Progress, Trouble } from '../../src/platform/capacitor/bridge';
-import type { Along, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble } from '../../src/platform/types';
+import type { Along, PhoneAsk, PhoneSpeech, PlayerState, UpdateTrouble, Watch } from '../../src/platform/types';
+import type { MarkThere } from '../../src/app/marksElsewhere';
 import type { FakeNative } from './fakeNative';
 
 /** What is the phone's, and outlives a page. */
@@ -392,6 +393,34 @@ export class FakeBard implements BardPlugin {
   }
   async dropHeard({ upTo }: { upTo: number }): Promise<void> {
     this.heardThere.splice(0, upTo);
+  }
+  /** What a watch set a bookmark at. */
+  marksThere: MarkThere[] = [];
+  async marks(): Promise<{ marks: MarkThere[]; upTo: number }> {
+    return { marks: copy(this.marksThere), upTo: this.marksThere.at(-1)?.id ?? 0 };
+  }
+  async dropMarks({ upTo }: { upTo: number }): Promise<void> {
+    this.marksThere = this.marksThere.filter((m) => m.id > upTo);
+  }
+  /** A watch sets a bookmark. */
+  watchMarks(mark: MarkThere): void {
+    this.marksThere.push(mark);
+    this.event({ type: 'marks' });
+  }
+  readonly garmin: Watch = { on: false, watches: 0, code: null };
+  async watch(): Promise<Watch> {
+    return copy(this.garmin);
+  }
+  async setWatch({ on }: { on: boolean }): Promise<void> {
+    this.garmin.on = on;
+  }
+  async allowWatch({ code }: { code: string }): Promise<{ allowed: boolean }> {
+    const allowed = this.garmin.code === code;
+    if (allowed) Object.assign(this.garmin, { watches: this.garmin.watches + 1, code: null });
+    return { allowed };
+  }
+  async forgetWatches(): Promise<void> {
+    this.garmin.watches = 0;
   }
   /** Plan 6.4: two pages of any PDF, each this small picture. */
   readonly pdf = { bytes: 0, open: false };

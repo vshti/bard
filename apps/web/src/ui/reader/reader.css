@@ -863,6 +863,12 @@ html.reader-open {
   background: var(--page);
 }
 
+/* Over the rest of Bard, where the word came from another device. */
+.explain-host .reader-picture {
+  position: fixed;
+  background: var(--surface-solid);
+}
+
 .reader-picture-area {
   position: absolute;
   inset: 0;
@@ -1101,7 +1107,7 @@ html.reader-open {
   flex: 1 0 auto;
 }
 
-.reader .word-google {
+:is(.reader, .explain-host) .word-google {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1123,7 +1129,7 @@ html.reader-open {
   border-top: 1px solid var(--glass-border);
 }
 
-.reader .word-picture {
+:is(.reader, .explain-host) .word-picture {
   position: relative;
   display: block;
   width: 100%;
@@ -1141,6 +1147,17 @@ html.reader-open {
   height: 170px;
   object-fit: cover;
   object-position: 50% 30%;
+}
+
+/* Sent from an e-ink screen, for the picture. */
+.word-article.first {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+}
+
+.word-article.first .word-picture img {
+  height: min(46vh, 420px);
 }
 
 /* Its name lies over it, on a shade that makes white readable on any picture. */
