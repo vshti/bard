@@ -5,9 +5,8 @@
   import { ownShape } from '../../coverLook';
   import Icon from '../../icons/Icon.svelte';
   import { allSeriesBooks, bookStatusText, formatLength, orderedSeriesBooks, progressOf, seriesProgress, seriesProgressText, seriesSummary } from '../../libraryView';
-  import { growFrom } from '../../playerLayer';
   import { isEbook } from '../../../core/types';
-  import { coverLooks, downloadedIds, indexEntries, openAndShow, countedProgress, shownLibrary, type Book, type Series } from '../../stores/app';
+  import { coverLooks, downloadedIds, indexEntries, openAndShow, countedProgress, showDetails, shownLibrary, type Book, type Series } from '../../stores/app';
   import { statistics } from '../../stores/statistics';
   import BookMenu from '../BookMenu.svelte';
   import NotOwned from './NotOwned.svelte';
@@ -74,10 +73,6 @@
   let anchor = $state<HTMLElement | null>(null);
   const menuBook = $derived(menu && menu !== 'series' ? menu : undefined);
 
-  function open(book: Book, from: HTMLElement): void {
-    growFrom(from.querySelector('.stop-cover'));
-    void openAndShow(book);
-  }
 </script>
 
 <div class={['series-top', back.picture && 'pictured']} style:--shade={back.picture?.shade}>
@@ -115,7 +110,7 @@
     {#each books.map((b) => ({ book: b, part: partOf(b) })) as { book, part } (book.id)}
       <li class={['stop', $countedProgress[book.id]?.finished && 'done', current?.id === book.id && 'now']} style:--shape={ownShape($coverLooks[book.id], isEbook(book)).toFixed(4)}>
         <span class="stop-number" aria-hidden="true">{#if $countedProgress[book.id]?.finished}<Icon name="check" size={15} />{:else}{book.seriesIndex ?? ''}{/if}</span>
-        <button class="stop-open" aria-label={[book.seriesIndex !== null && `Book ${book.seriesIndex}`, book.title, textOf(book)].filter(Boolean).join(', ')} onclick={(e) => open(book, e.currentTarget)}>
+        <button class="stop-open" data-book={book.id} aria-label={[book.seriesIndex !== null && `Book ${book.seriesIndex}`, book.title, textOf(book)].filter(Boolean).join(', ')} onclick={() => showDetails(book.id)}>
           <CoverArt bookId={book.id} title={book.title} ebook={isEbook(book)} class="stop-cover" />
           <span class="stop-text">
             <b>{book.title}</b><span>{textOf(book)}</span>

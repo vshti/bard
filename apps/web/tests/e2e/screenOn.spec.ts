@@ -176,6 +176,7 @@ test('refused only for want of a tap: the button stays on, and the next tap gets
   await gotoDemo(page, { hash: '#/library' });
   // Opened without pointer events: a book that opened long after its tap.
   await page.getByRole('button', { name: new RegExp(`^${BOOK},`) }).first().dispatchEvent('click');
+  await page.locator('.book-start .primary').dispatchEvent('click');
   await expect(page.locator('.player')).toBeVisible();
   await playerSettled(page, 'open');
   await expect.poll(() => stub(page, (s) => s.requests)).toBe(1);

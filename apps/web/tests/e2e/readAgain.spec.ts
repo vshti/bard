@@ -11,7 +11,7 @@ test('a finished book is listened to again, Undo takes that back, and its first 
   await gotoDemo(page, { scenario: 'statistics', hash: '#/book/demo-salt' });
   const place = page.locator('.book-place');
   await expect(place.first()).toContainText(/^Finished \w+ \d+/);
-  const day = (await place.first().textContent())!.match(/^Finished (\w+ \d+)/)![1]!;
+  const day = (await place.first().textContent())!.match(/^Finished (\w+ \d+(?:, \d+)?)/)![1]!;
   const again = page.getByRole('button', { name: 'Listen again' });
   await again.click();
   await playerSettled(page, 'open');
@@ -20,7 +20,7 @@ test('a finished book is listened to again, Undo takes that back, and its first 
   await bar.getByRole('button', { name: 'Undo' }).click();
   await expect(bar).toHaveCount(0);
   await page.goBack();
-  await expect(place.first()).toContainText(`Finished ${day} ·`);
+  await expect(place.first()).toContainText(`Finished ${day}`);
   await expect(page.getByText('Finished once before')).toHaveCount(0);
 
   await again.click();
@@ -30,5 +30,5 @@ test('a finished book is listened to again, Undo takes that back, and its first 
   await expect(again).toHaveCount(0);
   await page.getByRole('button', { name: 'See all' }).click();
   const before = page.locator('.details-part', { hasText: 'Times before' });
-  await expect(before).toContainText(new RegExp(`\\w+ \\d+ to ${day}\\s*\\dh`));
+  await expect(before).toContainText(new RegExp(`\\w+ \\d+(?:, \\d+)? to ${day}\\s*\\dh`));
 });

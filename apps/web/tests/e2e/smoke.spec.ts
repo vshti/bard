@@ -4,7 +4,7 @@
  * same steps against real Drive; see docs/spikes/2026-12-20-local-smoke.md.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, playerSettled, openBook, wakePhone } from './helpers';
+import { begin, gotoDemo, playerSettled, openBook, wakePhone } from './helpers';
 
 async function settled(page: Page, name: string) {
   const sheet = page.getByRole('dialog', { name });
@@ -89,10 +89,10 @@ test('a double tap on two books on a slow network opens the second at its own po
   const lantern = page.getByRole('button', { name: /^The Lantern Road,/ });
   const quiet = page.getByRole('button', { name: /^The Quiet Engine,/ });
   await expect(lantern).toBeVisible();
-  await lantern.click();
+  await begin(page, lantern);
   // The player covers the grid on a phone; tap the second book from Library again at once.
   await page.evaluate(() => (location.hash = '#/library'));
-  await quiet.click();
+  await begin(page, quiet);
   await expect(page.locator('.player')).toContainText('The Quiet Engine');
   // Give the first open's late network replies time to land: nothing changes.
   await page.waitForTimeout(2_000);
@@ -111,7 +111,7 @@ test('an offline relaunch still shows the Continue hero', async ({ page }) => {
 
 test('a book that loads slowly does not pull the player over the screen gone to meanwhile', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library', latency: 1000 });
-  await page.getByRole('button', { name: /^The Lantern Road,/ }).click();
+  await begin(page, page.getByRole('button', { name: /^The Lantern Road,/ }));
   await page.evaluate(() => (location.hash = '#/settings'));
   await expect(page.getByRole('button', { name: 'Open player for The Lantern Road' })).toBeVisible();
   // The small player is there one Drive answer before the book is open.
@@ -124,7 +124,7 @@ test('a player collapsed while the next book loads stays closed', async ({ page 
   test.skip(page.viewportSize()!.width < 900, 'Up next is in the wide drawer');
   await gotoDemo(page, { hash: '#/library', latency: 1000 });
   await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-  await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click();
+  await begin(page, page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }));
   await playerSettled(page, 'open');
   await page.locator('.player').getByRole('button', { name: 'Chapter list' }).click();
   const next = page.locator('.drawer-next button');

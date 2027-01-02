@@ -1,6 +1,6 @@
 /** Plan 1.4 Task 4: the desktop chapter drawer, in a real layout. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, openBook, wakePhone } from './helpers';
+import { begin, gotoDemo, openBook, wakePhone } from './helpers';
 
 const BOOK = 'The Lantern Road'; // three 60 s chapters, opened 12 s into the second
 const drawer = (page: Page) => page.getByRole('dialog', { name: 'Chapters, bookmarks and history' });
@@ -78,7 +78,7 @@ test.describe('desktop', () => {
   test('a long list scrolls inside, and Up next stays in view', async ({ page }) => {
     await page.evaluate(() => (location.hash = '#/library'));
     await page.getByRole('button', { name: 'Open series The Ember Trilogy' }).click();
-    await page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ }).click(); // has a next book
+    await begin(page, page.getByRole('button', { name: /^Book 1, Book 1 - Kindling/ })); // has a next book
     await expect(page.locator('.player')).toBeVisible();
     await listButton(page).click();
     await settled(page);

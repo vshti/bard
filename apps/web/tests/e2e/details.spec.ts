@@ -151,7 +151,7 @@ for (const title of ['The Paper Compass', 'Tidewater']) {
 
     await reader(page).getByRole('button', { name: 'Close book' }).click();
     await expect(reader(page)).toHaveCount(0);
-    await expect(page).toHaveURL(/#\/library$/);
+    await expect(page).toHaveURL(/#\/book\//);
   });
 }
 

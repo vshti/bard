@@ -28,7 +28,7 @@ test('opens, turns by tap and key, and is there again', async ({ page }) => {
   await showBars(page);
   await page.getByRole('button', { name: 'Close book' }).click();
   await expect(page.locator('.reader')).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page).toHaveURL(/#\/book\/demo-paper-compass$/);
   await openEbook(page, 'The Paper Compass');
   await expect.poll(() => pageText(page)).toBe(before);
 });

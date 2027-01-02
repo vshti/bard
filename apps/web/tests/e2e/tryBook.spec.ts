@@ -1,6 +1,6 @@
 /** A book that is only tried: nowhere started, easy to find again, and counted once the listener says so. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, hush, playerSettled } from './helpers';
+import { begin, gotoDemo, hush, playerSettled } from './helpers';
 
 const page1 = (page: Page) => page.locator('.book-screen');
 
@@ -19,11 +19,12 @@ test('tried from its page, it counts nowhere, stands on Home, and then counts fr
   await page.evaluate(() => (location.hash = '#/'));
   await expect(page.locator('.hero')).toContainText('The Lantern Road');
   const shelf = page.getByRole('region', { name: 'Trying out' });
-  await shelf.getByRole('button', { name: /^The Quiet Engine/ }).first().click();
+  await begin(page, shelf.getByRole('button', { name: /^The Quiet Engine/ }).first());
   await playerSettled(page, 'open');
   await bar.getByRole('button', { name: 'Count it' }).click();
   await expect(bar).toHaveCount(0);
   await hush(page);
+  await page.goBack();
   await page.goBack();
   await expect(page.locator('.hero')).toContainText('The Quiet Engine');
   await expect(shelf).toHaveCount(0);

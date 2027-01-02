@@ -1,14 +1,11 @@
 /** What the tests of the reader share (plan 4.2). */
 import { expect, type Page } from '@playwright/test';
+import { begin } from './helpers';
 
 export async function openEbook(page: Page, title: string): Promise<void> {
   await page.evaluate(() => (location.hash = '#/library'));
-  await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click();
-  // The first tap on a narrated one asks.
+  await begin(page, page.getByRole('button', { name: new RegExp(`^${title},`) }).first(), 'Read');
   const line = page.locator('.reader-line').first();
-  const read = page.locator('.ask-how').getByRole('button', { name: 'Read' });
-  await expect(line.or(read)).toBeVisible();
-  if (await read.isVisible()) await read.click();
   await expect(line).toContainText('chapter');
 }
 /** What is on the page, as text. */

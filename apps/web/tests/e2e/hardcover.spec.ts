@@ -1,6 +1,6 @@
 /** Plan 5: Hardcover, against the demo's own: connect, match, status, progress, and the question. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, openBook } from './helpers';
+import { begin, gotoDemo, openBook } from './helpers';
 
 const menuOf = async (page: Page, title: string): Promise<void> => {
   await page.getByRole('button', { name: new RegExp(`^${title},`) }).first().click({ button: 'right' });
@@ -166,7 +166,7 @@ test('a matched book shows at a glance whether it syncs', async ({ page }, { pro
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^The Lantern Road,.*, Hardcover syncing is off$/ }).first()).toBeVisible();
-  await tile.click();
+  await begin(page, tile);
   const mark = page.getByRole('main').getByRole('img', { name: 'Hardcover syncing is off' });
   await expect(mark).toBeVisible();
   await page.waitForTimeout(1500); // the player has opened

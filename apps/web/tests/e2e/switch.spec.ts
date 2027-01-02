@@ -1,6 +1,6 @@
 /** Plan 4.3 Task 7: from the page to the player and back, while the voice goes on. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, playerSettled, wakePhone } from './helpers';
+import { begin, gotoDemo, playerSettled, wakePhone } from './helpers';
 import { kept, showBars, still } from './readerHelpers';
 
 let errors: string[] = [];
@@ -59,28 +59,24 @@ async function awake(page: Page): Promise<void> {
   await expect(toRead(page)).toBeVisible();
 }
 
-test('asks once, and then opens as it was used last', async ({ page }) => {
+test('its page has a button for each, and its first page or player opens at once', async ({ page }) => {
   await library(page);
-  await tile(page).click();
-  await expect(page.locator('.ask-how')).toBeVisible();
-  await shot(page, 'ask');
-  await page.locator('.ask-how').getByRole('button', { name: 'Listen' }).click();
+  await begin(page, tile(page), 'Listen');
   await expect(page).toHaveURL(/#\/player$/);
   await expect(page.locator('.player').getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await playerSettled(page, 'open');
   await wakePhone(page);
   await shot(page, 'player');
   await page.goBack();
-  await expect(page).toHaveURL(/#\/library$/);
-  await tile(page).click();
-  await expect(page).toHaveURL(/#\/player$/);
+  await expect(page).toHaveURL(/#\/book\/demo-tidewater$/);
+  await page.locator('.under .book-start').getByRole('button', { name: 'Read' }).click();
+  await expect(page.locator('.reader-line').first()).toContainText('chapter');
   await expect(page.locator('.ask-how')).toHaveCount(0);
 });
 
 test('ten switches: the sound is not touched, and Back leads to where the first was opened', async ({ page }) => {
   await library(page);
-  await tile(page).click();
-  await page.locator('.ask-how').getByRole('button', { name: 'Read' }).click();
+  await begin(page, tile(page), 'Read');
   await expect(page.locator('.reader-line').first()).toContainText('chapter');
   await still(page);
   await showBars(page);
@@ -106,14 +102,13 @@ test('ten switches: the sound is not touched, and Back leads to where the first 
   expect(await sounds()).toBeGreaterThan(3);
   await expect(page.locator('.player').getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page).toHaveURL(/#\/book\/demo-tidewater$/);
   await expect(page.locator('.player')).toHaveCount(0);
 });
 
 test('paused, the page opens where the player was, and the player where the page was', async ({ page }) => {
   await library(page);
-  await tile(page).click();
-  await page.locator('.ask-how').getByRole('button', { name: 'Listen' }).click();
+  await begin(page, tile(page), 'Listen');
   await expect(page.locator('.player').getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
   await page.waitForTimeout(1500);
   await awake(page);
@@ -139,8 +134,7 @@ test('paused, the page opens where the player was, and the player where the page
 
 test('with nothing spoken, Listen shows the player paused, and so does the way back and forth', async ({ page }) => {
   await library(page);
-  await tile(page).click();
-  await page.locator('.ask-how').getByRole('button', { name: 'Read' }).click();
+  await begin(page, tile(page), 'Read');
   await expect(page.locator('.reader-line').first()).toContainText('chapter');
   await still(page);
   const place = page.locator('.player').getByRole('slider', { name: 'Book position' });
@@ -180,8 +174,7 @@ test('with nothing spoken, Listen shows the player paused, and so does the way b
 
 test('Home has a button for each', async ({ page }) => {
   await library(page);
-  await tile(page).click();
-  await page.locator('.ask-how').getByRole('button', { name: 'Read' }).click();
+  await begin(page, tile(page), 'Read');
   await expect(page.locator('.reader-line').first()).toContainText('chapter');
   await still(page);
   await page.keyboard.press('PageDown');

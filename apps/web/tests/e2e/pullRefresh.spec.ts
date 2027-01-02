@@ -226,7 +226,7 @@ test('a finger that slips a little still taps, and still long-presses', async ({
   await page.keyboard.press('Escape');
   await expect(selected(page)).toHaveCount(0);
   await dragBy(page, from, down(6), { with: 'touch', ms: 60 });
-  await expect(page.locator('.app-shell.player-open')).toHaveCount(1);
+  await expect(page).toHaveURL(/#\/book\//);
 });
 
 test('two fingers still zoom the page, also when the first has moved a little', async ({ page }, info) => {

@@ -4,7 +4,7 @@
  * today are `test.fixme` with the task that fixes them.
  */
 import { expect, test } from '@playwright/test';
-import { gotoDemo, openBook, samplePixels, wakePhone } from './helpers';
+import { begin, gotoDemo, openBook, samplePixels, wakePhone } from './helpers';
 
 // Plan 1.2 Task 9 (H1): the sheet is its own fixed layer above the backdrop.
 test('a sheet button is the topmost element and clicking it works', async ({ page }) => {
@@ -98,7 +98,7 @@ test('a nested book can be opened from Library', async ({ page }) => {
   await north.click();
   await page.getByRole('link', { name: /Winter Cycle/ }).click();
   await expect(page).toHaveURL(/#\/series\//);
-  await page.getByRole('button', { name: /^Book 1, Book 1 - Frost,/ }).click();
+  await begin(page, page.getByRole('button', { name: /^Book 1, Book 1 - Frost,/ }));
   await expect(page.locator('.player')).toBeVisible();
   await expect(page.locator('.player-series')).toContainText('Winter Cycle');
 });
@@ -147,7 +147,7 @@ test('the background takes the cover\'s colour', async ({ page }) => {
 
   // On #/player, --book-accent resolves to a colour whose hue is within 40° of the cover's dominant hue.
   await page.evaluate(() => (location.hash = '#/library'));
-  await page.getByRole('button', { name: /^The Lantern Road,/ }).first().click();
+  await begin(page, page.getByRole('button', { name: /^The Lantern Road,/ }).first());
   await expect(page.locator('.player')).toBeVisible();
   await page.waitForTimeout(900);
   const accentColor = await page.evaluate(() =>

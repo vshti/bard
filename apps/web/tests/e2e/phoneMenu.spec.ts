@@ -1,6 +1,6 @@
 /** The Library's parts and the small player on a phone, the search from anywhere, and several books at once. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, openBook, playerSettled } from './helpers';
+import { begin, gotoDemo, openBook, playerSettled } from './helpers';
 
 const isPhone = (): boolean => test.info().project.name === 'phone';
 const tile = (page: Page, title: string) => page.getByRole('button', { name: new RegExp(`^${title},`) }).first();
@@ -58,7 +58,7 @@ test('search from Home leads to a book, an author’s books, and back with Escap
 
 test('a bookmark in a book that is read is found from Home, and opens its page', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
-  await tile(page, 'The Paper Compass').click();
+  await begin(page, tile(page, 'The Paper Compass'));
   const reader = page.locator('.reader');
   await expect(reader).toBeVisible();
   await page.evaluate(() => (location.hash = '#/'));

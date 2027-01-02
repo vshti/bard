@@ -4,10 +4,18 @@
  */
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { ATTACKS, rawChapter } from '../../src/dev/hostileEpub';
-import { gotoDemo, openBook } from './helpers';
+import { begin, gotoDemo, hush, playerSettled } from './helpers';
 import { openEbook, pageText } from './readerHelpers';
+
+/** As a listener does: there is no source here for `openBook` of the helpers. */
+async function openBook(page: Page, title: string, opts: { plays?: boolean } = {}): Promise<void> {
+  await page.evaluate(() => (location.hash = '#/library'));
+  await begin(page, page.getByRole('button', { name: new RegExp(`^${title},`) }).first());
+  await playerSettled(page, 'open');
+  if (opts.plays !== false) await hush(page);
+}
 
 // The build leaves the demo's sound out, so it comes from the folder.
 test.beforeEach(({ page }) => page.route('**/demo/audio/*', (route) =>

@@ -4,7 +4,7 @@
     downloadedIds,
     getAppContext,
     shownLibrary,
-    openAndShow,
+    showDetails,
     progressByBook,
   } from '../stores/app';
   import SeriesTile from './SeriesTile.svelte';
@@ -101,10 +101,6 @@
     seriesIds ? seriesTiles($shownLibrary, seriesIds) : grouped ? groupTiles($shownLibrary) : flatTiles(books),
   );
 
-  function openBook(book: Book): Promise<void> {
-    return openAndShow(book);
-  }
-
   function pressStart(book: Book): void {
     suppressClick = false;
     pressTimer = setTimeout(() => {
@@ -126,7 +122,7 @@
       return;
     }
     if (isSelecting()) toggleSelected([book.id]);
-    else void openBook(book);
+    else showDetails(book.id); // the owner, 2027-01-02; what plays says so
   }
 
   /** `byTouch`: a long press, of which a phone may tell before the timer does. */

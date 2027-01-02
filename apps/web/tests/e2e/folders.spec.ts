@@ -1,6 +1,6 @@
 /** Plan 4.1 Task 7: Settings › Library folders in the demo, in a real layout and with a real Back. */
 import { expect, test, type Page } from '@playwright/test';
-import { gotoDemo, playerSettled } from './helpers';
+import { begin, gotoDemo, playerSettled } from './helpers';
 
 const row = (page: Page, name: string) => page.locator('.chosen li').filter({ hasText: name });
 const use = (page: Page, name: string) => page.getByRole('button', { name: `Use “${name}”` });
@@ -89,7 +89,7 @@ test('a folder that is gone: its books stay, and the library leads to it', async
 
 test('leaving the picker by the menu or by the player, Back leads to the folder it was in', async ({ page }) => {
   await gotoDemo(page, { hash: '#/library' });
-  await page.getByRole('button', { name: /^Salt and Starlight,/ }).click();
+  await begin(page, page.getByRole('button', { name: /^Salt and Starlight,/ }));
   await expect(page).toHaveURL(/#\/player$/);
   await page.goBack();
   await page.evaluate(() => (location.hash = '#/settings/folders'));
