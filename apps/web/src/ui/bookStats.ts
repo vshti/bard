@@ -116,7 +116,7 @@ export function readingPace(list: Listed[], bookId: string): number {
   const own = read.filter((s) => s.book === bookId);
   const last: Listed[] = [];
   const from = secsOf(own) >= BOOK_PACE_FROM ? own : read;
-  for (let i = from.length - 1; i >= 0 && secsOf(last) < PACE_OF_LAST; i--) last.push(from[i]!);
+  for (let i = from.length - 1; i >= 0 && secsOf(last) < PACE_OF_LAST; i--) last.unshift(from[i]!);
   if (secsOf(last) < OWN_PACE_FROM) return USUAL_PACE;
   return Math.min(FASTEST, Math.max(SLOWEST, (unitsOf(last, 'R') / secsOf(last)) * 60));
 }
