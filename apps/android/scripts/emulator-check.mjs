@@ -2719,6 +2719,7 @@ const CHECKS = {
       };
       await asks('bookmark');
       await until('what was heard', 10 * SECOND, async () => (await text()).includes('I heard “bookmark”. Bookmark set.'));
+      await page(`[...document.querySelectorAll('p')].find((p) => p.textContent.includes('I heard')).scrollIntoView({ block: 'center' })`);
       await shot('voice-heard');
 
       await key('HOME');
@@ -2746,8 +2747,9 @@ const CHECKS = {
       const plays = await untilPlaying();
       await press();
       await sleep(2 * SECOND);
-      expect(isPlaying(await session()), 'turned off, the press still pauses the book');
-      watch.chose(LONG.id, plays.ms);
+      const skipped = await session();
+      expect(isPlaying(skipped) && skipped.ms < plays.ms, 'turned off, the press does not skip back');
+      watch.chose(LONG.id, skipped.ms, plays.atMs);
       await key('MEDIA_PAUSE');
       await untilPaused();
     },
