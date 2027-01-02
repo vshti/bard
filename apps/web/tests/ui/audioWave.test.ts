@@ -161,4 +161,14 @@ describe('AudioWave', () => {
     await rerender({ animated: false });
     expect(rise(state.line)).toBeGreaterThan(50);
   });
+
+  it('is fainter behind the controls while it moves, and not at a standstill', async () => {
+    const { container, rerender } = render(AudioWave, { props: { animated: true, playing: true, color } });
+    const wave = container.querySelector('.audio-wave')!;
+    expect(wave).not.toHaveClass('faint');
+    await rerender({ behind: true });
+    expect(wave).toHaveClass('faint');
+    await rerender({ playing: false });
+    expect(wave).not.toHaveClass('faint');
+  });
 });
