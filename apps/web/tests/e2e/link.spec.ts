@@ -32,6 +32,12 @@ async function link(page: Page): Promise<void> {
   await page.getByLabel('Link my devices').check();
 }
 
+/** Where its player is. It doesn't know for a moment while it changes over to another sound. */
+async function ms(page: Page): Promise<number> {
+  type Demo = { __demo: { player: { where(): { offsetMs: number } | null } } };
+  return (await page.waitForFunction(() => (window as unknown as Demo).__demo.player.where())).evaluate((at) => at!.offsetMs);
+}
+
 test('what one device plays carries on at the other, at the same moment', async ({ browser }) => {
   const files: Files = new Map();
   const pc = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0' });
@@ -51,9 +57,8 @@ test('what one device plays carries on at the other, at the same moment', async 
 
   await bar.getByRole('button', { name: 'Carry on here' }).click();
   await expect(pad.page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
-  const ms = (page: Page) => page.evaluate(() => (window as unknown as { __demo: { player: { where(): { offsetMs: number } } } }).__demo.player.where().offsetMs);
   const ahead = (await ms(pad.page)) - (await ms(pc.page));
-  expect(ahead).toBeGreaterThanOrEqual(0);
+  expect(ahead).toBeGreaterThan(-1); // it comes over in whole milliseconds
   expect(ahead).toBeLessThan(5_000);
   await expect(pad.page).toHaveURL(/#\/player/);
   await expect(bar).toHaveCount(0);
@@ -88,10 +93,9 @@ test('an iPad shows the text and maps of what the PC plays', async ({ browser })
   const first = await now.textContent();
   await expect(now).not.toHaveText(first!, { timeout: 15_000 });
   // A tap on a sentence moves the voice there, on the PC.
-  const ms = () => pc.page.evaluate(() => (window as unknown as { __demo: { player: { where(): { offsetMs: number } } } }).__demo.player.where().offsetMs);
-  const before = await ms();
+  const before = await ms(pc.page);
   await pad.page.locator('.spoken-page .spoken-line:not(.is-past)').last().click();
-  await expect.poll(async () => Math.abs((await ms()) - before)).toBeGreaterThan(4_000);
+  await expect.poll(async () => Math.abs((await ms(pc.page)) - before)).toBeGreaterThan(4_000);
   await pad.page.getByRole('button', { name: 'Pause' }).click();
   await expect(pad.page.getByText('Paused on your PC')).toBeVisible();
   await pad.page.setViewportSize({ width: 620, height: 820 });
