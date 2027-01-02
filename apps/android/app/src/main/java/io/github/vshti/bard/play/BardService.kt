@@ -51,6 +51,7 @@ import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.sharedKeep
 import io.github.vshti.bard.widget.Tint
+import io.github.vshti.bard.watch.hostWatch
 import io.github.vshti.bard.widget.WidgetPainter
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -111,10 +112,19 @@ fun sharedPlayback(context: Context): Playback = shared ?: context.applicationCo
         it.add(ShakeSensor(app, it))
         heardLog = HeardLog(File(app.noBackupFilesDir, "heard.jsonl"), it, PhoneClock).also(it::add)
         hostAlong(app, it, MainScope())
+        val marks = MarkLog(File(app.noBackupFilesDir, "marks.jsonl"), it, PhoneClock).also { log -> markLog = log }
+        hostWatch(app, it, marks, MainScope())
     }
 }
 
 private var heardLog: HeardLog? = null
+private var markLog: MarkLog? = null
+
+/** The bookmarks that wait for the page, from the first [sharedPlayback] on. */
+fun sharedMarkLog(context: Context): MarkLog {
+    sharedPlayback(context)
+    return markLog!!
+}
 
 /** What was heard without the screens, from the first [sharedPlayback] on. */
 fun sharedHeardLog(context: Context): HeardLog {

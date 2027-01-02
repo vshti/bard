@@ -163,6 +163,20 @@ export function createAndroidPlatform(plugin: BardPlugin, restart: () => void = 
       drop: (upTo) => plugin.dropHeard({ upTo }),
       onBack: (cb) => theLink().on('taken', cb),
     },
+    marks: {
+      take: () => plugin.marks(),
+      drop: (upTo) => plugin.dropMarks({ upTo }),
+      onNew: (cb) => {
+        const stops = [theLink().on('taken', cb), theLink().on('marks', cb)];
+        return () => stops.forEach((stop) => stop());
+      },
+    },
+    watch: {
+      look: () => plugin.watch(),
+      set: (on) => plugin.setWatch({ on }),
+      allow: async (code) => (await plugin.allowWatch({ code })).allowed,
+      forget: () => plugin.forgetWatches(),
+    },
     createHandover: (ctx: AppContext) => createHandover({ ctx, native: theLink() }),
   };
 }

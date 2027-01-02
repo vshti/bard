@@ -105,6 +105,8 @@ internal class Bard(val test: TestScope, disk: Phones, val drive: MemoryDrive = 
     val page = Page().also(playback::add)
     val heardFile: File = File.createTempFile("heard", null).apply { delete(); deleteOnExit() }
     val heardLog = HeardLog(heardFile, playback, clock).also(playback::add)
+    val marksFile: File = File.createTempFile("marks", null).apply { delete(); deleteOnExit() }
+    val markLog = MarkLog(marksFile, playback, clock)
     val session get() = playback.session
 
     /** What native saved, whether it is in Drive by now or not. */
