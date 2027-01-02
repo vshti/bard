@@ -50,7 +50,6 @@ import io.github.vshti.bard.drive.sharedTokens
 import io.github.vshti.bard.keep.PhoneClock
 import io.github.vshti.bard.keep.Sleep
 import io.github.vshti.bard.keep.sharedKeep
-import io.github.vshti.bard.lines.LockLines
 import io.github.vshti.bard.widget.Tint
 import io.github.vshti.bard.watch.hostWatch
 import io.github.vshti.bard.widget.WidgetPainter
@@ -168,13 +167,11 @@ class BardService : MediaLibraryService(), PlaybackListener {
     private val scope = MainScope()
     private lateinit var playback: Playback
     private lateinit var session: MediaLibrarySession
-    private lateinit var lines: LockLines
     private var openedCover: String? = null
     private var nextMinute: Job? = null
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             changed()
-            lines.screen()
             sharedPainter(context).changed()
         }
     }
@@ -189,7 +186,6 @@ class BardService : MediaLibraryService(), PlaybackListener {
             val isOff = intent.action == Intent.ACTION_SCREEN_OFF
             if (!isOff || unlocked || !getSystemService(KeyguardManager::class.java).isKeyguardLocked) playback.touched()
             unlocked = !isOff
-            lines.screen()
         }
     }
     private val lyre by lazy { jpegOf(BitmapFactory.decodeResource(resources, R.drawable.launcher_art)) }
@@ -227,7 +223,6 @@ class BardService : MediaLibraryService(), PlaybackListener {
             .build()
         addSession(session)
         playback.add(this)
-        lines = LockLines(applicationContext, playback, scope).also(playback::add)
         ContextCompat.registerReceiver(
             this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED,
         )
@@ -278,8 +273,6 @@ class BardService : MediaLibraryService(), PlaybackListener {
 
     override fun onDestroy() {
         playback.remove(this)
-        playback.remove(lines)
-        lines.end()
         unregisterReceiver(screenOn)
         unregisterReceiver(touch)
         scope.cancel()
