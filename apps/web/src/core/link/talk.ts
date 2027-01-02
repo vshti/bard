@@ -7,7 +7,9 @@ export type Word =
   | { t: 'said'; said: PhoneSpeech }
   | { t: 'ask'; n: number; what: PhoneAsk }
   /** The answer to `ask`. `said`: how it stands after it. */
-  | { t: 'done'; n: number; ok: boolean; said?: PhoneSpeech };
+  | { t: 'done'; n: number; ok: boolean; said?: PhoneSpeech }
+  /** A word that was held on an e-ink screen, to be seen here in colour. `language`: of its book. */
+  | { t: 'word'; word: string; language: string };
 
 export type WordOf<T extends Word['t']> = Extract<Word, { t: T }>;
 

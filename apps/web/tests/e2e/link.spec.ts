@@ -2,7 +2,8 @@
  * Two browsers with Bard in them, really connected (WebRTC), that meet at one place as at the hidden folder of one Drive.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { openEbook, showBars } from './readerHelpers';
+import { firstCrossing, hold, openEbook, showBars } from './readerHelpers';
+import { wikimedia } from './wikimedia';
 
 // A browser hides the address of this computer behind a name that only the network's own service knows.
 test.use({ launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns', '--autoplay-policy=no-user-gesture-required'] } });
@@ -127,4 +128,38 @@ test('the page of an ebook that the PC reads aloud goes along on the iPad', asyn
   if (process.env.SHOTS) await pad.page.screenshot({ path: `${process.env.SHOTS}/second-ebook.png` });
   await pc.context.close();
   await pad.context.close();
+});
+
+test('a word that is held on an e-ink screen shows on the phone, with its picture', async ({ browser }) => {
+  test.skip(test.info().project.name !== 'desktop', 'One size is enough for two devices.');
+  test.setTimeout(60_000);
+  const files: Files = new Map();
+  const boox = await open(browser, files, '', { viewport: { width: 674, height: 896 } });
+  await boox.page.evaluate(() => localStorage.setItem('bard-e-ink', 'true'));
+  await boox.page.reload();
+  const phone = await open(browser, files, '', { userAgent: 'Mozilla/5.0 (Linux; Android 16) Chrome/140.0 Mobile', viewport: { width: 384, height: 832 } });
+  await wikimedia(boox.page);
+  await wikimedia(phone.page);
+  await link(boox.page);
+  await link(phone.page);
+  await expect(boox.page.locator('.set-dict')).not.toHaveCount(0);
+  await expect(phone.page.getByText('Linked', { exact: true })).toBeVisible({ timeout: 20_000 });
+  await phone.page.evaluate(() => (location.hash = '#/player'));
+  await firstCrossing(boox.page);
+  await hold(boox.page, 'ferry');
+  await expect(boox.page.getByRole('dialog', { name: 'ferry' })).toContainText('with its picture in colour');
+  const sheet = phone.page.getByRole('dialog', { name: 'ferry' });
+  await expect(sheet.getByRole('button', { name: /^Picture:/ })).toBeVisible();
+  await expect(sheet).toContainText('A ferry, as Wiktionary says.');
+  if (process.env.SHOTS) {
+    await boox.page.screenshot({ path: `${process.env.SHOTS}/word-boox.png` });
+    await phone.page.screenshot({ path: `${process.env.SHOTS}/word-phone.png` });
+  }
+  await sheet.getByRole('button', { name: /^Picture:/ }).click();
+  await expect(phone.page.locator('.reader-picture')).toBeVisible();
+  await phone.page.keyboard.press('Escape');
+  await phone.page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await boox.context.close();
+  await phone.context.close();
 });

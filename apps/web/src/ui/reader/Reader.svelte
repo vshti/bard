@@ -5,7 +5,7 @@
    */
   import type { PageCount } from '../../app/stats';
   import { unitsAt } from '../../core/stats/heardText';
-  import { inSentence } from '../linked';
+  import { colourScreen, inSentence, nameOfDevice } from '../linked';
   import { bookKeys } from '../bookKeys';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { get, readable } from 'svelte/store';
@@ -32,6 +32,7 @@
   import { brightness, createSlide, lightOf, slidesBrightness, veilOf } from './brightness';
   import { createBookSearch, type BookSearch } from './bookSearch';
   import { createBookPictures, type BookPictures } from './bookPictures';
+  import type { LinkedDevice } from '../../app/links';
   import type { BookPicture } from '../../core/reading/pictures';
   import ScreenClearer from './ScreenClearer.svelte';
   import ContentsSheet from './ContentsSheet.svelte';
@@ -1143,6 +1144,14 @@
     const said = [(opened?.engine as EPUB | undefined)?.metadata?.language].flat()[0];
     return typeof said === 'string' ? said : '';
   };
+  /** An e-ink screen shows no colours, and another one may be at hand. */
+  const others = ctx.links?.devices;
+  let screen = $state.raw<LinkedDevice | null>(null);
+  $effect(() => others?.subscribe((all) => (screen = colourScreen(all))));
+  const other = $derived(screen && { name: nameOfDevice(screen), byItself: $eInk, show: () => ctx.links!.send(screen!.id, { t: 'word', word: word.word, language: word.language }) });
+  $effect(() => {
+    if (layer === 'word' && $eInk) ctx.links?.hurry();
+  });
   function lookUpTyped(typed: string): void {
     word = { word: typed, language: bookLanguage(), place: null };
     layer = 'word';
@@ -1584,6 +1593,7 @@
         asked={word}
         dictionary={ctx.dictionary}
         onListen={isNarrated && word.place ? () => pick(() => word.place && listenFrom(word.place)) : undefined}
+        {other}
         onSearch={ctx.searchOver ? () => searchOver(word.word) : undefined}
           onPicture={(src, alt) => showPicture(src, alt, true)}
         onExplain={$canExplain && word.place && chapters.list[word.place.chapter]?.units ? () => word.place && void explain(word.place) : undefined}
